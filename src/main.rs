@@ -493,6 +493,7 @@ impl EffectServices<'_> {
                         self.platform.send(Request::Refresh);
                     }
                 }
+                Effect::OpenHomeChooser => self.platform.send(Request::OpenHomeChooser),
                 Effect::Launch(id) => {
                     launch_app(state, self.platform.webos, id, |request| {
                         self.platform.send(request)
@@ -2013,6 +2014,14 @@ fn run() -> Result<(), String> {
         }
         while let Ok(response) = platform.receiver.try_recv() {
             match response {
+                Response::ChooserOpened(result) => {
+                    state.home_chooser_busy = false;
+                    state.dirty = true;
+                    if let Err(error) = result {
+                        eprintln!("Luma Home Chooser launch: {error}");
+                        state.notify(state.preferences.language.t("homeChooserUnavailable"));
+                    }
+                }
                 Response::Inventory(Ok((mut inventory, warning))) => {
                     inventory_at = Some(Instant::now());
                     if warning.is_none() {
@@ -2029,6 +2038,13 @@ fn run() -> Result<(), String> {
                         state.preferences.language,
                     );
                     state.set_inventory(inventory, warning);
+                    assets.artwork.retain_sources(
+                        state
+                            .inventory
+                            .apps
+                            .iter()
+                            .filter_map(|app| app.icon.clone()),
+                    );
                     if !startup_inventory_reported {
                         // The first inventory names the dock's apps: decode their surfaces
                         // on the startup workers instead of one by one in the first frame.
@@ -2152,6 +2168,16 @@ fn run() -> Result<(), String> {
             }
         }
         let mut refresh_tv_clock = false;
+        if let Some(status) = home_chooser::take_status()
+            && state.home_chooser.as_ref() != Some(&status)
+        {
+            state.home_chooser = Some(status);
+            state.dirty = true;
+        }
+        if webos && !state.loading && home_chooser::take_changed() {
+            state.loading = true;
+            platform.send(Request::Refresh);
+        }
         while let Ok(webhook::Response::Done { title, result }) =
             webhook_service.receiver.try_recv()
         {
@@ -2411,9 +2437,13 @@ fn run() -> Result<(), String> {
                                 pending.extend(state.return_home());
                                 pointer_motion.reset();
                             }
+                            let entering = !focused;
                             focused = true;
                             foreground.confirmed();
                             refresh_tv_clock = true;
+                            if webos && entering {
+                                platform.send(Request::ChooserStatus);
+                            }
                         }
                         state.dirty = true;
                         if webos
