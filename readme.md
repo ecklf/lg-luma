@@ -171,7 +171,11 @@ Available in 19 languages.
 ## Installation
 
 > [!IMPORTANT]
-> Enabling **Quick Start+** (if available) is recommended.
+> This API-enabled release requires [Home Chooser](https://github.com/webosbrew/home-chooser/)
+> to be installed and opened once before installing or updating Luma. Its setup registers the
+> applications permission requested by Luma. If installation reports `Not allowed permission is
+> used`, open Home Chooser and reinstall Luma. Enabling **Quick Start+** (if available) is also
+> recommended.
 
 ### Homebrew Channel
 
