@@ -1527,8 +1527,11 @@ run the packaged `home.sh enable` again to replace its copied recovery/boot file
 from the former scripts keep their method, installation and original stock manifest. Both `home`
 and `fullhome` executable targets are supported; the latter requires matching native lifecycle
 support from #142. Manifest takeover remains limited to webOS
-10/11. The optional `tv-input` subcommand implements the #124 registration/verification contract;
-its Settings integration is still tracked by that separate PR and requires `supportGIP`.
+10/11. The optional `tv-input` subcommand registers Luma in LG's input picker, verifies the
+registration and rolls back an unlisted add. **Settings → System → Show as TV input** runs it
+on the platform worker through Homebrew Channel's root service. Registration is explicit and
+requires the packaged `supportGIP` manifest flag; firmware-specific last-input startup remains
+experimental.
 
 On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies `luma-early`,
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
