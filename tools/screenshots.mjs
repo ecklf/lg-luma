@@ -76,7 +76,10 @@ const captures = weatherIconPreviews
       ['weather-style-no-icon', 'home'],
       ['weather-style-picker', `${weatherPage},down,down,enter`],
       ['weather-setup', 'home,up,down'],
-      ['attributions', 'settings,down,down,down,down,down,right,down,down,down,down,down,enter'],
+      [
+        'attributions',
+        'settings,down,down,down,down,down,right,down,down,down,down,down,down,enter',
+      ],
     ]
   : widgetPreviews
     ? [
