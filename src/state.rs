@@ -24,19 +24,22 @@ pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
 ];
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
+/// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
+pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
+pub const DRAWER_NAME_TOP: f32 = 12.;
+pub const DRAWER_NAME_HEIGHT: f32 = 28.;
 /// Automatic inventory retries before the error shows: with the 6.5 s Luna timeout about 50 s.
 pub const INVENTORY_RETRIES: u32 = 5;
 pub const INVENTORY_RETRY_DELAY: Duration = Duration::from_secs(2);
 pub const HOME_STRIP_LEFT: f32 = 84.;
-// Six favourites in full and the seventh cut off and fading out at the right (Apple TV rows):
-// the strip ends after the sixth tile, so a focused tile never sits in the fade.
+// Six favourites in full inside the glass card, which keeps 24 px around them.
 pub const HOME_STRIP_RIGHT: f32 = 1836.;
 pub const HOME_TILE_WIDTH: f32 = 270.;
 pub const HOME_TILE_PITCH: f32 = 296.4;
-pub const HOME_FADE_LEFT: f32 = 8.;
-pub const HOME_FADE_RIGHT: f32 = 1910.;
+pub const HOME_DOCK_SLOTS: usize = 6;
+pub const HOME_DOCK_PADDING: f32 = 24.;
 pub const BACKGROUND_FADE: f32 = 0.4;
 pub const CYCLE_FADE: f32 = 1.6;
 
@@ -64,6 +67,7 @@ pub enum Target {
     LumaSettings,
     TvSettings,
     InstallUpdate,
+    ConfirmUpdate,
     CheckUpdates,
     Recent(String),
     RecentEmpty,
@@ -84,6 +88,8 @@ pub enum Target {
     RemoveWidget(HomeWidget),
     MoveWidget(HomeWidget),
     DateToggle,
+    GreetingName,
+    GreetingNameReset,
     DateFormat,
     ClockFormat,
     ClockTimeFormat,
@@ -112,6 +118,11 @@ pub enum Target {
     WeatherTemperature,
     WeatherStyle,
     WeatherSize,
+    WeatherShowLocation,
+    WeatherShowIcon,
+    WeatherIcons,
+    Attributions,
+    AttributionText,
     WeatherQuery,
     WeatherSearch,
     WeatherClear,
@@ -153,6 +164,7 @@ pub struct Control {
 
 #[derive(Clone, Debug)]
 pub enum Overlay {
+    UpdateConfirmation { version: String },
     Inputs,
     Settings,
     Options { id: String, restore: Target },
@@ -186,13 +198,17 @@ pub enum Subpage {
     WeatherStyle,
     Language,
     AppSorting,
+    AppDrawerStyle,
     AppDrawer,
     RecentApps,
     TextRendering,
+    WeatherIcons,
+    Attributions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
+    GreetingName,
     Market(HomeWidget),
     Apps,
     Location,
@@ -576,8 +592,12 @@ impl State {
         self.recents.closing_focus = None;
         self.wallpaper_upload = None;
         self.pointer = false;
+        self.hover = None;
         self.pressed = None;
         self.open(0);
+        // A system relaunch reveals Home directly, not the previous app's drawer
+        // closing over it. Ordinary navigation keeps its open/close animation.
+        self.drawer_visibility = 0.;
         pending
     }
 
@@ -619,6 +639,17 @@ impl State {
     pub fn drawer_progress(&self) -> f32 {
         let t = self.drawer_visibility;
         t * t * (3. - 2. * t)
+    }
+
+    /// The fading grid's opacity. With smooth_drawer_fade it is opaque from 70% of the motion
+    /// on: translucent cards cost the GPU their whole backdrop and shadow, so a shorter fade
+    /// keeps the motion's last frames on the opaque path.
+    pub fn drawer_content_alpha(&self) -> f32 {
+        if self.preferences.smooth_drawer_fade {
+            (self.drawer_progress() / 0.7).min(1.)
+        } else {
+            self.drawer_progress()
+        }
     }
 
     pub fn dock_y(&self) -> f32 {
@@ -672,15 +703,12 @@ impl State {
                     && (!drawer || !dock.iter().any(|pinned| pinned.id == app.id))
             })
             .collect();
-        apps.sort_by(|a, b| {
-            let rank = |app: &App| {
-                ids.iter()
-                    .position(|id| id == &app.id)
-                    .unwrap_or(usize::MAX)
-            };
-            rank(a)
-                .cmp(&rank(b))
-                .then_with(|| self.preferences.compare_apps(a, b))
+        apps.sort_by_cached_key(|app| {
+            let rank = ids
+                .iter()
+                .position(|id| id == &app.id)
+                .unwrap_or(usize::MAX);
+            (rank, self.preferences.app_sort_key(app))
         });
         apps
     }
@@ -697,7 +725,7 @@ impl State {
     /// Backfill the six visible dock slots without changing saved favorites.
     pub fn dock_apps(&self) -> Vec<&App> {
         let mut apps = self.favorite_apps();
-        if apps.len() < 6 {
+        if apps.len() < HOME_DOCK_SLOTS {
             let mut remaining: Vec<_> = self
                 .inventory
                 .apps
@@ -707,8 +735,8 @@ impl State {
                         && !apps.iter().any(|pinned| pinned.id == app.id)
                 })
                 .collect();
-            remaining.sort_by(|a, b| self.preferences.compare_apps(a, b));
-            apps.extend(remaining.into_iter().take(6 - apps.len()));
+            remaining.sort_by_cached_key(|app| self.preferences.app_sort_key(app));
+            apps.extend(remaining.into_iter().take(HOME_DOCK_SLOTS - apps.len()));
         }
         apps
     }
@@ -730,20 +758,42 @@ impl State {
                     SETTINGS_BOTTOM_PADDING
                 }
             } else if self.page == Page::Apps {
+                // Scroll card-only hit regions far enough to reveal their names too.
                 DRAWER_PADDING
+                    + if self.preferences.show_drawer_app_names {
+                        DRAWER_NAME_TOP + DRAWER_NAME_HEIGHT
+                    } else {
+                        0.
+                    }
             } else {
                 12.
             }
     }
 
+    /// The favourites' glass card: their tiles scroll, draw and take pointer input only inside it.
     pub fn favorites_viewport(&self) -> Rect {
+        // dock_apps backfills from all visible apps. For pointer/wheel events we
+        // only need the number of occupied slots, not their sorted order.
+        let slots = self
+            .inventory
+            .apps
+            .iter()
+            .filter(|app| !self.preferences.hidden.contains(&app.id))
+            .take(HOME_DOCK_SLOTS)
+            .count();
+        self.dock_viewport_for(slots)
+    }
+
+    pub fn dock_viewport_for(&self, count: usize) -> Rect {
         let content = self.content_viewport();
-        let left = if self.home_scroll > 0. {
-            HOME_FADE_LEFT
+        let tiles = if (1..HOME_DOCK_SLOTS).contains(&count) {
+            HOME_TILE_WIDTH + (count - 1) as f32 * HOME_TILE_PITCH
         } else {
-            0.
+            // Retain the six-slot viewport for overflow and the loading/empty UI.
+            HOME_STRIP_RIGHT - HOME_STRIP_LEFT
         };
-        Rect::new(left, content.y, HOME_FADE_RIGHT - left, content.h)
+        let width = tiles + 2. * HOME_DOCK_PADDING;
+        Rect::new((1920. - width) / 2., content.y, width, content.h)
     }
 
     pub fn apps_viewport(&self) -> Rect {
@@ -767,6 +817,20 @@ impl State {
         Rect::new(620., 244.8, 1160., content.y + content.h - 244.8)
     }
 
+    pub fn attributions_viewport(&self) -> Rect {
+        Rect::new(640., 164.8, 1120., 1080. - 164.8 - SETTINGS_BOTTOM_PADDING)
+    }
+
+    fn scroll_attributions(&mut self, controls: &[Control], delta: f32) {
+        let viewport = self.attributions_viewport();
+        let height = controls
+            .iter()
+            .find(|control| control.target == Target::AttributionText)
+            .map_or(viewport.h, |control| control.rect.h);
+        self.scroll = (self.scroll + delta).clamp(0., (height - viewport.h).max(0.));
+        self.dirty = true;
+    }
+
     pub fn hit_test(&self, controls: &[Control], x: f32, y: f32) -> Option<Target> {
         controls
             .iter()
@@ -779,8 +843,9 @@ impl State {
                 {
                     return false;
                 }
-                let viewport = if (self.page == Page::Home
-                    && matches!(control.target, Target::App(_)))
+                let viewport = if control.target == Target::AttributionText {
+                    self.attributions_viewport()
+                } else if (self.page == Page::Home && matches!(control.target, Target::App(_)))
                     || matches!(control.target, Target::DockApp(_))
                 {
                     self.favorites_viewport()
@@ -806,6 +871,16 @@ impl State {
         x: i32,
         y: i32,
     ) -> bool {
+        if self.page == Page::Settings
+            && self.subpage == Some(Subpage::Attributions)
+            && self.overlay.is_none()
+        {
+            if position.is_none_or(|(x, y)| self.attributions_viewport().contains(x, y)) {
+                self.scroll_attributions(controls, -y as f32 * 90.);
+                self.pointer = true;
+            }
+            return false;
+        }
         let backgrounds =
             self.page == Page::Settings && self.section == 1 && self.subpage.is_none();
         if self.managing_apps()
@@ -1056,7 +1131,7 @@ impl State {
             ) {
                 self.scroll = 0.;
             } else if control.scrollable
-                && !matches!(self.focus, Target::DockApp(_))
+                && !matches!(self.focus, Target::DockApp(_) | Target::AttributionText)
                 && self.page != Page::Home
             {
                 let top = if self.managing_apps() {
@@ -1138,7 +1213,6 @@ impl State {
         let Some(id) = next else {
             return false;
         };
-        self.preferences.splash_background = Some(self.preferences.splash_background().to_owned());
         if self.preferences.reduced_motion {
             self.previous_background = None;
         } else {
@@ -1348,9 +1422,21 @@ impl State {
                 self.subpage = Some(Subpage::Weather);
                 Target::WeatherStyle
             }
+            Some(Subpage::WeatherIcons) => {
+                self.subpage = Some(Subpage::WeatherStyle);
+                Target::WeatherIcons
+            }
+            Some(Subpage::Attributions) => Target::Attributions,
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
-            Some(Subpage::AppSorting) => Target::Setting(10),
+            Some(Subpage::AppSorting) => {
+                self.subpage = Some(Subpage::AppDrawer);
+                Target::Setting(10)
+            }
+            Some(Subpage::AppDrawerStyle) => {
+                self.subpage = Some(Subpage::AppDrawer);
+                Target::Setting(15)
+            }
             Some(Subpage::AppDrawer) => Target::Setting(13),
             Some(Subpage::RecentApps) => Target::Setting(12),
             None => Target::Sidebar(self.section),
@@ -1364,6 +1450,19 @@ impl State {
         self.dirty = true;
         if self.recents_open() {
             return self.recent_direction(direction);
+        }
+        if self.overlay.is_none()
+            && self.page == Page::Settings
+            && self.subpage == Some(Subpage::Attributions)
+            && self.focus == Target::AttributionText
+        {
+            match direction {
+                Direction::Up => self.scroll_attributions(controls, -180.),
+                Direction::Down => self.scroll_attributions(controls, 180.),
+                Direction::Left => self.close_subpage(),
+                Direction::Right => {}
+            }
+            return vec![];
         }
         if self.overlay.is_none()
             && self.page == Page::Settings
@@ -1513,10 +1612,10 @@ impl State {
                             .get(index.min(self.apps().len().saturating_sub(1)))
                             .map_or_else(|| self.focus.clone(), |app| Target::App(app.id.clone())),
                         Direction::Left => {
-                            Target::DockApp(apps[index.saturating_sub(1)].id.clone())
+                            Target::DockApp(apps[(index + apps.len() - 1) % apps.len()].id.clone())
                         }
                         Direction::Right => {
-                            Target::DockApp(apps[(index + 1).min(apps.len() - 1)].id.clone())
+                            Target::DockApp(apps[(index + 1) % apps.len()].id.clone())
                         }
                     };
                     if matches!(direction, Direction::Up) {
@@ -1616,9 +1715,9 @@ impl State {
                     match direction {
                         Direction::Left | Direction::Right => {
                             let next = if matches!(direction, Direction::Left) {
-                                index.saturating_sub(1)
+                                (index + apps.len() - 1) % apps.len()
                             } else {
-                                (index + 1).min(apps.len() - 1)
+                                (index + 1) % apps.len()
                             };
                             let id = apps[next].id.clone();
                             self.focus(Target::App(id), controls);
@@ -1631,6 +1730,7 @@ impl State {
                             },
                             controls,
                         ),
+                        Direction::Down if self.drawer_apps().is_empty() => {}
                         Direction::Down => {
                             self.open(1);
                             self.focus = self.first_content();
@@ -1644,12 +1744,25 @@ impl State {
                     Some(&[Target::MarketSymbol(kind), Target::MarketCurrency])
                 }
                 Some(Subpage::Market(kind)) => Some(&[Target::MarketSymbol(kind)]),
-                Some(Subpage::Greeting) => Some(&[Target::DateToggle, Target::DateFormat]),
+                Some(Subpage::Greeting) => Some(&[
+                    Target::DateToggle,
+                    Target::DateFormat,
+                    Target::GreetingName,
+                    Target::GreetingNameReset,
+                ]),
                 Some(Subpage::Weather) => Some(&[
                     Target::WeatherLocation,
                     Target::WeatherTemperature,
                     Target::WeatherStyle,
                     Target::WeatherSize,
+                ]),
+                Some(Subpage::WeatherStyle) => Some(&[
+                    Target::WeatherShowLocation,
+                    Target::WeatherShowIcon,
+                    Target::WeatherIcons,
+                    Target::Choice(0),
+                    Target::Choice(1),
+                    Target::Choice(2),
                 ]),
                 Some(Subpage::Clock) => Some(&[Target::ClockFormat, Target::ClockTimeFormat]),
                 _ => None,
@@ -1676,9 +1789,11 @@ impl State {
                             Target::ClockFormat
                                 | Target::ClockTimeFormat
                                 | Target::DateFormat
+                                | Target::GreetingName
                                 | Target::WeatherLocation
                                 | Target::WeatherTemperature
                                 | Target::WeatherStyle
+                                | Target::WeatherIcons
                                 | Target::MarketSymbol(_)
                                 | Target::MoveWidget(_)
                         ) =>
@@ -1697,9 +1812,10 @@ impl State {
                         | Subpage::Temperature
                         | Subpage::TextRendering
                         | Subpage::AppSorting
-                        | Subpage::AppDrawer,
+                        | Subpage::AppDrawerStyle,
                     ) => 2,
                     Some(Subpage::RecentApps) => crate::model::RecentAppsBehavior::ALL.len(),
+                    Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::Language) => Language::ALL.len(),
                     Some(Subpage::DateFormat) => crate::model::DateFormat::ALL.len(),
@@ -1807,16 +1923,24 @@ impl State {
             }
             if matches!(
                 self.focus,
-                Target::Setting(0 | 1 | 4 | 7 | 10)
+                Target::Setting(0 | 1 | 4 | 7 | 10 | 13 | 15)
                     | Target::Widget(_)
                     | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
                     | Target::WeatherStyle
+                    | Target::Attributions
             ) && matches!(direction, Direction::Right)
             {
                 return self.activate();
+            }
+            if self.subpage == Some(Subpage::AppDrawer)
+                && matches!(self.focus, Target::Setting(_))
+                && matches!(direction, Direction::Left)
+            {
+                self.close_subpage();
+                return vec![];
             }
             if matches!(self.focus, Target::Setting(_)) && matches!(direction, Direction::Right) {
                 return vec![];
@@ -1939,12 +2063,12 @@ impl State {
                     // Its grid index still defines the route; reveal_focus then
                     // scrolls it into view, without letting the fixed nav steal Up.
                     let next = match direction {
-                        Direction::Left => {
-                            Some(Target::App(apps[index.saturating_sub(1)].id.clone()))
-                        }
-                        Direction::Right => Some(Target::App(
-                            apps[(index + 1).min(apps.len() - 1)].id.clone(),
+                        Direction::Left => Some(Target::App(
+                            apps[(index + apps.len() - 1) % apps.len()].id.clone(),
                         )),
+                        Direction::Right => {
+                            Some(Target::App(apps[(index + 1) % apps.len()].id.clone()))
+                        }
                         Direction::Up if index < APPS_COLUMNS => {
                             let target = self
                                 .dock_apps()
@@ -2259,7 +2383,7 @@ impl State {
             }
             if matches!(
                 self.keyboard_field,
-                TextField::InputName | TextField::Market(_)
+                TextField::InputName | TextField::GreetingName | TextField::Market(_)
             ) {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
@@ -2288,7 +2412,7 @@ impl State {
                 self.weather.edit(query);
             } else if matches!(
                 self.keyboard_field,
-                TextField::InputName | TextField::Market(_)
+                TextField::InputName | TextField::GreetingName | TextField::Market(_)
             ) {
                 self.input_name.pop();
             } else {
@@ -2318,6 +2442,14 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if self.keyboard_field == TextField::GreetingName {
+            let name = clean_input_name(&std::mem::take(&mut self.input_name));
+            if !name.is_empty() && self.preferences.greeting_name != name {
+                self.preferences.greeting_name = name;
+                return vec![Effect::Save];
+            }
+            return vec![];
+        }
         if let TextField::Market(kind) = self.keyboard_field {
             let draft = std::mem::take(&mut self.input_name);
             if draft.trim().is_empty() {
@@ -2432,7 +2564,7 @@ impl State {
             self.weather.edit(query);
         } else if matches!(
             self.keyboard_field,
-            TextField::InputName | TextField::Market(_)
+            TextField::InputName | TextField::GreetingName | TextField::Market(_)
         ) {
             self.input_name = query;
         } else {
@@ -2446,13 +2578,17 @@ impl State {
         match self.keyboard_field {
             TextField::Location => &self.weather.query,
             TextField::InputName => &self.input_name,
+            TextField::GreetingName => &self.input_name,
             TextField::Market(_) => &self.input_name,
             TextField::Apps => &self.query,
         }
     }
     pub fn open_keyboard(&mut self, field: TextField) {
         self.keyboard_field = field;
-        if matches!(field, TextField::InputName | TextField::Market(_)) {
+        if matches!(
+            field,
+            TextField::InputName | TextField::GreetingName | TextField::Market(_)
+        ) {
             // The TV keyboard starts empty, so a new name replaces the old one.
             self.input_name.clear();
         }
@@ -2465,6 +2601,7 @@ impl State {
             self.focus = match field {
                 TextField::Location => Target::WeatherQuery,
                 TextField::InputName => Target::InputRename,
+                TextField::GreetingName => Target::GreetingName,
                 TextField::Market(kind) => Target::MarketSymbol(kind),
                 TextField::Apps => Target::Search,
             };
@@ -2493,6 +2630,7 @@ impl State {
         match self.keyboard_field {
             TextField::Location => Target::WeatherSearch,
             TextField::InputName => Target::InputRename,
+            TextField::GreetingName => Target::GreetingName,
             TextField::Market(kind) => Target::MarketSymbol(kind),
             TextField::Apps => Target::Search,
         }
@@ -2653,6 +2791,38 @@ impl State {
                     self.panel_started = Some(Instant::now());
                 }
             }
+            Target::WeatherShowLocation => {
+                self.preferences
+                    .edit_weather(self.active_weather, |config| {
+                        config.show_location = !config.show_location;
+                    });
+                return vec![Effect::Save];
+            }
+            Target::WeatherShowIcon => {
+                self.preferences
+                    .edit_weather(self.active_weather, |config| {
+                        config.show_icon = !config.show_icon;
+                    });
+                return vec![Effect::Save];
+            }
+            Target::WeatherIcons => {
+                self.subpage = Some(Subpage::WeatherIcons);
+                self.focus = Target::Choice(
+                    self.preferences
+                        .weather_settings(self.active_weather)
+                        .icons
+                        .index(),
+                );
+                self.scroll = 0.;
+                self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+            }
+            Target::Attributions => {
+                self.subpage = Some(Subpage::Attributions);
+                self.focus = Target::AttributionText;
+                self.scroll = 0.;
+                self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+            }
+            Target::AttributionText => {}
             Target::WeatherQuery => self.open_keyboard(TextField::Location),
             Target::DateToggle => {
                 self.preferences.show_date = !self.preferences.show_date;
@@ -2703,6 +2873,14 @@ impl State {
                 }
             }
             Target::InputRename => self.open_keyboard(TextField::InputName),
+            Target::GreetingName => self.open_keyboard(TextField::GreetingName),
+            Target::GreetingNameReset => {
+                self.focus = Target::GreetingName;
+                if !self.preferences.greeting_name.is_empty() {
+                    self.preferences.greeting_name.clear();
+                    return vec![Effect::Save];
+                }
+            }
             Target::WidgetCell(cell) if cell < HOME_GRID_CELLS => {
                 if let Some(widget) = WidgetPosition::from_cell(cell)
                     .and_then(|position| self.preferences.widget_at(position))
@@ -2810,6 +2988,29 @@ impl State {
                     && let Some(version) = &self.available_update
                 {
                     let version = version.clone();
+                    if crate::update::requires_home_chooser_confirmation(
+                        env!("CARGO_PKG_VERSION"),
+                        &version,
+                    ) {
+                        self.overlay = Some(Overlay::UpdateConfirmation { version });
+                        self.focus = Target::CloseDialog;
+                        self.pressed = None;
+                        self.panel_started = None;
+                        return vec![];
+                    }
+                    self.update = crate::update::InstallStatus::Downloading(0);
+                    return vec![Effect::UpdateDownload(version)];
+                }
+            }
+            Target::ConfirmUpdate => {
+                if !self.update_busy()
+                    && let Some(Overlay::UpdateConfirmation { version }) = &self.overlay
+                    && self.available_update.as_ref() == Some(version)
+                {
+                    let version = version.clone();
+                    self.overlay = None;
+                    self.focus = Target::InstallUpdate;
+                    self.pressed = None;
                     self.update = crate::update::InstallStatus::Downloading(0);
                     return vec![Effect::UpdateDownload(version)];
                 }
@@ -2899,8 +3100,22 @@ impl State {
             }
             Target::Setting(index) => {
                 match index {
+                    14 => {
+                        self.preferences.show_drawer_app_names =
+                            !self.preferences.show_drawer_app_names
+                    }
+                    SMOOTH_DRAWER_FADE_SETTING => {
+                        self.preferences.smooth_drawer_fade = !self.preferences.smooth_drawer_fade
+                    }
                     13 => {
                         self.subpage = Some(Subpage::AppDrawer);
+                        self.focus = Target::Setting(15);
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return vec![];
+                    }
+                    15 => {
+                        self.subpage = Some(Subpage::AppDrawerStyle);
                         self.focus = Target::Choice(usize::from(
                             self.preferences.app_drawer_style
                                 == crate::model::AppDrawerStyle::Minimal,
@@ -2996,11 +3211,6 @@ impl State {
                         Some((self.preferences.background.clone(), Instant::now()));
                     self.background_fade = BACKGROUND_FADE;
                 }
-                self.preferences.splash_background = Some(if crate::wallpapers::valid_id(&id) {
-                    self.preferences.splash_background().to_owned()
-                } else {
-                    id.clone()
-                });
                 self.preferences.background = id;
                 self.preferences.wallpaper_changed = unix_now();
                 self.back();
@@ -3058,12 +3268,20 @@ impl State {
                         };
                     }
                     Some(Subpage::WeatherStyle) => {
-                        self.preferences
-                            .edit_weather(self.active_weather, |config| {
-                                config.style = crate::model::WeatherStyle::ALL[index.min(2)]
-                            });
+                        self.preferences.set_weather_widget_style(
+                            self.active_weather,
+                            crate::model::WeatherStyle::ALL
+                                [index.min(crate::model::WeatherStyle::ALL.len() - 1)],
+                        );
                     }
-                    Some(Subpage::AppDrawer) => {
+                    Some(Subpage::WeatherIcons) => {
+                        let Some(style) = crate::model::WeatherIconStyle::ALL.get(index) else {
+                            return vec![];
+                        };
+                        self.preferences
+                            .edit_weather(self.active_weather, |config| config.icons = *style);
+                    }
+                    Some(Subpage::AppDrawerStyle) => {
                         self.preferences.app_drawer_style =
                             crate::model::AppDrawerStyle::ALL[index.min(1)];
                     }
@@ -3124,8 +3342,10 @@ impl State {
                         | Subpage::Market(_)
                         | Subpage::Greeting
                         | Subpage::Clock
+                        | Subpage::AppDrawer
                         | Subpage::Weather
-                        | Subpage::Shortcuts,
+                        | Subpage::Shortcuts
+                        | Subpage::Attributions,
                     ) => {
                         return vec![];
                     }
@@ -3270,6 +3490,7 @@ impl State {
                 "Clear" => match self.keyboard_field {
                     TextField::Location => self.weather.edit(String::new()),
                     TextField::InputName => self.input_name.clear(),
+                    TextField::GreetingName => self.input_name.clear(),
                     TextField::Market(_) => self.input_name.clear(),
                     TextField::Apps => self.query.clear(),
                 },
@@ -3294,6 +3515,12 @@ impl State {
         }
         if let Some(overlay) = self.overlay.take() {
             self.panel_started = None;
+            if matches!(overlay, Overlay::UpdateConfirmation { .. }) {
+                self.focus = Target::InstallUpdate;
+                self.pressed = None;
+                self.reconcile_focus();
+                return vec![];
+            }
             if let Overlay::WidgetCatalog { restore, .. } = overlay {
                 self.focus = restore;
                 self.pressed = None;

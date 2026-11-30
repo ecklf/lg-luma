@@ -206,6 +206,20 @@ test('the loading screen ends after 90 s at the latest', () => {
   assert.equal(tv.shown(), 0);
 });
 
+test('a QML creation failure does not interrupt early Home launch or key delivery', () => {
+  const tv = compositor({ window: true });
+  tv.context.Qt.createQmlObject = () => {
+    throw new Error('QML context unavailable');
+  };
+  tv.boot(false);
+  tv.front('');
+  assert.equal(tv.prepares.length, 1);
+  tv.early(true);
+  assert.deepEqual(tv.calls, ['/launch com.webos.app.home']);
+  assert.equal(tv.context.lumaHomeKey(1, true, false), 0);
+  assert.equal(tv.shown(), 0);
+});
+
 test('ordinary Home takeover never overrides Back/Exit', () => {
   const tv = compositor({ inputOverride: false });
   tv.boot(true);

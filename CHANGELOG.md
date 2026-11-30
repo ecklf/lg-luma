@@ -1,5 +1,190 @@
 # lg-luma
 
+## 3.13.5
+
+### Patch Changes
+
+- aa007ba: Reduce the CPU time needed to sort apps and compose the drawer while navigating.
+- c337da1: Start the launcher faster by storing consecutive fallback glyphs with identical advance widths as ranges. Existing font metric files remain readable.
+- af1da29: Shorten the main-thread pause when Luma prepares a new shadow. GLES 3 TVs upload a single coverage channel for each shadow and reuse the existing white color when sampling it.
+- 486d52c: Keep animated draw commands aligned when calculating partial redraw damage, and transfer ownership of the rendered scene to the damage tracker instead of cloning it.
+- 702f77d: Use the verified specialized paint shaders by default on the Mali-TDVX GLES 3.2 driver, while keeping the explicit environment override.
+- 55b5249: Keep the app drawer animation at 60 fps on webOS 5 TVs: the drawer grid now turns fully opaque at 70% of its motion, so the last frames take the opaque drawing path. Settings → App drawer → Smoother animation (on by default) restores the full-length fade when turned off.
+- dadf3fe: Keep the drawer's fade at 60 fps more often on webOS 5 Mali TVs: translucent cards, shapes and app icons now draw their fully covered interior without the per-pixel edge distance, and app icons on a rounded or fading card no longer fall back to the general paint shader.
+
+## 3.13.4
+
+### Patch Changes
+
+- 4d30020: Keep the first favorite focused when returning Home by ignoring the initial restored pointer position and suppressing hover for 750 ms during the foreground handoff, including continued Magic Pointer movement. Remote navigation and pointer clicks remain immediate. Also restore Home when a remote key arrives before window focus.
+
+## 3.13.3
+
+### Patch Changes
+
+- f8f7eba: Restore favorite focus on Home returns, reorder General settings, clarify drawer labels and icons, and simplify the Attributions action. Refresh inputs on native EIM notifications and preserve polling deadlines across interactions.
+
+## 3.13.2
+
+### Patch Changes
+
+- b3f7115: Handle native app lifecycle registration explicitly for ordinary and Home Chooser launches, returning to the Home scene on relaunch while preserving legacy LG Home takeover paths.
+- b7aec89: Prevent uninstalling Home Chooser through Luma or its privileged helper.
+- 9f7da39: Fix the native startup black screen caused by duplicate lifecycle bus-name registration by sharing SDL/libhelpers' existing app connection.
+
+## 3.13.1
+
+### Patch Changes
+
+- ea94e4d: Switch to Settings → Apps faster on webOS TVs: draws entirely outside the current clip (rows scrolled out of a list) are no longer submitted, and the app cards there are grouped like the drawer's.
+- d0149ba: Handle the native foreground Home key in ordinary Luma launches as well as legacy Home takeover. Home returns directly from Apps, Settings or an overlay to Luma's Home tab, and stays there at the root, without requiring the Home Chooser launcher API.
+- 5866c28: Open the app options menu and Settings subpages without a first-frame stutter on webOS TVs: their labels are prepared while the launcher is idle. When a shadow finishes its idle preparation, only that shadow is redrawn instead of every shadow on screen, and drawer logos load before those of the Settings sections.
+
+## 3.13.0
+
+### Minor Changes
+
+- 3ff03c5: Enable native relaunch handling for Luma selected through Home Chooser, suppress the native splash, and document migration from the standalone takeover scripts. Home Chooser manages stock-Home suppression; Luma retains its existing Homebrew Channel platform integration.
+
+  Home Chooser remains optional. Luma does not declare its applications API permission or require it for installation.
+
+### Patch Changes
+
+- 69eae29: Require explicit confirmation before an in-app upgrade from Luma v1, v2 or v3 to v4 or later. Default to Close and explain the Home Chooser migration steps before downloading.
+
+## 3.12.1
+
+### Patch Changes
+
+- 3085234: Default unconfigured weather widgets to the One line layout below Greeting without changing saved styles or positions. Retry weather more quickly when the network is unavailable during startup, using bounded backoff until the first reading succeeds.
+
+## 3.12.0
+
+### Minor Changes
+
+- 4f6a4ad: Add per-widget location-name visibility, a Show icon toggle and weather icon style settings. Default to Kuankuan, with Breezy, Lucide and Kickstand alternatives, preserving saved choices and reflecting appearance settings in layout previews. Add a read-only, scrollable System → Attributions page and bundle the new artwork's licenses and editable sources.
+
+## 3.11.1
+
+### Patch Changes
+
+- 65dfa47: Center the app move arrows inside their indicator badge.
+
+## 3.11.0
+
+### Minor Changes
+
+- 4e2617a: Wrap left/right navigation between the first and last app in favorites and the app drawer by default, without a setting.
+
+### Patch Changes
+
+- af1da29: Shorten the main-thread pause when Luma prepares a new shadow. GLES 3 TVs upload a single coverage channel for each shadow and reuse the existing white color when sampling it.
+
+## 3.10.1
+
+### Patch Changes
+
+- 8b23549: Restore bright glass settings highlights and apply text tint directly in the fragment shader, with contrast coverage for popup actions as well as settings.
+
+## 3.10.0
+
+### Minor Changes
+
+- 8e73bc6: Show USB storage reported by webOS in Inputs, with naming and visibility controls. Selecting storage rechecks its presence and opens an installed LG media browser rather than treating USB as an HDMI source. TV discovery and media opening still need hardware verification across firmware versions.
+
+### Patch Changes
+
+- 867cd5b: Keep focused settings labels readable with an opaque dark fill, light text and icons, and a clear white outline instead of a bright white focus fill.
+
+## 3.9.0
+
+### Minor Changes
+
+- cbd2d76: Center the Home dock and size it to fit when it contains one to five apps. App cards keep their usual size and spacing.
+
+### Patch Changes
+
+- cbd2d76: Keep the selected Home dock tile and widgets in place when pressing Down would open an empty app drawer.
+
+## 3.8.3
+
+### Patch Changes
+
+- 48bc9e0: Bundle only the Midnight wallpaper and make it the default. Existing selections of removed bundled wallpapers fall back to Midnight while uploaded backgrounds and rotation remain supported.
+- a62a16b: Remove the obsolete wallpaper WebAssembly runtime and foreground PNGs from cached assets and native packages.
+- 50cda86: Replace wallpaper-matched launch splashes with one dark-gray splash featuring the centered Luma logo. Remove dynamic splash updates and per-wallpaper splash assets.
+
+## 3.8.2
+
+### Patch Changes
+
+- 4f6f39a: Smoother first opening of Settings and its sections on TVs: their images, logos and text are prepared in small steps while Home is idle.
+- 297acdc: Less CPU per frame on TVs: logo, text and paint draws keep their attribute setup in vertex array objects, and card logos are drawn after all faces so the GPU program switches far less often.
+- 279ee57: Add an opt-in native paint shader path for faster drawer animations. Set `LUMA_PAINT_SHADERS=1` to enable it.
+- 07bd338: Reject malformed decoded-image caches and reload the source image, preserving Liquid Glass atlas dimensions and bounding cache allocations.
+- a681a4e: Faster TV startup: the dock's surfaces decode on the startup workers, and large decoded startup images are reused between launches.
+
+## 3.8.1
+
+### Patch Changes
+
+- b22b4fc: Pace animations when VSync is unavailable so headless rendering and scripted captures allow exit animations to finish.
+
+## 3.8.0
+
+### Minor Changes
+
+- bd418ae: Add SDL game controller navigation, including PS5 DualSense where recognized by the TV backend, with D-pad/left-stick navigation, OK and Back holds, Options, and hot-plug handling.
+
+### Patch Changes
+
+- 7de7cfc: Cheaper drawer shadows and fewer draw calls on TVs: shadows are drawn from precomputed coverage textures prepared while idle, and card shadows and borders share GPU batches.
+
+## 3.7.0
+
+### Minor Changes
+
+- d9511c1: Add a Show app names setting under General, off by default. Enable it for selected drawer app labels, or leave it off to retain the original compact spacing and scroll padding.
+- a21485b: Show the selected app's name beneath its card in the app drawer, with more space between rows and without adding labels to favorites. Keep the last row's name visible with bottom padding when scrolling.
+
+### Patch Changes
+
+- 83b3bb5: Faster startup on TVs: the first scene's images decode on worker threads while SDL, the window and the shaders start, and linked shader programs are reused between launches.
+- 81dcdf4: Smoother app drawer and Settings on single-core TV GPUs: shadows and borders skip pixels that cannot change, opaque faces let the GPU discard hidden fragments, the glass interior takes a shorter shader path, and redundant GL state changes are skipped.
+- a288544: Smoother first app drawer opening on TVs: bundled surfaces decode in the background and logos load while Home is idle. Shared surface paths decode only once, with bounded buffering while Luma is hidden or animating.
+- b5f33fe: Stop showing the Home Opening toast when launching an app or Device settings on TV, while keeping desktop preview notices.
+- 53ca20c: Ask for the app inventory once per Home press instead of twice.
+- 2fda3d7: Round font sizes down to whole physical pixels before text layout and outline scaling, preserving fitted text bounds. Add a diagnostic override for comparing the existing fractional sizes; TV sharpness still needs matched hardware captures.
+
+## 3.6.2
+
+### Patch Changes
+
+- 9664872: Retry Home lifecycle registration after a release change or an old empty fallback marker, so an earlier focus failure does not keep forcing slow full restarts after updates. If a retry still fails to regain focus, preserve the restart safety fallback for that Luma version.
+
+## 3.6.1
+
+### Patch Changes
+
+- a137e43: Keep Home-replacement preload launches hidden instead of interrupting the active app or HDMI input. Ordinary Home relaunches continue to show and raise Luma.
+
+## 3.6.0
+
+### Minor Changes
+
+- 0bd2ad1: Restore the locally saved greeting name, with Name and Clear name controls in the Greeting widget settings and personalized greetings throughout the day.
+
+### Patch Changes
+
+- f87b78c: Keep hidden Apps and Settings rendering demand-driven instead of preparing them on the SDL thread after inventory refreshes, where they could delay Home relaunches and input. Return directly to Home without replaying the previous drawer's closing animation.
+
+## 3.5.1
+
+### Patch Changes
+
+- 2ac0eda: Keep the Home favourites inside their glass card. The cut-off neighbouring tile no longer shows beside the card, and the space beside it no longer takes clicks or wheel input; the app drawer's peek below now shows that more apps follow.
+- 706b19b: Show live stock and crypto symbol edits with the TV keyboard, and accept Yahoo Finance index symbols such as ^GSPC.
+
 ## 3.5.0
 
 ### Minor Changes

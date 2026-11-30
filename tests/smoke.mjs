@@ -24,6 +24,7 @@ const temporary = await fs.mkdtemp(path.join(out, 'smoke-'));
 try {
   const preferences = path.join(temporary, 'preferences.json');
   await fs.writeFile(preferences, '{}');
+  const fixedTime = ['--time', '2026-10-21T20:41:00+02:00'];
   const scenario = async (name, script, extra = [], frames = 90, environment = {}) => {
     const screenshot = path.join(out, `${name}.png`);
     const dump = path.join(temporary, `${name}.json`);
@@ -43,6 +44,8 @@ try {
         dump,
         '--diagnostics',
         diagnostics,
+        // Greeting assertions must not depend on the runner's clock or timezone.
+        ...(extra.includes('--time') ? [] : fixedTime),
         ...extra,
       ],
       environment,
@@ -93,12 +96,88 @@ try {
   assert.ok(!home.ui_text.includes('Favorites'));
   assert.ok(home.ui_text.some((value) => value.startsWith('Good evening')));
   assert.ok(home.render.capture.glass_surfaces >= 3);
+  assert.equal(home.render.capture.font_size_snapping, true);
+  const fractionalHome = await scenario('home-fractional-fonts', 'home', [], 90, {
+    LUMA_FONT_SIZE_SNAP: '0',
+  });
+  assert.equal(fractionalHome.render.capture.font_size_snapping, false);
+  assert.equal(fractionalHome.render.last_presented.font_size_snapping, false);
+  assert.deepEqual(fractionalHome.ui_text, home.ui_text);
+  assert.notDeepEqual(
+    await fs.readFile(path.join(out, 'home.png')),
+    await fs.readFile(path.join(out, 'home-fractional-fonts.png')),
+    'Whole-pixel sizing must affect the rendered framebuffer',
+  );
   assert.equal(home.render.capture.glass_backdrop_sampling, true);
   const fallback = await scenario('glass-fallback', 'home', [], 90, { LUMA_GLASS: '0' });
   assert.equal(fallback.render.capture.glass_backdrop_sampling, false);
   const gles = await scenario('glass-gles', 'home', [], 90, { LUMA_GLES: '1' });
   assert.match(gles.render.graphics.version, /OpenGL ES/);
   assert.equal(gles.render.capture.glass_backdrop_sampling, true);
+  // #350: preserve bright glass and verify actual dark glyphs, not just scene colors.
+  await fs.writeFile(preferences, JSON.stringify({ language: 'it' }));
+  for (const [name, script, label, environment] of [
+    ['settings-focus', 'settings', { left: 184, top: 188, width: 330, height: 25 }, {}],
+    [
+      'settings-focus-gles',
+      'settings',
+      { left: 184, top: 188, width: 330, height: 25 },
+      { LUMA_GLES: '1' },
+    ],
+    [
+      'settings-row-focus-fallback',
+      'settings,right',
+      { left: 704, top: 186, width: 300, height: 32 },
+      { LUMA_GLASS: '0' },
+    ],
+    [
+      'corner-focus-gles',
+      'home,up,right,right,enter',
+      { left: 1564, top: 154, width: 252, height: 32 },
+      { LUMA_GLES: '1' },
+    ],
+    [
+      'corner-focus-analytic-gles',
+      'home,up,right,right,enter',
+      { left: 1564, top: 154, width: 252, height: 32 },
+      { LUMA_GLES: '1', LUMA_MSAA: '0' },
+    ],
+    [
+      'corner-device-focus-fallback',
+      'home,up,right,right,enter,down',
+      { left: 1564, top: 238, width: 252, height: 32 },
+      { LUMA_GLASS: '0' },
+    ],
+    [
+      'wallpaper-action-focus-gles',
+      `${backgroundsPage},enter`,
+      { left: 1072, top: 292, width: 350, height: 28 },
+      { LUMA_GLES: '1' },
+    ],
+  ]) {
+    const focused = await scenario(name, script, [], 90, environment);
+    assert.ok(
+      focused.ui_text.includes(name.startsWith('corner-') ? 'Impostazioni launcher' : 'Generale'),
+    );
+    const { data } = await sharp(path.join(out, `${name}.png`))
+      .extract(label)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let dark = 0;
+    let light = 0;
+    for (let offset = 0; offset < data.length; offset += 3) {
+      const channels = data.subarray(offset, offset + 3);
+      if (channels.every((value) => value < 100)) dark++;
+      if (channels.every((value) => value > 180)) light++;
+    }
+    assert.ok(
+      light > (label.width * label.height) / 2,
+      `${name}: glass highlight must stay bright`,
+    );
+    assert.ok(dark > 100, `${name}: focused label must have visible dark glyph interiors`);
+  }
+  await fs.writeFile(preferences, '{}');
   const drawer = await scenario('drawer', 'home,down');
   assert.equal(drawer.page, 'Apps');
   const drawerClosed = await scenario('drawer-closed', 'home,right,down,back');
@@ -265,14 +344,11 @@ try {
     assert.ok(allApps.apps.includes(id));
   }
   const settings = await scenario('settings', `${backgroundsPage},down,enter,enter`);
-  assert.equal(settings.preferences.background, 'forest');
+  assert.equal(settings.preferences.background, 'midnight');
   const saved = await scenario('saved', 'home,hold,right,back');
-  assert.equal(saved.preferences.background, 'forest');
+  assert.equal(saved.preferences.background, 'midnight');
   assert.deepEqual(saved.preferences.favorites.slice(0, 2), ['youtube.leanback.v4', 'netflix']);
-  const upload = await scenario(
-    'wallpaper-upload',
-    `${backgroundsPage},up,up,up,enter,await-upload`,
-  );
+  const upload = await scenario('wallpaper-upload', `${backgroundsPage},up,enter,await-upload`);
   assert.equal(upload.modal, true);
   assert.equal(upload.focus, 'CloseDialog');
   assert.ok(upload.ui_text.includes('Upload'));
@@ -286,7 +362,7 @@ try {
   );
   const uploadClosed = await scenario(
     'wallpaper-upload-closed',
-    `${backgroundsPage},up,up,up,enter,await-upload,back`,
+    `${backgroundsPage},up,enter,await-upload,back`,
   );
   assert.equal(uploadClosed.modal, false);
   assert.equal(uploadClosed.focus, 'UploadWallpaper');
@@ -300,17 +376,17 @@ try {
     .jpeg()
     .toFile(path.join(customDirectory, 'thumbnail.jpg'));
   await fs.writeFile(path.join(customDirectory, 'metadata.json'), JSON.stringify({ id: customId }));
-  const custom = await scenario('wallpaper-custom', `${backgroundsPage},down,enter,enter`);
+  const custom = await scenario('wallpaper-custom', `${backgroundsPage},right,enter,enter`);
   assert.equal(custom.preferences.background, customId);
   assert.equal(custom.modal, false);
-  assert.deepEqual(custom.focus, { Background: 9 });
+  assert.deepEqual(custom.focus, { Background: 1 });
   const customRestored = await scenario('wallpaper-custom-restored', 'home,down');
   assert.equal(customRestored.preferences.background, customId);
   const bundledRestored = await scenario(
     'wallpaper-bundled-restored',
-    `${backgroundsPage},up,enter,enter`,
+    `${backgroundsPage},left,enter,enter`,
   );
-  assert.equal(bundledRestored.preferences.background, 'forest');
+  assert.equal(bundledRestored.preferences.background, 'midnight');
   const clock = await scenario('clock', 'settings,click:900:200');
   assert.equal(clock.subpage, 'Clock');
   assert.equal(clock.focus, 'ClockFormat');
@@ -326,13 +402,15 @@ try {
   const closed = await scenario('dialog-closed', `${manageApps},enter,click:100:900`);
   assert.equal(closed.modal, false);
   assert.deepEqual(closed.focus, { App: 'youtube.leanback.v4' });
-  const fixedTime = ['--time', '2026-10-21T20:41:00+02:00'];
   const one = await scenario('density-1x', 'home', fixedTime);
   const two = await scenario('density-2x', 'home', [...fixedTime, '--capture-scale', '2']);
   assert.deepEqual(two.render.capture.target, { width: 3840, height: 2160 });
   assert.equal(two.render.capture.viewport.scale, 2);
   assert.equal(one.render.capture.viewport.scale, 1);
-  assert.equal(two.render.capture.max_logical_font_px, one.render.capture.max_logical_font_px);
+  assert.ok(
+    Math.abs(two.render.capture.max_logical_font_px - one.render.capture.max_logical_font_px) < 1,
+    'Physical size quantization may change the effective logical em by less than one pixel',
+  );
   for (const capture of [one.render.capture, two.render.capture]) {
     assert.ok(
       Math.abs(
@@ -364,7 +442,7 @@ try {
     .raw()
     .toBuffer();
   assert.notDeepEqual(high, low, '4K vector text must use the drawable pixel scale');
-  const hasWallpaper = await fs.access(path.join(out, 'assets/wallpapers/forest@2x.jpg')).then(
+  const hasWallpaper = await fs.access(path.join(out, 'assets/wallpapers/midnight@2x.jpg')).then(
     () => true,
     () => false,
   );
@@ -430,6 +508,24 @@ try {
   assert.ok(system.ui_text.includes('Quit app'));
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
+  assert.ok(system.ui_text.includes('Attributions'));
+  const attributionPage = `${systemPage},down,down,down,down,down,enter`;
+  const credits = await scenario('attributions', attributionPage);
+  assert.equal(credits.subpage, 'Attributions');
+  assert.equal(credits.focus, 'AttributionText');
+  assert.ok(credits.ui_text.some((text) => text.startsWith('Luma — acknowledgements')));
+  const creditsBottom = await scenario(
+    'attributions-bottom',
+    `${attributionPage},${Array(50).fill('down').join(',')}`,
+    [],
+    360,
+  );
+  assert.ok(creditsBottom.scroll > 0);
+  assert.ok(creditsBottom.ui_text.some((text) => text.startsWith('Thank you')));
+  assert.deepEqual(creditsBottom.preferences, system.preferences);
+  const creditsBack = await scenario('attributions-back', `${attributionPage},down,back`);
+  assert.equal(creditsBack.subpage, null);
+  assert.equal(creditsBack.focus, 'Attributions');
   const resetIcons = await scenario('reset-icon-cache', `${systemPage},down,down,down,enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
@@ -441,6 +537,19 @@ try {
   assert.ok(updatePreview.ui_text.includes('Update available'));
   assert.ok(updatePreview.ui_text.some((label) => label.includes('Latest: 99.0.0')));
   assert.ok(updatePreview.ui_text.includes('Install 99.0.0'));
+  const migration = await scenario('v4-upgrade-confirmation', `${systemPage},enter`, [
+    '--test-update-version',
+    '4.0.0',
+  ]);
+  assert.equal(migration.focus, 'CloseDialog');
+  assert.ok(migration.ui_text.includes('Before upgrading to Luma v4'));
+  assert.ok(migration.ui_text.includes('I understand'));
+  const migrationClosed = await scenario('v4-upgrade-closed', `${systemPage},enter,enter`, [
+    '--test-update-version',
+    '4.0.0',
+  ]);
+  assert.equal(migrationClosed.focus, 'InstallUpdate');
+  assert.ok(!migrationClosed.ui_text.includes('Before upgrading to Luma v4'));
   const afterUpdatePreview = await scenario('update-preview-cleared', systemPage);
   assert.equal(afterUpdatePreview.focus, 'CheckUpdates');
   assert.ok(!afterUpdatePreview.ui_text.includes('Update available'));
@@ -542,7 +651,7 @@ try {
   const tileEditorClosed = await scenario('tile-editor-closed', `${tileEditorOpen},back`);
   assert.equal(tileEditorClosed.modal, false);
   assert.equal(tileEditorClosed.focus, 'TileEditor');
-  // The exposed card fragments are real pointer targets, including after remote scrolling.
+  // Favourites stay inside their glass card: the space beside it is no pointer target.
   const edgeFavorites = [
     'netflix',
     'youtube.leanback.v4',
@@ -559,21 +668,21 @@ try {
     JSON.stringify({ favorites: edgeFavorites, show_weather: false }),
   );
   const edgeRight = await scenario('favorites-edge-right', 'home,click:1880:880');
-  assert.deepEqual(edgeRight.focus, { App: edgeFavorites[6] });
-  assert.equal(edgeRight.home_scroll, 0, 'Clicking the fragment must not move it');
+  assert.notDeepEqual(edgeRight.focus, { App: edgeFavorites[6] });
+  assert.equal(edgeRight.home_scroll, 0, 'Clicking beside the card must not scroll it');
   const edgeLeft = await scenario(
     'favorites-edge-left',
     `home,${Array(6).fill('right').join(',')},click:40:880`,
   );
-  assert.deepEqual(edgeLeft.focus, { App: edgeFavorites[0] });
+  assert.deepEqual(edgeLeft.focus, { App: edgeFavorites[6] });
   assert.ok(
     Math.abs(edgeLeft.home_scroll - 296.4) < 0.01,
-    'Pointer focus preserves strip position',
+    'Clicking beside the card keeps the strip position',
   );
   await fs.writeFile(preferences, JSON.stringify({ show_weather: false }));
   const gradientDisabled = await scenario(
     'wallpaper-gradient-disabled',
-    `${backgroundsPage},up,up,right,enter`,
+    `${backgroundsPage},up,right,enter`,
   );
   assert.equal(gradientDisabled.focus, 'WallpaperGradient');
   assert.equal(gradientDisabled.preferences.wallpaper_gradient, false);
@@ -582,12 +691,12 @@ try {
   assert.equal(gradientRestored.preferences.wallpaper_gradient, false);
   const gradientEnabled = await scenario(
     'wallpaper-gradient-enabled',
-    `${backgroundsPage},up,up,right,enter`,
+    `${backgroundsPage},up,right,enter`,
   );
   assert.equal(gradientEnabled.preferences.wallpaper_gradient, true);
   const cycleEnabled = await scenario(
     'wallpaper-cycle-enabled',
-    `${backgroundsPage},up,up,right,right,enter`,
+    `${backgroundsPage},up,right,right,enter`,
   );
   assert.equal(cycleEnabled.subpage, null);
   assert.equal(cycleEnabled.focus, 'WallpaperCycle');
@@ -596,12 +705,12 @@ try {
   const cycledAfterRestart = await scenario('wallpaper-cycle-restart', 'down');
   assert.equal(
     cycledAfterRestart.preferences.background,
-    'san-francisco',
+    customId,
     'enabled rotation advances to the next wallpaper when Luma restarts',
   );
   const cycleDisabled = await scenario(
     'wallpaper-cycle-disabled',
-    `${backgroundsPage},up,up,right,right,enter`,
+    `${backgroundsPage},up,right,right,enter`,
   );
   assert.equal(cycleDisabled.preferences.wallpaper_cycle, false);
   assert.ok(cycleDisabled.ui_text.includes('Rotation'));
@@ -629,10 +738,10 @@ try {
   assert.ok(!greetingConfig.ui_text.includes('Show widget'));
   const positioned = await scenario(
     'widget-position-setting',
-    `${widgetsPage},down,enter,down,enter,down,enter`,
+    `${widgetsPage},down,enter,down,enter,down,down,enter`,
   );
-  assert.deepEqual(positioned.preferences.greeting_position, { column: 0, row: 1 });
-  assert.deepEqual(positioned.focus, { WidgetCell: 6 });
+  assert.deepEqual(positioned.preferences.greeting_position, { column: 0, row: 2 });
+  assert.deepEqual(positioned.focus, { WidgetCell: 12 });
   await fs.writeFile(preferences, '{}');
   const removedWidget = await scenario(
     'widget-remove',
@@ -643,32 +752,45 @@ try {
   const addFlow = `${widgetsPage},enter,enter`;
   const cancelledAdd = await scenario('widget-add-cancel', `${addFlow},back`);
   assert.equal(cancelledAdd.preferences.show_greeting, false);
-  const added = await scenario('widget-add-save', `${addFlow},down,enter`);
+  const added = await scenario('widget-add-save', `${addFlow},down,down,enter`);
   assert.equal(added.preferences.show_greeting, true);
-  assert.deepEqual(added.preferences.greeting_position, { column: 0, row: 1 });
+  assert.deepEqual(added.preferences.greeting_position, { column: 0, row: 2 });
   const resetWidgets = await scenario('widget-reset-defaults', `${widgetsPage},left,enter`);
   assert.equal(resetWidgets.focus, 'WidgetReset');
   assert.deepEqual(resetWidgets.preferences.greeting_position, { column: 0, row: 0 });
-  assert.deepEqual(resetWidgets.preferences.weather_position, { column: 4, row: 0 });
+  assert.deepEqual(resetWidgets.preferences.weather_position, { column: 0, row: 1 });
   assert.equal(resetWidgets.preferences.show_greeting, true);
   assert.equal(resetWidgets.preferences.show_weather, true);
-  await fs.writeFile(preferences, JSON.stringify({ show_weather: false, greeting_name: 'Ana' }));
+  await fs.writeFile(preferences, JSON.stringify({ show_weather: false }));
   const overnight = await scenario('greeting-overnight', 'home', [
     '--time',
     '2026-10-22T02:00:00+02:00',
   ]);
   assert.ok(overnight.ui_text.includes('Still up?'));
   assert.ok(!overnight.ui_text.includes('One more moment.'));
-  assert.ok(!overnight.ui_text.some((label) => label.includes('Ana')));
-  assert.ok(!Object.hasOwn(overnight.preferences, 'greeting_name'));
+  const personalized = await scenario(
+    'greeting-personalized',
+    `${greetingPage},down,down,enter,type:Ana,back,home`,
+    ['--time', '2026-10-22T02:00:00+02:00'],
+  );
+  assert.equal(personalized.preferences.greeting_name, 'Ana');
+  assert.ok(personalized.ui_text.includes('Still up, Ana?'));
   const greetingRestart = await scenario('greeting-restart', 'home', [
     '--time',
     '2026-10-22T09:00:00+02:00',
   ]);
-  assert.ok(greetingRestart.ui_text.includes('Good morning.'));
-  const greetingOptions = await scenario('greeting-no-name-options', greetingPage);
-  assert.ok(!greetingOptions.ui_text.includes('Name'));
-  assert.ok(!greetingOptions.ui_text.includes('Clear name'));
+  assert.ok(greetingRestart.ui_text.includes('Good morning, Ana.'));
+  const greetingOptions = await scenario('greeting-name-options', greetingPage);
+  assert.ok(greetingOptions.ui_text.includes('Name'));
+  assert.ok(greetingOptions.ui_text.includes('Clear name'));
+  assert.ok(greetingOptions.ui_text.includes('Ana'));
+  const clearedGreeting = await scenario(
+    'greeting-cleared',
+    `${greetingPage},down,down,down,enter,home`,
+    ['--time', '2026-10-22T09:00:00+02:00'],
+  );
+  assert.equal(clearedGreeting.preferences.greeting_name, '');
+  assert.ok(clearedGreeting.ui_text.includes('Good morning.'));
   console.log(
     'Native smoke checks passed: rendering/alpha, navigation, persistence, SDL pointer input, DPI-aware glyphs, 4K capture and presentation profiling.',
   );

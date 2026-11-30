@@ -30,128 +30,155 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 
 ## Features
 
-- App drawer styles: tvOS (default) with a 24 px peek, or Minimal with a lower dock and no peek.
-  Choose in **Settings → General → App drawer**. Both use the same drawer navigation.
-- Movable greeting, weather, stock and crypto widgets, with multiple cities or symbols.
-  Weather supports compact 1×1 and larger 2×2 layouts.
-- Stock and crypto prices with daily changes and quote age, without an account or API key.
-  Quotes may be delayed and are informational, not for trading. Coinbase and Yahoo Finance
-  receive the configured symbol and TV IP address. Yahoo's unofficial endpoint may change.
-- Built-in backgrounds and QR-based uploads from a phone or computer on the same network,
-  with JPEG, PNG and WebP support and a 16:9 crop. Upload links work only while the TV dialog
-  is open and focused. Optional rotation and gradient shading leave the LG launch splash unchanged.
-- Saved input icons, with automatic label detection or a choice of bundled device icons.
-- Recent app switching and closing while Luma is focused: hold **Back** for 0.6 seconds,
-  browse with **Left / Right**, open with **OK**, close with **Up**, and dismiss with **Back**.
-  Short-press and Off modes are available in **Settings → General → Recent apps**.
-- QR-managed webhook shortcut tiles, such as Home Assistant actions.
-- 16 interface languages: Catalan, Czech, Dutch, English, French, German, Hungarian, Italian,
-  Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish, Traditional Chinese
-  and Vietnamese. Choose in **Settings → General → Language**.
+- Customizable app drawer with optional names beneath selected non-favorite apps (General → App drawer → App names, off by default), input icons and recent app switching.
+- Left/right navigation wraps between the first and last app in favorites and the app drawer.
+- Movable greeting, weather, stock and crypto widgets.
+- Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
+- Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
+- Midnight background and custom uploads, with optional rotation.
+- Webhook shortcuts and 16 interface languages.
 
 ## Compatibility
 
 > [!NOTE]
 > Luma should start on any TV running webOS 4 or newer. The following configurations have been
-> confirmed to work by the community. Home takeover support varies, as noted below:
+> reported working by the community.
 
 <details>
 <summary>webOS 4</summary>
 
-| TV        | Model identifier | Takeover Support |
-| --------- | ---------------- | ---------------- |
-| LG C8     | `OLED??C8*`      | ❌               |
-| LG C9     | `OLED65C97LA`    | Unknown          |
-| LG UM7450 | `UM74507LA`      | ❌               |
+| TV                                                                              | Model identifier | Home Chooser | Home (old takeover)  |
+| ------------------------------------------------------------------------------- | ---------------- | ------------ | -------------------- |
+| [LG B8](https://github.com/ecklf/lg-luma/issues/338)                            | `OLED55B8PLA`    | ✅           | Unknown              |
+| [LG B9](https://github.com/ecklf/lg-luma/issues/172)                            | `OLED55B9PLA`    | ✅           | Unknown              |
+| [LG C8](https://github.com/ecklf/lg-luma/issues/216)                            | `OLED65C8*`      | ✅           | ❌                   |
+| LG C9                                                                           | `OLED65C97LA`    | ✅           | Unknown              |
+| [LG C9](https://github.com/ecklf/lg-luma/issues/189)                            | `OLED65C9PLA`    | ✅           | ❌                   |
+| LG UM7450                                                                       | `UM74507LA`      | ✅           | ❌                   |
+| [LG UM7600](https://github.com/ecklf/lg-luma/issues/98#issuecomment-6504239681) | `65UM7600PTA`    | ✅           | Patched scripts only |
 
 </details>
 
 <details>
 <summary>webOS 5</summary>
 
-| TV        | Model identifier | Takeover Support |
-| --------- | ---------------- | ---------------- |
-| LG UN7100 | `49UN71006LB`    | ✅               |
+| TV                                                                           | Model identifier | Home Chooser | Home (old takeover) |
+| ---------------------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
+| [LG CX](https://github.com/ecklf/lg-luma/issues/109#issuecomment-6558898333) | `OLED55CXAUA`    | ✅           | ✅                  |
+| [LG GX](https://github.com/ecklf/lg-luma/issues/205)                         | `OLED65GXPUA`    | ✅           | ✅                  |
+| LG UN7100                                                                    | `49UN71006LB`    | ✅           | ✅                  |
 
 </details>
 
 <details>
 <summary>webOS 6</summary>
 
-| TV        | Model identifier | Takeover Support |
-| --------- | ---------------- | ---------------- |
-| LG B1     | `OLED65B19LA`    | ✅               |
-| LG C1     | `OLED48C1KNB`    | ✅               |
-| LG G1     | `OLED65G1RLA`    | ✅               |
-| LG UP8000 | `86UP80009LA`    | Unknown          |
+| TV                                                            | Model identifier | Home Chooser                                               | Home (old takeover)  |
+| ------------------------------------------------------------- | ---------------- | ---------------------------------------------------------- | -------------------- |
+| LG B1                                                         | `OLED65B19LA`    | ✅                                                         | ✅                   |
+| LG C1                                                         | `OLED48C1KNB`    | ✅                                                         | ✅                   |
+| [LG C1](https://github.com/ecklf/lg-luma/issues/208)          | `OLED65C15LA`    | ✅                                                         | ✅, startup caveat   |
+| [LG C1, 65-inch](https://github.com/ecklf/lg-luma/issues/407) | `OLED65C1*`      | [✅, caveats](https://github.com/ecklf/lg-luma/issues/407) | ✅                   |
+| [LG G1](https://github.com/ecklf/lg-luma/issues/125)          | `OLED65G13LA`    | ✅                                                         | ✅, cold-boot caveat |
+| LG G1                                                         | `OLED65G1RLA`    | ✅                                                         | ✅                   |
+| [LG NANO77](https://github.com/ecklf/lg-luma/issues/399)      | `50NANO773PA`    | ✅, 0.2.0 failed                                           | ✅                   |
+| LG UP8000                                                     | `86UP80009LA`    | ✅                                                         | Unknown              |
+
+</details>
+
+<details>
+<summary>webOS 22 (7.x)</summary>
+
+| TV / monitor                                                                     | Model identifier | Home Chooser | Home (old takeover) |
+| -------------------------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
+| [LG SQ700S](https://github.com/ecklf/lg-luma/issues/181#issuecomment-6530301629) | `43SQ700S-WB`    | ✅           | ❌                  |
+
+</details>
+
+<details>
+<summary>webOS 23 (8.x)</summary>
+
+| TV / monitor                                            | Model identifier | Home Chooser | Home (old takeover) |
+| ------------------------------------------------------- | ---------------- | ------------ | ------------------- |
+| [LG SR50F](https://github.com/ecklf/lg-luma/issues/181) | `32SR50F`        | ✅           | ❌                  |
 
 </details>
 
 <details>
 <summary>webOS 24</summary>
 
-| TV        | Model identifier | Takeover Support |
-| --------- | ---------------- | ---------------- |
-| LG G4     | `OLED65G46LA`    | ✅               |
-| LG B2     | `OLED65B29LA`    | ✅               |
-| LG QNED81 | `50QNED816RE`    | ✅               |
+| TV        | Model identifier | Home Chooser | Home (old takeover) |
+| --------- | ---------------- | ------------ | ------------------- |
+| LG G4     | `OLED65G46LA`    | ✅           | ✅                  |
+| LG B2     | `OLED65B29LA`    | ✅           | ✅                  |
+| LG QNED81 | `50QNED816RE`    | ✅           | ✅                  |
 
 </details>
 
 <details>
 <summary>webOS 25</summary>
 
-| TV        | Model identifier | Takeover Support |
-| --------- | ---------------- | ---------------- |
-| LG B5     | `OLED77B5PUA`    | ✅               |
-| LG C2     | `OLED42C2PSA`    | ✅               |
-| LG C2     | `OLED65C2*`      | Unknown          |
-| LG C2     | `OLED77C2*`      | Unknown          |
-| LG C4     | `OLED42C4*`      | ✅               |
-| LG G3     | `OLED??G3*`      | Unknown          |
-| LG NANO77 | `55NANO776RA`    | ✅               |
-| LG QNED86 | `55QNED86T6A`    | Unknown          |
-| LG UT8050 | `50UT8050*`      | ✅               |
+| TV                                                                          | Model identifier | Home Chooser | Home (old takeover) |
+| --------------------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
+| LG B5                                                                       | `OLED77B5PUA`    | ✅           | ✅                  |
+| LG C2                                                                       | `OLED42C2PSA`    | ✅           | ✅                  |
+| LG C2                                                                       | `OLED65C2*`      | ✅           | Unknown             |
+| LG C2                                                                       | `OLED77C2*`      | ✅           | Unknown             |
+| [LG C3](https://github.com/ecklf/lg-luma/issues/79#issuecomment-6933087969) | `OLED48C34LA`    | ✅           | ✅                  |
+| LG C4                                                                       | `OLED42C4*`      | ✅           | ✅                  |
+| LG G3                                                                       | `OLED??G3*`      | ✅           | Unknown             |
+| [LG G4](https://github.com/ecklf/lg-luma/issues/156)                        | `OLED77G48LW`    | ✅           | ✅, preload caveat  |
+| LG NANO77                                                                   | `55NANO776RA`    | ✅           | ✅                  |
+| LG QNED86                                                                   | `55QNED86T6A`    | ✅           | Unknown             |
+| LG UT8050                                                                   | `50UT8050*`      | ✅           | ✅                  |
 
 </details>
 
 <details>
 <summary>webOS 26</summary>
 
-| TV    | Model identifier      | Takeover Support |
-| ----- | --------------------- | ---------------- |
-| LG C2 | `OLED65C2PSA`         | ✅               |
-| LG C3 | `OLED65C31LA`         | ✅               |
-| LG C3 | `OLED65C36LC`         | ✅               |
-| LG C4 | `OLED77C44LA`         | ✅               |
-| LG C5 | `OLED55C57LA`         | ✅               |
-| LG C5 | `OLED55C5PSA`         | Unknown          |
-| LG C6 | `OLED65C6*`           | Unknown          |
-| LG C6 | `OLED77C6*`           | ✅               |
-| LG G5 | `OLED83G5WUA.BUSYDJR` | ✅               |
-| LG G5 | `OLED77G5WUA.DUSQLJR` | ✅               |
+| TV                                                                          | Model identifier      | Home Chooser | Home (old takeover)                               |
+| --------------------------------------------------------------------------- | --------------------- | ------------ | ------------------------------------------------- |
+| LG C2                                                                       | `OLED65C2PSA`         | ✅           | ✅                                                |
+| LG C3                                                                       | `OLED65C31LA`         | ✅           | ✅                                                |
+| LG C3                                                                       | `OLED65C36LC`         | ✅           | ✅                                                |
+| LG C4                                                                       | `OLED77C44LA`         | ✅           | ✅                                                |
+| LG C5                                                                       | `OLED55C57LA`         | ✅           | ✅                                                |
+| LG C5                                                                       | `OLED55C5PSA`         | ✅           | Unknown                                           |
+| LG C6                                                                       | `OLED65C6*`           | ✅           | [✅](https://github.com/ecklf/lg-luma/issues/170) |
+| LG C6                                                                       | `OLED77C6*`           | ✅           | ✅                                                |
+| [LG G5](https://github.com/ecklf/lg-luma/issues/79#issuecomment-6600879821) | `OLED65G57LW`         | ✅           | ✅                                                |
+| LG G5                                                                       | `OLED83G5WUA.BUSYDJR` | ✅           | ✅                                                |
+| LG G5                                                                       | `OLED77G5WUA.DUSQLJR` | ✅           | ✅                                                |
+
+</details>
+
+<details>
+<summary>webOS version not reported</summary>
+
+| TV                                                            | Model identifier | Home Chooser | Home (old takeover) |
+| ------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
+| [LG G6, 65-inch](https://github.com/ecklf/lg-luma/issues/410) | Not reported     | Unknown      | Unknown             |
 
 </details>
 
 ## Installation
 
+> [!IMPORTANT]
+> Enabling **Quick Start+** (if available) is recommended.
+
 ### Homebrew Channel
 
-Add this custom repository URL to Homebrew Channel:
-
-```text
-https://github.com/ecklf/lg-luma/releases/latest/download/repo.json
-```
-
-Upvote [the official Homebrew Channel repository PR](https://github.com/webosbrew/apps-repo/pull/343)
-to help make Luma available by default.
+Open Homebrew Channel, find **Luma** in the default
+[webOS Homebrew apps repository](https://github.com/webosbrew/apps-repo), and select **Install**.
+No custom repository needs to be added manually.
 
 ### SSH
 
 On your computer, replace `TV_IP`:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.5.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.13.5_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -163,6 +190,21 @@ luna-send -i luna://com.webos.appInstallService/dev/install \
 ```
 
 ## Replacing LG Home
+
+### Home Chooser
+
+[Home Chooser](https://github.com/webosbrew/home-chooser/) is the recommended way to override
+your default Home application.
+
+> [!IMPORTANT]
+> Disable any previous takeover, autostart or Home-key mapping **before selecting Luma in
+> Home Chooser**. See the **Old methods** block below for disable instructions.
+
+1. Install Home Chooser from Homebrew Channel and open it once to finish its root setup.
+2. Install or update Luma, then open Home Chooser, select **Luma**, and confirm. Press Home to try it.
+
+<details>
+<summary>Old methods</summary>
 
 ### Takeover Method
 
@@ -224,11 +266,9 @@ helper to mount Luma and then opens Home. If this fails, the cold-boot hook moun
 Keys pass through the filter unchanged, and `home.sh disable` removes both. The early-boot timing
 has not been verified on webOS 24.
 
-At every power-on LG opens the last input from `/var/lib/eim/lastinput`, so Live TV showed before
-Luma. The integration pins that entry to Home: a read-only copy is mounted over it, and the file
-underneath names Home too, because LG reads it before any hook runs in a cold boot. The key filter
-also points Back/Exit from an app at Home instead of Live TV. Inputs you choose work as before;
-`home.sh disable` restores the recorded input.
+On webOS 5/6, Home takeover preserves the TV's input policy. An experimental
+[power-on and Back/Exit policy](#optional-power-on-and-backexit-policy-webos-56) can open Luma
+instead of the last input; tested on webOS 5.6.2 only, not verified on webOS 24.
 
 Until Luma's window opens in a cold boot, the key filter shows a loading screen in LG's compositor:
 Luma's mark on black and, after 2 s, a spinner. It ends as soon as an app is in front, on any key,
@@ -239,11 +279,9 @@ or after 90 s.
 <details>
 <summary>Method for webOS 25 / 26</summary>
 
-Mounts Luma over the system Home app and reapplies the mount at cold boot. The LG splash
-shown before Luma's window opens is the wallpaper you selected in **Settings → Background**, staged
-from the saved preferences at each boot. Normal app launches also use your selected wallpaper:
-Luma updates the launch splash through Homebrew Channel's root service after loading or saving your
-settings. Open Luma once after installing or updating so subsequent launches use your saved background.
+Mounts Luma over the system Home app and reapplies the mount at cold boot. The launch splash
+uses a centered Luma logo on a dark-gray background, independent of your selected wallpaper.
+Normal app launches and staged Home launches use the same static image, with no runtime splash updates.
 LG Home's original files remain underneath, using the same approach as
 [Glasshouse Home](https://github.com/rorygallagher2024/glasshouse/blob/main/server/lib/home-takeover.js).
 
@@ -265,6 +303,27 @@ Disable before enabling takeover or uninstalling Luma:
 sh /media/developer/apps/usr/palm/applications/com.ecklf.luma/autostart.sh disable
 ```
 
+### Optional power-on and Back/Exit policy (webOS 5/6)
+
+Requires executable Home takeover; this command is not supported on webOS 25/26's manifest method.
+On webOS 25, LG provides **Settings → General → System → Additional Settings → Home Settings →
+Power On Screen → Home** for startup selection ([LG guide](https://www.lg.com/us/support/help-library/lg-tv-choosing-your-power-on-screen--20154629491064)).
+That setting does not configure Back/Exit behavior or guarantee Luma launches after takeover.
+
+Home takeover alone preserves the TV's input policy. After enabling Home takeover, owners who
+want Luma instead of the last TV input at power-on and after leaving apps can explicitly run:
+
+```sh
+sh /var/lib/luma-home/home.sh startup-home on
+# Restore the saved power-on and Back/Exit input while keeping Home takeover:
+sh /var/lib/luma-home/home.sh startup-home off
+```
+
+Select the desired fallback TV input before opting in. This experimental policy pins EIM's
+last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also restores the saved
+input. Existing draft installations without a saved prior setting use the input recorded in
+EIM's `appId` as their migration fallback.
+
 ### LG Input Hook Method
 
 You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/), configure an Execute action with this one-line command:
@@ -274,6 +333,8 @@ You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputh
 ```
 
 Test on a spare button first. Disable the mapping in Input Hook to restore normal Home behavior.
+
+</details>
 
 ## Development
 
@@ -295,7 +356,7 @@ checksum-pinned SDL-webOS library; both downloads are cached under `.build/`.
 Output:
 
 ```text
-dist/com.ecklf.luma_3.5.0_arm.ipk
+dist/com.ecklf.luma_3.13.5_arm.ipk
 dist/sha256sums
 dist/repo.json
 dist/app-icon-large.png
@@ -331,28 +392,13 @@ pnpm dev --test-extra-apps 120
 Preview preferences are separate from normal preferences. See [development.md](development.md)
 for controls, vector rendering, diagnostics, tests and the source layout.
 
-For release-worthy changes, include a file generated by `pnpm changeset` in your PR. The automated
-Version Packages PR synchronizes app versions and publishes after merging and passing CI.
-See [Releases](development.md#releases) for the workflow and repository setup.
+SDL-recognized game controllers can navigate with the D-pad or left stick, select with
+Cross / A, go back with Circle / B, and open options with Options / Start. Controller
+availability, including PS5 DualSense USB/Bluetooth connections, depends on TV firmware
+and the SDL backend and requires verification on your TV.
 
 ## License
 
 Luma's code is licensed under MIT. Bundled [Breezy Weather icons](assets/weather/README.md)
 are separately licensed under LGPL-3.0.\
 Luma is not affiliated with LG, Apple, or any other brands shown in its UI.
-
-### Optional power-on and Back/Exit policy (webOS 5/6)
-
-Home takeover alone preserves the TV's input policy. After enabling Home takeover, owners who
-want Luma instead of the last TV input at power-on and after leaving apps can explicitly run:
-
-```sh
-sh /var/lib/luma-home/home.sh startup-home on
-# Restore the saved power-on and Back/Exit input while keeping Home takeover:
-sh /var/lib/luma-home/home.sh startup-home off
-```
-
-Select the desired fallback TV input before opting in. This experimental policy pins EIM's
-last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also restores the saved
-input. Existing draft installations without a saved prior setting use the input recorded in
-EIM's `appId` as their migration fallback.

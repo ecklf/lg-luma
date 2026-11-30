@@ -11,7 +11,11 @@ mod diagnostics;
 mod egl_damage;
 mod feedback;
 mod font;
+mod font_metrics;
+mod gamepad;
 mod glass_backdrop;
+#[cfg(any(test, all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+mod helper_lifecycle;
 mod i18n;
 #[path = "input-refresh.rs"]
 mod input_refresh;
@@ -20,6 +24,7 @@ mod luna;
 mod markets;
 mod model;
 mod platform;
+mod preload;
 mod raster;
 mod recents;
 mod renderer;
@@ -68,6 +73,8 @@ use time::OffsetDateTime;
 struct Options {
     market_test_server: Option<String>,
     webos_home: bool,
+    /// SAM preload launches must stay in the background until an ordinary Home launch.
+    preload: Option<String>,
     assets: Option<PathBuf>,
     preferences: Option<PathBuf>,
     screenshot: Option<PathBuf>,
@@ -86,6 +93,26 @@ struct Options {
 }
 
 impl Options {
+    fn apply_launch_metadata(&mut self, metadata: &serde_json::Value) {
+        // Luma's staged Home passes nid; LG's executable-based Home passes appId.
+        self.webos_home = ["nid", "appId"].iter().any(|key| {
+            metadata
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(platform::is_home_id)
+        }) || platform::runs_as_lg_home();
+        self.preload = self
+            .webos_home
+            .then(|| metadata.get("preload").and_then(serde_json::Value::as_str))
+            .flatten()
+            .filter(|mode| !mode.is_empty())
+            .map(str::to_owned);
+    }
+
+    fn start_hidden(&self) -> bool {
+        self.webos_home && self.preload.is_some()
+    }
+
     fn parse() -> Result<Self, String> {
         let mut result = Self::default();
         let mut args = std::env::args().skip(1).peekable();
@@ -101,17 +128,7 @@ impl Options {
             if let Some(argument) = args.next() {
                 let metadata: serde_json::Value =
                     serde_json::from_str(&argument).map_err(|error| error.to_string())?;
-                // Luma's own Home manifest passes "nid"; LG's Home manifest (Luma run in
-                // place of LG's Home executable) passes "appId" with lifecycle v2.
-                result.webos_home = metadata
-                    .get("nid")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(platform::is_home_id)
-                    || metadata
-                        .get("appId")
-                        .and_then(serde_json::Value::as_str)
-                        .is_some_and(platform::is_home_id)
-                    || platform::runs_as_lg_home();
+                result.apply_launch_metadata(&metadata);
             }
             eprintln!("Luma webOS launch parameters accepted");
         }
@@ -219,6 +236,10 @@ const SCRIPT_POINTER: u32 = u32::MAX - 1;
 // Keycode retains the raw value: SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_WEBOS_BACK).
 const WEBOS_BACK_KEYCODE: i32 = (1 << 30) | 482;
 
+fn is_home(key: Keycode, webos: bool) -> bool {
+    webos && i32::from(key) == sdl_events::WEBOS_HOME_KEYCODE
+}
+
 fn is_back(key: Keycode, webos: bool) -> bool {
     matches!(key, Keycode::Escape | Keycode::AcBack)
         || i32::from(key) == 461
@@ -296,6 +317,33 @@ impl BackButton {
     }
 }
 
+fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Request)) {
+    if scroll_preview::is_placeholder(&id) {
+        state.notify(state.preferences.language.t("scrollTestOnly"));
+        return;
+    }
+    if state.launching {
+        return;
+    }
+    if webos {
+        state.launching = true;
+        send(Request::Launch(id));
+    } else {
+        let title = state
+            .inventory
+            .apps
+            .iter()
+            .find(|a| a.id == id)
+            .map_or(id.as_str(), |app| app.title.as_str());
+        state.notify(
+            state
+                .preferences
+                .language
+                .format("desktopPreview", &[("app", title)]),
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn effects(
     effects: Vec<Effect>,
@@ -313,8 +361,6 @@ fn effects(
                 if let Err(error) = storage::save(preferences, &state.preferences) {
                     eprintln!("{error}");
                     state.notify(state.preferences.language.t("savedError"));
-                } else {
-                    platform.sync_splash(state.preferences.splash_background());
                 }
             }
             effect @ (Effect::Refresh | Effect::Reload) => {
@@ -326,30 +372,7 @@ fn effects(
                 }
             }
             Effect::Launch(id) => {
-                if scroll_preview::is_placeholder(&id) {
-                    state.notify(state.preferences.language.t("scrollTestOnly"));
-                    continue;
-                }
-                if !state.launching {
-                    if platform.webos {
-                        state.launching = true;
-                        state.notify(state.preferences.language.t("opening"));
-                        platform.send(Request::Launch(id));
-                    } else {
-                        let title = state
-                            .inventory
-                            .apps
-                            .iter()
-                            .find(|a| a.id == id)
-                            .map_or(id.as_str(), |app| app.title.as_str());
-                        state.notify(
-                            state
-                                .preferences
-                                .language
-                                .format("desktopPreview", &[("app", title)]),
-                        );
-                    }
-                }
+                launch_app(state, platform.webos, id, |request| platform.send(request));
             }
             Effect::FireWebhook(tile) => webhook.send(tile),
             Effect::UpdateDownload(release) => updates.request(update::Request::Download(release)),
@@ -414,6 +437,7 @@ fn script(
                 match state.subpage {
                     Some(state::Subpage::WeatherLocation) => state::TextField::Location,
                     Some(state::Subpage::Input(_)) => state::TextField::InputName,
+                    Some(state::Subpage::Greeting) => state::TextField::GreetingName,
                     _ => state::TextField::Apps,
                 }
             };
@@ -462,6 +486,69 @@ fn input_refresh_active(state: &State, webos: bool, focused: bool, visible: bool
         && state.moving.is_none()
         && state.pressed.is_none()
         && state.recents.visibility == 0.
+}
+
+fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
+    webos
+        && !was_focused
+        && !state.loading
+        && state.page != state::Page::Settings
+        && state.overlay.is_none()
+        && state.moving.is_none()
+}
+
+fn pointer_motion_active(state: &State, xrel: i32, yrel: i32) -> bool {
+    state.pointer || xrel != 0 || yrel != 0
+}
+
+#[derive(Default)]
+struct PointerMotion {
+    position: Option<(i32, i32)>,
+    suppress_until: Option<Instant>,
+}
+
+impl PointerMotion {
+    fn reset(&mut self) {
+        self.reset_at(Instant::now());
+    }
+
+    fn reset_at(&mut self, now: Instant) {
+        self.position = None;
+        self.suppress_until = Some(now + Duration::from_millis(750));
+    }
+
+    fn accept(&mut self, state: &State, x: i32, y: i32, xrel: i32, yrel: i32) -> bool {
+        self.accept_at(state, (x, y), (xrel, yrel), Instant::now())
+    }
+
+    fn accept_at(
+        &mut self,
+        state: &State,
+        position: (i32, i32),
+        relative: (i32, i32),
+        now: Instant,
+    ) -> bool {
+        let previous = self.position.replace(position);
+        // An active Magic Pointer can keep moving across the foreground handoff.
+        // Track its position during the grace period without stealing Home focus.
+        if self.suppress_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        // webOS may report the restored cursor position with a nonzero delta.
+        // Establish a fresh baseline before allowing hover to replace remote focus.
+        previous.is_some_and(|previous| previous != position)
+            && pointer_motion_active(state, relative.0, relative.1)
+    }
+}
+
+fn animation_wait(vsync: bool, elapsed: Duration) -> u32 {
+    if vsync {
+        0
+    } else {
+        Duration::from_millis(16)
+            .saturating_sub(elapsed)
+            .as_millis() as u32
+    }
 }
 
 fn weather_tick(
@@ -592,7 +679,7 @@ fn log_home_output() {
     unsafe { sdl2::sys::SDL_LogSetAllPriority(sdl2::sys::SDL_LogPriority::SDL_LOG_PRIORITY_INFO) };
 }
 
-/// The next page to prepare while the screen is idle. Jobs wait while the scene would not
+/// The next explicitly requested diagnostic prewarm. Jobs wait while the scene would not
 /// contain their page (fully shown Recents replaces it), rather than preparing Recents again.
 fn next_prewarm(
     prewarm: &mut Vec<state::Page>,
@@ -655,18 +742,18 @@ fn run() -> Result<(), String> {
         // Magic Remotes send the separate Exit key for a long Back press.
         // Claim it before video init so the compositor does not close Luma.
         sdl2::hint::set("SDL_WEBOS_ACCESS_POLICY_KEYS_EXIT", "true");
-        // SAM may not relaunch Home when its surface is already foreground. Handle the
-        // physical key ourselves only as Home; normal tile launches keep LG's routing.
-        if options.webos_home {
-            sdl2::hint::set("SDL_WEBOS_ACCESS_POLICY_KEYS_HOME", "true");
-        }
+        // While Luma is foreground, Home returns to its Home tab, including normal tile
+        // and Home Chooser launches. This surface policy is not a global Home-key filter.
+        sdl2::hint::set("SDL_WEBOS_ACCESS_POLICY_KEYS_HOME", "true");
         // SDL-webOS answers tvpower's screen saver requests with `ack: !suspend_screensaver`, and
         // SDL suspends the screen saver unless this hint allows it: LG's screen saver never
         // started while Luma was in front. A launcher has no video to protect.
         sdl2::hint::set("SDL_VIDEO_ALLOW_SCREENSAVER", "1");
-        // In place of LG's Home executable, SDL's own registration cannot reach the bus under
-        // LG's Home role; Luma registers with sam itself below (lifecycle v2).
-        if platform::runs_as_lg_home() {
+        // Luma owns lifecycle v2 below, both under its own identity and in place of LG Home.
+        // Disable SDL's competing app-named connection before video initialization. A staged
+        // LG Home keeps its existing SDL/root registration behavior.
+        if platform::direct_lifecycle_id(options.webos_home, platform::runs_as_lg_home()).is_some()
+        {
             sdl2::hint::set("SDL_WEBOS_REGISTER_APP", "0");
         }
     }
@@ -707,6 +794,8 @@ fn run() -> Result<(), String> {
     );
     if webos && let Some(directory) = preferences_path.parent() {
         app_artwork::set_disk_cache(directory.join("icon-cache"));
+        renderer::set_program_cache(directory.join("shader-cache"));
+        preload::set_image_cache(directory.join("image-cache"));
     }
     let mut state = State::new(initial_preferences);
     if let Some(version) = &options.test_update_version {
@@ -750,10 +839,7 @@ fn run() -> Result<(), String> {
             && options.frames.is_none()
             && options.screenshot.is_none(),
     )?;
-    let platform = Platform::new(
-        webos,
-        options.preferences.is_none() && options.test_extra_apps == 0,
-    );
+    let platform = Platform::new(webos);
     let webhook_service = webhook::Service::new();
     let update_service = update::Service::new(public_update_checks);
     effects(
@@ -766,10 +852,46 @@ fn run() -> Result<(), String> {
         &webhook_service,
         &updates,
     );
-    platform.sync_splash(state.preferences.splash_background());
     startup_stage("preferences and workers");
 
+    // The first scene's images need no GL context: decode them on other cores while SDL,
+    // the window and the shaders start, instead of serially before the first frame.
+    {
+        let now = options
+            .time
+            .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
+        let scene = view::scene(&state, &assets, now);
+        let has_glass = scene
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, renderer::Draw::Glass(..)));
+        let mut paths = Vec::new();
+        for draw in &scene.draw {
+            if let renderer::Draw::Image(path, rect, ..)
+            | renderer::Draw::TintedImage(path, rect, ..) = draw
+                && !path.ends_with(".lvec")
+            {
+                paths.push((path.clone(), preload::Kind::Image));
+                let full_screen = rect.x <= 0.
+                    && rect.y <= 0.
+                    && rect.x + rect.w >= 1920.
+                    && rect.y + rect.h >= 1080.;
+                if has_glass && full_screen {
+                    let sidecar = glass_backdrop::sidecar_path(std::path::Path::new(path));
+                    paths.push((
+                        sidecar.to_string_lossy().into_owned(),
+                        preload::Kind::GlassAtlas,
+                    ));
+                }
+            }
+        }
+        preload::start(paths, 3);
+    }
     let sdl = sdl2::init()?;
+    // Controller initialization must not prevent remote-only use on older TVs.
+    let mut gamepads = gamepad::Gamepads::new(&sdl)
+        .map_err(|error| eprintln!("Luma controllers unavailable: {error}"))
+        .ok();
     let mut feedback = feedback::Feedback::default();
     let drivers: Vec<_> = sdl2::video::drivers().collect();
     if webos && !drivers.contains(&"wayland") {
@@ -805,9 +927,16 @@ fn run() -> Result<(), String> {
     } else {
         Size::new(1280, 720)
     });
+    let start_hidden = options.start_hidden();
+    if let Some(mode) = &options.preload {
+        eprintln!("Luma launch: preload={mode}; starting hidden until Home is launched");
+    }
     let create_window = || {
         let mut builder = video.window("Luma", requested.width, requested.height);
         builder.opengl().allow_highdpi().position_centered();
+        if start_hidden {
+            builder.hidden();
+        }
         if options.fullscreen || (webos && options.resolution.is_none()) {
             builder.fullscreen_desktop();
         } else if webos {
@@ -851,9 +980,13 @@ fn run() -> Result<(), String> {
     unsafe { gl::GetIntegerv(gl::SAMPLES, &mut samples) };
     eprintln!("Luma GL multisampling: {samples} samples");
     startup_stage("window and GL context");
-    if let Err(error) = video.gl_set_swap_interval(1) {
-        eprintln!("VSync: {error}");
-    }
+    let vsync = match video.gl_set_swap_interval(1) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("VSync: {error}");
+            false
+        }
+    };
     let mut renderer =
         renderer::Renderer::new(&assets.root.join("font.ttf"), gles, text_config.embolden)?;
     startup_stage("renderer");
@@ -868,10 +1001,10 @@ fn run() -> Result<(), String> {
             .map_or("off", egl_damage::PartialUpdate::describe)
     );
     let mut damage_tracker = damage::Tracker::default();
-    // Pages to prepare while the screen is idle (text, logos, icons), after each inventory.
+    // Hidden pages are demand-loaded. Only the explicit diagnostic script action
+    // queues preparation: doing it automatically blocks SDL input/lifecycle events.
     let mut prewarm: Vec<state::Page> = Vec::new();
-    let mut prewarm_now = false;
-    let mut last_present = Instant::now();
+    let profile_finish = std::env::var("LUMA_PROFILE_FINISH").as_deref() == Ok("1");
     let verify_damage = std::env::var("LUMA_DAMAGE_VERIFY").as_deref() == Ok("1");
     // Partial frames: verified, mismatched, worst pixels, largest difference; full frames alike.
     let mut damage_report = (0usize, 0usize, 0usize, 0u8);
@@ -879,123 +1012,160 @@ fn run() -> Result<(), String> {
     let mut redrawn_total = 0.;
     let mut profile = diagnostics::Profile::default();
     let mut presented = 0usize;
+    // What the Apps page and the Settings sections first draw: images decoded in the
+    // background once Home is ready, then images, logos and text prepared one small piece
+    // per idle pass while nothing animates, so their first opening is smooth.
+    let mut drawer_artwork_due = false;
+    let mut drawer_artwork: Option<std::sync::mpsc::Receiver<(String, Option<image::RgbaImage>)>> =
+        None;
+    let mut drawer_vectors: Vec<String> = Vec::new();
+    let mut decoded_icons = VecDeque::new();
+    let mut idle_text: VecDeque<renderer::Draw> = VecDeque::new();
+    // When the app inventory last arrived: a Home relaunch already refreshes it, so the
+    // window events that follow (Restored, FocusGained) need not ask again right away.
+    let mut inventory_at: Option<Instant> = None;
     let mut first_frame_stats = None;
     let mut first_ready_frame_stats = None;
     let mut startup_inventory_reported = false;
     let mut captured = None;
     let mut last_drawable = None;
     let mut events = sdl.event_pump()?;
-    // Lifecycle as Home: sam sends "relaunch" (bring the running Luma to the front) instead of
+    // App lifecycle: sam sends "relaunch" (bring the running Luma to the front) instead of
     // killing and restarting it, and "close" when it wants Luma to exit. `end_registration`
     // drops a staged Home's registration (webOS 10/11) if a relaunch did not reach the front.
     type EndRegistration = Box<dyn Fn()>;
     #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
     let (lifecycle_event, end_registration): (Option<u32>, Option<EndRegistration>) = (None, None);
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-    let (lifecycle_event, end_registration): (Option<u32>, Option<EndRegistration>) =
-        if webos && options.webos_home {
-            let subsystem = sdl.event()?;
-            // SAFETY: registers one SDL user event type before any are pushed.
-            let event_type = unsafe { subsystem.register_event()? };
-            let pusher = move |sender: sdl2::event::EventSender| {
-                move |lifecycle: platform::Lifecycle| {
-                    let code = match lifecycle {
-                        platform::Lifecycle::Relaunch => 1,
-                        platform::Lifecycle::Close => 2,
-                    };
-                    let _ = sender.push_event(Event::User {
-                        timestamp: 0,
-                        window_id: 0,
-                        type_: event_type,
-                        code,
-                        data1: std::ptr::null_mut(),
-                        data2: std::ptr::null_mut(),
-                    });
+    let (lifecycle_event, end_registration): (Option<u32>, Option<EndRegistration>) = if webos {
+        let subsystem = sdl.event()?;
+        // SAFETY: registers one SDL user event type before any are pushed.
+        let event_type = unsafe { subsystem.register_event()? };
+        let pusher = move |sender: sdl2::event::EventSender| {
+            move |lifecycle: platform::Lifecycle| {
+                let code = match lifecycle {
+                    platform::Lifecycle::Relaunch => 1,
+                    platform::Lifecycle::Close => 2,
+                };
+                let _ = sender.push_event(Event::User {
+                    timestamp: 0,
+                    window_id: 0,
+                    type_: event_type,
+                    code,
+                    data1: std::ptr::null_mut(),
+                    data2: std::ptr::null_mut(),
+                });
+            }
+        };
+        // SAFETY: geteuid has no preconditions.
+        let as_root = unsafe { libc::geteuid() } == 0;
+        if !options.webos_home {
+            // SDL/libhelpers already owns APP_ID on LS2, even with SDL automatic lifecycle
+            // registration disabled. Share that connection rather than LSRegister it again.
+            let push = pusher(subsystem.event_sender());
+            match helper_lifecycle::subscribe(move |message| {
+                eprintln!("Luma lifecycle (shared libhelpers): {message}");
+                if let Some(lifecycle) = platform::Lifecycle::from_reply(&message) {
+                    push(lifecycle);
                 }
-            };
-            // SAFETY: geteuid has no preconditions.
-            let as_root = unsafe { libc::geteuid() } == 0;
-            if platform::runs_as_lg_home() {
-                // In place of LG's Home executable (webOS 5/6), LG's role is bound to that path,
-                // so Luma registers through lifecycle v2 on its own connection.
-                let push = pusher(subsystem.event_sender());
-                luna::subscribe(
-                    Some(platform::home_id()),
-                    "luna://com.webos.applicationManager/registerApp",
-                    &serde_json::json!({"id": platform::home_id()}),
-                    // sam answers "registered" at once; without it sam would end Home later.
-                    Duration::from_secs(10),
-                    move |message| {
-                        eprintln!("Luma lifecycle: {message}");
-                        let refused = message
-                            .get("returnValue")
-                            .and_then(serde_json::Value::as_bool)
-                            == Some(false);
-                        match platform::Lifecycle::from_reply(&message) {
-                            Some(lifecycle) => push(lifecycle),
-                            // Registration lost (e.g. sam restarted): quit, so sam starts Home
-                            // afresh.
-                            None if refused => push(platform::Lifecycle::Close),
-                            None => {}
-                        }
-                    },
-                )?;
-                (Some(event_type), None)
-            } else if !as_root {
-                (None, None)
-            } else if std::path::Path::new(platform::HOME_LIFECYCLE_OFF).exists() {
-                eprintln!(
-                    "Luma lifecycle: {} exists; Home stays unregistered",
-                    platform::HOME_LIFECYCLE_OFF
-                );
-                (None, None)
-            } else {
-                // A staged Home manifest (webOS 10/11) runs Luma's own executable as root under
-                // LG's app-ID based Home role, which Luma's connection cannot claim. Hold the
-                // registration as that app through `luna-send -a`; sam then expects lifecycle v1.
-                // This does not wait for sam: until it answers, Home is simply unregistered.
-                let push = pusher(subsystem.event_sender());
-                let close = pusher(subsystem.event_sender());
-                match luna::subscribe_as_app(
-                    platform::home_id(),
-                    "luna://com.webos.applicationManager/registerNativeApp",
-                    &serde_json::json!({}),
-                    Duration::from_secs(10),
-                    move |message| {
-                        eprintln!("Luma lifecycle: {message}");
-                        if let Some(lifecycle) = platform::Lifecycle::from_reply(&message) {
-                            push(lifecycle);
-                        }
-                    },
-                    // A registration sam had accepted is gone: quit, so sam starts Home afresh.
-                    // Never accepted: stay, unregistered, as before.
-                    move |registered| {
-                        if registered {
-                            close(platform::Lifecycle::Close);
-                        }
-                    },
-                ) {
-                    Ok(subscription) => (
-                        Some(event_type),
-                        Some(Box::new(move || subscription.end()) as EndRegistration),
-                    ),
-                    Err(error) => {
-                        eprintln!("Luma lifecycle: {error}; Home stays unregistered");
-                        (None, None)
-                    }
+            }) {
+                Ok(()) => {
+                    eprintln!("Luma lifecycle: registerApp submitted on SDL/libhelpers connection");
+                    (Some(event_type), None)
+                }
+                Err(error) => {
+                    eprintln!("Luma lifecycle: {error}; continuing without registration");
+                    (None, None)
                 }
             }
-        } else {
+        } else if let Some(app_id) =
+            platform::direct_lifecycle_id(options.webos_home, platform::runs_as_lg_home())
+        {
+            // In place of LG's Home executable (webOS 5/6), its path-bound role allows
+            // the LG Home identity on Luma's own lifecycle-v2 connection.
+            let push = pusher(subsystem.event_sender());
+            luna::subscribe(
+                Some(app_id),
+                "luna://com.webos.applicationManager/registerApp",
+                &serde_json::json!({"id": app_id}),
+                // sam answers "registered" at once; without it sam would end Home later.
+                Duration::from_secs(10),
+                move |message| {
+                    eprintln!("Luma lifecycle: {message}");
+                    let refused = message
+                        .get("returnValue")
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(false);
+                    match platform::Lifecycle::from_reply(&message) {
+                        Some(lifecycle) => push(lifecycle),
+                        // Registration lost (e.g. sam restarted): quit, so sam starts Home
+                        // afresh.
+                        None if refused => push(platform::Lifecycle::Close),
+                        None => {}
+                    }
+                },
+            )?;
+            (Some(event_type), None)
+        } else if !as_root {
             (None, None)
-        };
+        } else if platform::home_lifecycle_disabled(
+            std::path::Path::new(platform::HOME_LIFECYCLE_OFF),
+            env!("CARGO_PKG_VERSION"),
+        ) {
+            eprintln!(
+                "Luma lifecycle: {} keeps fallback active for this version; Home stays unregistered",
+                platform::HOME_LIFECYCLE_OFF
+            );
+            (None, None)
+        } else {
+            // A staged Home manifest (webOS 10/11) runs Luma's own executable as root under
+            // LG's app-ID based Home role, which Luma's connection cannot claim. Hold the
+            // registration as that app through `luna-send -a`; sam then expects lifecycle v1.
+            // This does not wait for sam: until it answers, Home is simply unregistered.
+            let push = pusher(subsystem.event_sender());
+            let close = pusher(subsystem.event_sender());
+            match luna::subscribe_as_app(
+                platform::home_id(),
+                "luna://com.webos.applicationManager/registerNativeApp",
+                &serde_json::json!({}),
+                Duration::from_secs(10),
+                move |message| {
+                    eprintln!("Luma lifecycle: {message}");
+                    if let Some(lifecycle) = platform::Lifecycle::from_reply(&message) {
+                        push(lifecycle);
+                    }
+                },
+                // A registration sam had accepted is gone: quit, so sam starts Home afresh.
+                // Never accepted: stay, unregistered, as before.
+                move |registered| {
+                    if registered {
+                        close(platform::Lifecycle::Close);
+                    }
+                },
+            ) {
+                Ok(subscription) => (
+                    Some(event_type),
+                    Some(Box::new(move || subscription.end()) as EndRegistration),
+                ),
+                Err(error) => {
+                    eprintln!("Luma lifecycle: {error}; Home stays unregistered");
+                    (None, None)
+                }
+            }
+        }
+    } else {
+        (None, None)
+    };
     // Whether a staged Home's relaunch reached the front; see platform::ForegroundCheck.
     let mut foreground = platform::ForegroundCheck::default();
-    let mut focused = true;
+    let mut focused = !start_hidden;
+    let mut pointer_motion = PointerMotion::default();
+    pointer_motion.reset();
     let mut press: Option<Press> = None;
     let mut back_button = BackButton::default();
     let mut last_minute = None;
     let mut frame = 0u64;
-    let mut visible = true;
+    let mut visible = !start_hidden;
     let mut running = true;
     let mut queued_event = None;
     // SDL starts text input during video init. Keep it off until Luma's keyboard opens: on
@@ -1017,6 +1187,7 @@ fn run() -> Result<(), String> {
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
     while running {
+        let frame_started = Instant::now();
         let now = options
             .time
             .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
@@ -1100,7 +1271,11 @@ fn run() -> Result<(), String> {
                 _ => {}
             }
         }
-        state.dirty |= assets.artwork.poll();
+        state.dirty |= assets.artwork.poll(|icon| {
+            if webos {
+                decoded_icons.push_back(std::sync::Arc::downgrade(icon));
+            }
+        });
         let unix = state::unix_now();
         let startup_cycle = wallpaper_cycle::startup_due(
             state.preferences.wallpaper_cycle,
@@ -1146,10 +1321,10 @@ fn run() -> Result<(), String> {
         while let Ok(response) = platform.receiver.try_recv() {
             match response {
                 Response::Inventory(Ok((mut inventory, warning))) => {
+                    inventory_at = Some(Instant::now());
                     if warning.is_none() {
                         input_refresh.superseded(Instant::now());
                     }
-                    prewarm = vec![state::Page::Settings, state::Page::Apps];
                     if std::mem::take(&mut state.reload_artwork) {
                         assets.artwork.reset();
                     } else {
@@ -1161,6 +1336,28 @@ fn run() -> Result<(), String> {
                         state.preferences.language,
                     );
                     state.set_inventory(inventory, warning);
+                    if !startup_inventory_reported {
+                        // The first inventory names the dock's apps: decode their surfaces
+                        // on the startup workers instead of one by one in the first frame.
+                        let scene = view::scene(&state, &assets, now);
+                        preload::start(
+                            scene
+                                .draw
+                                .iter()
+                                .filter_map(|draw| match draw {
+                                    renderer::Draw::Image(path, ..)
+                                    | renderer::Draw::TintedImage(path, ..)
+                                        if !path.ends_with(".lvec")
+                                            && !renderer.has_image(path) =>
+                                    {
+                                        Some((path.clone(), preload::Kind::Image))
+                                    }
+                                    _ => None,
+                                })
+                                .collect(),
+                            3,
+                        );
+                    }
                     if !startup_inventory_reported {
                         startup_stage("app inventory");
                         startup_inventory_reported = true;
@@ -1198,7 +1395,7 @@ fn run() -> Result<(), String> {
                 }
                 Response::Inputs(result) => {
                     if let Err(error) = input_refresh.completed(Instant::now(), result) {
-                        eprintln!("Luma HDMI refresh: {error}");
+                        eprintln!("Luma input refresh: {error}");
                     }
                 }
                 Response::Launched { id, result } => {
@@ -1322,11 +1519,62 @@ fn run() -> Result<(), String> {
         if state.dirty {
             scene = compose(&mut state, &assets, now);
         }
-        for event in queued_event
+        let mut input_events: VecDeque<_> = queued_event
             .take()
             .into_iter()
             .chain(std::iter::from_fn(|| sdl_events::poll(&mut events, webos)))
-        {
+            .map(|event| (event, false))
+            .collect();
+        if let Some(gamepads) = &mut gamepads {
+            if focused && visible && !scripted_input {
+                input_events.extend(
+                    gamepads
+                        .repeats(Instant::now())
+                        .into_iter()
+                        .map(|e| (e, true)),
+                );
+            } else {
+                gamepads.reset();
+            }
+        }
+        while let Some((event, controller_input)) = input_events.pop_front() {
+            if controller_input && !(focused && visible) {
+                continue;
+            }
+            if let Some(gamepads) = &mut gamepads {
+                // Disconnecting must cancel holds, never synthesize an OK release.
+                if matches!(event, Event::ControllerDeviceRemoved { .. }) {
+                    press = None;
+                    back_button.cancel();
+                    input_events.retain(|(_, controller)| !controller);
+                }
+                if let Some(translated) = gamepads.handle(
+                    &event,
+                    focused && visible && !scripted_input,
+                    Instant::now(),
+                ) {
+                    if !translated.is_empty() {
+                        // A physical release/direction change supersedes this frame's repeats.
+                        input_events.retain(|(_, controller)| !controller);
+                    }
+                    for event in translated.into_iter().rev() {
+                        input_events.push_front((event, true));
+                    }
+                    continue;
+                }
+                if matches!(
+                    event,
+                    Event::Window {
+                        win_event: WindowEvent::Hidden
+                            | WindowEvent::Minimized
+                            | WindowEvent::FocusLost,
+                        ..
+                    }
+                ) {
+                    gamepads.reset();
+                    input_events.retain(|(_, controller)| !controller);
+                }
+            }
             // Window-entry pointer events can arrive after a slow first upload.
             // Bounded scripted captures own input until their final frame; only
             // their explicitly injected SDL clicks may alter pointer focus.
@@ -1349,11 +1597,6 @@ fn run() -> Result<(), String> {
             if script_owns_input && external_input {
                 continue;
             }
-            // Remote keys only reach the focused surface.
-            if matches!(event, Event::KeyDown { .. } | Event::KeyUp { .. }) {
-                focused = true;
-                foreground.confirmed();
-            }
             // As Home, these go to /tmp/luma-home.log and show whether a relaunch reached the
             // compositor.
             if options.webos_home
@@ -1371,6 +1614,16 @@ fn run() -> Result<(), String> {
                 eprintln!("Luma window: {win_event:?}");
             }
             let mut pending = vec![];
+            // A key can precede FocusGained. Restore Home before marking the
+            // surface focused, otherwise the later window event skips recovery.
+            if !controller_input && matches!(event, Event::KeyDown { .. } | Event::KeyUp { .. }) {
+                if home_on_focus(&state, webos, focused) {
+                    pending.extend(state.return_home());
+                    pointer_motion.reset();
+                }
+                focused = true;
+                foreground.confirmed();
+            }
             let before_input = Route::capture(&state);
             let mut cue = None;
             match event {
@@ -1380,6 +1633,7 @@ fn run() -> Result<(), String> {
                         press = None;
                         back_button.cancel();
                         pending = state.return_home();
+                        pointer_motion.reset();
                         // A staged Home must come forward itself. If it does not, its
                         // registration would leave the Home key dead: check below.
                         if end_registration.is_some() {
@@ -1414,6 +1668,7 @@ fn run() -> Result<(), String> {
                         tile_editor_service.set_active(false, &[]);
                         visible = false;
                         focused = false;
+                        pointer_motion.reset();
                         press = None;
                         back_button.cancel();
                         if matches!(state.overlay, Some(Overlay::SystemKeyboard)) {
@@ -1426,6 +1681,7 @@ fn run() -> Result<(), String> {
                         state.dirty = true;
                     }
                     WindowEvent::FocusLost => {
+                        pointer_motion.reset();
                         if webos {
                             if matches!(
                                 state.overlay,
@@ -1444,11 +1700,19 @@ fn run() -> Result<(), String> {
                         visible = true;
                         // Shown and Restored can come from SDL itself; only focus confirms.
                         if matches!(win_event, WindowEvent::FocusGained) {
+                            if home_on_focus(&state, webos, focused) {
+                                // Some firmware only restores the SDL surface on Home,
+                                // without delivering a lifecycle relaunch or Home key.
+                                pending.extend(state.return_home());
+                                pointer_motion.reset();
+                            }
                             focused = true;
                             foreground.confirmed();
                         }
                         state.dirty = true;
-                        if webos {
+                        if webos
+                            && inventory_at.is_none_or(|at| at.elapsed() > Duration::from_secs(5))
+                        {
                             pending.push(Effect::Refresh);
                         }
                     }
@@ -1476,15 +1740,13 @@ fn run() -> Result<(), String> {
                         back_button.cancel();
                     }
                     match key {
-                        _ if webos
-                            && options.webos_home
-                            && i32::from(key) == sdl_events::WEBOS_HOME_KEYCODE =>
-                        {
+                        key if is_home(key, webos) => {
                             if !repeat {
                                 eprintln!("Luma Home key: returning to Home tab");
                                 press = None;
                                 back_button.cancel();
                                 pending = state.return_home();
+                                pointer_motion.reset();
                             }
                         }
                         _ if native_hold => {
@@ -1579,9 +1841,15 @@ fn run() -> Result<(), String> {
                         cue = Some(Cue::Select);
                     }
                 }
-                Event::MouseMotion { x, y, .. }
-                    if state.moving.is_none()
-                        && !matches!(state.overlay, Some(Overlay::SystemKeyboard)) =>
+                Event::MouseMotion {
+                    x, y, xrel, yrel, ..
+                } if state.moving.is_none()
+                    && (!webos
+                        || (focused
+                            && visible
+                            && pointer_motion.accept(&state, x, y, xrel, yrel)))
+                    && pointer_motion_active(&state, xrel, yrel)
+                    && !matches!(state.overlay, Some(Overlay::SystemKeyboard)) =>
                 {
                     let hovered = hit(&scene.controls, &window, x, y, &state);
                     if let Some(target) = hovered.clone() {
@@ -1780,7 +2048,7 @@ fn run() -> Result<(), String> {
             if let Some(position) = action.strip_prefix("click:") {
                 scripted_click(&sdl, &window, position)?;
             } else if action == "prewarm" {
-                prewarm_now = true;
+                prewarm = vec![state::Page::Settings, state::Page::Apps];
             } else {
                 let pending = script(&action, &mut state, &scene.controls)?;
                 running &= effects(
@@ -1810,6 +2078,9 @@ fn run() -> Result<(), String> {
         // stable until release, even if an input reply arrived in the same event-loop turn.
         let inputs_active =
             input_refresh_active(&state, webos, focused, visible) && press.is_none();
+        if platform.take_input_changed() {
+            input_refresh.invalidate(Instant::now());
+        }
         if let Some(inputs) = input_refresh.take_pending(inputs_active) {
             state.set_inputs(inputs);
         }
@@ -1879,7 +2150,14 @@ fn run() -> Result<(), String> {
                     if last_drawable != Some(Size::new(width, height)) {
                         damage_tracker.reset();
                     }
-                    damage_tracker.push(&scene.draw);
+                    let clip_padding = 2. * (1920. / width as f32).max(1080. / height as f32);
+                    damage_tracker.compare(&scene.draw, clip_padding, |draw| {
+                        if renderer.stats().target == Size::new(width, height) {
+                            renderer.damage_bounds(draw)
+                        } else {
+                            damage::bounds(draw)
+                        }
+                    });
                     // A capture drew this frame already; keep its window frame whole.
                     if captured.is_some() && final_frame {
                         return None;
@@ -1917,6 +2195,13 @@ fn run() -> Result<(), String> {
                     report.2 = report.2.max(differing);
                     report.3 = report.3.max(largest);
                 }
+                let finish_ms = if profile_finish {
+                    let started = Instant::now();
+                    unsafe { gl::Finish() };
+                    started.elapsed().as_secs_f64() * 1000.
+                } else {
+                    0.
+                };
                 let swap_started = Instant::now();
                 window.gl_swap_window();
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
@@ -1946,9 +2231,12 @@ fn run() -> Result<(), String> {
                     && first_ready_frame_stats.is_none()
                 {
                     startup_stage("apps ready frame");
+                    preload::finish();
+                    // LUMA_IDLE_PREPARE=0 turns idle preparation off, for comparisons.
+                    drawer_artwork_due =
+                        webos && std::env::var("LUMA_IDLE_PREPARE").as_deref() != Ok("0");
                     first_ready_frame_stats = Some(renderer.stats().clone());
                 }
-                last_present = Instant::now();
                 if options.profile_frames.is_some() {
                     profile.record(
                         Instant::now(),
@@ -1959,6 +2247,7 @@ fn run() -> Result<(), String> {
                             compose_ms,
                             render_ms: renderer.stats().cpu_submission_ms,
                             swap_ms,
+                            finish_ms,
                             redrawn: renderer.stats().redrawn_fraction,
                             glyph_ms: renderer.stats().glyph_ms,
                             vector_ms: renderer.stats().vector_load_ms,
@@ -1979,6 +2268,9 @@ fn run() -> Result<(), String> {
                     }
                     last_drawable = Some(drawable);
                 }
+                if partial.is_some() {
+                    damage_tracker.remember(std::mem::take(&mut scene.draw));
+                }
             }
             state.dirty = false;
         }
@@ -1995,17 +2287,142 @@ fn run() -> Result<(), String> {
                 "Luma lifecycle: a relaunch did not bring Luma to the front; creating {}",
                 platform::HOME_LIFECYCLE_OFF
             );
-            if let Err(error) = std::fs::write(platform::HOME_LIFECYCLE_OFF, b"") {
+            if let Err(error) = platform::disable_home_lifecycle(
+                std::path::Path::new(platform::HOME_LIFECYCLE_OFF),
+                env!("CARGO_PKG_VERSION"),
+            ) {
                 eprintln!("Luma lifecycle: {error}");
             }
             end_registration();
         }
-        // Prepare other pages one at a time once the screen has been still for a while, so
-        // their first appearance does not pay for text layout, logo meshes and icon uploads.
-        let idle = visible
-            && (prewarm_now
-                || (!state.animating() && last_present.elapsed() > Duration::from_millis(1500)));
-        while let Some(page) = next_prewarm(&mut prewarm, &state, idle) {
+        // Shadow textures seen in recent frames are prepared between them, never inside one.
+        let idle = visible && !state.animating();
+        if idle && let Some(key) = renderer.prepare_idle() {
+            damage_tracker.refresh_shadows(
+                |draw| renderer.shadow_key(draw) == Some(key),
+                damage::bounds,
+            );
+        }
+        if std::mem::take(&mut drawer_artwork_due) {
+            let page = std::mem::replace(&mut state.page, state::Page::Apps);
+            let visibility = std::mem::replace(&mut state.drawer_visibility, 1.);
+            let section = state.section;
+            let subpage = state.subpage.take();
+            let focus = state.focus.clone();
+            let scroll = state.scroll;
+            let mut views = view::scene(&state, &assets, now).draw;
+            let menu = view::options_menu_draws(&state, &assets);
+            views.extend(menu.iter().cloned());
+            // Each Settings section as the sidebar opens it.
+            state.page = state::Page::Settings;
+            state.drawer_visibility = 0.;
+            state.scroll = 0.;
+            for section in state::SETTINGS_ORDER {
+                state.section = section;
+                state.focus = state::Target::Sidebar(section);
+                views.extend(view::scene(&state, &assets, now).draw);
+            }
+            // Then each subpage's labels as it first opens. Only labels: their images and
+            // logos would compete with the drawer's for the texture budget.
+            let mut subpage_labels = Vec::new();
+            for (section, subpage) in idle_subpages(&state) {
+                state.section = section;
+                state.subpage = Some(subpage);
+                state.focus = state::Target::Sidebar(section);
+                subpage_labels.extend(
+                    view::scene(&state, &assets, now)
+                        .draw
+                        .into_iter()
+                        .filter(|draw| matches!(draw, renderer::Draw::Text(..))),
+                );
+            }
+            state.subpage = None;
+            state.page = page;
+            state.drawer_visibility = visibility;
+            state.section = section;
+            state.subpage = subpage;
+            state.focus = focus;
+            state.scroll = scroll;
+            idle_text = view::initial_drawer_labels(&state, &assets).into();
+            idle_text.extend(
+                menu.into_iter()
+                    .filter(|draw| matches!(draw, renderer::Draw::Text(..)))
+                    .chain(
+                        views
+                            .iter()
+                            .filter(|draw| matches!(draw, renderer::Draw::Text(..)))
+                            .cloned(),
+                    )
+                    .chain(subpage_labels),
+            );
+            let paths: Vec<String> = views
+                .iter()
+                .filter_map(|draw| match draw {
+                    renderer::Draw::Image(path, ..) | renderer::Draw::TintedImage(path, ..)
+                        if !path.ends_with(".lvec") && !renderer.has_image(path) =>
+                    {
+                        Some(path.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !paths.is_empty() {
+                drawer_artwork = Some(preload::decode_in_background(paths));
+            }
+            drawer_vectors = views
+                .iter()
+                .filter_map(|draw| match draw {
+                    renderer::Draw::Image(path, ..) | renderer::Draw::TintedImage(path, ..)
+                        if path.ends_with(".lvec") =>
+                    {
+                        Some(path.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            // Taken from the end: the drawer's logos first, then each Settings section's.
+            drawer_vectors.reverse();
+        }
+        // A few milliseconds of preparation per idle pass, so a key press never waits long.
+        if idle {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_millis(4) {
+                if let Some(handle) = decoded_icons.pop_front() {
+                    if let Some(icon) = handle.upgrade() {
+                        renderer.prepare_app_image(&icon);
+                    }
+                    continue;
+                }
+                let image = match &drawer_artwork {
+                    Some(receiver) => match receiver.try_recv() {
+                        Ok(image) => Some(image),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            drawer_artwork = None;
+                            None
+                        }
+                    },
+                    None => None,
+                };
+                if let Some((path, image)) = image {
+                    renderer.adopt_image(path, image);
+                } else if let Some(path) = drawer_vectors.pop() {
+                    // Logos load on this thread: they become GL buffers.
+                    renderer.preload_vector(&path);
+                } else if !idle_text.is_empty() && !renderer.text_cache_has_room() {
+                    // Further labels would evict the drawer's and sections' prepared ones.
+                    idle_text.clear();
+                } else if let Some(label) = idle_text.pop_front() {
+                    let (width, height) = window.drawable_size();
+                    renderer.prepare(std::slice::from_ref(&label), width, height);
+                } else {
+                    break;
+                }
+            }
+        }
+        // Diagnostic scripts can opt into synchronous first-use preparation.
+        // Normal startup, inventory refreshes and relaunches never queue it.
+        while let Some(page) = next_prewarm(&mut prewarm, &state, visible) {
             if page != state.page {
                 let started = Instant::now();
                 let current = std::mem::replace(&mut state.page, page);
@@ -2020,24 +2437,27 @@ fn run() -> Result<(), String> {
                     );
                 }
             }
-            if !prewarm_now {
-                break;
-            }
         }
-        prewarm_now = false;
         // Block until input instead of polling at frame rate on idle screens.
-        // VSync paces animation; holds, scripted checks and icons still being
-        // decoded need short timed wakes.
+        // VSync normally paces animation. Software/headless drivers may reject
+        // it, so keep those loops paced too instead of exhausting scripted frame
+        // budgets before wall-clock animations can finish.
         let timeout = if !visible {
             250
         } else if state.animating() || options.profile_frames.is_some() {
-            0
+            animation_wait(vsync, frame_started.elapsed())
         } else if press.is_some()
             || back_button.press.is_some()
             || options.frames.is_some()
             || assets.artwork.pending()
         {
             8
+        } else if !decoded_icons.is_empty()
+            || drawer_artwork.is_some()
+            || !drawer_vectors.is_empty()
+            || !idle_text.is_empty()
+        {
+            16
         } else if !prewarm.is_empty() {
             500
         } else {
@@ -2058,7 +2478,7 @@ fn run() -> Result<(), String> {
             "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
             "inventory": state.inventory.apps,
             "recents": state.recents.entries, "recents_pending": state.recents.pending, "recents_error": state.recents.error, "recents_visibility": state.recents.visibility,
-            "ui_text": scene.draw.iter().filter_map(|draw| match draw { renderer::Draw::Text(value, ..) => Some(value), _ => None }).collect::<Vec<_>>() });
+            "ui_text": (if partial.is_some() { damage_tracker.previous() } else { &scene.draw }).iter().filter_map(|draw| match draw { renderer::Draw::Text(value, ..) => Some(value), _ => None }).collect::<Vec<_>>() });
         std::fs::write(
             path,
             serde_json::to_vec_pretty(&state).map_err(|e| e.to_string())?,
@@ -2119,4 +2539,49 @@ fn hit(
 ) -> Option<Target> {
     let (x, y) = pointer_position(window, x, y)?;
     state.hit_test(controls, x, y)
+}
+
+/// Every Settings subpage with the section it opens from, for idle preparation.
+fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
+    use state::Subpage::*;
+    use state::{INPUTS_SECTION, SYSTEM_SECTION, WIDGETS_SECTION};
+    let mut list: Vec<(usize, state::Subpage)> = [
+        Clock,
+        ClockFormat,
+        TimeFormat,
+        Language,
+        AppDrawer,
+        AppSorting,
+        AppDrawerStyle,
+        RecentApps,
+    ]
+    .into_iter()
+    .map(|subpage| (0, subpage))
+    .collect();
+    list.push((SYSTEM_SECTION, TextRendering));
+    list.extend(
+        [
+            Greeting,
+            DateFormat,
+            Weather,
+            Shortcuts,
+            WeatherLocation,
+            Temperature,
+            WeatherStyle,
+        ]
+        .map(|subpage| (WIDGETS_SECTION, subpage)),
+    );
+    for widget in state.preferences.widgets() {
+        if matches!(
+            widget.kind(),
+            model::HomeWidget::Crypto | model::HomeWidget::Stocks
+        ) {
+            list.push((WIDGETS_SECTION, Market(widget)));
+        }
+    }
+    for input in &state.inventory.inputs {
+        list.push((INPUTS_SECTION, Input(input.id.clone())));
+        list.push((INPUTS_SECTION, InputIcons(input.id.clone())));
+    }
+    list
 }

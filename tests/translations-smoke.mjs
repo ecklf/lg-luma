@@ -102,6 +102,13 @@ async function scenario(name, script, extra = []) {
 function contains(state, key, language) {
   assert.ok(state.ui_text.includes(messages[key][language]), `Missing rendered ${key}/${language}`);
 }
+function containsWeatherCondition(state, language) {
+  const city = state.preferences.weather_location.name;
+  assert.ok(
+    state.ui_text.includes(`${city} · ${messages.partlyCloudy[language]}`),
+    `Missing combined city and translated condition/${language}`,
+  );
+}
 const picker = 'settings,enter,down,enter';
 const widgetsPage = 'settings,down,down,down,down,enter';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
@@ -114,7 +121,13 @@ try {
     await run('cargo', ['build', '--locked', '--package', 'luma']);
   await fs.writeFile(
     preferences,
-    JSON.stringify({ language: 'en', show_home_names: true, reduced_motion: true }),
+    JSON.stringify({
+      language: 'en',
+      show_home_names: true,
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
   );
   const languages = await scenario('picker-en', picker);
   assert.equal(languages.subpage, 'Language');
@@ -145,7 +158,7 @@ try {
     `${location},type:Vienna,back,enter,await-search,down,enter,home,await-weather`,
   );
   assert.equal(selected.preferences.weather_location.name, '维也纳');
-  contains(selected, 'partlyCloudy', 'zh');
+  containsWeatherCondition(selected, 'zh');
   assert.equal(requests.find((request) => request.path === '/v1/search').query.language, 'zh');
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
   const changed = await scenario(
@@ -153,8 +166,8 @@ try {
     `${picker},${Array(13).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
-  contains(changed, 'partlyCloudy', 'de');
-  assert.ok(changed.ui_text.includes('维也纳'), 'The saved city name is data, not a UI label');
+  assert.equal(changed.preferences.weather_location.name, '维也纳');
+  containsWeatherCondition(changed, 'de');
   assert.equal(
     requests.filter((request) => request.path === '/v1/forecast').length,
     forecasts,
@@ -181,13 +194,25 @@ try {
   const input = await scenario('zh-input-options', `${inputsPage},enter`);
   for (const key of ['stateOn', 'stateOff', 'stateAuto', 'inputWhenConnected'])
     contains(input, key, 'zh');
+  const customId = `custom-${'2'.repeat(32)}`;
+  const customDirectory = path.join(temporary, 'wallpapers', customId);
+  await fs.mkdir(customDirectory, { recursive: true });
+  await fs.copyFile(
+    path.join(out, 'assets/wallpapers/midnight.jpg'),
+    path.join(customDirectory, 'wallpaper.jpg'),
+  );
+  await fs.copyFile(
+    path.join(out, 'assets/thumbnails/midnight.jpg'),
+    path.join(customDirectory, 'thumbnail.jpg'),
+  );
+  await fs.writeFile(path.join(customDirectory, 'metadata.json'), JSON.stringify({ id: customId }));
   const background = await scenario('zh-background', backgroundsPage);
   for (const key of ['background', 'uploadWallpaper']) contains(background, key, 'zh');
-  assert.deepEqual(background.focus, { Background: 3 });
+  assert.deepEqual(background.focus, { Background: 0 });
   // Background thumbnails have no captions; their actions are translated in the popup.
   const backgroundOptions = await scenario(
     'zh-background-options',
-    `${backgroundsPage},down,enter`,
+    `${backgroundsPage},right,enter`,
   );
   assert.equal(backgroundOptions.modal, true);
   assert.equal(backgroundOptions.focus, 'UseBackground');
@@ -212,7 +237,13 @@ try {
 
   await fs.writeFile(
     preferences,
-    JSON.stringify({ language: 'en', show_home_names: true, reduced_motion: true }),
+    JSON.stringify({
+      language: 'en',
+      show_home_names: true,
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
   );
   const portuguese = await scenario(
     'pt-home',
@@ -248,7 +279,7 @@ try {
   assert.equal(portugueseWeather.preferences.language, 'pt');
   assert.equal(portugueseWeather.preferences.weather_location.name, 'Viena');
   assert.equal(portugueseWeather.preferences.weather_location.country, 'Áustria');
-  contains(portugueseWeather, 'partlyCloudy', 'pt');
+  containsWeatherCondition(portugueseWeather, 'pt');
   assert.equal(
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'pt',
@@ -257,7 +288,13 @@ try {
 
   await fs.writeFile(
     preferences,
-    JSON.stringify({ language: 'en', show_home_names: true, reduced_motion: true }),
+    JSON.stringify({
+      language: 'en',
+      show_home_names: true,
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
   );
   const portuguesePicker = `${picker},${Array(7).fill('down').join(',')}`;
   const portugueseFocused = await scenario('pt-picker', portuguesePicker);
@@ -311,14 +348,20 @@ try {
   );
   assert.equal(vietnameseWeather.preferences.weather_location.name, 'Viên');
   assert.equal(vietnameseWeather.preferences.weather_location.country, 'Áo');
-  contains(vietnameseWeather, 'partlyCloudy', 'vi');
+  containsWeatherCondition(vietnameseWeather, 'vi');
   const vietnameseSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
   assert.equal(vietnameseSearch.query.language, 'vi', 'Geocoding must use the Vietnamese locale');
   assert.equal(vietnameseSearch.query.name, 'Viên', 'Accented queries must round-trip unchanged');
   await scenario('vi-4k', 'home,down', ['--capture-scale', '2']);
   await fs.writeFile(
     preferences,
-    JSON.stringify({ language: 'en', show_home_names: true, reduced_motion: true }),
+    JSON.stringify({
+      language: 'en',
+      show_home_names: true,
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
   );
   const traditionalPicker = `${picker},${Array(13).fill('down').join(',')}`;
   const traditionalFocused = await scenario('zh-tw-picker', traditionalPicker);
@@ -337,7 +380,7 @@ try {
     'zh-tw-weather',
     `${location},type:Vienna,back,enter,await-search,down,enter,home,await-weather`,
   );
-  contains(traditionalWeather, 'partlyCloudy', 'zh-tw');
+  containsWeatherCondition(traditionalWeather, 'zh-tw');
   assert.equal(
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'zh',
@@ -346,7 +389,13 @@ try {
 
   await fs.writeFile(
     preferences,
-    JSON.stringify({ language: 'en', show_home_names: true, reduced_motion: true }),
+    JSON.stringify({
+      language: 'en',
+      show_home_names: true,
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
   );
   const catalan = await scenario('ca-home', `${picker},up,up,enter,home`);
   assert.equal(catalan.preferences.language, 'ca');
@@ -368,7 +417,7 @@ try {
     `${location},type:Viena,back,enter,await-search,down,enter,home,await-weather`,
   );
   assert.equal(catalanWeather.preferences.weather_location.country, 'Àustria');
-  contains(catalanWeather, 'partlyCloudy', 'ca');
+  containsWeatherCondition(catalanWeather, 'ca');
   assert.equal(
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'ca',
@@ -376,7 +425,13 @@ try {
 
   await fs.writeFile(
     preferences,
-    JSON.stringify({ language: 'en', show_home_names: true, reduced_motion: true }),
+    JSON.stringify({
+      language: 'en',
+      show_home_names: true,
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
   );
   const hungarianPicker = `${picker},${Array(4).fill('down').join(',')}`;
   const hungarianFocused = await scenario('hu-picker', hungarianPicker);
@@ -400,7 +455,7 @@ try {
   );
   assert.equal(hungarianWeather.preferences.weather_location.name, 'Bécs');
   assert.equal(hungarianWeather.preferences.weather_location.country, 'Ausztria');
-  contains(hungarianWeather, 'partlyCloudy', 'hu');
+  containsWeatherCondition(hungarianWeather, 'hu');
   assert.equal(
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'hu',
