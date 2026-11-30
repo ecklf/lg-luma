@@ -539,6 +539,19 @@ fn manifest_takeover_rereads_staged_metadata_and_restores_the_stock_manifest() {
     );
 }
 #[test]
+fn staged_home_manifest_drops_the_lifecycle_v2_key() {
+    let f = Fixture::new();
+    f.put("/etc/starfish-release", b"Rockhopper release 10.3.1");
+    let mut manifest = system::json(&f, format!("{DIR}/appinfo.json")).unwrap();
+    manifest["nativeLifeCycleInterfaceVersion"] = json!(2);
+    f.put_json(&format!("{DIR}/appinfo.json"), manifest);
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    let staged =
+        system::json(&f, "/usr/palm/applications/com.webos.app.home/appinfo.json").unwrap();
+    assert_eq!(staged["main"], "luma");
+    assert!(staged.get("nativeLifeCycleInterfaceVersion").is_none());
+}
+#[test]
 fn release_is_attempted_even_when_the_block_request_times_out() {
     let f = Fixture::new();
     f.put("/etc/starfish-release", b"Rockhopper release 11.2.0");

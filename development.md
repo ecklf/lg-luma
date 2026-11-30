@@ -1211,7 +1211,9 @@ Luma calls `luna::subscribe_as_app`, which runs `app_subscription::subscribe` wi
 `registerNativeApp`. SAM expects lifecycle v1 for this manifest and refuses `registerApp` with
 "unmatched method with nativeLifeCycleInterfaceVersion". v1 names its events in `message` rather
 than `event`; `platform::Lifecycle::from_reply` reads both and feeds the same `relaunch`/`close`
-handling as v2.
+handling as v2. The staged manifest does not copy `nativeLifeCycleInterfaceVersion` from
+`appinfo.json`: with version 2 in the manifest, SAM refuses `registerNativeApp` with the same
+error, and Luma starts again for each Home key.
 
 - Startup does not wait for SAM. Until it answers, Home is simply unregistered.
 - When SAM starts Home with a nonempty `preload` launch parameter, Luma creates its window
