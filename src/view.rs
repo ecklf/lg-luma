@@ -41,7 +41,7 @@ mod recents_view;
 pub struct Assets {
     pub root: PathBuf,
     pub version: String,
-    pub metrics: BTreeMap<String, BTreeMap<char, f32>>,
+    pub metrics: BTreeMap<String, crate::font_metrics::Advances>,
     pub artwork: crate::app_artwork::Service,
 }
 impl Assets {
@@ -300,7 +300,7 @@ impl Scene {
                 }
                 Draw::Image(path, rect, radius, contain) => {
                     *draw = Draw::TintedImage(
-                        path.clone(),
+                        std::mem::take(path),
                         *rect,
                         *radius,
                         *contain,
@@ -923,6 +923,35 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
     out.draw.push(Draw::Clip(None));
 }
 
+fn drawer_label(assets: &Assets, app: &App, rect: Rect) -> Draw {
+    let (label, style) = assets.fit_line(&app.title, text(22., 550, -0.02), rect.w, 22.);
+    Draw::Text(
+        label,
+        Rect::new(
+            rect.x,
+            rect.y + rect.h + DRAWER_NAME_TOP,
+            rect.w,
+            DRAWER_NAME_HEIGHT,
+        ),
+        style,
+        WHITE,
+        true,
+    )
+}
+
+/// Names are only visible on focus. Prepare the first four rows without changing focus.
+pub fn initial_drawer_labels(state: &State, assets: &Assets) -> Vec<Draw> {
+    if !state.preferences.show_drawer_app_names {
+        return Vec::new();
+    }
+    state
+        .drawer_apps()
+        .into_iter()
+        .take(4 * APPS_COLUMNS)
+        .map(|app| drawer_label(assets, app, Rect::new(0., 0., 270., FACE_HEIGHT)))
+        .collect()
+}
+
 /// The app options menu's labels and icons, for idle preparation. Text runs are cached by
 /// layout size, not position, so these serve the menu beside any card.
 pub fn options_menu_draws(state: &State, assets: &Assets) -> Vec<Draw> {
@@ -1043,19 +1072,7 @@ fn tile(
     if focused {
         out.ring(rect, 19.2);
         if dock.is_none() && state.page == Page::Apps && state.preferences.show_drawer_app_names {
-            let (label, style) = assets.fit_line(&app.title, text(22., 550, -0.02), rect.w, 22.);
-            out.text(
-                label,
-                Rect::new(
-                    rect.x,
-                    rect.y + rect.h + DRAWER_NAME_TOP,
-                    rect.w,
-                    DRAWER_NAME_HEIGHT,
-                ),
-                style,
-                WHITE,
-                true,
-            );
+            out.draw.push(drawer_label(assets, app, rect));
         }
     }
     if state.pressed.as_ref() == Some(&target) {
@@ -1081,37 +1098,39 @@ fn batch_cards(draw: &mut Vec<Draw>, cards: &[(usize, usize, bool)]) {
     if cards.windows(2).any(|pair| pair[0].1 != pair[1].0) {
         return;
     }
-    let items: Vec<Draw> = draw.drain(begin..end).collect();
+    let mut items = draw.drain(begin..end);
     let mut shadows = Vec::new();
     let mut body = Vec::new();
     let mut borders = Vec::new();
     let mut overlays = Vec::new();
     for &(start, stop, focused) in cards {
         let mut border_taken = focused;
-        for (offset, command) in items[start - begin..stop - begin].iter().enumerate() {
-            match command {
-                Draw::Shadow(..) if !focused && offset == 0 => shadows.push(command.clone()),
+        for (offset, command) in items.by_ref().take(stop - start).enumerate() {
+            match &command {
+                Draw::Shadow(..) if !focused && offset == 0 => shadows.push(command),
                 Draw::Shape(_, _, width, _) if !border_taken && *width == 1. => {
                     border_taken = true;
-                    borders.push(command.clone());
+                    borders.push(command);
                 }
                 Draw::Image(path, ..) | Draw::TintedImage(path, ..)
                     if !focused && path.ends_with(".lvec") =>
                 {
-                    overlays.push(command.clone());
+                    overlays.push(command);
                 }
-                Draw::Text(..) if !focused => overlays.push(command.clone()),
-                _ => body.push(command.clone()),
+                Draw::Text(..) if !focused => overlays.push(command),
+                _ => body.push(command),
             }
         }
     }
-    let ordered: Vec<Draw> = shadows
-        .into_iter()
-        .chain(body)
-        .chain(borders)
-        .chain(overlays)
-        .collect();
-    draw.splice(begin..begin, ordered);
+    drop(items);
+    draw.splice(
+        begin..begin,
+        shadows
+            .into_iter()
+            .chain(body)
+            .chain(borders)
+            .chain(overlays),
+    );
 }
 
 fn favorite_badge(out: &mut Scene, assets: &Assets, card: Rect, color: Color) {
@@ -1300,7 +1319,7 @@ fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
         let start = out.draw.len();
         library_grid(out, state, assets);
         if !peek {
-            out.fade(start, state.drawer_progress(), 1.);
+            out.fade(start, state.drawer_content_alpha(), 1.);
         }
         // The Home peek is decorative, including while the drawer settles closed.
         out.controls.truncate(controls);
@@ -2138,7 +2157,7 @@ fn library(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime)
     let start = out.draw.len();
     library_grid(out, state, assets);
     if state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Minimal {
-        out.fade(start, state.drawer_progress(), 1.);
+        out.fade(start, state.drawer_content_alpha(), 1.);
     }
     // The scrolling grid continues underneath the floating glass and pinned cards.
     favorites_dock(out, state, assets);
@@ -3054,7 +3073,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                         (
                             15,
                             "style",
-                            "grid",
+                            "panels-top-left",
                             language.t(state.preferences.app_drawer_style.label_key()),
                             true,
                         ),
@@ -3068,8 +3087,19 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                         (
                             14,
                             "showAppNames",
-                            "grid",
+                            "text-cursor-input",
                             language.t(if state.preferences.show_drawer_app_names {
+                                "stateOn"
+                            } else {
+                                "stateOff"
+                            }),
+                            false,
+                        ),
+                        (
+                            crate::state::SMOOTH_DRAWER_FADE_SETTING,
+                            "smoothDrawerFade",
+                            "motion",
+                            language.t(if state.preferences.smooth_drawer_fade {
                                 "stateOn"
                             } else {
                                 "stateOff"
@@ -3304,18 +3334,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
             for (position, (index, key, icon, value, chevron)) in [
                 (1, "clock", "clock", None, true),
                 (4, "language", "language", Some(language.name()), true),
-                (13, "appDrawer", "grid", None, true),
-                (
-                    2,
-                    "reducedMotion",
-                    "motion",
-                    Some(if state.preferences.reduced_motion {
-                        language.t("stateOn")
-                    } else {
-                        language.t("stateOff")
-                    }),
-                    false,
-                ),
                 (
                     11,
                     "uiSounds",
@@ -3327,12 +3345,24 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     })),
                     false,
                 ),
+                (13, "appDrawer", "grid", None, true),
                 (
                     12,
                     "recentApps",
                     "clock",
                     Some(language.t(state.preferences.recent_apps_behavior.label_key())),
                     true,
+                ),
+                (
+                    2,
+                    "reducedMotion",
+                    "motion",
+                    Some(if state.preferences.reduced_motion {
+                        language.t("stateOn")
+                    } else {
+                        language.t("stateOff")
+                    }),
+                    false,
                 ),
             ]
             .into_iter()
@@ -3533,6 +3563,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
             }
         }
         SYSTEM_SECTION => {
+            let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
             let title = if matches!(state.update, crate::update::InstallStatus::Failed(_)) {
                 "updateError"
@@ -3624,7 +3655,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     false,
                 ),
                 (5, language.t("quitApp"), "power", None, false),
-                (16, language.t("attributions"), "type", None, true),
+                (16, language.t("attributions"), "copyright", None, false),
             ]
             .into_iter()
             .enumerate()
@@ -3658,9 +3689,29 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     },
                 );
             }
+            group_row_surfaces(&mut out.draw[start..]);
         }
         _ => {}
     }
+}
+
+/// System rows are painted top to bottom. If every glass surface is below all
+/// preceding labels and decorations, all glass can share a draw before the labels.
+fn group_row_surfaces(commands: &mut [Draw]) {
+    let mut bottom: f32 = f32::NEG_INFINITY;
+    for command in commands.iter() {
+        let Some(bounds) = crate::damage::bounds(command) else {
+            return;
+        };
+        if matches!(command, Draw::Glass(..)) {
+            if bounds.y < bottom + 4. {
+                return;
+            }
+        } else {
+            bottom = bottom.max(bounds.y + bounds.h);
+        }
+    }
+    commands.sort_by_key(|command| !matches!(command, Draw::Glass(..)));
 }
 
 fn inputs_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -5276,11 +5327,20 @@ mod tests {
             root: PathBuf::new(),
             version: "test".into(),
             metrics: BTreeMap::from([
-                ("display-500".into(), BTreeMap::from([('W', 1.)])),
-                ("500".into(), BTreeMap::from([('W', 1.2)])),
+                (
+                    "display-500".into(),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([('W', 1.)])),
+                ),
+                (
+                    "500".into(),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([('W', 1.2)])),
+                ),
                 (
                     "fallback-500".into(),
-                    BTreeMap::from([('界', 1.), ('한', 1.)]),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([
+                        ('界', 1.),
+                        ('한', 1.),
+                    ])),
                 ),
             ]),
             artwork: crate::app_artwork::Service::new(false),

@@ -27,6 +27,8 @@ pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 /// System row registering Luma as a TV input (luma-helper tv-input). Rows up to 16 are taken
 /// (14 drawer app names, 15 drawer style, 16 attributions); 17 is reserved for web access.
 pub const TV_INPUT_ROW: usize = 18;
+/// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
+pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -609,6 +611,7 @@ impl State {
         self.recents.closing_focus = None;
         self.wallpaper_upload = None;
         self.pointer = false;
+        self.hover = None;
         self.pressed = None;
         self.open(0);
         // A system relaunch reveals Home directly, not the previous app's drawer
@@ -655,6 +658,17 @@ impl State {
     pub fn drawer_progress(&self) -> f32 {
         let t = self.drawer_visibility;
         t * t * (3. - 2. * t)
+    }
+
+    /// The fading grid's opacity. With smooth_drawer_fade it is opaque from 70% of the motion
+    /// on: translucent cards cost the GPU their whole backdrop and shadow, so a shorter fade
+    /// keeps the motion's last frames on the opaque path.
+    pub fn drawer_content_alpha(&self) -> f32 {
+        if self.preferences.smooth_drawer_fade {
+            (self.drawer_progress() / 0.7).min(1.)
+        } else {
+            self.drawer_progress()
+        }
     }
 
     pub fn dock_y(&self) -> f32 {
@@ -708,15 +722,12 @@ impl State {
                     && (!drawer || !dock.iter().any(|pinned| pinned.id == app.id))
             })
             .collect();
-        apps.sort_by(|a, b| {
-            let rank = |app: &App| {
-                ids.iter()
-                    .position(|id| id == &app.id)
-                    .unwrap_or(usize::MAX)
-            };
-            rank(a)
-                .cmp(&rank(b))
-                .then_with(|| self.preferences.compare_apps(a, b))
+        apps.sort_by_cached_key(|app| {
+            let rank = ids
+                .iter()
+                .position(|id| id == &app.id)
+                .unwrap_or(usize::MAX);
+            (rank, self.preferences.app_sort_key(app))
         });
         apps
     }
@@ -743,7 +754,7 @@ impl State {
                         && !apps.iter().any(|pinned| pinned.id == app.id)
                 })
                 .collect();
-            remaining.sort_by(|a, b| self.preferences.compare_apps(a, b));
+            remaining.sort_by_cached_key(|app| self.preferences.app_sort_key(app));
             apps.extend(remaining.into_iter().take(HOME_DOCK_SLOTS - apps.len()));
         }
         apps
@@ -3149,6 +3160,9 @@ impl State {
                     14 => {
                         self.preferences.show_drawer_app_names =
                             !self.preferences.show_drawer_app_names
+                    }
+                    SMOOTH_DRAWER_FADE_SETTING => {
+                        self.preferences.smooth_drawer_fade = !self.preferences.smooth_drawer_fade
                     }
                     13 => {
                         self.subpage = Some(Subpage::AppDrawer);
