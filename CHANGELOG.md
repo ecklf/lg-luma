@@ -1,5 +1,19 @@
 # lg-luma
 
+## 3.14.0
+
+### Minor Changes
+
+- f6fb1da: Show a loading screen during a webOS 5/6 cold boot instead of a dark screen. The Home integration's compositor key filter draws Luma's mark on black, with a spinner after 2 s, from its first seconds until an app is in front, any key is pressed or 90 s have passed. The mark is rendered from `tv/boot-logo.svg` when packaging.
+- f6fb1da: Allow owners to register Luma as a TV input from Settings → System, verify it is listed, and remove it again. Keep the virtual input out of Luma's own HDMI row. Firmware-specific last-input startup remains experimental.
+
+### Patch Changes
+
+- f6fb1da: Draw resting Liquid Glass faster on webOS 5 Mali TVs: the interior of glass over a single wallpaper is rendered once per wallpaper and then read with one texture lookup, while rims keep the full lens and highlight shading.
+- f6fb1da: Reduce redraw work during app and settings navigation, reuse identical vector vertices, and prepare installed app icons and focus labels while the launcher is idle. Speed up transitions and stacked recent apps by simplifying common paint operations and skipping glass hidden behind opaque cards.
+- f6fb1da: Avoid rolling back a successful Home takeover because of a redundant second launch.
+- f6fb1da: Rename the English TV input setting to "Show as TV input".
+
 ## 3.13.5
 
 ### Patch Changes
