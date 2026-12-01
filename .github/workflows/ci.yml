@@ -69,7 +69,7 @@ jobs:
         with:
           key: desktop
       - name: Install desktop and asset dependencies
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           # FontTools recommends large optional scientific Python packages. xauth is needed by xvfb-run.
           bash tools/ci-install-deps.sh \
@@ -128,7 +128,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install desktop rendering dependencies
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           # SDL loads EGL/GLES dynamically for the GLES rendering scenario.
           bash tools/ci-install-deps.sh \
@@ -176,7 +176,7 @@ jobs:
         with:
           key: webos-${{ hashFiles('tools/build-webos.sh', 'tools/setup-webos-sdk.mjs', 'tools/webos-runtime.mjs') }}
       - name: Install cross-build dependencies
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash tools/ci-install-deps.sh pkg-config
       - uses: actions/download-artifact@v8
         with:
