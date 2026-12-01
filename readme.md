@@ -338,22 +338,13 @@ Test on a spare button first. Disable the mapping in Input Hook to restore norma
 
 ### TV Input Method
 
-Turn on **Settings → System → Show as TV input** to list Luma in LG's input picker. Luma runs
-`luma-helper tv-input` through Homebrew Channel's root service; over SSH,
-`/media/developer/apps/usr/palm/applications/com.ecklf.luma/luma-helper tv-input enable` does the
-same (use `/media/cryptofs/apps/usr/palm/applications/com.ecklf.luma` for Homebrew installs). The helper
-verifies that LG actually lists Luma, and undoes registration if it does not. Use `status` to
-inspect it or `disable` to remove it. This is separate from takeover and never changes Home Auto
-Launch, HDMI selection, or the power-on preference automatically.
+Turn on **Settings → System → Show as TV input** to open Luma from LG's input picker,
+just like HDMI or Live TV. Select Luma there and, where supported, use the TV's last-input
+startup option to return to Luma when the TV turns on without Home takeover. Startup support
+depends on your TV's firmware.
 
-Select Luma from LG's input picker and use the TV's last-input startup option where available.
-On an LG 49UN71006LB (webOS 5.6.2), Luma returned after standby and a full software reboot, with
-takeover and Home Auto Launch disabled. Other firmware remains untested; registration alone does
-not prove startup support. Select HDMI or Live TV before removing the entry. Luma is hidden from
-its own input row.
-Thanks to phranklins in [#79](https://github.com/ecklf/lg-luma/issues/79#issuecomment-6416333882)
-and [Hearth](https://github.com/rudra-avatar/Hearth/blob/b9f0a1c8240303b7cd52fdc820e2f840ac6d3a0e/src/lib/tvinput.ts)
-for the suggestion and API reference.
+This does not automatically change Home Auto Launch, the selected input, or power-on settings.
+Select HDMI or Live TV before turning the feature off.
 
 ## Development
 
@@ -418,6 +409,6 @@ and the SDL backend and requires verification on your TV.
 
 ## License
 
-Luma's code is licensed under MIT. Bundled [Breezy Weather icons](assets/weather/README.md)
-are separately licensed under LGPL-3.0.\
-Luma is not affiliated with LG, Apple, or any other brands shown in its UI.
+Luma's code is licensed under [MIT](license).
+
+Third-party icons, fonts, and other assets have their own licenses; see [Attributions](assets/attributions.txt).
