@@ -829,7 +829,10 @@ fn run() -> Result<(), String> {
         weather_service::Client::new(options.weather_test_server.as_deref())?,
         weather_cache,
     );
-    let updates = update::Worker::new(webos && public_update_checks);
+    let updates = update::Worker::new(
+        webos && public_update_checks,
+        update::reported_path(&preferences_path),
+    );
     if webos && options.market_test_server.is_some() {
         return Err("Market test servers are only available in desktop builds".into());
     }
