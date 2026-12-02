@@ -149,7 +149,7 @@ fn drawer_app_names_default_off_and_toggle_persists_with_compact_layout_restored
                 )),
                 enabled
             );
-            state.wheel_scroll(&rendered.controls, None, 0, -1000);
+            state.wheel_scroll(&rendered.controls, None, 0., -1000.);
             let rendered = scene(&state);
             let bottom = rendered
                 .controls
@@ -292,7 +292,7 @@ fn drawer_scroll_reveals_last_app_name_with_bottom_padding() {
             state.focus = Target::App(state.drawer_apps().last().unwrap().id.clone());
             let rendered = scene(&state);
             if wheel {
-                state.wheel_scroll(&rendered.controls, None, 0, -1000);
+                state.wheel_scroll(&rendered.controls, None, 0., -1000.);
             } else {
                 assert!(state.reveal_focus(&rendered.controls));
             }
@@ -316,7 +316,7 @@ fn drawer_scroll_reveals_last_app_name_with_bottom_padding() {
                 .unwrap();
             assert!((1080. - label.y - label.h - 24.).abs() < 0.001);
             let previous = state.scroll;
-            state.wheel_scroll(&rendered.controls, None, 0, -1000);
+            state.wheel_scroll(&rendered.controls, None, 0., -1000.);
             assert!((state.scroll - previous).abs() < 0.001);
         }
     }

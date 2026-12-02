@@ -1,10 +1,34 @@
 //! Preserve SDL-webOS extension keys before rust-sdl2 converts its closed
 //! Scancode enum. The TV keymap can leave their keycode at SDLK_UNKNOWN (zero).
-use sdl2::{EventPump, event::Event, keyboard::Keycode, sys};
+use sdl2::{EventPump, event::Event, keyboard::Keycode, mouse::MouseWheelDirection, sys};
 use std::mem::MaybeUninit;
 
 pub const WEBOS_EXIT_KEYCODE: i32 = (1 << 30) | 505;
 pub const WEBOS_HOME_KEYCODE: i32 = (1 << 30) | 384;
+
+/// SDL's integer fields accumulate whole ticks; Wayland can deliver smaller
+/// movements in precise_x/y. Use one representation per axis, never both.
+pub fn wheel_delta(
+    x: i32,
+    y: i32,
+    precise_x: f32,
+    precise_y: f32,
+    direction: MouseWheelDirection,
+) -> (f32, f32) {
+    let axis = |ticks, precise: f32| {
+        if precise.is_finite() && precise != 0. {
+            precise
+        } else {
+            ticks as f32
+        }
+    };
+    let sign = if direction == MouseWheelDirection::Flipped {
+        -1.
+    } else {
+        1.
+    };
+    (axis(x, precise_x) * sign, axis(y, precise_y) * sign)
+}
 
 pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
     // SAFETY: SDL always initializes the type tag; only keyboard variants have
@@ -37,6 +61,22 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
                 // into the host enum before checking it and can abort on a TV
                 // extension. These are SDL2's standard ABI discriminants.
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
+            }
+            if webos && raw.key.keysym.sym == 0 {
+                // A TV keymap can omit symbols for physical navigation keys too.
+                // Keep the fallback narrow: text/layout-dependent keys stay untouched.
+                let key = match scancode {
+                    40 => Some(Keycode::Return),
+                    79 => Some(Keycode::Right),
+                    80 => Some(Keycode::Left),
+                    81 => Some(Keycode::Down),
+                    82 => Some(Keycode::Up),
+                    88 => Some(Keycode::KpEnter),
+                    _ => None,
+                };
+                if let Some(key) = key {
+                    raw.key.keysym.sym = i32::from(key);
+                }
             }
         }
     }

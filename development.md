@@ -89,6 +89,16 @@ and `target/release/`. Desktop results do not establish TV size or performance.
 
 ## Controls and navigation
 
+Mouse and Magic Remote wheel input uses SDL's precise floating-point deltas, with
+integer-tick fallback and flipped-direction normalization. Never add both representations
+of the same event. Vertical wheel input over overflowing favorites scrolls their strip;
+otherwise scrolling down on Home opens the drawer. Scrolling up at the drawer's top
+returns Home. Settings retain their viewport bounds and values while scrolling.
+On webOS, missing keycodes for standard arrow and OK scancodes fall back to their
+navigation keycodes. Desktop keymaps and existing nonzero TV keycodes are preserved.
+These paths have automated desktop coverage; verify physical remote and mouse behavior
+on the target TV before claiming a hardware fix.
+
 Left/right navigation wraps between the first and last visible app in the favorites dock
 (on Home and in the drawer) and the app drawer grid. This is always enabled, with no preference.
 Drawer navigation still crosses row boundaries in list order; Up/Down keeps its six-column
