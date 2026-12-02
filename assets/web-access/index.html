@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#101214" />
+    <title>Luma</title>
+    <link rel="icon" href="luma-mark.svg" />
+    <link rel="apple-touch-icon" href="luma-mark.svg" />
+    <link rel="stylesheet" href="web.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+    <div class="shell">
+      <header class="top">
+        <div class="brand"><img src="luma-mark.svg" alt="" /><span>luma</span></div>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </header>
+
+      <section id="pair" class="pair glass" hidden>
+        <h1 id="pair-title"></h1>
+        <p id="pair-intro" class="muted"></p>
+        <form id="pair-form">
+          <input
+            id="pin"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="7"
+            placeholder="123 456"
+            aria-label="PIN"
+            required
+          />
+          <button id="pair-button" type="submit" class="primary"></button>
+        </form>
+      </section>
+
+      <main id="app" class="layout" hidden>
+        <div class="panel">
+          <nav id="tabs" class="tabs" role="tablist"></nav>
+          <div id="sections"></div>
+          <footer class="foot">
+            <span id="device" class="muted"></span>
+            <button id="forget" type="button" class="link"></button>
+          </footer>
+        </div>
+      </main>
+      <div id="undo" class="undo" role="status" aria-live="polite" hidden>
+        <span id="undo-text"></span>
+        <button id="undo-button" type="button" class="pill-button strong"></button>
+      </div>
+    </div>
+  </body>
+</html>

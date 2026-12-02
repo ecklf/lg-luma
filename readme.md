@@ -36,6 +36,8 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
 - Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
 - Midnight background and custom uploads, with optional rotation.
+- Optional web access: change Luma's settings from a phone or computer browser. See
+  [Phone and computer](#phone-and-computer-web-access).
 - Webhook shortcuts and 16 interface languages.
 
 ## Compatibility
@@ -345,6 +347,27 @@ depends on your TV's firmware.
 
 This does not automatically change Home Auto Launch, the selected input, or power-on settings.
 Select HDMI or Live TV before turning the feature off.
+
+## Phone and computer (web access)
+
+Change Luma from a phone or computer browser instead of the remote. Open
+**Settings → System → Phone & computer → Pair a device**, then scan the QR code, or open the
+shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
+whenever Luma runs, also while another app is in front.
+
+The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
+**Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
+photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
+and **System** (updates, refresh, icon cache, text rendering, TV input and the paired devices).
+Widgets and favorites move by dragging, and removing a photo, favorite or device can be undone for
+a few seconds.
+
+Web access is off by default. The server answers only on the TV's home network address
+(port 8787) and only to private addresses, and refuses other sites' requests. Each paired device
+keeps a key in an HttpOnly cookie; the TV stores only its SHA-256 hash and lists the devices so any of
+them can be removed. A PIN exists only while the pairing dialog is open, pairs one device, and
+locks after five wrong tries until the dialog is opened again. Turn web access off in the same
+place to stop the server.
 
 ## Development
 
