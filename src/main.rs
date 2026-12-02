@@ -2429,6 +2429,7 @@ fn run() -> Result<(), String> {
         }
         if idle
             && layers_prepared == Some(false)
+            && view::layers_enabled()
             && !damage_tracker.previous().is_empty()
             && drawer_artwork.is_none()
             && drawer_vectors.is_empty()

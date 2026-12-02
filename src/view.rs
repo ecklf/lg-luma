@@ -544,8 +544,9 @@ pub fn recents_replaces_page(state: &State) -> bool {
     state.recents_open() && state.recents.visibility == 1.
 }
 
-/// Fading pages as offscreen layers (see renderer::Layer); LUMA_LAYER=0 fades each command.
-fn layers_enabled() -> bool {
+/// Fading pages as offscreen layers (see renderer::Layer); LUMA_LAYER=0 fades each command and
+/// allocates no layer textures, not even while idle.
+pub fn layers_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("LUMA_LAYER").as_deref() != Ok("0"))
 }
