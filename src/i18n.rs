@@ -35,9 +35,10 @@ pub enum Language {
     Hu,
     Bg,
     Uk,
+    He,
 }
 impl Language {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Ca,
         Self::De,
         Self::En,
@@ -54,6 +55,7 @@ impl Language {
         Self::Bg,
         Self::Ru,
         Self::Uk,
+        Self::He,
         Self::Zh,
         Self::ZhTw,
     ];
@@ -77,6 +79,7 @@ impl Language {
             Self::Hu => "hu",
             Self::Bg => "bg",
             Self::Uk => "uk",
+            Self::He => "he",
         }
     }
     pub fn name(self) -> &'static str {
@@ -99,6 +102,7 @@ impl Language {
             Self::Hu => "Magyar",
             Self::Bg => "Български",
             Self::Uk => "Українська",
+            Self::He => "עברית",
         }
     }
     pub fn index(self) -> usize {
@@ -322,6 +326,25 @@ impl Language {
                 ][month]
             )
             .to_uppercase(),
+            Self::He => format!(
+                "יום {}, {} ב{}",
+                ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"][weekday],
+                now.day(),
+                [
+                    "ינואר",
+                    "פברואר",
+                    "מרץ",
+                    "אפריל",
+                    "מאי",
+                    "יוני",
+                    "יולי",
+                    "אוגוסט",
+                    "ספטמבר",
+                    "אוקטובר",
+                    "נובמבר",
+                    "דצמבר"
+                ][month]
+            ),
             Self::Ru => format!(
                 "{}, {} {}",
                 [
@@ -634,6 +657,8 @@ impl Language {
                 (Self::Bg, true) => "сл.об.",
                 (Self::Uk, false) => "дп",
                 (Self::Uk, true) => "пп",
+                (Self::He, false) => "לפנה״צ",
+                (Self::He, true) => "אחה״צ",
                 (_, false) => "AM",
                 (_, true) => "PM",
             };
@@ -727,6 +752,7 @@ mod tests {
                 super::Language::Hu => "Hungarian",
                 super::Language::Bg => "Bulgarian",
                 super::Language::Uk => "Ukrainian",
+                super::Language::He => "Hebrew",
             };
             assert!(
                 description.contains(name),
@@ -835,6 +861,13 @@ mod tests {
         assert_eq!(Language::Bg.greeting(2, "Ана"), "Още не спите, Ана?");
         assert_eq!(Language::Bg.t("apps"), "Приложения");
         assert_eq!(Language::De.t("apps"), "Apps");
+        assert_eq!(
+            Language::He.format("favoriteAdded", &[("app", "Netflix")]),
+            "Netflix נוסף למועדפים."
+        );
+        assert_eq!(Language::He.greeting(2, "Ana"), "עדיין ערים, Ana?");
+        assert_eq!(Language::He.greeting(9, ""), "בוקר טוב.");
+        assert_eq!(Language::He.t("apps"), "אפליקציות");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
         assert_eq!(Language::Es.greeting(2, "Ana"), "¿Aún despiertos, Ana?");
@@ -896,6 +929,9 @@ mod tests {
         assert_eq!(Language::Hu.date(now), "2026. OKTÓBER 21., SZERDA");
         assert_eq!(Language::Hu.clock(now, true, false), "20:41");
         assert_eq!(Language::Hu.clock(now, false, true), "8:41:00 du.");
+        assert_eq!(Language::He.date(now), "יום רביעי, 21 באוקטובר");
+        assert_eq!(Language::He.clock(now, true, false), "20:41");
+        assert_eq!(Language::He.clock(now, false, true), "8:41:00 אחה״צ");
     }
     #[test]
     fn portuguese_dates_include_accented_names_and_handle_leap_days() {
@@ -1045,5 +1081,28 @@ mod tests {
                 "Missing Bulgarian glyph {character}"
             );
         }
+    }
+
+    #[test]
+    fn hebrew_dates_cover_leap_days_and_the_week_starting_sunday() {
+        for (date, expected) in [
+            ("2024-02-29T00:05:00+02:00", "יום חמישי, 29 בפברואר"),
+            ("2026-05-01T12:00:00+03:00", "יום שישי, 1 במאי"),
+            ("2026-09-19T09:00:00+03:00", "יום שבת, 19 בספטמבר"),
+            ("2026-12-27T20:41:00+02:00", "יום ראשון, 27 בדצמבר"),
+        ] {
+            let now = OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+            assert_eq!(Language::He.date(now), expected);
+        }
+        assert_eq!(Language::He.code(), "he");
+        assert_eq!(Language::He.name(), "עברית");
+        let preferences: crate::model::Preferences =
+            serde_json::from_value(serde_json::json!({"language": "he"})).unwrap();
+        assert_eq!(preferences.language, Language::He);
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["language"],
+            "he"
+        );
     }
 }
