@@ -196,6 +196,9 @@ pub struct Scene {
     pub draw: Vec<Draw>,
     pub controls: Vec<Control>,
     pub modal: Option<Rect>,
+    /// Draws and controls that stay left to right in a mirrored (Hebrew) layout:
+    /// QR codes and the Latin on-screen keyboard.
+    keep_ltr: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
 }
 impl Scene {
     fn glass(&mut self, rect: Rect, radius: f32) {
@@ -214,6 +217,65 @@ impl Scene {
             draw: Vec::new(),
             controls: Vec::new(),
             modal: None,
+            keep_ltr: Vec::new(),
+        }
+    }
+    /// Keeps everything drawn since `draw`/`controls` out of RTL mirroring.
+    fn keep_ltr(&mut self, draw: usize, controls: usize) {
+        self.keep_ltr
+            .push((draw..self.draw.len(), controls..self.controls.len()));
+    }
+    /// Mirrors the finished left-to-right layout for a right-to-left language.
+    /// Positions flip around the screen's vertical axis; glyphs, logos and
+    /// photos are not flipped. Start-aligned text becomes right-aligned and
+    /// right-aligned text becomes start (left) aligned. Direction-bearing icons
+    /// swap for their mirrored counterparts.
+    pub(crate) fn mirror(&mut self) {
+        let flip = |rect: &mut Rect| rect.x = 1920. - rect.x - rect.w;
+        let kept = |ranges: &[(std::ops::Range<usize>, std::ops::Range<usize>)],
+                    index: usize,
+                    controls: bool| {
+            ranges.iter().any(|(draw, control)| {
+                if controls {
+                    control.contains(&index)
+                } else {
+                    draw.contains(&index)
+                }
+            })
+        };
+        for (index, draw) in self.draw.iter_mut().enumerate() {
+            if kept(&self.keep_ltr, index, false) {
+                continue;
+            }
+            match draw {
+                Draw::Glass(rect, ..)
+                | Draw::Shape(rect, ..)
+                | Draw::RoundedGradient(rect, ..)
+                | Draw::Shadow(rect, ..)
+                | Draw::Image(_, rect, ..)
+                | Draw::AppImage(_, rect, ..) => flip(rect),
+                Draw::TintedImage(path, rect, ..) => {
+                    flip(rect);
+                    *path = mirrored_icon(path);
+                }
+                Draw::Text(_, rect, style, _, centered) => {
+                    flip(rect);
+                    if !*centered {
+                        style.align_right = !style.align_right;
+                    }
+                }
+                Draw::Clip(Some(rect)) => flip(rect),
+                // Edge fades are vertical only.
+                Draw::Clip(None) | Draw::EdgeFade(_) => {}
+            }
+        }
+        for (index, control) in self.controls.iter_mut().enumerate() {
+            if !kept(&self.keep_ltr, index, true) {
+                flip(&mut control.rect);
+            }
+        }
+        if let Some(modal) = &mut self.modal {
+            flip(modal);
         }
     }
     fn shape(&mut self, rect: Rect, radius: f32, fill: Color) {
@@ -393,6 +455,8 @@ fn companion(
             // retaining a high-contrast foreground and the full quiet zone.
             let background = c(COMPANION_BACKGROUND, 1.);
             let modules = c(0xf5f4ef, 1.);
+            // A mirrored QR code may not scan.
+            let (qr_draw, qr_controls) = (out.draw.len(), out.controls.len());
             out.shape(Rect::new(x, y, size, size), 0., background);
             for row in 0..session.qr_size {
                 // Merge contiguous modules so QR rendering stays a few hundred quads.
@@ -430,6 +494,7 @@ fn companion(
                     );
                 }
             }
+            out.keep_ltr(qr_draw, qr_controls);
             let mark_start = (session.qr_size - 11) / 2;
             let mark_plate = Rect::new(
                 x + (mark_start + 4) as f32 * scale,
@@ -519,7 +584,30 @@ pub fn recents_replaces_page(state: &State) -> bool {
     state.recents_open() && state.recents.visibility == 1.
 }
 
+/// Arrows and chevrons that point along the reading direction.
+fn mirrored_icon(path: &str) -> String {
+    for (from, to) in [
+        ("ui-icons/right.lvec", "ui-icons/chevron-left.lvec"),
+        ("ui-icons/chevron-left.lvec", "ui-icons/right.lvec"),
+        ("ui-icons/arrow.lvec", "ui-icons/left.lvec"),
+        ("ui-icons/left.lvec", "ui-icons/arrow.lvec"),
+    ] {
+        if let Some(prefix) = path.strip_suffix(from) {
+            return format!("{prefix}{to}");
+        }
+    }
+    path.to_owned()
+}
+
 pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
+    let mut out = scene_ltr(state, assets, now);
+    if state.layout_rtl() {
+        out.mirror();
+    }
+    out
+}
+
+fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     let mut out = Scene::new();
     if let Some((previous, start)) = &state.previous_background {
         out.image(
@@ -5013,6 +5101,8 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
     if state.focus == Target::CloseDialog {
         out.border(close, 16.8, 2., WHITE);
     }
+    // The Latin entry field and keys stay left to right in a mirrored layout.
+    let (ltr_draw, ltr_controls) = (out.draw.len(), out.controls.len());
     out.glass(Rect::new(389., 390., 1142., 56.), 28.);
     out.icon(
         assets,
@@ -5057,6 +5147,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         );
         out.control(Target::Key(index), rect, false);
     }
+    out.keep_ltr(ltr_draw, ltr_controls);
 }
 
 fn toast(out: &mut Scene, state: &State, assets: &Assets, notice: &str) {

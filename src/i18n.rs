@@ -97,6 +97,10 @@ impl Language {
             Self::He => "עברית",
         }
     }
+    /// Languages whose interface is laid out right to left.
+    pub fn is_rtl(self) -> bool {
+        self == Self::He
+    }
     pub fn index(self) -> usize {
         Self::ALL
             .iter()

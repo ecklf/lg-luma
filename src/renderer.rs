@@ -1674,9 +1674,8 @@ impl Renderer {
             lines.push(line.trim_end().into());
         }
         // Hebrew wraps in logical order, then each line is drawn in visual
-        // order and right-aligned inside its box.
-        let rtl = is_rtl(text);
-        if rtl {
+        // order. Alignment follows the layout (see Scene::mirror), not the text.
+        if is_rtl(text) {
             for line in &mut lines {
                 *line = visual_line(line);
             }
@@ -1699,7 +1698,7 @@ impl Renderer {
                 })
                 .sum();
             let mut x = rect.x
-                + if style.align_right || (rtl && !centered) {
+                + if style.align_right {
                     rect.w - width
                 } else if centered {
                     (rect.w - width) / 2.

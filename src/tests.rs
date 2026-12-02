@@ -550,6 +550,29 @@ fn controls(state: &State) -> Vec<crate::state::Control> {
     scene(state).controls
 }
 
+/// The scene in left-to-right coordinates: for a mirrored (Hebrew) layout the
+/// mirror is undone, so per-language geometry checks apply to every language.
+fn ltr_scene(state: &State) -> view::Scene {
+    let mut scene = scene(state);
+    if state.layout_rtl() {
+        scene.mirror();
+    }
+    scene
+}
+
+fn ltr_controls(state: &State) -> Vec<crate::state::Control> {
+    ltr_scene(state).controls
+}
+
+/// The remote direction that moves from the sidebar into the content.
+fn inward(state: &State) -> Direction {
+    if state.layout_rtl() {
+        Direction::Left
+    } else {
+        Direction::Right
+    }
+}
+
 #[test]
 fn favorites_stay_inside_their_card_for_drawing_hits_and_wheel() {
     let mut state = ready();
@@ -3616,7 +3639,7 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
                 .any(|control| control.target == Target::InstallUpdate)
         );
         state.available_update = Some("3.99.0".into());
-        let rendered = scene(&state);
+        let rendered = ltr_scene(&state);
         for label in [
             language.t("updateAvailable").to_owned(),
             language.format("installUpdate", &[("version", "3.99.0")]),
@@ -3633,7 +3656,7 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
             );
         }
         state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
-        state.direction(Direction::Right, &rendered.controls);
+        state.direction(inward(&state), &rendered.controls);
         assert_eq!(state.focus, Target::InstallUpdate);
         assert_eq!(
             state.activate(),
@@ -3654,7 +3677,12 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
         state.direction(Direction::Down, &rendered.controls);
         assert_eq!(state.focus, Target::Setting(3)); // Refresh apps & inputs.
         state.focus = Target::InstallUpdate;
-        state.direction(Direction::Left, &rendered.controls);
+        let outward = if state.layout_rtl() {
+            Direction::Right
+        } else {
+            Direction::Left
+        };
+        state.direction(outward, &rendered.controls);
         assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     }
 }
@@ -4199,4 +4227,102 @@ fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
             > 3
     );
     assert!(last_shadow < last_face && last_face < first_logo);
+}
+
+#[test]
+fn hebrew_mirrors_layout_icons_and_remote_but_keeps_the_keyboard_left_to_right() {
+    use crate::{i18n::Language, renderer::Draw};
+    let sidebar = |state: &State| {
+        controls(state)
+            .into_iter()
+            .find(|control| control.target == Target::Sidebar(0))
+            .unwrap()
+            .rect
+    };
+    let mut english = ready();
+    english.open(2);
+    let mut hebrew = ready();
+    hebrew.preferences.language = Language::He;
+    hebrew.open(2);
+    assert!(hebrew.layout_rtl() && !english.layout_rtl());
+    let (ltr, rtl) = (sidebar(&english), sidebar(&hebrew));
+    assert_eq!(rtl.x, 1920. - ltr.x - ltr.w);
+    assert!(ltr.x + ltr.w < 960. && rtl.x > 960.);
+
+    // Start-aligned settings text becomes right-aligned, and chevrons point left.
+    let rendered = scene(&hebrew);
+    let title = Language::He.t("clock");
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(value, _, style, _, false) if value == title && style.align_right)));
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, ..) if path.ends_with("ui-icons/chevron-left.lvec"))));
+    assert!(!rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, ..) if path.ends_with("ui-icons/right.lvec"))));
+
+    // The content sits left of the sidebar, so Left moves into it and Right back out.
+    hebrew.focus = Target::Sidebar(0);
+    hebrew.direction(Direction::Right, &controls(&hebrew));
+    assert_eq!(hebrew.focus, Target::Sidebar(0));
+    hebrew.direction(Direction::Left, &controls(&hebrew));
+    assert!(matches!(hebrew.focus, Target::Setting(_)));
+    hebrew.direction(Direction::Right, &controls(&hebrew));
+    assert_eq!(hebrew.focus, Target::Sidebar(0));
+
+    // The Latin on-screen keyboard keeps its layout and remote directions.
+    for state in [&mut english, &mut hebrew] {
+        state.overlay = Some(Overlay::Keyboard);
+        state.focus = Target::Key(0);
+    }
+    let keys = |state: &State| -> Vec<_> {
+        controls(state)
+            .into_iter()
+            .filter(|control| matches!(control.target, Target::Key(_)))
+            .map(|control| (control.target, control.rect.x, control.rect.y))
+            .collect()
+    };
+    assert!(!keys(&english).is_empty());
+    assert_eq!(keys(&english), keys(&hebrew));
+    english.direction(Direction::Right, &controls(&english));
+    hebrew.direction(Direction::Right, &controls(&hebrew));
+    assert_eq!(english.focus, hebrew.focus);
+    // The page behind the keyboard stays mirrored.
+    assert!(hebrew.layout_rtl());
+    let behind = scene(&hebrew);
+    assert!(behind.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, ..) if path.ends_with("ui-icons/chevron-left.lvec"))));
+}
+
+#[test]
+fn hebrew_weather_widget_keeps_its_icon_beside_the_text() {
+    use crate::{i18n::Language, renderer::Draw};
+    for language in [Language::En, Language::He] {
+        let mut state = ready();
+        state.preferences.language = language;
+        let rendered = scene(&state);
+        let icon = rendered
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::TintedImage(path, rect, ..) | Draw::Image(path, rect, ..)
+                    if path.contains("weather") =>
+                {
+                    Some(*rect)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let label = language.t("setWeatherLocation");
+        let text = rendered.draw.iter().find_map(|draw| match draw {
+            Draw::Text(value, rect, style, ..) if value == label => Some((*rect, *style)),
+            _ => None,
+        });
+        if language.is_rtl() {
+            assert!(icon.x > 960., "Hebrew weather icon sits on the right");
+            if let Some((rect, style)) = text {
+                assert!(style.align_right && rect.x + rect.w <= icon.x + icon.w + 1.);
+            }
+        } else {
+            assert!(icon.x < 960.);
+        }
+    }
 }

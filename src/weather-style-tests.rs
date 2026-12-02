@@ -103,7 +103,7 @@ fn icon_picker_matches_style_row_height_and_sidebar_keeps_only_the_last_three_le
         state.section = WIDGETS_SECTION;
         state.subpage = Some(Subpage::WeatherIcons);
         state.focus = Target::Choice(0);
-        let rendered = scene(&state);
+        let rendered = ltr_scene(&state);
         let breadcrumb: Vec<_> = rendered
             .draw
             .iter()
