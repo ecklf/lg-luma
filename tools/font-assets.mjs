@@ -19,6 +19,17 @@ const files = [
     'notosanskr/NotoSansKR%5Bwght%5D.ttf',
     '194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252',
   ],
+  // Inter has no Hebrew; Noto Sans Hebrew is the Hebrew fallback.
+  [
+    'noto-sans-hebrew.ttf',
+    'notosanshebrew/NotoSansHebrew%5Bwdth,wght%5D.ttf',
+    '7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88',
+  ],
+  [
+    'noto-hebrew-ofl.txt',
+    'notosanshebrew/OFL.txt',
+    '9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47',
+  ],
   [
     'noto-ofl.txt',
     'notosanssc/OFL.txt',

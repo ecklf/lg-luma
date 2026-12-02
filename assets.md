@@ -9,6 +9,9 @@
 - Noto Sans KR: copyright 2014–2021 Adobe, SIL OFL 1.1 (same license text as Noto Sans SC,
   `assets/fonts/noto-ofl.txt`). Pinned the same way. Google Fonts ships Hangul only in this family,
   not in Noto Sans SC; generated Hangul-only regular/medium subsets are renamed Luma KR.
+- Noto Sans Hebrew: copyright 2022 The Noto Project Authors, SIL OFL 1.1,
+  `assets/fonts/noto-hebrew-ofl.txt`. Pinned the same way. Inter has no Hebrew; generated
+  Hebrew-only regular/medium subsets (wdth pinned at 100) are renamed Luma HE.
 - Lucide interface icons: exported standalone SVG sources in `assets/ui-icons/`, ISC license
   bundled at `assets/licenses/lucide.txt`. The Luma upload icon and the small `luma-mark.svg` reuse
   original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;

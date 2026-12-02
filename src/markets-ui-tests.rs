@@ -191,7 +191,7 @@ fn unconfigured_markets_show_not_set_and_settings_hint_and_help_is_in_a_card() {
         state.preferences.language = language;
         for kind in [HomeWidget::Crypto, HomeWidget::Stocks] {
             state.subpage = Some(Subpage::Market(kind));
-            let rendered = scene(&state);
+            let rendered = ltr_scene(&state);
             let panel = rendered
                 .draw
                 .iter()

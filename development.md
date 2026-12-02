@@ -1305,8 +1305,8 @@ a location change resets this bounded startup backoff. Unit changes convert unro
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
-`assets/messages.json` supplies Catalan, Czech, Dutch, English, French, German, Hungarian, Italian,
-Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish, Traditional Chinese and
+`assets/messages.json` supplies Catalan, Czech, Dutch, English, French, German, Hebrew, Hungarian,
+Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish, Traditional Chinese and
 Vietnamese, including locale formatting and weather labels. App/device names and saved city
 names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,

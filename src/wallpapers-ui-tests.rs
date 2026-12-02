@@ -65,7 +65,7 @@ fn upload_sits_left_of_rotation_and_both_remain_fixed_in_every_language() {
     for language in crate::i18n::Language::ALL {
         state.preferences.language = language;
         state.scroll = 0.;
-        let before = controls(&state);
+        let before = ltr_controls(&state);
         let cycle = before
             .iter()
             .find(|c| c.target == Target::WallpaperCycle)
@@ -87,7 +87,7 @@ fn upload_sits_left_of_rotation_and_both_remain_fixed_in_every_language() {
         assert_eq!(gradient.x + gradient.w + 20., cycle.x);
         assert_eq!(cycle.y, upload.y);
         state.scroll = 500.;
-        let after = controls(&state);
+        let after = ltr_controls(&state);
         for target in [
             Target::WallpaperCycle,
             Target::WallpaperGradient,
@@ -124,8 +124,8 @@ fn cycling_button_toggles_on_off_without_opening_a_page_or_moving_controls() {
     state.scroll = 300.;
     for language in crate::i18n::Language::ALL {
         state.preferences.language = language;
-        let before = controls(&state);
-        assert!(scene(&state).draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh-off.lvec"))));
+        let before = ltr_controls(&state);
+        assert!(ltr_scene(&state).draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh-off.lvec"))));
         assert_eq!(state.activate(), vec![Effect::Save]);
         assert!(state.preferences.wallpaper_cycle);
         assert!(state.preferences.wallpaper_changed > 0);
@@ -133,7 +133,7 @@ fn cycling_button_toggles_on_off_without_opening_a_page_or_moving_controls() {
         assert!(state.overlay.is_none());
         assert_eq!(state.focus, Target::WallpaperCycle);
         assert_eq!(state.scroll, 300.);
-        let enabled = scene(&state);
+        let enabled = ltr_scene(&state);
         assert!(enabled.draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh.lvec"))));
         assert!(!enabled.draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh-off.lvec"))));
         let label = language.t("wallpaperCycle");
@@ -463,7 +463,7 @@ fn upload_button_is_compact_and_rotation_is_right_aligned_in_every_language() {
     state.section = 1;
     for language in crate::i18n::Language::ALL {
         state.preferences.language = language;
-        let rendered = scene(&state);
+        let rendered = ltr_scene(&state);
         let gallery = &rendered.controls;
         let upload = gallery
             .iter()

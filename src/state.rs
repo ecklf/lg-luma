@@ -1466,7 +1466,21 @@ impl State {
         self.dirty = true;
     }
 
+    /// Whether the scene is mirrored (see view::Scene::mirror).
+    pub fn layout_rtl(&self) -> bool {
+        self.preferences.language.is_rtl()
+    }
+
     pub fn direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
+        // Navigation is defined on the left-to-right layout; a mirrored scene
+        // swaps what Left and Right mean on screen. The Latin on-screen
+        // keyboard keeps its left-to-right keys.
+        let swap = self.layout_rtl() && !matches!(self.overlay, Some(Overlay::Keyboard));
+        let direction = match direction {
+            Direction::Left if swap => Direction::Right,
+            Direction::Right if swap => Direction::Left,
+            other => other,
+        };
         self.pointer = false;
         self.dirty = true;
         if self.recents_open() {
