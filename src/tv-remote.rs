@@ -17,6 +17,8 @@ use std::{
 const ADDRESS: &str = "127.0.0.1:3000";
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the TV's Allow prompt may wait for someone at the TV.
+/// How often an unreachable remote interface is tried again while the switch is on.
+const RETRY: Duration = Duration::from_secs(15);
 const PROMPT_TIME: Duration = Duration::from_secs(60);
 /// Only what the companion page uses. Changing the list makes the TV ask "Allow?" once more.
 const PERMISSIONS: [&str; 8] = [
@@ -136,7 +138,45 @@ fn worker(
 ) {
     let mut session: Option<Session> = None;
     let mut enabled = false;
-    while let Ok(command) = commands.recv() {
+    let mut current = Status::Off;
+    // Opens a session and reports the outcome; a refusal by the owner is final until the switch
+    // is turned on again.
+    let connect = |session: &mut Option<Session>| match Session::open(key_path, status) {
+        Ok(open) => {
+            *session = Some(open);
+            Status::Ready
+        }
+        Err(Failure::Denied) => Status::Denied,
+        Err(Failure::Other(error)) => {
+            eprintln!("Luma TV remote: {error}");
+            Status::Unavailable
+        }
+    };
+    loop {
+        // An interface that was not reachable (the TV still starting, a restart of its service)
+        // is tried again now and then, so the switch does not stay unavailable for good.
+        let retry = enabled && available && current == Status::Unavailable;
+        let received = if retry {
+            commands.recv_timeout(RETRY)
+        } else {
+            commands
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+        };
+        let command = match received {
+            Ok(command) => command,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let next = connect(&mut session);
+                if next != current {
+                    current = next;
+                    if status.send(next).is_err() {
+                        break;
+                    }
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let command = match command {
             Command::Enable(on) => {
                 enabled = on;
@@ -148,18 +188,9 @@ fn worker(
                 } else {
                     // Pairing happens now, so the Allow prompt appears while the owner is
                     // looking at the switch they just turned on.
-                    match Session::open(key_path, status) {
-                        Ok(open) => {
-                            session = Some(open);
-                            Status::Ready
-                        }
-                        Err(Failure::Denied) => Status::Denied,
-                        Err(Failure::Other(error)) => {
-                            eprintln!("Luma TV remote: {error}");
-                            Status::Unavailable
-                        }
-                    }
+                    connect(&mut session)
                 };
+                current = next;
                 if status.send(next).is_err() {
                     break;
                 }
@@ -191,6 +222,12 @@ fn worker(
                         eprintln!("Luma TV remote: {error}");
                     }
                 }
+            }
+        }
+        if session.is_some() && current != Status::Ready {
+            current = Status::Ready;
+            if status.send(current).is_err() {
+                break;
             }
         }
     }
