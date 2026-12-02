@@ -523,7 +523,7 @@ fn layer_uv(size: Size) -> [f32; 4] {
 mod layer_tests;
 
 /// A layer's content key. App artwork counts by identity: a changed icon is a new image.
-fn fingerprint(commands: &[Draw]) -> u64 {
+fn layer_fingerprint(commands: &[Draw]) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
     let mut hasher = DefaultHasher::new();
     for command in commands {
@@ -2635,7 +2635,7 @@ impl Renderer {
             })
             .cloned()
             .collect();
-        let key = fingerprint(content) ^ fingerprint(&backdrops).rotate_left(1);
+        let key = layer_fingerprint(content) ^ layer_fingerprint(&backdrops).rotate_left(1);
         if let Some(cache) = self.layer_caches.get(index)
             && cache.size == (width, height)
             && cache.samples == samples
