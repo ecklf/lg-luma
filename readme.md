@@ -36,8 +36,8 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
 - Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
 - Midnight background and custom uploads, with optional rotation.
-- Optional web access: change Luma's settings from a phone or computer browser. See
-  [Phone and computer](#phone-and-computer-web-access).
+- Optional web access: change Luma from a phone or computer browser, with a live picture and a
+  remote. See [Phone and computer](#phone-and-computer-web-access).
 - Webhook shortcuts and 16 interface languages.
 
 ## Compatibility
@@ -355,12 +355,16 @@ Change Luma from a phone or computer browser instead of the remote. Open
 shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
 whenever Luma runs, also while another app is in front.
 
-The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
-**Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
-photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
-and **System** (updates, refresh, icon cache, text rendering, TV input and the paired devices).
-Widgets and favorites move by dragging, and removing a photo, favorite or device can be undone for
-a few seconds.
+The page looks like Luma and shows a live picture of what Luma shows on the TV (its Home while
+another app is in front; other apps are never captured). It covers **General**, **Apps**
+(favorites, their order, hidden apps), **Inputs** (name, visibility, icon), **Background**
+(including adding and deleting your own photos), **Widgets** (the Home grid, greeting, date,
+weather and market widgets, shortcut tiles) and **System** (updates, refresh, icon cache, text
+rendering, TV input and the paired devices). Widgets and favorites move by dragging, and removing
+a photo, favorite or device can be undone for a few seconds.
+
+**Remote** under the picture works like the TV remote inside Luma: arrows, OK, Back, Home,
+Options, a tap on the picture, the TV's inputs, and the computer keyboard.
 
 Web access is off by default. The server answers only on the TV's home network address
 (port 8787) and only to private addresses, and refuses other sites' requests. Each paired device

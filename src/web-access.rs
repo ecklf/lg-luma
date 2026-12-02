@@ -43,9 +43,19 @@ const PHOTO_TIME: Duration = Duration::from_secs(60);
 const REQUEST_TIME: Duration = Duration::from_secs(10);
 const ADDRESS_CHECK: Duration = Duration::from_secs(30);
 const CONNECTION_LIMIT: usize = 8;
+/// How often a waiting live preview asks the launcher whether its screen changed.
+const PREVIEW_CHECK: Duration = Duration::from_millis(100);
+/// A waiting live preview answers "unchanged" after this long, so connections recycle.
+const PREVIEW_WAIT: Duration = Duration::from_secs(20);
 const COOKIE: &str = "luma_device";
 /// The pairing error the TV shows after too many wrong PINs.
 pub const LOCKED: &str = "locked";
+/// The remote buttons the page may press; Luma reads them like the TV remote's.
+const KEYS: [&str; 8] = ["up", "down", "left", "right", "ok", "back", "home", "menu"];
+
+fn known_key(key: &str) -> Option<&'static str> {
+    KEYS.into_iter().find(|known| *known == key)
+}
 // Browsers cap cookie lifetimes at about 400 days; removing the device on the TV ends it sooner.
 const COOKIE_AGE: u64 = 400 * 24 * 60 * 60;
 
@@ -72,6 +82,12 @@ pub enum Event {
     Settings(u64, Settings),
     Paired(String),
     Devices(Vec<Device>),
+    /// The page asks for Luma's Home as it looks now. `known` is the fingerprint of the
+    /// picture the server already has; an unchanged scene is answered without drawing.
+    Preview {
+        known: Option<u64>,
+        reply: mpsc::Sender<Result<Frame, String>>,
+    },
     /// One sheet of app tiles (see `view::app_sheet`), drawn unless `known` is still current.
     AppSheet {
         page: usize,
@@ -91,6 +107,12 @@ pub enum Event {
     DeletePhoto(String),
     /// A System action: "refresh", "reset_icons", "update", "tv_input" or "tv_input_status".
     Action(String),
+    /// A remote button pressed on the page (see `known_key`).
+    Key(&'static str),
+    /// A tap on the live picture, in the TV's 1920×1080 coordinates.
+    Tap(f32, f32),
+    /// Opens an app or sends a shortcut tile, like selecting it on Home.
+    Launch(String),
     /// Moves, adds, removes or resets Home widgets.
     Widgets(WidgetChange),
     /// The complete shortcut tile list after a change from the page.
@@ -99,9 +121,11 @@ pub enum Event {
     WeatherLocation(HomeWidget, Option<crate::weather::Location>),
 }
 
-/// A drawn sheet: its fingerprint and, unless unchanged, its pixels.
+/// A preview answer: the scene's fingerprint and, unless unchanged, its pixels.
 pub struct Frame {
     pub key: u64,
+    /// Whether Luma is what the TV shows; otherwise the picture is Luma's Home behind an app.
+    pub on_screen: bool,
     pub image: Option<image::RgbaImage>,
 }
 
@@ -125,6 +149,8 @@ struct Shared {
     acknowledged: u64,
     devices: Vec<Device>,
     catalog: Catalog,
+    /// The last preview, encoded once and served until the scene changes.
+    preview: Option<Picture>,
     /// An arrangement or input change from the page the launcher has not applied yet.
     arranging: bool,
     inputting: bool,
@@ -138,7 +164,10 @@ struct Shared {
 #[derive(Clone)]
 struct Picture {
     key: u64,
+    on_screen: bool,
     jpeg: Arc<Vec<u8>>,
+    /// When the launcher last confirmed this is still the scene.
+    checked: Instant,
 }
 
 pub struct Service {
@@ -463,8 +492,8 @@ fn worker(
                     continue;
                 }
                 busy_until = Instant::now() + Duration::from_secs(5);
-                // A place search or photo upload must not hold up saving, so each connection
-                // gets its own thread, a few at a time.
+                // A waiting live preview must not hold up saving, so each connection gets its
+                // own thread, a few at a time.
                 if active.load(Ordering::Acquire) >= CONNECTION_LIMIT {
                     let _ = error_response(&mut stream, "503 Service Unavailable", "Busy");
                     continue;
@@ -694,6 +723,19 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 let known = value("known").and_then(|key| key.parse().ok());
                 return sheet(stream, context, page, known);
             }
+            if api == "preview.jpg" {
+                let query = request
+                    .target
+                    .split_once('?')
+                    .map_or("", |(_, query)| query);
+                let value = |name: &str| {
+                    query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+                };
+                let known = value("known").and_then(|key| key.parse().ok());
+                return preview(stream, context, known, value("wait") == Some("1"));
+            }
             return refuse(stream, context, "404 Not Found", "Not found");
         }
         let (kind, body): (&str, &[u8]) = match route.as_str() {
@@ -735,6 +777,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
             "/icon/eye-off.svg" => (
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/eye-off.svg"),
+            ),
+            "/icon/house.svg" => (
+                "image/svg+xml",
+                include_bytes!("../assets/web-access/house.svg"),
             ),
             "/icon/left.svg" => (
                 "image/svg+xml",
@@ -815,6 +861,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/photo/delete" => delete_photo(stream, context, &request, &body),
         "/api/action" => system_action(stream, context, &request, &body),
         "/api/widgets" => change_widgets(stream, context, &request, &body),
+        "/api/key" | "/api/tap" | "/api/launch" => remote(stream, context, &request, &route, &body),
         "/api/devices/remove" => remove_device(stream, context, &request, &body),
         "/api/tiles/save" | "/api/tiles/remove" | "/api/tiles/send" => {
             edit_tile(stream, context, &request, &route, &body)
@@ -822,6 +869,55 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/forget" => forget(stream, context, &request),
         _ => refuse(stream, context, "404 Not Found", "Not found"),
     }
+}
+
+/// The launcher's current picture, asking it at most every `PREVIEW_CHECK` however many pages
+/// wait. An unchanged scene is confirmed without drawing; a changed one is encoded here, off the
+/// launcher's thread.
+fn picture(context: &Context) -> Result<Picture, String> {
+    let cached = context.shared.lock().unwrap().preview.clone();
+    if let Some(picture) = cached
+        .as_ref()
+        .filter(|p| p.checked.elapsed() < PREVIEW_CHECK)
+    {
+        return Ok(picture.clone());
+    }
+    let (reply, answer) = mpsc::channel();
+    let request = Event::Preview {
+        known: cached.as_ref().map(|picture| picture.key),
+        reply,
+    };
+    context
+        .sender
+        .send(request)
+        .map_err(|_| "Launcher stopped".to_owned())?;
+    let frame = answer
+        .recv_timeout(Duration::from_secs(6))
+        .map_err(|_| "The TV is busy".to_owned())??;
+    let picture = match (frame.image, cached) {
+        (Some(image), _) => {
+            let started = Instant::now();
+            let jpeg = Arc::new(encode(&image)?);
+            eprintln!(
+                "Luma web preview: encoded {} KiB in {} ms",
+                jpeg.len() / 1024,
+                started.elapsed().as_millis()
+            );
+            Picture {
+                key: frame.key,
+                on_screen: frame.on_screen,
+                jpeg,
+                checked: Instant::now(),
+            }
+        }
+        (None, Some(picture)) if picture.key == frame.key => Picture {
+            checked: Instant::now(),
+            ..picture
+        },
+        (None, _) => return Err("Try again".into()),
+    };
+    context.shared.lock().unwrap().preview = Some(picture.clone());
+    Ok(picture)
 }
 
 /// One sheet of app tiles, cached until the launcher's tiles change (icons load in the
@@ -855,7 +951,9 @@ fn sheet(
     let picture = match (frame.image, cached) {
         (Some(image), _) => Picture {
             key: frame.key,
+            on_screen: true,
             jpeg: Arc::new(encode(&image)?),
+            checked: Instant::now(),
         },
         (None, Some(picture)) if picture.key == frame.key => picture,
         (None, _) => return refuse(stream, context, "503 Service Unavailable", "Try again"),
@@ -1041,6 +1139,76 @@ fn reply_listing(
         reply.extend(extra);
     }
     json(stream, "200 OK", &reply)
+}
+
+/// Remote control inside Luma: buttons, taps on the live picture and opening apps. Answers
+/// at once; the live picture shows the result.
+fn remote(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    route: &str,
+    body: &[u8],
+) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Remote {
+        key: Option<String>,
+        x: Option<f32>,
+        y: Option<f32>,
+        id: Option<String>,
+    }
+    let known_app = {
+        let shared = context.shared.lock().unwrap();
+        if device(request, &shared.devices).is_none() {
+            drop(shared);
+            return unpaired(stream, context);
+        }
+        let Ok(Remote { id, .. }) = serde_json::from_slice::<Remote>(body) else {
+            drop(shared);
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                "Reload the page.",
+            );
+        };
+        // Apps, shortcut tiles and the TV's inputs open like on Home.
+        id.filter(|id| {
+            shared.catalog.library.apps.iter().any(|app| &app.id == id)
+                || shared.catalog.inputs.iter().any(|input| &input.id == id)
+        })
+    };
+    let Ok(remote) = serde_json::from_slice::<Remote>(body) else {
+        return refuse(
+            stream,
+            context,
+            "422 Unprocessable Content",
+            "Reload the page.",
+        );
+    };
+    let event = match route {
+        "/api/key" => remote.key.and_then(|key| known_key(&key)).map(Event::Key),
+        "/api/tap" => match (remote.x, remote.y) {
+            (Some(x), Some(y)) if (0. ..=1920.).contains(&x) && (0. ..=1080.).contains(&y) => {
+                Some(Event::Tap(x, y))
+            }
+            _ => None,
+        },
+        _ => known_app.map(Event::Launch),
+    };
+    let Some(event) = event else {
+        return refuse(
+            stream,
+            context,
+            "422 Unprocessable Content",
+            "Reload the page.",
+        );
+    };
+    context
+        .sender
+        .send(event)
+        .map_err(|_| "Launcher stopped".to_owned())?;
+    json(stream, "200 OK", &serde_json::json!({}))
 }
 
 /// A Home widget layout change; the launcher applies the TV's placement rules, and the reply
@@ -1430,6 +1598,61 @@ fn choose_place(
     json(stream, "200 OK", &reply)
 }
 
+/// Luma's screen for the page. The page passes the fingerprint it shows; with `wait` the request
+/// is held until the screen changes (long polling), so changes arrive as soon as they are drawn.
+fn preview(
+    stream: &mut TcpStream,
+    context: &Context,
+    shown: Option<u64>,
+    wait: bool,
+) -> Result<(), String> {
+    let deadline = Instant::now() + PREVIEW_WAIT;
+    let picture = loop {
+        let picture = match picture(context) {
+            Ok(picture) => picture,
+            Err(error) => return refuse(stream, context, "503 Service Unavailable", &error),
+        };
+        let enabled = {
+            let shared = context.shared.lock().unwrap();
+            shared.enabled && !shared.stop
+        };
+        if Some(picture.key) != shown {
+            break picture;
+        }
+        if !wait || !enabled || Instant::now() >= deadline {
+            return response_with(stream, "204 No Content", "image/jpeg", "", b"");
+        }
+        thread::sleep(PREVIEW_CHECK);
+    };
+    response_with(
+        stream,
+        "200 OK",
+        "image/jpeg",
+        &format!(
+            "X-Luma-Frame: {}\r\nX-Luma-On-Screen: {}\r\n",
+            picture.key, picture.on_screen
+        ),
+        &picture.jpeg,
+    )
+}
+
+#[cfg(feature = "fast-preview")]
+fn encode(image: &image::RgbaImage) -> Result<Vec<u8>, String> {
+    let (width, height) = image.dimensions();
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 75)
+        .encode(
+            image.as_raw(),
+            u16::try_from(width).map_err(|e| e.to_string())?,
+            u16::try_from(height).map_err(|e| e.to_string())?,
+            jpeg_encoder::ColorType::Rgba,
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(jpeg)
+}
+
+/// Without the extra crate: image's own encoder, slower on the TV but no new dependency.
+#[cfg(not(feature = "fast-preview"))]
 fn encode(image: &image::RgbaImage) -> Result<Vec<u8>, String> {
     let rgb = image::DynamicImage::ImageRgba8(image.clone()).into_rgb8();
     let mut jpeg = Vec::new();

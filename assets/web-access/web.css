@@ -31,6 +31,8 @@
 body {
   min-height: 100vh;
   margin: 0;
+  /* The full-width preview bar must not cause sideways scrolling. */
+  overflow-x: clip;
 }
 [hidden] {
   display: none !important;
@@ -162,16 +164,259 @@ select {
   opacity: 0.6;
 }
 
-/* Layout: one column, as wide as a comfortable settings list. */
+/* Layout: preview on top on phones, pinned beside the settings on wide screens. */
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
-  max-width: 760px;
-  margin: 0 auto;
 }
 .layout > * {
   min-width: 0;
+}
+/* The pinned preview spans the whole width and fades out at the bottom, like an app's top
+   bar, so it never shows as a box with edges over the blurred wallpaper. */
+.stage {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 calc(50% - 50vw);
+  padding: 0 calc(50vw - 50%) 36px;
+  background: linear-gradient(
+    180deg,
+    rgba(14, 16, 20, 0.9),
+    rgba(14, 16, 20, 0.9) calc(100% - 28px),
+    rgba(14, 16, 20, 0)
+  );
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+}
+@media (min-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 28px;
+  }
+  .stage {
+    top: 20px;
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+.preview {
+  margin: 0;
+}
+.screen {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: #0b0d10;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.screen img.ready {
+  opacity: 1;
+}
+.screen.stale img {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+.preview-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  margin: 0;
+  place-items: center;
+  color: var(--ink-faint);
+  font-size: 14px;
+}
+.preview figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  margin-top: 9px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+#preview-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The pulse is a separate ring that only scales and fades: an animated box-shadow
+   rendered as a dark disc over the blurred backdrop in some browsers. */
+.live-dot {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5ee08a;
+}
+.live-dot::after {
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid #5ee08a;
+  border-radius: 50%;
+  content: '';
+  animation: pulse 2.4s ease-out infinite;
+}
+@keyframes pulse {
+  0% {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+/* Remote: a compact pad under the live picture. */
+.preview figcaption .remote-toggle {
+  flex: none;
+  min-height: 32px;
+  margin-left: auto;
+  white-space: nowrap;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.remote-toggle[aria-pressed='true'] {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+.remote {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 12px;
+}
+.dpad {
+  display: grid;
+  grid-template: repeat(3, 46px) / repeat(3, 46px);
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--glass-strong);
+}
+.dpad button,
+.remote-side button {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dpad button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  cursor: pointer;
+  --icon: url('icon/left.svg');
+}
+.dpad button:active:not(:disabled),
+.remote-side button:active:not(:disabled) {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+.dpad-up {
+  grid-area: 1 / 2;
+}
+.dpad-left {
+  grid-area: 2 / 1;
+}
+.dpad-ok {
+  grid-area: 2 / 2;
+  border-radius: 50% !important;
+  font-size: 14px;
+  font-weight: 650;
+}
+.dpad-right {
+  grid-area: 2 / 3;
+}
+.dpad-down {
+  grid-area: 3 / 2;
+}
+.dpad-up .glyph {
+  transform: rotate(90deg);
+}
+.dpad-right .glyph {
+  transform: rotate(180deg);
+}
+.dpad-down .glyph {
+  transform: rotate(-90deg);
+}
+.dpad button:disabled,
+.remote-side button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.remote-side {
+  display: grid;
+  gap: 8px;
+}
+.remote-side .pill-button {
+  min-width: 112px;
+}
+.remote {
+  flex-wrap: wrap;
+}
+.remote .tv-inputs,
+.remote .keyboard-hint {
+  flex: 1 0 100%;
+}
+/* The TV's inputs, one tap each. */
+.tv-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.input-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.input-chip .glyph {
+  width: 20px;
+  height: 20px;
+}
+.keyboard-hint {
+  margin: 4px 0 0;
+  text-align: center;
+}
+/* The keyboard hint is for computers only. */
+@media (hover: none) {
+  .keyboard-hint {
+    display: none;
+  }
+}
+.screen.tappable img {
+  cursor: pointer;
 }
 
 /* Tabs mirror the TV's settings sidebar. */
@@ -640,6 +885,13 @@ select {
 .icon-heart {
   --icon: url('icon/heart.svg');
 }
+.key-home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  --icon: url('icon/house.svg');
+}
 .icon-heart-filled {
   --icon: url('icon/heart-filled.svg');
 }
@@ -648,6 +900,12 @@ select {
 }
 .icon-eye-off {
   --icon: url('icon/eye-off.svg');
+}
+.icon-open {
+  --icon: url('icon/left.svg');
+}
+.icon-open .glyph {
+  transform: rotate(180deg);
 }
 .icon-up,
 .icon-down {

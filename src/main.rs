@@ -289,6 +289,8 @@ impl Press {
 }
 
 const SCRIPT_POINTER: u32 = u32::MAX - 1;
+/// Taps on the companion page's live picture.
+const WEB_POINTER: u32 = u32::MAX - 2;
 // SDL-webOS's Back scancode is outside rust-sdl2's standard Scancode enum.
 // Keycode retains the raw value: SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_WEBOS_BACK).
 const WEBOS_BACK_KEYCODE: i32 = (1 << 30) | 482;
@@ -614,11 +616,73 @@ fn app_sheet(
     let scene = view::app_sheet(state, assets, &apps);
     let key = renderer::fingerprint(&scene.draw);
     if known == Some(key) {
-        return Ok(web_access::Frame { key, image: None });
+        return Ok(web_access::Frame {
+            key,
+            on_screen: true,
+            image: None,
+        });
     }
     let image = renderer.capture_rgba(&scene.draw, Size::HD)?;
     Ok(web_access::Frame {
         key,
+        on_screen: true,
+        image: Some(image),
+    })
+}
+
+/// What Luma shows right now, as the companion page's live picture. While another app is in
+/// front Luma's own Home stands in: other apps' pictures are never captured.
+fn live_preview(
+    state: &mut State,
+    assets: &view::Assets,
+    renderer: &mut renderer::Renderer,
+    now: OffsetDateTime,
+    known: Option<u64>,
+    on_screen: bool,
+) -> Result<web_access::Frame, String> {
+    let scene = if on_screen {
+        view::scene(state, assets, now)
+    } else {
+        let page = std::mem::replace(&mut state.page, state::Page::Home);
+        let focus = std::mem::replace(&mut state.focus, state::Target::Nav(0));
+        let overlay = state.overlay.take();
+        let subpage = state.subpage.take();
+        let notice = state.notice.take();
+        let panel = state.panel_started.take();
+        let previous = state.previous_background.take();
+        let hover = state.hover.take();
+        let scroll = std::mem::take(&mut state.scroll);
+        let scene = view::scene(state, assets, now);
+        state.page = page;
+        state.focus = focus;
+        state.overlay = overlay;
+        state.subpage = subpage;
+        state.notice = notice;
+        state.panel_started = panel;
+        state.previous_background = previous;
+        state.hover = hover;
+        state.scroll = scroll;
+        scene
+    };
+    // The same scene behind another app is a different picture for the page.
+    let key = renderer::fingerprint(&scene.draw) ^ u64::from(on_screen);
+    if known == Some(key) {
+        return Ok(web_access::Frame {
+            key,
+            on_screen,
+            image: None,
+        });
+    }
+    let started = Instant::now();
+    let image = renderer.capture_rgba(&scene.draw, Size::new(1024, 576))?;
+    eprintln!(
+        "Luma web preview: drew {} in {} ms",
+        if on_screen { "the screen" } else { "Home" },
+        started.elapsed().as_millis()
+    );
+    Ok(web_access::Frame {
+        key,
+        on_screen,
         image: Some(image),
     })
 }
@@ -785,6 +849,17 @@ fn scripted_click(
     if !x.is_finite() || !y.is_finite() {
         return Err("Pointer coordinates must be finite".into());
     }
+    inject_click(sdl, window, *x, *y, SCRIPT_POINTER)
+}
+
+/// A pointer click at TV coordinates, through SDL like the Magic Remote's.
+fn inject_click(
+    sdl: &sdl2::Sdl,
+    window: &sdl2::video::Window,
+    x: f32,
+    y: f32,
+    which: u32,
+) -> Result<(), String> {
     let (w, h) = window.size();
     let scale = (w as f32 / 1920.).min(h as f32 / 1080.);
     let x = (x * scale + (w as f32 - 1920. * scale) / 2.).round() as i32;
@@ -794,7 +869,7 @@ fn scripted_click(
         Event::MouseButtonDown {
             timestamp: 0,
             window_id: window.id(),
-            which: SCRIPT_POINTER,
+            which,
             mouse_btn: MouseButton::Left,
             clicks: 1,
             x,
@@ -803,13 +878,42 @@ fn scripted_click(
         Event::MouseButtonUp {
             timestamp: 0,
             window_id: window.id(),
-            which: SCRIPT_POINTER,
+            which,
             mouse_btn: MouseButton::Left,
             clicks: 1,
             x,
             y,
         },
     ] {
+        events.push_event(event)?;
+    }
+    Ok(())
+}
+
+/// A remote button from the companion page, through SDL like the TV remote's, so presses,
+/// holds, sounds and the TV keyboard behave the same.
+fn inject_key(sdl: &sdl2::Sdl, window: &sdl2::video::Window, key: Keycode) -> Result<(), String> {
+    let events = sdl.event()?;
+    for down in [true, false] {
+        let event = if down {
+            Event::KeyDown {
+                timestamp: 0,
+                window_id: window.id(),
+                keycode: Some(key),
+                scancode: None,
+                keymod: sdl2::keyboard::Mod::NOMOD,
+                repeat: false,
+            }
+        } else {
+            Event::KeyUp {
+                timestamp: 0,
+                window_id: window.id(),
+                keycode: Some(key),
+                scancode: None,
+                keymod: sdl2::keyboard::Mod::NOMOD,
+                repeat: false,
+            }
+        };
         events.push_event(event)?;
     }
     Ok(())
@@ -1517,6 +1621,16 @@ fn run() -> Result<(), String> {
                     state.web_devices = devices;
                     state.dirty = true;
                 }
+                web_access::Event::Preview { known, reply } => {
+                    let _ = reply.send(live_preview(
+                        &mut state,
+                        &assets,
+                        &mut renderer,
+                        now,
+                        known,
+                        visible && (focused || !webos),
+                    ));
+                }
                 web_access::Event::AppSheet { page, known, reply } => {
                     let _ = reply.send(app_sheet(&state, &assets, &mut renderer, page, known));
                 }
@@ -1604,6 +1718,59 @@ fn run() -> Result<(), String> {
                         &updates,
                     );
                 }
+                // Only while Luma is in front: a key reaching Luma means it is focused.
+                web_access::Event::Key(key) if focused && visible => {
+                    let code = match key {
+                        "up" => Some(Keycode::Up),
+                        "down" => Some(Keycode::Down),
+                        "left" => Some(Keycode::Left),
+                        "right" => Some(Keycode::Right),
+                        "ok" => Some(Keycode::Return),
+                        "back" => Some(Keycode::Escape),
+                        "menu" => Some(Keycode::Menu),
+                        _ => None,
+                    };
+                    match code {
+                        Some(code) => {
+                            if let Err(error) = inject_key(&sdl, &window, code) {
+                                eprintln!("Luma web remote: {error}");
+                            }
+                        }
+                        None if key == "home" => {
+                            let pending = state.return_home();
+                            running &= effects(
+                                pending,
+                                &mut state,
+                                &platform,
+                                &preferences_path,
+                                &weather_service,
+                                &wallpaper_service,
+                                &webhook_service,
+                                &updates,
+                            );
+                        }
+                        None => {}
+                    }
+                }
+                web_access::Event::Tap(x, y) if focused && visible => {
+                    if let Err(error) = inject_click(&sdl, &window, x, y, WEB_POINTER) {
+                        eprintln!("Luma web remote: {error}");
+                    }
+                }
+                web_access::Event::Launch(id) => {
+                    let pending = state.web_launch(&id);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Key(_) | web_access::Event::Tap(..) => {}
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
                     running &= effects(

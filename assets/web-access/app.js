@@ -80,6 +80,172 @@ function deviceName() {
   return browser ? `${system} · ${browser}` : system;
 }
 
+/* ---------- Live preview ---------- */
+
+// Long polling: the TV holds each request until its screen changes, so a new picture arrives as
+// soon as Luma has drawn it. One request is open at a time, only while the page is in view.
+const screen = document.querySelector('.screen');
+const previewImage = element('preview');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let previewUrl;
+let previewFrame = '';
+let previewRunning = false;
+let previewOnScreen = true;
+
+async function showFrame(response) {
+  const frame = response.headers.get('X-Luma-Frame') || '';
+  const onScreen = response.headers.get('X-Luma-On-Screen') !== 'false';
+  const url = URL.createObjectURL(await response.blob());
+  await new Promise((resolve) => {
+    previewImage.onload = resolve;
+    previewImage.onerror = resolve;
+    previewImage.src = url;
+  });
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = url;
+  previewFrame = frame;
+  previewOnScreen = onScreen;
+  element('preview-label').textContent = onScreen ? strings.preview : strings.previewBackground;
+  screen.parentElement.classList.toggle('behind', !onScreen);
+  showRemote();
+  previewImage.classList.add('ready');
+  element('preview-empty').hidden = true;
+}
+
+async function refreshPreview() {
+  if (previewRunning) return;
+  previewRunning = true;
+  while (state && document.visibilityState === 'visible') {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
+      const wait = previewFrame ? '&wait=1' : '';
+      const response = await fetch(`api/preview.jpg?known=${previewFrame}${wait}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (response.status === 200) await showFrame(response);
+      else if (response.status !== 204) throw new Error();
+      screen.classList.remove('stale');
+    } catch {
+      if (previewUrl) {
+        screen.classList.add('stale');
+      } else {
+        element('preview-empty').textContent = strings.previewUnavailable;
+        element('preview-empty').hidden = false;
+      }
+      await sleep(2000);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  previewRunning = false;
+}
+
+// A change made here shows up through the open request; this only restarts a stopped loop.
+function schedulePreview() {
+  refreshPreview();
+}
+
+/* ---------- Remote ---------- */
+
+// Buttons, taps on the picture and keyboard keys go to Luma like the TV remote's presses.
+let remoteOpen = false;
+try {
+  remoteOpen = localStorage.getItem('luma-remote') === '1';
+} catch {
+  // Remembering the remote is only a convenience.
+}
+
+function press(key) {
+  navigator.vibrate?.(8);
+  call('api/key', { key }).catch((error) => {
+    if (error instanceof PairingNeeded) startPairing(error.message);
+    else message(error.message, true);
+  });
+}
+
+function showRemote() {
+  element('remote').hidden = !remoteOpen;
+  element('remote-toggle').setAttribute('aria-pressed', String(remoteOpen));
+  element('remote-toggle').textContent = strings.remote ?? '';
+  element('key-back').textContent = strings.back ?? '';
+  element('key-home').textContent = strings.home ?? '';
+  element('key-menu').textContent = strings.options ?? '';
+  // Inside Luma only: Luma reads the presses, so they work while it is in front.
+  for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button')) {
+    button.disabled = !previewOnScreen;
+  }
+  element('keyboard-hint').textContent = state?.labels.keyboardHint ?? '';
+  showInputs();
+  screen.classList.toggle('tappable', remoteOpen && previewOnScreen);
+  screen.title = remoteOpen ? (strings.tapHint ?? '') : '';
+}
+
+element('remote-toggle').addEventListener('click', () => {
+  remoteOpen = !remoteOpen;
+  try {
+    localStorage.setItem('luma-remote', remoteOpen ? '1' : '0');
+  } catch {
+    // Remembering the remote is only a convenience.
+  }
+  showRemote();
+});
+
+for (const button of element('remote').querySelectorAll('[data-key]')) {
+  button.addEventListener('click', () => press(button.dataset.key));
+}
+
+/* ---------- Inputs ---------- */
+
+// The TV's inputs open like on Home.
+function showInputs() {
+  const holder = element('tv-inputs');
+  const inputs = state?.inputs ?? [];
+  holder.hidden = !inputs.length;
+  holder.replaceChildren(
+    ...inputs.map((input) => {
+      const button = create('button', 'pill-button input-chip');
+      button.type = 'button';
+      const mark = create('span', 'glyph');
+      mark.style.setProperty('--icon', `url('icon/input-${input.icon || input.auto_icon}.svg')`);
+      button.append(mark, create('span', '', input.name || input.port));
+      button.addEventListener('click', () => launch(input.id));
+      return button;
+    }),
+  );
+}
+
+// A tap on the picture clicks the same spot on the TV, like the Magic Remote's pointer.
+previewImage.addEventListener('click', (event) => {
+  if (!remoteOpen || !previewOnScreen) return;
+  const box = previewImage.getBoundingClientRect();
+  const x = ((event.clientX - box.left) / box.width) * 1920;
+  const y = ((event.clientY - box.top) / box.height) * 1080;
+  navigator.vibrate?.(8);
+  call('api/tap', { x, y }).catch((error) => message(error.message, true));
+});
+
+// On a computer the keyboard works too, unless someone is typing in a field.
+document.addEventListener('keydown', (event) => {
+  if (!state || !remoteOpen || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.target.closest?.('input, select, textarea')) return;
+  const key = {
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+    ArrowLeft: 'left',
+    ArrowRight: 'right',
+    Enter: 'ok',
+    Backspace: 'back',
+    Escape: 'back',
+    Home: 'home',
+    h: 'home',
+  }[event.key];
+  if (!key) return;
+  event.preventDefault();
+  press(key);
+});
+
 /* ---------- Controls ---------- */
 
 function create(tag, className, text) {
@@ -665,6 +831,11 @@ function thumb(index) {
   return node;
 }
 
+function launch(id) {
+  navigator.vibrate?.(8);
+  call('api/launch', { id }).catch((error) => message(error.message, true));
+}
+
 function arrange(favorites, hidden) {
   state.library.favorites = favorites;
   state.library.hidden = hidden;
@@ -782,6 +953,7 @@ function appsSection() {
     const remove = iconButton('heart-filled', l.removeFavorite, true, () =>
       unfavorite(id, title(id)),
     );
+    const open = iconButton('open', l.open, undefined, () => launch(id));
     const handle = thumb(index.get(id));
     // The whole row drags, not its buttons. A finger holds briefly first, so a swipe over the
     // list still scrolls; the tile itself drags at once.
@@ -790,7 +962,7 @@ function appsSection() {
       const hold = event.pointerType === 'touch' && !event.target.closest('.thumb') ? 280 : 0;
       dragFavorite(event, id, row, dock, hold);
     });
-    row.append(handle, create('span', 'title', title(id)), up, down, remove);
+    row.append(handle, create('span', 'title', title(id)), open, up, down, remove);
     dock.append(row);
   });
   if (!shown.length) dock.append(create('p', 'hint', l.makeFavorites));
@@ -802,6 +974,7 @@ function appsSection() {
     const card = create('div', isHidden ? 'app-card is-hidden' : 'app-card');
     const actions = create('div', 'app-actions');
     actions.append(
+      iconButton('open', l.open, undefined, () => launch(app.id)),
       iconButton(
         favorite ? 'heart-filled' : 'heart',
         favorite ? l.removeFavorite : l.addFavorite,
@@ -1669,6 +1842,10 @@ function render() {
   element('sections').replaceChildren(...all[tab]);
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
+  showRemote();
+  element('preview-label').textContent = previewOnScreen
+    ? strings.preview
+    : strings.previewBackground;
   element('backdrop').style.backgroundImage =
     `url("api/thumbnail/${encodeURIComponent(state.settings.background)}")`;
   document.documentElement.lang = strings.lang || 'en';
@@ -1708,6 +1885,7 @@ function changeMany(values) {
     try {
       apply(await call('api/settings', next));
       message(key === 'text_rendering' ? strings.restart : strings.saved);
+      schedulePreview();
     } catch (error) {
       if (error instanceof PairingNeeded) return startPairing(error.message);
       message(error.message, true);
@@ -1744,6 +1922,7 @@ async function pair(pin) {
 async function load() {
   try {
     apply(await call('api/settings'));
+    refreshPreview();
   } catch (error) {
     if (error instanceof PairingNeeded) {
       startPairing();
@@ -1788,6 +1967,7 @@ async function start() {
   // An already paired device just opens its settings.
   try {
     apply(await call('api/settings'));
+    refreshPreview();
   } catch (error) {
     if (error instanceof PairingNeeded) pair(pin);
     else message(error.message, true);

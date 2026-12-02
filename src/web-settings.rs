@@ -341,6 +341,9 @@ pub fn strings(language: Language) -> serde_json::Value {
     let t = |key| language.t(key);
     serde_json::json!({
         "lang": serde_json::to_value(language).unwrap_or_default(),
+        "preview": t("webPreview"),
+        "previewUnavailable": t("webPreviewUnavailable"),
+        "previewBackground": t("webPreviewBackground"),
         "saving": t("webSaving"),
         "saved": t("webSaved"),
         "offline": t("webOffline"),
@@ -359,6 +362,13 @@ pub fn strings(language: Language) -> serde_json::Value {
         "cropHint": t("webCropHint"),
         "uploading": t("webUploading"),
         "deletePhoto": t("webDeletePhoto"),
+        "remote": t("webRemote"),
+        "tapHint": t("webTapHint"),
+        "open": t("open"),
+        "back": t("back"),
+        // The remote's house button, named as printed on LG remotes where "Start" would not be.
+        "home": t("webHomeKey"),
+        "options": t("options"),
     })
 }
 
@@ -400,6 +410,8 @@ const LABELS: &[(&str, &str)] = &[
     ("tileLimit", "tileLimit"),
     ("icon", "icon"),
     ("save", "webSave"),
+    ("open", "open"),
+    ("keyboardHint", "webKeyboardHint"),
     ("undo", "webUndo"),
     ("photoDeleted", "webPhotoDeleted"),
     ("deviceRemoved", "webDeviceRemovedUndo"),
