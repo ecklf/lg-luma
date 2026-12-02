@@ -5,7 +5,11 @@ use crate::{
     storage, view,
 };
 use serde_json::json;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 #[path = "recents-tests.rs"]
 mod recent_tests;
@@ -43,6 +47,81 @@ fn ready() -> State {
     let mut state = State::new(Preferences::default());
     state.set_inventory(demo_inventory(), None);
     state
+}
+
+#[test]
+fn magic_remote_hold_threshold_does_not_change_remote_ok_threshold() {
+    use std::time::{Duration, Instant};
+    let mut press = crate::Press {
+        target: Target::App("netflix".into()),
+        start: Instant::now(),
+        held: false,
+        pointer: false,
+        pointer_gap: None,
+    };
+    assert_eq!(press.hold_after(), Duration::from_millis(600));
+    press.pointer = true;
+    assert_eq!(press.hold_after(), Duration::from_millis(1100));
+}
+
+#[test]
+fn pointer_gap_blocks_holds_and_expires_without_more_motion() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut press = crate::Press {
+        target: Target::App("netflix".into()),
+        start: now - Duration::from_millis(1200),
+        held: false,
+        pointer: true,
+        pointer_gap: None,
+    };
+    assert!(press.hold_ready(now));
+    assert!(press.pointer_motion(None, now));
+    // Even at the hold threshold, an off-target cursor cannot open move/options.
+    assert!(!press.hold_ready(now));
+    // More empty-space motion must not restart the grace period.
+    assert!(press.pointer_motion(None, now + Duration::from_millis(100)));
+    let expired = now + crate::Press::POINTER_GAP_GRACE;
+    assert!(press.gap_expired(expired));
+    assert!(!press.hold_ready(expired));
+    assert!(!press.pointer_motion(Some(&press.target.clone()), expired));
+}
+
+#[test]
+fn pointer_gap_reentry_preserves_only_brief_same_target_presses() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut press = crate::Press {
+        target: Target::App("netflix".into()),
+        start: now - Duration::from_millis(1100),
+        held: false,
+        pointer: true,
+        pointer_gap: None,
+    };
+    assert!(press.pointer_motion(None, now));
+    assert!(press.pointer_motion(Some(&press.target.clone()), now + Duration::from_millis(50)));
+    assert!(press.pointer_gap.is_none());
+    assert!(press.hold_ready(now + Duration::from_millis(50)));
+    assert!(!press.pointer_motion(Some(&Target::SettingsMenu), now));
+}
+
+#[test]
+fn mixed_pointer_and_ok_releases_do_not_consume_each_other() {
+    use std::time::Instant;
+    for pointer in [false, true] {
+        let mut press = Some(crate::Press {
+            target: Target::App("netflix".into()),
+            start: Instant::now(),
+            held: false,
+            pointer,
+            pointer_gap: None,
+        });
+        assert!(crate::Press::release(&mut press, !pointer).is_none());
+        assert!(press.is_some());
+        assert!(crate::Press::release(&mut press, pointer).is_some());
+        assert!(press.is_none());
+        assert!(crate::Press::release(&mut press, pointer).is_none());
+    }
 }
 
 #[test]
@@ -126,7 +205,7 @@ fn ui_sounds_default_off_and_toggle_without_moving_controls() {
         let mut state = ready();
         state.open(2);
         state.direction(Direction::Right, &controls(&state));
-        for _ in 0..4 {
+        for _ in 0..2 {
             state.direction(Direction::Down, &controls(&state));
         }
         assert_eq!(state.focus, Target::Setting(11));
@@ -165,6 +244,99 @@ fn manage_apps(state: &mut State) {
 }
 
 #[test]
+fn home_focus_recovery_selects_the_first_favorite_and_ignores_stationary_pointer_events() {
+    let mut state = ready();
+    state.preferences.favorites = Some(vec!["youtube.leanback.v4".into(), "netflix".into()]);
+    state.open(2);
+    assert!(!crate::home_on_focus(&state, true, false));
+    state.open(1);
+    assert!(crate::home_on_focus(&state, true, false));
+    assert!(!crate::home_on_focus(&state, false, false));
+    assert!(!crate::home_on_focus(&state, true, true));
+    state.loading = true;
+    assert!(!crate::home_on_focus(&state, true, false));
+    state.loading = false;
+    state.overlay = Some(Overlay::SystemKeyboard);
+    assert!(!crate::home_on_focus(&state, true, false));
+    state.overlay = None;
+    state.hover = Some(Target::InputsMenu);
+    state.return_home();
+    assert_eq!(state.focus, Target::App("youtube.leanback.v4".into()));
+    assert!(state.hover.is_none());
+    assert!(!crate::pointer_motion_active(&state, 0, 0));
+    assert!(crate::pointer_motion_active(&state, 1, 0));
+    assert!(crate::pointer_motion_active(&state, 0, -1));
+    state.pointer = true;
+    assert!(crate::pointer_motion_active(&state, 0, 0));
+    state.set_inventory(demo_inventory(), None);
+    assert_eq!(state.focus, Target::App("youtube.leanback.v4".into()));
+}
+
+#[test]
+fn restored_pointer_position_does_not_steal_home_focus_even_with_a_relative_delta() {
+    let mut state = ready();
+    let mut motion = crate::PointerMotion::default();
+    let favorite = Target::App("netflix".into());
+    for (x, y) in [(1800, 100), (1600, 120), (1700, 90)] {
+        state.pointer_focus(Target::InputsMenu);
+        let now = Instant::now();
+        motion.reset_at(now);
+        let resumed = now + Duration::from_millis(750);
+        state.return_home();
+        assert_eq!(state.focus, favorite);
+        assert!(!motion.accept_at(&state, (x, y), (x, y), resumed));
+        assert!(!motion.accept_at(&state, (x, y), (5, -3), resumed));
+        assert!(!motion.accept_at(&state, (x, y), (0, 0), resumed));
+        assert_eq!(state.focus, favorite);
+        // Real movement after the position baseline still enables pointer use.
+        assert!(motion.accept_at(&state, (x + 1, y), (1, 0), resumed));
+        state.pointer_focus(Target::InputsMenu);
+        assert!(state.pointer);
+        assert!(motion.accept_at(&state, (x + 2, y), (1, 0), resumed));
+    }
+}
+
+#[test]
+fn home_return_suppresses_continuing_pointer_motion_until_the_grace_period_ends() {
+    let mut state = ready();
+    let mut motion = crate::PointerMotion::default();
+    let now = Instant::now();
+    motion.reset_at(now);
+    state.return_home();
+    for millis in [0, 100, 400, 749] {
+        let x = 1600 + millis as i32;
+        assert!(!motion.accept_at(
+            &state,
+            (x, 100),
+            (10, 2),
+            now + Duration::from_millis(millis)
+        ));
+        assert_eq!(state.focus, Target::App("netflix".into()));
+    }
+    let resumed = now + Duration::from_millis(750);
+    // No stale hover is applied on expiry. A fresh position change is required.
+    assert!(!motion.accept_at(&state, (2349, 100), (10, 2), resumed));
+    assert!(motion.accept_at(&state, (2350, 100), (1, 0), resumed));
+    // Explicit clicks bypass hover suppression and can still focus immediately.
+    motion.reset_at(resumed);
+    state.pointer_focus(Target::InputsMenu);
+    assert_eq!(state.focus, Target::InputsMenu);
+    assert!(state.pointer);
+    assert!(!motion.accept_at(&state, (1600, 100), (10, 2), resumed));
+}
+
+#[test]
+fn general_settings_follow_the_visible_order_for_remote_navigation() {
+    let mut state = ready();
+    state.open(2);
+    state.direction(Direction::Right, &controls(&state));
+    for index in [1, 4, 11, 13, 12, 2] {
+        assert_eq!(state.focus, Target::Setting(index));
+        state.direction(Direction::Down, &controls(&state));
+    }
+}
+
+#[test]
 fn home_relaunch_returns_from_apps_and_settings() {
     for page in [1, 2] {
         let mut state = ready();
@@ -189,6 +361,39 @@ fn home_relaunch_returns_from_apps_and_settings() {
         assert!(state.dirty);
         assert!(state.return_home().is_empty());
         assert!(state.overlay.is_none(), "Home again must not open Recents");
+    }
+}
+
+#[test]
+fn foreground_home_key_is_native_only_without_a_takeover_or_chooser_requirement() {
+    let key = sdl2::keyboard::Keycode::from_i32(crate::sdl_events::WEBOS_HOME_KEYCODE).unwrap();
+    assert!(crate::is_home(key, true));
+    assert!(!crate::is_home(key, false));
+    for key in [
+        sdl2::keyboard::Keycode::AcBack,
+        sdl2::keyboard::Keycode::Escape,
+        sdl2::keyboard::Keycode::Return,
+    ] {
+        assert!(!crate::is_home(key, true));
+    }
+}
+
+#[test]
+fn foreground_home_navigation_stays_at_root_and_a_second_delivery_is_harmless() {
+    for page in [0, 1, 2] {
+        let mut state = ready();
+        state.open(page);
+        state.query = "YouTube".into();
+        state.pressed = Some(Target::Nav(page));
+        for _ in 0..2 {
+            assert!(state.return_home().is_empty());
+            assert_eq!(state.page, Page::Home);
+            assert_eq!(state.drawer_visibility, 0.);
+            assert!(state.query.is_empty());
+            assert!(state.pressed.is_none());
+            assert!(state.overlay.is_none());
+            assert_eq!(state.recents.visibility, 0.);
+        }
     }
 }
 
@@ -245,6 +450,9 @@ fn home_relaunch_dismisses_overlays_without_cancelling_mutations() {
             restore: Target::Nav(1),
         },
         Overlay::WallpaperUpload,
+        Overlay::UpdateConfirmation {
+            version: "4.0.0".into(),
+        },
         Overlay::BackgroundOptions {
             id: "dunes".into(),
             restore: Target::Sidebar(1),
@@ -628,6 +836,7 @@ fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
                 id: format!("custom-{index:032x}"),
                 directory: PathBuf::from(format!("/preview/wallpapers/custom-{index:032x}")),
                 has_original: true,
+                has_subtle: false,
             })
             .collect(),
     );
@@ -692,6 +901,7 @@ fn gallery_right_crosses_rows_in_gallery_order() {
                 id: format!("custom-{index:032x}"),
                 directory: PathBuf::from(format!("/preview/wallpapers/custom-{index:032x}")),
                 has_original: true,
+                has_subtle: false,
             })
             .collect(),
     );
@@ -1231,6 +1441,8 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
         preferences
     );
     state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::Setting(crate::state::TV_INPUT_ROW));
+    state.direction(Direction::Down, &controls(&state));
     assert_eq!(
         state.focus,
         Target::Setting(crate::state::HOMEBREW_UPDATES_ROW)
@@ -1583,6 +1795,7 @@ fn protected_apps_cannot_be_deleted_through_ui_or_worker() {
         "com.luma.launcher.native",
         "org.webosbrew.hbchannel",
         "org.webosbrew.hbchannel.service",
+        "org.webosbrew.homechooser",
         "custom.lamp",
         "invalid';command",
     ] {
@@ -1847,9 +2060,8 @@ fn weather_location_keyboard_back_and_sidebar_routes_restore_focus() {
     assert_eq!(state.focus, Target::WidgetAdd);
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::WidgetCell(0));
-    for _ in 0..4 {
-        state.direction(Direction::Right, &controls(&state));
-    }
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::WidgetCell(6));
     state.activate();
     assert_eq!(
         state.focus,
@@ -1869,7 +2081,7 @@ fn weather_location_keyboard_back_and_sidebar_routes_restore_focus() {
     assert_eq!(state.focus, Target::WeatherLocation);
     assert_eq!(state.subpage, Some(crate::state::Subpage::Weather));
     state.back();
-    assert_eq!(state.focus, Target::WidgetCell(4));
+    assert_eq!(state.focus, Target::WidgetCell(6));
     assert!(state.subpage.is_none());
     state.back();
     assert_eq!(state.focus, Target::Sidebar(crate::state::WIDGETS_SECTION));
@@ -1936,7 +2148,7 @@ fn home_weather_setup_returns_through_the_widgets_weather_parent() {
     assert_eq!(state.focus, Target::WeatherLocation);
     state.back();
     assert!(state.subpage.is_none());
-    assert_eq!(state.focus, Target::WidgetCell(4));
+    assert_eq!(state.focus, Target::WidgetCell(6));
 }
 
 #[test]
@@ -2431,6 +2643,17 @@ fn normal_app_preload_does_not_change_startup_visibility() {
         assert_eq!(options.preload, None);
         assert!(!options.start_hidden(), "{metadata}");
     }
+}
+
+#[test]
+fn direct_lifecycle_registration_preserves_app_and_legacy_home_identities() {
+    use crate::platform::{APP_ID, direct_lifecycle_id, home_id};
+    // Home Chooser and tile launches are the installed app, regardless of root status.
+    assert_eq!(direct_lifecycle_id(false, false), Some(APP_ID));
+    assert_eq!(direct_lifecycle_id(false, true), Some(APP_ID));
+    // Executable replacement keeps LG's identity; staged Home retains its existing fallback.
+    assert_eq!(direct_lifecycle_id(true, true), Some(home_id()));
+    assert_eq!(direct_lifecycle_id(true, false), None);
 }
 
 #[test]
@@ -2989,6 +3212,7 @@ fn settings_lists_keep_bottom_padding_for_remote_and_wheel_scrolling() {
                         id: format!("custom-{index:032x}"),
                         directory: std::path::PathBuf::from(".build/padding-fixture"),
                         has_original: true,
+                        has_subtle: false,
                     })
                     .collect(),
             );
@@ -3400,14 +3624,14 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
                 .iter()
                 .any(|control| control.target == Target::InstallUpdate)
         );
-        state.available_update = Some("9.0.0".into());
+        state.available_update = Some("3.99.0".into());
         let rendered = scene(&state);
         for label in [
             language.t("updateAvailable").to_owned(),
-            language.format("installUpdate", &[("version", "9.0.0")]),
+            language.format("installUpdate", &[("version", "3.99.0")]),
             language.format(
                 "updateVersions",
-                &[("current", "test"), ("latest", "9.0.0")],
+                &[("current", "test"), ("latest", "3.99.0")],
             ),
         ] {
             assert!(
@@ -3422,7 +3646,7 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
         assert_eq!(state.focus, Target::InstallUpdate);
         assert_eq!(
             state.activate(),
-            vec![Effect::UpdateDownload("9.0.0".into())]
+            vec![Effect::UpdateDownload("3.99.0".into())]
         );
         let button = rendered
             .controls
@@ -3509,6 +3733,115 @@ fn update_card_keeps_status_surface_and_button_only_action() {
             );
         }
     }
+}
+
+#[test]
+fn v4_upgrade_defaults_to_close_and_requires_explicit_confirmation() {
+    use crate::{i18n::Language, renderer::Draw, update::InstallStatus};
+    for language in Language::ALL {
+        let mut state = ready();
+        state.preferences.language = language;
+        state.open(2);
+        state.section = crate::state::SYSTEM_SECTION;
+        state.available_update = Some("4.0.0".into());
+        state.focus = Target::InstallUpdate;
+        assert!(state.activate().is_empty());
+        assert_eq!(state.update, InstallStatus::Idle);
+        assert_eq!(state.focus, Target::CloseDialog);
+        let modal = scene(&state);
+        assert!(modal.modal.is_some());
+        assert_eq!(modal.controls.len(), 2);
+        assert_eq!(modal.controls[0].target, Target::CloseDialog);
+        assert_eq!(modal.controls[1].target, Target::ConfirmUpdate);
+        for direction in [
+            Direction::Up,
+            Direction::Left,
+            Direction::Down,
+            Direction::Right,
+        ] {
+            state.direction(direction, &modal.controls);
+            assert!(matches!(
+                state.focus,
+                Target::CloseDialog | Target::ConfirmUpdate
+            ));
+        }
+        state.focus = Target::CloseDialog;
+        for key in [
+            "homeChooserUpgradeDefault",
+            "homeChooserUpgradeDisable",
+            "homeChooserUpgradeInstall",
+            "homeChooserUpgradeSelect",
+        ] {
+            assert!(
+                modal
+                    .draw
+                    .iter()
+                    .any(|draw| matches!(draw, Draw::Text(value, ..) if value == language.t(key)))
+            );
+        }
+        assert!(
+            state.activate().is_empty(),
+            "a second OK closes, never installs"
+        );
+        assert!(state.overlay.is_none());
+        assert_eq!(state.focus, Target::InstallUpdate);
+        assert_eq!(state.update, InstallStatus::Idle);
+        assert!(state.activate().is_empty());
+        assert!(state.back().is_empty());
+        assert_eq!(state.focus, Target::InstallUpdate);
+        assert!(state.activate().is_empty());
+        state.direction(Direction::Right, &controls(&state));
+        assert_eq!(state.focus, Target::ConfirmUpdate);
+        assert_eq!(
+            state.activate(),
+            vec![Effect::UpdateDownload("4.0.0".into())]
+        );
+        assert!(state.overlay.is_none());
+        assert_eq!(state.update, InstallStatus::Downloading(0));
+        assert!(state.activate().is_empty());
+    }
+}
+
+#[test]
+fn upgrade_confirmation_cannot_install_without_a_matching_pending_version() {
+    let mut state = ready();
+    state.available_update = Some("4.0.0".into());
+    state.focus = Target::ConfirmUpdate;
+    assert!(state.activate().is_empty());
+    state.overlay = Some(Overlay::UpdateConfirmation {
+        version: "4.0.0".into(),
+    });
+    state.available_update = Some("4.0.1".into());
+    assert!(state.activate().is_empty());
+    assert_eq!(state.update, crate::update::InstallStatus::Idle);
+}
+
+#[test]
+fn pointer_upgrade_confirmation_requires_the_explicit_confirm_button() {
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::SYSTEM_SECTION;
+    state.available_update = Some("4.0.1".into());
+    state.focus = Target::InstallUpdate;
+    assert!(state.activate().is_empty());
+    let modal = scene(&state);
+    assert!(state.hit_test(&modal.controls, 10., 10.).is_none());
+    for target in [Target::CloseDialog, Target::ConfirmUpdate] {
+        let button = modal
+            .controls
+            .iter()
+            .find(|control| control.target == target)
+            .unwrap();
+        let (x, y) = button.rect.center();
+        assert_eq!(state.hit_test(&modal.controls, x, y), Some(target.clone()));
+        state.pointer = true;
+        state.focus(target.clone(), &modal.controls);
+        assert_eq!(state.focus, target);
+    }
+    assert_eq!(
+        state.activate(),
+        vec![Effect::UpdateDownload("4.0.1".into())]
+    );
 }
 
 #[test]
@@ -3701,9 +4034,9 @@ fn update_card_shows_progress_restores_retry_and_ignores_presses_while_busy() {
         state.activate().is_empty(),
         "no second check while one runs"
     );
-    state.update_response(Ok(Some("9.9.9".into())));
+    state.update_response(Ok(Some("3.99.9".into())));
     assert!(scene(&state).draw.iter().any(|draw| {
-        matches!(draw, crate::renderer::Draw::Text(text, ..) if text == "Install 9.9.9")
+        matches!(draw, crate::renderer::Draw::Text(text, ..) if text == "Install 3.99.9")
     }));
     let initial = scene(&state);
     assert!(
@@ -3714,7 +4047,7 @@ fn update_card_shows_progress_restores_retry_and_ignores_presses_while_busy() {
     );
     assert_eq!(
         state.activate(),
-        vec![Effect::UpdateDownload("9.9.9".into())]
+        vec![Effect::UpdateDownload("3.99.9".into())]
     );
     assert_eq!(state.update, InstallStatus::Downloading(0));
     assert!(state.activate().is_empty());
@@ -3741,7 +4074,7 @@ fn update_card_shows_progress_restores_retry_and_ignores_presses_while_busy() {
         geometry(initial.controls),
         "progress must not move hit targets"
     );
-    state.install_response(Response::Installing("9.9.9".into()));
+    state.install_response(Response::Installing("3.99.9".into()));
     assert!(state.activate().is_empty());
     state.pressed = Some(Target::InstallUpdate);
     state.install_response(Response::Finished(Err("disk full".into())));
@@ -3754,6 +4087,53 @@ fn update_card_shows_progress_restores_retry_and_ignores_presses_while_busy() {
     assert_eq!(state.update, InstallStatus::Idle);
     state.install_response(Response::Finished(Ok(())));
     assert_eq!(state.update_status, Status::Unchecked);
+}
+
+#[test]
+fn lumas_virtual_input_is_hidden_from_its_own_input_row() {
+    let inputs = normalize_inputs(&json!([
+        {"appId":"com.ecklf.luma", "id":"LUMA", "label":"Luma"},
+        {"appId":"com.webos.app.hdmi1", "id":"HDMI_1", "port":1}
+    ]))
+    .unwrap();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].id, "com.webos.app.hdmi1");
+}
+
+#[test]
+fn tv_input_row_reads_once_toggles_and_rereads_after_a_failed_change() {
+    use crate::state::{TV_INPUT_ROW, TvInput};
+    let mut state = ready();
+    assert_eq!(state.tv_input_due(), None);
+    state.open(2);
+    state.section = crate::state::SYSTEM_SECTION;
+    assert_eq!(state.tv_input_due(), Some(Effect::TvInput(None)));
+    assert_eq!(state.tv_input_due(), None);
+    assert!(
+        controls(&state)
+            .iter()
+            .any(|c| c.target == Target::Setting(TV_INPUT_ROW))
+    );
+    state.focus = Target::Setting(TV_INPUT_ROW);
+    assert_eq!(state.activate(), vec![]);
+    assert!(state.tv_input_response(None, Ok(false)).is_empty());
+    assert_eq!(state.activate(), vec![Effect::TvInput(Some(true))]);
+    assert_eq!(state.tv_input, TvInput::Busy);
+    assert!(state.tv_input_response(Some(true), Ok(true)).is_empty());
+    assert_eq!(state.tv_input, TvInput::Known(true));
+    assert_eq!(state.activate(), vec![Effect::TvInput(Some(false))]);
+    assert_eq!(
+        state.tv_input_response(Some(false), Err("denied".into())),
+        vec![Effect::TvInput(None)]
+    );
+    assert!(state.notice.is_some());
+    assert!(
+        state
+            .tv_input_response(None, Err("no root".into()))
+            .is_empty()
+    );
+    assert_eq!(state.tv_input, TvInput::Unavailable);
+    assert_eq!(state.activate(), vec![Effect::TvInput(Some(true))]);
 }
 
 #[test]
@@ -3785,4 +4165,47 @@ fn hovering_corner_controls_keeps_their_geometry_and_does_not_change_pages() {
     assert_eq!(state.page, Page::Home);
     state.hover = None;
     assert_eq!(tab(&state), idle);
+}
+
+#[test]
+fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
+    use crate::renderer::Draw;
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::APPS_SECTION;
+    state.focus = Target::Sidebar(crate::state::APPS_SECTION);
+    let draws = scene(&state).draw;
+    let clip = draws
+        .iter()
+        .position(|draw| matches!(draw, Draw::Clip(Some(_))))
+        .unwrap();
+    let end = clip
+        + draws[clip..]
+            .iter()
+            .position(|draw| matches!(draw, Draw::Clip(None)))
+            .unwrap();
+    let cards = &draws[clip..end];
+    let last_shadow = cards
+        .iter()
+        .rposition(|draw| matches!(draw, Draw::Shadow(..)))
+        .unwrap();
+    let first_logo = cards
+        .iter()
+        .position(|draw| matches!(draw, Draw::Image(path, ..) | Draw::TintedImage(path, ..) if path.ends_with(".lvec")))
+        .unwrap();
+    let last_face = cards
+        .iter()
+        .rposition(|draw| {
+            matches!(draw, Draw::AppImage(..))
+                || matches!(draw, Draw::Image(path, ..) if !path.ends_with(".lvec"))
+        })
+        .unwrap();
+    assert!(
+        cards
+            .iter()
+            .filter(|draw| matches!(draw, Draw::Shadow(..)))
+            .count()
+            > 3
+    );
+    assert!(last_shadow < last_face && last_face < first_logo);
 }

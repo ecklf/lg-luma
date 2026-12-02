@@ -114,7 +114,21 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General → Show app names is off by default, preserving the compact, unlabeled drawer.
+General orders Clock, Language, UI sounds, App drawer, Recent apps and Reduced motion.
+App drawer uses distinct layout and text-field icons for Style and App names. System's
+Attributions action uses a copyright icon without a trailing chevron.
+
+Home returns select the first favorite, including TV focus restoration from Home or the drawer
+without a lifecycle relaunch. Focus-only restoration preserves settings and overlays. Stationary
+SDL mouse-motion notifications do not replace remote focus. On webOS, the first pointer-position
+report after startup or a Home return establishes a baseline, even if SDL supplies a nonzero
+relative delta. Hover is also suppressed for 750 ms during the foreground handoff while position
+tracking continues; remote navigation and explicit pointer clicks remain immediate. Afterward,
+only fresh position changes can replace remote focus. Remote keys arriving
+before the window-focus event also trigger Home recovery. Verify
+returning from an app and an HDMI input, and dismissing the system keyboard, on a TV.
+
+General → App drawer → App names is off by default, preserving the compact, unlabeled drawer.
 When enabled, the app drawer shows a centered, single-line name beneath the focused grid card
 in both styles, with wider row spacing and scroll padding for the name. Long names are ellipsized
 to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
@@ -246,8 +260,9 @@ other apps need manual hardware verification. A desktop-only backend check is av
 The unavailable-backend check runs with
 `SDL_AUDIODRIVER=luma-unavailable cargo test --locked --bin luma unavailable_audio_ -- --ignored --test-threads=1`.
 
-Weather → Widget style persists `weather_style` (`standard`, the default, `compact`,
-or `one_line`). Home and Settings use the same native layout and painting functions.
+Weather → Widget style persists `weather_style` (`standard`, `compact`, or `one_line`, the default).
+Unset weather positions default to column 0, row 1 below Greeting. Saved styles and positions
+remain unchanged. Home and Settings use the same native layout and painting functions.
 The picker shows all three designs with offline sample weather, using the saved
 temperature unit and location visibility. Browsing does not change preferences or fetch a forecast. OK/click
 saves a style and returns to Weather, while Back/Left cancels without changing the style.
@@ -501,6 +516,12 @@ preferences are not reloaded. At most one input read is queued, errors retain th
 and retry after ten seconds, and an unchanged snapshot does not redraw. Holds, reordering, other overlays,
 loading and hidden/unfocused pages pause polling and defer pending snapshots, keeping pointer
 targets stationary through release. A later complete inventory supersedes deferred input data.
+Pauses preserve the deadline, so repeated short interactions cannot postpone refresh forever.
+A native EIM `getAllInputStatus` subscription coalesces change notifications into an immediate
+worker refresh. Subscription refusal leaves polling available. The subscription does not query
+CEC power or switch inputs. Firmware may still return cached `hdmiSignalExist` values. Verify
+PS5 wake/rest transitions while remaining on Home, plus unplug/replug and keyboard dismissal,
+on hardware before treating signal freshness or focus restoration as confirmed.
 Auto visibility remains cable-based: boolean `hdmiPlugIn` takes priority over `connected`, with
 the existing fallback when unavailable or malformed. Optional boolean `hdmiSignalExist` changes
 only the detail to **No signal** when a cable is present. A stale positive signal cannot override
@@ -1028,6 +1049,56 @@ reply limit. Errors include URI and the bus refusal. Fixed inventory commands ru
 Homebrew Channel `exec`, parsing complete multi-line `luna-send -n 1` JSON replies. Input-read
 failures preserve the last valid inputs. No failed inventory read substitutes demo apps on TV.
 
+### Home Chooser integration
+
+On native webOS, Luma requests `SDL_WEBOS_ACCESS_POLICY_KEYS_HOME` before video initialization
+for every launch, not just legacy Home takeover. When the compositor delivers Home to Luma's
+foreground surface, it returns directly to the Home tab through `State::return_home`, dismissing
+overlays and saving in-progress keyboard edits. Repeated Home stays at the root, without exiting
+or opening Recents. Ordinary tile launches receive the same behavior, even when Luma is not the
+selected launcher. Desktop key handling is unchanged.
+
+This is a native window policy, not a global key filter or a Home Chooser API call. It adds no
+installation permission and works independently of the inventory/icon API integration.
+TV verification is pending: check Home from Apps, Settings, overlays and the root, repeated presses
+and holds, opening Luma from its tile without selecting it as Home, launching another app and
+pressing Home, and changing the selected launcher. A platform relaunch after the key is safe for
+navigation, but actual compositor delivery and background routing must be verified on hardware.
+
+The installed `appinfo.json` declares `appCategory: ["home"]`, so
+[Home Chooser](https://github.com/webosbrew/home-chooser/blob/main/docs/launcher-api.md) can select
+Luma under `com.ecklf.luma`. Keep the window full-screen (no `defaultWindowType: "overlay"`):
+Home Chooser uses this distinction for its empty-screen policy. Back must not exit the root Home.
+
+`handlesRelaunch: true` and `nativeLifeCycleInterfaceVersion: 2` match Luma's explicit
+`registerApp` subscription under `com.ecklf.luma`, submitted through SDL/libhelpers' existing
+app-named LS2 connection. Disabling SDL automatic lifecycle registration does not release that
+bus name, so Luma must not open a second connection claiming it. SDL automatic lifecycle
+registration is disabled before video initialization to avoid competing subscriptions.
+On `relaunch`, Luma returns to its Home scene, restores/shows/raises the existing window and
+refreshes inventory; on `close` it exits. Submission is nonblocking, and a submission failure is
+logged rather than aborting before the first frame. Every reply is logged with
+`Luma lifecycle (shared libhelpers)`. This needs neither root nor app-ID impersonation.
+`noSplashOnLaunch: true` avoids SAM splash surfaces for the native launcher. Home Chooser
+launches retain `APPID=com.ecklf.luma`; do not classify them as `options.webos_home`, which
+is reserved for the unchanged legacy takeover paths. On a TV, verify that background Home
+presses deliver relaunch events, preserve Luma's PID and actually focus the existing window;
+desktop tests do not establish SAM or compositor behavior.
+
+Only the `home` category is required for selection. The optional
+`org.webosbrew.homechooser.applications` permission is not declared, so Luma can still install
+without Home Chooser. Existing inventory/artwork and privileged app-management paths remain
+unchanged. A separate follow-up will introduce API calls through SDL/libhelpers' app-named
+handle rather than Luma's anonymous platform connections.
+
+Disable the legacy takeover, autostart and any Input Hook Home mapping before selecting Luma.
+Home Chooser owns stock-Home suppression and boot recovery; do not run both integrations.
+For manual TV verification: select Luma, launch an app/input and press Home repeatedly, check
+Back at the root and within settings, cold-boot, switch back to LG Home, and test removal of the
+selected launcher. Check SAM's running list for LG Home after selection and after a reboot;
+Home Chooser documents that webOS 5 keeps it loaded until restart. Host metadata tests do not
+verify compositor behavior or memory savings on hardware.
+
 ### Optional native Home integration
 
 `tv/home.sh` and the native Rust `luma-helper` executable are packaged beside `luma`. They are a root-only, explicit integration
@@ -1140,7 +1211,9 @@ Luma calls `luna::subscribe_as_app`, which runs `app_subscription::subscribe` wi
 `registerNativeApp`. SAM expects lifecycle v1 for this manifest and refuses `registerApp` with
 "unmatched method with nativeLifeCycleInterfaceVersion". v1 names its events in `message` rather
 than `event`; `platform::Lifecycle::from_reply` reads both and feeds the same `relaunch`/`close`
-handling as v2.
+handling as v2. The staged manifest does not copy `nativeLifeCycleInterfaceVersion` from
+`appinfo.json`: with version 2 in the manifest, SAM refuses `registerNativeApp` with the same
+error, and Luma starts again for each Home key.
 
 - Startup does not wait for SAM. Until it answers, Home is simply unregistered.
 - When SAM starts Home with a nonempty `preload` launch parameter, Luma creates its window
@@ -1226,7 +1299,9 @@ visible, the widget enabled and a city configured. ureq/rustls uses embedded cer
 an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/forecast/cache writes
 have separate workers and generation IDs, avoiding stale responses overwriting current state.
 Fresh Celsius readings are reused for 15 minutes; valid saved data lasts up to six hours and
-failure retries after five minutes. Unit changes convert unrounded cached Celsius immediately.
+failures with a usable saved reading retry after five minutes. Without a reading, retries happen
+after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or
+a location change resets this bounded startup backoff. Unit changes convert unrounded cached Celsius immediately.
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
@@ -1471,12 +1546,18 @@ run the packaged `home.sh enable` again to replace its copied recovery/boot file
 from the former scripts keep their method, installation and original stock manifest. Both `home`
 and `fullhome` executable targets are supported; the latter requires matching native lifecycle
 support from #142. Manifest takeover remains limited to webOS
-10/11. The optional `tv-input` subcommand implements the #124 registration/verification contract;
-its Settings integration is still tracked by that separate PR and requires `supportGIP`.
+10/11. The optional `tv-input` subcommand registers Luma in LG's input picker, verifies the
+registration and rolls back an unlisted add. **Settings → System → Show as TV input** runs it
+on the platform worker through Homebrew Channel's root service. Registration is explicit and
+requires the packaged `supportGIP` manifest flag; firmware-specific last-input startup remains
+experimental.
 
 On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies `luma-early`,
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
 target and the input policy written into the copy) to LG's key-filter chain, all best effort.
+The filter shows a compositor loading screen during cold boot when that QML context is available;
+it dismisses on foreground app delivery, a key press or a 90-second timeout. Packaging renders
+`tv/boot-logo.svg` to `boot-logo.png`, which the helper copies beside the installed filter.
 `startup-home on|off` and `unpin` save, pin and restore EIM's `lastinput` and `lastInputApp` for
 the selected target. The `early` and `pin` paths stay in `home.sh`, so they run before the helper
 during a cold boot. `disable` removes the early start and restores the inputs even when single

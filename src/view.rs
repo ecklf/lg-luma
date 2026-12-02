@@ -9,8 +9,8 @@ use crate::{
     state::{
         APPS_COLUMNS, APPS_SECTION, Control, DRAWER_NAME_HEIGHT, DRAWER_NAME_TOP,
         HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH, HOMEBREW_UPDATES_ROW,
-        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, Target,
-        TextField, WIDGETS_SECTION,
+        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::{self, Unit},
 };
@@ -41,7 +41,7 @@ mod recents_view;
 pub struct Assets {
     pub root: PathBuf,
     pub version: String,
-    pub metrics: BTreeMap<String, BTreeMap<char, f32>>,
+    pub metrics: BTreeMap<String, crate::font_metrics::Advances>,
     pub artwork: crate::app_artwork::Service,
 }
 impl Assets {
@@ -67,10 +67,12 @@ impl Assets {
 
     fn background(&self, state: &State, id: &str) -> String {
         if let Some(item) = state.wallpapers.iter().find(|item| item.id == id) {
-            return if state.preferences.wallpaper_gradient {
-                item.image()
-            } else {
+            return if !state.preferences.wallpaper_gradient {
                 item.unshaded_image()
+            } else if state.preferences.subtle_photo_gradient {
+                item.subtle_image()
+            } else {
+                item.image()
             };
         }
         let id = if BACKGROUNDS.iter().any(|(known, _)| *known == id) {
@@ -300,7 +302,7 @@ impl Scene {
                 }
                 Draw::Image(path, rect, radius, contain) => {
                     *draw = Draw::TintedImage(
-                        path.clone(),
+                        std::mem::take(path),
                         *rect,
                         *radius,
                         *contain,
@@ -609,6 +611,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     }
     if let Some(
         overlay @ (Overlay::Options { .. }
+        | Overlay::UpdateConfirmation { .. }
         | Overlay::Delete { .. }
         | Overlay::BackgroundOptions { .. }
         | Overlay::BackgroundDelete { .. }
@@ -643,6 +646,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             out.fade(start, (opened.elapsed().as_secs_f32() / 0.12).min(1.), 1.);
         }
         match overlay {
+            Overlay::UpdateConfirmation { .. } => update_confirmation(&mut out, state, assets),
             Overlay::WidgetOptions { cell } => widget_menu(&mut out, state, assets, *cell, false),
             Overlay::WidgetCatalog { cell, .. } => {
                 widget_menu(&mut out, state, assets, *cell, true)
@@ -921,6 +925,73 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
     out.draw.push(Draw::Clip(None));
 }
 
+fn drawer_label(assets: &Assets, app: &App, rect: Rect) -> Draw {
+    let (label, style) = assets.fit_line(&app.title, text(22., 550, -0.02), rect.w, 22.);
+    Draw::Text(
+        label,
+        Rect::new(
+            rect.x,
+            rect.y + rect.h + DRAWER_NAME_TOP,
+            rect.w,
+            DRAWER_NAME_HEIGHT,
+        ),
+        style,
+        WHITE,
+        true,
+    )
+}
+
+/// Names are only visible on focus. Prepare the first four rows without changing focus.
+pub fn initial_drawer_labels(state: &State, assets: &Assets) -> Vec<Draw> {
+    if !state.preferences.show_drawer_app_names {
+        return Vec::new();
+    }
+    state
+        .drawer_apps()
+        .into_iter()
+        .take(4 * APPS_COLUMNS)
+        .map(|app| drawer_label(assets, app, Rect::new(0., 0., 270., FACE_HEIGHT)))
+        .collect()
+}
+
+/// The app options menu's labels and icons, for idle preparation. Text runs are cached by
+/// layout size, not position, so these serve the menu beside any card.
+pub fn options_menu_draws(state: &State, assets: &Assets) -> Vec<Draw> {
+    let language = state.preferences.language;
+    let mut out = Scene::new();
+    let label_style = text(20.8, 600, -0.02);
+    let label_height = label_style.size * label_style.line_height;
+    for key in [
+        "open",
+        "removeFavorite",
+        "addFavorite",
+        "showApp",
+        "hideApp",
+        "move",
+        "deleteApp",
+    ] {
+        out.text(
+            language.t(key),
+            Rect::new(0., 0., 520. - 32. - 88., label_height),
+            label_style,
+            WHITE,
+            false,
+        );
+    }
+    for icon in [
+        "arrow",
+        "heart",
+        "heart-filled",
+        "eye",
+        "eye-off",
+        "left",
+        "circle-minus",
+    ] {
+        out.icon(assets, icon, Rect::new(0., 0., 21.6, 21.6), WHITE);
+    }
+    out.draw
+}
+
 /// Returns whether the card is focused (see batch_cards).
 fn tile(
     out: &mut Scene,
@@ -1003,19 +1074,7 @@ fn tile(
     if focused {
         out.ring(rect, 19.2);
         if dock.is_none() && state.page == Page::Apps && state.preferences.show_drawer_app_names {
-            let (label, style) = assets.fit_line(&app.title, text(22., 550, -0.02), rect.w, 22.);
-            out.text(
-                label,
-                Rect::new(
-                    rect.x,
-                    rect.y + rect.h + DRAWER_NAME_TOP,
-                    rect.w,
-                    DRAWER_NAME_HEIGHT,
-                ),
-                style,
-                WHITE,
-                true,
-            );
+            out.draw.push(drawer_label(assets, app, rect));
         }
     }
     if state.pressed.as_ref() == Some(&target) {
@@ -1041,37 +1100,39 @@ fn batch_cards(draw: &mut Vec<Draw>, cards: &[(usize, usize, bool)]) {
     if cards.windows(2).any(|pair| pair[0].1 != pair[1].0) {
         return;
     }
-    let items: Vec<Draw> = draw.drain(begin..end).collect();
+    let mut items = draw.drain(begin..end);
     let mut shadows = Vec::new();
     let mut body = Vec::new();
     let mut borders = Vec::new();
     let mut overlays = Vec::new();
     for &(start, stop, focused) in cards {
         let mut border_taken = focused;
-        for (offset, command) in items[start - begin..stop - begin].iter().enumerate() {
-            match command {
-                Draw::Shadow(..) if !focused && offset == 0 => shadows.push(command.clone()),
+        for (offset, command) in items.by_ref().take(stop - start).enumerate() {
+            match &command {
+                Draw::Shadow(..) if !focused && offset == 0 => shadows.push(command),
                 Draw::Shape(_, _, width, _) if !border_taken && *width == 1. => {
                     border_taken = true;
-                    borders.push(command.clone());
+                    borders.push(command);
                 }
                 Draw::Image(path, ..) | Draw::TintedImage(path, ..)
                     if !focused && path.ends_with(".lvec") =>
                 {
-                    overlays.push(command.clone());
+                    overlays.push(command);
                 }
-                Draw::Text(..) if !focused => overlays.push(command.clone()),
-                _ => body.push(command.clone()),
+                Draw::Text(..) if !focused => overlays.push(command),
+                _ => body.push(command),
             }
         }
     }
-    let ordered: Vec<Draw> = shadows
-        .into_iter()
-        .chain(body)
-        .chain(borders)
-        .chain(overlays)
-        .collect();
-    draw.splice(begin..begin, ordered);
+    drop(items);
+    draw.splice(
+        begin..begin,
+        shadows
+            .into_iter()
+            .chain(body)
+            .chain(borders)
+            .chain(overlays),
+    );
 }
 
 fn favorite_badge(out: &mut Scene, assets: &Assets, card: Rect, color: Color) {
@@ -1260,7 +1321,7 @@ fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
         let start = out.draw.len();
         library_grid(out, state, assets);
         if !peek {
-            out.fade(start, state.drawer_progress(), 1.);
+            out.fade(start, state.drawer_content_alpha(), 1.);
         }
         // The Home peek is decorative, including while the drawer settles closed.
         out.controls.truncate(controls);
@@ -2098,7 +2159,7 @@ fn library(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime)
     let start = out.draw.len();
     library_grid(out, state, assets);
     if state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Minimal {
-        out.fade(start, state.drawer_progress(), 1.);
+        out.fade(start, state.drawer_content_alpha(), 1.);
     }
     // The scrolling grid continues underneath the floating glass and pinned cards.
     favorites_dock(out, state, assets);
@@ -2215,6 +2276,26 @@ struct Row<'a> {
     selected: bool,
     chevron: bool,
 }
+/// The gradient: on, subtle (uploaded photos only) or off.
+fn gradient_value(preferences: &crate::model::Preferences) -> &'static str {
+    match (
+        preferences.wallpaper_gradient,
+        preferences.subtle_photo_gradient,
+    ) {
+        (false, _) => "stateOff",
+        (true, true) => "gradientSubtle",
+        (true, false) => "stateOn",
+    }
+}
+
+fn gradient_value_width(assets: &Assets, language: Language) -> f32 {
+    ["stateOn", "gradientSubtle", "stateOff"]
+        .into_iter()
+        .map(|key| assets.width(language.t(key), text(18.4, 450, 0.)))
+        .fold(0., f32::max)
+        .ceil()
+}
+
 fn rotation_value_width(assets: &Assets, language: Language) -> f32 {
     ["stateOn", "stateOff"]
         .into_iter()
@@ -3014,7 +3095,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                         (
                             15,
                             "style",
-                            "grid",
+                            "panels-top-left",
                             language.t(state.preferences.app_drawer_style.label_key()),
                             true,
                         ),
@@ -3028,8 +3109,19 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                         (
                             14,
                             "showAppNames",
-                            "grid",
+                            "text-cursor-input",
                             language.t(if state.preferences.show_drawer_app_names {
+                                "stateOn"
+                            } else {
+                                "stateOff"
+                            }),
+                            false,
+                        ),
+                        (
+                            crate::state::SMOOTH_DRAWER_FADE_SETTING,
+                            "smoothDrawerFade",
+                            "motion",
+                            language.t(if state.preferences.smooth_drawer_fade {
                                 "stateOn"
                             } else {
                                 "stateOff"
@@ -3241,36 +3333,29 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 .push(Draw::Clip(Some(state.app_settings_viewport())));
             let apps = state.apps();
             let mut y = 164.8;
+            let mut cards = Vec::new();
             for row in apps.chunks(3) {
                 for (column, app) in row.iter().enumerate() {
                     let rect = Rect::new(640. + column as f32 * 380., y - s, 360., 202.5);
-                    tile(out, state, assets, app, rect, None);
+                    let start = out.draw.len();
+                    let focused = tile(out, state, assets, app, rect, None);
                     if state.preferences.hidden.contains(&app.id) {
                         let badge = Rect::new(rect.x + 12., rect.y + 12., 30., 30.);
                         out.shape(badge, 15., c(0x202020, 0.85));
                         out.icon(assets, "eye-off", badge.inset(6.), WHITE);
                     }
+                    cards.push((start, out.draw.len(), focused));
                 }
                 y += 226.5;
             }
+            // As in the drawer: shadows, faces, borders, then logos, in fewer program switches.
+            batch_cards(&mut out.draw, &cards);
             out.draw.push(Draw::Clip(None));
         }
         0 => {
             for (position, (index, key, icon, value, chevron)) in [
                 (1, "clock", "clock", None, true),
                 (4, "language", "language", Some(language.name()), true),
-                (13, "appDrawer", "grid", None, true),
-                (
-                    2,
-                    "reducedMotion",
-                    "motion",
-                    Some(if state.preferences.reduced_motion {
-                        language.t("stateOn")
-                    } else {
-                        language.t("stateOff")
-                    }),
-                    false,
-                ),
                 (
                     11,
                     "uiSounds",
@@ -3282,12 +3367,24 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     })),
                     false,
                 ),
+                (13, "appDrawer", "grid", None, true),
                 (
                     12,
                     "recentApps",
                     "clock",
                     Some(language.t(state.preferences.recent_apps_behavior.label_key())),
                     true,
+                ),
+                (
+                    2,
+                    "reducedMotion",
+                    "motion",
+                    Some(if state.preferences.reduced_motion {
+                        language.t("stateOn")
+                    } else {
+                        language.t("stateOff")
+                    }),
+                    false,
                 ),
             ]
             .into_iter()
@@ -3319,7 +3416,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
             let cycle_label = language.t("wallpaperCycle");
             let gradient_label = language.t("wallpaperGradient");
             let gradient_width = (assets.width(gradient_label, text(20.8, 550, -0.02))
-                + rotation_value_width(assets, language)
+                + gradient_value_width(assets, language)
                 + 111.6)
                 .ceil()
                 .min(360.);
@@ -3369,11 +3466,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     } else {
                         "eye-off"
                     }),
-                    value: Some(language.t(if state.preferences.wallpaper_gradient {
-                        "stateOn"
-                    } else {
-                        "stateOff"
-                    })),
+                    value: Some(language.t(gradient_value(&state.preferences))),
                     description: None,
                     selected: false,
                     chevron: false,
@@ -3488,6 +3581,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
             }
         }
         SYSTEM_SECTION => {
+            let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
             let title = if matches!(state.update, crate::update::InstallStatus::Failed(_)) {
                 "updateError"
@@ -3567,6 +3661,18 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 ),
                 (9, language.t("resetIconCache"), "refresh", None, false),
                 (
+                    TV_INPUT_ROW,
+                    language.t("tvInput"),
+                    "tv",
+                    match state.tv_input {
+                        TvInput::Known(true) => Some(language.t("stateOn")),
+                        TvInput::Known(false) => Some(language.t("stateOff")),
+                        TvInput::Unknown | TvInput::Busy => Some("…"),
+                        TvInput::Unavailable => None,
+                    },
+                    false,
+                ),
+                (
                     HOMEBREW_UPDATES_ROW,
                     language.t("homebrewUpdates"),
                     "refresh",
@@ -3578,7 +3684,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     false,
                 ),
                 (5, language.t("quitApp"), "power", None, false),
-                (16, language.t("attributions"), "type", None, true),
+                (16, language.t("attributions"), "copyright", None, false),
             ]
             .into_iter()
             .enumerate()
@@ -3612,9 +3718,29 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     },
                 );
             }
+            group_row_surfaces(&mut out.draw[start..]);
         }
         _ => {}
     }
+}
+
+/// System rows are painted top to bottom. If every glass surface is below all
+/// preceding labels and decorations, all glass can share a draw before the labels.
+fn group_row_surfaces(commands: &mut [Draw]) {
+    let mut bottom: f32 = f32::NEG_INFINITY;
+    for command in commands.iter() {
+        let Some(bounds) = crate::damage::bounds(command) else {
+            return;
+        };
+        if matches!(command, Draw::Glass(..)) {
+            if bounds.y < bottom + 4. {
+                return;
+            }
+        } else {
+            bottom = bottom.max(bounds.y + bounds.h);
+        }
+    }
+    commands.sort_by_key(|command| !matches!(command, Draw::Glass(..)));
 }
 
 fn inputs_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -4692,6 +4818,75 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
     }
 }
 
+fn update_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let width = 880.;
+    let style = text(24., 500, -0.02).leading(1.5);
+    let keys = [
+        "homeChooserUpgradeDefault",
+        "homeChooserUpgradeDisable",
+        "homeChooserUpgradeInstall",
+        "homeChooserUpgradeSelect",
+    ];
+    let heights =
+        keys.map(|key| assets.lines(language.t(key), style, width - 80.).max(1) as f32 * 36.);
+    let height = 240. + heights.iter().sum::<f32>() + 60.;
+    let panel = Rect::new((1920. - width) / 2., (1080. - height) / 2., width, height);
+    out.modal = Some(panel);
+    out.shadow(panel, 28., 100., 24., 0.47);
+    out.modal_surface(panel, 28.);
+    out.border(panel, 28., 1., c(0xffffff, 0.12));
+    out.text(
+        language.t("homeChooserUpgradeTitle"),
+        Rect::new(panel.x + 40., panel.y + 32., width - 80., 48.),
+        text(34., 600, -0.03),
+        WHITE,
+        true,
+    );
+    let mut y = panel.y + 100.;
+    for (key, height) in keys.into_iter().zip(heights) {
+        out.text(
+            language.t(key),
+            Rect::new(panel.x + 40., y, width - 80., height),
+            style,
+            c(0xf5f5f5, 0.85),
+            true,
+        );
+        y += height + 20.;
+    }
+    for (index, (target, key)) in [
+        (Target::CloseDialog, "close"),
+        (Target::ConfirmUpdate, "homeChooserUpgradeConfirm"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rect = Rect::new(
+            panel.x + 32. + index as f32 * (width / 2. - 24.),
+            panel.y + panel.h - 96.,
+            width / 2. - 40.,
+            64.,
+        );
+        let focused = state.focus == target;
+        out.pill(rect, focused, false);
+        let label_style = text(21., 600, -0.02);
+        let label_height = label_style.size * label_style.line_height;
+        out.text(
+            language.t(key),
+            Rect::new(
+                rect.x + 16.,
+                rect.y + (rect.h - label_height) / 2.,
+                rect.w - 32.,
+                label_height,
+            ),
+            label_style,
+            if focused { c(0x242424, 1.) } else { WHITE },
+            true,
+        );
+        out.control(target, rect, false);
+    }
+}
+
 fn delete_confirmation(out: &mut Scene, state: &State, assets: &Assets, id: &str) {
     let language = state.preferences.language;
     let background = matches!(state.overlay, Some(Overlay::BackgroundDelete { .. }));
@@ -5161,11 +5356,20 @@ mod tests {
             root: PathBuf::new(),
             version: "test".into(),
             metrics: BTreeMap::from([
-                ("display-500".into(), BTreeMap::from([('W', 1.)])),
-                ("500".into(), BTreeMap::from([('W', 1.2)])),
+                (
+                    "display-500".into(),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([('W', 1.)])),
+                ),
+                (
+                    "500".into(),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([('W', 1.2)])),
+                ),
                 (
                     "fallback-500".into(),
-                    BTreeMap::from([('界', 1.), ('한', 1.)]),
+                    crate::font_metrics::Advances::Individual(BTreeMap::from([
+                        ('界', 1.),
+                        ('한', 1.),
+                    ])),
                 ),
             ]),
             artwork: crate::app_artwork::Service::new(false),

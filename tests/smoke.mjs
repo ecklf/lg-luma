@@ -501,7 +501,7 @@ try {
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
-  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down`);
+  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down,down`);
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -509,7 +509,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${systemPage},down,down,down,down,down,down,enter`;
+  const attributionPage = `${systemPage},down,down,down,down,down,down,down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');
@@ -529,10 +529,16 @@ try {
   const resetIcons = await scenario('reset-icon-cache', `${systemPage},down,down,down,enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
+  assert.ok(system.ui_text.includes('Show as TV input'));
+  assert.ok(!system.ui_text.includes('On'));
+  // Desktop previews keep the registration in memory, so the row can be toggled safely.
+  const tvInput = await scenario('tv-input', `${systemPage},down,down,down,down,enter`);
+  assert.deepEqual(tvInput.focus, { Setting: 18 });
+  assert.ok(tvInput.ui_text.includes('On'));
   assert.ok(system.ui_text.includes('Update Homebrew apps automatically'));
   assert.equal(system.preferences.homebrew_updates, false);
   // The opt-in only changes the saved preference; desktop runs never contact the repository.
-  const homebrewPath = `${systemPage},down,down,down,down,enter`;
+  const homebrewPath = `${systemPage},down,down,down,down,down,enter`;
   const homebrewOn = await scenario('homebrew-updates-on', homebrewPath);
   assert.deepEqual(homebrewOn.focus, { Setting: 20 });
   assert.equal(homebrewOn.preferences.homebrew_updates, true);
@@ -546,6 +552,19 @@ try {
   assert.ok(updatePreview.ui_text.includes('Update available'));
   assert.ok(updatePreview.ui_text.some((label) => label.includes('Latest: 99.0.0')));
   assert.ok(updatePreview.ui_text.includes('Install 99.0.0'));
+  const migration = await scenario('v4-upgrade-confirmation', `${systemPage},enter`, [
+    '--test-update-version',
+    '4.0.0',
+  ]);
+  assert.equal(migration.focus, 'CloseDialog');
+  assert.ok(migration.ui_text.includes('Before upgrading to Luma v4'));
+  assert.ok(migration.ui_text.includes('I understand'));
+  const migrationClosed = await scenario('v4-upgrade-closed', `${systemPage},enter,enter`, [
+    '--test-update-version',
+    '4.0.0',
+  ]);
+  assert.equal(migrationClosed.focus, 'InstallUpdate');
+  assert.ok(!migrationClosed.ui_text.includes('Before upgrading to Luma v4'));
   const afterUpdatePreview = await scenario('update-preview-cleared', systemPage);
   assert.equal(afterUpdatePreview.focus, 'CheckUpdates');
   assert.ok(!afterUpdatePreview.ui_text.includes('Update available'));
@@ -676,6 +695,15 @@ try {
     'Clicking beside the card keeps the strip position',
   );
   await fs.writeFile(preferences, JSON.stringify({ show_weather: false }));
+  // The gradient cycles On -> Subtle -> Off.
+  const gradientSubtle = await scenario(
+    'wallpaper-gradient-subtle',
+    `${backgroundsPage},up,right,enter`,
+  );
+  assert.equal(gradientSubtle.focus, 'WallpaperGradient');
+  assert.equal(gradientSubtle.preferences.wallpaper_gradient, true);
+  assert.equal(gradientSubtle.preferences.subtle_photo_gradient, true);
+  assert.ok(gradientSubtle.ui_text.includes('Subtle'));
   const gradientDisabled = await scenario(
     'wallpaper-gradient-disabled',
     `${backgroundsPage},up,right,enter`,
@@ -690,6 +718,7 @@ try {
     `${backgroundsPage},up,right,enter`,
   );
   assert.equal(gradientEnabled.preferences.wallpaper_gradient, true);
+  assert.equal(gradientEnabled.preferences.subtle_photo_gradient, false);
   const cycleEnabled = await scenario(
     'wallpaper-cycle-enabled',
     `${backgroundsPage},up,right,right,enter`,
@@ -734,10 +763,10 @@ try {
   assert.ok(!greetingConfig.ui_text.includes('Show widget'));
   const positioned = await scenario(
     'widget-position-setting',
-    `${widgetsPage},down,enter,down,enter,down,enter`,
+    `${widgetsPage},down,enter,down,enter,down,down,enter`,
   );
-  assert.deepEqual(positioned.preferences.greeting_position, { column: 0, row: 1 });
-  assert.deepEqual(positioned.focus, { WidgetCell: 6 });
+  assert.deepEqual(positioned.preferences.greeting_position, { column: 0, row: 2 });
+  assert.deepEqual(positioned.focus, { WidgetCell: 12 });
   await fs.writeFile(preferences, '{}');
   const removedWidget = await scenario(
     'widget-remove',
@@ -748,13 +777,13 @@ try {
   const addFlow = `${widgetsPage},enter,enter`;
   const cancelledAdd = await scenario('widget-add-cancel', `${addFlow},back`);
   assert.equal(cancelledAdd.preferences.show_greeting, false);
-  const added = await scenario('widget-add-save', `${addFlow},down,enter`);
+  const added = await scenario('widget-add-save', `${addFlow},down,down,enter`);
   assert.equal(added.preferences.show_greeting, true);
-  assert.deepEqual(added.preferences.greeting_position, { column: 0, row: 1 });
+  assert.deepEqual(added.preferences.greeting_position, { column: 0, row: 2 });
   const resetWidgets = await scenario('widget-reset-defaults', `${widgetsPage},left,enter`);
   assert.equal(resetWidgets.focus, 'WidgetReset');
   assert.deepEqual(resetWidgets.preferences.greeting_position, { column: 0, row: 0 });
-  assert.deepEqual(resetWidgets.preferences.weather_position, { column: 4, row: 0 });
+  assert.deepEqual(resetWidgets.preferences.weather_position, { column: 0, row: 1 });
   assert.equal(resetWidgets.preferences.show_greeting, true);
   assert.equal(resetWidgets.preferences.show_weather, true);
   await fs.writeFile(preferences, JSON.stringify({ show_weather: false }));

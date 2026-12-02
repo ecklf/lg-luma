@@ -251,10 +251,10 @@ impl AppSorting {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WeatherStyle {
-    #[default]
     Standard,
     NoIcon,
     Compact,
+    #[default]
     OneLine,
 }
 
@@ -397,15 +397,15 @@ impl HomeWidget {
         WidgetPosition {
             column: match self.kind() {
                 Self::Greeting => 0,
-                Self::Weather => 4,
+                Self::Weather => 0,
                 Self::Crypto => 0,
                 Self::Stocks => 1,
                 _ => unreachable!(),
             },
-            row: if matches!(self.kind(), Self::Crypto | Self::Stocks) {
-                2
-            } else {
-                0
+            row: match self.kind() {
+                Self::Weather => 1,
+                Self::Crypto | Self::Stocks => 2,
+                _ => 0,
             },
         }
     }
@@ -431,7 +431,7 @@ impl Default for WeatherWidgetSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            position: WidgetPosition::default(),
+            position: HomeWidget::Weather.default_position(),
             location: None,
             unit: Unit::default(),
             small: false,
@@ -504,6 +504,9 @@ pub struct Preferences {
     pub app_sorting: AppSorting,
     pub app_drawer_style: AppDrawerStyle,
     pub show_drawer_app_names: bool,
+    /// The drawer grid turns opaque at 70% of its motion, which keeps the animation at 60 fps
+    /// on webOS 5 TVs; off, it fades in over the whole motion.
+    pub smooth_drawer_fade: bool,
     pub app_launch_counts: BTreeMap<String, u64>,
     pub greeting_position: WidgetPosition,
     pub weather_position: WidgetPosition,
@@ -542,6 +545,8 @@ pub struct Preferences {
     #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize")]
     pub wallpaper_cycle: bool,
     pub wallpaper_gradient: bool,
+    /// With the gradient on: uploaded photos get the subtle, photo-aware one instead.
+    pub subtle_photo_gradient: bool,
     /// Unix seconds of the last automatic or chosen wallpaper change, for the timed modes.
     pub wallpaper_changed: u64,
     /// Opt-in: install newer versions of Homebrew apps automatically (homebrew_updates.rs).
@@ -568,6 +573,7 @@ impl Default for Preferences {
             app_sorting: AppSorting::default(),
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,
+            smooth_drawer_fade: true,
             app_launch_counts: BTreeMap::new(),
             greeting_position: HomeWidget::Greeting.default_position(),
             weather_position: HomeWidget::Weather.default_position(),
@@ -595,6 +601,7 @@ impl Default for Preferences {
             text_rendering: crate::text_rendering::TextRendering::default(),
             wallpaper_cycle: false,
             wallpaper_gradient: true,
+            subtle_photo_gradient: false,
             wallpaper_changed: 0,
             homebrew_updates: false,
         }
@@ -742,15 +749,12 @@ impl Preferences {
         true
     }
 
-    pub fn compare_apps(&self, a: &App, b: &App) -> std::cmp::Ordering {
-        let usage = |app: &App| self.app_launch_counts.get(&app.id).copied().unwrap_or(0);
+    pub fn app_sort_key<'a>(&self, app: &'a App) -> (std::cmp::Reverse<u64>, String, &'a str) {
         let count = match self.app_sorting {
-            AppSorting::Alphabetical => std::cmp::Ordering::Equal,
-            AppSorting::Usage => usage(b).cmp(&usage(a)),
+            AppSorting::Alphabetical => 0,
+            AppSorting::Usage => self.app_launch_counts.get(&app.id).copied().unwrap_or(0),
         };
-        count
-            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-            .then_with(|| a.id.cmp(&b.id))
+        (std::cmp::Reverse(count), app.title.to_lowercase(), &app.id)
     }
 
     pub fn weather_visible(&self) -> bool {

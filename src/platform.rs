@@ -150,7 +150,23 @@ impl ForegroundCheck {
     }
 }
 
-/// What sam asks of a registered Home, from one lifecycle reply. Only TV builds register.
+/// Identity for a direct lifecycle-v2 connection. A staged LG Home keeps its separate
+/// root/app-ID registration path; ordinary launches always use Luma's own identity.
+#[cfg_attr(
+    not(all(feature = "webos", target_os = "linux", target_arch = "arm")),
+    allow(dead_code)
+)]
+pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'static str> {
+    if !as_home {
+        Some(APP_ID)
+    } else if replaces_lg_home {
+        Some(home_id())
+    } else {
+        None
+    }
+}
+
+/// What sam asks of a registered app, from one lifecycle reply. Only TV builds register.
 #[cfg_attr(
     not(all(feature = "webos", target_os = "linux", target_arch = "arm")),
     allow(dead_code)
@@ -225,6 +241,8 @@ pub enum Request {
     RefreshInputs,
     Launch(String),
     Uninstall(String),
+    /// Read (`None`) or change Luma's TV input registration.
+    TvInput(Option<bool>),
     Recent {
         generation: u64,
         command: crate::recents::Command,
@@ -241,6 +259,10 @@ pub enum Response {
         id: String,
         result: Result<(), String>,
     },
+    TvInput {
+        request: Option<bool>,
+        result: Result<bool, String>,
+    },
     Recent {
         generation: u64,
         command: crate::recents::Command,
@@ -252,14 +274,40 @@ pub struct Platform {
     sender: mpsc::Sender<Request>,
     pub receiver: mpsc::Receiver<Response>,
     pub webos: bool,
+    input_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Platform {
     pub fn new(webos: bool) -> Self {
         let (sender, requests) = mpsc::channel();
         let (responses, receiver) = mpsc::channel();
+        let input_changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        if webos {
+            let changed = input_changed.clone();
+            // Subscribe from the native process, off the SDL and inventory threads.
+            // Coalesce bursts rather than queueing one inventory request per event.
+            thread::spawn(move || {
+                if let Err(error) = crate::luna::subscribe(
+                    None,
+                    "luna://com.webos.service.eim/getAllInputStatus",
+                    &json!({"subscribe": true}),
+                    std::time::Duration::from_secs(4),
+                    move |reply| {
+                        if reply.get("returnValue").and_then(Value::as_bool) == Some(true)
+                            && reply.get("devices").is_some_and(Value::is_array)
+                        {
+                            changed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    },
+                ) {
+                    eprintln!("Luma input subscription: {error}; using periodic refresh");
+                }
+            });
+        }
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
+            let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut desktop_recents = if webos {
                 vec![]
@@ -394,6 +442,18 @@ impl Platform {
                         };
                         Response::Launched { id, result }
                     }
+                    Request::TvInput(request) => Response::TvInput {
+                        request,
+                        result: if webos {
+                            tv_input(request)
+                        } else {
+                            // Desktop previews keep the registration in memory, never a TV's.
+                            if let Some(enable) = request {
+                                desktop_tv_input = enable;
+                            }
+                            Ok(desktop_tv_input)
+                        },
+                    },
                 };
                 if responses.send(response).is_err() {
                     break;
@@ -404,11 +464,17 @@ impl Platform {
             sender,
             receiver,
             webos,
+            input_changed,
         }
     }
 
     pub fn send(&self, request: Request) {
         let _ = self.sender.send(request);
+    }
+
+    pub fn take_input_changed(&self) -> bool {
+        self.input_changed
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -534,6 +600,33 @@ pub fn update_result_for(
         .map_err(|e| format!("Invalid installer result: {e}"))
 }
 
+/// Reads or changes whether LG lists Luma as a TV input, through the packaged native helper
+/// (`luma-helper tv-input`). It verifies LG's input list itself and rolls back an unlisted add.
+fn tv_input(request: Option<bool>) -> Result<bool, String> {
+    let command = helper_command(
+        "tv-input",
+        &[match request {
+            None => "status",
+            Some(true) => "enable",
+            Some(false) => "disable",
+        }
+        .to_owned()],
+    )?;
+    let payload = json!({"command": command});
+    // Up to three EIM calls of at most 4 s each: longer than the default Luna timeout.
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    let envelope = crate::luna::call_with_timeout(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        &payload,
+        std::time::Duration::from_secs(20),
+    );
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let envelope = raw_call("luna://org.webosbrew.hbchannel.service/exec", &payload);
+    inventory_payload(&envelope.and_then(checked_response)?, "registered")?
+        .as_bool()
+        .ok_or_else(|| "Invalid TV input status".into())
+}
+
 /// Protect launcher identities and vendor system namespaces, never titles.
 /// Conservatively includes removable vendor apps until firmware provides a
 /// reliable cross-version removability flag.
@@ -553,6 +646,7 @@ pub fn can_uninstall(id: &str) -> bool {
                 | "com.luma.launcher.native"
                 | "org.webosbrew.hbchannel"
                 | "org.webosbrew.hbchannel.service"
+                | "org.webosbrew.homechooser"
         )
 }
 
