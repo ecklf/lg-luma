@@ -36,6 +36,8 @@ mod storage;
 mod text_rendering;
 #[path = "tile-editor.rs"]
 mod tile_editor;
+#[path = "tv-remote.rs"]
+mod tv_remote;
 mod update;
 mod vector;
 mod view;
@@ -1076,6 +1078,8 @@ fn run() -> Result<(), String> {
         weather_service::Client::new(options.weather_test_server.as_deref())?,
     )?;
     state.web_devices = web_access_service.devices();
+    // Only the TV has the remote-app interface; desktop previews report it unavailable.
+    let mut tv_remote_service = tv_remote::Service::new(&preferences_path, webos);
     if options.test_extra_apps > 0 {
         eprintln!(
             "Luma scroll preview: explicit {}-app expansion; preferences {}",
@@ -1454,6 +1458,7 @@ fn run() -> Result<(), String> {
         &assets,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
+    let mut sleep_at: Option<Instant> = None;
     while running {
         let frame_started = Instant::now();
         let now = options
@@ -1551,6 +1556,18 @@ fn run() -> Result<(), String> {
                 _ => {}
             }
         }
+        tv_remote_service.set_enabled(state.preferences.web_access && state.preferences.tv_remote);
+        // The page's sleep timer; it needs the remote interface to turn the TV off.
+        if sleep_at.is_some_and(|at| Instant::now() >= at) {
+            sleep_at = None;
+            if state.tv_remote == tv_remote::Status::Ready {
+                tv_remote_service.send(tv_remote::Command::PowerOff);
+            }
+        }
+        while let Ok(status) = tv_remote_service.receiver.try_recv() {
+            state.tv_remote = status;
+            state.dirty = true;
+        }
         for id in state.forget_web_devices.drain(..) {
             web_access_service.forget(&id);
         }
@@ -1577,6 +1594,7 @@ fn run() -> Result<(), String> {
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
+                tv_remote: state.tv_remote,
             },
         );
         while let Ok(event) = web_access_service.receiver.try_recv() {
@@ -1718,6 +1736,16 @@ fn run() -> Result<(), String> {
                         &updates,
                     );
                 }
+                // The whole TV when its remote interface is ready; otherwise Luma only.
+                web_access::Event::Key(key) if state.tv_remote == tv_remote::Status::Ready => {
+                    match tv_remote::button(key) {
+                        Some(button) => tv_remote_service.send(tv_remote::Command::Button(button)),
+                        None if key == "power" => {
+                            tv_remote_service.send(tv_remote::Command::PowerOff)
+                        }
+                        None => {}
+                    }
+                }
                 // Only while Luma is in front: a key reaching Luma means it is focused.
                 web_access::Event::Key(key) if focused && visible => {
                     let code = match key {
@@ -1749,6 +1777,7 @@ fn run() -> Result<(), String> {
                                 &updates,
                             );
                         }
+                        // Volume, power and media keys need the TV's remote interface.
                         None => {}
                     }
                 }
@@ -1770,7 +1799,56 @@ fn run() -> Result<(), String> {
                         &updates,
                     );
                 }
+                web_access::Event::Text(text, enter) => {
+                    if state.tv_remote == tv_remote::Status::Ready {
+                        tv_remote_service.send(tv_remote::Command::Text(text));
+                        if enter {
+                            tv_remote_service.send(tv_remote::Command::Enter);
+                        }
+                    } else if focused && visible && state.text_input_active() {
+                        // Without the TV interface, type into Luma's own field.
+                        state.text(&text);
+                        if enter {
+                            let pending = state.finish_text_input();
+                            running &= effects(
+                                pending,
+                                &mut state,
+                                &platform,
+                                &preferences_path,
+                                &weather_service,
+                                &wallpaper_service,
+                                &webhook_service,
+                                &updates,
+                            );
+                        }
+                    }
+                }
                 web_access::Event::Key(_) | web_access::Event::Tap(..) => {}
+                web_access::Event::Tv(change, reply) => {
+                    let (reading, answer) = std::sync::mpsc::channel();
+                    if state.tv_remote == tv_remote::Status::Ready {
+                        if let Some(level) = change.volume {
+                            tv_remote_service.send(tv_remote::Command::Volume(level));
+                        }
+                        if let Some(on) = change.screen {
+                            tv_remote_service.send(tv_remote::Command::Screen(on));
+                        }
+                        match change.sleep {
+                            Some(0) => sleep_at = None,
+                            Some(minutes) => {
+                                sleep_at = Some(
+                                    Instant::now() + Duration::from_secs(u64::from(minutes) * 60),
+                                );
+                            }
+                            None => {}
+                        }
+                        tv_remote_service.send(tv_remote::Command::Read(reading));
+                    }
+                    let _ = reply.send(web_access::TvAnswer {
+                        sleep_left: sleep_at.map(|at| at.saturating_duration_since(Instant::now())),
+                        reading: answer,
+                    });
+                }
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
                     running &= effects(

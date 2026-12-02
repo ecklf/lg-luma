@@ -172,12 +172,27 @@ function showRemote() {
   element('key-back').textContent = strings.back ?? '';
   element('key-home').textContent = strings.home ?? '';
   element('key-menu').textContent = strings.options ?? '';
-  // Inside Luma only: Luma reads the presses, so they work while it is in front.
+  // With the TV's remote interface every button works in any app; otherwise inside Luma only.
+  const whole = state?.tvRemote === 'ready';
   for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button')) {
-    button.disabled = !previewOnScreen;
+    button.disabled = !previewOnScreen && !whole;
   }
+  element('tv-keys').hidden = !whole;
+  element('tv-text').hidden = !whole;
+  element('tv-volume').hidden = !whole || !tvReading;
+  element('tv-sleep').hidden = !whole;
+  element('key-mute').textContent = state?.labels.mute ?? '';
+  element('key-screen').textContent = tvReading?.screen_off
+    ? (state?.labels.screenOn ?? '')
+    : (state?.labels.screenOff ?? '');
+  element('key-screen').title = state?.labels.screenOffHint ?? '';
   element('keyboard-hint').textContent = state?.labels.keyboardHint ?? '';
   showInputs();
+  showSleep();
+  if (whole && remoteOpen) watchTv();
+  element('key-power').textContent = state?.labels.powerOff ?? '';
+  element('tv-text-send').textContent = state?.labels.sendText ?? '';
+  element('tv-text-field').placeholder = state?.labels.textPlaceholder ?? '';
   screen.classList.toggle('tappable', remoteOpen && previewOnScreen);
   screen.title = remoteOpen ? (strings.tapHint ?? '') : '';
 }
@@ -196,9 +211,9 @@ for (const button of element('remote').querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => press(button.dataset.key));
 }
 
-/* ---------- Inputs ---------- */
+/* ---------- Whole TV: inputs, volume, picture, sleep timer ---------- */
 
-// The TV's inputs open like on Home.
+// The TV's inputs open like on Home; that works without the TV's remote interface too.
 function showInputs() {
   const holder = element('tv-inputs');
   const inputs = state?.inputs ?? [];
@@ -215,6 +230,137 @@ function showInputs() {
     }),
   );
 }
+
+// The TV's volume and picture state, read while the remote is open.
+let tvReading = null;
+let sleepLeft = null;
+let tvWatch = null;
+let volumeHeld = false;
+
+async function tv(change = {}) {
+  try {
+    const result = await call('api/tv', change);
+    tvReading = result.reading;
+    sleepLeft = result.sleepLeft ?? null;
+  } catch (error) {
+    if (error instanceof PairingNeeded) return startPairing(error.message);
+    tvReading = null;
+  }
+  if (!volumeHeld && tvReading) {
+    const slider = element('volume');
+    slider.max = String(tvReading.max_volume);
+    slider.value = String(tvReading.volume);
+    showVolume();
+  }
+  showRemote();
+}
+
+// Polls only while someone looks at the open remote of a TV that allows it.
+function watchTv() {
+  if (tvWatch) return;
+  tv();
+  tvWatch = setInterval(() => {
+    const whole = state?.tvRemote === 'ready';
+    if (!whole || !remoteOpen || document.visibilityState !== 'visible') {
+      clearInterval(tvWatch);
+      tvWatch = null;
+      return;
+    }
+    if (!volumeHeld) tv();
+  }, 5000);
+}
+
+function showVolume() {
+  const slider = element('volume');
+  const muted = tvReading?.muted;
+  element('volume-value').textContent = muted ? '🔇' : slider.value;
+  slider.setAttribute('aria-label', state?.labels.volume ?? '');
+  slider.style.setProperty(
+    '--fill',
+    `${(Number(slider.value) / Number(slider.max || 100)) * 100}%`,
+  );
+}
+
+let volumeTimer = null;
+element('volume').addEventListener('input', () => {
+  volumeHeld = true;
+  showVolume();
+  // Follows the finger without sending every step.
+  clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(() => tv({ volume: Number(element('volume').value) }), 120);
+});
+element('volume').addEventListener('change', () => {
+  clearTimeout(volumeTimer);
+  tv({ volume: Number(element('volume').value) }).finally(() => (volumeHeld = false));
+});
+for (const key of ['volume_up', 'volume_down', 'mute']) {
+  element('remote')
+    .querySelector(`[data-key="${key}"]`)
+    .addEventListener('click', () => setTimeout(() => tv(), 350));
+}
+
+element('key-screen').addEventListener('click', () => {
+  navigator.vibrate?.(8);
+  tv({ screen: Boolean(tvReading?.screen_off) });
+});
+
+const SLEEP_CHOICES = [0, 30, 60, 90];
+function showSleep() {
+  const l = state?.labels;
+  if (!l) return;
+  element('sleep-label').textContent = l.sleepTimer;
+  const minutesLeft = sleepLeft === null ? null : Math.max(1, Math.ceil(sleepLeft / 60));
+  // The running timer marks the choice it came from, rounded up to the next one.
+  const current =
+    minutesLeft === null ? 0 : (SLEEP_CHOICES.find((value) => value >= minutesLeft) ?? 90);
+  const choices = element('sleep-choices');
+  choices.setAttribute('aria-label', l.sleepTimer);
+  choices.replaceChildren(
+    ...SLEEP_CHOICES.map((value) => {
+      const option = create('label');
+      const radio = create('input');
+      radio.type = 'radio';
+      radio.name = 'sleep';
+      radio.checked = value === current;
+      radio.addEventListener('change', () => tv({ sleep: value }));
+      option.append(
+        radio,
+        create('span', '', value ? l.minutes.replace('{minutes}', value) : l.sleepOff),
+      );
+      return option;
+    }),
+  );
+  element('sleep-left').textContent =
+    minutesLeft === null ? '' : l.sleepLeft.replace('{minutes}', minutesLeft);
+}
+
+// Turning the TV off from a phone deserves a second tap.
+let powerArmed = false;
+element('key-power').addEventListener('click', () => {
+  if (!powerArmed) {
+    powerArmed = true;
+    element('key-power').textContent = `${state.labels.powerOff}?`;
+    setTimeout(() => {
+      powerArmed = false;
+      showRemote();
+    }, 4000);
+    return;
+  }
+  powerArmed = false;
+  press('power');
+});
+
+element('tv-text').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const field = element('tv-text-field');
+  if (!field.value) return;
+  call('api/text', { text: field.value, enter: true })
+    .then(() => {
+      field.value = '';
+      message(strings.saved);
+    })
+    .catch((error) => message(error.message, true));
+});
 
 // A tap on the picture clicks the same spot on the TV, like the Magic Remote's pointer.
 previewImage.addEventListener('click', (event) => {
@@ -617,7 +763,23 @@ function systemSection() {
       choiceRow('text_rendering', l.textRendering),
       tvInput,
     ),
-    group(l.webAccess, ...devices),
+    group(
+      l.webAccess,
+      toggleRow('tv_remote', l.tvRemote),
+      create(
+        'p',
+        'hint',
+        state.settings.tv_remote
+          ? ({
+              confirm: l.tvRemoteConfirm,
+              ready: l.tvRemoteReady,
+              denied: l.tvRemoteDenied,
+              unavailable: l.tvRemoteUnavailable,
+            }[state.tvRemote] ?? l.tvRemoteHint)
+          : l.tvRemoteHint,
+      ),
+      ...devices,
+    ),
   ];
 }
 
