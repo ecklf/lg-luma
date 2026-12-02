@@ -311,7 +311,11 @@ try {
   const ukrainianFocused = await scenario('uk-picker', ukrainianPicker);
   assert.deepEqual(ukrainianFocused.focus, { Choice: 15 });
   assert.ok(ukrainianFocused.ui_text.includes('Українська'));
-  const chineseFocused = await scenario('zh-picker-last', `${ukrainianPicker},down,down`);
+  const hebrewPicker = `${ukrainianPicker},down`;
+  const hebrewFocused = await scenario('he-picker', hebrewPicker);
+  assert.deepEqual(hebrewFocused.focus, { Choice: 16 });
+  assert.ok(hebrewFocused.ui_text.includes('עברית'));
+  const chineseFocused = await scenario('zh-picker-last', `${hebrewPicker},down`);
   assert.deepEqual(chineseFocused.focus, { Choice: 17 });
   assert.ok(chineseFocused.scroll > 0, 'Simplified Chinese must scroll fully into view');
   assert.ok(chineseFocused.ui_text.includes('简体中文'));
@@ -386,6 +390,12 @@ try {
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'zh',
   );
+
+  const hebrew = await scenario('he-home', `${picker},up,up,enter,home`);
+  assert.equal(hebrew.preferences.language, 'he');
+  const hebrewSettings = await scenario('he-settings', 'settings');
+  assert.equal(hebrewSettings.preferences.language, 'he');
+  for (const key of ['language', 'clock']) contains(hebrewSettings, key, 'he');
 
   await fs.writeFile(
     preferences,

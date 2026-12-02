@@ -1292,10 +1292,16 @@ impl State {
             if (self.page == Page::Home && matches!(self.focus, Target::App(_)))
                 || matches!(self.focus, Target::DockApp(_))
             {
-                if control.rect.x < HOME_STRIP_LEFT {
-                    self.home_scroll += control.rect.x - HOME_STRIP_LEFT;
-                } else if control.rect.x + control.rect.w > HOME_STRIP_RIGHT {
-                    self.home_scroll += control.rect.x + control.rect.w - HOME_STRIP_RIGHT;
+                // Scroll offsets are measured from the logical start of the strip.
+                let x = if self.layout_rtl() {
+                    1920. - control.rect.x - control.rect.w
+                } else {
+                    control.rect.x
+                };
+                if x < HOME_STRIP_LEFT {
+                    self.home_scroll += x - HOME_STRIP_LEFT;
+                } else if x + control.rect.w > HOME_STRIP_RIGHT {
+                    self.home_scroll += x + control.rect.w - HOME_STRIP_RIGHT;
                 }
             }
             if matches!(
@@ -1931,6 +1937,11 @@ impl State {
             vec![]
         }
     }
+    /// Whether the scene is mirrored (see view::Scene::mirror).
+    pub fn layout_rtl(&self) -> bool {
+        self.preferences.language.is_rtl()
+    }
+
     pub fn direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
         if self.hardware_editing() {
             use sdl2::keyboard::{Keycode, Mod};
@@ -1950,6 +1961,16 @@ impl State {
                 }
             }
         }
+        // Navigation is defined on the left-to-right layout; a mirrored scene
+        // swaps what Left and Right mean on screen. The Latin on-screen
+        // keyboard keeps its left-to-right keys.
+        let screen_direction = direction;
+        let swap = self.layout_rtl() && !matches!(self.overlay, Some(Overlay::Keyboard));
+        let direction = match direction {
+            Direction::Left if swap => Direction::Right,
+            Direction::Right if swap => Direction::Left,
+            other => other,
+        };
         self.pointer = false;
         self.dirty = true;
         if self.recents_open() {
@@ -2773,7 +2794,8 @@ impl State {
                     return None;
                 }
                 let (cx, cy) = candidate.rect.center();
-                let (primary, cross, overlap) = match direction {
+                // The controls already have their final screen coordinates.
+                let (primary, cross, overlap) = match screen_direction {
                     Direction::Up => (
                         y - cy,
                         (x - cx).abs(),

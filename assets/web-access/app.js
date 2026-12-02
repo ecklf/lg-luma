@@ -2053,8 +2053,9 @@ function cellUnder(board, entry, left, top) {
   const pitchX = (box.width - 2 * pad + gapX) / columns;
   const pitchY = (box.height - 2 * pad + gapY) / rows;
   const clamp = (value, max) => Math.min(Math.max(value, 0), max);
+  const physicalColumn = clamp(Math.round((left - box.left - pad) / pitchX), columns - entry.width);
   return {
-    column: clamp(Math.round((left - box.left - pad) / pitchX), columns - entry.width),
+    column: style.direction === 'rtl' ? columns - entry.width - physicalColumn : physicalColumn,
     row: clamp(Math.round((top - box.top - pad) / pitchY), rows - entry.height),
   };
 }
@@ -2620,6 +2621,7 @@ function render() {
   element('pairing-info-close').textContent = state.labels.done;
   showRemote();
   document.documentElement.lang = strings.lang || 'en';
+  document.documentElement.dir = strings.lang === 'he' ? 'rtl' : 'ltr';
 }
 
 function show(view) {
