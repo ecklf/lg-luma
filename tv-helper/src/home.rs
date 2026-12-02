@@ -865,6 +865,11 @@ impl<'a, S: System> Home<'a, S> {
             manifest["title"] = json!("Home");
             manifest["visible"] = json!(false);
             manifest["appCategory"] = json!(["home"]);
+            // The staged Home registers through registerNativeApp (lifecycle v1). A v2 key from
+            // Luma's own manifest makes SAM refuse that registration.
+            if let Some(fields) = manifest.as_object_mut() {
+                fields.remove("nativeLifeCycleInterfaceVersion");
+            }
             system::write_json(self.system, format!("{STAGE}/appinfo.json"), &manifest)?;
             system::write(
                 self.system,
