@@ -144,7 +144,7 @@ try {
 
   const chinese = await scenario(
     'zh-home',
-    `${picker},${Array(13).fill('down').join(',')},enter,home`,
+    `${picker},${Array(14).fill('down').join(',')},enter,home`,
   );
   assert.equal(chinese.preferences.language, 'zh');
   contains(chinese, 'setWeatherLocation', 'zh');
@@ -163,7 +163,7 @@ try {
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
   const changed = await scenario(
     'de-weather',
-    `${picker},${Array(13).fill('up').join(',')},enter,home,await-weather`,
+    `${picker},${Array(14).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
   assert.equal(changed.preferences.weather_location.name, '维也纳');
@@ -308,8 +308,8 @@ try {
   const vietnameseFocused = await scenario('vi-picker', vietnamesePicker);
   assert.deepEqual(vietnameseFocused.focus, { Choice: 11 });
   assert.ok(vietnameseFocused.ui_text.includes('Tiếng Việt'));
-  const chineseFocused = await scenario('zh-picker-last', `${vietnamesePicker},down,down,down`);
-  assert.deepEqual(chineseFocused.focus, { Choice: 14 });
+  const chineseFocused = await scenario('zh-picker-last', `${vietnamesePicker},down,down,down,down`);
+  assert.deepEqual(chineseFocused.focus, { Choice: 15 });
   assert.ok(chineseFocused.scroll > 0, 'Simplified Chinese must scroll fully into view');
   assert.ok(chineseFocused.ui_text.includes('简体中文'));
   const vietnamese = await scenario('vi-home', `${vietnamesePicker},enter,home`);
@@ -363,9 +363,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const traditionalPicker = `${picker},${Array(13).fill('down').join(',')}`;
+  const traditionalPicker = `${picker},${Array(14).fill('down').join(',')}`;
   const traditionalFocused = await scenario('zh-tw-picker', traditionalPicker);
-  assert.deepEqual(traditionalFocused.focus, { Choice: 15 });
+  assert.deepEqual(traditionalFocused.focus, { Choice: 16 });
   assert.ok(traditionalFocused.scroll > 0);
   assert.ok(traditionalFocused.ui_text.includes('繁體中文'));
   const traditional = await scenario('zh-tw-home', `${traditionalPicker},enter,home`);
