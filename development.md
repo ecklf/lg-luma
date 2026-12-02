@@ -508,7 +508,30 @@ behavior, input switching and native LG settings before release.
 services. Smoke coverage renders both this path and the `LUMA_GLASS=0` fallback. Diagnostics report
 the glass surface count and whether backdrop sampling was active.
 
-TV editing uses the system keyboard through SDL-webOS. Desktop editing uses the custom panel.
+Remote editing uses the system keyboard through SDL-webOS on TV and the custom panel on desktop.
+Connected keyboards can type directly while a weather city, name or symbol field is focused.
+Hardware editing stays inline: arrows and Home/End move the cursor, Shift selects,
+Backspace/Delete remove text, and Ctrl+A selects all. Enter finishes an edit and submits
+weather city searches; Tab finishes and moves focus. Up/Down, Back, Home and pointer selection
+finish edits using the existing save behavior.
+
+SDL text-event listening is separate from activating LG's on-screen panel. A worker polls
+keyboard presence in `/proc/bus/input/devices` every two seconds; connected Bluetooth/USB
+keyboards open inline editing through keyboard navigation. Clicking a field explicitly opens
+the on-screen keyboard, including while a hardware keyboard is connected.
+Virtual TV remotes and media/mouse interfaces do not
+count as keyboards. No input devices are opened or grabbed.
+
+Some webOS seats deliver printable SDL key-down events without any text-input commits, even
+with text input enabled. Prefer a queued UTF-8 commit, and otherwise insert the mapped keycode
+with its modifiers. Stop looking for a matching commit at the next key-down event so a later
+key cannot swallow the current one. When LG's panel disappears without an explicit completion
+key, keep the draft and field active for hardware typing instead of moving focus to Search.
+Back/Return still complete edits. SDL commits preserve layout/Unicode handling when available;
+the keycode fallback supports letters/case and standard US shifted punctuation. Malformed
+fixed-size SDL text events are discarded before rust-sdl2's UTF-8 conversion. Tests cover the
+captured key-down-only sequence, panel dismissal, keyboard detection and editing. Non-US
+fallback layouts need physical verification.
 
 HDMI status refreshes every two seconds while the TV's header input pills are visible and
 focused. Only inputs are read on the existing platform worker; installed apps, artwork and saved

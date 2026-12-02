@@ -32,6 +32,9 @@ mod app_sorting_tests;
 #[path = "app-drawer-tests.rs"]
 mod app_drawer_tests;
 
+#[path = "keyboard-input-tests.rs"]
+mod keyboard_input_tests;
+
 #[path = "markets-ui-tests.rs"]
 mod markets_ui_tests;
 #[path = "weather-style-tests.rs"]

@@ -11,6 +11,46 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
     // a keysym. Read the scancode as its ABI integer, since native webOS values
     // are not valid discriminants of the host-generated sys::SDL_Scancode enum.
     unsafe {
+        if raw.type_ == sys::SDL_EventType::SDL_TEXTINPUT as u32 {
+            let event = raw.text;
+            let bytes = event.text.map(|byte| byte as u8);
+            let bytes = &bytes[..bytes
+                .iter()
+                .position(|byte| *byte == 0)
+                .unwrap_or(bytes.len())];
+            return match std::str::from_utf8(bytes) {
+                Ok(text) => Event::TextInput {
+                    timestamp: event.timestamp,
+                    window_id: event.windowID,
+                    text: text.to_owned(),
+                },
+                Err(_) => Event::Unknown {
+                    timestamp: event.timestamp,
+                    type_: event.type_,
+                },
+            };
+        }
+        if raw.type_ == sys::SDL_EventType::SDL_TEXTEDITING as u32 {
+            let event = raw.edit;
+            let bytes = event.text.map(|byte| byte as u8);
+            let bytes = &bytes[..bytes
+                .iter()
+                .position(|byte| *byte == 0)
+                .unwrap_or(bytes.len())];
+            return match std::str::from_utf8(bytes) {
+                Ok(text) => Event::TextEditing {
+                    timestamp: event.timestamp,
+                    window_id: event.windowID,
+                    text: text.to_owned(),
+                    start: event.start,
+                    length: event.length,
+                },
+                Err(_) => Event::Unknown {
+                    timestamp: event.timestamp,
+                    type_: event.type_,
+                },
+            };
+        }
         if raw.type_ == sys::SDL_EventType::SDL_KEYDOWN as u32
             || raw.type_ == sys::SDL_EventType::SDL_KEYUP as u32
         {
