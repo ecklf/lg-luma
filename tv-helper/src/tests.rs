@@ -90,6 +90,7 @@ impl Fixture {
         f.put(&format!("{DIR}/luma-helper"), b"native-helper");
         f.put(&format!("{DIR}/luma-early"), b"native-early");
         f.put(&format!("{DIR}/home-filter.js"), FILTER_SOURCE.as_bytes());
+        f.put(&format!("{DIR}/boot-logo.png"), b"png");
         f.put(&format!("{DIR}/home.sh"), b"#!/bin/sh\n");
         f.put_json(
             "/var/lib/eim/lastinput",
@@ -536,6 +537,19 @@ fn manifest_takeover_rereads_staged_metadata_and_restores_the_stock_manifest() {
         system::json(&f, "/usr/palm/applications/com.webos.app.home/appinfo.json").unwrap()["main"],
         format!("file://{EXE}")
     );
+}
+#[test]
+fn staged_home_manifest_drops_the_lifecycle_v2_key() {
+    let f = Fixture::new();
+    f.put("/etc/starfish-release", b"Rockhopper release 10.3.1");
+    let mut manifest = system::json(&f, format!("{DIR}/appinfo.json")).unwrap();
+    manifest["nativeLifeCycleInterfaceVersion"] = json!(2);
+    f.put_json(&format!("{DIR}/appinfo.json"), manifest);
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    let staged =
+        system::json(&f, "/usr/palm/applications/com.webos.app.home/appinfo.json").unwrap();
+    assert_eq!(staged["main"], "luma");
+    assert!(staged.get("nativeLifeCycleInterfaceVersion").is_none());
 }
 #[test]
 fn release_is_attempted_even_when_the_block_request_times_out() {
@@ -1096,6 +1110,7 @@ fn enable_installs_the_early_start_and_disable_removes_it_again() {
     let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
     assert!(filter.contains("var lumaHomeTarget = 'com.webos.app.home';"));
     assert!(filter.contains("var lumaHomeInputOverride = false;"));
+    assert_eq!(f.read("/var/lib/luma-home/boot-logo.png"), b"png");
     let status = home::dispatch(&f, "status", None, None).unwrap();
     assert_eq!(status["earlyStart"], true);
     assert_eq!(status["startupHome"], false);

@@ -50,6 +50,81 @@ fn ready() -> State {
 }
 
 #[test]
+fn magic_remote_hold_threshold_does_not_change_remote_ok_threshold() {
+    use std::time::{Duration, Instant};
+    let mut press = crate::Press {
+        target: Target::App("netflix".into()),
+        start: Instant::now(),
+        held: false,
+        pointer: false,
+        pointer_gap: None,
+    };
+    assert_eq!(press.hold_after(), Duration::from_millis(600));
+    press.pointer = true;
+    assert_eq!(press.hold_after(), Duration::from_millis(1100));
+}
+
+#[test]
+fn pointer_gap_blocks_holds_and_expires_without_more_motion() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut press = crate::Press {
+        target: Target::App("netflix".into()),
+        start: now - Duration::from_millis(1200),
+        held: false,
+        pointer: true,
+        pointer_gap: None,
+    };
+    assert!(press.hold_ready(now));
+    assert!(press.pointer_motion(None, now));
+    // Even at the hold threshold, an off-target cursor cannot open move/options.
+    assert!(!press.hold_ready(now));
+    // More empty-space motion must not restart the grace period.
+    assert!(press.pointer_motion(None, now + Duration::from_millis(100)));
+    let expired = now + crate::Press::POINTER_GAP_GRACE;
+    assert!(press.gap_expired(expired));
+    assert!(!press.hold_ready(expired));
+    assert!(!press.pointer_motion(Some(&press.target.clone()), expired));
+}
+
+#[test]
+fn pointer_gap_reentry_preserves_only_brief_same_target_presses() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut press = crate::Press {
+        target: Target::App("netflix".into()),
+        start: now - Duration::from_millis(1100),
+        held: false,
+        pointer: true,
+        pointer_gap: None,
+    };
+    assert!(press.pointer_motion(None, now));
+    assert!(press.pointer_motion(Some(&press.target.clone()), now + Duration::from_millis(50)));
+    assert!(press.pointer_gap.is_none());
+    assert!(press.hold_ready(now + Duration::from_millis(50)));
+    assert!(!press.pointer_motion(Some(&Target::SettingsMenu), now));
+}
+
+#[test]
+fn mixed_pointer_and_ok_releases_do_not_consume_each_other() {
+    use std::time::Instant;
+    for pointer in [false, true] {
+        let mut press = Some(crate::Press {
+            target: Target::App("netflix".into()),
+            start: Instant::now(),
+            held: false,
+            pointer,
+            pointer_gap: None,
+        });
+        assert!(crate::Press::release(&mut press, !pointer).is_none());
+        assert!(press.is_some());
+        assert!(crate::Press::release(&mut press, pointer).is_some());
+        assert!(press.is_none());
+        assert!(crate::Press::release(&mut press, pointer).is_none());
+    }
+}
+
+#[test]
 fn animations_are_paced_when_vsync_is_unavailable() {
     use std::time::Duration;
 
@@ -761,6 +836,7 @@ fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
                 id: format!("custom-{index:032x}"),
                 directory: PathBuf::from(format!("/preview/wallpapers/custom-{index:032x}")),
                 has_original: true,
+                has_subtle: false,
             })
             .collect(),
     );
@@ -825,6 +901,7 @@ fn gallery_right_crosses_rows_in_gallery_order() {
                 id: format!("custom-{index:032x}"),
                 directory: PathBuf::from(format!("/preview/wallpapers/custom-{index:032x}")),
                 has_original: true,
+                has_subtle: false,
             })
             .collect(),
     );
@@ -1363,6 +1440,8 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
         serde_json::to_value(&state.preferences).unwrap(),
         preferences
     );
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::Setting(crate::state::TV_INPUT_ROW));
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(5));
     assert_eq!(state.activate(), vec![Effect::Quit]);
@@ -3124,6 +3203,7 @@ fn settings_lists_keep_bottom_padding_for_remote_and_wheel_scrolling() {
                         id: format!("custom-{index:032x}"),
                         directory: std::path::PathBuf::from(".build/padding-fixture"),
                         has_original: true,
+                        has_subtle: false,
                     })
                     .collect(),
             );
@@ -3998,6 +4078,53 @@ fn update_card_shows_progress_restores_retry_and_ignores_presses_while_busy() {
     assert_eq!(state.update, InstallStatus::Idle);
     state.install_response(Response::Finished(Ok(())));
     assert_eq!(state.update_status, Status::Unchecked);
+}
+
+#[test]
+fn lumas_virtual_input_is_hidden_from_its_own_input_row() {
+    let inputs = normalize_inputs(&json!([
+        {"appId":"com.ecklf.luma", "id":"LUMA", "label":"Luma"},
+        {"appId":"com.webos.app.hdmi1", "id":"HDMI_1", "port":1}
+    ]))
+    .unwrap();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].id, "com.webos.app.hdmi1");
+}
+
+#[test]
+fn tv_input_row_reads_once_toggles_and_rereads_after_a_failed_change() {
+    use crate::state::{TV_INPUT_ROW, TvInput};
+    let mut state = ready();
+    assert_eq!(state.tv_input_due(), None);
+    state.open(2);
+    state.section = crate::state::SYSTEM_SECTION;
+    assert_eq!(state.tv_input_due(), Some(Effect::TvInput(None)));
+    assert_eq!(state.tv_input_due(), None);
+    assert!(
+        controls(&state)
+            .iter()
+            .any(|c| c.target == Target::Setting(TV_INPUT_ROW))
+    );
+    state.focus = Target::Setting(TV_INPUT_ROW);
+    assert_eq!(state.activate(), vec![]);
+    assert!(state.tv_input_response(None, Ok(false)).is_empty());
+    assert_eq!(state.activate(), vec![Effect::TvInput(Some(true))]);
+    assert_eq!(state.tv_input, TvInput::Busy);
+    assert!(state.tv_input_response(Some(true), Ok(true)).is_empty());
+    assert_eq!(state.tv_input, TvInput::Known(true));
+    assert_eq!(state.activate(), vec![Effect::TvInput(Some(false))]);
+    assert_eq!(
+        state.tv_input_response(Some(false), Err("denied".into())),
+        vec![Effect::TvInput(None)]
+    );
+    assert!(state.notice.is_some());
+    assert!(
+        state
+            .tv_input_response(None, Err("no root".into()))
+            .is_empty()
+    );
+    assert_eq!(state.tv_input, TvInput::Unavailable);
+    assert_eq!(state.activate(), vec![Effect::TvInput(Some(true))]);
 }
 
 #[test]

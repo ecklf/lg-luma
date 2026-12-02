@@ -501,7 +501,7 @@ try {
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
-  const system = await scenario('system-settings', `${systemPage},down,down,down,down`);
+  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down`);
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -509,7 +509,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${systemPage},down,down,down,down,down,enter`;
+  const attributionPage = `${systemPage},down,down,down,down,down,down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');
@@ -529,6 +529,12 @@ try {
   const resetIcons = await scenario('reset-icon-cache', `${systemPage},down,down,down,enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
+  assert.ok(system.ui_text.includes('Show as TV input'));
+  assert.ok(!system.ui_text.includes('On'));
+  // Desktop previews keep the registration in memory, so the row can be toggled safely.
+  const tvInput = await scenario('tv-input', `${systemPage},down,down,down,down,enter`);
+  assert.deepEqual(tvInput.focus, { Setting: 18 });
+  assert.ok(tvInput.ui_text.includes('On'));
   const updatePreview = await scenario('update-preview', systemPage, [
     '--test-update-version',
     '99.0.0',
@@ -680,6 +686,15 @@ try {
     'Clicking beside the card keeps the strip position',
   );
   await fs.writeFile(preferences, JSON.stringify({ show_weather: false }));
+  // The gradient cycles On -> Subtle -> Off.
+  const gradientSubtle = await scenario(
+    'wallpaper-gradient-subtle',
+    `${backgroundsPage},up,right,enter`,
+  );
+  assert.equal(gradientSubtle.focus, 'WallpaperGradient');
+  assert.equal(gradientSubtle.preferences.wallpaper_gradient, true);
+  assert.equal(gradientSubtle.preferences.subtle_photo_gradient, true);
+  assert.ok(gradientSubtle.ui_text.includes('Subtle'));
   const gradientDisabled = await scenario(
     'wallpaper-gradient-disabled',
     `${backgroundsPage},up,right,enter`,
@@ -694,6 +709,7 @@ try {
     `${backgroundsPage},up,right,enter`,
   );
   assert.equal(gradientEnabled.preferences.wallpaper_gradient, true);
+  assert.equal(gradientEnabled.preferences.subtle_photo_gradient, false);
   const cycleEnabled = await scenario(
     'wallpaper-cycle-enabled',
     `${backgroundsPage},up,right,right,enter`,

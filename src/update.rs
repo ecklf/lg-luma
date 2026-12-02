@@ -339,6 +339,26 @@ fn terminal(result: &InstallResult) -> Option<Result<(), String>> {
     }
 }
 
+/// Where Luma remembers the last failed attempt it reported, next to its preferences.
+pub fn reported_path(preferences: &Path) -> PathBuf {
+    preferences.with_extension("update-reported")
+}
+
+/// `result.json` keeps a failed attempt until the next update replaces it, and a later Home
+/// reapply or manual reinstall does not clear it. Report each failed attempt once instead of on
+/// every launch. If the marker cannot be written, the failure is reported again as before.
+fn first_report(attempt: &str, reported: &Path) -> bool {
+    if fs::read_to_string(reported).is_ok_and(|seen| seen.trim() == attempt) {
+        return false;
+    }
+    remember(attempt, reported);
+    true
+}
+
+fn remember(attempt: &str, reported: &Path) {
+    let _ = fs::write(reported, attempt);
+}
+
 fn wait_for_install(attempt: &str) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(330);
     loop {
@@ -523,7 +543,7 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn new(enabled: bool) -> Self {
+    pub fn new(enabled: bool, reported: PathBuf) -> Self {
         let (requests, incoming) = mpsc::channel::<Request>();
         let (responses, receiver) = mpsc::channel();
         thread::Builder::new()
@@ -538,13 +558,18 @@ impl Worker {
                             match crate::platform::update_result_for(None) {
                                 Ok(Some(result)) => {
                                     if let Some(done) = terminal(&result) {
-                                        if done.is_ok() {
+                                        if done.is_ok() || !first_report(&result.attempt, &reported)
+                                        {
                                             continue;
                                         }
                                         Response::Finished(done)
                                     } else {
                                         let _ = responses.send(Response::Installing(String::new()));
-                                        Response::Finished(wait_for_install(&result.attempt))
+                                        let done = wait_for_install(&result.attempt);
+                                        if done.is_err() {
+                                            remember(&result.attempt, &reported);
+                                        }
+                                        Response::Finished(done)
                                     }
                                 }
                                 _ => continue,
@@ -577,6 +602,10 @@ impl Worker {
                                 let _ =
                                     responses.send(Response::Installing(release.version.clone()));
                                 let done = wait_for_install(&attempt);
+                                if done.is_err() {
+                                    // Shown now; the next launch must not repeat it.
+                                    remember(&attempt, &reported);
+                                }
                                 // The root helper has its own verified copy. On timeout leave
                                 // the source intact in case a delayed handoff is still reading it.
                                 if done.as_ref().err().is_none_or(|e| !e.contains("in time")) {
@@ -651,6 +680,32 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_attempt_is_reported_once() {
+        let (_, directory) = download_directory().unwrap();
+        let reported = reported_path(&directory.join("preferences.json"));
+        let first = "a".repeat(32);
+        let second = "b".repeat(32);
+        assert!(first_report(&first, &reported));
+        assert!(!first_report(&first, &reported));
+        assert!(!first_report(&first, &reported));
+        assert!(first_report(&second, &reported));
+        assert!(!first_report(&second, &reported));
+        // An attempt already shown while Luma was running is not shown again on relaunch.
+        let third = "c".repeat(32);
+        remember(&third, &reported);
+        assert!(!first_report(&third, &reported));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn an_unwritable_marker_keeps_reporting() {
+        let reported = Path::new("/nonexistent-luma-dir/preferences.update-reported");
+        let attempt = "d".repeat(32);
+        assert!(first_report(&attempt, reported));
+        assert!(first_report(&attempt, reported));
+    }
+
+    #[test]
     fn versions_compare_numerically() {
         assert!(newer("2.8.4", "2.8.10"));
         assert!(newer("2.8.4", "3.0.0"));
@@ -664,7 +719,10 @@ mod tests {
 
     #[test]
     fn disabled_installer_rejects_downloads_without_network_or_platform_calls() {
-        let worker = Worker::new(false);
+        let worker = Worker::new(
+            false,
+            std::env::temp_dir().join("luma-update-reported-unused"),
+        );
         assert!(worker.receiver.try_recv().is_err());
         worker.request(Request::Download("99.0.0".into()));
         assert!(matches!(

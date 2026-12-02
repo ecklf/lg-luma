@@ -229,6 +229,59 @@ struct Press {
     start: Instant,
     held: bool,
     pointer: bool,
+    pointer_gap: Option<Instant>,
+}
+
+impl Press {
+    const POINTER_GAP_GRACE: Duration = Duration::from_millis(150);
+
+    fn gap_expired(&self, now: Instant) -> bool {
+        self.pointer_gap
+            .is_some_and(|start| now.duration_since(start) >= Self::POINTER_GAP_GRACE)
+    }
+
+    /// Keep short cursor gaps, but never revive a cancelled drag on re-entry.
+    fn pointer_motion(&mut self, hovered: Option<&Target>, now: Instant) -> bool {
+        if !self.pointer {
+            return true;
+        }
+        if self.gap_expired(now) {
+            return false;
+        }
+        match hovered {
+            Some(target) if target == &self.target => self.pointer_gap = None,
+            Some(_) => return false,
+            None => {
+                self.pointer_gap.get_or_insert(now);
+            }
+        }
+        true
+    }
+
+    fn hold_ready(&self, now: Instant) -> bool {
+        !self.held
+            && self.pointer_gap.is_none()
+            && now.duration_since(self.start) >= self.hold_after()
+    }
+
+    fn release(press: &mut Option<Self>, pointer: bool) -> Option<Self> {
+        if press.as_ref().is_some_and(|p| p.pointer == pointer) {
+            press.take()
+        } else {
+            None
+        }
+    }
+
+    /// Remote OK stays at 600 ms. Magic Remote wheel clicks often last longer
+    /// than that, so pointer uses a higher bar before reorder/options steal the
+    /// click (right-click still opens options immediately).
+    fn hold_after(&self) -> Duration {
+        if self.pointer {
+            Duration::from_millis(1100)
+        } else {
+            Duration::from_millis(600)
+        }
+    }
 }
 
 const SCRIPT_POINTER: u32 = u32::MAX - 1;
@@ -381,6 +434,7 @@ fn effects(
             Effect::DeleteWallpaper(id) => {
                 wallpapers.delete(id, state.preferences.background.clone())
             }
+            Effect::PrepareSubtleWallpapers => wallpapers.prepare_subtle(),
             Effect::Recent {
                 generation,
                 command,
@@ -391,6 +445,7 @@ fn effects(
                 });
             }
             Effect::Weather(command) => weather.send(command),
+            Effect::TvInput(request) => platform.send(Request::TvInput(request)),
         }
     }
     true
@@ -810,6 +865,10 @@ fn run() -> Result<(), String> {
     // Scripted desktop captures must never open a server on the real LAN.
     let mut wallpaper_service =
         wallpapers::Service::new(&preferences_path, !webos && !options.script.is_empty())?;
+    if state.preferences.subtle_photo_gradient {
+        // Uploads from an older version; the worker handles this after its first catalog.
+        wallpaper_service.prepare_subtle();
+    }
     let mut tile_editor_service = tile_editor::Service::new(!webos && !options.script.is_empty())?;
     if options.test_extra_apps > 0 {
         eprintln!(
@@ -828,7 +887,10 @@ fn run() -> Result<(), String> {
         weather_service::Client::new(options.weather_test_server.as_deref())?,
         weather_cache,
     );
-    let updates = update::Worker::new(webos && public_update_checks);
+    let updates = update::Worker::new(
+        webos && public_update_checks,
+        update::reported_path(&preferences_path),
+    );
     if webos && options.market_test_server.is_some() {
         return Err("Market test servers are only available in desktop builds".into());
     }
@@ -1004,6 +1066,7 @@ fn run() -> Result<(), String> {
     // Hidden pages are demand-loaded. Only the explicit diagnostic script action
     // queues preparation: doing it automatically blocks SDL input/lifecycle events.
     let mut prewarm: Vec<state::Page> = Vec::new();
+    let profile_finish = std::env::var("LUMA_PROFILE_FINISH").as_deref() == Ok("1");
     let verify_damage = std::env::var("LUMA_DAMAGE_VERIFY").as_deref() == Ok("1");
     // Partial frames: verified, mismatched, worst pixels, largest difference; full frames alike.
     let mut damage_report = (0usize, 0usize, 0usize, 0u8);
@@ -1018,7 +1081,8 @@ fn run() -> Result<(), String> {
     let mut drawer_artwork: Option<std::sync::mpsc::Receiver<(String, Option<image::RgbaImage>)>> =
         None;
     let mut drawer_vectors: Vec<String> = Vec::new();
-    let mut idle_text: Vec<renderer::Draw> = Vec::new();
+    let mut decoded_icons = VecDeque::new();
+    let mut idle_text: VecDeque<renderer::Draw> = VecDeque::new();
     let mut last_layer_area = state::Rect::default();
     // After the idle queue has been filled and worked off (see drawer_artwork_due).
     let mut layers_prepared = None;
@@ -1203,6 +1267,18 @@ fn run() -> Result<(), String> {
             state.dirty = true;
         }
         state.tick();
+        if let Some(effect) = state.tv_input_due() {
+            running &= effects(
+                vec![effect],
+                &mut state,
+                &platform,
+                &preferences_path,
+                &weather_service,
+                &wallpaper_service,
+                &webhook_service,
+                &updates,
+            );
+        }
         wallpaper_service.set_active(wallpaper_upload_active(&state, webos, focused, visible));
         while let Ok(event) = wallpaper_service.receiver.try_recv() {
             match event {
@@ -1272,7 +1348,11 @@ fn run() -> Result<(), String> {
                 _ => {}
             }
         }
-        state.dirty |= assets.artwork.poll();
+        state.dirty |= assets.artwork.poll(|icon| {
+            if webos {
+                decoded_icons.push_back(std::sync::Arc::downgrade(icon));
+            }
+        });
         let unix = state::unix_now();
         let startup_cycle = wallpaper_cycle::startup_due(
             state.preferences.wallpaper_cycle,
@@ -1418,6 +1498,19 @@ fn run() -> Result<(), String> {
                             );
                         }
                     }
+                }
+                Response::TvInput { request, result } => {
+                    let pending = state.tv_input_response(request, result);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
                 }
                 Response::Uninstalled { id, result } => {
                     let pending = state.uninstall_response(id, result);
@@ -1784,12 +1877,22 @@ fn run() -> Result<(), String> {
                             cue = Some(Cue::Select);
                         }
                         Keycode::Return | Keycode::KpEnter if !repeat => {
-                            press = Some(Press {
-                                target: state.focus.clone(),
-                                start: Instant::now(),
-                                held: false,
-                                pointer: false,
-                            });
+                            // Magic Remote may emit Return alongside the wheel
+                            // click; do not replace an in-flight pointer press.
+                            // If a pointer hold already opened options and mouse-up
+                            // was lost, drop it so D-pad OK is not stuck.
+                            if press.as_ref().is_some_and(|p| p.pointer && p.held) {
+                                press = None;
+                            }
+                            if !press.as_ref().is_some_and(|p| p.pointer) {
+                                press = Some(Press {
+                                    target: state.focus.clone(),
+                                    start: Instant::now(),
+                                    held: false,
+                                    pointer: false,
+                                    pointer_gap: None,
+                                });
+                            }
                         }
                         Keycode::Backspace if state.text_input_active() => state.delete(),
                         Keycode::Backspace if !repeat => {
@@ -1829,8 +1932,8 @@ fn run() -> Result<(), String> {
                     keycode: Some(Keycode::Return | Keycode::KpEnter),
                     ..
                 } => {
-                    if let Some(held) = press.take()
-                        && !held.pointer
+                    // Only consume a keyboard press; never steal a pointer click.
+                    if let Some(held) = Press::release(&mut press, false)
                         && !held.held
                         && held.target == state.focus
                     {
@@ -1850,16 +1953,20 @@ fn run() -> Result<(), String> {
                 {
                     let hovered = hit(&scene.controls, &window, x, y, &state);
                     if let Some(target) = hovered.clone() {
+                        let changed = state.focus != target;
                         state.pointer_focus(target);
-                        cue = Some(Cue::Navigate);
+                        if changed {
+                            cue = Some(Cue::Navigate);
+                        }
                     }
                     if state.hover != hovered {
                         state.hover = hovered.clone();
                         state.dirty = true;
                     }
+                    // Brief jitter gaps survive; other targets and sustained departures do not.
                     if press
-                        .as_ref()
-                        .is_some_and(|p| p.pointer && hovered.as_ref() != Some(&p.target))
+                        .as_mut()
+                        .is_some_and(|p| !p.pointer_motion(hovered.as_ref(), Instant::now()))
                     {
                         press = None;
                     }
@@ -1886,6 +1993,7 @@ fn run() -> Result<(), String> {
                                 start: Instant::now(),
                                 held: false,
                                 pointer: true,
+                                pointer_gap: None,
                             });
                         }
                     } else if mouse_btn == MouseButton::Left {
@@ -1897,25 +2005,27 @@ fn run() -> Result<(), String> {
                     x,
                     y,
                     ..
-                } => match press.take() {
-                    Some(held)
-                        if held.pointer
+                } => {
+                    if press.as_ref().is_some_and(|p| p.pointer) {
+                        if let Some(held) = Press::release(&mut press, true)
                             && !held.held
+                            && !held.gap_expired(Instant::now())
                             && hit(&scene.controls, &window, x, y, &state).as_ref()
-                                == Some(&held.target) =>
-                    {
-                        pending = state.activate();
-                        cue = Some(Cue::Select);
-                    }
-                    None if scene.modal.is_some_and(|rect| {
-                        pointer_position(&window, x, y).is_some_and(|(x, y)| !rect.contains(x, y))
-                    }) =>
+                                == Some(&held.target)
+                        {
+                            pending = state.activate();
+                            cue = Some(Cue::Select);
+                        }
+                    } else if press.is_none()
+                        && scene.modal.is_some_and(|rect| {
+                            pointer_position(&window, x, y)
+                                .is_some_and(|(x, y)| !rect.contains(x, y))
+                        })
                     {
                         pending = state.back();
                         cue = Some(Cue::Back);
                     }
-                    _ => {}
-                },
+                }
                 Event::MouseWheel { x, y, .. } if state.recents_open() => {
                     press = None;
                     let delta = if x != 0 { x } else { -y };
@@ -2006,9 +2116,14 @@ fn run() -> Result<(), String> {
                 &updates,
             );
         }
+        let press_now = Instant::now();
+        if press.as_ref().is_some_and(|p| p.gap_expired(press_now)) {
+            press = None;
+            state.pressed = None;
+            state.dirty = true;
+        }
         if let Some(held) = &mut press
-            && !held.held
-            && held.start.elapsed() >= Duration::from_millis(600)
+            && held.hold_ready(press_now)
         {
             held.held = true;
             state.pressed = None;
@@ -2159,7 +2274,14 @@ fn run() -> Result<(), String> {
                         damage_tracker.reset();
                     }
                     damage_tracker.include(layered);
-                    damage_tracker.compare(&scene.draw);
+                    let clip_padding = 2. * (1920. / width as f32).max(1080. / height as f32);
+                    damage_tracker.compare(&scene.draw, clip_padding, |draw| {
+                        if renderer.stats().target == Size::new(width, height) {
+                            renderer.damage_bounds(draw)
+                        } else {
+                            damage::bounds(draw)
+                        }
+                    });
                     // A capture drew this frame already; keep its window frame whole.
                     if captured.is_some() && final_frame {
                         return None;
@@ -2197,6 +2319,13 @@ fn run() -> Result<(), String> {
                     report.2 = report.2.max(differing);
                     report.3 = report.3.max(largest);
                 }
+                let finish_ms = if profile_finish {
+                    let started = Instant::now();
+                    unsafe { gl::Finish() };
+                    started.elapsed().as_secs_f64() * 1000.
+                } else {
+                    0.
+                };
                 let swap_started = Instant::now();
                 window.gl_swap_window();
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
@@ -2242,6 +2371,7 @@ fn run() -> Result<(), String> {
                             compose_ms,
                             render_ms: renderer.stats().cpu_submission_ms,
                             swap_ms,
+                            finish_ms,
                             redrawn: renderer.stats().redrawn_fraction,
                             glyph_ms: renderer.stats().glyph_ms,
                             vector_ms: renderer.stats().vector_load_ms,
@@ -2350,17 +2480,18 @@ fn run() -> Result<(), String> {
             state.subpage = subpage;
             state.focus = focus;
             state.scroll = scroll;
-            idle_text = menu
-                .into_iter()
-                .filter(|draw| matches!(draw, renderer::Draw::Text(..)))
-                .chain(
-                    views
-                        .iter()
-                        .filter(|draw| matches!(draw, renderer::Draw::Text(..)))
-                        .cloned(),
-                )
-                .chain(subpage_labels)
-                .collect();
+            idle_text = view::initial_drawer_labels(&state, &assets).into();
+            idle_text.extend(
+                menu.into_iter()
+                    .filter(|draw| matches!(draw, renderer::Draw::Text(..)))
+                    .chain(
+                        views
+                            .iter()
+                            .filter(|draw| matches!(draw, renderer::Draw::Text(..)))
+                            .cloned(),
+                    )
+                    .chain(subpage_labels),
+            );
             let paths: Vec<String> = views
                 .iter()
                 .filter_map(|draw| match draw {
@@ -2393,6 +2524,12 @@ fn run() -> Result<(), String> {
         if idle {
             let started = Instant::now();
             while started.elapsed() < Duration::from_millis(4) {
+                if let Some(handle) = decoded_icons.pop_front() {
+                    if let Some(icon) = handle.upgrade() {
+                        renderer.prepare_app_image(&icon);
+                    }
+                    continue;
+                }
                 let image = match &drawer_artwork {
                     Some(receiver) => match receiver.try_recv() {
                         Ok(image) => Some(image),
@@ -2412,11 +2549,9 @@ fn run() -> Result<(), String> {
                 } else if !idle_text.is_empty() && !renderer.text_cache_has_room() {
                     // Further labels would evict the drawer's and sections' prepared ones.
                     idle_text.clear();
-                } else if !idle_text.is_empty() {
-                    // Text a few runs at a time: glyph outlines and run meshes.
-                    let chunk: Vec<_> = idle_text.drain(..idle_text.len().min(4)).collect();
+                } else if let Some(label) = idle_text.pop_front() {
                     let (width, height) = window.drawable_size();
-                    renderer.prepare(&chunk, width, height);
+                    renderer.prepare(std::slice::from_ref(&label), width, height);
                 } else {
                     break;
                 }
@@ -2454,7 +2589,11 @@ fn run() -> Result<(), String> {
             || assets.artwork.pending()
         {
             8
-        } else if drawer_artwork.is_some() || !drawer_vectors.is_empty() || !idle_text.is_empty() {
+        } else if !decoded_icons.is_empty()
+            || drawer_artwork.is_some()
+            || !drawer_vectors.is_empty()
+            || !idle_text.is_empty()
+        {
             16
         } else if !prewarm.is_empty() {
             500

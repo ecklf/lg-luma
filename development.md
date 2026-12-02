@@ -1211,7 +1211,9 @@ Luma calls `luna::subscribe_as_app`, which runs `app_subscription::subscribe` wi
 `registerNativeApp`. SAM expects lifecycle v1 for this manifest and refuses `registerApp` with
 "unmatched method with nativeLifeCycleInterfaceVersion". v1 names its events in `message` rather
 than `event`; `platform::Lifecycle::from_reply` reads both and feeds the same `relaunch`/`close`
-handling as v2.
+handling as v2. The staged manifest does not copy `nativeLifeCycleInterfaceVersion` from
+`appinfo.json`: with version 2 in the manifest, SAM refuses `registerNativeApp` with the same
+error, and Luma starts again for each Home key.
 
 - Startup does not wait for SAM. Until it answers, Home is simply unregistered.
 - When SAM starts Home with a nonempty `preload` launch parameter, Luma creates its window
@@ -1539,12 +1541,18 @@ run the packaged `home.sh enable` again to replace its copied recovery/boot file
 from the former scripts keep their method, installation and original stock manifest. Both `home`
 and `fullhome` executable targets are supported; the latter requires matching native lifecycle
 support from #142. Manifest takeover remains limited to webOS
-10/11. The optional `tv-input` subcommand implements the #124 registration/verification contract;
-its Settings integration is still tracked by that separate PR and requires `supportGIP`.
+10/11. The optional `tv-input` subcommand registers Luma in LG's input picker, verifies the
+registration and rolls back an unlisted add. **Settings → System → Show as TV input** runs it
+on the platform worker through Homebrew Channel's root service. Registration is explicit and
+requires the packaged `supportGIP` manifest flag; firmware-specific last-input startup remains
+experimental.
 
 On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies `luma-early`,
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
 target and the input policy written into the copy) to LG's key-filter chain, all best effort.
+The filter shows a compositor loading screen during cold boot when that QML context is available;
+it dismisses on foreground app delivery, a key press or a 90-second timeout. Packaging renders
+`tv/boot-logo.svg` to `boot-logo.png`, which the helper copies beside the installed filter.
 `startup-home on|off` and `unpin` save, pin and restore EIM's `lastinput` and `lastInputApp` for
 the selected target. The `early` and `pin` paths stay in `home.sh`, so they run before the helper
 during a cold boot. `disable` removes the early start and restores the inputs even when single
