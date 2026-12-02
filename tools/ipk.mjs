@@ -106,6 +106,7 @@ export function normalizeAndVerifyPackage(bytes, manifest) {
     'assets/font-metrics.json',
     'assets/font-license.txt',
     'assets/font-cjk-license.txt',
+    'assets/font-he-license.txt',
     'assets/version.txt',
     ...[350, 400, 450, 500, 550, 600, 650, 800].flatMap((weight) => [
       `assets/font-${weight}.ttf`,
@@ -115,6 +116,8 @@ export function normalizeAndVerifyPackage(bytes, manifest) {
     'assets/font-cjk-500.ttf',
     'assets/font-kr-400.ttf',
     'assets/font-kr-500.ttf',
+    'assets/font-he-400.ttf',
+    'assets/font-he-500.ttf',
     'assets/wallpapers/midnight.jpg',
     'assets/wallpapers/midnight-plain.jpg',
     'assets/wallpapers/midnight.glass.png',

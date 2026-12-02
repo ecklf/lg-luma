@@ -39,15 +39,19 @@ if (decoded.error || decoded.status !== 0) {
 await fs.rm(font);
 const cjk = path.join(source, 'fonts/noto-sans-sc.ttf');
 const hangul = path.join(source, 'fonts/noto-sans-kr.ttf');
+const hebrew = path.join(source, 'fonts/noto-sans-hebrew.ttf');
 try {
   await fs.access(cjk);
   await fs.access(hangul);
+  await fs.access(hebrew);
 } catch {
-  throw new Error('Prepare the bundled Chinese and Korean fonts with pnpm assets:fonts first.');
+  throw new Error(
+    'Prepare the bundled Chinese, Korean and Hebrew fonts with pnpm assets:fonts first.',
+  );
 }
 const weights = spawnSync(
   'python3',
-  [path.join(import.meta.dirname, 'font-weights.py'), out, cjk, hangul],
+  [path.join(import.meta.dirname, 'font-weights.py'), out, cjk, hangul, hebrew],
   {
     encoding: 'utf8',
   },
@@ -59,6 +63,10 @@ if (weights.error || weights.status !== 0) {
 }
 await fs.copyFile(path.join(source, 'fonts/ofl.txt'), path.join(out, 'font-license.txt'));
 await fs.copyFile(path.join(source, 'fonts/noto-ofl.txt'), path.join(out, 'font-cjk-license.txt'));
+await fs.copyFile(
+  path.join(source, 'fonts/noto-hebrew-ofl.txt'),
+  path.join(out, 'font-he-license.txt'),
+);
 
 for (const file of ['midnight.svg']) {
   const id = path.parse(file).name;

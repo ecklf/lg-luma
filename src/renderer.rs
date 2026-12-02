@@ -1,5 +1,6 @@
 //! A small GLES2-compatible GPU painter. Rust owns vector glyphs and the draw list;
 //! SDL only supplies the context. No browser, LVGL or Qt runtime.
+use crate::bidi::{is_hebrew, is_rtl, visual_line};
 use crate::{
     font::Font,
     raster::{Size, Viewport},
@@ -1592,30 +1593,36 @@ impl Renderer {
         let font_id = style.weight + if style.size >= 32. { 1000 } else { 0 };
         let cjk_id = if style.weight >= 500 { 2500 } else { 2400 };
         let hangul_id = cjk_id + 1000;
+        let hebrew_id = cjk_id + 2000;
         if !self.ensure_font(font_id) {
             self.stats.glyph_failures += text.chars().count();
             return;
         }
-        let (mut needs_cjk, mut needs_hangul) = (false, false);
+        let (mut needs_cjk, mut needs_hangul, mut needs_hebrew) = (false, false, false);
         for c in text.chars() {
             if !c.is_ascii_control() && self.fonts[&font_id].lookup_glyph_index(c) == 0 {
                 if is_hangul(c) {
                     needs_hangul = true;
+                } else if is_hebrew(c) {
+                    needs_hebrew = true;
                 } else {
                     needs_cjk = true;
                 }
             }
         }
-        // Each fallback loads only when a run needs it, so Korean text never
-        // pulls in the larger Chinese font and vice versa.
+        // Each fallback loads only when a run needs it, so Korean or Hebrew
+        // text never pulls in the larger Chinese font and vice versa.
         let cjk_ready = needs_cjk && self.ensure_font(cjk_id);
         let hangul_ready = needs_hangul && self.ensure_font(hangul_id);
+        let hebrew_ready = needs_hebrew && self.ensure_font(hebrew_id);
         let fonts = &self.fonts;
         let choose_font = |c: char| {
             if fonts[&font_id].lookup_glyph_index(c) != 0 {
                 font_id
             } else if is_hangul(c) {
                 if hangul_ready { hangul_id } else { font_id }
+            } else if is_hebrew(c) {
+                if hebrew_ready { hebrew_id } else { font_id }
             } else if cjk_ready {
                 cjk_id
             } else {
@@ -1666,6 +1673,14 @@ impl Renderer {
         if !line.is_empty() {
             lines.push(line.trim_end().into());
         }
+        // Hebrew wraps in logical order, then each line is drawn in visual
+        // order and right-aligned inside its box.
+        let rtl = is_rtl(text);
+        if rtl {
+            for line in &mut lines {
+                *line = visual_line(line);
+            }
+        }
         let mut placed = Vec::new();
         for (index, line) in lines.iter().enumerate() {
             let top = rect.y + index as f32 * line_height;
@@ -1684,7 +1699,7 @@ impl Renderer {
                 })
                 .sum();
             let mut x = rect.x
-                + if style.align_right {
+                + if style.align_right || (rtl && !centered) {
                     rect.w - width
                 } else if centered {
                     (rect.w - width) / 2.
@@ -2905,7 +2920,9 @@ fn is_hangul(c: char) -> bool {
 }
 
 fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
-    let name = if id >= 3000 {
+    let name = if id >= 4000 {
+        format!("font-he-{}.ttf", id - 4000)
+    } else if id >= 3000 {
         format!("font-kr-{}.ttf", id - 3000)
     } else if id >= 2000 {
         format!("font-cjk-{}.ttf", id - 2000)
