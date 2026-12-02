@@ -98,6 +98,8 @@ fn with_renderer(gles: bool, samples: u8, check: impl FnOnce(&mut Renderer, GLui
         }
     }
     let mut renderer = Renderer::new(Path::new(".build/assets/font-400.ttf"), gles, 0.).unwrap();
+    // The MSAA layer path is opt-in on TVs; these tests cover it wherever the context can.
+    renderer.layer_multisample = layer_multisample_supported();
     check(&mut renderer, target);
     drop(renderer);
     unsafe {

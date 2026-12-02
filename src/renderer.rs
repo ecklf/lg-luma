@@ -499,6 +499,12 @@ fn layer_resolve_version(version: &str) -> bool {
         .is_some_and(|major| major >= 3)
 }
 
+fn layer_multisample_supported() -> bool {
+    layer_resolve_version(&gl_string(gl::VERSION))
+        && gl::RenderbufferStorageMultisample::is_loaded()
+        && gl::BlitFramebuffer::is_loaded()
+}
+
 fn target_samples() -> u32 {
     let mut samples = 0;
     unsafe { gl::GetIntegerv(gl::SAMPLES, &mut samples) };
@@ -636,7 +642,9 @@ pub struct Renderer {
     layers: Vec<Layer>,
     /// One offscreen texture per layer index, kept for the next crossfade.
     layer_caches: Vec<LayerCache>,
-    /// Otherwise a multisampled target keeps the original per-command fade path.
+    /// Layers on a multisampled target (LUMA_LAYER_MSAA=1). Off by default: measured on a
+    /// webOS 5 TV with 4× MSAA they cost about 60 MiB of GPU memory and stalls of 0.3–0.6 s on
+    /// first use, without fewer slow frames. Otherwise MSAA keeps the per-command fade path.
     layer_multisample: bool,
     layer_samples: Option<LayerSamples>,
 
@@ -869,9 +877,8 @@ impl Renderer {
             program,
             layers: Vec::new(),
             layer_caches: Vec::new(),
-            layer_multisample: layer_resolve_version(&gl_string(gl::VERSION))
-                && gl::RenderbufferStorageMultisample::is_loaded()
-                && gl::BlitFramebuffer::is_loaded(),
+            layer_multisample: layer_multisample_supported()
+                && std::env::var("LUMA_LAYER_MSAA").as_deref() == Ok("1"),
             layer_samples: None,
 
             glass_bake_program,
