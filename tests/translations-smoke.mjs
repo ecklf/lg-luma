@@ -324,9 +324,9 @@ try {
   assert.ok(vietnameseSettings.ui_text.includes('Tiếng Việt'));
   for (const key of ['language', 'clock']) contains(vietnameseSettings, key, 'vi');
   const vietnameseOptions = await scenario('vi-app-options', manageApps);
-  for (const key of ['open', 'removeFavorite', 'hideApp', 'deleteApp'])
+  for (const key of ['open', 'removeFavorite', 'hideApp', 'openAtPowerOn', 'deleteApp'])
     contains(vietnameseOptions, key, 'vi');
-  const deleteConfirmation = `${manageApps},down,down,down,down,enter`;
+  const deleteConfirmation = `${manageApps},down,down,down,down,down,enter`;
   const vietnameseDelete = await scenario('vi-delete-confirm', deleteConfirmation);
   assert.equal(vietnameseDelete.focus, 'CancelDelete');
   contains(vietnameseDelete, 'cancel', 'vi');
