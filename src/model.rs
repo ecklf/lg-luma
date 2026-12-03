@@ -411,7 +411,7 @@ impl HomeWidget {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct WeatherWidgetSettings {
     pub enabled: bool,
@@ -549,6 +549,8 @@ pub struct Preferences {
     pub subtle_photo_gradient: bool,
     /// Unix seconds of the last automatic or chosen wallpaper change, for the timed modes.
     pub wallpaper_changed: u64,
+    /// Settings › System › Phone & computer: paired devices may change settings.
+    pub web_access: bool,
 }
 
 impl Default for Preferences {
@@ -601,6 +603,7 @@ impl Default for Preferences {
             wallpaper_gradient: true,
             subtle_photo_gradient: false,
             wallpaper_changed: 0,
+            web_access: false,
         }
     }
 }
