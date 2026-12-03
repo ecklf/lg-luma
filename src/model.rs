@@ -549,6 +549,8 @@ pub struct Preferences {
     pub subtle_photo_gradient: bool,
     /// Unix seconds of the last automatic or chosen wallpaper change, for the timed modes.
     pub wallpaper_changed: u64,
+    /// Opt-in: install newer versions of Homebrew apps automatically (homebrew_updates.rs).
+    pub homebrew_updates: bool,
 }
 
 impl Default for Preferences {
@@ -601,6 +603,7 @@ impl Default for Preferences {
             wallpaper_gradient: true,
             subtle_photo_gradient: false,
             wallpaper_changed: 0,
+            homebrew_updates: false,
         }
     }
 }

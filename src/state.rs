@@ -22,6 +22,9 @@ pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     WIDGETS_SECTION,
     SYSTEM_SECTION,
 ];
+/// System row turning automatic Homebrew app updates on or off (homebrew_updates.rs). Rows up
+/// to 16 are taken (16: attributions); 17–19 are reserved for other open features.
+pub const HOMEBREW_UPDATES_ROW: usize = 20;
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 /// System row registering Luma as a TV input (luma-helper tv-input). Rows up to 16 are taken
@@ -3235,6 +3238,9 @@ impl State {
                         self.tv_input = TvInput::Busy;
                         self.dirty = true;
                         return vec![Effect::TvInput(Some(enable))];
+                    }
+                    HOMEBREW_UPDATES_ROW => {
+                        self.preferences.homebrew_updates = !self.preferences.homebrew_updates
                     }
                     9 => {
                         self.reset_icon_cache = true;
