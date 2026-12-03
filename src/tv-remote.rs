@@ -8,18 +8,26 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    path::Path,
-    sync::mpsc,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const ADDRESS: &str = "127.0.0.1:3000";
 const TIMEOUT: Duration = Duration::from_secs(5);
-/// How long the TV's Allow prompt may wait for someone at the TV.
 /// How often an unreachable remote interface is tried again while the switch is on.
 const RETRY: Duration = Duration::from_secs(15);
+/// How long the TV's Allow prompt may wait for someone at the TV.
 const PROMPT_TIME: Duration = Duration::from_secs(60);
+/// Commands waiting beyond this many are dropped; the page's next press works again.
+const QUEUE: usize = 16;
+/// A press that waited this long (the TV's interface stalled) is dropped instead of acting late.
+const STALE: Duration = Duration::from_secs(3);
 /// Only what the companion page uses. Changing the list makes the TV ask "Allow?" once more.
 const PERMISSIONS: [&str; 8] = [
     "CONTROL_AUDIO",
@@ -68,7 +76,8 @@ pub enum Status {
 }
 
 pub enum Command {
-    Enable(bool),
+    /// Wakes the worker to read the switch (see `Service::set_enabled`).
+    Wake,
     Button(&'static str),
     Text(String),
     Enter,
@@ -91,35 +100,63 @@ pub struct Reading {
 }
 
 pub struct Service {
-    sender: mpsc::Sender<Command>,
+    sender: mpsc::SyncSender<(Instant, Command)>,
     pub receiver: mpsc::Receiver<Status>,
     enabled: bool,
+    /// What the switch says now; the worker checks it before every command, so turning control
+    /// off takes effect ahead of anything still queued.
+    wanted: Arc<AtomicBool>,
 }
 
 impl Service {
     pub fn new(preferences: &Path, available: bool) -> Self {
-        let key_path = preferences.with_file_name("tv-remote-key");
-        let (sender, commands) = mpsc::channel();
+        Self::at(
+            ADDRESS,
+            preferences.with_file_name("tv-remote-key"),
+            available,
+        )
+    }
+
+    fn at(address: &'static str, key_path: PathBuf, available: bool) -> Self {
+        let (sender, commands) = mpsc::sync_channel(QUEUE);
         let (status, receiver) = mpsc::channel();
+        let wanted = Arc::new(AtomicBool::new(false));
+        let worker_wanted = wanted.clone();
         let _ = thread::Builder::new()
             .name("luma-tv-remote".into())
-            .spawn(move || worker(&key_path, available, &commands, &status));
+            .spawn(move || {
+                Worker {
+                    address,
+                    key_path: &key_path,
+                    available,
+                    status: &status,
+                    wanted: &worker_wanted,
+                    enabled: false,
+                    current: Status::Off,
+                    session: None,
+                }
+                .run(&commands);
+            });
         Self {
             sender,
             receiver,
             enabled: false,
+            wanted,
         }
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
         if self.enabled != enabled {
             self.enabled = enabled;
-            let _ = self.sender.send(Command::Enable(enabled));
+            self.wanted.store(enabled, Ordering::Release);
+            // Only wakes the worker; with a full queue it sees the switch at the next command.
+            let _ = self.sender.try_send((Instant::now(), Command::Wake));
         }
     }
 
+    /// Queues a command; dropped when the TV's interface is too far behind.
     pub fn send(&self, command: Command) {
-        let _ = self.sender.send(command);
+        let _ = self.sender.try_send((Instant::now(), command));
     }
 }
 
@@ -130,107 +167,165 @@ pub fn button(name: &str) -> Option<&'static str> {
         .map(|(_, tv)| *tv)
 }
 
-fn worker(
-    key_path: &Path,
+struct Worker<'a> {
+    address: &'static str,
+    key_path: &'a Path,
     available: bool,
-    commands: &mpsc::Receiver<Command>,
-    status: &mpsc::Sender<Status>,
-) {
-    let mut session: Option<Session> = None;
-    let mut enabled = false;
-    let mut current = Status::Off;
-    // Opens a session and reports the outcome; a refusal by the owner is final until the switch
-    // is turned on again.
-    let connect = |session: &mut Option<Session>| match Session::open(key_path, status) {
-        Ok(open) => {
-            *session = Some(open);
-            Status::Ready
-        }
-        Err(Failure::Denied) => Status::Denied,
-        Err(Failure::Other(error)) => {
-            eprintln!("Luma TV remote: {error}");
-            Status::Unavailable
-        }
-    };
-    loop {
-        // An interface that was not reachable (the TV still starting, a restart of its service)
-        // is tried again now and then, so the switch does not stay unavailable for good.
-        let retry = enabled && available && current == Status::Unavailable;
-        let received = if retry {
-            commands.recv_timeout(RETRY)
-        } else {
-            commands
-                .recv()
-                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
-        };
-        let command = match received {
-            Ok(command) => command,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                let next = connect(&mut session);
-                if next != current {
-                    current = next;
-                    if status.send(next).is_err() {
+    status: &'a mpsc::Sender<Status>,
+    wanted: &'a AtomicBool,
+    enabled: bool,
+    /// The status the page shows, including an Allow prompt reported while connecting.
+    current: Status,
+    session: Option<Session>,
+}
+
+impl Worker<'_> {
+    fn run(mut self, commands: &mpsc::Receiver<(Instant, Command)>) {
+        loop {
+            // An interface that was not reachable (the TV still starting, a restart of its
+            // service) is tried again now and then, so the switch does not stay unavailable.
+            let retry = self.enabled && self.available && self.current == Status::Unavailable;
+            let received = if retry {
+                commands.recv_timeout(RETRY)
+            } else {
+                commands
+                    .recv()
+                    .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+            };
+            let wanted = self.wanted.load(Ordering::Acquire);
+            if wanted != self.enabled && !self.switch(wanted) {
+                break;
+            }
+            let (queued, command) = match received {
+                Ok(received) => received,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if self.enabled && !self.connect() {
                         break;
                     }
+                    continue;
                 }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            if matches!(command, Command::Wake)
+                || !self.enabled
+                || !self.available
+                || queued.elapsed() > STALE
+            {
                 continue;
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        };
-        let command = match command {
-            Command::Enable(on) => {
-                enabled = on;
-                session = None;
-                let next = if !on {
-                    Status::Off
-                } else if !available {
-                    Status::Unavailable
-                } else {
-                    // Pairing happens now, so the Allow prompt appears while the owner is
-                    // looking at the switch they just turned on.
-                    connect(&mut session)
-                };
-                current = next;
-                if status.send(next).is_err() {
-                    break;
-                }
-                continue;
-            }
-            command => command,
-        };
-        if !enabled || !available {
-            continue;
-        }
-        // A dropped connection (TV standby, interface restart, a quiet connection the TV closed)
-        // reconnects with the saved key.
-        for attempt in 0..2 {
-            if session.is_none() {
-                match Session::open(key_path, status) {
-                    Ok(open) => session = Some(open),
-                    Err(error) => {
-                        eprintln!("Luma TV remote: {}", error.text());
-                        break;
-                    }
-                }
-            }
-            let Some(open) = session.as_mut() else { break };
-            match open.run(&command) {
-                Ok(()) => break,
-                Err(error) => {
-                    session = None;
-                    if attempt == 1 {
-                        eprintln!("Luma TV remote: {error}");
-                    }
-                }
-            }
-        }
-        if session.is_some() && current != Status::Ready {
-            current = Status::Ready;
-            if status.send(current).is_err() {
+            if !self.execute(&command) {
                 break;
             }
         }
     }
+
+    /// Reports a status the page should show; false once the launcher is gone.
+    fn report(&mut self, next: Status) -> bool {
+        if next == self.current {
+            return true;
+        }
+        self.current = next;
+        self.status.send(next).is_ok()
+    }
+
+    /// Opens a session with the saved key. A prompt shown on the TV meanwhile is reported, and
+    /// so is how it ended. A refusal by the owner is final until the switch is turned on again.
+    fn open(&mut self) -> Result<(), Failure> {
+        let mut prompted = false;
+        let status = self.status;
+        let opened = Session::open(self.address, self.key_path, &mut || {
+            // Shown at once, while the owner can still answer on the TV.
+            prompted = true;
+            let _ = status.send(Status::Confirm);
+        });
+        if prompted {
+            self.current = Status::Confirm;
+        }
+        self.session = Some(opened?);
+        Ok(())
+    }
+
+    fn connect(&mut self) -> bool {
+        let next = match self.open() {
+            Ok(()) => Status::Ready,
+            Err(Failure::Denied) => Status::Denied,
+            Err(Failure::Other(error)) => {
+                eprintln!("Luma TV remote: {error}");
+                Status::Unavailable
+            }
+        };
+        self.report(next)
+    }
+
+    fn switch(&mut self, on: bool) -> bool {
+        self.enabled = on;
+        self.session = None;
+        if !on {
+            return self.report(Status::Off);
+        }
+        if !self.available {
+            return self.report(Status::Unavailable);
+        }
+        // Pairing happens now, so the Allow prompt appears while the owner is looking at the
+        // switch they just turned on.
+        self.connect()
+    }
+
+    fn execute(&mut self, command: &Command) -> bool {
+        // A dropped connection (TV standby, interface restart, a quiet connection the TV closed)
+        // reconnects with the saved key. A command that may already have reached the TV is sent
+        // again only if repeating it changes nothing (a volume level, not typed text).
+        for attempt in 0..2 {
+            if self.session.is_none()
+                && let Err(error) = self.open()
+            {
+                eprintln!("Luma TV remote: {}", error.text());
+                let next = match error {
+                    Failure::Denied => Status::Denied,
+                    Failure::Other(_) => Status::Unavailable,
+                };
+                return self.report(next);
+            }
+            let Some(open) = self.session.as_mut() else {
+                break;
+            };
+            match open.run(command) {
+                Ok(()) => break,
+                Err(Run::Unsent(error)) => {
+                    self.session = None;
+                    if attempt == 1 {
+                        eprintln!("Luma TV remote: {error}");
+                    }
+                }
+                Err(Run::Failed(error)) => {
+                    self.session = None;
+                    if attempt == 1 || !command.repeatable() {
+                        eprintln!("Luma TV remote: {error}");
+                        break;
+                    }
+                }
+            }
+        }
+        self.session.is_none() || self.report(Status::Ready)
+    }
+}
+
+impl Command {
+    /// Whether sending the command twice has the same effect as once.
+    fn repeatable(&self) -> bool {
+        matches!(
+            self,
+            Self::Volume(_) | Self::Screen(_) | Self::Read(_) | Self::PowerOff | Self::Wake
+        )
+    }
+}
+
+/// Why a command did not complete.
+enum Run {
+    /// Found out before anything was sent.
+    Unsent(String),
+    /// After sending: the TV may have acted on it.
+    Failed(String),
 }
 
 enum Failure {
@@ -261,8 +356,9 @@ struct Session {
 }
 
 impl Session {
-    fn open(key_path: &Path, status: &mpsc::Sender<Status>) -> Result<Self, Failure> {
-        let mut control = Socket::connect(ADDRESS, "/")?;
+    /// Registers with the saved key; `prompted` runs when the TV shows its Allow prompt.
+    fn open(address: &str, key_path: &Path, prompted: &mut dyn FnMut()) -> Result<Self, Failure> {
+        let mut control = Socket::connect(address, "/")?;
         let saved = std::fs::read_to_string(key_path).ok();
         let mut payload = serde_json::json!({
             "forcePairing": false,
@@ -301,9 +397,7 @@ impl Session {
                     break;
                 }
                 // The TV is showing its Allow prompt.
-                Some("response") if message["payload"]["pairingType"] == "PROMPT" => {
-                    let _ = status.send(Status::Confirm);
-                }
+                Some("response") if message["payload"]["pairingType"] == "PROMPT" => prompted(),
                 Some("error") => {
                     let error = message["error"].as_str().unwrap_or_default();
                     return Err(if error.contains("denied") || error.contains("403") {
@@ -331,7 +425,7 @@ impl Session {
         let socket = reply["payload"]["socketPath"]
             .as_str()
             .ok_or_else(|| Failure::Other("No pointer input socket".into()))?;
-        session.pointer = Some(Socket::connect(ADDRESS, &socket_path(socket))?);
+        session.pointer = Some(Socket::connect(address, &socket_path(socket))?);
         Ok(session)
     }
 
@@ -359,11 +453,15 @@ impl Session {
         }
     }
 
-    fn run(&mut self, command: &Command) -> Result<(), String> {
+    fn run(&mut self, command: &Command) -> Result<(), Run> {
         let pointer_open = self.pointer.as_ref().is_some_and(Socket::idle_and_open);
         if !self.control.idle_and_open() || !pointer_open {
-            return Err("Remote interface connection went stale".into());
+            return Err(Run::Unsent("Remote interface connection went stale".into()));
         }
+        self.send(command).map_err(Run::Failed)
+    }
+
+    fn send(&mut self, command: &Command) -> Result<(), String> {
         match command {
             Command::Button(name) => self
                 .pointer
@@ -403,7 +501,7 @@ impl Session {
                 let _ = reply.send(reading(&audio["payload"], &power["payload"]));
                 Ok(())
             }
-            Command::Enable(_) => Ok(()),
+            Command::Wake => Ok(()),
         }
     }
 }

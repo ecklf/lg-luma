@@ -129,3 +129,147 @@ fn readings_understand_nested_and_flat_volume_answers() {
         }
     );
 }
+
+/// A stand-in for the TV's remote interface: accepts one WebSocket connection.
+fn accept(listener: &TcpListener) -> (std::net::TcpStream, BufReader<std::net::TcpStream>) {
+    let (stream, _) = listener.accept().unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" {
+            break;
+        }
+    }
+    let mut writer = stream.try_clone().unwrap();
+    writer
+        .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+        .unwrap();
+    (stream, reader)
+}
+
+/// One masked client frame, as text.
+fn receive(reader: &mut BufReader<std::net::TcpStream>) -> serde_json::Value {
+    let mut head = [0; 2];
+    reader.read_exact(&mut head).unwrap();
+    let length = match head[1] & 0x7f {
+        126 => {
+            let mut bytes = [0; 2];
+            reader.read_exact(&mut bytes).unwrap();
+            usize::from(u16::from_be_bytes(bytes))
+        }
+        length => usize::from(length),
+    };
+    let mut mask = [0; 4];
+    reader.read_exact(&mut mask).unwrap();
+    let mut payload = vec![0; length];
+    reader.read_exact(&mut payload).unwrap();
+    for (index, byte) in payload.iter_mut().enumerate() {
+        *byte ^= mask[index % 4];
+    }
+    serde_json::from_slice(&payload).unwrap()
+}
+
+fn reply(mut stream: &std::net::TcpStream, message: &serde_json::Value) {
+    let text = message.to_string();
+    let mut frame = vec![0x81];
+    if text.len() < 126 {
+        frame.push(text.len() as u8);
+    } else {
+        frame.push(126);
+        frame.extend_from_slice(&(text.len() as u16).to_be_bytes());
+    }
+    frame.extend_from_slice(text.as_bytes());
+    stream.write_all(&frame).unwrap();
+}
+
+fn fake_tv() -> (TcpListener, &'static str, std::path::PathBuf) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address: &'static str =
+        Box::leak(listener.local_addr().unwrap().to_string().into_boxed_str());
+    let key = std::env::temp_dir().join(format!(
+        "luma-tv-remote-key-{}-{}",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    ));
+    let _ = std::fs::remove_file(&key);
+    (listener, address, key)
+}
+
+fn next_status(service: &Service) -> Status {
+    service
+        .receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("status")
+}
+
+#[test]
+fn an_unanswered_allow_prompt_does_not_stay_on_the_page() {
+    let (listener, address, key) = fake_tv();
+    let tv = thread::spawn(move || {
+        let (stream, mut reader) = accept(&listener);
+        assert_eq!(receive(&mut reader)["type"], "register");
+        reply(
+            &stream,
+            &serde_json::json!({ "type": "response", "id": "register", "payload": { "pairingType": "PROMPT" } }),
+        );
+        // Nobody answers; the TV closes the prompt.
+        stream.shutdown(std::net::Shutdown::Both).unwrap();
+    });
+    let mut service = Service::at(address, key.clone(), true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Confirm);
+    assert_eq!(next_status(&service), Status::Unavailable);
+    tv.join().unwrap();
+    let _ = std::fs::remove_file(key);
+}
+
+#[test]
+fn typed_text_is_not_sent_twice_when_the_reply_is_lost() {
+    let (listener, address, key) = fake_tv();
+    let tv = thread::spawn(move || {
+        let (control, mut reader) = accept(&listener);
+        assert_eq!(receive(&mut reader)["type"], "register");
+        reply(
+            &control,
+            &serde_json::json!({ "type": "registered", "id": "register", "payload": { "client-key": "k" } }),
+        );
+        let request = receive(&mut reader);
+        assert!(
+            request["uri"]
+                .as_str()
+                .unwrap()
+                .ends_with("getPointerInputSocket")
+        );
+        reply(
+            &control,
+            &serde_json::json!({ "type": "response", "id": request["id"], "payload": { "socketPath": "ws://tv:3001/pointer" } }),
+        );
+        let (pointer, _) = accept(&listener);
+        // The text arrives, then the connection drops before the TV answers.
+        let request = receive(&mut reader);
+        assert!(request["uri"].as_str().unwrap().ends_with("insertText"));
+        control.shutdown(std::net::Shutdown::Both).unwrap();
+        pointer.shutdown(std::net::Shutdown::Both).unwrap();
+        // No second connection comes to send the text again.
+        listener.set_nonblocking(true).unwrap();
+        thread::sleep(std::time::Duration::from_millis(500));
+        listener.accept().is_err()
+    });
+    let mut service = Service::at(address, key.clone(), true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Ready);
+    service.send(Command::Text("hello".into()));
+    assert!(tv.join().unwrap(), "the text was sent again");
+    let _ = std::fs::remove_file(key);
+}
+
+#[test]
+fn commands_wait_in_a_bounded_queue() {
+    let (_listener, address, key) = fake_tv();
+    let service = Service::at(address, key, false);
+    // However far behind the TV's interface is, sending never holds up the launcher.
+    for _ in 0..QUEUE * 4 {
+        service.send(Command::Button("UP"));
+    }
+}

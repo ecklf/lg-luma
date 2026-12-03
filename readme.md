@@ -380,7 +380,8 @@ The page uses plain HTTP, because the TV has no certificate a browser would trus
 self-signed one would show a warning on every new device. Anyone who can read your home network's
 traffic could copy a device's cookie, so use web access only on a network you trust, such as
 your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
-on the TV; its cookie stops working at once.
+on the TV; its cookie stops working at once. With **Control the whole TV** on, such a cookie could
+also operate the TV itself, so leave that switch off unless you use it.
 
 ## Development
 
