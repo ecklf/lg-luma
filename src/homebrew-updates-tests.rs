@@ -142,3 +142,11 @@ fn the_worker_stays_idle_outside_tv_runs() {
     worker.set_enabled(true);
     assert!(worker.receiver.try_recv().is_err());
 }
+
+#[test]
+fn the_webos_release_is_read_from_nyx() {
+    let info = br#"{"core_os_release": "5.6.2-21", "webos_name": "webOS TV Lite", "webos_release": "5.6.2"}"#;
+    assert_eq!(release_from_os_info(info).as_deref(), Some("5.6.2"));
+    assert_eq!(release_from_os_info(br#"{"webos_release": ""}"#), None);
+    assert_eq!(release_from_os_info(b"not json"), None);
+}

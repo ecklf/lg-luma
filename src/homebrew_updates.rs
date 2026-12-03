@@ -169,6 +169,25 @@ pub fn installed(root: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The TV's webOS release (such as 5.6.2). Luma's jail has nyx's `os_info.json` but not
+/// `/etc/starfish-release`, which the helper reads as root.
+fn webos_release() -> Option<String> {
+    fs::read("/var/run/nyx/os_info.json")
+        .ok()
+        .and_then(|bytes| release_from_os_info(&bytes))
+        .or_else(|| {
+            fs::read_to_string("/etc/starfish-release")
+                .ok()
+                .and_then(|text| luma_tv_helper::app_update::webos_release(&text))
+        })
+}
+
+fn release_from_os_info(bytes: &[u8]) -> Option<String> {
+    let info: Value = serde_json::from_slice(bytes).ok()?;
+    let release = info["webos_release"].as_str()?;
+    luma_tv_helper::app_update::valid_version(release).then(|| release.to_owned())
+}
+
 fn fetch_repo(agent: &ureq::Agent) -> Result<BTreeMap<String, Package>, String> {
     let mut response = agent
         .get(REPO)
@@ -231,9 +250,7 @@ fn run(enabled: &AtomicBool, events: &Sender<Event>) {
             continue;
         }
         next = Instant::now() + INTERVAL;
-        let release = fs::read_to_string("/etc/starfish-release")
-            .ok()
-            .and_then(|text| luma_tv_helper::app_update::webos_release(&text));
+        let release = webos_release();
         match fetch_repo(&agent) {
             Ok(repo) => {
                 for update in due(&installed(Path::new(APPS)), &repo, release.as_deref()) {
