@@ -130,6 +130,7 @@ impl Client {
             return self.lookup(id, to);
         }
         let key = location.key();
+        let target = to.geocoding_code();
         let mut tried = Vec::new();
         for language in [from, to, Language::En] {
             let code = language.geocoding_code();
@@ -141,19 +142,24 @@ impl Client {
                 &self.geocoding,
                 &[
                     ("name", location.name.trim()),
-                    ("count", "6"),
+                    ("count", "20"),
                     ("language", code),
                     ("format", "json"),
                 ],
             )?;
-            let id = found["results"].as_array().and_then(|places| {
+            let matched = found["results"].as_array().and_then(|places| {
                 places
                     .iter()
-                    .find(|place| Location::parse(place).is_some_and(|p| p.key() == key))
-                    .and_then(|place| place["id"].as_u64())
+                    .filter_map(Location::parse)
+                    .find(|place| place.key() == key)
             });
-            if let Some(id) = id {
-                return self.lookup(id, to);
+            if let Some(place) = matched {
+                if code == target {
+                    return Ok(Some(place));
+                }
+                if let Some(id) = place.id {
+                    return self.lookup(id, to);
+                }
             }
         }
         Ok(None)
@@ -540,15 +546,19 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 
-    /// Serves canned Open-Meteo answers on loopback, chosen by request path and query.
-    fn serve(answers: Vec<(&'static str, &'static str)>) -> String {
+    /// Serves canned Open-Meteo answers on loopback, chosen by request path and query,
+    /// and records every incoming request line.
+    fn serve(answers: Vec<(&'static str, &'static str)>) -> (String, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = requests.clone();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
+                recorded.lock().unwrap().push(line.clone());
                 let body = answers
                     .iter()
                     .find(|(needle, _)| line.contains(needle))
@@ -561,16 +571,19 @@ mod tests {
                 );
             }
         });
-        format!("http://{address}")
+        (format!("http://{address}"), requests)
     }
 
     #[test]
     fn rename_finds_the_place_in_its_own_language_and_looks_its_id_up() {
         // The English search finds nothing; the German one finds the id, which gives English names.
-        let server = serve(vec![
-            ("language=en&format", r#"{"generationtime_ms":0.1}"#),
+        let (server, requests) = serve(vec![
             (
-                "language=de&format",
+                "/v1/search?name=K%C3%B6ln&count=20&language=en&format=json",
+                r#"{"generationtime_ms":0.1}"#,
+            ),
+            (
+                "/v1/search?name=K%C3%B6ln&count=20&language=de&format=json",
                 r#"{"results":[{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}]}"#,
             ),
             (
@@ -610,6 +623,23 @@ mod tests {
             )
         );
         assert_eq!(renamed.key(), saved.key());
+
+        // When the fallback search matches in the target language, return it directly without /v1/get.
+        requests.lock().unwrap().clear();
+        let direct = client
+            .rename(&saved, Language::Fr, Language::De)
+            .unwrap()
+            .expect("found directly in target language");
+        assert_eq!((direct.name.as_str(), direct.id), ("Köln", Some(2886242)));
+        assert!(
+            !requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("/v1/get")),
+            "matching in the target language must skip /v1/get"
+        );
+
         let elsewhere = Location {
             latitude: 50.,
             ..saved.clone()
@@ -620,7 +650,8 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        // With the id saved, no name search: a name no search finds still renames.
+        // With the id saved, no name search: /v1/search must not be called at all.
+        requests.lock().unwrap().clear();
         let unsearchable = Location {
             name: "nowhere".into(),
             id: Some(2886242),
@@ -631,17 +662,34 @@ mod tests {
             .unwrap()
             .expect("looked up by id");
         assert_eq!(renamed.name, "Cologne");
+        assert!(
+            !requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("/v1/search")),
+            "saved id must not call /v1/search"
+        );
         // Traditional Chinese uses the shared Open-Meteo geocoding locale ("zh").
+        requests.lock().unwrap().clear();
         let chinese = client
             .rename(&unsearchable, Language::En, Language::ZhTw)
             .unwrap()
             .expect("looked up with geocoding_code");
         assert_eq!(chinese.name, "科隆");
+        assert!(
+            !requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("/v1/search")),
+            "saved id must not call /v1/search"
+        );
     }
 
     #[test]
     fn rename_worker_handles_multiple_widgets_without_dropping_either() {
-        let server = serve(vec![
+        let (server, _) = serve(vec![
             (
                 "/v1/get?id=2886242&language=de",
                 r#"{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}"#,

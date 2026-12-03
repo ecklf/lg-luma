@@ -2170,7 +2170,11 @@ fn run() -> Result<(), String> {
                 (action == "await-search" && state.weather.searching)
                     || (action == "await-weather"
                         && (state.weather.fetching()
-                            || state.extra_weather.iter().any(weather::Weather::fetching)))
+                            || state.weather.renaming()
+                            || state
+                                .extra_weather
+                                .iter()
+                                .any(|weather| weather.fetching() || weather.renaming())))
                     || (action == "await-recents" && state.recents.pending.is_some())
                     || (action == "await-upload"
                         && matches!(state.overlay, Some(Overlay::WallpaperUpload))

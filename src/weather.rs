@@ -277,6 +277,9 @@ impl Weather {
     pub fn fetching(&self) -> bool {
         self.pending.is_some()
     }
+    pub fn renaming(&self) -> bool {
+        self.rename.is_some()
+    }
     pub fn edit(&mut self, query: String) {
         self.query = query
             .chars()
