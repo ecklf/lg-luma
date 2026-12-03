@@ -200,7 +200,7 @@ fn ui_sounds_default_off_and_toggle_without_moving_controls() {
     assert!(!Preferences::default().ui_sounds);
     let legacy: Preferences = serde_json::from_value(json!({"hour_24": true})).unwrap();
     assert!(!legacy.ui_sounds);
-    assert!(legacy.hour_24);
+    assert_eq!(legacy.hour_24, Some(true));
     for pointer in [false, true] {
         let mut state = ready();
         state.open(2);
@@ -1136,7 +1136,7 @@ fn greeting_names_are_sanitized_and_limited_without_changing_unrelated_preferenc
         serde_json::from_value(json!({"greeting_name":"  A\nna\t  ", "hour_24":true})).unwrap();
     preferences.sanitize();
     assert_eq!(preferences.greeting_name, "Ana");
-    assert!(preferences.hour_24);
+    assert_eq!(preferences.hour_24, Some(true));
     preferences.greeting_name = "明".repeat(100);
     preferences.sanitize();
     assert_eq!(
@@ -1299,7 +1299,7 @@ fn clock_choices_only_highlight_focus_while_preserving_saved_checkmarks() {
         assert_eq!(highlighted, vec![focused.rect.y]);
         let checks = scene.draw.iter().filter(|draw| matches!(draw, crate::renderer::Draw::TintedImage(path, ..) if path.ends_with("check.lvec"))).count();
         assert_eq!(checks, 1);
-        assert!(!state.preferences.hour_24);
+        assert!(!state.hour_24_clock());
         assert!(state.preferences.show_seconds);
     }
 }
@@ -1325,7 +1325,8 @@ fn clock_format_subpage_saves_and_restores_its_parent_row() {
     assert_eq!(state.focus, Target::Choice(0));
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.activate(), vec![Effect::Save]);
-    assert!(state.preferences.hour_24);
+    assert_eq!(state.preferences.hour_24, Some(true));
+    assert!(state.hour_24_clock());
     assert!(!state.preferences.show_seconds);
     assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
     assert_eq!(state.focus, Target::ClockFormat);
@@ -1345,7 +1346,7 @@ fn clock_format_subpage_saves_and_restores_its_parent_row() {
 #[test]
 fn time_format_selects_seconds_without_changing_the_hour_format() {
     let mut state = ready();
-    state.preferences.hour_24 = true;
+    state.preferences.hour_24 = Some(true);
     state.open(2);
     state.focus = Target::Setting(1);
     state.direction(Direction::Right, &controls(&state));
@@ -1365,7 +1366,7 @@ fn time_format_selects_seconds_without_changing_the_hour_format() {
     assert_eq!(state.focus, Target::Choice(1));
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(state.preferences.show_seconds);
-    assert!(state.preferences.hour_24);
+    assert!(state.hour_24_clock());
     assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
     assert_eq!(state.focus, Target::ClockTimeFormat);
     state.activate();
@@ -1377,7 +1378,7 @@ fn time_format_selects_seconds_without_changing_the_hour_format() {
     state.direction(Direction::Up, &controls(&state));
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(!state.preferences.show_seconds);
-    assert!(state.preferences.hour_24);
+    assert!(state.hour_24_clock());
     state.back();
     assert!(state.subpage.is_none());
     assert_eq!(state.focus, Target::Setting(1));
@@ -3422,11 +3423,7 @@ fn clock_stays_readable_with_combined_greeting_and_no_input_descriptions() {
         state.preferences.language = language;
         let rendered = scene(&state);
         let now = time::OffsetDateTime::UNIX_EPOCH;
-        let label = language.clock(
-            now,
-            state.preferences.hour_24,
-            state.preferences.show_seconds,
-        );
+        let label = language.clock(now, state.hour_24_clock(), state.preferences.show_seconds);
         assert!(rendered.draw.iter().any(|draw| matches!(draw,
             Draw::Text(text, rect, style, ..) if text == &label && style.size == 24. && rect.h >= 24.
         )));
@@ -4199,4 +4196,174 @@ fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
             > 3
     );
     assert!(last_shadow < last_face && last_face < first_logo);
+}
+
+#[test]
+fn the_clock_follows_the_language_until_a_format_is_chosen() {
+    use crate::i18n::Language;
+    let mut state = ready();
+    assert!(!state.hour_24_clock(), "English: 12 hours");
+    state.preferences.language = Language::De;
+    assert!(state.hour_24_clock(), "German: 24 hours");
+    state.preferences.hour_24 = Some(false);
+    assert!(!state.hour_24_clock(), "a chosen format wins");
+    state.preferences.language = Language::En;
+    state.preferences.hour_24 = Some(true);
+    assert!(state.hour_24_clock());
+
+    // Saved preferences keep their choice; files without one follow the language.
+    let saved_12: Preferences =
+        serde_json::from_str(r#"{"hour_24": false, "language": "de"}"#).unwrap();
+    assert_eq!(saved_12.hour_24, Some(false));
+    let saved_24: Preferences =
+        serde_json::from_str(r#"{"hour_24": true, "language": "en"}"#).unwrap();
+    assert_eq!(saved_24.hour_24, Some(true));
+    let fresh: Preferences = serde_json::from_str(r#"{"language": "de"}"#).unwrap();
+    assert!(fresh.hour_24.is_none());
+    assert!(State::new(fresh.clone()).hour_24_clock());
+    assert!(!serde_json::to_string(&fresh).unwrap().contains("hour_24"));
+}
+
+#[test]
+fn the_clock_follows_the_tv_region_before_the_language() {
+    use crate::i18n::Language;
+    use crate::model::tv_hour_24;
+    let regions = crate::model::TWELVE_HOUR_REGIONS;
+    assert!(
+        regions.windows(2).all(|pair| pair[0] < pair[1]),
+        "sorted for binary_search"
+    );
+    let locales =
+        |fmt: &str, ui: &str| json!({"clock": "locale", "locales": {"FMT": fmt, "UI": ui}});
+    assert_eq!(tv_hour_24(&locales("en-GB", "de-DE")), Some(true));
+    assert_eq!(tv_hour_24(&locales("en-US", "en-US")), Some(false));
+    assert_eq!(
+        tv_hour_24(&locales("en-AU", "de-DE")),
+        Some(false),
+        "FMT wins over UI"
+    );
+    assert_eq!(tv_hour_24(&locales("zh-Hans-CN", "zh-Hans-CN")), Some(true));
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"UI": "en-CA"}})),
+        Some(false)
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"clock": "24", "locales": {"FMT": "en-US"}})),
+        Some(true)
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"clock": "12", "locales": {"FMT": "de-DE"}})),
+        Some(false)
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "en"}})),
+        None,
+        "no region"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("en", "en-GB")),
+        Some(true),
+        "UI's region when FMT names none"
+    );
+    for region in ["MX", "CO", "CR", "KR", "TW", "EG"] {
+        assert_eq!(
+            tv_hour_24(&locales(&format!("es-{region}"), "de-DE")),
+            Some(false),
+            "{region} uses 12-hour"
+        );
+    }
+    for region in ["GB", "DE", "BR", "JP", "CN", "ZA"] {
+        assert_eq!(
+            tv_hour_24(&locales(&format!("en-{region}"), "en-US")),
+            Some(true),
+            "{region} uses 24-hour"
+        );
+    }
+    assert_eq!(tv_hour_24(&json!({})), None);
+
+    // Real webOS 5.6.2 reply: FMT is en-GB, clock is "locale" -> 24-hour.
+    let webos5_reply = json!({
+        "settings": {
+            "localeInfo": {
+                "locales": {"UI": "de-DE", "TV": "en-GB", "FMT": "en-GB"},
+                "clock": "locale"
+            }
+        },
+        "returnValue": true
+    });
+    let webos5_clock = tv_hour_24(
+        webos5_reply
+            .get("settings")
+            .unwrap()
+            .get("localeInfo")
+            .unwrap(),
+    );
+    assert_eq!(webos5_clock, Some(true));
+
+    // TV value beats the language and is kept runtime-only (never saved to preferences).
+    let mut state = ready();
+    state.preferences = serde_json::from_str(r#"{"language": "en"}"#).unwrap();
+    assert!(!state.hour_24_clock(), "before TV reply, English uses 12h");
+    state.dirty = false;
+    state.tv_clock_response(webos5_clock);
+    assert!(state.dirty);
+    assert!(
+        state.hour_24_clock(),
+        "an English UI on a British TV: 24 hours"
+    );
+    assert!(
+        state.preferences.hour_24.is_none(),
+        "runtime TV value must not be written into preferences"
+    );
+    assert!(
+        !serde_json::to_string(&state.preferences)
+            .unwrap()
+            .contains("hour_24"),
+        "serialized preferences omit runtime TV value"
+    );
+
+    // German UI with a 12-hour TV: TV value beats the language too.
+    state.preferences.language = Language::De;
+    state.tv_clock_response(tv_hour_24(&locales("en-US", "en-US")));
+    assert!(!state.hour_24_clock(), "TV 12h beats German fallback");
+    assert!(state.preferences.hour_24.is_none());
+
+    // Header clock, Clock subpage value, and ClockFormat focus all use the runtime TV value.
+    state.preferences.language = Language::En;
+    state.tv_clock_response(Some(true));
+    let home = scene(&state);
+    let expected_24 = Language::En.clock(time::OffsetDateTime::UNIX_EPOCH, true, false);
+    assert!(home.draw.iter().any(|draw| matches!(
+        draw,
+        crate::renderer::Draw::Text(text, ..) if text == &expected_24
+    )));
+    state.open(2);
+    state.focus = Target::Setting(1);
+    state.activate();
+    assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
+    assert!(scene(&state).draw.iter().any(|draw| matches!(
+        draw,
+        crate::renderer::Draw::Text(text, ..) if text == "24-hour"
+    )));
+    state.activate();
+    assert_eq!(state.subpage, Some(crate::state::Subpage::ClockFormat));
+    assert_eq!(state.focus, Target::Choice(1));
+
+    // Choosing 12-hour in Settings stores Some(false) and beats the TV value.
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.preferences.hour_24, Some(false));
+    assert!(!state.hour_24_clock(), "chosen 12h beats TV 24h");
+    assert!(
+        serde_json::to_string(&state.preferences)
+            .unwrap()
+            .contains("\"hour_24\":false")
+    );
+
+    // A saved choice beats any TV value without marking dirty.
+    state.preferences.hour_24 = Some(true);
+    state.dirty = false;
+    state.tv_clock_response(Some(false));
+    assert!(state.hour_24_clock(), "chosen 24h beats TV 12h");
+    assert!(!state.dirty);
 }

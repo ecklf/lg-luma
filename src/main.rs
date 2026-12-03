@@ -914,6 +914,7 @@ fn run() -> Result<(), String> {
         &webhook_service,
         &updates,
     );
+    platform.send(Request::Clock);
     startup_stage("preferences and workers");
 
     // The first scene's images need no GL context: decode them on other cores while SDL,
@@ -1467,6 +1468,7 @@ fn run() -> Result<(), String> {
                         initial_focus = false;
                     }
                 }
+                Response::Clock(hour_24) => state.tv_clock_response(hour_24),
                 Response::Inputs(result) => {
                     if let Err(error) = input_refresh.completed(Instant::now(), result) {
                         eprintln!("Luma input refresh: {error}");

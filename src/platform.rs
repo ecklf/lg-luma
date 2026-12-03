@@ -238,6 +238,7 @@ pub fn redirect_to_home() -> Result<bool, String> {
 
 pub enum Request {
     Refresh,
+    Clock,
     RefreshInputs,
     Launch(String),
     Uninstall(String),
@@ -250,6 +251,7 @@ pub enum Request {
 }
 pub enum Response {
     Inventory(Result<(Inventory, Option<String>), String>),
+    Clock(Option<bool>),
     Inputs(Result<Vec<Input>, String>),
     Launched {
         id: String,
@@ -350,6 +352,7 @@ impl Platform {
                     } else {
                         Ok((desktop_inventory.clone(), None))
                     }),
+                    Request::Clock => Response::Clock(if webos { tv_clock() } else { None }),
                     Request::RefreshInputs => Response::Inputs(if webos {
                         input_inventory(&mut storage)
                     } else {
@@ -700,19 +703,23 @@ fn inventory_read_with_payload(uri: &str, field: &str, payload: Value) -> Result
     // Fixed inventory commands use Homebrew's elevated service.
     // Use the same one-reply invocation as the web launcher, without guessing
     // CLI behavior from a firmware-version string.
-    let payload = payload.to_string().replace('\'', "'\\''");
-    let command = format!(
-        "if [ \"$(id -u)\" = 0 ]; then /usr/bin/luna-send -n 1 -w 4000 {uri} '{payload}'; else printf '%s\\n' '{{\"returnValue\":false,\"errorText\":\"Homebrew Channel needs root access\"}}'; fi"
-    );
-    let envelope = call(
-        "luna://org.webosbrew.hbchannel.service/exec",
-        json!({"command": command}),
-    )?;
+    let envelope = hbchannel_exec_luna(uri, &payload)?;
     inventory_payload(&envelope, field).map_err(|error| {
         let error = format!("{uri}: {error}");
         eprintln!("Luma TV inventory: {error}");
         error
     })
+}
+
+fn hbchannel_exec_luna(uri: &str, payload: &Value) -> Result<Value, String> {
+    let payload = payload.to_string().replace('\'', "'\\''");
+    let command = format!(
+        "if [ \"$(id -u)\" = 0 ]; then /usr/bin/luna-send -n 1 -w 4000 {uri} '{payload}'; else printf '%s\\n' '{{\"returnValue\":false,\"errorText\":\"Homebrew Channel needs root access\"}}'; fi"
+    );
+    call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        json!({"command": command}),
+    )
 }
 
 pub fn read_app_icons(source: &app_artwork::Source) -> Result<Vec<Vec<u8>>, String> {
@@ -824,20 +831,26 @@ fn command_reply(envelope: &Value) -> Result<Value, String> {
     checked_response(response)
 }
 
+/// The TV's clock format. webOS 4 lets public apps read `localeInfo`; where a firmware
+/// does not, Homebrew's elevated service asks instead.
+fn tv_clock() -> Option<bool> {
+    let uri = "luna://com.webos.settingsservice/getSystemSettings";
+    let payload = json!({"keys": ["localeInfo"]});
+    let reply =
+        call(uri, payload.clone()).or_else(|_| command_reply(&hbchannel_exec_luna(uri, &payload)?));
+    let clock = reply
+        .ok()
+        .and_then(|reply| crate::model::tv_hour_24(reply.get("settings")?.get("localeInfo")?));
+    eprintln!("Luma TV clock: {clock:?}");
+    clock
+}
+
 fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, payload) = command.request()?;
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
     // of mutations after an ambiguous timeout. LG owns close/keep-alive policy.
-    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let command = format!(
-        "if [ \"$(id -u)\" = 0 ]; then /usr/bin/luna-send -n 1 -w 4000 {uri} {}; else printf '%s\\n' '{{\"returnValue\":false,\"errorText\":\"Homebrew Channel needs root access\"}}'; fi",
-        quote(&payload.to_string())
-    );
-    let envelope = call(
-        "luna://org.webosbrew.hbchannel.service/exec",
-        json!({"command": command}),
-    )?;
+    let envelope = hbchannel_exec_luna(uri, &payload)?;
     command_reply(&envelope)
 }
 

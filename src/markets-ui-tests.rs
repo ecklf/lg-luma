@@ -355,7 +355,7 @@ fn market_defaults_and_corrupt_settings_preserve_existing_preferences() {
         serde_json::from_value(json!({"crypto":null,"stocks":{"symbol":42},"hour_24":true}))
             .unwrap();
     preferences.sanitize();
-    assert!(preferences.hour_24);
+    assert_eq!(preferences.hour_24, Some(true));
     assert!(!preferences.crypto.enabled && !preferences.stocks.enabled);
     preferences.crypto.enabled = true;
     preferences.stocks.enabled = true;
