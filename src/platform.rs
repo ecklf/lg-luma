@@ -831,16 +831,31 @@ fn command_reply(envelope: &Value) -> Result<Value, String> {
     checked_response(response)
 }
 
+fn read_tv_clock(
+    direct: impl FnOnce() -> Result<Value, String>,
+    elevated: impl FnOnce() -> Result<Value, String>,
+) -> Option<bool> {
+    let locale_info = |reply: Result<Value, String>| {
+        reply
+            .ok()?
+            .get("settings")?
+            .get("localeInfo")
+            .filter(|info| info.is_object())
+            .cloned()
+    };
+    let info = locale_info(direct()).or_else(|| locale_info(elevated()))?;
+    crate::model::tv_hour_24(&info)
+}
+
 /// The TV's clock format. webOS 4 lets public apps read `localeInfo`; where a firmware
-/// does not, Homebrew's elevated service asks instead.
+/// does not (or omits `settings.localeInfo`), Homebrew's elevated service asks instead.
 fn tv_clock() -> Option<bool> {
     let uri = "luna://com.webos.settingsservice/getSystemSettings";
     let payload = json!({"keys": ["localeInfo"]});
-    let reply =
-        call(uri, payload.clone()).or_else(|_| command_reply(&hbchannel_exec_luna(uri, &payload)?));
-    let clock = reply
-        .ok()
-        .and_then(|reply| crate::model::tv_hour_24(reply.get("settings")?.get("localeInfo")?));
+    let clock = read_tv_clock(
+        || call(uri, payload.clone()),
+        || command_reply(&hbchannel_exec_luna(uri, &payload)?),
+    );
     eprintln!("Luma TV clock: {clock:?}");
     clock
 }
@@ -1068,5 +1083,92 @@ mod home_identity_tests {
     fn both_home_variants_are_hidden_from_application_inventory() {
         let raw = json!([{"id":HOME_ID,"title":"Home","visible":true}, {"id":FULL_HOME_ID,"title":"Home","visible":true}]);
         assert!(normalize_apps(&raw).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tv_clock_tests {
+    use super::*;
+
+    #[test]
+    fn falls_back_to_elevated_when_direct_fails_or_omits_locale_info() {
+        let british = || {
+            Ok(json!({
+                "settings": {
+                    "localeInfo": {
+                        "locales": {"UI": "de-DE", "FMT": "en-GB"},
+                        "clock": "locale"
+                    }
+                },
+                "returnValue": true
+            }))
+        };
+
+        // Direct reply with localeInfo does not call the elevated fallback.
+        let mut elevated_called = false;
+        assert_eq!(
+            read_tv_clock(british, || {
+                elevated_called = true;
+                Err("unexpected".into())
+            }),
+            Some(true)
+        );
+        assert!(!elevated_called);
+
+        // Direct error falls back to elevated.
+        let mut elevated_called = false;
+        assert_eq!(
+            read_tv_clock(
+                || Err("denied".into()),
+                || {
+                    elevated_called = true;
+                    british()
+                }
+            ),
+            Some(true)
+        );
+        assert!(elevated_called);
+
+        // Direct reply succeeding without settings.localeInfo also falls back to elevated.
+        for missing in [
+            json!({"settings": {}, "returnValue": true}),
+            json!({"settings": {"localeInfo": null}, "returnValue": true}),
+            json!({"returnValue": true}),
+        ] {
+            let mut elevated_called = false;
+            assert_eq!(
+                read_tv_clock(
+                    || Ok(missing),
+                    || {
+                        elevated_called = true;
+                        british()
+                    }
+                ),
+                Some(true)
+            );
+            assert!(elevated_called);
+        }
+
+        // Direct reply with an explicit localeInfo object that names no region does not call elevated.
+        let mut elevated_called = false;
+        assert_eq!(
+            read_tv_clock(
+                || Ok(
+                    json!({"settings": {"localeInfo": {"locales": {"FMT": "en"}}}, "returnValue": true})
+                ),
+                || {
+                    elevated_called = true;
+                    british()
+                }
+            ),
+            None
+        );
+        assert!(!elevated_called);
+
+        // Both failing yields None.
+        assert_eq!(
+            read_tv_clock(|| Err("denied".into()), || Err("hbchannel down".into())),
+            None
+        );
     }
 }

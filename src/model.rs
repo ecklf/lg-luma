@@ -1309,6 +1309,17 @@ pub(crate) const TWELVE_HOUR_REGIONS: [&str; 99] = [
     "VU", "WS", "YE",
 ];
 
+fn locale_region(tag: &str) -> Option<&str> {
+    let base = tag.split(['.', '@']).next()?;
+    let mut subtags = base.split(['-', '_']);
+    if subtags.next().is_none_or(str::is_empty) {
+        return None;
+    }
+    subtags
+        .take_while(|subtag| subtag.len() != 1)
+        .find(|subtag| subtag.len() == 2 && subtag.bytes().all(|b| b.is_ascii_uppercase()))
+}
+
 /// The clock format in the TV's `localeInfo` setting: webOS's own 12/24 choice, else the
 /// region of the formatting locale (`FMT`, which can differ from the menu language), else
 /// of the menu locale, whichever first names a region. None when neither does.
@@ -1319,14 +1330,8 @@ pub fn tv_hour_24(locale_info: &serde_json::Value) -> Option<bool> {
         _ => {}
     }
     let locales = locale_info.get("locales")?;
-    // "en-GB", "zh-Hans-CN": the region is the last subtag, two capital letters.
-    let region = ["FMT", "UI"].iter().find_map(|key| {
-        locales
-            .get(key)?
-            .as_str()?
-            .rsplit(['-', '_'])
-            .next()
-            .filter(|region| region.len() == 2 && region.bytes().all(|b| b.is_ascii_uppercase()))
-    })?;
+    let region = ["FMT", "UI"]
+        .iter()
+        .find_map(|key| locale_region(locales.get(key)?.as_str()?))?;
     Some(TWELVE_HOUR_REGIONS.binary_search(&region).is_err())
 }

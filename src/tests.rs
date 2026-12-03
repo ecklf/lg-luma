@@ -4265,6 +4265,51 @@ fn the_clock_follows_the_tv_region_before_the_language() {
         Some(true),
         "UI's region when FMT names none"
     );
+    assert_eq!(
+        tv_hour_24(&locales("en-US-u-ca-gregory", "de-DE")),
+        Some(false),
+        "region before -u- extension"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("ca-ES-valencia", "en-US")),
+        Some(true),
+        "region before variant subtag"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("en-GB.UTF-8", "en-US")),
+        Some(true),
+        "strip codeset suffix"
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "EN"}})),
+        None,
+        "bare tag without separator has no region"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("zh-Hans-TW", "de-DE")),
+        Some(false),
+        "region after script subtag"
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "en-u-rg-GB"}})),
+        None,
+        "stop at singleton extension"
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "es-419"}})),
+        None,
+        "UN M.49 numeric region counts as no region"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("es-419", "es-MX")),
+        Some(false),
+        "UI fallback after UN M.49 numeric region in FMT"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("de_DE@euro", "en-US")),
+        Some(true),
+        "strip modifier suffix"
+    );
     for region in ["MX", "CO", "CR", "KR", "TW", "EG"] {
         assert_eq!(
             tv_hour_24(&locales(&format!("es-{region}"), "de-DE")),
@@ -4328,6 +4373,12 @@ fn the_clock_follows_the_tv_region_before_the_language() {
     assert!(!state.hour_24_clock(), "TV 12h beats German fallback");
     assert!(state.preferences.hour_24.is_none());
 
+    // A transient failure (None) preserves the last known TV value.
+    state.dirty = false;
+    state.tv_clock_response(None);
+    assert!(!state.dirty);
+    assert!(!state.hour_24_clock(), "last known TV 12h is preserved");
+
     // Header clock, Clock subpage value, and ClockFormat focus all use the runtime TV value.
     state.preferences.language = Language::En;
     state.tv_clock_response(Some(true));
@@ -4366,4 +4417,37 @@ fn the_clock_follows_the_tv_region_before_the_language() {
     state.tv_clock_response(Some(false));
     assert!(state.hour_24_clock(), "chosen 24h beats TV 12h");
     assert!(!state.dirty);
+}
+
+#[test]
+fn tv_clock_refresh_requests_only_on_webos_when_unset_and_one_at_a_time() {
+    let mut refresh = crate::TvClockRefresh::default();
+    assert!(!refresh.start(false, None), "desktop never requests");
+    assert!(
+        !refresh.start(true, Some(false)),
+        "saved 12h skips TV request"
+    );
+    assert!(
+        !refresh.start(true, Some(true)),
+        "saved 24h skips TV request"
+    );
+
+    assert!(
+        refresh.start(true, None),
+        "webOS with unset format requests"
+    );
+    assert!(
+        !refresh.start(true, None),
+        "at most one TV clock request in flight at a time"
+    );
+    refresh.completed();
+    assert!(
+        refresh.start(true, None),
+        "foreground return can re-request after completion"
+    );
+    refresh.completed();
+    assert!(
+        !refresh.start(true, Some(true)),
+        "once chosen in Settings, foreground returns stop requesting"
+    );
 }

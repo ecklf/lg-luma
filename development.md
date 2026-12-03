@@ -370,11 +370,11 @@ in-memory sample inventory. Verify app opening, real deletion, denial and focus 
 manually on a TV, including Home-takeover mode.
 The **Clock** subpage contains **Clock format** (12-hour or 24-hour; until chosen, it uses the TV's
 runtime format from `localeInfo.clock`, else the region of `localeInfo.locales.FMT` or `UI`, else
-12-hour for English and 24-hour for other languages, without writing the TV default into
-preferences) and **Time format** (`HH:MM` or `HH:MM:SS`, defaulting to `HH:MM`). Choosing a format
-returns to its row in Clock, and Back from Clock restores its General row. With seconds shown, the
-header clock redraws once per second instead of once per minute. Existing saved hour and seconds
-preferences are retained.
+12-hour for English and 24-hour for other languages, read on startup and foreground returns without
+writing the TV default into preferences) and **Time format** (`HH:MM` or `HH:MM:SS`, defaulting to
+`HH:MM`). Choosing a format returns to its row in Clock, and Back from Clock restores its General
+row. With seconds shown, the header clock redraws once per second instead of once per minute.
+Existing saved hour and seconds preferences are retained.
 App cards on Home, in the drawer, and in Settings → Apps are artwork-only, with no name captions
 or App names setting. Legacy `show_names`, `show_home_names`, and `show_app_names` preferences
 are ignored and are not written back. App titles remain available in the management popup.

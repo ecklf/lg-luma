@@ -552,6 +552,27 @@ fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
         && state.moving.is_none()
 }
 
+#[derive(Default)]
+struct TvClockRefresh {
+    in_flight: bool,
+}
+
+impl TvClockRefresh {
+    /// Queue a TV clock read only on webOS, only while no explicit format is saved,
+    /// and with at most one request in flight at a time.
+    fn start(&mut self, webos: bool, hour_24: Option<bool>) -> bool {
+        if !webos || hour_24.is_some() || self.in_flight {
+            return false;
+        }
+        self.in_flight = true;
+        true
+    }
+
+    fn completed(&mut self) {
+        self.in_flight = false;
+    }
+}
+
 fn pointer_motion_active(state: &State, xrel: i32, yrel: i32) -> bool {
     state.pointer || xrel != 0 || yrel != 0
 }
@@ -914,7 +935,10 @@ fn run() -> Result<(), String> {
         &webhook_service,
         &updates,
     );
-    platform.send(Request::Clock);
+    let mut tv_clock_refresh = TvClockRefresh::default();
+    if tv_clock_refresh.start(webos, state.preferences.hour_24) {
+        platform.send(Request::Clock);
+    }
     startup_stage("preferences and workers");
 
     // The first scene's images need no GL context: decode them on other cores while SDL,
@@ -1468,7 +1492,10 @@ fn run() -> Result<(), String> {
                         initial_focus = false;
                     }
                 }
-                Response::Clock(hour_24) => state.tv_clock_response(hour_24),
+                Response::Clock(hour_24) => {
+                    tv_clock_refresh.completed();
+                    state.tv_clock_response(hour_24);
+                }
                 Response::Inputs(result) => {
                     if let Err(error) = input_refresh.completed(Instant::now(), result) {
                         eprintln!("Luma input refresh: {error}");
@@ -1703,9 +1730,13 @@ fn run() -> Result<(), String> {
                 eprintln!("Luma window: {win_event:?}");
             }
             let mut pending = vec![];
+            let mut refresh_tv_clock = false;
             // A key can precede FocusGained. Restore Home before marking the
             // surface focused, otherwise the later window event skips recovery.
             if !controller_input && matches!(event, Event::KeyDown { .. } | Event::KeyUp { .. }) {
+                if !focused {
+                    refresh_tv_clock = true;
+                }
                 if home_on_focus(&state, webos, focused) {
                     pending.extend(state.return_home());
                     pointer_motion.reset();
@@ -1737,6 +1768,7 @@ fn run() -> Result<(), String> {
                         visible = true;
                         state.dirty = true;
                         pending.push(Effect::Refresh);
+                        refresh_tv_clock = true;
                     } else if code == 2 {
                         running = false;
                     }
@@ -1797,6 +1829,7 @@ fn run() -> Result<(), String> {
                             }
                             focused = true;
                             foreground.confirmed();
+                            refresh_tv_clock = true;
                         }
                         state.dirty = true;
                         if webos
@@ -2076,6 +2109,9 @@ fn run() -> Result<(), String> {
                 &webhook_service,
                 &updates,
             );
+            if refresh_tv_clock && tv_clock_refresh.start(webos, state.preferences.hour_24) {
+                platform.send(Request::Clock);
+            }
             wallpaper_service
                 .set_active(running && wallpaper_upload_active(&state, webos, focused, visible));
             tile_editor_service.set_active(

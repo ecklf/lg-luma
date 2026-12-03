@@ -404,8 +404,10 @@ impl State {
     }
 
     pub fn tv_clock_response(&mut self, hour_24: Option<bool>) {
-        if self.tv_hour_24 != hour_24 {
-            self.tv_hour_24 = hour_24;
+        if let Some(hour_24) = hour_24
+            && self.tv_hour_24 != Some(hour_24)
+        {
+            self.tv_hour_24 = Some(hour_24);
             if self.preferences.hour_24.is_none() {
                 self.dirty = true;
             }
