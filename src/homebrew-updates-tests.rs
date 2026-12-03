@@ -37,7 +37,8 @@ fn the_repository_yields_only_packages_with_complete_safe_metadata() {
     ]});
     let repo = parse_repo(&feed).unwrap();
     assert_eq!(repo.keys().collect::<Vec<_>>(), ["com.limelight.webos"]);
-    let (title, release) = &repo["com.limelight.webos"];
+    let (title, release, requirement) = &repo["com.limelight.webos"];
+    assert!(requirement.is_none());
     assert_eq!(title, "com.limelight.webos title");
     assert_eq!(release.version, "1.6.37");
     assert_eq!(release.sha256, SHA);
@@ -61,13 +62,47 @@ fn only_newer_versions_of_installed_homebrew_apps_are_due_never_luma_or_homebrew
         ("org.webosbrew.hbchannel".to_string(), "0.7.3".to_string()),
         ("local.only".to_string(), "1.0.0".to_string()),
     ]);
-    let due = due(&installed, &repo);
+    let due = due(&installed, &repo, None);
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].id, "com.limelight.webos");
     assert_eq!(due[0].release.version, "1.6.37");
     // A repository that is behind the installed version never downgrades.
     let older = BTreeMap::from([("com.limelight.webos".to_string(), "1.7.0".to_string())]);
-    assert!(self::due(&older, &repo).is_empty());
+    assert!(self::due(&older, &repo, None).is_empty());
+}
+
+#[test]
+fn updates_that_need_a_newer_webos_are_left_out() {
+    let with = |requirements: Value| {
+        let mut package = moonlight("1.6.37");
+        package["requirements"] = requirements;
+        parse_repo(&json!({ "packages": [package] })).unwrap()
+    };
+    let installed = BTreeMap::from([("com.limelight.webos".to_string(), "1.6.36".to_string())]);
+    let repo = with(json!({ "webosRelease": ">=5.0" }));
+    assert_eq!(
+        repo["com.limelight.webos"].2.as_deref(),
+        Some(">=5.0"),
+        "kept for the helper"
+    );
+    assert!(due(&installed, &repo, Some("4.9.0")).is_empty());
+    assert_eq!(due(&installed, &repo, Some("5.6.2")).len(), 1);
+    assert_eq!(due(&installed, &repo, Some("23.1")).len(), 1);
+    // Unknown here: the helper reads the release itself and decides.
+    assert_eq!(
+        due(&installed, &repo, None)[0].requirement.as_deref(),
+        Some(">=5.0")
+    );
+    // Requirements Luma does not understand leave the package alone.
+    for requirements in [
+        json!({ "deviceSoC": ["!k5lp"] }),
+        json!({ "webosRelease": "<5.0" }),
+        json!({ "webosRelease": 5 }),
+        json!("webOS 5"),
+    ] {
+        assert!(with(requirements.clone()).is_empty(), "{requirements}");
+    }
+    assert!(!with(json!(null)).is_empty());
 }
 
 #[test]

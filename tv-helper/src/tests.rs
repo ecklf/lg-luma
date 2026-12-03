@@ -1348,6 +1348,7 @@ mod app_update_tests {
             version,
             sha,
             Path::new("/tmp/luma-update-x/package.ipk"),
+            None,
         )
     }
     #[test]
@@ -1372,6 +1373,61 @@ mod app_update_tests {
             update(&f, MOON, "1.6.37", &sha()).unwrap()["changed"],
             false
         );
+    }
+    #[test]
+    fn a_newer_installed_version_is_never_replaced_by_an_older_package() {
+        let f = tv();
+        // The owner installed 1.7.0 while Luma downloaded 1.6.37.
+        f.put_json(
+            &format!("{}/{MOON}/appinfo.json", app_update::APPS),
+            json!({"id":MOON,"version":"1.7.0"}),
+        );
+        assert_eq!(
+            update(&f, MOON, "1.6.37", &sha()).unwrap()["changed"],
+            false
+        );
+        assert!(!f.calls().iter().any(|c| c.contains("dev/install")));
+        assert_eq!(app_update::installed_version(&f, MOON).unwrap(), "1.7.0");
+    }
+    #[test]
+    fn the_repository_webos_requirement_is_checked_against_the_tv() {
+        let f = tv();
+        f.put("/etc/starfish-release", b"Rockhopper release 4.9.0-31");
+        let with = |requirement| {
+            app_update::install(
+                &f,
+                MOON,
+                "1.6.37",
+                &sha(),
+                Path::new("/tmp/luma-update-x/package.ipk"),
+                Some(requirement),
+            )
+        };
+        assert!(with(">=5.0").unwrap_err().contains("webOS"));
+        assert!(with("5.0").is_err());
+        assert!(!f.calls().iter().any(|c| c.contains("dev/install")));
+        *f.installs.borrow_mut() = Some("1.6.37".into());
+        assert_eq!(with(">=4.0").unwrap()["changed"], true);
+    }
+    #[test]
+    fn versions_and_releases_compare_by_number() {
+        assert!(app_update::newer("1.9", "1.10"));
+        assert!(app_update::newer("1.6.36", "1.6.37"));
+        assert!(!app_update::newer("1.6.37", "1.6.37"));
+        assert!(!app_update::newer("1.6", "1.6.0"));
+        assert!(!app_update::newer("1.7.0", "1.6.37"));
+        assert!(!app_update::newer("1.0-beta", "2.0"));
+        assert_eq!(
+            app_update::webos_release("Rockhopper release 5.6.2-21").as_deref(),
+            Some("5.6.2")
+        );
+        assert_eq!(app_update::webos_release("garbage"), None);
+        assert!(app_update::meets("5.6.2", ">=5.0"));
+        assert!(app_update::meets("5.0", ">=5.0"));
+        assert!(app_update::meets("11.2.0", ">= 11"));
+        assert!(!app_update::meets("4.9.0", ">=5.0"));
+        assert!(!app_update::meets("10.3.1", ">=11"));
+        assert!(!app_update::meets("5.6.2", "<6"));
     }
     #[test]
     fn a_wrong_checksum_never_reaches_the_installer() {
@@ -1411,7 +1467,8 @@ mod app_update_tests {
             assert!(update(&f, MOON, version, &sha).is_err(), "{version} {sha}");
         }
         assert!(
-            app_update::install(&f, MOON, "1.6.37", &sha(), Path::new("relative.ipk")).is_err()
+            app_update::install(&f, MOON, "1.6.37", &sha(), Path::new("relative.ipk"), None)
+                .is_err()
         );
         f.uid.set(1000);
         assert!(update(&f, MOON, "1.6.37", &sha()).is_err());

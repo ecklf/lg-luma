@@ -544,16 +544,16 @@ pub fn update_app(
     version: &str,
     sha256: &str,
     ipk: &std::path::Path,
+    requirement: Option<&str>,
 ) -> Result<(), String> {
-    let command = helper_command(
-        "app-update",
-        &[
-            id.to_owned(),
-            version.to_owned(),
-            sha256.to_owned(),
-            ipk.to_string_lossy().into_owned(),
-        ],
-    )?;
+    let mut arguments = vec![
+        id.to_owned(),
+        version.to_owned(),
+        sha256.to_owned(),
+        ipk.to_string_lossy().into_owned(),
+    ];
+    arguments.extend(requirement.map(str::to_owned));
+    let command = helper_command("app-update", &arguments)?;
     let payload = json!({"command": command});
     // The helper waits up to four minutes for LG's installer.
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]

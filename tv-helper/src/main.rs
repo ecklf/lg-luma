@@ -11,7 +11,7 @@ fn run() -> luma_tv_helper::Result<Value> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|s| s == "--help") {
         println!(
-            "luma-helper: home COMMAND [APP_DIR] [HOME_ID] | read-app-icon JSON | uninstall-app ID | tv-input COMMAND [APP_DIR] | app-update ID VERSION SHA256 IPK"
+            "luma-helper: home COMMAND [APP_DIR] [HOME_ID] | read-app-icon JSON | uninstall-app ID | tv-input COMMAND [APP_DIR] | app-update ID VERSION SHA256 IPK [WEBOS_REQUIREMENT]"
         );
         return Ok(serde_json::json!({"returnValue":true}));
     }
@@ -60,6 +60,7 @@ fn run() -> luma_tv_helper::Result<Value> {
             arg(2)?,
             arg(3)?,
             std::path::Path::new(arg(4)?),
+            args.get(5).map(String::as_str),
         ),
         _ => Err("Unknown TV helper command".into()),
     }
