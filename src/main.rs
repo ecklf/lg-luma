@@ -993,7 +993,13 @@ fn run() -> Result<(), String> {
     } else {
         Size::new(1280, 720)
     });
-    let start_hidden = options.start_hidden();
+    // Power-on with a chosen startup app: Luma's window stays hidden and the app opens at once,
+    // so the TV goes straight to it. Home (a relaunch) shows Luma as after a preload.
+    let power_on_hidden = webos && options.power_on && state.preferences.startup_app.is_some();
+    let start_hidden = options.start_hidden() || power_on_hidden;
+    if power_on_hidden {
+        eprintln!("Luma launch: power-on; starting hidden and opening the startup app");
+    }
     if let Some(mode) = &options.preload {
         eprintln!("Luma launch: preload={mode}; starting hidden until Home is launched");
     }
@@ -1269,7 +1275,7 @@ fn run() -> Result<(), String> {
             state.dirty = true;
         }
         state.tick();
-        if let Some(effect) = state.power_on_due(presented > 0) {
+        if let Some(effect) = state.power_on_due(presented > 0 || power_on_hidden) {
             running &= effects(
                 vec![effect],
                 &mut state,
@@ -1495,6 +1501,16 @@ fn run() -> Result<(), String> {
                         Err(error) => {
                             eprintln!("{error}");
                             state.notify(state.preferences.language.t("appOpenError"));
+                            // The startup app did not open: show Luma rather than a dark screen.
+                            if power_on_hidden && !visible {
+                                // SAFETY: the window outlives the event loop.
+                                unsafe {
+                                    sdl2::sys::SDL_ShowWindow(window.raw());
+                                    sdl2::sys::SDL_RaiseWindow(window.raw());
+                                }
+                                visible = true;
+                                state.dirty = true;
+                            }
                         }
                         Ok(()) => {
                             state.notice = None;
