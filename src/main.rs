@@ -75,6 +75,8 @@ struct Options {
     webos_home: bool,
     /// SAM preload launches must stay in the background until an ordinary Home launch.
     preload: Option<String>,
+    /// SAM started Luma because the TV turned on (launch reason "boot"), not for Home or a key.
+    power_on: bool,
     assets: Option<PathBuf>,
     preferences: Option<PathBuf>,
     screenshot: Option<PathBuf>,
@@ -107,6 +109,7 @@ impl Options {
             .flatten()
             .filter(|mode| !mode.is_empty())
             .map(str::to_owned);
+        self.power_on = self.preload.is_none() && platform::power_on_launch(metadata);
     }
 
     fn start_hidden(&self) -> bool {
@@ -853,6 +856,7 @@ fn run() -> Result<(), String> {
         preload::set_image_cache(directory.join("image-cache"));
     }
     let mut state = State::new(initial_preferences);
+    state.power_on = options.power_on;
     if let Some(version) = &options.test_update_version {
         eprintln!(
             "Luma update preview: simulated version {version}; public release check disabled"
@@ -989,7 +993,13 @@ fn run() -> Result<(), String> {
     } else {
         Size::new(1280, 720)
     });
-    let start_hidden = options.start_hidden();
+    // Power-on with a chosen startup app: Luma's window stays hidden and the app opens at once,
+    // so the TV goes straight to it. Home (a relaunch) shows Luma as after a preload.
+    let power_on_hidden = webos && options.power_on && state.preferences.startup_app.is_some();
+    let start_hidden = options.start_hidden() || power_on_hidden;
+    if power_on_hidden {
+        eprintln!("Luma launch: power-on; starting hidden and opening the startup app");
+    }
     if let Some(mode) = &options.preload {
         eprintln!("Luma launch: preload={mode}; starting hidden until Home is launched");
     }
@@ -1108,6 +1118,7 @@ fn run() -> Result<(), String> {
                 let code = match lifecycle {
                     platform::Lifecycle::Relaunch => 1,
                     platform::Lifecycle::Close => 2,
+                    platform::Lifecycle::PowerOn => 3,
                 };
                 let _ = sender.push_event(Event::User {
                     timestamp: 0,
@@ -1264,6 +1275,18 @@ fn run() -> Result<(), String> {
             state.dirty = true;
         }
         state.tick();
+        if let Some(effect) = state.power_on_due(presented > 0 || power_on_hidden) {
+            running &= effects(
+                vec![effect],
+                &mut state,
+                &platform,
+                &preferences_path,
+                &weather_service,
+                &wallpaper_service,
+                &webhook_service,
+                &updates,
+            );
+        }
         if let Some(effect) = state.tv_input_due() {
             running &= effects(
                 vec![effect],
@@ -1478,6 +1501,16 @@ fn run() -> Result<(), String> {
                         Err(error) => {
                             eprintln!("{error}");
                             state.notify(state.preferences.language.t("appOpenError"));
+                            // The startup app did not open: show Luma rather than a dark screen.
+                            if power_on_hidden && !visible {
+                                // SAFETY: the window outlives the event loop.
+                                unsafe {
+                                    sdl2::sys::SDL_ShowWindow(window.raw());
+                                    sdl2::sys::SDL_RaiseWindow(window.raw());
+                                }
+                                visible = true;
+                                state.dirty = true;
+                            }
                         }
                         Ok(()) => {
                             state.notice = None;
@@ -1716,7 +1749,7 @@ fn run() -> Result<(), String> {
             match event {
                 Event::Quit { .. } => running = false,
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
-                    if code == 1 {
+                    if code == 1 || code == 3 {
                         press = None;
                         back_button.cancel();
                         pending = state.return_home();
@@ -1734,6 +1767,9 @@ fn run() -> Result<(), String> {
                         }
                         visible = true;
                         state.dirty = true;
+                        // The TV turned on while Luma was still running: the next loop
+                        // opens the startup app over the restored Home.
+                        state.power_on = code == 3;
                         pending.push(Effect::Refresh);
                     } else if code == 2 {
                         running = false;
