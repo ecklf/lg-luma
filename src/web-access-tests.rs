@@ -58,12 +58,16 @@ fn secrets_compare_by_content_and_length() {
 
 #[test]
 fn cookie_must_match_a_stored_key_hash() {
-    let devices = vec![Device {
-        id: "abc".into(),
-        name: "Phone".into(),
-        hash: key_hash("secret"),
-        paired: 0,
-    }];
+    let mut devices = Shared {
+        enabled: true,
+        devices: vec![Device {
+            id: "abc".into(),
+            name: "Phone".into(),
+            hash: key_hash("secret"),
+            paired: 0,
+        }],
+        ..Shared::default()
+    };
     let request = |cookie: &str| Request {
         method: "GET".into(),
         target: "/".into(),
@@ -75,6 +79,35 @@ fn cookie_must_match_a_stored_key_hash() {
     assert!(device(&request("luma_device=abc.wrong"), &devices).is_none());
     assert!(device(&request("luma_device=xyz.secret"), &devices).is_none());
     assert!(device(&request("luma_device=abc"), &devices).is_none());
+    // A request still arriving when web access is turned off is no longer trusted.
+    devices.enabled = false;
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_none());
+}
+
+#[test]
+fn one_address_cannot_take_every_connection() {
+    let peers = Mutex::default();
+    let phone: IpAddr = [192, 168, 1, 20].into();
+    let laptop: IpAddr = [192, 168, 1, 21].into();
+    for _ in 0..PEER_LIMIT {
+        assert!(take_slot(&peers, phone));
+    }
+    assert!(!take_slot(&peers, phone));
+    assert!(take_slot(&peers, laptop));
+    give_slot(&peers, phone);
+    assert!(take_slot(&peers, phone));
+    const { assert!(PEER_LIMIT < CONNECTION_LIMIT) };
+}
+
+#[test]
+fn an_older_settings_revision_never_replaces_a_newer_one() {
+    let weather = crate::weather_service::Client::new(None).unwrap();
+    let path = std::env::temp_dir().join(format!("luma-web-order-{}.json", std::process::id()));
+    let mut service = Service::new(path, true, weather).unwrap();
+    assert!(service.newer(2));
+    assert!(!service.newer(1));
+    assert!(!service.newer(2));
+    assert!(service.newer(3));
 }
 
 /// The whole flow over loopback: pair with the PIN, change a setting, unpair.
@@ -400,6 +433,27 @@ fn pairs_once_and_then_changes_settings() {
     // Unknown fields cannot reach other preferences.
     let (status, _, _) = post("/api/settings", &cookie, r#"{"hidden":["x"]}"#);
     assert_eq!(status, 422);
+
+    // A save whose body is still arriving when web access is turned off is dropped.
+    let mut late = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    let body = r#"{"clock24":false}"#;
+    write!(
+        late,
+        "POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        &body[..4]
+    )
+    .unwrap();
+    thread::sleep(Duration::from_millis(200));
+    service.sync(false, false, &settings, &catalog);
+    thread::sleep(Duration::from_millis(200));
+    let _ = late.write_all(&body.as_bytes()[4..]);
+    let mut reply = Vec::new();
+    let _ = late.read_to_end(&mut reply);
+    assert!(!String::from_utf8_lossy(&reply).starts_with("HTTP/1.1 200"));
+    assert!(service.receiver.try_recv().is_err());
+    service.sync(true, false, &settings, &catalog);
+    thread::sleep(Duration::from_millis(400));
 
     // Removing the device on the TV ends its access at once.
     let id = service.devices()[0].id.clone();

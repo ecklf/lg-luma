@@ -9,6 +9,11 @@
 //! TV's private network address, answers only private peers, rejects any Host or Origin other than
 //! its own address (DNS rebinding, cross-site requests) and needs a custom header on every write.
 //! A PIN only exists while the pairing dialog is open and is replaced after a few wrong guesses.
+//!
+//! The page is served over plain HTTP: a TV has no certificate a browser would trust, and a
+//! self-signed one shows a warning on every new device. Anyone who can read the home network's
+//! traffic can therefore copy a device cookie. Web access is meant for a trusted home network and
+//! is off by default; removing a device on the TV revokes its cookie.
 use crate::companion::{
     Request, Session, error_response, local_address, local_peer, qr, read_exact, response,
     response_with,
@@ -19,6 +24,7 @@ use crate::web_settings::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io::BufReader,
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
@@ -41,8 +47,13 @@ const MAX_BODY: usize = 4096;
 const PHOTO_BODY: usize = 12 * 1024 * 1024;
 const PHOTO_TIME: Duration = Duration::from_secs(60);
 const REQUEST_TIME: Duration = Duration::from_secs(10);
+/// A browser sends its request line and headers at once; a connection that trickles them
+/// gives its slot back quickly.
+const HEADER_TIME: Duration = Duration::from_secs(3);
 const ADDRESS_CHECK: Duration = Duration::from_secs(30);
-const CONNECTION_LIMIT: usize = 8;
+const CONNECTION_LIMIT: usize = 12;
+/// Browsers open at most six connections to one host; one address cannot take every slot.
+const PEER_LIMIT: usize = 6;
 const COOKIE: &str = "luma_device";
 /// The pairing error the TV shows after too many wrong PINs.
 pub const LOCKED: &str = "locked";
@@ -131,7 +142,8 @@ struct Shared {
     locating: bool,
     tiling: bool,
     /// The page's last place search; the page chooses among these by position.
-    places: Vec<crate::weather::Location>,
+    /// Kept per device, so two pages searching at once each choose from their own list.
+    places: BTreeMap<String, Vec<crate::weather::Location>>,
     sheets: std::collections::BTreeMap<usize, Picture>,
 }
 
@@ -151,6 +163,8 @@ pub struct Service {
     enabled: bool,
     pairing: bool,
     generation: u64,
+    /// The newest settings revision the launcher has applied.
+    applied: u64,
 }
 
 impl Service {
@@ -195,6 +209,7 @@ impl Service {
             enabled: false,
             pairing: false,
             generation: 0,
+            applied: 0,
         })
     }
 
@@ -252,6 +267,14 @@ impl Service {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Whether a settings change from the page is newer than every one applied so far. Two
+    /// saves can reach the launcher out of order; the older one is then skipped.
+    pub fn newer(&mut self, revision: u64) -> bool {
+        let newer = revision > self.applied;
+        self.applied = self.applied.max(revision);
+        newer
     }
 
     pub fn acknowledge(&self, revision: u64) {
@@ -384,6 +407,7 @@ fn worker(
     let mut handled_pairing = 0;
     let mut busy_until = Instant::now();
     let active = Arc::new(AtomicUsize::new(0));
+    let peers: Arc<Mutex<BTreeMap<IpAddr, usize>>> = Arc::default();
     loop {
         let (stop, enabled, pairing) = {
             let shared = shared.lock().unwrap();
@@ -465,7 +489,9 @@ fn worker(
                 busy_until = Instant::now() + Duration::from_secs(5);
                 // A place search or photo upload must not hold up saving, so each connection
                 // gets its own thread, a few at a time.
-                if active.load(Ordering::Acquire) >= CONNECTION_LIMIT {
+                if active.load(Ordering::Acquire) >= CONNECTION_LIMIT
+                    || !take_slot(&peers, peer.ip())
+                {
                     let _ = error_response(&mut stream, "503 Service Unavailable", "Busy");
                     continue;
                 }
@@ -479,15 +505,18 @@ fn worker(
                     address: *address,
                 };
                 let finished = active.clone();
+                let slots = peers.clone();
                 let spawned = thread::Builder::new()
                     .name("luma-web-request".into())
                     .spawn(move || {
                         if let Err(error) = serve(&mut stream, &context) {
                             eprintln!("Luma web access: {error}");
                         }
+                        give_slot(&slots, peer.ip());
                         finished.fetch_sub(1, Ordering::AcqRel);
                     });
                 if spawned.is_err() {
+                    give_slot(&peers, peer.ip());
                     active.fetch_sub(1, Ordering::AcqRel);
                 }
             }
@@ -508,6 +537,27 @@ fn worker(
                 checked = None;
                 thread::sleep(Duration::from_secs(1));
             }
+        }
+    }
+}
+
+/// Counts one more connection from `peer`, unless it already has `PEER_LIMIT`.
+fn take_slot(peers: &Mutex<BTreeMap<IpAddr, usize>>, peer: IpAddr) -> bool {
+    let mut peers = peers.lock().unwrap();
+    let count = peers.entry(peer).or_default();
+    if *count >= PEER_LIMIT {
+        return false;
+    }
+    *count += 1;
+    true
+}
+
+fn give_slot(peers: &Mutex<BTreeMap<IpAddr, usize>>, peer: IpAddr) {
+    let mut peers = peers.lock().unwrap();
+    if let Some(count) = peers.get_mut(&peer) {
+        *count -= 1;
+        if *count == 0 {
+            peers.remove(&peer);
         }
     }
 }
@@ -563,7 +613,7 @@ fn input_icon(route: &str) -> Option<&'static [u8]> {
 /// Everything the page shows: the listing plus this device and the paired devices.
 fn page(shared: &Shared, request: &Request) -> serde_json::Value {
     let mut body = listing(&shared.settings, &shared.catalog);
-    let this = device(request, &shared.devices).map(|device| device.id.clone());
+    let this = device(request, shared).map(|device| device.id.clone());
     body["devices"] = shared
         .devices
         .iter()
@@ -587,8 +637,13 @@ fn json(stream: &mut TcpStream, status: &str, body: &serde_json::Value) -> Resul
     )
 }
 
-/// The paired device a request's cookie belongs to.
-fn device<'a>(request: &Request, devices: &'a [Device]) -> Option<&'a Device> {
+/// The paired device a request's cookie belongs to, while web access is on: a request that
+/// was already being read when the owner turned web access off is refused.
+fn device<'a>(request: &Request, shared: &'a Shared) -> Option<&'a Device> {
+    if !shared.enabled || shared.stop {
+        return None;
+    }
+    let devices = &shared.devices;
     let value = request
         .headers
         .get("cookie")?
@@ -609,12 +664,16 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         .set_write_timeout(Some(Duration::from_secs(2)))
         .map_err(|e| e.to_string())?;
     let deadline = Instant::now() + REQUEST_TIME;
-    let valid = || true;
+    // Turning web access off also ends requests that are still arriving.
+    let valid = || {
+        let shared = context.shared.lock().unwrap();
+        shared.enabled && !shared.stop
+    };
     let mut reader = BufReader::new(&mut *stream);
     let request = match crate::companion::request(
         &mut reader,
         &valid,
-        deadline,
+        Instant::now() + HEADER_TIME,
         PHOTO_BODY,
         "Image exceeds 12 MiB",
     ) {
@@ -649,7 +708,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         }
         if let Some(api) = route.strip_prefix("/api/") {
             let shared = context.shared.lock().unwrap();
-            let Some(device) = device(&request, &shared.devices).cloned() else {
+            let Some(device) = device(&request, &shared).cloned() else {
                 drop(shared);
                 return json(
                     stream,
@@ -775,7 +834,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
     });
     if route == "/api/photo" {
         // Only a paired device may send a large body; check before reading it.
-        let paired = device(&request, &context.shared.lock().unwrap().devices).is_some();
+        let paired = device(&request, &context.shared.lock().unwrap()).is_some();
         if !paired {
             drop(reader);
             return unpaired(stream, context);
@@ -849,7 +908,11 @@ fn sheet(
     }
     let frame = match answer.recv_timeout(Duration::from_secs(6)) {
         Ok(Ok(frame)) => frame,
-        Ok(Err(error)) => return refuse(stream, context, "503 Service Unavailable", &error),
+        Ok(Err(error)) => {
+            // A page past the last app (the list got shorter) is not kept.
+            context.shared.lock().unwrap().sheets.remove(&page);
+            return refuse(stream, context, "404 Not Found", &error);
+        }
         Err(_) => return refuse(stream, context, "503 Service Unavailable", "The TV is busy"),
     };
     let picture = match (frame.image, cached) {
@@ -885,7 +948,7 @@ fn arrange(
     body: &[u8],
 ) -> Result<(), String> {
     let mut shared = context.shared.lock().unwrap();
-    let Some(name) = device(request, &shared.devices).map(|device| device.name.clone()) else {
+    let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
         drop(shared);
         return json(
             stream,
@@ -927,7 +990,7 @@ fn change_input(
     body: &[u8],
 ) -> Result<(), String> {
     let mut shared = context.shared.lock().unwrap();
-    let Some(name) = device(request, &shared.devices).map(|device| device.name.clone()) else {
+    let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
         drop(shared);
         return json(
             stream,
@@ -1030,7 +1093,7 @@ fn reply_listing(
     extra: serde_json::Value,
 ) -> Result<(), String> {
     let shared = context.shared.lock().unwrap();
-    let Some(name) = device(request, &shared.devices).map(|device| device.name.clone()) else {
+    let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
         drop(shared);
         return unpaired(stream, context);
     };
@@ -1053,7 +1116,7 @@ fn change_widgets(
 ) -> Result<(), String> {
     let before = {
         let shared = context.shared.lock().unwrap();
-        if device(request, &shared.devices).is_none() {
+        if device(request, &shared).is_none() {
             drop(shared);
             return unpaired(stream, context);
         }
@@ -1100,7 +1163,7 @@ fn system_action(
     struct Action {
         action: String,
     }
-    if device(request, &context.shared.lock().unwrap().devices).is_none() {
+    if device(request, &context.shared.lock().unwrap()).is_none() {
         return unpaired(stream, context);
     }
     let Ok(Action { action }) = serde_json::from_slice::<Action>(body) else {
@@ -1151,7 +1214,7 @@ fn remove_device(
         );
     };
     let mut shared = context.shared.lock().unwrap();
-    let Some(this) = device(request, &shared.devices).map(|device| device.id.clone()) else {
+    let Some(this) = device(request, &shared).map(|device| device.id.clone()) else {
         drop(shared);
         return unpaired(stream, context);
     };
@@ -1232,7 +1295,7 @@ fn delete_photo(
     };
     {
         let shared = context.shared.lock().unwrap();
-        if device(request, &shared.devices).is_none() {
+        if device(request, &shared).is_none() {
             drop(shared);
             return unpaired(stream, context);
         }
@@ -1267,7 +1330,7 @@ fn edit_tile(
     body: &[u8],
 ) -> Result<(), String> {
     let mut shared = context.shared.lock().unwrap();
-    let Some(name) = device(request, &shared.devices).map(|device| device.name.clone()) else {
+    let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
         drop(shared);
         return unpaired(stream, context);
     };
@@ -1328,13 +1391,13 @@ fn search_places(
     struct Search {
         query: String,
     }
-    let language = {
+    let (id, language) = {
         let shared = context.shared.lock().unwrap();
-        if device(request, &shared.devices).is_none() {
+        let Some(device) = device(request, &shared) else {
             drop(shared);
             return unpaired(stream, context);
-        }
-        shared.settings.language
+        };
+        (device.id.clone(), shared.settings.language)
     };
     let Ok(search) = serde_json::from_slice::<Search>(body) else {
         return refuse(
@@ -1355,7 +1418,16 @@ fn search_places(
     match context.weather.search(&search.query, language) {
         Ok(places) => {
             let body = serde_json::json!({ "places": places });
-            context.shared.lock().unwrap().places = places;
+            let mut shared = context.shared.lock().unwrap();
+            // Only paired devices search, and a removed device's list goes with it.
+            let devices = shared.devices.clone();
+            shared
+                .places
+                .retain(|id, _| devices.iter().any(|device| &device.id == id));
+            if devices.iter().any(|device| device.id == id) {
+                shared.places.insert(id, places);
+            }
+            drop(shared);
             json(stream, "200 OK", &body)
         }
         Err(error) => {
@@ -1388,7 +1460,9 @@ fn choose_place(
         HomeWidget::Weather
     }
     let mut shared = context.shared.lock().unwrap();
-    let Some(name) = device(request, &shared.devices).map(|device| device.name.clone()) else {
+    let Some((id, name)) =
+        device(request, &shared).map(|device| (device.id.clone(), device.name.clone()))
+    else {
         drop(shared);
         return unpaired(stream, context);
     };
@@ -1402,7 +1476,7 @@ fn choose_place(
         );
     };
     let place = match choice.index {
-        Some(index) => match shared.places.get(index) {
+        Some(index) => match shared.places.get(&id).and_then(|places| places.get(index)) {
             Some(place) => Some(place.clone()),
             None => {
                 drop(shared);
@@ -1547,7 +1621,7 @@ fn save(
     body: &[u8],
 ) -> Result<(), String> {
     let mut shared = context.shared.lock().unwrap();
-    let Some(name) = device(request, &shared.devices).map(|device| device.name.clone()) else {
+    let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
         drop(shared);
         return json(
             stream,
@@ -1584,7 +1658,7 @@ fn save(
 
 fn forget(stream: &mut TcpStream, context: &Context, request: &Request) -> Result<(), String> {
     let mut shared = context.shared.lock().unwrap();
-    let Some(id) = device(request, &shared.devices).map(|device| device.id.clone()) else {
+    let Some(id) = device(request, &shared).map(|device| device.id.clone()) else {
         drop(shared);
         return refuse(
             stream,
