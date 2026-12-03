@@ -397,6 +397,34 @@ fn pairs_once_and_then_changes_settings() {
         "held while unchanged"
     );
 
+    // Two pages waiting for the same change share one capture.
+    thread::sleep(PREVIEW_CHECK);
+    let waiting: Vec<_> = (0..2)
+        .map(|_| {
+            let cookie = cookie.clone();
+            thread::spawn(move || get("/api/preview.jpg?known=9&wait=1", &cookie))
+        })
+        .collect();
+    loop {
+        if let Event::Preview { reply, .. } = next_event(&service) {
+            let frame = Frame {
+                key: 10,
+                on_screen: true,
+                image: pixels(),
+            };
+            reply.send(Ok(frame)).unwrap();
+            break;
+        }
+    }
+    for page in waiting {
+        let (status, head, _) = page.join().unwrap();
+        assert!(status == 200 && head.contains("X-Luma-Frame: 10"));
+    }
+    assert!(
+        !matches!(service.receiver.try_recv(), Ok(Event::Preview { .. })),
+        "one capture for both pages"
+    );
+
     let mut changed = settings.clone();
     changed.hour_24 = true;
     let (status, _, _) = post(
@@ -567,9 +595,35 @@ fn pairs_once_and_then_changes_settings() {
     service.sync(true, false, &settings, &catalog);
     thread::sleep(Duration::from_millis(400));
 
-    // Removing the device on the TV ends its access at once.
+    // Removing the device on the TV ends its access at once, also for a preview that waits.
+    thread::sleep(PREVIEW_CHECK);
+    let waiting = {
+        let cookie = cookie.clone();
+        thread::spawn(move || get("/api/preview.jpg?known=10&wait=1", &cookie))
+    };
+    // Answers the launcher's preview requests with an unchanged scene; true once one came.
+    let unchanged = |service: &Service| {
+        let Ok(Event::Preview { reply, .. }) =
+            service.receiver.recv_timeout(Duration::from_millis(50))
+        else {
+            return false;
+        };
+        let frame = Frame {
+            key: 10,
+            on_screen: true,
+            image: None,
+        };
+        reply.send(Ok(frame)).unwrap();
+        true
+    };
+    // The page is waiting once the server has asked the launcher.
+    while !unchanged(&service) {}
     let id = service.devices()[0].id.clone();
     assert!(service.forget(&id).is_some());
+    while !waiting.is_finished() {
+        unchanged(&service);
+    }
+    assert_eq!(waiting.join().unwrap().0, 401);
     assert_eq!(get("/api/settings", &cookie).0, 401);
 
     // Turning web access off closes the server.

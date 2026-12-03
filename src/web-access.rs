@@ -437,6 +437,7 @@ fn worker(
     let mut busy_until = Instant::now();
     let active = Arc::new(AtomicUsize::new(0));
     let peers: Arc<Mutex<BTreeMap<IpAddr, usize>>> = Arc::default();
+    let capture = Arc::new(Mutex::new(()));
     loop {
         let (stop, enabled, pairing) = {
             let shared = shared.lock().unwrap();
@@ -532,6 +533,7 @@ fn worker(
                     weather: weather.clone(),
                     language: language.clone(),
                     address: *address,
+                    capture: capture.clone(),
                 };
                 let finished = active.clone();
                 let slots = peers.clone();
@@ -598,6 +600,9 @@ struct Context {
     weather: Arc<crate::weather_service::Client>,
     language: Arc<AtomicUsize>,
     address: SocketAddr,
+    /// Held while asking the launcher for a picture: pages waiting at the same time share one
+    /// capture, and an older picture can never replace a newer one.
+    capture: Arc<Mutex<()>>,
 }
 
 impl Context {
@@ -793,7 +798,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                         .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
                 };
                 let known = value("known").and_then(|key| key.parse().ok());
-                return preview(stream, context, known, value("wait") == Some("1"));
+                return preview(stream, context, &request, known, value("wait") == Some("1"));
             }
             return refuse(stream, context, "404 Not Found", "Not found");
         }
@@ -934,12 +939,20 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
 /// wait. An unchanged scene is confirmed without drawing; a changed one is encoded here, off the
 /// launcher's thread.
 fn picture(context: &Context) -> Result<Picture, String> {
+    let fresh = |cached: &Option<Picture>| {
+        cached
+            .as_ref()
+            .filter(|p| p.checked.elapsed() < PREVIEW_CHECK)
+            .cloned()
+    };
+    if let Some(picture) = fresh(&context.shared.lock().unwrap().preview) {
+        return Ok(picture);
+    }
+    // Another page may have refreshed the picture while this one waited for its turn.
+    let _turn = context.capture.lock().unwrap();
     let cached = context.shared.lock().unwrap().preview.clone();
-    if let Some(picture) = cached
-        .as_ref()
-        .filter(|p| p.checked.elapsed() < PREVIEW_CHECK)
-    {
-        return Ok(picture.clone());
+    if let Some(picture) = fresh(&cached) {
+        return Ok(picture);
     }
     let (reply, answer) = mpsc::channel();
     let request = Event::Preview {
@@ -979,6 +992,49 @@ fn picture(context: &Context) -> Result<Picture, String> {
     Ok(picture)
 }
 
+/// Draws or confirms one sheet during this connection's capture turn.
+fn sheet_picture(context: &Context, page: usize) -> Result<Picture, (&'static str, String)> {
+    let busy = |error: &str| ("503 Service Unavailable", error.to_owned());
+    let _turn = context.capture.lock().unwrap();
+    let cached = context.shared.lock().unwrap().sheets.get(&page).cloned();
+    let (reply, answer) = mpsc::channel();
+    let request = Event::AppSheet {
+        page,
+        known: cached.as_ref().map(|picture| picture.key),
+        reply,
+    };
+    context
+        .sender
+        .send(request)
+        .map_err(|_| busy("Launcher stopped"))?;
+    let frame = match answer.recv_timeout(Duration::from_secs(6)) {
+        Ok(Ok(frame)) => frame,
+        Ok(Err(error)) => {
+            // A page past the last app (the list got shorter) is not kept.
+            context.shared.lock().unwrap().sheets.remove(&page);
+            return Err(("404 Not Found", error));
+        }
+        Err(_) => return Err(busy("The TV is busy")),
+    };
+    let picture = match (frame.image, cached) {
+        (Some(image), _) => Picture {
+            key: frame.key,
+            on_screen: true,
+            jpeg: Arc::new(encode(&image).map_err(|error| busy(&error))?),
+            checked: Instant::now(),
+        },
+        (None, Some(picture)) if picture.key == frame.key => picture,
+        (None, _) => return Err(busy("Try again")),
+    };
+    context
+        .shared
+        .lock()
+        .unwrap()
+        .sheets
+        .insert(page, picture.clone());
+    Ok(picture)
+}
+
 /// One sheet of app tiles, cached until the launcher's tiles change (icons load in the
 /// background, so the page asks again a few times with the fingerprint it has).
 fn sheet(
@@ -987,46 +1043,11 @@ fn sheet(
     page: usize,
     shown: Option<u64>,
 ) -> Result<(), String> {
-    let cached = context.shared.lock().unwrap().sheets.get(&page).cloned();
-    let (reply, answer) = mpsc::channel();
-    let request = Event::AppSheet {
-        page,
-        known: cached.as_ref().map(|picture| picture.key),
-        reply,
+    // The page is answered after the capture turn is given back.
+    let picture = match sheet_picture(context, page) {
+        Ok(picture) => picture,
+        Err((status, error)) => return refuse(stream, context, status, &error),
     };
-    if context.sender.send(request).is_err() {
-        return refuse(
-            stream,
-            context,
-            "503 Service Unavailable",
-            "Launcher stopped",
-        );
-    }
-    let frame = match answer.recv_timeout(Duration::from_secs(6)) {
-        Ok(Ok(frame)) => frame,
-        Ok(Err(error)) => {
-            // A page past the last app (the list got shorter) is not kept.
-            context.shared.lock().unwrap().sheets.remove(&page);
-            return refuse(stream, context, "404 Not Found", &error);
-        }
-        Err(_) => return refuse(stream, context, "503 Service Unavailable", "The TV is busy"),
-    };
-    let picture = match (frame.image, cached) {
-        (Some(image), _) => Picture {
-            key: frame.key,
-            on_screen: true,
-            jpeg: Arc::new(encode(&image)?),
-            checked: Instant::now(),
-        },
-        (None, Some(picture)) if picture.key == frame.key => picture,
-        (None, _) => return refuse(stream, context, "503 Service Unavailable", "Try again"),
-    };
-    context
-        .shared
-        .lock()
-        .unwrap()
-        .sheets
-        .insert(page, picture.clone());
     if shown == Some(picture.key) {
         return response_with(stream, "204 No Content", "image/jpeg", "", b"");
     }
@@ -1677,6 +1698,7 @@ fn choose_place(
 fn preview(
     stream: &mut TcpStream,
     context: &Context,
+    request: &Request,
     shown: Option<u64>,
     wait: bool,
 ) -> Result<(), String> {
@@ -1686,14 +1708,14 @@ fn preview(
             Ok(picture) => picture,
             Err(error) => return refuse(stream, context, "503 Service Unavailable", &error),
         };
-        let enabled = {
-            let shared = context.shared.lock().unwrap();
-            shared.enabled && !shared.stop
-        };
+        // A device removed on the TV while its page waits gets no further pictures.
+        if device(request, &context.shared.lock().unwrap()).is_none() {
+            return unpaired(stream, context);
+        }
         if Some(picture.key) != shown {
             break picture;
         }
-        if !wait || !enabled || Instant::now() >= deadline {
+        if !wait || Instant::now() >= deadline {
             return response_with(stream, "204 No Content", "image/jpeg", "", b"");
         }
         thread::sleep(PREVIEW_CHECK);
