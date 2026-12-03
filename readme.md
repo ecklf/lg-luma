@@ -373,6 +373,12 @@ them can be removed. A PIN exists only while the pairing dialog is open, pairs o
 locks after five wrong tries until the dialog is opened again. Turn web access off in the same
 place to stop the server.
 
+The page uses plain HTTP, because the TV has no certificate a browser would trust and a
+self-signed one would show a warning on every new device. Anyone who can read your home network's
+traffic could copy a device's cookie, so use web access only on a network you trust, such as
+your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
+on the TV; its cookie stops working at once.
+
 ## Development
 
 ### Setup & Building

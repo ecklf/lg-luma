@@ -608,9 +608,15 @@ fn app_sheet(
     page: usize,
     known: Option<u64>,
 ) -> Result<web_access::Frame, String> {
-    let apps: Vec<_> = library_apps(state)
+    let apps = library_apps(state);
+    // Page 0 exists even without apps; any other page needs at least one app on it.
+    let first = page
+        .checked_mul(view::SHEET_TILES)
+        .filter(|&first| page == 0 || first < apps.len())
+        .ok_or_else(|| "Not found".to_owned())?;
+    let apps: Vec<_> = apps
         .into_iter()
-        .skip(page * view::SHEET_TILES)
+        .skip(first)
         .take(view::SHEET_TILES)
         .collect();
     let scene = view::app_sheet(state, assets, &apps);
@@ -1582,6 +1588,9 @@ fn run() -> Result<(), String> {
         while let Ok(event) = web_access_service.receiver.try_recv() {
             match event {
                 // Applied even when Luma is in the background: that is what web access is for.
+                web_access::Event::Settings(revision, _) if !web_access_service.newer(revision) => {
+                    web_access_service.acknowledge(revision);
+                }
                 web_access::Event::Settings(revision, settings) => {
                     let pending = state.apply_web_settings(settings);
                     web_access_service.acknowledge(revision);
