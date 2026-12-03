@@ -968,6 +968,8 @@ pub fn options_menu_draws(state: &State, assets: &Assets) -> Vec<Draw> {
         "showApp",
         "hideApp",
         "move",
+        "openAtPowerOn",
+        "dontOpenAtPowerOn",
         "deleteApp",
     ] {
         out.text(
@@ -985,6 +987,8 @@ pub fn options_menu_draws(state: &State, assets: &Assets) -> Vec<Draw> {
         "eye",
         "eye-off",
         "left",
+        "power",
+        "check",
         "circle-minus",
     ] {
         out.icon(assets, icon, Rect::new(0., 0., 21.6, 21.6), WHITE);
@@ -4660,9 +4664,9 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
     } else if background {
         if deletable { 176. } else { 99.2 }
     } else if deletable {
-        329.6
+        406.4
     } else {
-        252.8
+        329.6
     } + if movable { 76.8 } else { 0. };
     let card = anchor.unwrap_or(Rect::new(460., 380., 256., 153.6));
     let x = if card.x + card.w + 32. + 520. <= 1836. {
@@ -4695,6 +4699,7 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
     out.modal_surface(panel, 27.2);
     out.border(panel, 27.2, 1., c(0xffffff, 0.12));
     let hidden = state.preferences.hidden.iter().any(|item| item == id);
+    let startup = state.preferences.startup_app.as_deref() == Some(id);
     let actions = if shortcut {
         vec![
             (Target::TileTest(id.into()), language.t("testShortcut")),
@@ -4721,10 +4726,18 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
                 Target::Option(1),
                 language.t(if hidden { "showApp" } else { "hideApp" }),
             ),
+            (
+                Target::StartupApp,
+                language.t(if startup {
+                    "dontOpenAtPowerOn"
+                } else {
+                    "openAtPowerOn"
+                }),
+            ),
             (Target::Option(2), language.t("deleteApp")),
         ]
         .into_iter()
-        .take(if deletable { 4 } else { 3 })
+        .take(if deletable { 5 } else { 4 })
         .collect();
         if movable {
             actions.insert(2, (Target::MoveApp, language.t("move")));
@@ -4777,6 +4790,13 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
                 Target::OpenApp | Target::TileTest(_) => "arrow",
                 Target::UseBackground => "check",
                 Target::MoveApp => "left",
+                Target::StartupApp => {
+                    if startup {
+                        "check"
+                    } else {
+                        "power"
+                    }
+                }
                 Target::Option(0) => {
                     if favorite {
                         "heart-filled"

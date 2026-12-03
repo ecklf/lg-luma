@@ -654,6 +654,49 @@ fn hiding_keeps_the_management_card_available_for_restoring() {
 }
 
 #[test]
+fn the_options_menu_chooses_and_clears_the_power_on_app() {
+    let mut state = ready();
+    state.focus = Target::App("netflix".into());
+    state.options();
+    state.focus = Target::StartupApp;
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.preferences.startup_app.as_deref(), Some("netflix"));
+    assert!(state.overlay.is_none());
+    assert_eq!(state.focus, Target::App("netflix".into()));
+    // Choosing another app replaces the choice; choosing it again clears it.
+    state.focus = Target::App("youtube".into());
+    state.options();
+    state.focus = Target::StartupApp;
+    state.activate();
+    assert_eq!(state.preferences.startup_app.as_deref(), Some("youtube"));
+    state.focus = Target::App("youtube".into());
+    state.options();
+    state.focus = Target::StartupApp;
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.preferences.startup_app, None);
+}
+
+#[test]
+fn a_power_on_start_opens_the_startup_app_once_luma_is_on_screen() {
+    let mut state = ready();
+    state.preferences.startup_app = Some("netflix".into());
+    // An ordinary start or Home key stays on Home.
+    assert_eq!(state.power_on_due(true), None);
+    state.power_on = true;
+    assert_eq!(state.power_on_due(false), None);
+    assert_eq!(
+        state.power_on_due(true),
+        Some(Effect::Launch("netflix".into()))
+    );
+    assert_eq!(state.power_on_due(true), None);
+    // Without a chosen app, power-on shows Luma as before.
+    state.preferences.startup_app = None;
+    state.power_on = true;
+    assert_eq!(state.power_on_due(true), None);
+    assert!(!state.power_on);
+}
+
+#[test]
 fn reorder_persists_order_and_keeps_selected_identity() {
     let mut state = ready();
     state.focus = Target::App("netflix".into());
@@ -1617,9 +1660,11 @@ fn a_notice_does_not_escape_modal_focus_and_closing_restores_the_app() {
     state.options();
     assert!(controls(&state).iter().all(|c| matches!(
         c.target,
-        Target::OpenApp | Target::MoveApp | Target::Option(_)
+        Target::OpenApp | Target::MoveApp | Target::StartupApp | Target::Option(_)
     )));
     state.focus = Target::Option(1);
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::StartupApp);
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Option(2));
     state.back();
@@ -1643,7 +1688,7 @@ fn delete_confirmation_defaults_to_cancel_and_back_restores_side_popup() {
     let popup = popup_scene.modal.unwrap();
     assert!(popup_scene.controls.iter().all(|control| matches!(
         control.target,
-        Target::OpenApp | Target::MoveApp | Target::Option(_)
+        Target::OpenApp | Target::MoveApp | Target::StartupApp | Target::Option(_)
     )));
     assert!(!popup_scene.draw[parent_draw_count..].iter().any(|draw| matches!(draw,
         crate::renderer::Draw::Text(value, rect, ..) if popup.contains(rect.x, rect.y)
@@ -1660,7 +1705,7 @@ fn delete_confirmation_defaults_to_cancel_and_back_restores_side_popup() {
             _ => None,
         })
         .collect();
-    assert_eq!(action_icons.len(), 5);
+    assert_eq!(action_icons.len(), 6);
     assert!(
         action_icons
             .iter()
@@ -2621,6 +2666,29 @@ fn ordinary_home_launches_do_not_start_hidden() {
 }
 
 #[test]
+fn only_a_boot_launch_counts_as_power_on() {
+    // argv[1] as SAM passes it, recorded on webOS 5.6.2 with Home Chooser.
+    let boot = json!({"event":"launch","reason":"boot","appId":crate::platform::APP_ID,
+        "interfaceVersion":2,"parameters":{},"interfaceMethod":"registerApp",
+        "@system_native_app":true});
+    let home_key = json!({"event":"launch","reason":"hotKey","appId":crate::platform::APP_ID,
+        "interfaceVersion":2,"parameters":{"launchType":"homeKey"},
+        "interfaceMethod":"registerApp","@system_native_app":true});
+    let mut options = crate::Options::default();
+    options.apply_launch_metadata(&boot);
+    assert!(options.power_on);
+    for metadata in [
+        home_key,
+        json!({}),
+        json!({"reason": "boot", "nid": crate::platform::HOME_ID, "preload": "full"}),
+    ] {
+        let mut options = crate::Options::default();
+        options.apply_launch_metadata(&metadata);
+        assert!(!options.power_on, "{metadata}");
+    }
+}
+
+#[test]
 fn normal_app_preload_does_not_change_startup_visibility() {
     for metadata in [
         json!({"nid": crate::platform::APP_ID, "preload": "full"}),
@@ -2654,6 +2722,10 @@ fn home_lifecycle_replies_map_for_both_registration_versions() {
     assert_eq!(
         Lifecycle::from_reply(&json!({"event": "relaunch", "reason": "hotKey"})),
         Some(Lifecycle::Relaunch)
+    );
+    assert_eq!(
+        Lifecycle::from_reply(&json!({"event": "relaunch", "reason": "boot"})),
+        Some(Lifecycle::PowerOn)
     );
     assert_eq!(
         Lifecycle::from_reply(&json!({"event": "close"})),

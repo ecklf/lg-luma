@@ -516,6 +516,8 @@ pub struct Preferences {
     pub favorites: Option<Vec<String>>,
     pub custom_tiles: Vec<CustomTile>,
     pub hidden: Vec<String>,
+    /// Opened instead of staying on Home when webOS starts Luma at power-on.
+    pub startup_app: Option<String>,
     pub background: String,
     pub deleted_backgrounds: Vec<String>,
     pub hour_24: bool,
@@ -579,6 +581,7 @@ impl Default for Preferences {
             favorites: None,
             custom_tiles: vec![],
             hidden: vec![],
+            startup_app: None,
             background: DEFAULT_BACKGROUND.into(),
             deleted_backgrounds: vec![],
             hour_24: false,
