@@ -786,18 +786,20 @@ fn header(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) 
     if state.focus == target {
         out.border(rect.inset(-4.), 36., 2., WHITE);
     }
-    out.text(
-        label,
-        Rect::new(
-            rect.x + 24.,
-            rect.y + (rect.h - 28.8) / 2.,
-            rect.w - 48.,
-            28.8,
-        ),
-        text(24., 550, -0.02),
-        WHITE,
-        true,
-    );
+    if !state.hide_header_clock() {
+        out.text(
+            label,
+            Rect::new(
+                rect.x + 24.,
+                rect.y + (rect.h - 28.8) / 2.,
+                rect.w - 48.,
+                28.8,
+            ),
+            text(24., 550, -0.02),
+            WHITE,
+            true,
+        );
+    }
     out.control(target, rect, false);
 }
 
@@ -5189,7 +5191,7 @@ mod tests {
         for language in Language::ALL {
             state.preferences.language = language;
             for hour_24 in [false, true] {
-                state.preferences.hour_24 = Some(hour_24);
+                state.preferences.clock_hour_24 = Some(hour_24);
                 for seconds in [false, true] {
                     state.preferences.show_seconds = seconds;
                     for (hour, minute, second) in [

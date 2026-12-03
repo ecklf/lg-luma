@@ -322,8 +322,10 @@ pub struct State {
     pub input_name: String,
     pub recents: crate::recents::Recents,
     pub tv_input: TvInput,
-    /// Runtime-only clock format read from the TV at startup; never written to preferences.
+    /// Runtime-only clock format read from the TV; never written to preferences.
     pub tv_hour_24: Option<bool>,
+    /// True while waiting for an initial async TV clock fallback read (before timeout).
+    pub tv_clock_pending: bool,
 }
 
 impl State {
@@ -391,6 +393,7 @@ impl State {
             recents: crate::recents::Recents::default(),
             tv_input: TvInput::Unknown,
             tv_hour_24: None,
+            tv_clock_pending: false,
         }
     }
 
@@ -398,9 +401,24 @@ impl State {
     /// else 12-hour for English and 24-hour for the other interface languages.
     pub fn hour_24_clock(&self) -> bool {
         self.preferences
-            .hour_24
+            .clock_hour_24
             .or(self.tv_hour_24)
             .unwrap_or(self.preferences.language != crate::i18n::Language::En)
+    }
+
+    /// Hide the header clock text only while the effective format would fall back to the
+    /// interface language and an initial async TV clock read is still pending.
+    pub fn hide_header_clock(&self) -> bool {
+        self.tv_clock_pending
+            && self.preferences.clock_hour_24.is_none()
+            && self.tv_hour_24.is_none()
+    }
+
+    pub fn set_tv_clock_pending(&mut self, pending: bool) {
+        if self.tv_clock_pending != pending {
+            self.tv_clock_pending = pending;
+            self.dirty = true;
+        }
     }
 
     pub fn tv_clock_response(&mut self, hour_24: Option<bool>) {
@@ -408,7 +426,7 @@ impl State {
             && self.tv_hour_24 != Some(hour_24)
         {
             self.tv_hour_24 = Some(hour_24);
-            if self.preferences.hour_24.is_none() {
+            if self.preferences.clock_hour_24.is_none() {
                 self.dirty = true;
             }
         }
@@ -3399,7 +3417,10 @@ impl State {
                         self.preferences.recent_apps_behavior =
                             crate::model::RecentAppsBehavior::ALL[index.min(2)];
                     }
-                    Some(Subpage::ClockFormat) => self.preferences.hour_24 = Some(index == 1),
+                    Some(Subpage::ClockFormat) => {
+                        self.preferences.clock_hour_24 = Some(index == 1);
+                        self.tv_clock_pending = false;
+                    }
                     Some(Subpage::TimeFormat) => self.preferences.show_seconds = index == 1,
                     Some(Subpage::DateFormat) => {
                         self.preferences.date_format = crate::model::DateFormat::ALL[index.min(3)];

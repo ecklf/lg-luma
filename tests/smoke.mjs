@@ -497,6 +497,7 @@ try {
   assert.equal(withSeconds.subpage, 'Clock');
   assert.equal(withSeconds.focus, 'ClockTimeFormat');
   assert.equal(withSeconds.preferences.show_seconds, true);
+  assert.equal(withSeconds.preferences.clock_hour_24, undefined);
   assert.equal(withSeconds.preferences.hour_24, undefined);
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');

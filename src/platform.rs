@@ -831,6 +831,29 @@ fn command_reply(envelope: &Value) -> Result<Value, String> {
     checked_response(response)
 }
 
+pub const TV_LOCALE_INFO_PATH: &str = "/var/luna/preferences/localeInfo";
+const MAX_LOCALE_INFO_BYTES: usize = 64 * 1024;
+
+pub fn tv_clock_from_locale_file_bytes(bytes: &[u8]) -> Option<bool> {
+    if bytes.len() > MAX_LOCALE_INFO_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    let locale_info = value.get("localeInfo").filter(|info| info.is_object())?;
+    crate::model::tv_hour_24(locale_info)
+}
+
+/// Synchronously read the TV's world-readable `localeInfo` file with a 64 KiB cap.
+pub fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LOCALE_INFO_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    tv_clock_from_locale_file_bytes(&bytes)
+}
+
 fn read_tv_clock(
     direct: impl FnOnce() -> Result<Value, String>,
     elevated: impl FnOnce() -> Result<Value, String>,
@@ -1170,5 +1193,34 @@ mod tv_clock_tests {
             read_tv_clock(|| Err("denied".into()), || Err("hbchannel down".into())),
             None
         );
+    }
+
+    #[test]
+    fn reads_tv_clock_from_locale_file_and_enforces_size_limit() {
+        let webos5 = br#"{"localeInfo":{"locales":{"UI":"de-DE","TV":"en-GB","FMT":"en-GB"},"clock":"locale","keyboards":["en","de"],"timezone":""},"country":"DEU"}"#;
+        assert_eq!(tv_clock_from_locale_file_bytes(webos5), Some(true));
+        let us = br#"{"localeInfo":{"locales":{"UI":"en-US","FMT":"en-US"},"clock":"locale"}}"#;
+        assert_eq!(tv_clock_from_locale_file_bytes(us), Some(false));
+        assert_eq!(tv_clock_from_locale_file_bytes(b"not json"), None);
+        assert_eq!(tv_clock_from_locale_file_bytes(b"{}"), None);
+        assert_eq!(
+            tv_clock_from_locale_file_bytes(br#"{"localeInfo":null}"#),
+            None
+        );
+
+        let dir = std::env::temp_dir().join(format!("luma-locale-info-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let valid = dir.join("localeInfo");
+        std::fs::write(&valid, webos5).unwrap();
+        assert_eq!(tv_clock_from_file(&valid), Some(true));
+        assert_eq!(tv_clock_from_file(&dir.join("missing")), None);
+
+        // Files exceeding 64 KiB are rejected without unbounded allocation.
+        let oversized = dir.join("oversized");
+        let mut big = webos5.to_vec();
+        big.resize(MAX_LOCALE_INFO_BYTES + 64, b' ');
+        std::fs::write(&oversized, &big).unwrap();
+        assert_eq!(tv_clock_from_file(&oversized), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

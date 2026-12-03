@@ -520,7 +520,10 @@ pub struct Preferences {
     pub deleted_backgrounds: Vec<String>,
     /// The chosen clock format, if any; `None` follows the TV's setting/region, then the language.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub hour_24: Option<bool>,
+    pub clock_hour_24: Option<bool>,
+    /// Read-only legacy key from versions that always wrote `"hour_24": false` as the default.
+    #[serde(rename = "hour_24", skip_serializing)]
+    pub legacy_hour_24: Option<bool>,
     pub reduced_motion: bool,
     pub ui_sounds: bool,
     pub show_seconds: bool,
@@ -583,7 +586,8 @@ impl Default for Preferences {
             hidden: vec![],
             background: DEFAULT_BACKGROUND.into(),
             deleted_backgrounds: vec![],
-            hour_24: None,
+            clock_hour_24: None,
+            legacy_hour_24: None,
             reduced_motion: false,
             ui_sounds: false,
             show_seconds: false,
@@ -1020,6 +1024,11 @@ impl Preferences {
         {
             self.greeting_position = HomeWidget::Greeting.default_position();
             self.weather_position = HomeWidget::Weather.default_position();
+        }
+        // Older versions always serialized `"hour_24": false` as the default, so only
+        // legacy `true` carries an unambiguous user choice; `false` migrates to `None`.
+        if self.legacy_hour_24.take() == Some(true) && self.clock_hour_24.is_none() {
+            self.clock_hour_24 = Some(true);
         }
         let mut placed = Vec::new();
         for widget in self.widgets() {
