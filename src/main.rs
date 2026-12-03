@@ -44,6 +44,10 @@ mod wallpapers;
 mod weather;
 #[path = "weather-service.rs"]
 mod weather_service;
+#[path = "web-access.rs"]
+mod web_access;
+#[path = "web-settings.rs"]
+mod web_settings;
 mod webhook;
 #[cfg(all(feature = "webos", any(target_os = "linux", test)))]
 #[path = "webos-compat.rs"]
@@ -507,6 +511,7 @@ fn script(
         "await-recents" => vec![],
         "await-upload" => vec![],
         "await-tile-editor" => vec![],
+        "await-web-pairing" => vec![],
         _ => return Err(format!("Unknown scripted action: {action}")),
     })
 }
@@ -525,6 +530,103 @@ fn compose(state: &mut State, assets: &view::Assets, now: OffsetDateTime) -> vie
     } else {
         scene
     }
+}
+
+/// Every background Settings offers, with the thumbnail the companion page shows for it.
+fn web_backgrounds(state: &State, assets: &view::Assets) -> Vec<web_settings::Background> {
+    (0..state.background_count())
+        .filter_map(|index| state.background_id(index))
+        .map(|id| {
+            let custom = state.wallpapers.iter().find(|item| item.id == id);
+            web_settings::Background {
+                id: id.to_owned(),
+                name: model::BACKGROUNDS
+                    .iter()
+                    .find(|(known, _)| *known == id)
+                    .map_or_else(String::new, |(_, name)| (*name).to_owned()),
+                thumbnail: custom.map_or_else(
+                    || assets.root.join(format!("thumbnails/{id}.jpg")),
+                    |item| item.thumbnail().into(),
+                ),
+            }
+        })
+        .collect()
+}
+
+/// Every app and shortcut in the order the companion page lists them and sheets draw them.
+fn library_apps(state: &State) -> Vec<&model::App> {
+    let mut apps: Vec<_> = state.inventory.apps.iter().collect();
+    apps.sort_by_cached_key(|app| state.preferences.app_sort_key(app));
+    apps
+}
+
+fn web_library(state: &State) -> web_settings::Library {
+    web_settings::Library {
+        apps: library_apps(state)
+            .into_iter()
+            .map(|app| web_settings::LibraryApp {
+                id: app.id.clone(),
+                title: app.title.clone(),
+            })
+            .collect(),
+        favorites: state.preferences.favorites(&state.inventory.apps),
+        hidden: state.preferences.hidden.clone(),
+    }
+}
+
+fn web_inputs(state: &State) -> Vec<web_settings::WebInput> {
+    let preferences = &state.preferences;
+    state
+        .inventory
+        .inputs
+        .iter()
+        .map(|input| web_settings::WebInput {
+            id: input.id.clone(),
+            port: input.port.clone(),
+            name: preferences.input_name(input).unwrap_or_default().to_owned(),
+            mode: preferences
+                .input_modes
+                .get(&input.id)
+                .copied()
+                .unwrap_or_default(),
+            icon: preferences
+                .input_icon(&input.id)
+                .unwrap_or_default()
+                .to_owned(),
+            auto_icon: view::input_icon(input, preferences.input_name(input)).to_owned(),
+        })
+        .collect()
+}
+
+/// One sheet of app tiles for the companion page, drawn only when its tiles changed.
+fn app_sheet(
+    state: &State,
+    assets: &view::Assets,
+    renderer: &mut renderer::Renderer,
+    page: usize,
+    known: Option<u64>,
+) -> Result<web_access::Frame, String> {
+    let apps = library_apps(state);
+    // Page 0 exists even without apps; any other page needs at least one app on it.
+    let first = page
+        .checked_mul(view::SHEET_TILES)
+        .filter(|&first| page == 0 || first < apps.len())
+        .ok_or_else(|| "Not found".to_owned())?;
+    let apps: Vec<_> = apps
+        .into_iter()
+        .skip(first)
+        .take(view::SHEET_TILES)
+        .collect();
+    let scene = view::app_sheet(state, assets, &apps);
+    let key = renderer::fingerprint(&scene.draw);
+    if known == Some(key) {
+        return Ok(web_access::Frame { key, image: None });
+    }
+    let image = renderer.capture_rgba(&scene.draw, Size::HD)?;
+    Ok(web_access::Frame {
+        key,
+        image: Some(image),
+    })
 }
 
 fn wallpaper_upload_active(state: &State, webos: bool, focused: bool, visible: bool) -> bool {
@@ -870,6 +972,12 @@ fn run() -> Result<(), String> {
         wallpaper_service.prepare_subtle();
     }
     let mut tile_editor_service = tile_editor::Service::new(!webos && !options.script.is_empty())?;
+    let mut web_access_service = web_access::Service::new(
+        preferences_path.with_file_name("web-devices.json"),
+        !webos && !options.script.is_empty(),
+        weather_service::Client::new(options.weather_test_server.as_deref())?,
+    )?;
+    state.web_devices = web_access_service.devices();
     if options.test_extra_apps > 0 {
         eprintln!(
             "Luma scroll preview: explicit {}-app expansion; preferences {}",
@@ -1345,6 +1453,182 @@ fn run() -> Result<(), String> {
                 _ => {}
             }
         }
+        for id in state.forget_web_devices.drain(..) {
+            web_access_service.forget(&id);
+        }
+        web_access_service.sync(
+            state.preferences.web_access,
+            focused && visible && matches!(state.overlay, Some(Overlay::WebAccessPair)),
+            &web_settings::Settings::of(&state.preferences),
+            &web_settings::Catalog {
+                backgrounds: web_backgrounds(&state, &assets),
+                library: web_library(&state),
+                inputs: web_inputs(&state),
+                weather_location: state.preferences.weather_location.clone(),
+                tiles: state.preferences.custom_tiles.clone(),
+                system: web_settings::SystemStatus {
+                    update_title: state
+                        .preferences
+                        .language
+                        .t(view::update_title(&state))
+                        .to_owned(),
+                    update_detail: view::update_detail(&state, &assets),
+                    update_action: view::update_value(&state),
+                    update_busy: state.update_busy(),
+                    refreshing: state.loading,
+                    tv_input: web_settings::TvInputStatus::of(state.tv_input),
+                },
+                widgets: web_settings::WebWidget::all(&state.preferences),
+            },
+        );
+        while let Ok(event) = web_access_service.receiver.try_recv() {
+            match event {
+                // Applied even when Luma is in the background: that is what web access is for.
+                web_access::Event::Settings(revision, _) if !web_access_service.newer(revision) => {
+                    web_access_service.acknowledge(revision);
+                }
+                web_access::Event::Settings(revision, settings) => {
+                    let pending = state.apply_web_settings(settings);
+                    web_access_service.acknowledge(revision);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Pairing(generation, result)
+                    if generation == web_access_service.generation()
+                        && matches!(state.overlay, Some(Overlay::WebAccessPair)) =>
+                {
+                    if let Err(error) = &result {
+                        eprintln!("Luma web access: {error}");
+                    }
+                    state.web_access_pairing = Some(result);
+                    state.dirty = true;
+                }
+                web_access::Event::Paired(name) => {
+                    if matches!(state.overlay, Some(Overlay::WebAccessPair)) {
+                        state.back();
+                    }
+                    state.notify(
+                        state
+                            .preferences
+                            .language
+                            .format("webAccessPaired", &[("device", &name)]),
+                    );
+                }
+                web_access::Event::Devices(devices) => {
+                    state.web_devices = devices;
+                    state.dirty = true;
+                }
+                web_access::Event::AppSheet { page, known, reply } => {
+                    let _ = reply.send(app_sheet(&state, &assets, &mut renderer, page, known));
+                }
+                web_access::Event::Arrange(arrangement) => {
+                    let pending =
+                        state.apply_web_arrangement(arrangement.favorites, arrangement.hidden);
+                    web_access_service.arranged();
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Input(change) => {
+                    let pending = state.apply_web_input(change);
+                    web_access_service.inputs_applied();
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::WeatherLocation(widget, place) => {
+                    let pending = state.apply_web_weather_location(widget, place);
+                    web_access_service.location_applied();
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Tiles(tiles) => {
+                    let pending = state.replace_tiles(tiles);
+                    web_access_service.tiles_applied();
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Photo { bytes, reply } => wallpaper_service.store(bytes, reply),
+                web_access::Event::DeletePhoto(id) => {
+                    let pending = state.delete_web_photo(&id);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Action(action) => {
+                    let pending = state.web_action(&action);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Widgets(change) => {
+                    let pending = state.apply_web_widget(change);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Pairing(..) => {}
+            }
+        }
         state.dirty |= assets.artwork.poll(|icon| {
             if webos {
                 decoded_icons.push_back(std::sync::Arc::downgrade(icon));
@@ -1747,7 +2031,11 @@ fn run() -> Result<(), String> {
                     WindowEvent::Hidden | WindowEvent::Minimized => {
                         if matches!(
                             state.overlay,
-                            Some(Overlay::WallpaperUpload | Overlay::TileEditor)
+                            Some(
+                                Overlay::WallpaperUpload
+                                    | Overlay::TileEditor
+                                    | Overlay::WebAccessPair
+                            )
                         ) {
                             state.back();
                         }
@@ -1772,7 +2060,11 @@ fn run() -> Result<(), String> {
                         if webos {
                             if matches!(
                                 state.overlay,
-                                Some(Overlay::WallpaperUpload | Overlay::TileEditor)
+                                Some(
+                                    Overlay::WallpaperUpload
+                                        | Overlay::TileEditor
+                                        | Overlay::WebAccessPair
+                                )
                             ) {
                                 state.back();
                             }
@@ -2151,6 +2443,9 @@ fn run() -> Result<(), String> {
                     || (action == "await-tile-editor"
                         && matches!(state.overlay, Some(Overlay::TileEditor))
                         && state.tile_editor.is_none())
+                    || (action == "await-web-pairing"
+                        && matches!(state.overlay, Some(Overlay::WebAccessPair))
+                        && state.web_access_pairing.is_none())
             })
             && let Some(action) = options.script.pop_front()
         {
