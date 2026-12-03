@@ -310,7 +310,10 @@ try {
   const appOptions = await scenario('app-options', `${manageApps},enter`);
   assert.deepEqual(appOptions.focus, 'OpenApp');
   assert.ok(appOptions.ui_text.includes('Delete app'));
-  const deleteFocused = await scenario('delete-focused', `${manageApps},enter,down,down,down,down,down`);
+  const deleteFocused = await scenario(
+    'delete-focused',
+    `${manageApps},enter,down,down,down,down,down`,
+  );
   assert.deepEqual(deleteFocused.focus, { Option: 2 });
   const deleteConfirm = await scenario(
     'delete-confirm',
