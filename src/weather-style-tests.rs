@@ -26,7 +26,7 @@ fn configured() -> State {
             code: 2,
             is_day: true,
         },
-        daily: Vec::new(),
+        daily: Some(Vec::new()),
     });
     state.preferences.weather_location = Some(location);
     state
@@ -1080,7 +1080,7 @@ fn configured_with_forecast() -> State {
     let mut state = configured();
     state.preferences.weather_style = WeatherStyle::Forecast;
     state.preferences.weather_position = crate::model::WidgetPosition { column: 0, row: 1 };
-    state.weather.cache.as_mut().unwrap().daily = vec![
+    state.weather.cache.as_mut().unwrap().daily = Some(vec![
         weather::ForecastDay {
             date: "2026-10-21".into(),
             code: 2,
@@ -1109,7 +1109,7 @@ fn configured_with_forecast() -> State {
             min: 9.0,
             precipitation: 0.4,
         },
-    ];
+    ]);
     state
 }
 
@@ -1195,7 +1195,8 @@ fn forecast_renders_four_day_columns_precipitation_thresholds_and_fallback() {
         state.preferences.weather_small = small;
         let rendered = scene(&state);
         let icons = weather_icons(&state);
-        assert_eq!(icons.len(), 4, "small={small}");
+        let expected_days = if small { 3 } else { 4 };
+        assert_eq!(icons.len(), expected_days, "small={small}");
         for window in icons.windows(2) {
             assert!(
                 window[0].x < window[1].x,
@@ -1215,13 +1216,31 @@ fn forecast_renders_four_day_columns_precipitation_thresholds_and_fallback() {
             })
             .collect();
         for expected in [
-            "Vienna", "Wed", "Thu", "Fri", "Sat", "16°C", "8°C", "13°C", "7°C", "18°C", "15°C",
-            "9°C", "3.7 mm", "0.4 mm",
+            "Vienna · 14°C · Partly cloudy",
+            "Wed",
+            "Thu",
+            "Fri",
+            "16°C",
+            "8°C",
+            "13°C",
+            "7°C",
+            "18°C",
+            "3.7 mm",
         ] {
             assert!(
                 texts.contains(&expected),
                 "Missing {expected:?} (small={small}): {texts:?}"
             );
+        }
+        if small {
+            assert!(!texts.contains(&"Sat"), "Small forecast shows 3 days");
+        } else {
+            for expected in ["Sat", "15°C", "9°C", "0.4 mm"] {
+                assert!(
+                    texts.contains(&expected),
+                    "Missing {expected:?} (large): {texts:?}"
+                );
+            }
         }
         assert!(
             !texts.contains(&"0.0 mm"),
@@ -1232,7 +1251,7 @@ fn forecast_renders_four_day_columns_precipitation_thresholds_and_fallback() {
             "Precipitation below 0.1 mm must be hidden"
         );
 
-        // Respect show_location and show_icon.
+        // Respect show_location (current weather remains in title without city) and show_icon.
         state.preferences.weather_show_location = false;
         state.preferences.weather_show_icon = false;
         let hidden = scene(&state);
@@ -1243,10 +1262,20 @@ fn forecast_renders_four_day_columns_precipitation_thresholds_and_fallback() {
                 .iter()
                 .any(|draw| matches!(draw, Draw::Text(label, ..) if label.contains("Vienna")))
         );
+        assert!(
+            hidden.draw.iter().any(
+                |draw| matches!(draw, Draw::Text(label, ..) if label == "14°C · Partly cloudy")
+            )
+        );
 
         // Respect Fahrenheit unit without changing cached Celsius data.
         state.preferences.temperature_unit = weather::Unit::Fahrenheit;
         let fahrenheit = scene(&state);
+        assert!(
+            fahrenheit.draw.iter().any(
+                |draw| matches!(draw, Draw::Text(label, ..) if label == "58°F · Partly cloudy")
+            )
+        );
         assert!(
             fahrenheit
                 .draw
@@ -1255,7 +1284,7 @@ fn forecast_renders_four_day_columns_precipitation_thresholds_and_fallback() {
         );
 
         // When daily data is absent, fall back to Compact current reading.
-        state.weather.cache.as_mut().unwrap().daily.clear();
+        state.weather.cache.as_mut().unwrap().daily = Some(Vec::new());
         state.preferences.weather_show_icon = true;
         state.preferences.temperature_unit = weather::Unit::Celsius;
         let fallback = scene(&state);

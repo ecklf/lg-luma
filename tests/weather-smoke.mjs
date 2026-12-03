@@ -372,8 +372,63 @@ try {
   assert.equal(JSON.parse(await fs.readFile(cache, 'utf8')).key, '48.2085,16.3721');
   await scenario('multiple-restart', 'home,await-weather');
   assert.equal(forecastCount(), beforeMultiple + 1, 'Each weather instance reuses its own cache');
+
+  const beforeForecast = forecastCount();
+  await writePreferences({ weather_location: vienna });
+  await writeCache();
+  const forecastLarge = await scenario(
+    'forecast-large',
+    `${weatherPage},down,down,enter,down,down,down,enter,home,await-weather`,
+  );
+  assert.equal(forecastLarge.preferences.weather_style, 'forecast');
+  assert.equal(forecastLarge.preferences.weather_small, false);
+  assert.equal(
+    forecastCount(),
+    beforeForecast + 1,
+    'Switching to Forecast upgrades a legacy cache without daily data',
+  );
+  for (const label of [
+    'Vienna · 14°C · Partly cloudy',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    '16°C',
+    '8°C',
+    '13°C',
+    '7°C',
+    '18°C',
+    '15°C',
+    '9°C',
+    '3.7 mm',
+    '0.4 mm',
+  ]) {
+    assert.ok(forecastLarge.ui_text.includes(label), `forecast-large missing ${label}`);
+  }
+  const forecastSmall = await scenario(
+    'forecast-small',
+    `${widgetsPage},down,down,enter,enter,down,down,down,enter,home,await-weather`,
+  );
+  assert.equal(forecastSmall.preferences.weather_style, 'forecast');
+  assert.equal(forecastSmall.preferences.weather_small, true);
+  assert.equal(forecastCount(), beforeForecast + 1, 'Small forecast reuses cached daily data');
+  for (const label of [
+    'Vienna · 14°C · Partly cloudy',
+    'Wed',
+    'Thu',
+    'Fri',
+    '16°C',
+    '8°C',
+    '13°C',
+    '7°C',
+    '18°C',
+    '3.7 mm',
+  ]) {
+    assert.ok(forecastSmall.ui_text.includes(label), `forecast-small missing ${label}`);
+  }
+  assert.ok(!forecastSmall.ui_text.includes('Sat'), 'Small forecast shows 3 days');
   console.log(
-    'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits and stale-search suppression.',
+    'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits, stale-search suppression and forecast styles.',
   );
 } finally {
   server.closeAllConnections();

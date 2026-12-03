@@ -287,19 +287,32 @@ pub fn parse_forecast(value: &Value) -> Result<Forecast, String> {
     Ok(Forecast { reading, daily })
 }
 
-fn deserialize_daily<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<ForecastDay>, D::Error> {
-    let Ok(values) = Vec::<Value>::deserialize(deserializer) else {
-        return Ok(Vec::new());
-    };
-    Ok(values
+fn parse_cached_days(values: Vec<Value>) -> Vec<ForecastDay> {
+    values
         .into_iter()
         .take(16)
         .filter_map(|v| serde_json::from_value::<ForecastDay>(v).ok())
         .filter(ForecastDay::valid)
         .take(MAX_FORECAST_DAYS)
-        .collect())
+        .collect()
+}
+
+fn deserialize_daily<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ForecastDay>, D::Error> {
+    let Value::Array(values) = Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(parse_cached_days(values))
+}
+
+fn deserialize_optional_daily<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<ForecastDay>>, D::Error> {
+    let Value::Array(values) = Value::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(parse_cached_days(values)))
 }
 pub fn parse_locations(value: &Value) -> Result<Vec<Location>, String> {
     if !value.is_object()
@@ -326,8 +339,8 @@ pub struct Cache {
     pub key: String,
     pub updated_at: i64,
     pub reading: Reading,
-    #[serde(default, deserialize_with = "deserialize_daily")]
-    pub daily: Vec<ForecastDay>,
+    #[serde(default, deserialize_with = "deserialize_optional_daily")]
+    pub daily: Option<Vec<ForecastDay>>,
 }
 impl Cache {
     pub fn age(&self, now: i64) -> Option<i64> {
@@ -477,7 +490,8 @@ impl Weather {
         self.cache
             .as_ref()
             .filter(|cache| cache.key == location.key())
-            .map_or(&[], |cache| cache.daily.as_slice())
+            .and_then(|cache| cache.daily.as_deref())
+            .unwrap_or(&[])
     }
     /// Returns cached daily entries on or after `today` (up to `MAX_FORECAST_DAYS`).
     /// Open-Meteo dates are in the location's timezone (`timezone=auto`); callers pass the TV's
@@ -527,7 +541,13 @@ impl Weather {
             self.active_key = key.clone();
         }
         let active = config.enabled && home_visible && key.is_some();
-        if active && !self.active_home {
+        let needs_daily = config.style == crate::model::WeatherStyle::Forecast
+            && self
+                .cache
+                .as_ref()
+                .is_some_and(|c| Some(&c.key) == key.as_ref() && c.daily.is_none());
+        if active && (!self.active_home || (needs_daily && !self.failed && self.pending.is_none()))
+        {
             self.next_fetch = 0;
         }
         self.active_home = active;
@@ -538,7 +558,9 @@ impl Weather {
             }
             self.loading = false;
         } else if let Some(cache) = self.cache.as_ref().filter(|c| {
-            Some(&c.key) == key.as_ref() && c.age(now).is_some_and(|age| age < REFRESH_SECONDS)
+            Some(&c.key) == key.as_ref()
+                && c.age(now).is_some_and(|age| age < REFRESH_SECONDS)
+                && !needs_daily
         }) {
             self.loading = false;
             self.failed = false;
@@ -597,7 +619,7 @@ impl Weather {
                     key: key.into(),
                     updated_at: now,
                     reading: forecast.reading,
-                    daily,
+                    daily: Some(daily),
                 };
                 self.cache = Some(cache.clone());
                 self.failed = false;

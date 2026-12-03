@@ -28,7 +28,7 @@ fn cache(updated_at: i64) -> Cache {
         key: place().key(),
         updated_at,
         reading: reading(),
-        daily: Vec::new(),
+        daily: Some(Vec::new()),
     }
 }
 fn forecast() -> Forecast {
@@ -397,14 +397,36 @@ fn daily_forecast_parsing_handles_valid_partial_and_garbage_without_breaking_cur
 
 #[test]
 fn cache_deserialization_stays_backward_compatible_and_filters_invalid_daily_entries() {
-    let legacy: Cache = serde_json::from_value(json!({
-        "key": "48.2085,16.3721",
-        "updated_at": 1000,
-        "reading": {"temperature": 14.2, "code": 2, "is_day": true}
-    }))
+    let legacy: Cache = serde_json::from_str(
+        r#"{"key":"48.2085,16.3721","updated_at":1000,"reading":{"temperature":14.2,"code":2,"is_day":true}}"#,
+    )
     .unwrap();
     assert_eq!(legacy.reading, reading());
-    assert!(legacy.daily.is_empty());
+    assert_eq!(legacy.daily, None);
+
+    // Non-array daily values must consume their token cleanly whether middle or last field.
+    for bad in ["null", "\"garbage\"", "{}"] {
+        let middle = format!(
+            r#"{{"key":"48.2085,16.3721","daily":{bad},"updated_at":1000,"reading":{{"temperature":14.2,"code":2,"is_day":true}}}}"#
+        );
+        let parsed: Cache = serde_json::from_str(&middle).unwrap();
+        assert_eq!(parsed.reading, reading(), "middle daily={bad}");
+        assert_eq!(parsed.updated_at, 1000, "middle daily={bad}");
+        assert_eq!(parsed.daily, None, "middle daily={bad}");
+
+        let last = format!(
+            r#"{{"key":"48.2085,16.3721","updated_at":1000,"reading":{{"temperature":14.2,"code":2,"is_day":true}},"daily":{bad}}}"#
+        );
+        let parsed: Cache = serde_json::from_str(&last).unwrap();
+        assert_eq!(parsed.reading, reading(), "last daily={bad}");
+        assert_eq!(parsed.daily, None, "last daily={bad}");
+    }
+
+    let empty_fetched: Cache = serde_json::from_str(
+        r#"{"key":"48.2085,16.3721","updated_at":1000,"reading":{"temperature":14.2,"code":2,"is_day":true},"daily":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(empty_fetched.daily, Some(Vec::new()));
 
     let corrupt_daily: Cache = serde_json::from_value(json!({
         "key": "48.2085,16.3721",
@@ -417,7 +439,60 @@ fn cache_deserialization_stays_backward_compatible_and_filters_invalid_daily_ent
         ]
     }))
     .unwrap();
-    assert_eq!(corrupt_daily.daily.len(), 2);
-    assert_eq!(corrupt_daily.daily[0].date, "2026-10-21");
-    assert_eq!(corrupt_daily.daily[1].date, "2026-10-23");
+    let days = corrupt_daily.daily.unwrap();
+    assert_eq!(days.len(), 2);
+    assert_eq!(days[0].date, "2026-10-21");
+    assert_eq!(days[1].date, "2026-10-23");
+}
+
+#[test]
+fn switching_to_forecast_refreshes_legacy_cache_once_without_looping() {
+    use crate::model::WeatherStyle;
+    let legacy = Cache {
+        key: place().key(),
+        updated_at: 1000,
+        reading: reading(),
+        daily: None,
+    };
+    let mut weather = Weather {
+        cache: Some(legacy.clone()),
+        ..Weather::default()
+    };
+    let mut prefs = preferences();
+    prefs.weather_style = WeatherStyle::OneLine;
+    // Non-Forecast style reuses the fresh legacy cache without fetching.
+    assert!(weather.sync(&prefs, true, 1100).0.is_none());
+
+    // Switching to Forecast triggers one background refresh (loading stays false).
+    prefs.weather_style = WeatherStyle::Forecast;
+    let Some(Command::Forecast { id, location }) = weather.sync(&prefs, true, 1110).0 else {
+        panic!("Expected upgrade refresh when switching to Forecast with legacy cache");
+    };
+    assert!(!weather.loading);
+    assert!(weather.sync(&prefs, true, 1111).0.is_none());
+
+    // Even if the API returns no daily data, daily becomes Some([]) and must not loop.
+    let (changed, persist) = weather.accept_forecast(id, &location.key(), Ok(forecast()), 1112);
+    assert!(changed);
+    assert!(matches!(persist, Some(Command::Persist(_))));
+    assert_eq!(weather.cache.as_ref().unwrap().daily, Some(Vec::new()));
+    assert!(weather.sync(&prefs, true, 1113).0.is_none());
+
+    // If the upgrade refresh fails, respect retry backoff rather than looping.
+    let mut failing = Weather {
+        cache: Some(legacy),
+        ..Weather::default()
+    };
+    let Some(Command::Forecast { id, location }) = failing.sync(&prefs, true, 1110).0 else {
+        panic!("Expected upgrade refresh");
+    };
+    failing.accept_forecast(id, &location.key(), Err("offline".into()), 1110);
+    assert!(failing.sync(&prefs, true, 1111).0.is_none());
+    assert!(
+        failing
+            .sync(&prefs, true, 1110 + RETRY_SECONDS - 1)
+            .0
+            .is_none()
+    );
+    assert!(failing.sync(&prefs, true, 1110 + RETRY_SECONDS).0.is_some());
 }

@@ -349,7 +349,7 @@ mod tests {
                 code: 2,
                 is_day: true,
             },
-            daily: Vec::new(),
+            daily: Some(Vec::new()),
         };
         {
             let service = Service::new(

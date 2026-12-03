@@ -1696,7 +1696,7 @@ fn small_weather(
     let weather = state.widget_weather(widget);
     if config.style == crate::model::WeatherStyle::Forecast
         && let Some(place) = config.location.as_ref()
-        && weather.reading(place).is_some()
+        && let Some(reading) = weather.reading(place)
     {
         let days = weather.upcoming_daily(place, today);
         if !days.is_empty() {
@@ -1704,6 +1704,7 @@ fn small_weather(
                 state,
                 assets,
                 place,
+                reading,
                 &days,
                 &config,
                 weather.failed,
@@ -1882,73 +1883,83 @@ fn forecast_summary_layout(
     state: &State,
     assets: &Assets,
     place: &weather::Location,
+    reading: weather::Reading,
     days: &[weather::ForecastDay],
     config: &crate::model::WeatherWidgetSettings,
     failed: bool,
     small: bool,
     width: f32,
 ) -> WeatherSummary {
+    const MAX_SMALL_FORECAST_DAYS: usize = 3;
     let language = state.preferences.language;
     let icon_style = config.visible_icon_style();
     let show_icon = icon_style != WeatherIconStyle::None;
     let mut parts = Vec::new();
     let mut icons = Vec::new();
-    let count = days.len().clamp(1, weather::MAX_FORECAST_DAYS);
-    let days = &days[..days.len().min(weather::MAX_FORECAST_DAYS)];
-    let col_gap = if small { 16. } else { 24. };
+    let max_days = if small {
+        MAX_SMALL_FORECAST_DAYS
+    } else {
+        weather::MAX_FORECAST_DAYS
+    };
+    let days = &days[..days.len().min(max_days)];
+    let count = days.len().clamp(1, max_days);
+    let col_gap = 24.;
     let col_w = (width - col_gap * (count - 1) as f32) / count as f32;
+    let current_temp = weather::format_temperature(reading.temperature, config.unit);
+    let current_cond = language.t(weather::condition(reading).key);
+    let title = if config.show_location {
+        format!("{} · {current_temp} · {current_cond}", place.name)
+    } else {
+        format!("{current_temp} · {current_cond}")
+    };
     let cols_y = if small {
-        if config.show_location {
-            let max_loc_w = if failed { width * 0.58 } else { width };
-            let (label, style) =
-                assets.fit_line(&place.name, text(18., 550, -0.015), max_loc_w, 13.);
-            let loc_w = assets.width(&label, style) + 2.;
-            parts.push((
-                label,
-                style,
-                c(0xf5f5f5, 0.85),
-                Rect::new(84., 0., loc_w, 22.),
-            ));
-            if failed {
-                let rem_x = 84. + loc_w + 16.;
-                let rem_w = (width - loc_w - 16.).max(60.);
-                let (warn, warn_style) =
-                    assets.fit_line(language.t("lastReading"), text(16., 400, 0.), rem_w, 12.);
-                let warn_w = assets.width(&warn, warn_style) + 2.;
-                parts.push((
-                    warn,
-                    warn_style,
-                    c(0xf5f5f5, 0.65),
-                    Rect::new(rem_x, 2., warn_w, 20.),
-                ));
-            }
-            26.
-        } else if failed {
+        let max_title_w = if failed { width * 0.62 } else { width };
+        let (label, style) = assets.fit_line(&title, text(24., 550, -0.02), max_title_w, 16.);
+        let title_w = assets.width(&label, style) + 2.;
+        parts.push((
+            label,
+            style,
+            c(0xf5f5f5, 0.88),
+            Rect::new(84., 0., title_w, 28.),
+        ));
+        if failed {
+            let rem_x = 84. + title_w + 16.;
+            let rem_w = (width - title_w - 16.).max(80.);
             let (warn, warn_style) =
-                assets.fit_line(language.t("lastReading"), text(16., 400, 0.), width, 12.);
+                assets.fit_line(language.t("lastReading"), text(20., 400, 0.), rem_w, 14.);
             let warn_w = assets.width(&warn, warn_style) + 2.;
             parts.push((
                 warn,
                 warn_style,
                 c(0xf5f5f5, 0.65),
-                Rect::new(84., 0., warn_w, 20.),
+                Rect::new(rem_x, 4., warn_w, 24.),
             ));
-            24.
-        } else {
-            0.
         }
-    } else if config.show_location {
-        let (label, style) = assets.fit_line(&place.name, text(24., 550, -0.015), width, 16.);
-        let loc_w = assets.width(&label, style) + 2.;
+        36.
+    } else {
+        let max_title_w = if failed { width * 0.65 } else { width };
+        let (label, style) = assets.fit_line(&title, text(28., 550, -0.02), max_title_w, 16.);
+        let title_w = assets.width(&label, style) + 2.;
         parts.push((
             label,
             style,
-            c(0xf5f5f5, 0.85),
-            Rect::new(84., 0., loc_w, 30.),
+            c(0xf5f5f5, 0.90),
+            Rect::new(84., 0., title_w, 34.),
         ));
-        40.
-    } else {
-        0.
+        if failed {
+            let rem_x = 84. + title_w + 20.;
+            let rem_w = (width - title_w - 20.).max(120.);
+            let (warn, warn_style) =
+                assets.fit_line(language.t("lastReading"), text(22., 400, 0.), rem_w, 14.);
+            let warn_w = assets.width(&warn, warn_style) + 2.;
+            parts.push((
+                warn,
+                warn_style,
+                c(0xf5f5f5, 0.65),
+                Rect::new(rem_x, 4., warn_w, 28.),
+            ));
+        }
+        46.
     };
     let mut has_precip = false;
     for (index, day) in days.iter().enumerate() {
@@ -1966,41 +1977,58 @@ fn forecast_summary_layout(
         let hi = weather::format_temperature(day.max, config.unit);
         let lo = weather::format_temperature(day.min, config.unit);
         if small {
-            let day_x = if show_icon {
-                icons.push((icon_name, Rect::new(col_x, cols_y, 28., 28.)));
-                col_x + 36.
+            let text_x = if show_icon {
+                icons.push((icon_name, Rect::new(col_x, cols_y + 10., 56., 56.)));
+                col_x + 68.
             } else {
                 col_x
             };
-            let day_max_w = (col_w - (day_x - col_x)).max(24.);
+            let text_w = (col_w - (text_x - col_x)).max(48.);
+            let day_precip = day.precipitation >= 0.1;
+            let day_max_w = if day_precip { text_w * 0.48 } else { text_w };
             let (day_label, day_style) =
-                assets.fit_line(day_name, text(20., 550, 0.), day_max_w, 13.);
+                assets.fit_line(day_name, text(24., 550, 0.), day_max_w, 16.);
+            let day_w = assets.width(&day_label, day_style) + 2.;
             parts.push((
                 day_label,
                 day_style,
-                c(0xf5f5f5, 0.80),
-                Rect::new(day_x, cols_y + 2., day_max_w, 26.),
+                c(0xf5f5f5, 0.82),
+                Rect::new(text_x, cols_y, day_w, 28.),
             ));
+            if day_precip {
+                has_precip = true;
+                let precip = format!("{:.1} mm", day.precipitation);
+                let precip_x = text_x + day_w + 10.;
+                let precip_w = (text_w - day_w - 10.).max(40.);
+                let (precip_label, precip_style) =
+                    assets.fit_line(&precip, text(20., 450, 0.), precip_w, 14.);
+                parts.push((
+                    precip_label,
+                    precip_style,
+                    c(0xf5f5f5, 0.65),
+                    Rect::new(precip_x, cols_y + 4., precip_w, 24.),
+                ));
+            }
             let gap = 8.;
-            let mut hi_style = text(24., 550, -0.025);
-            let mut lo_style = text(20., 450, -0.02);
-            while hi_style.size > 14.
-                && assets.width(&hi, hi_style) + gap + assets.width(&lo, lo_style) + 4. > col_w
+            let mut hi_style = text(38., 550, -0.03);
+            let mut lo_style = text(28., 450, -0.02);
+            while hi_style.size > 16.
+                && assets.width(&hi, hi_style) + gap + assets.width(&lo, lo_style) + 4. > text_w
             {
                 hi_style.size -= 1.;
-                lo_style.size = (lo_style.size - 1.).max(12.);
+                lo_style.size = (lo_style.size - 1.).max(14.);
             }
             let hi_w = assets.width(&hi, hi_style) + 2.;
-            let temps_y = cols_y + 36.;
+            let temps_y = cols_y + 34.;
             parts.push((
                 hi,
                 hi_style,
                 c(0xf5f5f5, 0.96),
-                Rect::new(col_x, temps_y, hi_w, hi_style.size * hi_style.line_height),
+                Rect::new(text_x, temps_y, hi_w, hi_style.size * hi_style.line_height),
             ));
-            let lo_x = col_x + hi_w + gap;
-            let lo_avail = (col_w - hi_w - gap).max(16.);
-            let (lo_label, lo_style) = assets.fit_line(&lo, lo_style, lo_avail, 12.);
+            let lo_x = text_x + hi_w + gap;
+            let lo_avail = (text_w - hi_w - gap).max(16.);
+            let (lo_label, lo_style) = assets.fit_line(&lo, lo_style, lo_avail, 14.);
             parts.push((
                 lo_label,
                 lo_style,
@@ -2012,36 +2040,24 @@ fn forecast_summary_layout(
                     lo_style.size * lo_style.line_height,
                 ),
             ));
-            if day.precipitation >= 0.1 {
-                has_precip = true;
-                let precip = format!("{:.1} mm", day.precipitation);
-                let (precip_label, precip_style) =
-                    assets.fit_line(&precip, text(16., 450, 0.), col_w, 12.);
-                parts.push((
-                    precip_label,
-                    precip_style,
-                    c(0xf5f5f5, 0.65),
-                    Rect::new(col_x, cols_y + 68., col_w, 22.),
-                ));
-            }
         } else {
-            let (day_label, day_style) = assets.fit_line(day_name, text(24., 550, 0.), col_w, 14.);
+            let (day_label, day_style) = assets.fit_line(day_name, text(28., 550, 0.), col_w, 16.);
             parts.push((
                 day_label,
                 day_style,
-                c(0xf5f5f5, 0.80),
-                Rect::new(col_x, cols_y, col_w, 30.),
+                c(0xf5f5f5, 0.82),
+                Rect::new(col_x, cols_y, col_w, 34.),
             ));
             let temps_y = if show_icon {
-                icons.push((icon_name, Rect::new(col_x, cols_y + 38., 64., 64.)));
-                cols_y + 112.
+                icons.push((icon_name, Rect::new(col_x, cols_y + 42., 80., 80.)));
+                cols_y + 132.
             } else {
-                cols_y + 38.
+                cols_y + 44.
             };
-            let gap = 10.;
-            let mut hi_style = text(32., 550, -0.03);
-            let mut lo_style = text(26., 450, -0.02);
-            while hi_style.size > 16.
+            let gap = 12.;
+            let mut hi_style = text(42., 550, -0.035);
+            let mut lo_style = text(32., 450, -0.02);
+            while hi_style.size > 18.
                 && assets.width(&hi, hi_style) + gap + assets.width(&lo, lo_style) + 4. > col_w
             {
                 hi_style.size -= 1.;
@@ -2072,39 +2088,25 @@ fn forecast_summary_layout(
                 has_precip = true;
                 let precip = format!("{:.1} mm", day.precipitation);
                 let (precip_label, precip_style) =
-                    assets.fit_line(&precip, text(20., 450, 0.), col_w, 14.);
+                    assets.fit_line(&precip, text(24., 450, 0.), col_w, 14.);
                 parts.push((
                     precip_label,
                     precip_style,
-                    c(0xf5f5f5, 0.65),
-                    Rect::new(col_x, temps_y + 44., col_w, 26.),
+                    c(0xf5f5f5, 0.68),
+                    Rect::new(col_x, temps_y + 52., col_w, 30.),
                 ));
             }
         }
     }
     let height = if small {
-        cols_y + if has_precip { 90. } else { 66. }
+        cols_y + 78.
     } else {
         let temps_y = if show_icon {
-            cols_y + 112.
+            cols_y + 132.
         } else {
-            cols_y + 38.
+            cols_y + 44.
         };
-        let cols_bottom = temps_y + if has_precip { 70. } else { 42. };
-        if failed {
-            let (warn, warn_style) =
-                assets.fit_line(language.t("lastReading"), text(18., 400, 0.), width, 14.);
-            let warn_w = assets.width(&warn, warn_style) + 2.;
-            parts.push((
-                warn,
-                warn_style,
-                c(0xf5f5f5, 0.65),
-                Rect::new(84., cols_bottom + 8., warn_w, 24.),
-            ));
-            cols_bottom + 34.
-        } else {
-            cols_bottom
-        }
+        temps_y + if has_precip { 82. } else { 50. }
     };
     WeatherSummary {
         height,
@@ -2172,6 +2174,7 @@ fn weather_summary_layout_for(
                 state,
                 assets,
                 &sample,
+                reading.unwrap(),
                 &sample_days,
                 &config,
                 false,
@@ -2180,7 +2183,7 @@ fn weather_summary_layout_for(
             );
         }
         if let Some(place) = place
-            && reading.is_some()
+            && let Some(reading) = reading
         {
             // Drop cached days before the TV's local date (approximating Open-Meteo's
             // location-local timezone=auto dates).
@@ -2199,6 +2202,7 @@ fn weather_summary_layout_for(
                     state,
                     assets,
                     place,
+                    reading,
                     &days,
                     &config,
                     weather.failed,
@@ -3040,7 +3044,9 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
         out.shape(preview, 28., c(0x192129, 1.));
         let summary =
             weather_summary_layout_for(state, assets, style, true, state.active_weather, None);
-        let scale = 0.5_f32.min((preview.w - 64.) / summary.width);
+        let scale = 0.5_f32
+            .min((preview.w - 64.) / summary.width)
+            .min((preview.h - 24.) / summary.height.max(1.));
         paint_weather_summary(
             out,
             assets,

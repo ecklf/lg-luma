@@ -393,13 +393,18 @@ sizes, with uniform 26-pixel text and a 32-pixel icon matching Compact's bottom 
 (18-pixel text and a 24-pixel icon when small). Long labels fit with a shared text size.
 Saved-reading warnings stay below the row.
 One line occupies a 2×1 grid footprint (1×1 in small size). Forecast occupies 4×2 cells (3×1 in
-small size) and shows today plus the next three days in columns (localized short weekday, condition
-icon from the widget's icon set, daily high/low in the selected unit, and precipitation when at
-least 0.1 mm), fetched via the same Open-Meteo request (`daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum`,
-`forecast_days=4`) and persisted in the cache alongside current readings. Cached days before the
-TV's local date are skipped (approximating Open-Meteo's location-local `timezone=auto` dates),
-falling back to Compact when daily data is absent or no upcoming days remain. Switching to a larger
-style relocates the widget if necessary, or keeps the previous style if no space is available.
+small size) and shows a current-weather title line (“City · Temperature · Condition”, or
+“Temperature · Condition” with location hidden) above day columns: today plus the next three days
+in large size, and today plus the next two days in small size for couch legibility across the full
+3×1 width. Each day shows its localized short weekday, condition icon from the widget's icon set,
+daily high/low in the selected unit, and precipitation when at least 0.1 mm, fetched via the same
+Open-Meteo request (`daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum`,
+`forecast_days=4`) and persisted in the cache alongside current readings. Legacy caches without
+daily data trigger one background refresh when Forecast is active without looping if the API
+returns no daily entries. Cached days before the TV's local date are skipped (approximating
+Open-Meteo's location-local `timezone=auto` dates), falling back to Compact when daily data is
+absent or no upcoming days remain. Switching to a larger style relocates the widget if necessary,
+or keeps the previous style if no space is available.
 Kuankuan is the default icon style. Weather → Widget style → Icon style offers Kuankuan first,
 followed by Breezy, Lucide and Kickstand, with offline condition samples in 200-pixel picker rows
 matching the layout previews, with centered 64-pixel icons. Both weather pickers use 20-pixel preview insets with 28-pixel
