@@ -552,6 +552,97 @@ fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
         && state.moving.is_none()
 }
 
+#[derive(Default)]
+struct TvClockRefresh {
+    in_flight: bool,
+    hide_until: Option<Instant>,
+    revealed: bool,
+}
+
+impl TvClockRefresh {
+    const HIDE_TIMEOUT: Duration = Duration::from_secs(2);
+
+    /// Try the synchronous TV locale file first; only if that yields no format, queue at most
+    /// one async LS2 read. Returns `(file_clock, request_ls2, hide_header_clock)`.
+    ///
+    /// On desktop (`!webos`) or when the user already chose a format (`clock_hour_24.is_some()`),
+    /// does nothing.
+    fn refresh(
+        &mut self,
+        webos: bool,
+        clock_hour_24: Option<bool>,
+        known_tv_hour_24: Option<bool>,
+        now: Instant,
+        read_file: impl FnOnce() -> Option<bool>,
+    ) -> (Option<bool>, bool, bool) {
+        if !webos || clock_hour_24.is_some() {
+            return (None, false, false);
+        }
+        if let Some(hour_24) = read_file() {
+            self.hide_until = None;
+            self.revealed = true;
+            return (Some(hour_24), false, false);
+        }
+        if self.in_flight {
+            return (None, false, self.hide_until.is_some());
+        }
+        self.in_flight = true;
+        let hide = known_tv_hour_24.is_none() && !self.revealed;
+        if hide {
+            self.hide_until = Some(now + Self::HIDE_TIMEOUT);
+        }
+        (None, true, hide)
+    }
+
+    fn completed(&mut self) {
+        self.in_flight = false;
+        self.hide_until = None;
+        self.revealed = true;
+    }
+
+    /// Returns `true` once when the pending-clock hide timeout elapses.
+    fn expired(&mut self, now: Instant) -> bool {
+        if self.hide_until.is_some_and(|deadline| now >= deadline) {
+            self.hide_until = None;
+            self.revealed = true;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn sync_tv_clock(
+    refresh: &mut TvClockRefresh,
+    state: &mut State,
+    platform: &Platform,
+    webos: bool,
+) {
+    let (file_clock, request_ls2, hide_clock) = refresh.refresh(
+        webos,
+        state.preferences.clock_hour_24,
+        state.tv_hour_24,
+        Instant::now(),
+        || {
+            let clock =
+                platform::tv_clock_from_file(std::path::Path::new(platform::TV_LOCALE_INFO_PATH));
+            if let Some(hour_24) = clock
+                && state.tv_hour_24 != Some(hour_24)
+            {
+                eprintln!("Luma TV clock (file): {hour_24}");
+            }
+            clock
+        },
+    );
+    state.set_tv_clock_pending(hide_clock);
+    if let Some(hour_24) = file_clock {
+        state.tv_clock_response(Some(hour_24));
+    }
+    if request_ls2 {
+        platform.send(Request::Clock);
+    }
+}
+
 fn pointer_motion_active(state: &State, xrel: i32, yrel: i32) -> bool {
     state.pointer || xrel != 0 || yrel != 0
 }
@@ -914,6 +1005,8 @@ fn run() -> Result<(), String> {
         &webhook_service,
         &updates,
     );
+    let mut tv_clock_refresh = TvClockRefresh::default();
+    sync_tv_clock(&mut tv_clock_refresh, &mut state, &platform, webos);
     startup_stage("preferences and workers");
 
     // The first scene's images need no GL context: decode them on other cores while SDL,
@@ -1467,6 +1560,11 @@ fn run() -> Result<(), String> {
                         initial_focus = false;
                     }
                 }
+                Response::Clock(hour_24) => {
+                    tv_clock_refresh.completed();
+                    state.set_tv_clock_pending(false);
+                    state.tv_clock_response(hour_24);
+                }
                 Response::Inputs(result) => {
                     if let Err(error) = input_refresh.completed(Instant::now(), result) {
                         eprintln!("Luma input refresh: {error}");
@@ -1564,6 +1662,9 @@ fn run() -> Result<(), String> {
                     );
                 }
             }
+        }
+        if tv_clock_refresh.expired(Instant::now()) {
+            state.set_tv_clock_pending(false);
         }
         while let Ok(webhook::Response::Done { title, result }) =
             webhook_service.receiver.try_recv()
@@ -1701,9 +1802,13 @@ fn run() -> Result<(), String> {
                 eprintln!("Luma window: {win_event:?}");
             }
             let mut pending = vec![];
+            let mut refresh_tv_clock = false;
             // A key can precede FocusGained. Restore Home before marking the
             // surface focused, otherwise the later window event skips recovery.
             if !controller_input && matches!(event, Event::KeyDown { .. } | Event::KeyUp { .. }) {
+                if !focused {
+                    refresh_tv_clock = true;
+                }
                 if home_on_focus(&state, webos, focused) {
                     pending.extend(state.return_home());
                     pointer_motion.reset();
@@ -1735,6 +1840,7 @@ fn run() -> Result<(), String> {
                         visible = true;
                         state.dirty = true;
                         pending.push(Effect::Refresh);
+                        refresh_tv_clock = true;
                     } else if code == 2 {
                         running = false;
                     }
@@ -1795,6 +1901,7 @@ fn run() -> Result<(), String> {
                             }
                             focused = true;
                             foreground.confirmed();
+                            refresh_tv_clock = true;
                         }
                         state.dirty = true;
                         if webos
@@ -2074,6 +2181,9 @@ fn run() -> Result<(), String> {
                 &webhook_service,
                 &updates,
             );
+            if refresh_tv_clock {
+                sync_tv_clock(&mut tv_clock_refresh, &mut state, &platform, webos);
+            }
             wallpaper_service
                 .set_active(running && wallpaper_upload_active(&state, webos, focused, visible));
             tile_editor_service.set_active(

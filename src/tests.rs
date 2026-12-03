@@ -198,9 +198,10 @@ fn scroll_preview_launches_still_show_a_notice_without_sending_requests() {
 #[test]
 fn ui_sounds_default_off_and_toggle_without_moving_controls() {
     assert!(!Preferences::default().ui_sounds);
-    let legacy: Preferences = serde_json::from_value(json!({"hour_24": true})).unwrap();
+    let mut legacy: Preferences = serde_json::from_value(json!({"hour_24": true})).unwrap();
+    legacy.sanitize();
     assert!(!legacy.ui_sounds);
-    assert!(legacy.hour_24);
+    assert_eq!(legacy.clock_hour_24, Some(true));
     for pointer in [false, true] {
         let mut state = ready();
         state.open(2);
@@ -221,7 +222,7 @@ fn ui_sounds_default_off_and_toggle_without_moving_controls() {
         let loaded: Preferences =
             serde_json::from_slice(&serde_json::to_vec(&state.preferences).unwrap()).unwrap();
         assert!(loaded.ui_sounds);
-        assert_eq!(loaded.hour_24, state.preferences.hour_24);
+        assert_eq!(loaded.clock_hour_24, state.preferences.clock_hour_24);
         let after = controls(&state)
             .into_iter()
             .find(|c| c.target == state.focus)
@@ -1136,7 +1137,7 @@ fn greeting_names_are_sanitized_and_limited_without_changing_unrelated_preferenc
         serde_json::from_value(json!({"greeting_name":"  A\nna\t  ", "hour_24":true})).unwrap();
     preferences.sanitize();
     assert_eq!(preferences.greeting_name, "Ana");
-    assert!(preferences.hour_24);
+    assert_eq!(preferences.clock_hour_24, Some(true));
     preferences.greeting_name = "明".repeat(100);
     preferences.sanitize();
     assert_eq!(
@@ -1299,7 +1300,7 @@ fn clock_choices_only_highlight_focus_while_preserving_saved_checkmarks() {
         assert_eq!(highlighted, vec![focused.rect.y]);
         let checks = scene.draw.iter().filter(|draw| matches!(draw, crate::renderer::Draw::TintedImage(path, ..) if path.ends_with("check.lvec"))).count();
         assert_eq!(checks, 1);
-        assert!(!state.preferences.hour_24);
+        assert!(!state.hour_24_clock());
         assert!(state.preferences.show_seconds);
     }
 }
@@ -1325,7 +1326,8 @@ fn clock_format_subpage_saves_and_restores_its_parent_row() {
     assert_eq!(state.focus, Target::Choice(0));
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.activate(), vec![Effect::Save]);
-    assert!(state.preferences.hour_24);
+    assert_eq!(state.preferences.clock_hour_24, Some(true));
+    assert!(state.hour_24_clock());
     assert!(!state.preferences.show_seconds);
     assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
     assert_eq!(state.focus, Target::ClockFormat);
@@ -1345,7 +1347,7 @@ fn clock_format_subpage_saves_and_restores_its_parent_row() {
 #[test]
 fn time_format_selects_seconds_without_changing_the_hour_format() {
     let mut state = ready();
-    state.preferences.hour_24 = true;
+    state.preferences.clock_hour_24 = Some(true);
     state.open(2);
     state.focus = Target::Setting(1);
     state.direction(Direction::Right, &controls(&state));
@@ -1365,7 +1367,7 @@ fn time_format_selects_seconds_without_changing_the_hour_format() {
     assert_eq!(state.focus, Target::Choice(1));
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(state.preferences.show_seconds);
-    assert!(state.preferences.hour_24);
+    assert!(state.hour_24_clock());
     assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
     assert_eq!(state.focus, Target::ClockTimeFormat);
     state.activate();
@@ -1377,7 +1379,7 @@ fn time_format_selects_seconds_without_changing_the_hour_format() {
     state.direction(Direction::Up, &controls(&state));
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(!state.preferences.show_seconds);
-    assert!(state.preferences.hour_24);
+    assert!(state.hour_24_clock());
     state.back();
     assert!(state.subpage.is_none());
     assert_eq!(state.focus, Target::Setting(1));
@@ -3422,11 +3424,7 @@ fn clock_stays_readable_with_combined_greeting_and_no_input_descriptions() {
         state.preferences.language = language;
         let rendered = scene(&state);
         let now = time::OffsetDateTime::UNIX_EPOCH;
-        let label = language.clock(
-            now,
-            state.preferences.hour_24,
-            state.preferences.show_seconds,
-        );
+        let label = language.clock(now, state.hour_24_clock(), state.preferences.show_seconds);
         assert!(rendered.draw.iter().any(|draw| matches!(draw,
             Draw::Text(text, rect, style, ..) if text == &label && style.size == 24. && rect.h >= 24.
         )));
@@ -4199,4 +4197,407 @@ fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
             > 3
     );
     assert!(last_shadow < last_face && last_face < first_logo);
+}
+
+#[test]
+fn the_clock_follows_the_language_until_a_format_is_chosen() {
+    use crate::i18n::Language;
+    let mut state = ready();
+    assert!(!state.hour_24_clock(), "English: 12 hours");
+    state.preferences.language = Language::De;
+    assert!(state.hour_24_clock(), "German: 24 hours");
+    state.preferences.clock_hour_24 = Some(false);
+    assert!(!state.hour_24_clock(), "a chosen format wins");
+    state.preferences.language = Language::En;
+    state.preferences.clock_hour_24 = Some(true);
+    assert!(state.hour_24_clock());
+
+    // Migration from legacy `hour_24` to `clock_hour_24`:
+    // - legacy `true` -> explicit 24h choice (`Some(true)`), legacy key never written back
+    let mut legacy_24: Preferences =
+        serde_json::from_str(r#"{"hour_24": true, "language": "en"}"#).unwrap();
+    legacy_24.sanitize();
+    assert_eq!(legacy_24.clock_hour_24, Some(true));
+    assert!(State::new(legacy_24.clone()).hour_24_clock());
+    let saved_24 = serde_json::to_value(&legacy_24).unwrap();
+    assert_eq!(saved_24.get("clock_hour_24"), Some(&json!(true)));
+    assert!(saved_24.get("hour_24").is_none());
+
+    // - legacy `false` -> treated as unset (`None`) so existing installs follow the TV/language
+    let mut legacy_12: Preferences =
+        serde_json::from_str(r#"{"hour_24": false, "language": "de"}"#).unwrap();
+    legacy_12.sanitize();
+    assert!(legacy_12.clock_hour_24.is_none());
+    let mut migrated = State::new(legacy_12.clone());
+    assert!(migrated.hour_24_clock(), "legacy false follows German 24h");
+    migrated.preferences.language = Language::En;
+    migrated.tv_clock_response(Some(true));
+    assert!(migrated.hour_24_clock(), "legacy false follows TV 24h");
+    let saved_legacy_12 = serde_json::to_value(&legacy_12).unwrap();
+    assert!(saved_legacy_12.get("clock_hour_24").is_none());
+    assert!(saved_legacy_12.get("hour_24").is_none());
+
+    // - new key wins over legacy key in both directions, and legacy key is never written back
+    let mut new_12_over_legacy_24: Preferences =
+        serde_json::from_str(r#"{"hour_24": true, "clock_hour_24": false, "language": "de"}"#)
+            .unwrap();
+    new_12_over_legacy_24.sanitize();
+    assert_eq!(new_12_over_legacy_24.clock_hour_24, Some(false));
+    let mut state_new_12 = State::new(new_12_over_legacy_24.clone());
+    state_new_12.tv_clock_response(Some(true));
+    assert!(!state_new_12.hour_24_clock(), "explicit new 12h beats TV");
+    let saved_new_12 = serde_json::to_value(&new_12_over_legacy_24).unwrap();
+    assert_eq!(saved_new_12.get("clock_hour_24"), Some(&json!(false)));
+    assert!(saved_new_12.get("hour_24").is_none());
+
+    let mut new_24_over_legacy_12: Preferences =
+        serde_json::from_str(r#"{"hour_24": false, "clock_hour_24": true, "language": "en"}"#)
+            .unwrap();
+    new_24_over_legacy_12.sanitize();
+    assert_eq!(new_24_over_legacy_12.clock_hour_24, Some(true));
+    let saved_new_24 = serde_json::to_value(&new_24_over_legacy_12).unwrap();
+    assert_eq!(saved_new_24.get("clock_hour_24"), Some(&json!(true)));
+    assert!(saved_new_24.get("hour_24").is_none());
+
+    // - fresh files omit both keys
+    let mut fresh: Preferences = serde_json::from_str(r#"{"language": "de"}"#).unwrap();
+    fresh.sanitize();
+    assert!(fresh.clock_hour_24.is_none());
+    assert!(State::new(fresh.clone()).hour_24_clock());
+    let saved_fresh = serde_json::to_value(&fresh).unwrap();
+    assert!(saved_fresh.get("clock_hour_24").is_none());
+    assert!(saved_fresh.get("hour_24").is_none());
+}
+
+#[test]
+fn the_clock_follows_the_tv_region_before_the_language() {
+    use crate::i18n::Language;
+    use crate::model::tv_hour_24;
+    let regions = crate::model::TWELVE_HOUR_REGIONS;
+    assert!(
+        regions.windows(2).all(|pair| pair[0] < pair[1]),
+        "sorted for binary_search"
+    );
+    let locales =
+        |fmt: &str, ui: &str| json!({"clock": "locale", "locales": {"FMT": fmt, "UI": ui}});
+    assert_eq!(tv_hour_24(&locales("en-GB", "de-DE")), Some(true));
+    assert_eq!(tv_hour_24(&locales("en-US", "en-US")), Some(false));
+    assert_eq!(
+        tv_hour_24(&locales("en-AU", "de-DE")),
+        Some(false),
+        "FMT wins over UI"
+    );
+    assert_eq!(tv_hour_24(&locales("zh-Hans-CN", "zh-Hans-CN")), Some(true));
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"UI": "en-CA"}})),
+        Some(false)
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"clock": "24", "locales": {"FMT": "en-US"}})),
+        Some(true)
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"clock": "12", "locales": {"FMT": "de-DE"}})),
+        Some(false)
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "en"}})),
+        None,
+        "no region"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("en", "en-GB")),
+        Some(true),
+        "UI's region when FMT names none"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("en-US-u-ca-gregory", "de-DE")),
+        Some(false),
+        "region before -u- extension"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("ca-ES-valencia", "en-US")),
+        Some(true),
+        "region before variant subtag"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("en-GB.UTF-8", "en-US")),
+        Some(true),
+        "strip codeset suffix"
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "EN"}})),
+        None,
+        "bare tag without separator has no region"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("zh-Hans-TW", "de-DE")),
+        Some(false),
+        "region after script subtag"
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "en-u-rg-GB"}})),
+        None,
+        "stop at singleton extension"
+    );
+    assert_eq!(
+        tv_hour_24(&json!({"locales": {"FMT": "es-419"}})),
+        None,
+        "UN M.49 numeric region counts as no region"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("es-419", "es-MX")),
+        Some(false),
+        "UI fallback after UN M.49 numeric region in FMT"
+    );
+    assert_eq!(
+        tv_hour_24(&locales("de_DE@euro", "en-US")),
+        Some(true),
+        "strip modifier suffix"
+    );
+    for region in ["MX", "CO", "CR", "KR", "TW", "EG"] {
+        assert_eq!(
+            tv_hour_24(&locales(&format!("es-{region}"), "de-DE")),
+            Some(false),
+            "{region} uses 12-hour"
+        );
+    }
+    for region in ["GB", "DE", "BR", "JP", "CN", "ZA"] {
+        assert_eq!(
+            tv_hour_24(&locales(&format!("en-{region}"), "en-US")),
+            Some(true),
+            "{region} uses 24-hour"
+        );
+    }
+    assert_eq!(tv_hour_24(&json!({})), None);
+
+    // Real webOS 5.6.2 reply: FMT is en-GB, clock is "locale" -> 24-hour.
+    let webos5_reply = json!({
+        "settings": {
+            "localeInfo": {
+                "locales": {"UI": "de-DE", "TV": "en-GB", "FMT": "en-GB"},
+                "clock": "locale"
+            }
+        },
+        "returnValue": true
+    });
+    let webos5_clock = tv_hour_24(
+        webos5_reply
+            .get("settings")
+            .unwrap()
+            .get("localeInfo")
+            .unwrap(),
+    );
+    assert_eq!(webos5_clock, Some(true));
+
+    // TV value beats the language and is kept runtime-only (never saved to preferences).
+    let mut state = ready();
+    state.preferences = serde_json::from_str(r#"{"language": "en"}"#).unwrap();
+    assert!(!state.hour_24_clock(), "before TV reply, English uses 12h");
+    state.dirty = false;
+    state.tv_clock_response(webos5_clock);
+    assert!(state.dirty);
+    assert!(
+        state.hour_24_clock(),
+        "an English UI on a British TV: 24 hours"
+    );
+    assert!(
+        state.preferences.clock_hour_24.is_none(),
+        "runtime TV value must not be written into preferences"
+    );
+    let saved = serde_json::to_value(&state.preferences).unwrap();
+    assert!(
+        saved.get("clock_hour_24").is_none() && saved.get("hour_24").is_none(),
+        "serialized preferences omit runtime TV value"
+    );
+
+    // German UI with a 12-hour TV: TV value beats the language too.
+    state.preferences.language = Language::De;
+    state.tv_clock_response(tv_hour_24(&locales("en-US", "en-US")));
+    assert!(!state.hour_24_clock(), "TV 12h beats German fallback");
+    assert!(state.preferences.clock_hour_24.is_none());
+
+    // A transient failure (None) preserves the last known TV value.
+    state.dirty = false;
+    state.tv_clock_response(None);
+    assert!(!state.dirty);
+    assert!(!state.hour_24_clock(), "last known TV 12h is preserved");
+
+    // Header clock, Clock subpage value, and ClockFormat focus all use the runtime TV value.
+    state.preferences.language = Language::En;
+    state.tv_clock_response(Some(true));
+    let home = scene(&state);
+    let expected_24 = Language::En.clock(time::OffsetDateTime::UNIX_EPOCH, true, false);
+    assert!(home.draw.iter().any(|draw| matches!(
+        draw,
+        crate::renderer::Draw::Text(text, ..) if text == &expected_24
+    )));
+    state.open(2);
+    state.focus = Target::Setting(1);
+    state.activate();
+    assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
+    assert!(scene(&state).draw.iter().any(|draw| matches!(
+        draw,
+        crate::renderer::Draw::Text(text, ..) if text == "24-hour"
+    )));
+    state.activate();
+    assert_eq!(state.subpage, Some(crate::state::Subpage::ClockFormat));
+    assert_eq!(state.focus, Target::Choice(1));
+
+    // Choosing 12-hour in Settings stores Some(false) in `clock_hour_24` and beats the TV value.
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.preferences.clock_hour_24, Some(false));
+    assert!(!state.hour_24_clock(), "chosen 12h beats TV 24h");
+    let saved = serde_json::to_value(&state.preferences).unwrap();
+    assert_eq!(saved.get("clock_hour_24"), Some(&json!(false)));
+    assert!(saved.get("hour_24").is_none());
+
+    // A saved choice beats any TV value without marking dirty.
+    state.preferences.clock_hour_24 = Some(true);
+    state.dirty = false;
+    state.tv_clock_response(Some(false));
+    assert!(state.hour_24_clock(), "chosen 24h beats TV 12h");
+    assert!(!state.dirty);
+}
+
+#[test]
+fn tv_clock_refresh_prefers_file_and_hides_clock_only_while_startup_ls2_is_pending() {
+    use std::time::{Duration, Instant};
+
+    let t0 = Instant::now();
+    let mut refresh = crate::TvClockRefresh::default();
+    let mut read_called = false;
+    assert_eq!(
+        refresh.refresh(false, None, None, t0, || {
+            read_called = true;
+            Some(true)
+        }),
+        (None, false, false),
+        "desktop never reads the TV file or requests LS2"
+    );
+    assert!(!read_called);
+    assert_eq!(
+        refresh.refresh(true, Some(false), None, t0, || {
+            read_called = true;
+            Some(true)
+        }),
+        (None, false, false),
+        "saved choice skips TV file and LS2"
+    );
+    assert!(!read_called);
+
+    // Synchronous file hit avoids LS2 and never hides the clock; foreground re-read picks up changes.
+    assert_eq!(
+        refresh.refresh(true, None, None, t0, || Some(true)),
+        (Some(true), false, false)
+    );
+    assert_eq!(
+        refresh.refresh(true, None, Some(true), t0, || Some(false)),
+        (Some(false), false, false)
+    );
+
+    // File miss on startup queues one LS2 request and hides the header clock until reply.
+    let mut fallback = crate::TvClockRefresh::default();
+    assert_eq!(
+        fallback.refresh(true, None, None, t0, || None),
+        (None, true, true)
+    );
+    assert_eq!(
+        fallback.refresh(true, None, None, t0 + Duration::from_millis(100), || None),
+        (None, false, true),
+        "at most one LS2 request in flight"
+    );
+    fallback.completed();
+    assert!(!fallback.expired(t0 + Duration::from_secs(5)));
+    assert_eq!(
+        fallback.refresh(true, None, None, t0 + Duration::from_secs(6), || None),
+        (None, true, false),
+        "later foreground return re-requests without blanking an already-shown clock"
+    );
+    fallback.completed();
+    assert_eq!(
+        fallback.refresh(true, Some(true), None, t0 + Duration::from_secs(7), || None),
+        (None, false, false)
+    );
+
+    // If startup LS2 stalls past 2 s, the hide timeout expires once while keeping in_flight.
+    let mut slow = crate::TvClockRefresh::default();
+    assert_eq!(
+        slow.refresh(true, None, None, t0, || None),
+        (None, true, true)
+    );
+    assert!(!slow.expired(t0 + Duration::from_millis(1999)));
+    assert!(slow.expired(t0 + Duration::from_secs(2)));
+    assert!(!slow.expired(t0 + Duration::from_secs(3)));
+    assert_eq!(
+        slow.refresh(true, None, None, t0 + Duration::from_secs(3), || None),
+        (None, false, false),
+        "still in flight after hide timeout until reply completes"
+    );
+    slow.completed();
+    assert_eq!(
+        slow.refresh(true, None, None, t0 + Duration::from_secs(4), || None),
+        (None, true, false)
+    );
+}
+
+#[test]
+fn header_hides_clock_text_only_while_startup_tv_clock_fallback_is_pending() {
+    use crate::i18n::Language;
+    use crate::renderer::Draw;
+
+    let mut state = ready();
+    state.preferences.language = Language::En;
+    let label_12 = Language::En.clock(time::OffsetDateTime::UNIX_EPOCH, false, false);
+    let label_24 = Language::En.clock(time::OffsetDateTime::UNIX_EPOCH, true, false);
+
+    // Pending async fallback with no saved or TV value: keep pill control, omit clock text.
+    state.set_tv_clock_pending(true);
+    let hidden = scene(&state);
+    assert!(
+        hidden
+            .controls
+            .iter()
+            .any(|c| c.target == Target::SettingsMenu)
+    );
+    assert!(!hidden.draw.iter().any(
+        |draw| matches!(draw, Draw::Text(text, ..) if text == &label_12 || text == &label_24)
+    ));
+
+    // When the TV reply arrives, the clock draws directly in the TV's format (24h).
+    state.set_tv_clock_pending(false);
+    state.tv_clock_response(Some(true));
+    let shown_tv = scene(&state);
+    assert!(
+        shown_tv
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(text, ..) if text == &label_24))
+    );
+
+    // After timeout with no TV reply, the language fallback draws (12h).
+    let mut timed_out = ready();
+    timed_out.preferences.language = Language::En;
+    timed_out.set_tv_clock_pending(true);
+    timed_out.set_tv_clock_pending(false);
+    let shown_fallback = scene(&timed_out);
+    assert!(
+        shown_fallback
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(text, ..) if text == &label_12))
+    );
+
+    // An explicit choice always shows the clock even if pending was set.
+    let mut chosen = ready();
+    chosen.preferences.clock_hour_24 = Some(false);
+    chosen.set_tv_clock_pending(true);
+    assert!(!chosen.hide_header_clock());
+    assert!(
+        scene(&chosen)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(text, ..) if text == &label_12))
+    );
 }
