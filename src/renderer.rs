@@ -2455,9 +2455,6 @@ impl Renderer {
         }
     }
 
-    /// Draws the scene. With `damage` (drawable pixels from `damage_pixels`), only those pixels
-    /// are cleared and drawn; commands entirely outside them are skipped, and the rest of the
-    /// back buffer keeps its earlier contents.
     /// Sets the layers the following render() calls composite (empty: draw every command).
     pub fn set_layers(&mut self, layers: &[Layer]) {
         self.layers = layers.to_vec();
@@ -2484,6 +2481,9 @@ impl Renderer {
         self.stats = stats;
     }
 
+    /// Draws the scene. With `damage` (drawable pixels from `damage_pixels`), only those pixels
+    /// are cleared and drawn; commands entirely outside them are skipped, and the rest of the
+    /// back buffer keeps its earlier contents.
     pub fn render(&mut self, commands: &[Draw], width: u32, height: u32, damage: Option<[i32; 4]>) {
         let started = Instant::now();
         let layers = std::mem::take(&mut self.layers);

@@ -2250,8 +2250,9 @@ fn run() -> Result<(), String> {
             scene = compose(&mut state, &assets, now);
             let compose_ms = compose_started.elapsed().as_secs_f64() * 1000.;
             let (width, height) = window.drawable_size();
-            renderer.set_layers(&scene.layers);
             if width > 0 && height > 0 {
+                // Only this window frame composites the layers (see the end of the frame).
+                renderer.set_layers(&scene.layers);
                 if final_frame && let Some(path) = &options.screenshot {
                     captured = Some(renderer.capture(
                         &scene.draw,
@@ -2328,6 +2329,9 @@ fn run() -> Result<(), String> {
                 };
                 let swap_started = Instant::now();
                 window.gl_swap_window();
+                // Other drawing between frames (captures for other screens, idle preparation)
+                // draws its own commands as they are, never with this frame's fading layers.
+                renderer.set_layers(&[]);
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
                 if presented == 0 {
                     first_frame_stats = Some(renderer.stats().clone());
