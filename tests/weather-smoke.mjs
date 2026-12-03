@@ -68,10 +68,25 @@ const server = http.createServer((request, response) => {
   if (url.pathname === '/v1/forecast') {
     assert.equal(url.searchParams.get('temperature_unit'), 'celsius');
     assert.equal(url.searchParams.get('current'), 'temperature_2m,is_day,weather_code');
+    assert.equal(
+      url.searchParams.get('daily'),
+      'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum',
+    );
+    assert.equal(url.searchParams.get('forecast_days'), '4');
     if (forecastMode === 'fail') return json({}, 503);
     if (forecastMode === 'malformed')
       return json({ current: { temperature_2m: 500, weather_code: 2, is_day: 1 } });
-    const send = () => json({ current: { temperature_2m: 14.2, weather_code: 2, is_day: 1 } });
+    const send = () =>
+      json({
+        current: { temperature_2m: 14.2, weather_code: 2, is_day: 1 },
+        daily: {
+          time: ['2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24'],
+          weather_code: [2, 61, 0, 3],
+          temperature_2m_max: [16.4, 13.1, 18.0, 15.2],
+          temperature_2m_min: [8.2, 6.5, 7.1, 9.0],
+          precipitation_sum: [0.0, 3.7, 0.0, 0.4],
+        },
+      });
     if (forecastMode === 'slow') {
       const timer = setTimeout(send, 700);
       response.on('close', () => clearTimeout(timer));
@@ -190,7 +205,9 @@ try {
     requests.find((request) => request.path === '/v1/search').query.name,
     '1000 Wien & west/?',
   );
-  assert.equal(JSON.parse(await fs.readFile(cache, 'utf8')).reading.temperature, 14.2);
+  const savedCache = JSON.parse(await fs.readFile(cache, 'utf8'));
+  assert.equal(savedCache.reading.temperature, 14.2);
+  assert.equal(savedCache.daily.length, 4);
 
   await scenario('cache-reopen', 'home,await-weather');
   assert.equal(forecastCount(), 1);

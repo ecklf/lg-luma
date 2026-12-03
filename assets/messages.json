@@ -845,6 +845,24 @@
     "ca": "Una línia",
     "hu": "Egy sor"
   },
+  "weatherStyleForecast": {
+    "en": "Forecast",
+    "de": "Vorhersage",
+    "es": "Pronóstico",
+    "zh": "预报",
+    "zh-tw": "預報",
+    "pt": "Previsão",
+    "it": "Previsioni",
+    "ru": "Прогноз",
+    "pl": "Prognoza",
+    "fr": "Prévisions",
+    "vi": "Dự báo",
+    "nl": "Verwachting",
+    "sv": "Prognos",
+    "cs": "Předpověď",
+    "ca": "Previsió",
+    "hu": "Előrejelzés"
+  },
   "weatherStyleCompact": {
     "en": "Compact",
     "de": "Kompakt",

@@ -1379,6 +1379,7 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
         }
         if widget.kind() == HomeWidget::Weather {
             let config = state.preferences.weather_settings(widget);
+            let today = now.date();
             if config.small
                 || (config.style == crate::model::WeatherStyle::OneLine
                     && config
@@ -1387,21 +1388,27 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
                         .and_then(|place| state.widget_weather(widget).reading(place))
                         .is_none())
             {
-                small_weather(out, state, assets, cell, widget);
+                small_weather(out, state, assets, cell, widget, today);
                 continue;
             }
-            let mut summary = weather_summary_layout(state, assets, widget);
-            if state.preferences.weather_settings(widget).style
-                == crate::model::WeatherStyle::OneLine
-                && state
-                    .preferences
-                    .weather_settings(widget)
-                    .location
-                    .as_ref()
-                    .and_then(|place| state.widget_weather(widget).reading(place))
-                    .is_some()
+            let mut summary = weather_summary_layout(state, assets, widget, today);
+            let weather = state.widget_weather(widget);
+            let has_reading = config
+                .location
+                .as_ref()
+                .and_then(|place| weather.reading(place))
+                .is_some();
+            let has_daily = config
+                .location
+                .as_ref()
+                .is_some_and(|place| !weather.upcoming_daily(place, today).is_empty());
+            if has_reading
+                && (config.style == crate::model::WeatherStyle::OneLine
+                    || (config.style == crate::model::WeatherStyle::Forecast && has_daily))
             {
-                summary.icon_rect.x += cell.x - 84.;
+                for (_, rect) in &mut summary.icons {
+                    rect.x += cell.x - 84.;
+                }
                 for (_, _, _, rect) in &mut summary.parts {
                     rect.x += cell.x - 84.;
                 }
@@ -1413,8 +1420,10 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
             // Keep the original temperature size unless width fitting requires
             // shrinking it; the row offsets are based on that original size.
             summary.width = cell.w;
-            let origin_x = summary.icon_rect.x;
-            summary.icon_rect.x = cell.x;
+            let origin_x = summary.icons.first().map_or(84., |(_, rect)| rect.x);
+            for (_, rect) in &mut summary.icons {
+                rect.x = cell.x + (rect.x - origin_x);
+            }
             for (_, _, _, rect) in &mut summary.parts {
                 let inset = if rect.x > origin_x {
                     (rect.x - origin_x).min(168.)
@@ -1675,17 +1684,53 @@ fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     out.draw.push(Draw::Clip(Some(state.content_viewport())));
 }
 
-fn small_weather(out: &mut Scene, state: &State, assets: &Assets, cell: Rect, widget: HomeWidget) {
+fn small_weather(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    cell: Rect,
+    widget: HomeWidget,
+    today: time::Date,
+) {
     let config = state.preferences.weather_settings(widget);
+    let weather = state.widget_weather(widget);
+    if config.style == crate::model::WeatherStyle::Forecast
+        && let Some(place) = config.location.as_ref()
+        && weather.reading(place).is_some()
+    {
+        let days = weather.upcoming_daily(place, today);
+        if !days.is_empty() {
+            let mut summary = forecast_summary_layout(
+                state,
+                assets,
+                place,
+                &days,
+                &config,
+                weather.failed,
+                true,
+                cell.w,
+            );
+            for (_, rect) in &mut summary.icons {
+                rect.x += cell.x - 84.;
+            }
+            for (_, _, _, rect) in &mut summary.parts {
+                rect.x += cell.x - 84.;
+            }
+            weather_summary(out, state, assets, summary, cell.y, widget);
+            return;
+        }
+    }
     if config.style == crate::model::WeatherStyle::OneLine
         && config
             .location
             .as_ref()
-            .and_then(|place| state.widget_weather(widget).reading(place))
+            .and_then(|place| weather.reading(place))
             .is_some()
     {
-        let mut summary = weather_summary_layout(state, assets, widget);
-        summary.icon_rect.x += cell.x - 84.;
+        let mut summary = weather_summary_layout(state, assets, widget, today);
+        for (_, rect) in &mut summary.icons {
+            rect.x += cell.x - 84.;
+        }
         for (_, _, _, rect) in &mut summary.parts {
             rect.x += cell.x - 84.;
         }
@@ -1793,19 +1838,296 @@ fn small_weather(out: &mut Scene, state: &State, assets: &Assets, cell: Rect, wi
 struct WeatherSummary {
     height: f32,
     width: f32,
-    icon: String,
     icon_style: WeatherIconStyle,
-    icon_rect: Rect,
+    icons: Vec<(String, Rect)>,
     show_icon: bool,
     parts: Vec<(String, TextStyle, Color, Rect)>,
 }
-fn weather_summary_layout(state: &State, assets: &Assets, widget: HomeWidget) -> WeatherSummary {
+
+fn sample_forecast_days() -> [weather::ForecastDay; 4] {
+    [
+        weather::ForecastDay {
+            date: "2026-10-21".into(),
+            code: 2,
+            max: 16.4,
+            min: 8.2,
+            precipitation: 0.0,
+        },
+        weather::ForecastDay {
+            date: "2026-10-22".into(),
+            code: 61,
+            max: 13.1,
+            min: 6.5,
+            precipitation: 3.7,
+        },
+        weather::ForecastDay {
+            date: "2026-10-23".into(),
+            code: 0,
+            max: 18.0,
+            min: 7.1,
+            precipitation: 0.0,
+        },
+        weather::ForecastDay {
+            date: "2026-10-24".into(),
+            code: 3,
+            max: 15.2,
+            min: 9.0,
+            precipitation: 0.4,
+        },
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn forecast_summary_layout(
+    state: &State,
+    assets: &Assets,
+    place: &weather::Location,
+    days: &[weather::ForecastDay],
+    config: &crate::model::WeatherWidgetSettings,
+    failed: bool,
+    small: bool,
+    width: f32,
+) -> WeatherSummary {
+    let language = state.preferences.language;
+    let icon_style = config.visible_icon_style();
+    let show_icon = icon_style != WeatherIconStyle::None;
+    let mut parts = Vec::new();
+    let mut icons = Vec::new();
+    let count = days.len().clamp(1, weather::MAX_FORECAST_DAYS);
+    let days = &days[..days.len().min(weather::MAX_FORECAST_DAYS)];
+    let col_gap = if small { 16. } else { 24. };
+    let col_w = (width - col_gap * (count - 1) as f32) / count as f32;
+    let cols_y = if small {
+        if config.show_location {
+            let max_loc_w = if failed { width * 0.58 } else { width };
+            let (label, style) =
+                assets.fit_line(&place.name, text(18., 550, -0.015), max_loc_w, 13.);
+            let loc_w = assets.width(&label, style) + 2.;
+            parts.push((
+                label,
+                style,
+                c(0xf5f5f5, 0.85),
+                Rect::new(84., 0., loc_w, 22.),
+            ));
+            if failed {
+                let rem_x = 84. + loc_w + 16.;
+                let rem_w = (width - loc_w - 16.).max(60.);
+                let (warn, warn_style) =
+                    assets.fit_line(language.t("lastReading"), text(16., 400, 0.), rem_w, 12.);
+                let warn_w = assets.width(&warn, warn_style) + 2.;
+                parts.push((
+                    warn,
+                    warn_style,
+                    c(0xf5f5f5, 0.65),
+                    Rect::new(rem_x, 2., warn_w, 20.),
+                ));
+            }
+            26.
+        } else if failed {
+            let (warn, warn_style) =
+                assets.fit_line(language.t("lastReading"), text(16., 400, 0.), width, 12.);
+            let warn_w = assets.width(&warn, warn_style) + 2.;
+            parts.push((
+                warn,
+                warn_style,
+                c(0xf5f5f5, 0.65),
+                Rect::new(84., 0., warn_w, 20.),
+            ));
+            24.
+        } else {
+            0.
+        }
+    } else if config.show_location {
+        let (label, style) = assets.fit_line(&place.name, text(24., 550, -0.015), width, 16.);
+        let loc_w = assets.width(&label, style) + 2.;
+        parts.push((
+            label,
+            style,
+            c(0xf5f5f5, 0.85),
+            Rect::new(84., 0., loc_w, 30.),
+        ));
+        40.
+    } else {
+        0.
+    };
+    let mut has_precip = false;
+    for (index, day) in days.iter().enumerate() {
+        let col_x = 84. + index as f32 * (col_w + col_gap);
+        let day_name = weather::parse_iso_date(&day.date).map_or(day.date.as_str(), |date| {
+            language.short_weekday(date.weekday())
+        });
+        let icon_name = weather::condition(weather::Reading {
+            temperature: day.max,
+            code: day.code,
+            is_day: true,
+        })
+        .icon
+        .to_owned();
+        let hi = weather::format_temperature(day.max, config.unit);
+        let lo = weather::format_temperature(day.min, config.unit);
+        if small {
+            let day_x = if show_icon {
+                icons.push((icon_name, Rect::new(col_x, cols_y, 28., 28.)));
+                col_x + 36.
+            } else {
+                col_x
+            };
+            let day_max_w = (col_w - (day_x - col_x)).max(24.);
+            let (day_label, day_style) =
+                assets.fit_line(day_name, text(20., 550, 0.), day_max_w, 13.);
+            parts.push((
+                day_label,
+                day_style,
+                c(0xf5f5f5, 0.80),
+                Rect::new(day_x, cols_y + 2., day_max_w, 26.),
+            ));
+            let gap = 8.;
+            let mut hi_style = text(24., 550, -0.025);
+            let mut lo_style = text(20., 450, -0.02);
+            while hi_style.size > 14.
+                && assets.width(&hi, hi_style) + gap + assets.width(&lo, lo_style) + 4. > col_w
+            {
+                hi_style.size -= 1.;
+                lo_style.size = (lo_style.size - 1.).max(12.);
+            }
+            let hi_w = assets.width(&hi, hi_style) + 2.;
+            let temps_y = cols_y + 36.;
+            parts.push((
+                hi,
+                hi_style,
+                c(0xf5f5f5, 0.96),
+                Rect::new(col_x, temps_y, hi_w, hi_style.size * hi_style.line_height),
+            ));
+            let lo_x = col_x + hi_w + gap;
+            let lo_avail = (col_w - hi_w - gap).max(16.);
+            let (lo_label, lo_style) = assets.fit_line(&lo, lo_style, lo_avail, 12.);
+            parts.push((
+                lo_label,
+                lo_style,
+                c(0xf5f5f5, 0.68),
+                Rect::new(
+                    lo_x,
+                    temps_y + (hi_style.size - lo_style.size) * 0.72,
+                    lo_avail,
+                    lo_style.size * lo_style.line_height,
+                ),
+            ));
+            if day.precipitation >= 0.1 {
+                has_precip = true;
+                let precip = format!("{:.1} mm", day.precipitation);
+                let (precip_label, precip_style) =
+                    assets.fit_line(&precip, text(16., 450, 0.), col_w, 12.);
+                parts.push((
+                    precip_label,
+                    precip_style,
+                    c(0xf5f5f5, 0.65),
+                    Rect::new(col_x, cols_y + 68., col_w, 22.),
+                ));
+            }
+        } else {
+            let (day_label, day_style) = assets.fit_line(day_name, text(24., 550, 0.), col_w, 14.);
+            parts.push((
+                day_label,
+                day_style,
+                c(0xf5f5f5, 0.80),
+                Rect::new(col_x, cols_y, col_w, 30.),
+            ));
+            let temps_y = if show_icon {
+                icons.push((icon_name, Rect::new(col_x, cols_y + 38., 64., 64.)));
+                cols_y + 112.
+            } else {
+                cols_y + 38.
+            };
+            let gap = 10.;
+            let mut hi_style = text(32., 550, -0.03);
+            let mut lo_style = text(26., 450, -0.02);
+            while hi_style.size > 16.
+                && assets.width(&hi, hi_style) + gap + assets.width(&lo, lo_style) + 4. > col_w
+            {
+                hi_style.size -= 1.;
+                lo_style.size = (lo_style.size - 1.).max(14.);
+            }
+            let hi_w = assets.width(&hi, hi_style) + 2.;
+            parts.push((
+                hi,
+                hi_style,
+                c(0xf5f5f5, 0.96),
+                Rect::new(col_x, temps_y, hi_w, hi_style.size * hi_style.line_height),
+            ));
+            let lo_x = col_x + hi_w + gap;
+            let lo_avail = (col_w - hi_w - gap).max(16.);
+            let (lo_label, lo_style) = assets.fit_line(&lo, lo_style, lo_avail, 14.);
+            parts.push((
+                lo_label,
+                lo_style,
+                c(0xf5f5f5, 0.68),
+                Rect::new(
+                    lo_x,
+                    temps_y + (hi_style.size - lo_style.size) * 0.72,
+                    lo_avail,
+                    lo_style.size * lo_style.line_height,
+                ),
+            ));
+            if day.precipitation >= 0.1 {
+                has_precip = true;
+                let precip = format!("{:.1} mm", day.precipitation);
+                let (precip_label, precip_style) =
+                    assets.fit_line(&precip, text(20., 450, 0.), col_w, 14.);
+                parts.push((
+                    precip_label,
+                    precip_style,
+                    c(0xf5f5f5, 0.65),
+                    Rect::new(col_x, temps_y + 44., col_w, 26.),
+                ));
+            }
+        }
+    }
+    let height = if small {
+        cols_y + if has_precip { 90. } else { 66. }
+    } else {
+        let temps_y = if show_icon {
+            cols_y + 112.
+        } else {
+            cols_y + 38.
+        };
+        let cols_bottom = temps_y + if has_precip { 70. } else { 42. };
+        if failed {
+            let (warn, warn_style) =
+                assets.fit_line(language.t("lastReading"), text(18., 400, 0.), width, 14.);
+            let warn_w = assets.width(&warn, warn_style) + 2.;
+            parts.push((
+                warn,
+                warn_style,
+                c(0xf5f5f5, 0.65),
+                Rect::new(84., cols_bottom + 8., warn_w, 24.),
+            ));
+            cols_bottom + 34.
+        } else {
+            cols_bottom
+        }
+    };
+    WeatherSummary {
+        height,
+        width,
+        icon_style,
+        icons,
+        show_icon,
+        parts,
+    }
+}
+fn weather_summary_layout(
+    state: &State,
+    assets: &Assets,
+    widget: HomeWidget,
+    today: time::Date,
+) -> WeatherSummary {
     weather_summary_layout_for(
         state,
         assets,
         state.preferences.weather_settings(widget).style,
         false,
         widget,
+        Some(today),
     )
 }
 
@@ -1815,6 +2137,7 @@ fn weather_summary_layout_for(
     style: crate::model::WeatherStyle,
     preview: bool,
     widget: HomeWidget,
+    today: Option<time::Date>,
 ) -> WeatherSummary {
     use crate::model::WeatherStyle;
     let language = state.preferences.language;
@@ -1841,6 +2164,53 @@ fn weather_summary_layout_for(
         })
     } else {
         place.and_then(|place| weather.reading(place))
+    };
+    let style = if style == WeatherStyle::Forecast {
+        if preview {
+            let sample_days = sample_forecast_days();
+            return forecast_summary_layout(
+                state,
+                assets,
+                &sample,
+                &sample_days,
+                &config,
+                false,
+                false,
+                1160.,
+            );
+        }
+        if let Some(place) = place
+            && reading.is_some()
+        {
+            // Drop cached days before the TV's local date (approximating Open-Meteo's
+            // location-local timezone=auto dates).
+            let days = today.map_or_else(
+                || weather.daily(place).to_vec(),
+                |today| weather.upcoming_daily(place, today),
+            );
+            if !days.is_empty() {
+                let width = configured_widget_rect(
+                    state,
+                    widget,
+                    state.preferences.widget_position(widget),
+                )
+                .w;
+                return forecast_summary_layout(
+                    state,
+                    assets,
+                    place,
+                    &days,
+                    &config,
+                    weather.failed,
+                    false,
+                    width,
+                );
+            }
+        }
+        // Fall back to Compact when daily data is unavailable or all cached days are past.
+        WeatherStyle::Compact
+    } else {
+        style
     };
     let mut parts = Vec::new();
     let mut add = |label: String, style: TextStyle, x: f32, y: f32, width: f32, opacity: f32| {
@@ -2048,9 +2418,8 @@ fn weather_summary_layout_for(
     WeatherSummary {
         height,
         width: right - 84.,
-        icon,
         icon_style: config.visible_icon_style(),
-        icon_rect,
+        icons: vec![(icon, icon_rect)],
         show_icon: style != WeatherStyle::NoIcon
             && config.visible_icon_style() != WeatherIconStyle::None,
         parts,
@@ -2093,13 +2462,9 @@ fn paint_weather_summary(
         )
     };
     if summary.show_icon {
-        paint_weather_icon(
-            out,
-            assets,
-            summary.icon_style,
-            &summary.icon,
-            transform(summary.icon_rect),
-        );
+        for (icon, rect) in &summary.icons {
+            paint_weather_icon(out, assets, summary.icon_style, icon, transform(*rect));
+        }
     }
     for (label, style, color, rect) in &summary.parts {
         let mut style = *style;
@@ -2512,6 +2877,8 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
             chevron: true,
         },
     );
+    let (w, h) = state.preferences.widget_span(state.active_weather);
+    let size_value = format!("{w} × {h}");
     row(
         out,
         state,
@@ -2521,7 +2888,7 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
             rect: Rect::new(640., y + 168., 1120., 72.),
             title: language.t("widgetSize"),
             icon: Some("grid"),
-            value: Some(if config.small { "1 × 1" } else { "2 × 2" }),
+            value: Some(&size_value),
             description: None,
             selected: false,
             chevron: false,
@@ -2671,7 +3038,8 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
         // Match the outer 48px corners with a 20px inset: 48 - 20 = 28.
         let preview = Rect::new(1040., rect.y + 20., 700., rect.h - 40.);
         out.shape(preview, 28., c(0x192129, 1.));
-        let summary = weather_summary_layout_for(state, assets, style, true, state.active_weather);
+        let summary =
+            weather_summary_layout_for(state, assets, style, true, state.active_weather, None);
         let scale = 0.5_f32.min((preview.w - 64.) / summary.width);
         paint_weather_summary(
             out,
@@ -4599,15 +4967,8 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             },
         );
         let label = if target == Target::WeatherSize {
-            format!(
-                "{} · {}",
-                language.t(key),
-                if state.preferences.weather_settings(widget.unwrap()).small {
-                    "1 × 1"
-                } else {
-                    "2 × 2"
-                }
-            )
+            let (w, h) = state.preferences.widget_span(widget.unwrap());
+            format!("{} · {w} × {h}", language.t(key))
         } else {
             language.t(key).to_owned()
         };
@@ -5780,8 +6141,11 @@ mod tests {
                         _ => None,
                     })
                     .expect("The full localized setup action must remain visible");
-                let cell =
-                    home_widget_rect(HomeWidget::Weather, state.preferences.weather_position);
+                let cell = configured_widget_rect(
+                    &state,
+                    HomeWidget::Weather,
+                    state.preferences.weather_position,
+                );
                 assert!(rect.x >= cell.x && rect.y >= cell.y);
                 assert!(rect.x + rect.w <= cell.x + cell.w && rect.y + rect.h <= cell.y + cell.h);
                 assert!(style.size >= 24.);
@@ -5810,13 +6174,13 @@ mod tests {
             state.preferences.weather_style = style;
             for slot in 0..HOME_GRID_CELLS {
                 let position = WidgetPosition::from_cell(slot).unwrap();
-                if !position.fits(HomeWidget::Weather) {
+                if !state.preferences.widget_fits(HomeWidget::Weather, position) {
                     continue;
                 }
                 state.preferences.weather_position = position;
                 let mut rendered = Scene::new();
                 home(&mut rendered, &state, &assets, OffsetDateTime::UNIX_EPOCH);
-                let cell = home_widget_rect(HomeWidget::Weather, position);
+                let cell = configured_widget_rect(&state, HomeWidget::Weather, position);
                 let control = rendered
                     .controls
                     .iter()
