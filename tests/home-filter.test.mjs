@@ -164,7 +164,7 @@ test('lastInputApp is only written once the settings service has answered', () =
   assert.deepEqual(tv.calls, ['lastInputApp com.webos.app.home']);
 });
 
-test('a cold boot shows the loading screen on the compositor window until an app is in front', () => {
+test('a cold boot shows the loading screen on the compositor window until Luma is in front', () => {
   const tv = compositor({ window: true });
   tv.boot(false);
   tv.front('');
@@ -173,10 +173,107 @@ test('a cold boot shows the loading screen on the compositor window until an app
   assert.match(tv.splashes[0].qml, /file:\/\/\/var\/lib\/luma-home\/boot-logo\.png/);
   tv.front('');
   assert.equal(tv.splashes.length, 1);
+  tv.early(true);
+  assert.equal(tv.shown(), 1);
   tv.front('com.webos.app.home');
   assert.equal(tv.shown(), 0);
   tv.timers.find(([ms]) => ms === 500)[1]();
   assert.equal(tv.splashes[0].destroyed, true);
+});
+
+// #419: the snapshot's LG Home and Live TV came to the front before Luma, each ending the loading
+// screen early, so LG's screen flashed between Luma's mark and Luma.
+test('the loading screen stays over the snapshot Home and Live TV until Luma is in front', () => {
+  const tv = compositor({ window: true });
+  tv.boot(false);
+  tv.front('');
+  tv.front('com.webos.app.home');
+  assert.equal(tv.shown(), 1);
+  tv.early(true);
+  assert.equal(tv.shown(), 1);
+  tv.front('com.webos.app.livetv');
+  assert.deepEqual(tv.calls, ['/launch com.webos.app.home']);
+  assert.equal(tv.shown(), 1);
+  tv.front('com.webos.app.home');
+  assert.equal(tv.shown(), 0);
+});
+
+test('Luma in front without a launch from the filter ends the loading screen', () => {
+  const tv = compositor({ window: true });
+  tv.boot(false);
+  tv.front('');
+  tv.early(true);
+  tv.front('com.webos.app.livetv');
+  tv.front('com.webos.app.home');
+  assert.equal(tv.shown(), 0);
+});
+
+test('an app the owner chose or a failed mount ends the loading screen', () => {
+  const owner = compositor({ window: true });
+  owner.boot(false);
+  owner.front('');
+  owner.front('netflix');
+  assert.equal(owner.shown(), 0);
+
+  const failed = compositor({ window: true });
+  failed.boot(false);
+  failed.front('');
+  failed.front('com.webos.app.livetv');
+  assert.equal(failed.shown(), 1);
+  failed.early(false);
+  assert.equal(failed.shown(), 0);
+});
+
+test('the loading screen ends 10 s after luma-early settled, even if Luma never appears', () => {
+  const tv = compositor({ window: true });
+  tv.boot(false);
+  tv.front('');
+  tv.front('com.webos.app.home');
+  tv.early(true);
+  assert.equal(tv.shown(), 1);
+  tv.timers.find(([ms]) => ms === 10000)[1]();
+  assert.equal(tv.shown(), 0);
+
+  // luma-early never answers: the Homebrew hook takes over at ~50 s.
+  const silent = compositor({ window: true });
+  silent.boot(false);
+  silent.front('');
+  silent.front('com.webos.app.livetv');
+  for (let i = 0; i < 30; i++)
+    silent.timers
+      .filter(([ms]) => ms === 1500)
+      .at(-1)[1]();
+  assert.equal(silent.prepares.length, 30);
+  assert.equal(silent.shown(), 1);
+  silent.timers.find(([ms]) => ms === 10000)[1]();
+  assert.equal(silent.shown(), 0);
+});
+
+test('Live TV ends the loading screen once Home was launched twice without appearing', () => {
+  const tv = compositor({ window: true });
+  tv.boot(false);
+  tv.front('com.webos.app.livetv');
+  tv.early(true);
+  tv.timers.find(([ms]) => ms === 8000)[1]();
+  assert.equal(tv.calls.length, 2);
+  tv.front('');
+  tv.front('com.webos.app.livetv');
+  assert.equal(tv.shown(), 0);
+});
+
+test('the loading screen can be turned off', () => {
+  const line = 'var lumaHomeLoadingScreen = true;';
+  assert.ok(script.includes(line));
+  const tv = compositor({
+    window: true,
+    source: script.replace(line, 'var lumaHomeLoadingScreen = false;'),
+  });
+  tv.boot(false);
+  tv.front('');
+  assert.equal(tv.splashes.length, 0);
+  assert.equal(tv.prepares.length, 1);
+  tv.early(true);
+  assert.deepEqual(tv.calls, ['/launch com.webos.app.home']);
 });
 
 test('any key ends the loading screen and passes through', () => {
