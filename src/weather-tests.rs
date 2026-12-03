@@ -8,6 +8,7 @@ fn place() -> Location {
         country: "Austria".into(),
         latitude: 48.2085,
         longitude: 16.3721,
+        id: None,
     }
 }
 fn reading() -> Reading {
@@ -315,4 +316,24 @@ fn malformed_weather_preferences_do_not_lose_existing_favorites() {
     let old: Preferences = serde_json::from_value(json!({"background":"forest"})).unwrap();
     assert!(old.show_weather);
     assert!(old.weather_location.is_none());
+}
+
+#[test]
+fn location_id_persists_when_present_and_old_files_without_id_still_load() {
+    let without_id = place();
+    let serialized = serde_json::to_value(&without_id).unwrap();
+    assert!(serialized.get("id").is_none(), "None id is omitted on save");
+    let loaded: Preferences =
+        serde_json::from_value(json!({"weather_location": serialized})).unwrap();
+    assert_eq!(loaded.weather_location, Some(without_id));
+
+    let parsed = parse_locations(&json!({"results":[
+        {"id": 2761369, "name":"Vienna", "admin1":"Vienna", "country":"Austria", "latitude":48.2085, "longitude":16.3721}
+    ]}))
+    .unwrap();
+    assert_eq!(parsed[0].id, Some(2761369));
+    let saved = serde_json::to_value(&parsed[0]).unwrap();
+    assert_eq!(saved["id"], 2761369);
+    let restored: Preferences = serde_json::from_value(json!({"weather_location": saved})).unwrap();
+    assert_eq!(restored.weather_location, Some(parsed[0].clone()));
 }

@@ -606,12 +606,14 @@ fn animation_wait(vsync: bool, elapsed: Duration) -> u32 {
     }
 }
 
+/// True when a renamed place needs the preferences saved.
 fn weather_tick(
     state: &mut State,
     service: &weather_service::Service,
     extra: &mut Vec<Option<weather_service::Service>>,
     visible: bool,
-) {
+) -> bool {
+    let mut save = false;
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let (command, changed) = state.weather.sync(
         &state.preferences,
@@ -620,6 +622,10 @@ fn weather_tick(
     );
     state.dirty |= changed;
     service.generations(state.weather.generations());
+    service.rename_generation(
+        model::HomeWidget::Weather,
+        state.weather.rename_generation(),
+    );
     if let Some(command) = command {
         service.send(command);
     }
@@ -627,6 +633,11 @@ fn weather_tick(
         match response {
             weather_service::Response::Search { id, result } => {
                 state.dirty |= state.weather.accept_search(id, result)
+            }
+            weather_service::Response::Renamed { widget, id, result } => {
+                if let Some(place) = state.widget_weather_mut(widget).accept_rename(id, result) {
+                    save |= state.rename_location(widget, place);
+                }
             }
             weather_service::Response::Forecast { id, key, result } => {
                 let (changed, command) = state.weather.accept_forecast(id, &key, result, now);
@@ -638,6 +649,10 @@ fn weather_tick(
         }
     }
     for (index, config) in state.preferences.extra_weather.iter().enumerate() {
+        service.rename_generation(
+            model::HomeWidget::ExtraWeather(index as u8),
+            state.extra_weather[index].rename_generation(),
+        );
         if index == extra.len() {
             extra.push(None);
         }
@@ -672,6 +687,7 @@ fn weather_tick(
             }
         }
     }
+    save
 }
 
 fn scripted_click(
@@ -1577,12 +1593,23 @@ fn run() -> Result<(), String> {
             };
             state.notify(state.preferences.language.format(key, &[("tile", &title)]));
         }
-        weather_tick(
+        if weather_tick(
             &mut state,
             &weather_service,
             &mut extra_weather_services,
             visible,
-        );
+        ) {
+            running &= effects(
+                vec![Effect::Save],
+                &mut state,
+                &platform,
+                &preferences_path,
+                &weather_service,
+                &wallpaper_service,
+                &webhook_service,
+                &updates,
+            );
+        }
         state.dirty |= state.markets.tick(
             &market_service,
             &state.preferences,
@@ -2196,12 +2223,23 @@ fn run() -> Result<(), String> {
         if input_refresh.due(Instant::now(), inputs_active) {
             platform.send(Request::RefreshInputs);
         }
-        weather_tick(
+        if weather_tick(
             &mut state,
             &weather_service,
             &mut extra_weather_services,
             visible,
-        );
+        ) {
+            running &= effects(
+                vec![Effect::Save],
+                &mut state,
+                &platform,
+                &preferences_path,
+                &weather_service,
+                &wallpaper_service,
+                &webhook_service,
+                &updates,
+            );
+        }
         state.dirty |= state.markets.tick(
             &market_service,
             &state.preferences,

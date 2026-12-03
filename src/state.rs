@@ -337,6 +337,45 @@ impl State {
             _ => &mut self.weather,
         }
     }
+    /// Takes a saved place's names, and its id, from a lookup in the current language, if it
+    /// is still the saved place for that enabled widget. True when anything changed and the
+    /// preferences need saving.
+    pub fn rename_location(&mut self, widget: HomeWidget, place: crate::weather::Location) -> bool {
+        let location = match widget {
+            HomeWidget::Weather => {
+                if !self.preferences.show_weather {
+                    return false;
+                }
+                self.preferences.weather_location.as_mut()
+            }
+            HomeWidget::ExtraWeather(index) => self
+                .preferences
+                .extra_weather
+                .get_mut(usize::from(index))
+                .filter(|config| config.enabled)
+                .and_then(|config| config.location.as_mut()),
+            _ => return false,
+        };
+        let Some(location) = location.filter(|location| location.key() == place.key()) else {
+            return false;
+        };
+        let id = place.id.or(location.id);
+        if (
+            &location.name,
+            &location.region,
+            &location.country,
+            location.id,
+        ) == (&place.name, &place.region, &place.country, id)
+        {
+            return false;
+        }
+        location.name = place.name;
+        location.region = place.region;
+        location.country = place.country;
+        location.id = id;
+        self.dirty = true;
+        true
+    }
     pub fn new(preferences: Preferences) -> Self {
         Self {
             page: Page::Home,
@@ -2956,6 +2995,14 @@ impl State {
             }
             Target::WidgetReset => {
                 if self.preferences.reset_widgets() {
+                    for index in 0..self
+                        .preferences
+                        .extra_weather
+                        .len()
+                        .min(self.extra_weather.len())
+                    {
+                        self.extra_weather[index].cancel_rename();
+                    }
                     return vec![Effect::Save];
                 }
             }
@@ -2986,7 +3033,9 @@ impl State {
                 if let Some(Overlay::WidgetOptions { cell }) = self.overlay.take() {
                     self.preferences.set_widget_present(widget, false);
                     if widget.kind() == HomeWidget::Weather {
-                        self.widget_weather_mut(widget).invalidate_forecast();
+                        let weather = self.widget_weather_mut(widget);
+                        weather.invalidate_forecast();
+                        weather.cancel_rename();
                     }
                     self.focus = Target::WidgetCell(cell);
                     self.panel_started = None;
@@ -3144,8 +3193,9 @@ impl State {
                 if let Some(place) = self.weather.results.get(index).cloned() {
                     self.preferences
                         .edit_weather(self.active_weather, |config| config.location = Some(place));
-                    self.widget_weather_mut(self.active_weather)
-                        .invalidate_forecast();
+                    let weather = self.widget_weather_mut(self.active_weather);
+                    weather.cancel_rename();
+                    weather.invalidate_forecast();
                     self.weather.cancel_search();
                     self.focus = Target::WeatherSearch;
                     return vec![Effect::Save];
@@ -3410,9 +3460,44 @@ impl State {
                             });
                     }
                     Some(Subpage::Language) => {
-                        self.preferences.language =
-                            Language::ALL[index.min(Language::ALL.len() - 1)];
+                        let language = Language::ALL[index.min(Language::ALL.len() - 1)];
+                        let previous = self.preferences.language;
+                        self.preferences.language = language;
                         self.weather.cancel_search();
+                        // Place names come from the search in the language it ran in. With
+                        // a weather widget off, Luma contacts no weather service for it.
+                        if language != previous {
+                            let mut effects = vec![Effect::Save];
+                            if self.preferences.show_weather
+                                && let Some(location) = self.preferences.weather_location.clone()
+                            {
+                                effects.push(Effect::Weather(self.weather.rename(
+                                    HomeWidget::Weather,
+                                    &location,
+                                    previous,
+                                    language,
+                                )));
+                            }
+                            for index in 0..self
+                                .preferences
+                                .extra_weather
+                                .len()
+                                .min(self.extra_weather.len())
+                            {
+                                let config = &self.preferences.extra_weather[index];
+                                if config.enabled
+                                    && let Some(location) = config.location.clone()
+                                {
+                                    let widget = HomeWidget::ExtraWeather(index as u8);
+                                    effects.push(Effect::Weather(
+                                        self.extra_weather[index]
+                                            .rename(widget, &location, previous, language),
+                                    ));
+                                }
+                            }
+                            self.close_subpage();
+                            return effects;
+                        }
                     }
                     Some(Subpage::TextRendering) => {
                         let mode = TextRendering::ALL[index.min(TextRendering::ALL.len() - 1)];

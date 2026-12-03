@@ -1827,6 +1827,7 @@ fn weather_summary_layout_for(
         country: String::new(),
         latitude: 48.2085,
         longitude: 16.3721,
+        id: None,
     };
     let place = if preview {
         Some(&sample)

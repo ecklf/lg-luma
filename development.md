@@ -1294,10 +1294,18 @@ Invalid preference files report an error rather than being overwritten. Writes u
 temporary-file renames; use one instance per preferences file. Browser local storage is not
 migrated into native JSON preferences.
 
-Weather Location searches cities/postcodes only on explicit Search. Forecasts run when Home is
+Weather Location searches cities/postcodes only on explicit Search, in the interface language, which
+names the result. Saved cities store Open-Meteo's id, and changing the language looks up each
+enabled weather widget's saved location in the new language; disabled widgets and unconfigured
+slots make no request. A city saved without an id is first found by name in the language it was
+saved in (then the new one, then English) at the same coordinates, since search only matches a name
+in its own language. Rename lookups use their own worker and per-widget generations: leaving
+Settings does not drop them, a newer language change or choosing, clearing or removing a widget's
+city does, and replies apply only to a location still at its saved coordinates without invalidating
+the forecast cache. A failed lookup keeps the saved names. Forecasts run when Home is
 visible, the widget enabled and a city configured. ureq/rustls uses embedded certificate roots,
-an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/forecast/cache writes
-have separate workers and generation IDs, avoiding stale responses overwriting current state.
+an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/rename/forecast/cache
+writes have separate workers and generation IDs, avoiding stale responses overwriting current state.
 Fresh Celsius readings are reused for 15 minutes; valid saved data lasts up to six hours and
 failures with a usable saved reading retry after five minutes. Without a reading, retries happen
 after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or
