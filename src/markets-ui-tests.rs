@@ -36,6 +36,7 @@ fn repeated_widgets_have_independent_configuration_placement_and_removal() {
                     country: String::new(),
                     latitude: 48.,
                     longitude: 16.,
+                    id: None,
                 }];
                 state.focus = Target::WeatherResult(0);
                 assert_eq!(state.activate(), [Effect::Save]);

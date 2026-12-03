@@ -17,6 +17,7 @@ fn configured() -> State {
         country: String::new(),
         latitude: 48.2085,
         longitude: 16.3721,
+        id: None,
     };
     state.weather.cache = Some(weather::Cache {
         key: location.key(),

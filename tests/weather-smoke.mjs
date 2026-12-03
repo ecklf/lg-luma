@@ -13,6 +13,7 @@ const preferences = path.join(temporary, 'preferences.json');
 const cache = path.join(temporary, 'preferences.weather.json');
 const binary = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target', 'debug/luma');
 const vienna = {
+  id: 2761369,
   name: 'Vienna',
   region: 'Vienna',
   country: 'Austria',
@@ -20,6 +21,7 @@ const vienna = {
   longitude: 16.3721,
 };
 const paris = {
+  id: 2988507,
   name: 'Paris',
   region: 'Île-de-France',
   country: 'France',
@@ -64,6 +66,16 @@ const server = http.createServer((request, response) => {
       response.on('close', () => clearTimeout(timer));
     } else send();
     return;
+  }
+  if (url.pathname === '/v1/get') {
+    const id = Number(url.searchParams.get('id'));
+    const language = url.searchParams.get('language');
+    const place = id === paris.id ? paris : id === vienna.id ? vienna : null;
+    if (!place) return json({}, 404);
+    if (id === vienna.id && language === 'de') {
+      return json({ ...vienna, name: 'Wien', admin1: 'Wien', country: 'Österreich' });
+    }
+    return json({ ...place, admin1: place.region });
   }
   if (url.pathname === '/v1/forecast') {
     assert.equal(url.searchParams.get('temperature_unit'), 'celsius');
@@ -355,6 +367,27 @@ try {
   assert.equal(JSON.parse(await fs.readFile(cache, 'utf8')).key, '48.2085,16.3721');
   await scenario('multiple-restart', 'home,await-weather');
   assert.equal(forecastCount(), beforeMultiple + 1, 'Each weather instance reuses its own cache');
+  await writePreferences({ language: 'en', weather_location: vienna });
+  await writeCache();
+  const beforeRenameForecasts = forecastCount();
+  const beforeRenameSearches = searchCount();
+  const localized = await scenario(
+    'language-rename',
+    'settings,enter,down,enter,up,enter,home,await-weather',
+  );
+  assert.equal(localized.preferences.language, 'de');
+  assert.equal(localized.preferences.weather_location.name, 'Wien');
+  assert.equal(localized.preferences.weather_location.country, 'Österreich');
+  assert.equal(localized.preferences.weather_location.id, vienna.id);
+  assert.equal(searchCount(), beforeRenameSearches, 'Saved place id avoids /v1/search');
+  assert.equal(forecastCount(), beforeRenameForecasts, 'Renaming reuses forecast cache');
+  assert.deepEqual(requests.filter((request) => request.path === '/v1/get').at(-1)?.query, {
+    id: String(vienna.id),
+    language: 'de',
+  });
+  const persistedLocalized = JSON.parse(await fs.readFile(preferences, 'utf8')).weather_location;
+  assert.equal(persistedLocalized.name, 'Wien');
+  assert.equal(persistedLocalized.id, vienna.id);
   console.log(
     'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits and stale-search suppression.',
   );
