@@ -1,7 +1,7 @@
 //! Dedicated latest-job HTTP workers and an ordered cache writer. No request,
 //! DNS/TLS work or cache write blocks the SDL thread.
 use crate::i18n::Language;
-use crate::weather::{Cache, Command, Location, Reading, parse_locations, parse_reading};
+use crate::weather::{Cache, Command, Forecast, Location, parse_forecast, parse_locations};
 use serde_json::Value;
 use std::{
     fs,
@@ -110,15 +110,20 @@ impl Client {
             ],
         )?)
     }
-    pub fn forecast(&self, location: &Location) -> Result<Reading, String> {
+    pub fn forecast(&self, location: &Location) -> Result<Forecast, String> {
         let latitude = location.latitude.to_string();
         let longitude = location.longitude.to_string();
-        parse_reading(&self.request(
+        parse_forecast(&self.request(
             &self.forecast,
             &[
                 ("latitude", &latitude),
                 ("longitude", &longitude),
                 ("current", "temperature_2m,is_day,weather_code"),
+                (
+                    "daily",
+                    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
+                ),
+                ("forecast_days", "4"),
                 ("temperature_unit", "celsius"),
                 ("timezone", "auto"),
             ],
@@ -134,7 +139,7 @@ pub enum Response {
     Forecast {
         id: u64,
         key: String,
-        result: Result<Reading, String>,
+        result: Result<Forecast, String>,
     },
 }
 #[derive(Default)]
@@ -339,11 +344,12 @@ mod tests {
         let cache = Cache {
             key: "48.2085,16.3721".into(),
             updated_at: 1000,
-            reading: Reading {
+            reading: crate::weather::Reading {
                 temperature: 14.2,
                 code: 2,
                 is_day: true,
             },
+            daily: Some(Vec::new()),
         };
         {
             let service = Service::new(

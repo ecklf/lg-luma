@@ -256,6 +256,7 @@ pub enum WeatherStyle {
     Compact,
     #[default]
     OneLine,
+    Forecast,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -309,7 +310,7 @@ impl WeatherIconStyle {
 }
 
 impl WeatherStyle {
-    pub const ALL: [Self; 3] = [Self::Standard, Self::Compact, Self::OneLine];
+    pub const ALL: [Self; 4] = [Self::Standard, Self::Compact, Self::OneLine, Self::Forecast];
 
     pub fn label_key(self) -> &'static str {
         match self {
@@ -317,6 +318,7 @@ impl WeatherStyle {
             Self::NoIcon => "weatherStyleNoIcon",
             Self::Compact => "weatherStyleCompact",
             Self::OneLine => "weatherStyleOneLine",
+            Self::Forecast => "weatherStyleForecast",
         }
     }
 
@@ -690,12 +692,12 @@ impl Preferences {
     pub fn widget_span(&self, widget: HomeWidget) -> (u8, u8) {
         if widget.kind() == HomeWidget::Weather {
             let config = self.weather_settings(widget);
-            if config.small {
-                (1, 1)
-            } else if config.style == WeatherStyle::OneLine {
-                (2, 1)
-            } else {
-                widget.span()
+            match (config.style, config.small) {
+                (WeatherStyle::Forecast, true) => (3, 1),
+                (WeatherStyle::Forecast, false) => (4, 2),
+                (_, true) => (1, 1),
+                (WeatherStyle::OneLine, false) => (2, 1),
+                (_, false) => widget.span(),
             }
         } else {
             widget.span()

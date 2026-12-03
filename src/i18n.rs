@@ -135,6 +135,27 @@ impl Language {
             self.format(&format!("{key}Named"), &[("name", name)])
         }
     }
+    pub fn short_weekday(self, weekday: time::Weekday) -> &'static str {
+        let index = weekday.number_days_from_monday() as usize;
+        match self {
+            Self::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][index],
+            Self::De => ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][index],
+            Self::Zh => ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][index],
+            Self::ZhTw => ["週一", "週二", "週三", "週四", "週五", "週六", "週日"][index],
+            Self::Es => ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][index],
+            Self::Pt => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][index],
+            Self::It => ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"][index],
+            Self::Ru => ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][index],
+            Self::Pl => ["Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Ndz"][index],
+            Self::Fr => ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"][index],
+            Self::Vi => ["T2", "T3", "T4", "T5", "T6", "T7", "CN"][index],
+            Self::Nl => ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"][index],
+            Self::Sv => ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"][index],
+            Self::Cs => ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"][index],
+            Self::Ca => ["Dl", "Dt", "Dc", "Dj", "Dv", "Ds", "Dg"][index],
+            Self::Hu => ["H", "K", "Sze", "Cs", "P", "Szo", "V"][index],
+        }
+    }
     pub fn date(self, now: OffsetDateTime) -> String {
         let weekday = now.weekday().number_days_from_monday() as usize;
         let month = now.month() as usize - 1;
@@ -635,7 +656,7 @@ mod tests {
         ))
         .unwrap();
         let font = crate::font::Font::from_bytes(bytes).unwrap();
-        let extra = "繁體中文一二三四五六日月星期上午下午";
+        let extra = "繁體中文一二三四五六日月星期周週上午下午";
         for character in super::messages()
             .values()
             .flat_map(|entry| entry["zh-tw"].chars())
@@ -909,5 +930,33 @@ mod tests {
         .unwrap();
         assert_eq!(Language::Ca.clock(now, true, false), "20:41");
         assert_eq!(Language::Ca.clock(now, false, true), "8:41:00 p. m.");
+    }
+
+    #[test]
+    fn short_weekdays_are_non_empty_and_distinct_in_every_language() {
+        let weekdays = [
+            time::Weekday::Monday,
+            time::Weekday::Tuesday,
+            time::Weekday::Wednesday,
+            time::Weekday::Thursday,
+            time::Weekday::Friday,
+            time::Weekday::Saturday,
+            time::Weekday::Sunday,
+        ];
+        for language in Language::ALL {
+            let names: std::collections::BTreeSet<_> = weekdays
+                .iter()
+                .map(|day| language.short_weekday(*day))
+                .collect();
+            assert_eq!(names.len(), 7, "Duplicate short weekday in {language:?}");
+            assert!(names.iter().all(|name| !name.is_empty()));
+        }
+        assert_eq!(Language::En.short_weekday(time::Weekday::Wednesday), "Wed");
+        assert_eq!(Language::De.short_weekday(time::Weekday::Wednesday), "Mi");
+        assert_eq!(Language::Zh.short_weekday(time::Weekday::Wednesday), "周三");
+        assert_eq!(
+            Language::ZhTw.short_weekday(time::Weekday::Wednesday),
+            "週三"
+        );
     }
 }

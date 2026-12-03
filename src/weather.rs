@@ -8,6 +8,7 @@ use std::collections::HashSet;
 
 pub const REFRESH_SECONDS: i64 = 15 * 60;
 pub const MAX_CACHE_AGE: i64 = 6 * 60 * 60;
+pub const MAX_FORECAST_DAYS: usize = 4;
 const RETRY_SECONDS: i64 = 5 * 60;
 const INITIAL_RETRY_SECONDS: [i64; 5] = [10, 20, 30, 60, 120];
 
@@ -133,6 +134,61 @@ impl Reading {
             && self.code <= 99
     }
 }
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct ForecastDay {
+    pub date: String,
+    pub code: u8,
+    pub max: f64,
+    pub min: f64,
+    #[serde(default)]
+    pub precipitation: f64,
+}
+impl ForecastDay {
+    pub fn valid(&self) -> bool {
+        parse_iso_date(&self.date).is_some()
+            && self.code <= 99
+            && self.max.is_finite()
+            && self.min.is_finite()
+            && (-100.0..=70.0).contains(&self.max)
+            && (-100.0..=70.0).contains(&self.min)
+            && self.min <= self.max
+            && self.precipitation.is_finite()
+            && (0.0..=2000.0).contains(&self.precipitation)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Forecast {
+    pub reading: Reading,
+    #[serde(default, deserialize_with = "deserialize_daily")]
+    pub daily: Vec<ForecastDay>,
+}
+impl From<Reading> for Forecast {
+    fn from(reading: Reading) -> Self {
+        Self {
+            reading,
+            daily: Vec::new(),
+        }
+    }
+}
+
+pub fn parse_iso_date(value: &str) -> Option<time::Date> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes[0..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let year: i32 = value[0..4].parse().ok()?;
+    let month = time::Month::try_from(value[5..7].parse::<u8>().ok()?).ok()?;
+    let day: u8 = value[8..10].parse().ok()?;
+    time::Date::from_calendar_date(year, month, day).ok()
+}
+
 pub fn parse_reading(value: &Value) -> Result<Reading, String> {
     let current = &value["current"];
     let temperature = current["temperature_2m"].as_f64();
@@ -151,6 +207,112 @@ pub fn parse_reading(value: &Value) -> Result<Reading, String> {
         }
     }
     Err("The weather service returned an unreadable reading.".into())
+}
+
+pub fn parse_daily(value: &Value) -> Vec<ForecastDay> {
+    let Some(daily) = value.get("daily").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let (Some(times), Some(codes), Some(maxes), Some(mins)) = (
+        daily.get("time").and_then(Value::as_array),
+        daily.get("weather_code").and_then(Value::as_array),
+        daily.get("temperature_2m_max").and_then(Value::as_array),
+        daily.get("temperature_2m_min").and_then(Value::as_array),
+    ) else {
+        return Vec::new();
+    };
+    let precips = match daily.get("precipitation_sum") {
+        None | Some(Value::Null) => None,
+        Some(value) => match value.as_array() {
+            Some(array) => Some(array),
+            None => return Vec::new(),
+        },
+    };
+    let count = times
+        .len()
+        .min(codes.len())
+        .min(maxes.len())
+        .min(mins.len())
+        .min(16);
+    let mut days = Vec::with_capacity(MAX_FORECAST_DAYS);
+    for i in 0..count {
+        if days.len() >= MAX_FORECAST_DAYS {
+            break;
+        }
+        let Some(date) = times[i].as_str().filter(|d| parse_iso_date(d).is_some()) else {
+            continue;
+        };
+        let Some(code) = codes[i]
+            .as_f64()
+            .filter(|n| n.fract() == 0. && (0.0..=99.0).contains(n))
+        else {
+            continue;
+        };
+        let (Some(max), Some(min)) = (maxes[i].as_f64(), mins[i].as_f64()) else {
+            continue;
+        };
+        let precipitation = match precips.and_then(|array| array.get(i)) {
+            None | Some(Value::Null) => 0.0,
+            Some(value) => match value
+                .as_f64()
+                .filter(|n| n.is_finite() && (0.0..=2000.0).contains(n))
+            {
+                Some(p) => {
+                    if p == 0. {
+                        0.
+                    } else {
+                        p
+                    }
+                }
+                None => continue,
+            },
+        };
+        let day = ForecastDay {
+            date: date.to_owned(),
+            code: code as u8,
+            max,
+            min,
+            precipitation,
+        };
+        if day.valid() {
+            days.push(day);
+        }
+    }
+    days
+}
+
+pub fn parse_forecast(value: &Value) -> Result<Forecast, String> {
+    let reading = parse_reading(value)?;
+    let daily = parse_daily(value);
+    Ok(Forecast { reading, daily })
+}
+
+fn parse_cached_days(values: Vec<Value>) -> Vec<ForecastDay> {
+    values
+        .into_iter()
+        .take(16)
+        .filter_map(|v| serde_json::from_value::<ForecastDay>(v).ok())
+        .filter(ForecastDay::valid)
+        .take(MAX_FORECAST_DAYS)
+        .collect()
+}
+
+fn deserialize_daily<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ForecastDay>, D::Error> {
+    let Value::Array(values) = Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(parse_cached_days(values))
+}
+
+fn deserialize_optional_daily<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<ForecastDay>>, D::Error> {
+    let Value::Array(values) = Value::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(parse_cached_days(values)))
 }
 pub fn parse_locations(value: &Value) -> Result<Vec<Location>, String> {
     if !value.is_object()
@@ -177,6 +339,8 @@ pub struct Cache {
     pub key: String,
     pub updated_at: i64,
     pub reading: Reading,
+    #[serde(default, deserialize_with = "deserialize_optional_daily")]
+    pub daily: Option<Vec<ForecastDay>>,
 }
 impl Cache {
     pub fn age(&self, now: i64) -> Option<i64> {
@@ -322,6 +486,24 @@ impl Weather {
             .filter(|cache| cache.key == location.key())
             .map(|cache| cache.reading)
     }
+    pub fn daily(&self, location: &Location) -> &[ForecastDay] {
+        self.cache
+            .as_ref()
+            .filter(|cache| cache.key == location.key())
+            .and_then(|cache| cache.daily.as_deref())
+            .unwrap_or(&[])
+    }
+    /// Returns cached daily entries on or after `today` (up to `MAX_FORECAST_DAYS`).
+    /// Open-Meteo dates are in the location's timezone (`timezone=auto`); callers pass the TV's
+    /// local date as the best available approximation.
+    pub fn upcoming_daily(&self, location: &Location, today: time::Date) -> Vec<ForecastDay> {
+        self.daily(location)
+            .iter()
+            .filter(|day| parse_iso_date(&day.date).is_some_and(|date| date >= today))
+            .take(MAX_FORECAST_DAYS)
+            .cloned()
+            .collect()
+    }
     pub fn sync(
         &mut self,
         preferences: &Preferences,
@@ -359,7 +541,13 @@ impl Weather {
             self.active_key = key.clone();
         }
         let active = config.enabled && home_visible && key.is_some();
-        if active && !self.active_home {
+        let needs_daily = config.style == crate::model::WeatherStyle::Forecast
+            && self
+                .cache
+                .as_ref()
+                .is_some_and(|c| Some(&c.key) == key.as_ref() && c.daily.is_none());
+        if active && (!self.active_home || (needs_daily && !self.failed && self.pending.is_none()))
+        {
             self.next_fetch = 0;
         }
         self.active_home = active;
@@ -370,7 +558,9 @@ impl Weather {
             }
             self.loading = false;
         } else if let Some(cache) = self.cache.as_ref().filter(|c| {
-            Some(&c.key) == key.as_ref() && c.age(now).is_some_and(|age| age < REFRESH_SECONDS)
+            Some(&c.key) == key.as_ref()
+                && c.age(now).is_some_and(|age| age < REFRESH_SECONDS)
+                && !needs_daily
         }) {
             self.loading = false;
             self.failed = false;
@@ -405,7 +595,7 @@ impl Weather {
         &mut self,
         id: u64,
         key: &str,
-        result: Result<Reading, String>,
+        result: Result<Forecast, String>,
         now: i64,
     ) -> (bool, Option<Command>) {
         if self
@@ -418,11 +608,18 @@ impl Weather {
         self.pending = None;
         self.loading = false;
         match result {
-            Ok(reading) if reading.valid() => {
+            Ok(forecast) if forecast.reading.valid() => {
+                let daily = forecast
+                    .daily
+                    .into_iter()
+                    .filter(ForecastDay::valid)
+                    .take(MAX_FORECAST_DAYS)
+                    .collect();
                 let cache = Cache {
                     key: key.into(),
                     updated_at: now,
-                    reading,
+                    reading: forecast.reading,
+                    daily: Some(daily),
                 };
                 self.cache = Some(cache.clone());
                 self.failed = false;

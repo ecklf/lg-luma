@@ -26,6 +26,7 @@ fn configured() -> State {
             code: 2,
             is_day: true,
         },
+        daily: Some(Vec::new()),
     });
     state.preferences.weather_location = Some(location);
     state
@@ -85,7 +86,7 @@ fn appearance_controls_live_inside_widget_style_and_update_previews_immediately(
     state.activate();
     assert_eq!(state.subpage, Some(Subpage::WeatherStyle));
     assert_eq!(state.focus, Target::WeatherIcons);
-    assert_eq!(weather_icons(&state).len(), 3);
+    assert_eq!(weather_icons(&state).len(), 7);
     assert!(scene(&state).draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("weather-kickstand-partly-cloudy.lvec"))));
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Choice(0));
@@ -411,7 +412,7 @@ fn selected_icon_and_location_settings_drive_every_layout_preview_and_home_size(
             if icons == WeatherIconStyle::None {
                 assert!(weather_icons(&state).is_empty());
             } else {
-                assert_eq!(count, 3);
+                assert_eq!(count, 4);
             }
             assert_eq!(
                 rendered.draw.iter().any(|draw| matches!(draw,
@@ -822,7 +823,7 @@ fn home_styles_share_content_and_keep_the_dock_fixed() {
                 assert!(rendered.draw.iter().any(|draw| matches!(draw,
                     Draw::Text(label, rect, ..) if label == "Vienna · Partly cloudy" && rect.x > icons[0].x && rect.y == icons[0].y)));
             }
-            WeatherStyle::Compact => {
+            WeatherStyle::Compact | WeatherStyle::Forecast => {
                 assert_eq!(icons[0].w, 32.);
                 assert!(rendered.draw.iter().any(|draw| matches!(draw,
                     Draw::Text(label, rect, ..) if label == "Vienna · Partly cloudy" && rect.y == icons[0].y && rect.x > icons[0].x)));
@@ -975,7 +976,7 @@ fn weather_grid_keeps_original_temperature_typography_and_spacing() {
             })
             .unwrap();
         let expected_size = match weather_style {
-            WeatherStyle::Compact => 88.,
+            WeatherStyle::Compact | WeatherStyle::Forecast => 88.,
             WeatherStyle::OneLine => 26.,
             _ => 112.,
         };
@@ -1033,7 +1034,7 @@ fn style_picker_previews_every_design_offline_and_only_saves_on_selection() {
             Some(Target::Choice(index))
         );
     }
-    assert_eq!(weather_icons(&state).len(), 3);
+    assert_eq!(weather_icons(&state).len(), 7);
     state.focus = Target::Choice(0);
     assert!(state.preferences.weather_location.is_none());
     assert!(!state.weather.fetching());
@@ -1072,5 +1073,339 @@ fn every_style_keeps_setup_and_error_messages_accessible() {
         state.weather.cache = None;
         assert!(scene(&state).draw.iter().any(|draw| matches!(draw,
             Draw::Text(label, ..) if label == state.preferences.language.t("weatherUnavailable"))));
+    }
+}
+
+fn configured_with_forecast() -> State {
+    let mut state = configured();
+    state.preferences.weather_style = WeatherStyle::Forecast;
+    state.preferences.weather_position = crate::model::WidgetPosition { column: 0, row: 1 };
+    state.weather.cache.as_mut().unwrap().daily = Some(vec![
+        weather::ForecastDay {
+            date: "2026-10-21".into(),
+            code: 2,
+            max: 16.4,
+            min: 8.2,
+            precipitation: 0.0,
+        },
+        weather::ForecastDay {
+            date: "2026-10-22".into(),
+            code: 61,
+            max: 13.1,
+            min: 6.5,
+            precipitation: 3.7,
+        },
+        weather::ForecastDay {
+            date: "2026-10-23".into(),
+            code: 0,
+            max: 18.0,
+            min: 7.1,
+            precipitation: 0.05,
+        },
+        weather::ForecastDay {
+            date: "2026-10-24".into(),
+            code: 3,
+            max: 15.2,
+            min: 9.0,
+            precipitation: 0.4,
+        },
+    ]);
+    state
+}
+
+#[test]
+fn forecast_style_order_serde_span_and_relocation() {
+    use crate::model::{HomeWidget, WidgetPosition};
+    assert_eq!(
+        WeatherStyle::ALL,
+        [
+            WeatherStyle::Standard,
+            WeatherStyle::Compact,
+            WeatherStyle::OneLine,
+            WeatherStyle::Forecast,
+        ]
+    );
+    assert_eq!(WeatherStyle::default(), WeatherStyle::OneLine);
+    assert_eq!(
+        serde_json::to_string(&WeatherStyle::Forecast).unwrap(),
+        "\"forecast\""
+    );
+    assert_eq!(
+        serde_json::from_str::<WeatherStyle>("\"forecast\"").unwrap(),
+        WeatherStyle::Forecast
+    );
+
+    let mut state = configured();
+    let widget = HomeWidget::Weather;
+    // Configured at (4, 0) where a 4×2 forecast cannot fit; switching must relocate.
+    state
+        .preferences
+        .set_weather_widget_style(widget, WeatherStyle::Forecast);
+    assert_eq!(state.preferences.weather_style, WeatherStyle::Forecast);
+    assert_eq!(state.preferences.widget_span(widget), (4, 2));
+    assert_ne!(
+        state.preferences.widget_position(widget),
+        WidgetPosition { column: 4, row: 0 }
+    );
+    assert!(
+        state
+            .preferences
+            .can_place_widget(widget, state.preferences.widget_position(widget))
+    );
+
+    // Small forecast spans 3×1.
+    state.preferences.toggle_weather_widget_size(widget);
+    assert!(state.preferences.weather_small);
+    assert_eq!(state.preferences.widget_span(widget), (3, 1));
+
+    // Expanding from an edge where 4×2 does not fit relocates cleanly.
+    let edge = WidgetPosition { column: 3, row: 3 };
+    assert!(state.preferences.place_widget(widget, edge));
+    state.preferences.toggle_weather_widget_size(widget);
+    assert!(!state.preferences.weather_small);
+    assert_eq!(state.preferences.widget_span(widget), (4, 2));
+    assert!(
+        state
+            .preferences
+            .can_place_widget(widget, state.preferences.widget_position(widget))
+    );
+
+    // When no valid 4×2 space exists, switching to Forecast preserves the previous style.
+    let mut blocked = configured();
+    blocked.preferences.weather_style = WeatherStyle::OneLine;
+    blocked.preferences.weather_position = WidgetPosition { column: 4, row: 0 };
+    blocked.preferences.crypto.enabled = true;
+    blocked.preferences.crypto.position = WidgetPosition { column: 2, row: 1 };
+    blocked.preferences.stocks.enabled = true;
+    blocked.preferences.stocks.position = WidgetPosition { column: 2, row: 2 };
+    blocked
+        .preferences
+        .set_weather_widget_style(widget, WeatherStyle::Forecast);
+    assert_eq!(blocked.preferences.weather_style, WeatherStyle::OneLine);
+    assert_eq!(
+        blocked.preferences.weather_position,
+        WidgetPosition { column: 4, row: 0 }
+    );
+}
+
+#[test]
+fn forecast_renders_four_day_columns_precipitation_thresholds_and_fallback() {
+    for small in [false, true] {
+        let mut state = configured_with_forecast();
+        state.preferences.weather_small = small;
+        let rendered = scene(&state);
+        let icons = weather_icons(&state);
+        let expected_days = if small { 3 } else { 4 };
+        assert_eq!(icons.len(), expected_days, "small={small}");
+        for window in icons.windows(2) {
+            assert!(
+                window[0].x < window[1].x,
+                "Columns must progress left to right"
+            );
+            assert_eq!(
+                window[0].y, window[1].y,
+                "Icons must share one horizontal row"
+            );
+        }
+        let texts: Vec<_> = rendered
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        for expected in [
+            "Vienna · 14°C · Partly cloudy",
+            "Wed",
+            "Thu",
+            "Fri",
+            "16°C",
+            "8°C",
+            "13°C",
+            "7°C",
+            "18°C",
+            "3.7 mm",
+        ] {
+            assert!(
+                texts.contains(&expected),
+                "Missing {expected:?} (small={small}): {texts:?}"
+            );
+        }
+        if small {
+            assert!(!texts.contains(&"Sat"), "Small forecast shows 3 days");
+        } else {
+            for expected in ["Sat", "15°C", "9°C", "0.4 mm"] {
+                assert!(
+                    texts.contains(&expected),
+                    "Missing {expected:?} (large): {texts:?}"
+                );
+            }
+        }
+        assert!(
+            !texts.contains(&"0.0 mm"),
+            "Zero precipitation must be hidden"
+        );
+        assert!(
+            !texts.contains(&"0.1 mm"),
+            "Precipitation below 0.1 mm must be hidden"
+        );
+
+        // Respect show_location (current weather remains in title without city) and show_icon.
+        state.preferences.weather_show_location = false;
+        state.preferences.weather_show_icon = false;
+        let hidden = scene(&state);
+        assert!(weather_icons(&state).is_empty());
+        assert!(
+            !hidden
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(label, ..) if label.contains("Vienna")))
+        );
+        assert!(
+            hidden.draw.iter().any(
+                |draw| matches!(draw, Draw::Text(label, ..) if label == "14°C · Partly cloudy")
+            )
+        );
+
+        // Respect Fahrenheit unit without changing cached Celsius data.
+        state.preferences.temperature_unit = weather::Unit::Fahrenheit;
+        let fahrenheit = scene(&state);
+        assert!(
+            fahrenheit.draw.iter().any(
+                |draw| matches!(draw, Draw::Text(label, ..) if label == "58°F · Partly cloudy")
+            )
+        );
+        assert!(
+            fahrenheit
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(label, ..) if label == "62°F"))
+        );
+
+        // When daily data is absent, fall back to Compact current reading.
+        state.weather.cache.as_mut().unwrap().daily = Some(Vec::new());
+        state.preferences.weather_show_icon = true;
+        state.preferences.temperature_unit = weather::Unit::Celsius;
+        let fallback = scene(&state);
+        assert_eq!(weather_icons(&state).len(), 1);
+        assert!(
+            fallback
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(label, ..) if label == "14°C"))
+        );
+    }
+}
+
+#[test]
+fn forecast_style_is_selectable_in_settings_and_shows_size_dimensions() {
+    let mut state = configured_with_forecast();
+    state.preferences.weather_style = WeatherStyle::Standard;
+    state.open(2);
+    state.section = WIDGETS_SECTION;
+    state.subpage = Some(Subpage::WeatherStyle);
+    state.focus = Target::Choice(2);
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::Choice(3));
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert_eq!(state.preferences.weather_style, WeatherStyle::Forecast);
+    assert_eq!(state.subpage, Some(Subpage::Weather));
+    assert!(
+        scene(&state)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(label, ..) if label == "4 × 2"))
+    );
+    state.focus = Target::WeatherSize;
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert!(state.preferences.weather_small);
+    assert!(
+        scene(&state)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(label, ..) if label == "3 × 1"))
+    );
+}
+
+#[test]
+fn forecast_drops_past_days_and_falls_back_to_compact_when_none_remain() {
+    let scene_at = |state: &State, rfc3339: &str| {
+        let assets = view::Assets {
+            root: PathBuf::new(),
+            version: "test".into(),
+            metrics: BTreeMap::new(),
+            artwork: crate::app_artwork::Service::new(false),
+        };
+        let now =
+            time::OffsetDateTime::parse(rfc3339, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+        view::scene(state, &assets, now)
+    };
+    let icons_in = |rendered: &view::Scene| -> Vec<Rect> {
+        rendered
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Image(path, rect, ..) | Draw::TintedImage(path, rect, ..)
+                    if path.contains("ui-icons/weather-") || path.contains("weather/") =>
+                {
+                    Some(*rect)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+
+    for small in [false, true] {
+        let mut state = configured_with_forecast();
+        state.preferences.weather_small = small;
+
+        // Cached 4 days start on 2026-10-21 (Wed); after local midnight into 2026-10-22 (Thu),
+        // yesterday is dropped and 3 columns starting Thu remain.
+        let after_midnight = scene_at(&state, "2026-10-22T00:15:00+02:00");
+        let icons = icons_in(&after_midnight);
+        assert_eq!(icons.len(), 3, "small={small}");
+        let texts: Vec<_> = after_midnight
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !texts.contains(&"Wed"),
+            "Yesterday must be dropped (small={small})"
+        );
+        for expected in ["Thu", "Fri", "Sat"] {
+            assert!(
+                texts.contains(&expected),
+                "Missing {expected} (small={small})"
+            );
+        }
+
+        // When all cached days are before today, fall back to Compact current reading.
+        let all_past = scene_at(&state, "2026-10-25T00:15:00+02:00");
+        assert_eq!(icons_in(&all_past).len(), 1, "small={small}");
+        let past_texts: Vec<_> = all_past
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(past_texts.contains(&"14°C"), "small={small}");
+        assert!(
+            past_texts.contains(&"Vienna · Partly cloudy"),
+            "small={small}"
+        );
+        for stale in ["Wed", "Thu", "Fri", "Sat"] {
+            assert!(
+                !past_texts.contains(&stale),
+                "Stale {stale} must not draw (small={small})"
+            );
+        }
     }
 }

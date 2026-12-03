@@ -68,10 +68,25 @@ const server = http.createServer((request, response) => {
   if (url.pathname === '/v1/forecast') {
     assert.equal(url.searchParams.get('temperature_unit'), 'celsius');
     assert.equal(url.searchParams.get('current'), 'temperature_2m,is_day,weather_code');
+    assert.equal(
+      url.searchParams.get('daily'),
+      'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum',
+    );
+    assert.equal(url.searchParams.get('forecast_days'), '4');
     if (forecastMode === 'fail') return json({}, 503);
     if (forecastMode === 'malformed')
       return json({ current: { temperature_2m: 500, weather_code: 2, is_day: 1 } });
-    const send = () => json({ current: { temperature_2m: 14.2, weather_code: 2, is_day: 1 } });
+    const send = () =>
+      json({
+        current: { temperature_2m: 14.2, weather_code: 2, is_day: 1 },
+        daily: {
+          time: ['2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24'],
+          weather_code: [2, 61, 0, 3],
+          temperature_2m_max: [16.4, 13.1, 18.0, 15.2],
+          temperature_2m_min: [8.2, 6.5, 7.1, 9.0],
+          precipitation_sum: [0.0, 3.7, 0.0, 0.4],
+        },
+      });
     if (forecastMode === 'slow') {
       const timer = setTimeout(send, 700);
       response.on('close', () => clearTimeout(timer));
@@ -190,7 +205,9 @@ try {
     requests.find((request) => request.path === '/v1/search').query.name,
     '1000 Wien & west/?',
   );
-  assert.equal(JSON.parse(await fs.readFile(cache, 'utf8')).reading.temperature, 14.2);
+  const savedCache = JSON.parse(await fs.readFile(cache, 'utf8'));
+  assert.equal(savedCache.reading.temperature, 14.2);
+  assert.equal(savedCache.daily.length, 4);
 
   await scenario('cache-reopen', 'home,await-weather');
   assert.equal(forecastCount(), 1);
@@ -355,8 +372,63 @@ try {
   assert.equal(JSON.parse(await fs.readFile(cache, 'utf8')).key, '48.2085,16.3721');
   await scenario('multiple-restart', 'home,await-weather');
   assert.equal(forecastCount(), beforeMultiple + 1, 'Each weather instance reuses its own cache');
+
+  const beforeForecast = forecastCount();
+  await writePreferences({ weather_location: vienna });
+  await writeCache();
+  const forecastLarge = await scenario(
+    'forecast-large',
+    `${weatherPage},down,down,enter,down,down,down,enter,home,await-weather`,
+  );
+  assert.equal(forecastLarge.preferences.weather_style, 'forecast');
+  assert.equal(forecastLarge.preferences.weather_small, false);
+  assert.equal(
+    forecastCount(),
+    beforeForecast + 1,
+    'Switching to Forecast upgrades a legacy cache without daily data',
+  );
+  for (const label of [
+    'Vienna · 14°C · Partly cloudy',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    '16°C',
+    '8°C',
+    '13°C',
+    '7°C',
+    '18°C',
+    '15°C',
+    '9°C',
+    '3.7 mm',
+    '0.4 mm',
+  ]) {
+    assert.ok(forecastLarge.ui_text.includes(label), `forecast-large missing ${label}`);
+  }
+  const forecastSmall = await scenario(
+    'forecast-small',
+    `${widgetsPage},down,down,enter,enter,down,down,down,enter,home,await-weather`,
+  );
+  assert.equal(forecastSmall.preferences.weather_style, 'forecast');
+  assert.equal(forecastSmall.preferences.weather_small, true);
+  assert.equal(forecastCount(), beforeForecast + 1, 'Small forecast reuses cached daily data');
+  for (const label of [
+    'Vienna · 14°C · Partly cloudy',
+    'Wed',
+    'Thu',
+    'Fri',
+    '16°C',
+    '8°C',
+    '13°C',
+    '7°C',
+    '18°C',
+    '3.7 mm',
+  ]) {
+    assert.ok(forecastSmall.ui_text.includes(label), `forecast-small missing ${label}`);
+  }
+  assert.ok(!forecastSmall.ui_text.includes('Sat'), 'Small forecast shows 3 days');
   console.log(
-    'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits and stale-search suppression.',
+    'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits, stale-search suppression and forecast styles.',
   );
 } finally {
   server.closeAllConnections();

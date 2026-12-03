@@ -2100,6 +2100,7 @@ fn weather_units_save_without_replacing_celsius_cache_and_removal_keeps_city() {
             code: 2,
             is_day: true,
         },
+        daily: Some(Vec::new()),
     });
     state.focus = Target::WeatherTemperature;
     state.activate();
