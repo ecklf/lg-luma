@@ -33,9 +33,10 @@ pub enum Language {
     Cs,
     Ca,
     Hu,
+    Bg,
 }
 impl Language {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Ca,
         Self::De,
         Self::En,
@@ -49,6 +50,7 @@ impl Language {
         Self::Sv,
         Self::Vi,
         Self::Cs,
+        Self::Bg,
         Self::Ru,
         Self::Zh,
         Self::ZhTw,
@@ -71,6 +73,7 @@ impl Language {
             Self::Cs => "cs",
             Self::Ca => "ca",
             Self::Hu => "hu",
+            Self::Bg => "bg",
         }
     }
     pub fn name(self) -> &'static str {
@@ -91,6 +94,7 @@ impl Language {
             Self::Cs => "Čeština",
             Self::Ca => "Català",
             Self::Hu => "Magyar",
+            Self::Bg => "Български",
         }
     }
     pub fn index(self) -> usize {
@@ -529,6 +533,34 @@ impl Language {
                 ][month]
             )
             .to_uppercase(),
+            Self::Bg => format!(
+                "{}, {} {}",
+                [
+                    "понеделник",
+                    "вторник",
+                    "сряда",
+                    "четвъртък",
+                    "петък",
+                    "събота",
+                    "неделя"
+                ][weekday],
+                now.day(),
+                [
+                    "януари",
+                    "февруари",
+                    "март",
+                    "април",
+                    "май",
+                    "юни",
+                    "юли",
+                    "август",
+                    "септември",
+                    "октомври",
+                    "ноември",
+                    "декември"
+                ][month]
+            )
+            .to_uppercase(),
         }
     }
     pub fn clock(self, now: OffsetDateTime, hour24: bool, seconds: bool) -> String {
@@ -566,6 +598,8 @@ impl Language {
                 (Self::Ca, true) => "p. m.",
                 (Self::Hu, false) => "de.",
                 (Self::Hu, true) => "du.",
+                (Self::Bg, false) => "пр.об.",
+                (Self::Bg, true) => "сл.об.",
                 (_, false) => "AM",
                 (_, true) => "PM",
             };
@@ -593,6 +627,7 @@ pub fn deserialize_language<'de, D: Deserializer<'de>>(
             Some("cs") => Language::Cs,
             Some("ca") => Language::Ca,
             Some("hu") => Language::Hu,
+            Some("bg") => Language::Bg,
             _ => Language::En,
         },
     )
@@ -671,6 +706,7 @@ mod tests {
                 super::Language::Cs => "Czech",
                 super::Language::Ca => "Catalan",
                 super::Language::Hu => "Hungarian",
+                super::Language::Bg => "Bulgarian",
             };
             assert!(
                 description.contains(name),
@@ -772,6 +808,12 @@ mod tests {
         );
         assert_eq!(Language::Cs.greeting(2, "Ana"), "Ještě vzhůru, Ana?");
         assert_eq!(Language::Cs.t("categoryGaming"), "Hry");
+        assert_eq!(
+            Language::Bg.format("favoriteAdded", &[("app", "Netflix")]),
+            "Netflix вече е в любими."
+        );
+        assert_eq!(Language::Bg.greeting(2, "Ана"), "Още не спите, Ана?");
+        assert_eq!(Language::Bg.t("categoryGaming"), "Игри");
         assert_eq!(Language::De.t("categoryGaming"), "Spiele");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
@@ -816,6 +858,9 @@ mod tests {
         assert_eq!(Language::Sv.clock(now, true, false), "20:41");
         assert_eq!(Language::Cs.date(now), "STŘEDA 21. ŘÍJNA");
         assert_eq!(Language::Cs.clock(now, true, false), "20:41");
+        assert_eq!(Language::Bg.date(now), "СРЯДА, 21 ОКТОМВРИ");
+        assert_eq!(Language::Bg.clock(now, true, false), "20:41");
+        assert_eq!(Language::Bg.clock(now, false, true), "8:41:00 сл.об.");
         assert_eq!(Language::Zh.clock(now, false, false), "下午8:41");
         assert_eq!(Language::Zh.clock(now, false, true), "下午8:41:00");
         assert_eq!(Language::En.clock(now, true, false), "20:41");
@@ -909,5 +954,69 @@ mod tests {
         .unwrap();
         assert_eq!(Language::Ca.clock(now, true, false), "20:41");
         assert_eq!(Language::Ca.clock(now, false, true), "8:41:00 p. m.");
+    }
+
+    #[test]
+    fn bulgarian_dates_and_clock_use_local_conventions() {
+        for (date, expected) in [
+            ("2024-02-29T00:05:00+02:00", "ЧЕТВЪРТЪК, 29 ФЕВРУАРИ"),
+            ("2026-03-03T09:05:04+02:00", "ВТОРНИК, 3 МАРТ"),
+            ("2026-05-24T12:00:00+03:00", "НЕДЕЛЯ, 24 МАЙ"),
+            ("2026-09-26T20:41:00+03:00", "СЪБОТА, 26 СЕПТЕМВРИ"),
+        ] {
+            let now = OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+            assert_eq!(Language::Bg.date(now), expected);
+        }
+        let morning = OffsetDateTime::parse(
+            "2026-03-03T09:05:04+02:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        assert_eq!(Language::Bg.clock(morning, true, true), "9:05:04");
+        assert_eq!(Language::Bg.clock(morning, false, false), "9:05 пр.об.");
+        assert_eq!(Language::Bg.clock(morning, false, true), "9:05:04 пр.об.");
+        let preferences: crate::model::Preferences =
+            serde_json::from_value(serde_json::json!({"language": "bg"})).unwrap();
+        assert_eq!(preferences.language, Language::Bg);
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["language"],
+            "bg"
+        );
+    }
+
+    #[test]
+    fn bundled_fallback_font_covers_every_bulgarian_message_and_date() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/fonts/noto-sans-sc.ttf"
+        ))
+        .unwrap();
+        let font = crate::font::Font::from_bytes(bytes).unwrap();
+        let start = OffsetDateTime::parse(
+            "2026-01-01T09:05:00+02:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        let mut text: String = messages()
+            .values()
+            .map(|entry| entry["bg"].as_str())
+            .collect();
+        for day in 0..365 {
+            text.push_str(&Language::Bg.date(start + time::Duration::days(day)));
+        }
+        for hour in [9, 21] {
+            text.push_str(&Language::Bg.clock(start.replace_hour(hour).unwrap(), false, true));
+        }
+        text.push_str(Language::Bg.name());
+        // Inter ships as WOFF2 and covers Cyrillic; anything it lacks falls back to
+        // this font's bundled subset (code points below U+A000), which must cover it.
+        for character in text.chars().filter(|character| !character.is_ascii()) {
+            assert_ne!(
+                font.lookup_glyph_index(character),
+                0,
+                "Missing Bulgarian glyph {character}"
+            );
+        }
     }
 }
