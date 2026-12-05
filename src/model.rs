@@ -507,6 +507,9 @@ pub struct Preferences {
     /// The drawer grid turns opaque at 70% of its motion, which keeps the animation at 60 fps
     /// on webOS 5 TVs; off, it fades in over the whole motion.
     pub smooth_drawer_fade: bool,
+    /// Home lifts the favorites dock over widget rows at the bottom of the grid that hold no
+    /// visible widget.
+    pub collapse_unused_space: bool,
     pub app_launch_counts: BTreeMap<String, u64>,
     pub greeting_position: WidgetPosition,
     pub weather_position: WidgetPosition,
@@ -572,6 +575,7 @@ impl Default for Preferences {
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,
             smooth_drawer_fade: true,
+            collapse_unused_space: false,
             app_launch_counts: BTreeMap::new(),
             greeting_position: HomeWidget::Greeting.default_position(),
             weather_position: HomeWidget::Weather.default_position(),
@@ -768,6 +772,21 @@ impl Preferences {
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].position,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].position,
         }
+    }
+
+    /// Whole widget-grid rows, counted from the bottom, that no visible widget occupies.
+    pub fn free_widget_rows(&self) -> usize {
+        let used = self
+            .widgets()
+            .into_iter()
+            .filter(|widget| self.has_widget(*widget))
+            .map(|widget| {
+                usize::from(self.widget_position(widget).row)
+                    + usize::from(self.widget_span(widget).1)
+            })
+            .max()
+            .unwrap_or(0);
+        HOME_GRID_ROWS.saturating_sub(used)
     }
 
     pub fn has_widget(&self, widget: HomeWidget) -> bool {

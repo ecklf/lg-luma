@@ -143,6 +143,24 @@
     "ca": "Animació més fluida",
     "hu": "Simább animáció"
   },
+  "collapseUnusedSpace": {
+    "en": "Collapse unused space",
+    "de": "Ungenutzten Platz einklappen",
+    "es": "Contraer espacio sin usar",
+    "zh": "折叠未使用的空间",
+    "zh-tw": "收合未使用的空間",
+    "pt": "Recolher espaço não utilizado",
+    "it": "Comprimi lo spazio inutilizzato",
+    "ru": "Убрать неиспользуемое место",
+    "pl": "Zwiń nieużywane miejsce",
+    "fr": "Réduire l'espace inutilisé",
+    "vi": "Thu gọn khoảng trống không dùng",
+    "nl": "Ongebruikte ruimte inklappen",
+    "sv": "Dölj oanvänd yta",
+    "cs": "Sbalit nevyužité místo",
+    "ca": "Redueix l'espai no utilitzat",
+    "hu": "Fel nem használt hely összecsukása"
+  },
   "marketRefreshHelp": {
     "en": "Updates every 5 minutes on Home. Quotes may be delayed.",
     "de": "Aktualisierung alle 5 Minuten auf Home. Kurse können verzögert sein.",
