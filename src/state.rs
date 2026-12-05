@@ -29,6 +29,10 @@ pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
+/// General row: lift Home's favorites over empty widget rows (collapse_unused_space).
+pub const COLLAPSE_UNUSED_SPACE_SETTING: usize = 20;
+/// Vertical distance between widget grid rows on Home: a 128px cell plus the 24px gap.
+pub const HOME_WIDGET_ROW_PITCH: f32 = 152.;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -680,7 +684,17 @@ impl State {
             // Leave 48 logical pixels below the glass, including its 24px card padding.
             crate::model::AppDrawerStyle::Minimal => 853.6,
         };
+        let home_y = home_y - self.collapsed_home_height();
         home_y - (home_y - 164.8) * self.drawer_progress()
+    }
+
+    /// Height the Home dock gives back when the bottom widget rows are empty and collapsing is on.
+    pub fn collapsed_home_height(&self) -> f32 {
+        if self.preferences.collapse_unused_space {
+            self.preferences.free_widget_rows() as f32 * HOME_WIDGET_ROW_PITCH
+        } else {
+            0.
+        }
     }
 
     pub fn apps(&self) -> Vec<&App> {
@@ -3162,6 +3176,10 @@ impl State {
                     14 => {
                         self.preferences.show_drawer_app_names =
                             !self.preferences.show_drawer_app_names
+                    }
+                    COLLAPSE_UNUSED_SPACE_SETTING => {
+                        self.preferences.collapse_unused_space =
+                            !self.preferences.collapse_unused_space
                     }
                     SMOOTH_DRAWER_FADE_SETTING => {
                         self.preferences.smooth_drawer_fade = !self.preferences.smooth_drawer_fade

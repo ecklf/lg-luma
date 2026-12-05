@@ -1726,3 +1726,67 @@ fn connecting_the_first_input_gives_an_empty_dropdown_a_valid_remote_target() {
     assert_eq!(state.focus, Target::InputsMenu);
     assert!(state.overlay.is_none());
 }
+
+#[test]
+fn collapse_unused_space_lifts_the_dock_over_empty_bottom_widget_rows() {
+    use crate::state::{COLLAPSE_UNUSED_SPACE_SETTING, HOME_WIDGET_ROW_PITCH};
+    let mut state = ready();
+    state.preferences.show_weather = false;
+    state.preferences.crypto.enabled = false;
+    state.preferences.stocks.enabled = false;
+    state.preferences.show_greeting = true;
+    state.preferences.greeting_position = crate::model::WidgetPosition { column: 0, row: 0 };
+    let resting = state.dock_y();
+    assert_eq!(state.preferences.free_widget_rows(), 3);
+
+    // Off by default: nothing moves.
+    assert!(!state.preferences.collapse_unused_space);
+    assert_eq!(state.collapsed_home_height(), 0.);
+
+    state.focus = Target::Setting(COLLAPSE_UNUSED_SPACE_SETTING);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert!(state.preferences.collapse_unused_space);
+    assert_eq!(state.dock_y(), resting - 3. * HOME_WIDGET_ROW_PITCH);
+
+    // A widget in a lower row keeps its space.
+    state.preferences.greeting_position = crate::model::WidgetPosition { column: 0, row: 2 };
+    assert_eq!(state.preferences.free_widget_rows(), 1);
+    assert_eq!(state.dock_y(), resting - HOME_WIDGET_ROW_PITCH);
+
+    // A tall weather widget counts every row it spans; a hidden one counts none.
+    state.preferences.show_weather = true;
+    state.preferences.weather_style = crate::model::WeatherStyle::Standard;
+    state.preferences.weather_small = false;
+    state.preferences.weather_position = crate::model::WidgetPosition { column: 4, row: 2 };
+    assert_eq!(state.preferences.free_widget_rows(), 0);
+    assert_eq!(state.dock_y(), resting);
+
+    // The drawer still lifts to the same final position.
+    state.preferences.show_weather = false;
+    state.drawer_visibility = 1.;
+    assert!((state.dock_y() - 164.8).abs() < 0.001);
+
+    state.focus = Target::Setting(COLLAPSE_UNUSED_SPACE_SETTING);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert!(!state.preferences.collapse_unused_space);
+}
+
+#[test]
+fn collapse_unused_space_is_a_saved_general_setting() {
+    use crate::state::COLLAPSE_UNUSED_SPACE_SETTING;
+    let mut state = ready();
+    state.open(2);
+    let general = super::controls(&state);
+    assert!(
+        general
+            .iter()
+            .any(|control| control.target == Target::Setting(COLLAPSE_UNUSED_SPACE_SETTING))
+    );
+    state.preferences.collapse_unused_space = true;
+    let loaded: crate::model::Preferences =
+        serde_json::from_slice(&serde_json::to_vec(&state.preferences).unwrap()).unwrap();
+    assert!(loaded.collapse_unused_space);
+    let legacy: crate::model::Preferences =
+        serde_json::from_value(serde_json::json!({"hour_24": true})).unwrap();
+    assert!(!legacy.collapse_unused_space);
+}

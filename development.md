@@ -114,7 +114,9 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General orders Clock, Language, UI sounds, App drawer, Recent apps and Reduced motion.
+General orders Clock, Language, UI sounds, App drawer, Recent apps, Reduced motion and Collapse
+unused space. Collapse unused space (off by default) lifts Home's favorites by one 152px widget row
+for each empty row at the bottom of the widget grid; widgets above are never moved.
 App drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 

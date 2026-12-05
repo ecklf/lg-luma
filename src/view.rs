@@ -2201,7 +2201,8 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     let mut y = state.drawer_grid_top();
     // A settled Home only needs the first preview row, not offscreen app artwork.
     let rows = if state.page == Page::Home && state.drawer_visibility == 0. {
-        1
+        // A lifted dock exposes more of the screen below it; fill that with further rows.
+        1 + (state.collapsed_home_height() / 192.8).ceil() as usize
     } else {
         usize::MAX
     };
@@ -3384,6 +3385,17 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     } else {
                         language.t("stateOff")
                     }),
+                    false,
+                ),
+                (
+                    crate::state::COLLAPSE_UNUSED_SPACE_SETTING,
+                    "collapseUnusedSpace",
+                    "grid",
+                    Some(language.t(if state.preferences.collapse_unused_space {
+                        "stateOn"
+                    } else {
+                        "stateOff"
+                    })),
                     false,
                 ),
             ]
