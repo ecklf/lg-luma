@@ -1086,6 +1086,9 @@ fn run() -> Result<(), String> {
     let mut drawer_vectors: Vec<String> = Vec::new();
     let mut decoded_icons = VecDeque::new();
     let mut idle_text: VecDeque<renderer::Draw> = VecDeque::new();
+    let mut last_layer_area = state::Rect::default();
+    // After the idle queue has been filled and worked off (see drawer_artwork_due).
+    let mut layers_prepared = None;
     // When the app inventory last arrived: a Home relaunch already refreshes it, so the
     // window events that follow (Restored, FocusGained) need not ask again right away.
     let mut inventory_at: Option<Instant> = None;
@@ -2302,6 +2305,8 @@ fn run() -> Result<(), String> {
             let compose_ms = compose_started.elapsed().as_secs_f64() * 1000.;
             let (width, height) = window.drawable_size();
             if width > 0 && height > 0 {
+                // Only this window frame composites the layers (see the end of the frame).
+                renderer.set_layers(&scene.layers);
                 if final_frame && let Some(path) = &options.screenshot {
                     captured = Some(renderer.capture(
                         &scene.draw,
@@ -2309,10 +2314,21 @@ fn run() -> Result<(), String> {
                         options.capture_size.unwrap_or(Size::HD),
                     )?);
                 }
+                // A fading layer changes the pixels it covers without changing a command; so
+                // does its last frame give way to the commands drawn directly.
+                let layer_area = damage::area(
+                    scene
+                        .layers
+                        .iter()
+                        .flat_map(|layer| &scene.draw[layer.start..layer.end]),
+                );
+                let layered = damage::union(layer_area, last_layer_area);
+                last_layer_area = layer_area;
                 let damage = partial.as_ref().and_then(|partial| {
                     if last_drawable != Some(Size::new(width, height)) {
                         damage_tracker.reset();
                     }
+                    damage_tracker.include(layered);
                     let clip_padding = 2. * (1920. / width as f32).max(1080. / height as f32);
                     damage_tracker.compare(&scene.draw, clip_padding, |draw| {
                         if renderer.stats().target == Size::new(width, height) {
@@ -2367,6 +2383,9 @@ fn run() -> Result<(), String> {
                 };
                 let swap_started = Instant::now();
                 window.gl_swap_window();
+                // Other drawing between frames (captures for other screens, idle preparation)
+                // draws its own commands as they are, never with this frame's fading layers.
+                renderer.set_layers(&[]);
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
                 if presented == 0 {
                     first_frame_stats = Some(renderer.stats().clone());
@@ -2466,7 +2485,21 @@ fn run() -> Result<(), String> {
                 damage::bounds,
             );
         }
+        if idle
+            && layers_prepared == Some(false)
+            && view::layers_enabled()
+            && !damage_tracker.previous().is_empty()
+            && drawer_artwork.is_none()
+            && drawer_vectors.is_empty()
+            && idle_text.is_empty()
+        {
+            // Last in the idle queue: the offscreen layers of a first Recents crossfade.
+            let (width, height) = window.drawable_size();
+            renderer.prepare_layers(damage_tracker.previous(), width, height);
+            layers_prepared = Some(true);
+        }
         if std::mem::take(&mut drawer_artwork_due) {
+            layers_prepared.get_or_insert(false);
             let page = std::mem::replace(&mut state.page, state::Page::Apps);
             let visibility = std::mem::replace(&mut state.drawer_visibility, 1.);
             let section = state.section;
