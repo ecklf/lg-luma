@@ -68,11 +68,13 @@ test('a cold boot asks luma-early to mount Luma and then opens Home', () => {
 });
 
 test('a running TV never takes the screen when the filter is reloaded', () => {
-  const tv = compositor();
+  const tv = compositor({ window: true });
   tv.boot(true);
   tv.front('youtube.leanback.v4');
   assert.equal(tv.prepares.length, 0);
   assert.deepEqual(tv.calls, []);
+  assert.equal(tv.shown(), 0);
+  assert.ok(!tv.timers.some(([ms]) => ms === 10000));
 });
 
 test('luma-early is asked again on a timer until it answers', () => {
@@ -247,6 +249,32 @@ test('the loading screen ends 10 s after luma-early settled, even if Luma never 
   assert.equal(silent.shown(), 1);
   silent.timers.find(([ms]) => ms === 10000)[1]();
   assert.equal(silent.shown(), 0);
+});
+
+test('boot-done bounds the loading screen when luma-early never answers', () => {
+  for (const appId of ['com.webos.app.livetv', 'com.webos.app.home']) {
+    const tv = compositor({ window: true });
+    tv.boot(false);
+    tv.front(appId);
+    assert.equal(tv.shown(), 1);
+    assert.equal(tv.prepares.length, 1);
+
+    // Boot completes before the retry limit. A fallback Home can still arrive without an
+    // early-ready reply, so its app id alone cannot distinguish it from the snapshot's Home.
+    tv.boot(true);
+    tv.front('com.webos.app.home');
+    tv.timers.find(([ms]) => ms === 1500)[1]();
+    tv.boot(true);
+    assert.equal(tv.prepares.length, 1);
+    assert.deepEqual(tv.calls, []);
+    const settled = tv.timers.filter(([ms]) => ms === 10000);
+    assert.equal(settled.length, 1, 'Stopped preparation must arm exactly one settle timer');
+    assert.equal(tv.shown(), 1);
+    settled[0][1]();
+    assert.equal(tv.shown(), 0, 'Fallback Home must not stay covered until the 90 s limit');
+    tv.front('');
+    assert.equal(tv.splashes.length, 1, 'A dismissed loading screen must not be recreated');
+  }
 });
 
 test('Live TV ends the loading screen once Home was launched twice without appearing', () => {

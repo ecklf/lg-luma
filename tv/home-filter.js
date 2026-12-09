@@ -144,9 +144,11 @@ function lumaHomePinInput() {
 }
 
 function lumaHomePrepare() {
-  if (lumaHomeEarly || lumaHomeBoot !== 'booting') return;
-  if (lumaHomeTries >= 30) {
-    lumaHomeSettle();
+  if (lumaHomeEarly) return;
+  if (lumaHomeBoot !== 'booting' || lumaHomeTries >= 30) {
+    // Boot-done also stops retries. Bound the screen if an early request went unanswered, but
+    // do not start a settle timer when this filter was loaded on an already-booted TV.
+    if (lumaHomeTries > 0) lumaHomeSettle();
     return;
   }
   lumaHomeTries++;
