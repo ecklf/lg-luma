@@ -238,6 +238,7 @@ pub fn redirect_to_home() -> Result<bool, String> {
 
 pub enum Request {
     Refresh,
+    Clock,
     RefreshInputs,
     Launch(String),
     Uninstall(String),
@@ -250,6 +251,7 @@ pub enum Request {
 }
 pub enum Response {
     Inventory(Result<(Inventory, Option<String>), String>),
+    Clock(Option<bool>),
     Inputs(Result<Vec<Input>, String>),
     Launched {
         id: String,
@@ -350,6 +352,7 @@ impl Platform {
                     } else {
                         Ok((desktop_inventory.clone(), None))
                     }),
+                    Request::Clock => Response::Clock(if webos { tv_clock() } else { None }),
                     Request::RefreshInputs => Response::Inputs(if webos {
                         input_inventory(&mut storage)
                     } else {
@@ -700,19 +703,23 @@ fn inventory_read_with_payload(uri: &str, field: &str, payload: Value) -> Result
     // Fixed inventory commands use Homebrew's elevated service.
     // Use the same one-reply invocation as the web launcher, without guessing
     // CLI behavior from a firmware-version string.
-    let payload = payload.to_string().replace('\'', "'\\''");
-    let command = format!(
-        "if [ \"$(id -u)\" = 0 ]; then /usr/bin/luna-send -n 1 -w 4000 {uri} '{payload}'; else printf '%s\\n' '{{\"returnValue\":false,\"errorText\":\"Homebrew Channel needs root access\"}}'; fi"
-    );
-    let envelope = call(
-        "luna://org.webosbrew.hbchannel.service/exec",
-        json!({"command": command}),
-    )?;
+    let envelope = hbchannel_exec_luna(uri, &payload)?;
     inventory_payload(&envelope, field).map_err(|error| {
         let error = format!("{uri}: {error}");
         eprintln!("Luma TV inventory: {error}");
         error
     })
+}
+
+fn hbchannel_exec_luna(uri: &str, payload: &Value) -> Result<Value, String> {
+    let payload = payload.to_string().replace('\'', "'\\''");
+    let command = format!(
+        "if [ \"$(id -u)\" = 0 ]; then /usr/bin/luna-send -n 1 -w 4000 {uri} '{payload}'; else printf '%s\\n' '{{\"returnValue\":false,\"errorText\":\"Homebrew Channel needs root access\"}}'; fi"
+    );
+    call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        json!({"command": command}),
+    )
 }
 
 pub fn read_app_icons(source: &app_artwork::Source) -> Result<Vec<Vec<u8>>, String> {
@@ -824,20 +831,64 @@ fn command_reply(envelope: &Value) -> Result<Value, String> {
     checked_response(response)
 }
 
+pub const TV_LOCALE_INFO_PATH: &str = "/var/luna/preferences/localeInfo";
+const MAX_LOCALE_INFO_BYTES: usize = 64 * 1024;
+
+pub fn tv_clock_from_locale_file_bytes(bytes: &[u8]) -> Option<bool> {
+    if bytes.len() > MAX_LOCALE_INFO_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    let locale_info = value.get("localeInfo").filter(|info| info.is_object())?;
+    crate::model::tv_hour_24(locale_info)
+}
+
+/// Synchronously read the TV's world-readable `localeInfo` file with a 64 KiB cap.
+pub fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LOCALE_INFO_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    tv_clock_from_locale_file_bytes(&bytes)
+}
+
+fn read_tv_clock(
+    direct: impl FnOnce() -> Result<Value, String>,
+    elevated: impl FnOnce() -> Result<Value, String>,
+) -> Option<bool> {
+    let locale_info = |reply: Result<Value, String>| {
+        reply
+            .ok()?
+            .get("settings")?
+            .get("localeInfo")
+            .filter(|info| info.is_object())
+            .cloned()
+    };
+    let info = locale_info(direct()).or_else(|| locale_info(elevated()))?;
+    crate::model::tv_hour_24(&info)
+}
+
+/// The TV's clock format. webOS 4 lets public apps read `localeInfo`; where a firmware
+/// does not (or omits `settings.localeInfo`), Homebrew's elevated service asks instead.
+fn tv_clock() -> Option<bool> {
+    let uri = "luna://com.webos.settingsservice/getSystemSettings";
+    let payload = json!({"keys": ["localeInfo"]});
+    let clock = read_tv_clock(
+        || call(uri, payload.clone()),
+        || command_reply(&hbchannel_exec_luna(uri, &payload)?),
+    );
+    eprintln!("Luma TV clock: {clock:?}");
+    clock
+}
+
 fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, payload) = command.request()?;
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
     // of mutations after an ambiguous timeout. LG owns close/keep-alive policy.
-    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let command = format!(
-        "if [ \"$(id -u)\" = 0 ]; then /usr/bin/luna-send -n 1 -w 4000 {uri} {}; else printf '%s\\n' '{{\"returnValue\":false,\"errorText\":\"Homebrew Channel needs root access\"}}'; fi",
-        quote(&payload.to_string())
-    );
-    let envelope = call(
-        "luna://org.webosbrew.hbchannel.service/exec",
-        json!({"command": command}),
-    )?;
+    let envelope = hbchannel_exec_luna(uri, &payload)?;
     command_reply(&envelope)
 }
 
@@ -1055,5 +1106,121 @@ mod home_identity_tests {
     fn both_home_variants_are_hidden_from_application_inventory() {
         let raw = json!([{"id":HOME_ID,"title":"Home","visible":true}, {"id":FULL_HOME_ID,"title":"Home","visible":true}]);
         assert!(normalize_apps(&raw).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tv_clock_tests {
+    use super::*;
+
+    #[test]
+    fn falls_back_to_elevated_when_direct_fails_or_omits_locale_info() {
+        let british = || {
+            Ok(json!({
+                "settings": {
+                    "localeInfo": {
+                        "locales": {"UI": "de-DE", "FMT": "en-GB"},
+                        "clock": "locale"
+                    }
+                },
+                "returnValue": true
+            }))
+        };
+
+        // Direct reply with localeInfo does not call the elevated fallback.
+        let mut elevated_called = false;
+        assert_eq!(
+            read_tv_clock(british, || {
+                elevated_called = true;
+                Err("unexpected".into())
+            }),
+            Some(true)
+        );
+        assert!(!elevated_called);
+
+        // Direct error falls back to elevated.
+        let mut elevated_called = false;
+        assert_eq!(
+            read_tv_clock(
+                || Err("denied".into()),
+                || {
+                    elevated_called = true;
+                    british()
+                }
+            ),
+            Some(true)
+        );
+        assert!(elevated_called);
+
+        // Direct reply succeeding without settings.localeInfo also falls back to elevated.
+        for missing in [
+            json!({"settings": {}, "returnValue": true}),
+            json!({"settings": {"localeInfo": null}, "returnValue": true}),
+            json!({"returnValue": true}),
+        ] {
+            let mut elevated_called = false;
+            assert_eq!(
+                read_tv_clock(
+                    || Ok(missing),
+                    || {
+                        elevated_called = true;
+                        british()
+                    }
+                ),
+                Some(true)
+            );
+            assert!(elevated_called);
+        }
+
+        // Direct reply with an explicit localeInfo object that names no region does not call elevated.
+        let mut elevated_called = false;
+        assert_eq!(
+            read_tv_clock(
+                || Ok(
+                    json!({"settings": {"localeInfo": {"locales": {"FMT": "en"}}}, "returnValue": true})
+                ),
+                || {
+                    elevated_called = true;
+                    british()
+                }
+            ),
+            None
+        );
+        assert!(!elevated_called);
+
+        // Both failing yields None.
+        assert_eq!(
+            read_tv_clock(|| Err("denied".into()), || Err("hbchannel down".into())),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_tv_clock_from_locale_file_and_enforces_size_limit() {
+        let webos5 = br#"{"localeInfo":{"locales":{"UI":"de-DE","TV":"en-GB","FMT":"en-GB"},"clock":"locale","keyboards":["en","de"],"timezone":""},"country":"DEU"}"#;
+        assert_eq!(tv_clock_from_locale_file_bytes(webos5), Some(true));
+        let us = br#"{"localeInfo":{"locales":{"UI":"en-US","FMT":"en-US"},"clock":"locale"}}"#;
+        assert_eq!(tv_clock_from_locale_file_bytes(us), Some(false));
+        assert_eq!(tv_clock_from_locale_file_bytes(b"not json"), None);
+        assert_eq!(tv_clock_from_locale_file_bytes(b"{}"), None);
+        assert_eq!(
+            tv_clock_from_locale_file_bytes(br#"{"localeInfo":null}"#),
+            None
+        );
+
+        let dir = std::env::temp_dir().join(format!("luma-locale-info-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let valid = dir.join("localeInfo");
+        std::fs::write(&valid, webos5).unwrap();
+        assert_eq!(tv_clock_from_file(&valid), Some(true));
+        assert_eq!(tv_clock_from_file(&dir.join("missing")), None);
+
+        // Files exceeding 64 KiB are rejected without unbounded allocation.
+        let oversized = dir.join("oversized");
+        let mut big = webos5.to_vec();
+        big.resize(MAX_LOCALE_INFO_BYTES + 64, b' ');
+        std::fs::write(&oversized, &big).unwrap();
+        assert_eq!(tv_clock_from_file(&oversized), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
