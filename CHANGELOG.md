@@ -1,5 +1,17 @@
 # lg-luma
 
+## 3.16.0
+
+### Minor Changes
+
+- ccfbd69: Support direct typing and editing with connected keyboards in weather location, name and symbol fields. Use native Unicode text commits by default, with a saved keyboard_keycode_text compatibility option for TVs that emit only key-down events. Open inline editing when a Bluetooth or USB keyboard is connected, keep drafts active when the TV keyboard closes, and submit weather searches with Enter. Preserve delayed/composed text without duplication and never interpret TV Back as a printable character.
+
+### Patch Changes
+
+- 4fb871e: Add Bulgarian localization, including Bulgarian dates and 12-hour clock markers and weather location search results in Bulgarian.
+- 767c752: Preserve fractional Magic Remote and mouse wheel movement, respect SDL wheel direction, and let vertical wheel scrolling open and close the app drawer. Recover remote navigation keys when the TV keymap supplies no keycode.
+- 78cb7ae: Keep the webOS 5/6 cold-boot loading screen up until Luma is in front, instead of ending it when the snapshot's LG Home or Live TV appears on the way, so LG's screen no longer flashes between Luma's mark and Luma. `home.sh loading-screen off` turns the loading screen off.
+
 ## 3.15.0
 
 ### Minor Changes
