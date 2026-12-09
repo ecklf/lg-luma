@@ -19,6 +19,7 @@ mod helper_lifecycle;
 mod i18n;
 #[path = "input-refresh.rs"]
 mod input_refresh;
+mod keyboard_devices;
 #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
 mod luna;
 mod markets;
@@ -33,6 +34,7 @@ mod scroll_preview;
 mod sdl_events;
 mod state;
 mod storage;
+mod text_input;
 mod text_rendering;
 #[path = "tile-editor.rs"]
 mod tile_editor;
@@ -853,6 +855,7 @@ fn run() -> Result<(), String> {
         preload::set_image_cache(directory.join("image-cache"));
     }
     let mut state = State::new(initial_preferences);
+    let keyboard_devices = keyboard_devices::Devices::new(webos);
     if let Some(version) = &options.test_update_version {
         eprintln!(
             "Luma update preview: simulated version {version}; public release check disabled"
@@ -1230,11 +1233,10 @@ fn run() -> Result<(), String> {
     let mut visible = !start_hidden;
     let mut running = true;
     let mut queued_event = None;
-    // SDL starts text input during video init. Keep it off until Luma's keyboard opens: on
-    // webOS 4 some remote keys otherwise arrive as TEXTINPUT with invalid UTF-8, and sdl2
-    // panics converting them ("Invalid TextInput string") before Luma sees the event.
+    // Hide SDL's startup panel. Physical text listening is enabled separately
+    // for focused fields; sdl_events validates native UTF-8 before conversion.
     video.text_input().stop();
-    let mut text_active = false;
+    let mut text_input_session = text_input::Input::default();
     let mut initial_focus = options.script.is_empty();
     let mut startup_cycle_pending = state.preferences.wallpaper_cycle;
     let mut wallpapers_scanned = false;
@@ -1603,9 +1605,17 @@ fn run() -> Result<(), String> {
             state.update_response(result);
         }
         // Rebuild hit regions before input whenever inventory/layout changed.
+        if let Some(connected) = keyboard_devices.latest() {
+            state.hardware_keyboard_connected = connected;
+        }
         if state.dirty {
             scene = compose(&mut state, &assets, now);
         }
+        text_input_session.sync(
+            &video,
+            text_input::Mode::for_state(&state, focused, visible),
+            webos,
+        );
         let mut input_events: VecDeque<_> = queued_event
             .take()
             .into_iter()
@@ -1713,6 +1723,9 @@ fn run() -> Result<(), String> {
             }
             let before_input = Route::capture(&state);
             let mut cue = None;
+            if webos && !controller_input && text_input::physical_key(&mut state, &event) {
+                text_input_session.sync(&video, text_input::Mode::Physical, webos);
+            }
             match event {
                 Event::Quit { .. } => running = false,
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
@@ -1758,7 +1771,10 @@ fn run() -> Result<(), String> {
                         pointer_motion.reset();
                         press = None;
                         back_button.cancel();
-                        if matches!(state.overlay, Some(Overlay::SystemKeyboard)) {
+                        if matches!(
+                            state.overlay,
+                            Some(Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
+                        ) {
                             pending = state.finish_text_input();
                         }
                         profile.pause();
@@ -1808,7 +1824,10 @@ fn run() -> Result<(), String> {
                     | WindowEvent::Exposed => state.dirty = true,
                     _ => {}
                 },
-                Event::TextInput { text, .. } => state.text(&text),
+                Event::TextInput { text, .. } => {
+                    press = None;
+                    text_input::text_commit(&mut state, &text, webos);
+                }
                 Event::TextEditing {
                     text,
                     start,
@@ -1819,6 +1838,7 @@ fn run() -> Result<(), String> {
                 }
                 Event::KeyDown {
                     keycode: Some(key),
+                    keymod,
                     repeat,
                     ..
                 } => {
@@ -1849,6 +1869,30 @@ fn run() -> Result<(), String> {
                                 pending = back_button.key_down(&mut state, key, Instant::now());
                                 cue = Some(Cue::Back);
                             }
+                        }
+                        _ if state.edit_key(key, keymod) => {
+                            press = None;
+                        }
+                        Keycode::Return | Keycode::KpEnter if state.hardware_editing() => {
+                            press = None;
+                            if !repeat {
+                                pending = state.submit_hardware_text();
+                            }
+                            cue = Some(Cue::Select);
+                        }
+                        Keycode::Tab if state.hardware_editing() => {
+                            press = None;
+                            pending = state.finish_text_input();
+                            pending.extend(state.direction(
+                                if keymod.intersects(
+                                    sdl2::keyboard::Mod::LSHIFTMOD | sdl2::keyboard::Mod::RSHIFTMOD,
+                                ) {
+                                    Direction::Up
+                                } else {
+                                    Direction::Down
+                                },
+                                &scene.controls,
+                            ));
                         }
                         Keycode::Up if !repeat || !state.recents_open() => {
                             pending = state.direction(Direction::Up, &scene.controls);
@@ -1903,7 +1947,12 @@ fn run() -> Result<(), String> {
                             let length = state.editing_text().len() as i32;
                             state.delete_surrounding_text(-length, length);
                         }
-                        Keycode::M | Keycode::Menu if !repeat && state.overlay.is_none() => {
+                        Keycode::M | Keycode::Menu
+                            if !repeat
+                                && state.overlay.is_none()
+                                && (key == Keycode::Menu
+                                    || state.focused_text_field().is_none()) =>
+                        {
                             press = None;
                             state.options();
                             cue = Some(Cue::Select);
@@ -1946,7 +1995,10 @@ fn run() -> Result<(), String> {
                             && visible
                             && pointer_motion.accept(&state, x, y, xrel, yrel)))
                     && pointer_motion_active(&state, xrel, yrel)
-                    && !matches!(state.overlay, Some(Overlay::SystemKeyboard)) =>
+                    && !matches!(
+                        state.overlay,
+                        Some(Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
+                    ) =>
                 {
                     let hovered = hit(&scene.controls, &window, x, y, &state);
                     if let Some(target) = hovered.clone() {
@@ -1975,7 +2027,10 @@ fn run() -> Result<(), String> {
                     if let Some(target) = hit(&scene.controls, &window, x, y, &state)
                         && state.moving.is_none()
                     {
-                        if matches!(state.overlay, Some(Overlay::SystemKeyboard)) {
+                        if matches!(
+                            state.overlay,
+                            Some(Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
+                        ) {
                             pending = state.finish_text_input();
                         }
                         // Pointer-down must not normalize scroll and move the clicked control.
@@ -2221,34 +2276,21 @@ fn run() -> Result<(), String> {
             visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
-        // SDL-webOS disables text input when its own panel is dismissed, even
-        // if it did not forward a Back/Return key to the application.
-        if text_active
+        // A hardware key can dismiss LG's panel without forwarding its text.
+        // Keep the field and draft active, even when dismissal preceded the
+        // next physical key event. Back/Return still finish explicitly.
+        if text_input_session.mode == text_input::Mode::Panel
             && matches!(state.overlay, Some(Overlay::SystemKeyboard))
             && !video.text_input().is_active()
         {
             press = None;
-            let pending = state.finish_text_input();
-            running &= effects(
-                pending,
-                &mut state,
-                &platform,
-                &preferences_path,
-                &weather_service,
-                &wallpaper_service,
-                &webhook_service,
-                &updates,
-            );
+            state.use_hardware_keyboard();
         }
-        let keyboard = state.text_input_active();
-        if keyboard != text_active {
-            if keyboard {
-                video.text_input().start();
-            } else {
-                video.text_input().stop();
-            }
-            text_active = keyboard;
-        }
+        text_input_session.sync(
+            &video,
+            text_input::Mode::for_state(&state, focused, visible),
+            webos,
+        );
         let final_frame = options.frames.is_some_and(|limit| frame + 1 >= limit)
             || (visible
                 && options
@@ -2586,7 +2628,7 @@ fn run() -> Result<(), String> {
         };
         queued_event = sdl_events::wait(&mut events, timeout, webos);
     }
-    if text_active {
+    if text_input_session.mode != text_input::Mode::Off {
         video.text_input().stop();
     }
     if !options.script.is_empty() {
