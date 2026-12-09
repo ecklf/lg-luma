@@ -1315,10 +1315,10 @@ a location change resets this bounded startup backoff. Unit changes convert unro
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
-`assets/messages.json` supplies Catalan, Czech, Dutch, English, French, German, Hungarian, Italian,
-Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish, Traditional Chinese and
-Vietnamese, including locale formatting and weather labels. App/device names and saved city
-names remain real data. No geolocation,
+`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German,
+Hungarian, Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish,
+Traditional Chinese and Vietnamese, including locale formatting and weather labels. App/device
+names and saved city names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -1549,7 +1549,10 @@ On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
 target and the input policy written into the copy) to LG's key-filter chain, all best effort.
 The filter shows a compositor loading screen during cold boot when that QML context is available;
-it dismisses on foreground app delivery, a key press or a 90-second timeout. Packaging renders
+it stays over the snapshot's LG Home and Live TV while Luma is on its way and dismisses once Luma
+or another app is in front, on a key press, 10 seconds after `luma-early` settled, or after a
+90-second timeout. `loading-screen off` (flag file `no-loading-screen`) writes it out of the
+installed filter; reinstalls keep that choice. Packaging renders
 `tv/boot-logo.svg` to `boot-logo.png`, which the helper copies beside the installed filter.
 `startup-home on|off` and `unpin` save, pin and restore EIM's `lastinput` and `lastInputApp` for
 the selected target. The `early` and `pin` paths stay in `home.sh`, so they run before the helper

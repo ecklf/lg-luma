@@ -2196,8 +2196,8 @@ fn language_picker_round_trip_and_scroll_boundary_after_hungarian() {
     state.open(2);
     state.focus = Target::Setting(4);
     state.activate();
-    assert_eq!(state.focus, Target::Choice(14));
-    for _ in 0..13 {
+    assert_eq!(state.focus, Target::Choice(15));
+    for _ in 0..14 {
         state.direction(Direction::Up, &controls(&state));
     }
     assert_eq!(state.focus, Target::Choice(Language::De.index()));
