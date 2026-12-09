@@ -1723,10 +1723,7 @@ fn run() -> Result<(), String> {
             }
             let before_input = Route::capture(&state);
             let mut cue = None;
-            if webos
-                && !controller_input
-                && text_input::physical_key(&mut state, &event, &input_events)
-            {
+            if webos && !controller_input && text_input::physical_key(&mut state, &event) {
                 text_input_session.sync(&video, text_input::Mode::Physical, webos);
             }
             match event {
@@ -1829,7 +1826,7 @@ fn run() -> Result<(), String> {
                 },
                 Event::TextInput { text, .. } => {
                     press = None;
-                    state.text(&text);
+                    text_input::text_commit(&mut state, &text, webos);
                 }
                 Event::TextEditing {
                     text,

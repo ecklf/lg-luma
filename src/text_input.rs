@@ -6,7 +6,6 @@ use sdl2::{
     keyboard::{Keycode, Mod},
     sys,
 };
-use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mode {
@@ -69,14 +68,18 @@ impl Input {
     }
 }
 
-/// Some webOS seats deliver keyboard keycodes but no SDL_TEXTINPUT events.
-/// Prefer a queued UTF-8 commit; otherwise use the keycode and modifiers.
+/// Text for the explicitly selected keycode-only compatibility mode. Never interpret a TV
+/// navigation key as Unicode, even when its legacy numeric value is a printable code point.
 pub fn handoff_text(key: Keycode, modifiers: Mod) -> Option<String> {
-    if modifiers.intersects(
-        (Mod::LCTRLMOD | Mod::RCTRLMOD)
-            | (Mod::LGUIMOD | Mod::RGUIMOD)
-            | (Mod::LALTMOD | Mod::RALTMOD),
-    ) {
+    if crate::is_back(key, true)
+        || crate::is_home(key, true)
+        || i32::from(key) == crate::sdl_events::WEBOS_EXIT_KEYCODE
+        || modifiers.intersects(
+            (Mod::LCTRLMOD | Mod::RCTRLMOD)
+                | (Mod::LGUIMOD | Mod::RGUIMOD)
+                | (Mod::LALTMOD | Mod::RALTMOD),
+        )
+    {
         return None;
     }
     let ch = char::from_u32(i32::from(key) as u32).filter(|ch| !ch.is_control())?;
@@ -100,7 +103,20 @@ pub fn handoff_text(key: Keycode, modifiers: Mod) -> Option<String> {
     Some(shifted.to_string())
 }
 
-pub fn physical_key(state: &mut State, event: &Event, queued: &VecDeque<(Event, bool)>) -> bool {
+/// Native text may arrive in a later batch or after IME composition. It is the only text source
+/// by default. In explicit keycode mode, native commits still belong to an open on-screen panel,
+/// but must not duplicate inline physical-key text.
+pub fn text_commit(state: &mut State, text: &str, webos: bool) {
+    if webos
+        && state.preferences.keyboard_keycode_text
+        && (state.hardware_editing() || state.focused_text_field().is_some())
+    {
+        return;
+    }
+    state.text(text);
+}
+
+pub fn physical_key(state: &mut State, event: &Event) -> bool {
     if !state.hardware_editing()
         && state.focused_text_field().is_none()
         && !matches!(state.overlay, Some(Overlay::SystemKeyboard))
@@ -110,7 +126,6 @@ pub fn physical_key(state: &mut State, event: &Event, queued: &VecDeque<(Event, 
     let Event::KeyDown {
         keycode: Some(key),
         keymod,
-        window_id,
         ..
     } = event
     else {
@@ -135,16 +150,10 @@ pub fn physical_key(state: &mut State, event: &Event, queued: &VecDeque<(Event, 
     if !physical {
         return false;
     }
-    let queued_text = queued
-        .iter()
-        .take_while(|(event, _)| !matches!(event, Event::KeyDown { .. }))
-        .any(|(event, _)| {
-            matches!(event,
-        Event::TextInput { window_id: id, text, .. }
-        if id == window_id && !text.is_empty())
-        });
     state.use_hardware_keyboard();
-    if !queued_text && let Some(text) = text {
+    if state.preferences.keyboard_keycode_text
+        && let Some(text) = text
+    {
         state.text(&text);
     }
     true

@@ -522,16 +522,24 @@ the on-screen keyboard, including while a hardware keyboard is connected.
 Virtual TV remotes and media/mouse interfaces do not
 count as keyboards. No input devices are opened or grabbed.
 
-Some webOS seats deliver printable SDL key-down events without any text-input commits, even
-with text input enabled. Prefer a queued UTF-8 commit, and otherwise insert the mapped keycode
-with its modifiers. Stop looking for a matching commit at the next key-down event so a later
-key cannot swallow the current one. When LG's panel disappears without an explicit completion
-key, keep the draft and field active for hardware typing instead of moving focus to Search.
-Back/Return still complete edits. SDL commits preserve layout/Unicode handling when available;
-the keycode fallback supports letters/case and standard US shifted punctuation. Malformed
-fixed-size SDL text events are discarded before rust-sdl2's UTF-8 conversion. Tests cover the
-captured key-down-only sequence, panel dismissal, keyboard detection and editing. Non-US
-fallback layouts need physical verification.
+Native SDL text commits are the default, preserving Unicode and composition even when commits
+arrive in a later event-loop batch. Queue timing cannot establish that a keyboard is key-down-only,
+so printable keycodes never synthesize text by default.
+
+Some webOS seats deliver printable key-down events without text commits. For those TVs only,
+fully close Luma, set `"keyboard_keycode_text": true` in its existing `preferences.json`, and
+restart. This is a saved compatibility option, not a Settings row. It uses mapped keycodes with
+case and standard US shifted punctuation instead of native physical-key commits, so it cannot
+provide native IME/composition or reliable non-US layouts. Set it back to `false` to restore native
+text. The on-screen keyboard still accepts native commits in either mode, and desktop text input
+is unchanged. Back and TV system navigation are never interpreted as printable text.
+
+When LG's panel disappears without an explicit completion key, keep the draft and field active
+for hardware typing instead of moving focus to Search. Back/Return still complete edits.
+Malformed fixed-size SDL text events are discarded before rust-sdl2's UTF-8 conversion.
+Tests cover delayed commits, composition, explicit key-down-only mode, panel dismissal,
+legacy Back, saved compatibility preferences, keyboard detection and editing. Physical
+verification of both text-input modes on affected TVs remains necessary.
 
 HDMI status refreshes every two seconds while the TV's header input pills are visible and
 focused. Only inputs are read on the existing platform worker; installed apps, artwork and saved

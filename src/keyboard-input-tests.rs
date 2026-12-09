@@ -8,7 +8,6 @@ use sdl2::{
     keyboard::{Keycode, Mod},
     sys,
 };
-use std::collections::VecDeque;
 
 fn city_field() -> State {
     let mut state = ready();
@@ -55,13 +54,13 @@ fn focused_city_accepts_direct_unicode_typing_and_enter_requests_a_search() {
 #[test]
 fn disappearing_native_panel_hands_off_without_losing_the_first_character_or_draft() {
     let mut state = city_field();
+    state.preferences.keyboard_keycode_text = true;
     state.open_keyboard(TextField::Location);
     state.overlay = Some(Overlay::SystemKeyboard);
     state.text("New ");
     assert!(text_input::physical_key(
         &mut state,
-        &key(Keycode::Y, Mod::LSHIFTMOD),
-        &VecDeque::new()
+        &key(Keycode::Y, Mod::LSHIFTMOD)
     ));
     assert!(state.hardware_editing());
     assert_eq!(state.weather.query, "New Y");
@@ -71,32 +70,30 @@ fn disappearing_native_panel_hands_off_without_losing_the_first_character_or_dra
 }
 
 #[test]
-fn native_handoff_uses_a_queued_unicode_commit_once_and_preserves_remote_arrows() {
+fn native_handoff_uses_a_unicode_commit_once_and_preserves_remote_arrows() {
     for timestamp in [101, 200] {
         let mut state = city_field();
         state.open_keyboard(TextField::Location);
         state.overlay = Some(Overlay::SystemKeyboard);
         assert!(!text_input::physical_key(
             &mut state,
-            &key(Keycode::Left, Mod::NOMOD),
-            &VecDeque::new()
+            &key(Keycode::Left, Mod::NOMOD)
         ));
         assert!(matches!(state.overlay, Some(Overlay::SystemKeyboard)));
-        let queued = VecDeque::from([(
-            Event::TextInput {
-                timestamp,
-                window_id: 1,
-                text: "Ü".into(),
-            },
-            false,
-        )]);
         assert!(text_input::physical_key(
             &mut state,
-            &key(Keycode::U, Mod::LSHIFTMOD),
-            &queued
+            &key(Keycode::U, Mod::LSHIFTMOD)
         ));
         assert_eq!(state.weather.query, "");
-        state.text("Ü");
+        let event = Event::TextInput {
+            timestamp,
+            window_id: 1,
+            text: "Ü".into(),
+        };
+        let Event::TextInput { text, .. } = event else {
+            unreachable!()
+        };
+        text_input::text_commit(&mut state, &text, true);
         assert_eq!(state.weather.query, "Ü");
     }
 }
@@ -108,8 +105,7 @@ fn modifier_first_handoff_keeps_the_field_open_for_the_following_text() {
     state.overlay = Some(Overlay::SystemKeyboard);
     assert!(text_input::physical_key(
         &mut state,
-        &key(Keycode::LShift, Mod::LSHIFTMOD),
-        &VecDeque::new()
+        &key(Keycode::LShift, Mod::LSHIFTMOD)
     ));
     assert!(state.hardware_editing());
     assert!(state.weather.query.is_empty());
@@ -224,6 +220,7 @@ fn malformed_native_text_is_rejected_without_panicking_and_valid_utf8_is_preserv
 #[test]
 fn key_down_only_tv_seat_enters_every_letter_without_any_text_commits() {
     let mut state = city_field();
+    state.preferences.keyboard_keycode_text = true;
     for keycode in [
         Keycode::B,
         Keycode::E,
@@ -234,8 +231,7 @@ fn key_down_only_tv_seat_enters_every_letter_without_any_text_commits() {
     ] {
         assert!(text_input::physical_key(
             &mut state,
-            &key(keycode, Mod::NOMOD),
-            &VecDeque::new()
+            &key(keycode, Mod::NOMOD)
         ));
     }
     assert_eq!(state.weather.query, "berlin");
@@ -248,6 +244,7 @@ fn key_down_only_tv_seat_enters_every_letter_without_any_text_commits() {
 #[test]
 fn connected_keyboard_opens_inline_and_panel_dismissal_preserves_the_field() {
     let mut state = city_field();
+    state.preferences.keyboard_keycode_text = true;
     state.hardware_keyboard_connected = true;
     state.activate();
     assert!(state.hardware_editing());
@@ -258,11 +255,7 @@ fn connected_keyboard_opens_inline_and_panel_dismissal_preserves_the_field() {
     // The native panel closes before the next key is delivered: do not call
     // finish_text_input, which would move focus to WeatherSearch and drop it.
     state.use_hardware_keyboard();
-    text_input::physical_key(
-        &mut state,
-        &key(Keycode::Y, Mod::LSHIFTMOD),
-        &VecDeque::new(),
-    );
+    text_input::physical_key(&mut state, &key(Keycode::Y, Mod::LSHIFTMOD));
     assert_eq!(state.weather.query, "New Y");
     assert_eq!(state.focus, Target::WeatherQuery);
 }
@@ -313,4 +306,118 @@ fn keyboard_detection_accepts_bluetooth_and_usb_keyboards_but_excludes_tv_remote
     assert!(!crate::keyboard_devices::has_keyboard(
         "I: Bus=0005 Vendor=0000\nB: KEY=not-a-bitmap\n"
     ));
+}
+
+#[test]
+fn delayed_native_commits_do_not_duplicate_key_down_text() {
+    let mut state = city_field();
+    assert!(!state.preferences.keyboard_keycode_text);
+    assert!(text_input::physical_key(
+        &mut state,
+        &key(Keycode::U, Mod::NOMOD),
+    ));
+    assert!(state.weather.query.is_empty());
+    // A native/IME text event can be delivered in a later event-loop batch.
+    text_input::text_commit(&mut state, "ü", true);
+    assert_eq!(state.weather.query, "ü");
+    text_input::physical_key(&mut state, &key(Keycode::B, Mod::NOMOD));
+    assert_eq!(state.weather.query, "ü");
+    text_input::text_commit(&mut state, "b", true);
+    assert_eq!(state.weather.query, "üb");
+}
+
+#[test]
+fn native_composition_is_not_replaced_by_guessed_keycodes() {
+    let mut state = city_field();
+    // Dead-key composition can span several key-downs and event-loop batches before any commit.
+    for keycode in [Keycode::Quote, Keycode::U] {
+        text_input::physical_key(&mut state, &key(keycode, Mod::NOMOD));
+        assert!(state.weather.query.is_empty());
+    }
+    text_input::text_commit(&mut state, "ü", true);
+    assert_eq!(state.weather.query, "ü");
+    text_input::physical_key(&mut state, &key(Keycode::N, Mod::NOMOD));
+    text_input::physical_key(&mut state, &key(Keycode::I, Mod::NOMOD));
+    assert_eq!(state.weather.query, "ü");
+    text_input::text_commit(&mut state, "你", true);
+    assert_eq!(state.weather.query, "ü你");
+}
+
+#[test]
+fn explicit_keycode_mode_uses_one_text_source_but_keeps_native_panels_and_desktop_commits() {
+    let mut state = city_field();
+    state.preferences.keyboard_keycode_text = true;
+    text_input::physical_key(&mut state, &key(Keycode::B, Mod::LSHIFTMOD));
+    assert_eq!(state.weather.query, "B");
+    // Even a late commit must not duplicate text when keycode mode was explicitly chosen.
+    text_input::text_commit(&mut state, "B", true);
+    assert_eq!(state.weather.query, "B");
+    state.finish_text_input();
+    state.open_keyboard(TextField::Location);
+    state.overlay = Some(Overlay::SystemKeyboard);
+    text_input::text_commit(&mut state, "ü", true);
+    assert_eq!(state.weather.query, "Bü");
+    assert!(matches!(state.overlay, Some(Overlay::SystemKeyboard)));
+
+    let mut desktop = city_field();
+    desktop.preferences.keyboard_keycode_text = true;
+    text_input::text_commit(&mut desktop, "München", false);
+    assert_eq!(desktop.weather.query, "München");
+}
+
+#[test]
+fn tv_back_and_system_keys_never_insert_text_or_take_over_the_native_panel() {
+    for keycodes in [false, true] {
+        for panel in [false, true] {
+            for keycode in [
+                Keycode::from_i32(461).unwrap(),
+                Keycode::Escape,
+                Keycode::AcBack,
+                Keycode::from_i32(crate::sdl_events::WEBOS_HOME_KEYCODE).unwrap(),
+                Keycode::from_i32(crate::sdl_events::WEBOS_EXIT_KEYCODE).unwrap(),
+            ] {
+                let mut state = ready();
+                state.open(2);
+                state.subpage = Some(Subpage::Greeting);
+                state.focus = Target::GreetingName;
+                state.preferences.keyboard_keycode_text = keycodes;
+                state.use_hardware_keyboard();
+                state.text("Renée");
+                if panel {
+                    state.overlay = Some(Overlay::SystemKeyboard);
+                }
+                assert_eq!(text_input::handoff_text(keycode, Mod::NOMOD), None);
+                assert!(!text_input::physical_key(
+                    &mut state,
+                    &key(keycode, Mod::NOMOD),
+                ));
+                assert_eq!(state.editing_text(), "Renée");
+                if panel {
+                    assert!(matches!(state.overlay, Some(Overlay::SystemKeyboard)));
+                }
+                // Back dispatch happens after physical_key in the real event loop.
+                if crate::is_back(keycode, true) {
+                    state.back();
+                    assert_eq!(state.preferences.greeting_name, "Renée");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn keycode_compatibility_is_opt_in_and_survives_preference_saves() {
+    let legacy: crate::model::Preferences =
+        serde_json::from_value(serde_json::json!({"greeting_name": "Ana"})).unwrap();
+    assert!(!legacy.keyboard_keycode_text);
+    let enabled: crate::model::Preferences = serde_json::from_value(serde_json::json!({
+        "keyboard_keycode_text": true,
+        "greeting_name": "Ana",
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(&enabled).unwrap();
+    assert_eq!(saved["keyboard_keycode_text"], true);
+    let restored: crate::model::Preferences = serde_json::from_value(saved).unwrap();
+    assert!(restored.keyboard_keycode_text);
+    assert_eq!(restored.greeting_name, "Ana");
 }
