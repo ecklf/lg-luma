@@ -507,6 +507,8 @@ pub struct Preferences {
     /// The drawer grid turns opaque at 70% of its motion, which keeps the animation at 60 fps
     /// on webOS 5 TVs; off, it fades in over the whole motion.
     pub smooth_drawer_fade: bool,
+    /// Opt-in TV compatibility mode for physical keyboards that never send native text commits.
+    pub keyboard_keycode_text: bool,
     pub app_launch_counts: BTreeMap<String, u64>,
     pub greeting_position: WidgetPosition,
     pub weather_position: WidgetPosition,
@@ -572,6 +574,7 @@ impl Default for Preferences {
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,
             smooth_drawer_fade: true,
+            keyboard_keycode_text: false,
             app_launch_counts: BTreeMap::new(),
             greeting_position: HomeWidget::Greeting.default_position(),
             weather_position: HomeWidget::Weather.default_position(),
