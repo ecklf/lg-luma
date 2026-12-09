@@ -108,14 +108,14 @@ fn credits_scroll_with_remote_and_wheel_are_clipped_and_reach_both_ends() {
         state.direction(Direction::Up, &controls(&state));
     }
     assert_eq!(state.scroll, 0.);
-    state.wheel_scroll(&controls(&state), Some(field.center()), 0, -1000);
+    state.wheel_scroll(&controls(&state), Some(field.center()), 0., -1000.);
     assert_eq!(state.scroll, end);
-    state.wheel_scroll(&controls(&state), Some((200., 200.)), 0, 1000);
+    state.wheel_scroll(&controls(&state), Some((200., 200.)), 0., 1000.);
     assert_eq!(
         state.scroll, end,
         "Scrolling over the sidebar must not move the text"
     );
-    state.wheel_scroll(&controls(&state), Some(field.center()), 0, 1000);
+    state.wheel_scroll(&controls(&state), Some(field.center()), 0., 1000.);
     assert_eq!(state.scroll, 0.);
 }
 

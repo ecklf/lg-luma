@@ -889,20 +889,23 @@ impl State {
             .map(|control| control.target.clone())
     }
 
-    /// Returns whether this wheel event scrolled favorites, so a pending card press is cancelled.
+    /// Returns whether wheel input moved favorites or changed pages, cancelling a card press.
     pub fn wheel_scroll(
         &mut self,
         controls: &[Control],
         position: Option<(f32, f32)>,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
     ) -> bool {
+        if self.overlay.is_some() || !x.is_finite() || !y.is_finite() || (x == 0. && y == 0.) {
+            return false;
+        }
         if self.page == Page::Settings
             && self.subpage == Some(Subpage::Attributions)
             && self.overlay.is_none()
         {
             if position.is_none_or(|(x, y)| self.attributions_viewport().contains(x, y)) {
-                self.scroll_attributions(controls, -y as f32 * 90.);
+                self.scroll_attributions(controls, -y * 90.);
                 self.pointer = true;
             }
             return false;
@@ -927,10 +930,26 @@ impl State {
                             && control.rect.contains(x, y)
                     })
             });
-        let favorites =
-            (self.page == Page::Home || self.page == Page::Apps) && (x != 0 || over_favorites);
+        let favorites = (self.page == Page::Home || self.page == Page::Apps)
+            && (x != 0. || (over_favorites && self.dock_apps().len() > HOME_DOCK_SLOTS));
         if favorites {
-            self.scroll_favorites((if x != 0 { x } else { -y }) as f32 * HOME_TILE_PITCH);
+            self.scroll_favorites((if x != 0. { x } else { -y }) * HOME_TILE_PITCH);
+        } else if self.page == Page::Home {
+            if y < 0.
+                && position.is_none_or(|(x, y)| self.content_viewport().contains(x, y))
+                && !self.drawer_apps().is_empty()
+            {
+                self.open(1);
+                self.focus = self.first_content();
+                self.pointer = true;
+                return true;
+            }
+            return false;
+        } else if self.page == Page::Apps && self.scroll == 0. && y > 0. {
+            self.open(0);
+            self.focus = self.first_content();
+            self.pointer = true;
+            return true;
         } else {
             let bottom = self.scroll_bottom();
             let max = controls
@@ -940,7 +959,7 @@ impl State {
                 })
                 .map(|c| c.rect.y + c.rect.h + self.scroll - bottom)
                 .fold(0., f32::max);
-            self.scroll = (self.scroll - y as f32 * 90.).clamp(0., max.max(0.));
+            self.scroll = (self.scroll - y * 90.).clamp(0., max.max(0.));
         }
         self.pointer = true;
         self.dirty = true;

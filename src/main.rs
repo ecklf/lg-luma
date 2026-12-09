@@ -2078,11 +2078,19 @@ fn run() -> Result<(), String> {
                         cue = Some(Cue::Back);
                     }
                 }
-                Event::MouseWheel { x, y, .. } if state.recents_open() => {
+                Event::MouseWheel {
+                    x,
+                    y,
+                    precise_x,
+                    precise_y,
+                    direction,
+                    ..
+                } if state.recents_open() => {
                     press = None;
-                    let delta = if x != 0 { x } else { -y };
-                    if delta != 0 {
-                        pending = state.recent_direction(if delta > 0 {
+                    let (x, y) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
+                    let delta = if x != 0. { x } else { -y };
+                    if delta != 0. {
+                        pending = state.recent_direction(if delta > 0. {
                             Direction::Right
                         } else {
                             Direction::Left
@@ -2095,10 +2103,14 @@ fn run() -> Result<(), String> {
                 Event::MouseWheel {
                     x,
                     y,
+                    precise_x,
+                    precise_y,
+                    direction,
                     mouse_x,
                     mouse_y,
                     ..
                 } if state.overlay.is_none() => {
+                    let (x, y) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
                     if state.wheel_scroll(
                         &scene.controls,
                         pointer_position(&window, mouse_x, mouse_y),

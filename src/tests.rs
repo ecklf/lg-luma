@@ -32,6 +32,9 @@ mod app_sorting_tests;
 #[path = "app-drawer-tests.rs"]
 mod app_drawer_tests;
 
+#[path = "scroll-input-tests.rs"]
+mod scroll_input_tests;
+
 #[path = "keyboard-input-tests.rs"]
 mod keyboard_input_tests;
 
@@ -568,20 +571,20 @@ fn favorites_stay_inside_their_card_for_drawing_hits_and_wheel() {
     assert_eq!((card.x, card.x + card.w), (60., 1860.));
     // The seventh tile lies beyond the card, so it is neither drawn there nor a target.
     assert!(state.hit_test(&controls(&state), 1880., 880.).is_none());
-    assert!(!state.wheel_scroll(&controls(&state), Some((1880., 880.)), 0, -1));
+    assert!(!state.wheel_scroll(&controls(&state), Some((1880., 880.)), 0., -1.));
     assert_eq!(state.home_scroll, 0.);
     assert_eq!(
         state.hit_test(&controls(&state), 1800., 880.),
         Some(Target::App(favorites[5].clone()))
     );
-    assert!(state.wheel_scroll(&controls(&state), Some((1800., 880.)), 0, -1));
+    assert!(state.wheel_scroll(&controls(&state), Some((1800., 880.)), 0., -1.));
     assert!((state.home_scroll - crate::state::HOME_TILE_PITCH).abs() < 0.01);
     assert_eq!(state.scroll, 0.);
     // After scrolling, the first tile has left the card at the left.
     assert!(state.hit_test(&controls(&state), 40., 880.).is_none());
     let scene = scene(&state);
     assert!(scene.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Clip(Some(rect)) if rect.x == card.x && rect.w == card.w)));
-    assert!(state.wheel_scroll(&scene.controls, Some((200., 880.)), 0, 1));
+    assert!(state.wheel_scroll(&scene.controls, Some((200., 880.)), 0., 1.));
     assert_eq!(state.home_scroll, 0.);
     assert_eq!(state.scroll, 0.);
 }
@@ -608,7 +611,7 @@ fn widening_favorites_does_not_widen_apps_or_unclip_offscreen_rows() {
         state.hit_test(&controls, 100., 600.),
         Some(Target::App("sample".into()))
     );
-    assert!(!state.wheel_scroll(&controls, Some((1860., 600.)), 0, -1));
+    assert!(!state.wheel_scroll(&controls, Some((1860., 600.)), 0., -1.));
     assert_eq!(state.home_scroll, 0.);
     let viewport = state.content_viewport();
     let scroll_limit = controls[0].rect.y + controls[0].rect.h - (viewport.y + viewport.h - 24.);
@@ -3232,7 +3235,7 @@ fn settings_lists_keep_bottom_padding_for_remote_and_wheel_scrolling() {
             .unwrap()
             .rect;
         assert!(rect.y + rect.h <= bottom + 0.01);
-        state.wheel_scroll(&controls(&state), Some((1000., 600.)), 0, -1000);
+        state.wheel_scroll(&controls(&state), Some((1000., 600.)), 0., -1000.);
         let rect = controls(&state)
             .into_iter()
             .find(|c| c.target == last)
