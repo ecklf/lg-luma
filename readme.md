@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Create automation shortcuts, set up from your phone or computer.
 - Update Luma directly from Settings.
 
-Available in 16 interface languages.
+Available in 17 interface languages.
 
 ## Compatibility
 
