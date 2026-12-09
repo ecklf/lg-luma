@@ -1055,10 +1055,26 @@ fn run() -> Result<(), String> {
     let mut renderer =
         renderer::Renderer::new(&assets.root.join("font.ttf"), gles, text_config.embolden)?;
     startup_stage("renderer");
-    // Redraw only what changed since the back buffer's frame (LUMA_PARTIAL=0 draws in full).
-    let partial = (std::env::var("LUMA_PARTIAL").as_deref() != Ok("0"))
+    // Only consult the TV release on TV, never change desktop defaults based on host files.
+    let release = webos
+        .then(|| std::fs::read_to_string("/etc/starfish-release").ok())
+        .flatten();
+    let partial_enabled = egl_damage::enabled(
+        state.preferences.partial_redraw,
+        release.as_deref(),
+        std::env::var("LUMA_PARTIAL").ok().as_deref(),
+    );
+    let partial = partial_enabled
         .then(egl_damage::PartialUpdate::load)
         .flatten();
+    if !partial_enabled {
+        eprintln!(
+            "Luma partial redraw disabled: preference {:?}, TV release {:?}, LUMA_PARTIAL {:?}",
+            state.preferences.partial_redraw,
+            release.as_deref().map(str::trim),
+            std::env::var("LUMA_PARTIAL").ok(),
+        );
+    }
     eprintln!(
         "Luma partial redraw: {}",
         partial

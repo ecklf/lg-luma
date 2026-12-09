@@ -1015,6 +1015,22 @@ full. Unknown buffer ages, changed clip or fade state, a new drawable and screen
 the whole frame, as does `LUMA_PARTIAL=0`. The startup log names the mode
 (`Luma partial redraw: …`).
 
+On webOS 4, partial redraw defaults off as a conservative workaround for flashing/stale tiles
+reported on the LG 32LM6300PLA (#140) and confirmed to disappear with full redraw on the
+32LM625BPSB (#438). This is a platform fallback, not a confirmed diagnosis for every webOS 4 TV.
+Other releases, unreadable/unknown release files and desktop previews retain the enabled default.
+Detection uses the `release 4.` version in `/etc/starfish-release`, not panel resolution or GPU names.
+
+The saved `partial_redraw` preference is `null` (automatic) by default. To force full redraw on any
+TV, fully close Luma, set `"partial_redraw": false` in its existing `preferences.json`, then reopen
+it normally. Find the active directory in the `Luma persistent storage:` startup log (see
+[persistent storage](#storage-weather-and-languages)). Keep the other preferences intact. The choice survives
+normal SAM/Home Chooser launches and reboot, without a shell wrapper. Set it to `true` to opt an
+unaffected webOS 4 TV back into partial redraw, or `null` to restore automatic selection.
+`LUMA_PARTIAL=0` always disables partial redraw, even with an explicit `true` preference.
+There is no Settings toggle. The workaround does not change resolution or text rendering.
+Verify the automatic fallback and normal relaunch on affected hardware before claiming a TV fix.
+
 `LUMA_DAMAGE_VERIFY=1` compares every frame with the same scene drawn in full offscreen at the
 window's sample count and reports differing pixels in the diagnostics (`damage_verify`, with the
 full frames as baseline). `--profile-frames` diagnostics include `redrawn_fraction_mean` and a

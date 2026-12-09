@@ -1510,6 +1510,26 @@ fn text_rendering_preferences_default_to_msaa_and_recover_invalid_values() {
 }
 
 #[test]
+fn partial_redraw_preferences_default_to_auto_and_preserve_explicit_choices() {
+    let legacy: Preferences = serde_json::from_value(json!({"greeting_name": "Ana"})).unwrap();
+    assert_eq!(legacy.partial_redraw, None);
+    for choice in [None, Some(false), Some(true)] {
+        let preferences: Preferences = serde_json::from_value(json!({
+            "partial_redraw": choice,
+            "greeting_name": "Ana",
+        }))
+        .unwrap();
+        let mut state = State::new(preferences);
+        state.preferences.sanitize();
+        let saved = serde_json::to_value(&state.preferences).unwrap();
+        assert_eq!(saved["partial_redraw"], json!(choice));
+        let restored: Preferences = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.partial_redraw, choice);
+        assert_eq!(restored.greeting_name, "Ana");
+    }
+}
+
+#[test]
 fn text_rendering_choices_persist_and_back_restores_the_system_row() {
     use crate::{state::Subpage, text_rendering::TextRendering};
     let mut state = ready();

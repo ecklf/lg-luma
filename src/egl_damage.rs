@@ -17,6 +17,20 @@ const EGL_BUFFER_AGE: i32 = 0x313D;
 type QuerySurface = unsafe extern "C" fn(Display, Surface, i32, *mut i32) -> u32;
 type SetDamage = unsafe extern "C" fn(Display, Surface, *const i32, i32) -> u32;
 
+/// Older webOS 4 drivers can advertise damage support yet leave stale/flashing tiles.
+/// A saved choice overrides the platform default, but the diagnostic off switch always wins.
+pub fn enabled(preference: Option<bool>, release: Option<&str>, environment: Option<&str>) -> bool {
+    let webos_four = release
+        .and_then(|release| {
+            release
+                .split_whitespace()
+                .skip_while(|word| *word != "release")
+                .nth(1)
+        })
+        .is_some_and(|version| version.starts_with("4."));
+    environment != Some("0") && preference.unwrap_or(!webos_four)
+}
+
 #[cfg(target_os = "linux")]
 unsafe extern "C" {
     fn dlopen(filename: *const c_char, flags: std::ffi::c_int) -> *mut c_void;
@@ -133,5 +147,40 @@ impl PartialUpdate {
             // SAFETY: one rectangle of four ints, as EGL_KHR_partial_update specifies.
             unsafe { set_damage(self.display, self.surface, rect.as_ptr(), 1) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enabled;
+
+    #[test]
+    fn platform_default_only_disables_webos_four() {
+        for release in [
+            "Rockhopper release 4.4.3-22",
+            "Rockhopper release 4.10.2-29 (goldilocks2-grampians)",
+        ] {
+            assert!(!enabled(None, Some(release), None));
+            assert!(enabled(Some(true), Some(release), None));
+        }
+        for release in [
+            None,
+            Some(""),
+            Some("unknown"),
+            Some("release"),
+            Some("release 14.0"),
+            Some("release 5.6.2"),
+            Some("release 11.2"),
+        ] {
+            assert!(enabled(None, release, None));
+            assert!(!enabled(Some(false), release, None));
+            assert!(!enabled(Some(true), release, Some("0")));
+            assert!(!enabled(None, release, Some("0")));
+        }
+        assert!(!enabled(
+            None,
+            Some("Rockhopper release 4.10.2-29"),
+            Some("1")
+        ));
     }
 }
