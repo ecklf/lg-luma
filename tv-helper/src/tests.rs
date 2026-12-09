@@ -1210,6 +1210,36 @@ fn startup_home_requires_executable_takeover_and_a_real_tv_input() {
     assert!(!system::exists(&f, "/var/lib/luma-home/startup-home"));
 }
 #[test]
+fn loading_screen_off_and_on_rewrites_the_installed_filter() {
+    let f = Fixture::new();
+    assert!(home::dispatch(&f, "loading-screen", Some("off"), None).is_err());
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    assert!(home::dispatch(&f, "loading-screen", Some("maybe"), None).is_err());
+    let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
+    assert!(filter.contains("var lumaHomeLoadingScreen = true;"));
+    assert_eq!(
+        home::dispatch(&f, "status", None, None).unwrap()["loadingScreen"],
+        true
+    );
+    home::dispatch(&f, "loading-screen", Some("off"), None).unwrap();
+    let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
+    assert!(filter.contains("var lumaHomeLoadingScreen = false;"));
+    assert!(filter.contains("var lumaHomeInputOverride = false;"));
+    assert_eq!(
+        home::dispatch(&f, "status", None, None).unwrap()["loadingScreen"],
+        false
+    );
+    assert_eq!(ours(&f), 1);
+    // The choice survives a reinstall of the filter by a Luma update.
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
+    assert!(filter.contains("var lumaHomeLoadingScreen = false;"));
+    home::dispatch(&f, "loading-screen", Some("on"), None).unwrap();
+    let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
+    assert!(filter.contains("var lumaHomeLoadingScreen = true;"));
+    assert!(!system::exists(&f, "/var/lib/luma-home/no-loading-screen"));
+}
+#[test]
 fn restoration_parses_arbitrary_json_and_restores_only_while_owned() {
     for input in ["com.webos.app.hdmi2", "com.webos.app.livetv"] {
         for pretty in [false, true] {
@@ -1267,11 +1297,12 @@ fn input_restoration_failure_still_detaches_home_so_recovery_can_be_retried() {
 }
 #[test]
 fn installed_filter_templates_are_strict() {
-    let installed = home::filter_source(FILTER_SOURCE, home::FULL_HOME, true).unwrap();
+    let installed = home::filter_source(FILTER_SOURCE, home::FULL_HOME, true, false).unwrap();
     assert!(installed.contains("var lumaHomeTarget = 'com.webos.app.fullhome';"));
     assert!(installed.contains("var lumaHomeInputOverride = true;"));
-    assert!(home::filter_source("var other = 1;", home::HOME, false).is_err());
-    assert!(home::filter_source(FILTER_SOURCE, "com.webos.app.livetv", false).is_err());
+    assert!(installed.contains("var lumaHomeLoadingScreen = false;"));
+    assert!(home::filter_source("var other = 1;", home::HOME, false, true).is_err());
+    assert!(home::filter_source(FILTER_SOURCE, "com.webos.app.livetv", false, true).is_err());
     for id in [
         "com.webos.app.livetv",
         "com.webos.app.hdmi1",
