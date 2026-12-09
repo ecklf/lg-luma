@@ -26,6 +26,9 @@ const KEY_FILTERS: &str = "com.webos.surfacemanager.keyFilters";
 const FILTER_HANDLER: &str = "lumaHomeKey";
 const FILTER_TARGET: &str = "var lumaHomeTarget = 'com.webos.app.home';";
 const FILTER_OVERRIDE: &str = "var lumaHomeInputOverride = false;";
+const FILTER_LOADING: &str = "var lumaHomeLoadingScreen = true;";
+// `home.sh loading-screen off` leaves the screen dark until Luma instead of showing its mark.
+const LOADING_OFF: &str = "/var/lib/luma-home/no-loading-screen";
 // The startup-home policy is separately opt-in: ordinary Home takeover leaves TV inputs unchanged.
 // home.sh pins PINNED over INPUT_FILE, also early in a cold boot without the helper.
 const INPUT_FILE: &str = "/var/lib/eim/lastinput";
@@ -104,17 +107,32 @@ pub fn valid_input(id: &str) -> bool {
         })
 }
 
-/// The installed key filter launches the selected Home target and carries the input policy.
-pub fn filter_source(source: &str, id: &str, input_override: bool) -> Result<String> {
+/// The installed key filter launches the selected Home target and carries the input policy and
+/// whether the cold-boot loading screen shows.
+pub fn filter_source(
+    source: &str,
+    id: &str,
+    input_override: bool,
+    loading_screen: bool,
+) -> Result<String> {
     target(id)?;
-    if source.matches(FILTER_TARGET).count() != 1 || source.matches(FILTER_OVERRIDE).count() != 1 {
-        return Err("home-filter.js has no Home target or input policy line".into());
+    if [FILTER_TARGET, FILTER_OVERRIDE, FILTER_LOADING]
+        .iter()
+        .any(|line| source.matches(line).count() != 1)
+    {
+        return Err(
+            "home-filter.js has no Home target, input policy or loading screen line".into(),
+        );
     }
     Ok(source
         .replace(FILTER_TARGET, &format!("var lumaHomeTarget = '{id}';"))
         .replace(
             FILTER_OVERRIDE,
             &format!("var lumaHomeInputOverride = {input_override};"),
+        )
+        .replace(
+            FILTER_LOADING,
+            &format!("var lumaHomeLoadingScreen = {loading_screen};"),
         ))
 }
 fn default_home() -> String {
@@ -531,6 +549,7 @@ impl<'a, S: System> Home<'a, S> {
         self.system.pause();
         let source = String::from_utf8(self.read(FILTER)?).map_err(|e| e.to_string())?;
         let flag = self.exists(INPUT_FLAG);
+        let loading = !self.exists(LOADING_OFF);
         let source = source
             .replace(
                 "var lumaHomeInputOverride = true;",
@@ -539,9 +558,29 @@ impl<'a, S: System> Home<'a, S> {
             .replace(
                 FILTER_OVERRIDE,
                 &format!("var lumaHomeInputOverride = {flag};"),
+            )
+            .replace(
+                "var lumaHomeLoadingScreen = false;",
+                "var lumaHomeLoadingScreen = true;",
+            )
+            .replace(
+                FILTER_LOADING,
+                &format!("var lumaHomeLoadingScreen = {loading};"),
             );
         system::write(self.system, FILTER, source.as_bytes(), 0o644)?;
         self.set_key_filters(true)
+    }
+    /// `home.sh loading-screen on|off`: show Luma's mark during a cold boot, or leave it dark.
+    pub fn configure_loading_screen(&self, config: &Config, enabled: bool) -> Result<()> {
+        if !config.enabled || config.method != "executable" {
+            return Err("Requires executable Home takeover".into());
+        }
+        if enabled {
+            system::remove(self.system, LOADING_OFF)?;
+        } else {
+            system::write(self.system, LOADING_OFF, b"off\n", 0o644)?;
+        }
+        self.write_input_filter()
     }
     /// `home.sh startup-home on|off`: open Luma instead of Live TV at power-on and point Back/Exit
     /// at Home. Requires executable takeover; the previous input is saved for restoration.
@@ -773,7 +812,12 @@ impl<'a, S: System> Home<'a, S> {
             1024 * 1024,
         )?)
         .map_err(|e| e.to_string())?;
-        let filter = filter_source(&source, &self.id, self.exists(INPUT_FLAG))?;
+        let filter = filter_source(
+            &source,
+            &self.id,
+            self.exists(INPUT_FLAG),
+            !self.exists(LOADING_OFF),
+        )?;
         system::write(self.system, FILTER, filter.as_bytes(), 0o644)?;
         let logo = system::read(self.system, app.join("boot-logo.png"), 1024 * 1024)?;
         system::write(self.system, format!("{STATE}/boot-logo.png"), &logo, 0o644)?;
@@ -986,7 +1030,7 @@ pub fn dispatch(
     let home = Home::new(system, id)?;
     match command {
         "status" => Ok(
-            json!({"enabled":saved.as_ref().is_some_and(|c|c.enabled),"method":saved.as_ref().map(|c|c.method.as_str()),"homeId":id,"homeKeyVerified":null,"availableTargets":([HOME,FULL_HOME].into_iter().filter(|id|home.exists(format!("/usr/palm/applications/{id}/appinfo.json"))).collect::<Vec<_>>()),"mounted":saved.as_ref().is_some_and(|c|if c.method=="executable"{home.exe_mounted(&c.app_dir)}else{home.mounted()}),"bootHook":hook_owned(system),"earlyStart":saved.as_ref().is_some_and(|c|c.method=="executable")&&home.exists(format!("{LS2}/services.d/{EARLY}.service")),"startupHome":home.exists(INPUT_FLAG),"appDir":saved.as_ref().map(|c|c.app_dir.as_str())}),
+            json!({"enabled":saved.as_ref().is_some_and(|c|c.enabled),"method":saved.as_ref().map(|c|c.method.as_str()),"homeId":id,"homeKeyVerified":null,"availableTargets":([HOME,FULL_HOME].into_iter().filter(|id|home.exists(format!("/usr/palm/applications/{id}/appinfo.json"))).collect::<Vec<_>>()),"mounted":saved.as_ref().is_some_and(|c|if c.method=="executable"{home.exe_mounted(&c.app_dir)}else{home.mounted()}),"bootHook":hook_owned(system),"earlyStart":saved.as_ref().is_some_and(|c|c.method=="executable")&&home.exists(format!("{LS2}/services.d/{EARLY}.service")),"startupHome":home.exists(INPUT_FLAG),"loadingScreen":!home.exists(LOADING_OFF),"appDir":saved.as_ref().map(|c|c.app_dir.as_str())}),
         ),
         "enable" => {
             home.install(Path::new(app.ok_or("Missing installation directory")?))?;
@@ -1001,6 +1045,16 @@ pub fn dispatch(
             };
             let config = saved.ok_or("Luma Home has not been enabled")?;
             home.configure_input_policy(&config, enabled)?;
+            Ok(json!({"returnValue":true}))
+        }
+        "loading-screen" => {
+            let enabled = match app {
+                Some("on") => true,
+                Some("off") => false,
+                _ => return Err("Usage: home.sh loading-screen on|off".into()),
+            };
+            let config = saved.ok_or("Luma Home has not been enabled")?;
+            home.configure_loading_screen(&config, enabled)?;
             Ok(json!({"returnValue":true}))
         }
         "unpin" => {

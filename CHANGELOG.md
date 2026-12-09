@@ -1,5 +1,17 @@
 # lg-luma
 
+## 3.15.0
+
+### Minor Changes
+
+- a1a4ba0: Add a subtle gradient for uploaded photos: Background → Gradient now cycles On, Subtle and Off. Subtle darkens only the top and bottom of an uploaded photo, as much as that photo needs for white text, and leaves the rest untouched. Bundled backgrounds and the default are unchanged; older uploads get their subtle version in the background when it is first chosen.
+
+### Patch Changes
+
+- 54fb6c8: Keep the Home manifest on webOS 25/26 on lifecycle version 1, so that the Home key brings the running Luma to the front and does not start it again.
+- 0468341: Keep Magic Remote pointer and OK presses from consuming each other, tolerate brief cursor gaps without triggering off-target holds, clear stuck pointer holds with OK and use a longer pointer hold threshold.
+- a835cce: Show a failed update once instead of on every launch. The saved result of a failed attempt stays on the TV until the next update, so Luma kept showing "The update did not work" after the problem was resolved.
+
 ## 3.14.0
 
 ### Minor Changes
