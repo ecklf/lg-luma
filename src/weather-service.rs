@@ -1,9 +1,11 @@
 //! Dedicated latest-job HTTP workers and an ordered cache writer. No request,
 //! DNS/TLS work or cache write blocks the SDL thread.
 use crate::i18n::Language;
+use crate::model::HomeWidget;
 use crate::weather::{Cache, Command, Location, Reading, parse_locations, parse_reading};
 use serde_json::Value;
 use std::{
+    collections::{HashMap, VecDeque},
     fs,
     io::Read,
     net::SocketAddr,
@@ -23,11 +25,12 @@ const LIMIT: usize = 256 * 1024;
 pub struct Client {
     agent: ureq::Agent,
     geocoding: String,
+    lookup: String,
     forecast: String,
 }
 impl Client {
     pub fn new(test_server: Option<&str>) -> Result<Self, String> {
-        let (geocoding, forecast) = if let Some(server) = test_server {
+        let (geocoding, lookup, forecast) = if let Some(server) = test_server {
             let uri: ureq::http::Uri = server
                 .parse()
                 .map_err(|e| format!("Invalid weather test server: {e}"))?;
@@ -47,11 +50,13 @@ impl Client {
             }
             (
                 format!("http://{address}/v1/search"),
+                format!("http://{address}/v1/get"),
                 format!("http://{address}/v1/forecast"),
             )
         } else {
             (
                 "https://geocoding-api.open-meteo.com/v1/search".into(),
+                "https://geocoding-api.open-meteo.com/v1/get".into(),
                 "https://api.open-meteo.com/v1/forecast".into(),
             )
         };
@@ -64,6 +69,7 @@ impl Client {
         Ok(Self {
             agent,
             geocoding,
+            lookup,
             forecast,
         })
     }
@@ -110,6 +116,67 @@ impl Client {
             ],
         )?)
     }
+    /// The saved place named in `to`, looked up by its Open-Meteo id. A place saved without
+    /// one is first found by name: geocoding only matches a name in the language it is written
+    /// in (a German spelling can find nothing in an English search), so it searches in `from`,
+    /// then `to` or English, for the same coordinates. None when no search finds them.
+    pub fn rename(
+        &self,
+        location: &Location,
+        from: Language,
+        to: Language,
+    ) -> Result<Option<Location>, String> {
+        if let Some(id) = location.id {
+            return self.lookup(id, to);
+        }
+        let key = location.key();
+        let target = to.geocoding_code();
+        let mut tried = Vec::new();
+        for language in [from, to, Language::En] {
+            let code = language.geocoding_code();
+            if tried.contains(&code) {
+                continue;
+            }
+            tried.push(code);
+            let found = self.request(
+                &self.geocoding,
+                &[
+                    ("name", location.name.trim()),
+                    ("count", "20"),
+                    ("language", code),
+                    ("format", "json"),
+                ],
+            )?;
+            let matched = found["results"].as_array().and_then(|places| {
+                places
+                    .iter()
+                    .filter_map(Location::parse)
+                    .find(|place| place.key() == key)
+            });
+            if let Some(place) = matched {
+                if code == target {
+                    return Ok(Some(place));
+                }
+                if let Some(id) = place.id {
+                    return self.lookup(id, to);
+                }
+            }
+        }
+        Ok(None)
+    }
+    fn lookup(&self, id: u64, language: Language) -> Result<Option<Location>, String> {
+        let place = self.request(
+            &self.lookup,
+            &[
+                ("id", &id.to_string()),
+                ("language", language.geocoding_code()),
+            ],
+        )?;
+        Ok(Location::parse(&place).map(|mut place| {
+            place.id.get_or_insert(id);
+            place
+        }))
+    }
     pub fn forecast(&self, location: &Location) -> Result<Reading, String> {
         let latitude = location.latitude.to_string();
         let longitude = location.longitude.to_string();
@@ -130,6 +197,11 @@ pub enum Response {
     Search {
         id: u64,
         result: Result<Vec<Location>, String>,
+    },
+    Renamed {
+        widget: HomeWidget,
+        id: u64,
+        result: Result<Option<Location>, String>,
     },
     Forecast {
         id: u64,
@@ -162,17 +234,62 @@ impl Queue {
         self.ready.notify_one();
     }
 }
+#[derive(Default)]
+struct RenamePending {
+    jobs: VecDeque<(HomeWidget, Command)>,
+    generations: HashMap<HomeWidget, u64>,
+    closed: bool,
+}
+#[derive(Default)]
+struct RenameQueue {
+    pending: Mutex<RenamePending>,
+    ready: Condvar,
+}
+impl RenameQueue {
+    fn submit(&self, widget: HomeWidget, id: u64, job: Command) {
+        let mut pending = self.pending.lock().unwrap();
+        pending.generations.insert(widget, id);
+        if let Some(existing) = pending.jobs.iter_mut().find(|(w, _)| *w == widget) {
+            existing.1 = job;
+        } else {
+            pending.jobs.push_back((widget, job));
+        }
+        self.ready.notify_one();
+    }
+    fn generation(&self, widget: HomeWidget, id: u64) {
+        let mut pending = self.pending.lock().unwrap();
+        pending.generations.insert(widget, id);
+        pending.jobs.retain(|(w, job)| {
+            *w != widget || matches!(job, Command::Rename { id: job_id, .. } if *job_id == id)
+        });
+    }
+    fn current(&self, widget: HomeWidget, id: u64) -> bool {
+        let pending = self.pending.lock().unwrap();
+        !pending.closed && pending.generations.get(&widget) == Some(&id)
+    }
+    fn close(&self) {
+        let mut pending = self.pending.lock().unwrap();
+        pending.closed = true;
+        pending.jobs.clear();
+        pending.generations.clear();
+        self.ready.notify_one();
+    }
+}
 pub struct Service {
     client: Client,
     path: PathBuf,
     search: Arc<Queue>,
     forecast: Arc<Queue>,
+    rename: Option<Arc<RenameQueue>>,
     pub receiver: mpsc::Receiver<Response>,
     cache: Option<mpsc::Sender<(Option<u8>, Option<Cache>)>>,
     cache_worker: Option<JoinHandle<()>>,
 }
 impl Service {
     pub fn new(client: Client, path: PathBuf) -> Self {
+        Self::create(client, path, true)
+    }
+    fn create(client: Client, path: PathBuf, with_rename: bool) -> Self {
         let instance_client = client.clone();
         let instance_path = path.clone();
         let (sender, receiver) = mpsc::channel();
@@ -224,6 +341,54 @@ impl Service {
             queue
         };
         let search = spawn(client.clone(), sender.clone());
+        let rename = with_rename.then(|| {
+            let queue = Arc::new(RenameQueue::default());
+            let worker = queue.clone();
+            let client = client.clone();
+            let sender = sender.clone();
+            thread::spawn(move || {
+                loop {
+                    let job = {
+                        let mut pending = worker.pending.lock().unwrap();
+                        while pending.jobs.is_empty() && !pending.closed {
+                            pending = worker.ready.wait(pending).unwrap();
+                        }
+                        if pending.closed {
+                            break;
+                        }
+                        let Some((widget, job)) = pending.jobs.pop_front() else {
+                            continue;
+                        };
+                        let Command::Rename { id, .. } = &job else {
+                            continue;
+                        };
+                        if pending.generations.get(&widget) != Some(id) {
+                            continue;
+                        }
+                        job
+                    };
+                    let Command::Rename {
+                        widget,
+                        id,
+                        location,
+                        from,
+                        to,
+                    } = job
+                    else {
+                        continue;
+                    };
+                    let response = Response::Renamed {
+                        widget,
+                        id,
+                        result: client.rename(&location, from, to),
+                    };
+                    if worker.current(widget, id) && sender.send(response).is_err() {
+                        break;
+                    }
+                }
+            });
+            queue
+        });
         let forecast = spawn(client, sender);
         let (cache, writes) = mpsc::channel::<(Option<u8>, Option<Cache>)>();
         let cache_worker = thread::spawn(move || {
@@ -244,15 +409,17 @@ impl Service {
             path: instance_path,
             search,
             forecast,
+            rename,
             receiver,
             cache: Some(cache),
             cache_worker: Some(cache_worker),
         }
     }
     pub fn instance(&self, index: usize) -> Self {
-        Self::new(
+        Self::create(
             self.client.clone(),
             self.path.with_extension(format!("widget-{index}.json")),
+            false,
         )
     }
     pub fn cached(&self) -> Option<Cache> {
@@ -262,9 +429,19 @@ impl Service {
         self.search.generation.store(search, Ordering::SeqCst);
         self.forecast.generation.store(forecast, Ordering::SeqCst);
     }
+    pub fn rename_generation(&self, widget: HomeWidget, id: u64) {
+        if let Some(rename) = &self.rename {
+            rename.generation(widget, id);
+        }
+    }
     pub fn send(&self, command: Command) {
         match command {
             job @ Command::Search { id, .. } => self.search.submit(id, job),
+            job @ Command::Rename { widget, id, .. } => {
+                if let Some(rename) = &self.rename {
+                    rename.submit(widget, id, job);
+                }
+            }
             job @ Command::Forecast { id, .. } => self.forecast.submit(id, job),
             Command::Persist(cache) => {
                 if let Some(sender) = &self.cache {
@@ -288,6 +465,9 @@ impl Drop for Service {
     fn drop(&mut self) {
         self.search.close();
         self.forecast.close();
+        if let Some(rename) = &self.rename {
+            rename.close();
+        }
         self.cache.take();
         if let Some(worker) = self.cache_worker.take() {
             let _ = worker.join();
@@ -364,5 +544,216 @@ mod tests {
         }
         assert!(!path.exists());
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Serves canned Open-Meteo answers on loopback, chosen by request path and query,
+    /// and records every incoming request line.
+    fn serve(answers: Vec<(&'static str, &'static str)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = requests.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                recorded.lock().unwrap().push(line.clone());
+                let body = answers
+                    .iter()
+                    .find(|(needle, _)| line.contains(needle))
+                    .map_or(r#"{"generationtime_ms":0.1}"#, |(_, body)| body);
+                let mut stream = stream;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        (format!("http://{address}"), requests)
+    }
+
+    #[test]
+    fn rename_finds_the_place_in_its_own_language_and_looks_its_id_up() {
+        // The English search finds nothing; the German one finds the id, which gives English names.
+        let (server, requests) = serve(vec![
+            (
+                "/v1/search?name=K%C3%B6ln&count=20&language=en&format=json",
+                r#"{"generationtime_ms":0.1}"#,
+            ),
+            (
+                "/v1/search?name=K%C3%B6ln&count=20&language=de&format=json",
+                r#"{"results":[{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}]}"#,
+            ),
+            (
+                "/v1/get?id=2886242&language=en",
+                r#"{"id":2886242,"name":"Cologne","latitude":50.93333,"longitude":6.95,"admin1":"North Rhine-Westphalia","country":"Germany"}"#,
+            ),
+            (
+                "/v1/get?id=2886242&language=zh",
+                r#"{"id":2886242,"name":"科隆","latitude":50.93333,"longitude":6.95,"admin1":"北莱茵-威斯特法伦","country":"德国"}"#,
+            ),
+        ]);
+        let client = Client::new(Some(&format!("{server}/"))).unwrap();
+        let saved = Location {
+            name: "Köln".into(),
+            region: "Nordrhein-Westfalen".into(),
+            country: "Deutschland".into(),
+            latitude: 50.93333,
+            longitude: 6.95,
+            id: None,
+        };
+        let renamed = client
+            .rename(&saved, Language::De, Language::En)
+            .unwrap()
+            .expect("found by name");
+        assert_eq!(
+            (
+                renamed.name.as_str(),
+                renamed.region.as_str(),
+                renamed.country.as_str(),
+                renamed.id
+            ),
+            (
+                "Cologne",
+                "North Rhine-Westphalia",
+                "Germany",
+                Some(2886242)
+            )
+        );
+        assert_eq!(renamed.key(), saved.key());
+
+        // When the fallback search matches in the target language, return it directly without /v1/get.
+        requests.lock().unwrap().clear();
+        let direct = client
+            .rename(&saved, Language::Fr, Language::De)
+            .unwrap()
+            .expect("found directly in target language");
+        assert_eq!((direct.name.as_str(), direct.id), ("Köln", Some(2886242)));
+        assert!(
+            !requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("/v1/get")),
+            "matching in the target language must skip /v1/get"
+        );
+
+        let elsewhere = Location {
+            latitude: 50.,
+            ..saved.clone()
+        };
+        assert!(
+            client
+                .rename(&elsewhere, Language::De, Language::En)
+                .unwrap()
+                .is_none()
+        );
+        // With the id saved, no name search: /v1/search must not be called at all.
+        requests.lock().unwrap().clear();
+        let unsearchable = Location {
+            name: "nowhere".into(),
+            id: Some(2886242),
+            ..saved
+        };
+        let renamed = client
+            .rename(&unsearchable, Language::De, Language::En)
+            .unwrap()
+            .expect("looked up by id");
+        assert_eq!(renamed.name, "Cologne");
+        assert!(
+            !requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("/v1/search")),
+            "saved id must not call /v1/search"
+        );
+        // Traditional Chinese uses the shared Open-Meteo geocoding locale ("zh").
+        requests.lock().unwrap().clear();
+        let chinese = client
+            .rename(&unsearchable, Language::En, Language::ZhTw)
+            .unwrap()
+            .expect("looked up with geocoding_code");
+        assert_eq!(chinese.name, "科隆");
+        assert!(
+            !requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("/v1/search")),
+            "saved id must not call /v1/search"
+        );
+    }
+
+    #[test]
+    fn rename_worker_handles_multiple_widgets_without_dropping_either() {
+        let (server, _) = serve(vec![
+            (
+                "/v1/get?id=2886242&language=de",
+                r#"{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}"#,
+            ),
+            (
+                "/v1/get?id=2761369&language=de",
+                r#"{"id":2761369,"name":"Wien","latitude":48.2085,"longitude":16.3721,"admin1":"Wien","country":"Österreich"}"#,
+            ),
+        ]);
+        let client = Client::new(Some(&format!("{server}/"))).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("luma-weather-rename-{}.json", std::process::id()));
+        let service = Service::new(client, path);
+        let cologne = Location {
+            name: "Cologne".into(),
+            region: "North Rhine-Westphalia".into(),
+            country: "Germany".into(),
+            latitude: 50.93333,
+            longitude: 6.95,
+            id: Some(2886242),
+        };
+        let vienna = Location {
+            name: "Vienna".into(),
+            region: "Vienna".into(),
+            country: "Austria".into(),
+            latitude: 48.2085,
+            longitude: 16.3721,
+            id: Some(2761369),
+        };
+        service.send(Command::Rename {
+            widget: HomeWidget::Weather,
+            id: 1,
+            location: cologne,
+            from: Language::En,
+            to: Language::De,
+        });
+        service.send(Command::Rename {
+            widget: HomeWidget::ExtraWeather(0),
+            id: 1,
+            location: vienna,
+            from: Language::En,
+            to: Language::De,
+        });
+        let mut results = HashMap::new();
+        for _ in 0..2 {
+            let Response::Renamed { widget, id, result } = service
+                .receiver
+                .recv_timeout(Duration::from_secs(5))
+                .expect("rename response")
+            else {
+                panic!("expected renamed response");
+            };
+            assert_eq!(id, 1);
+            results.insert(widget, result.unwrap().unwrap().name);
+        }
+        assert_eq!(
+            results.get(&HomeWidget::Weather).map(String::as_str),
+            Some("Köln")
+        );
+        assert_eq!(
+            results
+                .get(&HomeWidget::ExtraWeather(0))
+                .map(String::as_str),
+            Some("Wien")
+        );
     }
 }

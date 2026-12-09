@@ -2096,6 +2096,7 @@ fn weather_units_save_without_replacing_celsius_cache_and_removal_keeps_city() {
         country: "Austria".into(),
         latitude: 48.2085,
         longitude: 16.3721,
+        id: None,
     };
     state.preferences.weather_location = Some(place.clone());
     state.weather.cache = Some(crate::weather::Cache {
@@ -3040,6 +3041,7 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
         country: "Austria".into(),
         latitude: 48.2085,
         longitude: 16.3721,
+        id: None,
     });
     state.replace_tiles(vec![crate::model::CustomTile {
         id: "custom.lamp".into(),
@@ -4205,4 +4207,299 @@ fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
             > 3
     );
     assert!(last_shadow < last_face && last_face < first_logo);
+}
+
+#[test]
+fn a_language_change_renames_the_saved_place_from_a_matching_lookup() {
+    use crate::i18n::Language;
+    use crate::model::HomeWidget;
+    use crate::weather::{Cache, Command, Location, Reading};
+    let cologne = Location {
+        name: "Cologne".into(),
+        region: "North Rhine-Westphalia".into(),
+        country: "Germany".into(),
+        latitude: 50.93333,
+        longitude: 6.95,
+        id: None,
+    };
+    let german = Location {
+        name: "Köln".into(),
+        region: "Nordrhein-Westfalen".into(),
+        country: "Deutschland".into(),
+        id: Some(2886242),
+        ..cologne.clone()
+    };
+    let berlin = Location {
+        name: "Berlin".into(),
+        region: "Berlin".into(),
+        latitude: 52.52437,
+        longitude: 13.41053,
+        id: Some(2950159),
+        ..cologne.clone()
+    };
+    let rename_id = |command: Command| match command {
+        Command::Rename { id, .. } => id,
+        _ => panic!("expected a rename"),
+    };
+
+    let mut state = ready();
+    state.preferences.weather_location = Some(cologne.clone());
+    let cached = Cache {
+        key: cologne.key(),
+        updated_at: 1000,
+        reading: Reading {
+            temperature: 14.2,
+            code: 2,
+            is_day: true,
+        },
+    };
+    state.weather.cache = Some(cached.clone());
+    let id = rename_id(state.weather.rename(
+        HomeWidget::Weather,
+        &cologne,
+        Language::En,
+        Language::De,
+    ));
+    // Leaving Settings cancels a city search, not the rename.
+    state.weather.cancel_search();
+    let found = state
+        .weather
+        .accept_rename(id, Ok(Some(german.clone())))
+        .expect("the place at the saved coordinates");
+    assert!(state.rename_location(HomeWidget::Weather, found));
+    let saved = state.preferences.weather_location.as_ref().unwrap();
+    assert_eq!(
+        (
+            saved.name.as_str(),
+            saved.region.as_str(),
+            saved.country.as_str(),
+            saved.id,
+            saved.latitude,
+            saved.longitude
+        ),
+        (
+            "Köln",
+            "Nordrhein-Westfalen",
+            "Deutschland",
+            Some(2886242),
+            cologne.latitude,
+            cologne.longitude
+        ),
+        "names and the id are kept without changing coordinates"
+    );
+    assert_eq!(
+        state.weather.cache.as_ref(),
+        Some(&cached),
+        "renaming must not invalidate the forecast cache"
+    );
+    assert!(
+        state
+            .weather
+            .accept_rename(id, Ok(Some(german.clone())))
+            .is_none(),
+        "taken once"
+    );
+
+    // A reply queued before the city changed is rejected, by the rename and by the state.
+    state.preferences.weather_location = Some(cologne.clone());
+    let id = rename_id(state.weather.rename(
+        HomeWidget::Weather,
+        &cologne,
+        Language::En,
+        Language::De,
+    ));
+    state.preferences.weather_location = Some(berlin.clone());
+    state.weather.cancel_rename();
+    assert!(
+        state
+            .weather
+            .accept_rename(id, Ok(Some(german.clone())))
+            .is_none()
+    );
+    assert!(
+        !state.rename_location(HomeWidget::Weather, german.clone()),
+        "not the saved place"
+    );
+    assert_eq!(state.preferences.weather_location.as_ref(), Some(&berlin));
+
+    // Removing the city drops the rename too.
+    state.preferences.weather_location = Some(cologne.clone());
+    let id = rename_id(state.weather.rename(
+        HomeWidget::Weather,
+        &cologne,
+        Language::En,
+        Language::De,
+    ));
+    state.preferences.weather_location = None;
+    state.weather.remove_location();
+    assert!(
+        state
+            .weather
+            .accept_rename(id, Ok(Some(german.clone())))
+            .is_none()
+    );
+    assert!(!state.rename_location(HomeWidget::Weather, german.clone()));
+
+    // Quick language changes: only the last rename counts, still searched from the saved
+    // name's language.
+    state.preferences.weather_location = Some(cologne.clone());
+    let first = rename_id(state.weather.rename(
+        HomeWidget::Weather,
+        &cologne,
+        Language::En,
+        Language::De,
+    ));
+    let Command::Rename {
+        id: last, from, to, ..
+    } = state
+        .weather
+        .rename(HomeWidget::Weather, &cologne, Language::De, Language::Fr)
+    else {
+        panic!("expected a rename");
+    };
+    assert_eq!((from, to), (Language::En, Language::Fr));
+    assert!(
+        state
+            .weather
+            .accept_rename(first, Ok(Some(german.clone())))
+            .is_none()
+    );
+    // Offline: the saved names stay.
+    assert!(
+        state
+            .weather
+            .accept_rename(last, Err("offline".into()))
+            .is_none()
+    );
+    assert_eq!(state.preferences.weather_location.as_ref(), Some(&cologne));
+}
+
+#[test]
+fn a_language_change_renames_only_enabled_configured_weather_widgets() {
+    use crate::i18n::Language;
+    use crate::model::{HomeWidget, WeatherWidgetSettings};
+    use crate::weather::{Command, Location};
+    let cologne = Location {
+        name: "Cologne".into(),
+        region: "North Rhine-Westphalia".into(),
+        country: "Germany".into(),
+        latitude: 50.93333,
+        longitude: 6.95,
+        id: Some(2886242),
+    };
+    let vienna = Location {
+        name: "Vienna".into(),
+        region: "Vienna".into(),
+        country: "Austria".into(),
+        latitude: 48.2085,
+        longitude: 16.3721,
+        id: Some(2761369),
+    };
+    let vienna_de = Location {
+        name: "Wien".into(),
+        region: "Wien".into(),
+        country: "Österreich".into(),
+        ..vienna.clone()
+    };
+
+    let mut state = ready();
+    state.preferences.show_weather = false;
+    state.preferences.weather_location = Some(cologne.clone());
+    state.preferences.extra_weather.push(WeatherWidgetSettings {
+        enabled: false,
+        location: Some(vienna.clone()),
+        ..Default::default()
+    });
+    state.preferences.extra_weather.push(WeatherWidgetSettings {
+        enabled: true,
+        location: None,
+        ..Default::default()
+    });
+    state.open(2);
+    state.subpage = Some(crate::state::Subpage::Language);
+    let de = Language::ALL
+        .iter()
+        .position(|l| *l == Language::De)
+        .unwrap();
+    state.focus = Target::Choice(de);
+    let effects = state.activate();
+    assert_eq!(state.preferences.language, Language::De);
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Weather(_))),
+        "disabled widgets and widgets without a location must not contact the weather service"
+    );
+
+    // Enable both the primary widget and an extra weather widget with a location.
+    state.preferences.show_weather = true;
+    state.preferences.extra_weather[0].enabled = true;
+    state.subpage = Some(crate::state::Subpage::Language);
+    let en = Language::ALL
+        .iter()
+        .position(|l| *l == Language::En)
+        .unwrap();
+    state.focus = Target::Choice(en);
+    let effects = state.activate();
+    let renames: Vec<_> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Weather(Command::Rename {
+                widget,
+                id,
+                from,
+                to,
+                ..
+            }) => Some((*widget, *id, *from, *to)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(renames.len(), 2);
+    assert!(renames.iter().any(|(widget, _, from, to)| {
+        *widget == HomeWidget::Weather && *from == Language::De && *to == Language::En
+    }));
+    let extra_id = renames
+        .iter()
+        .find_map(|(widget, id, from, to)| {
+            (*widget == HomeWidget::ExtraWeather(0) && *from == Language::De && *to == Language::En)
+                .then_some(*id)
+        })
+        .expect("extra weather widget rename");
+
+    // Selecting a new city for the primary widget cancels only its rename, not extra_weather[0].
+    state.active_weather = HomeWidget::Weather;
+    state.weather.results = vec![vienna.clone()];
+    state.focus = Target::WeatherResult(0);
+    state.activate();
+    let primary_id = renames
+        .iter()
+        .find_map(|(widget, id, ..)| (*widget == HomeWidget::Weather).then_some(*id))
+        .unwrap();
+    assert!(
+        state
+            .weather
+            .accept_rename(primary_id, Ok(Some(cologne.clone())))
+            .is_none()
+    );
+
+    // Extra weather widget still accepts its reply and updates only its own location.
+    let found = state.extra_weather[0]
+        .accept_rename(extra_id, Ok(Some(vienna_de.clone())))
+        .expect("extra weather rename accepted");
+    assert!(state.rename_location(HomeWidget::ExtraWeather(0), found));
+    assert_eq!(
+        state.preferences.extra_weather[0]
+            .location
+            .as_ref()
+            .map(|location| location.name.as_str()),
+        Some("Wien")
+    );
+    assert_eq!(
+        state
+            .preferences
+            .weather_location
+            .as_ref()
+            .map(|location| location.name.as_str()),
+        Some("Vienna")
+    );
 }
