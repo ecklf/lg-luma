@@ -387,6 +387,10 @@ Channel must be elevated; on webOS 26 use **0.8.0-rc1 or newer** for its `lunabu
 The native package uses **`com.ecklf.luma`**. Preferences are stored in local JSON files
 separately for each installation.
 
+On webOS 4, Luma defaults to full redraw to avoid reported UI flashing on older drivers.
+If another TV shows flashing or stale UI regions, a saved `partial_redraw: false` override
+is available. See [partial redraw troubleshooting](development.md#partial-redraw) for details.
+
 Wait for installation success; Ctrl+C closes an ongoing subscription. Fully close and reopen
 Luma after updating. The [development guide](development.md#tv-startup-diagnostics) has a jailed
 launch command that exposes errors hidden by the normal menu launch.
