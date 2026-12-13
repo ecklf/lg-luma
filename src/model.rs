@@ -81,7 +81,7 @@ pub struct Input {
 }
 
 impl Input {
-    /// A storage identity, not an application ID or an HDMI source.
+    /// A storage identity, not an application ID or a TV input source.
     pub fn is_usb_storage(&self) -> bool {
         self.id.starts_with("luma.usb.")
     }
@@ -941,7 +941,7 @@ impl Preferences {
         self.input_names.get(&input.id).map(String::as_str)
     }
 
-    /// The custom name, otherwise the HDMI port or the storage device's name.
+    /// The custom name, otherwise the TV input port or the storage device's name.
     pub fn input_title<'a>(&'a self, input: &'a Input) -> &'a str {
         self.input_name(input).unwrap_or(if input.is_usb_storage() {
             &input.title

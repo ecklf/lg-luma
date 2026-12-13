@@ -1,4 +1,4 @@
-//! TV USB storage is discovered separately from EIM's HDMI source inventory.
+//! TV USB storage is discovered separately from EIM's external source inventory.
 //! Do not synthesize app IDs from USB names or guess firmware-specific deep links.
 use super::{Input, Value, call, inventory_read, inventory_read_with_payload, json, title};
 use std::time::{Duration, Instant};

@@ -939,14 +939,19 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         let Some(id) = entry.get("appId").and_then(Value::as_str) else {
             continue;
         };
+        let (prefix, kind) = if id.starts_with("com.webos.app.hdmi") {
+            ("com.webos.app.hdmi", "HDMI")
+        } else {
+            ("com.webos.app.externalinput.av", "AV")
+        };
         let Some(number) = id
-            .strip_prefix("com.webos.app.hdmi")
+            .strip_prefix(prefix)
             .and_then(|s| s.parse::<u8>().ok())
             .filter(|n| *n > 0 && *n < 100)
         else {
             continue;
         };
-        if id != format!("com.webos.app.hdmi{number}")
+        if id != format!("{prefix}{number}")
             || entries
                 .iter()
                 .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
@@ -957,7 +962,7 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         }
         if entry
             .get("id")
-            .is_some_and(|v| v != &format!("HDMI_{number}"))
+            .is_some_and(|v| v != &format!("{kind}_{number}"))
         {
             continue;
         }
@@ -967,17 +972,20 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         {
             continue;
         }
-        let port = format!("HDMI {number}");
+        let port = format!("{kind} {number}");
+        let hdmi = kind == "HDMI";
         inputs.push(Input {
             id: id.into(),
             title: title(entry.get("label").and_then(Value::as_str), &port),
             port,
-            signal: entry.get("hdmiSignalExist").and_then(Value::as_bool),
+            signal: hdmi
+                .then(|| entry.get("hdmiSignalExist").and_then(Value::as_bool))
+                .flatten(),
             // Some firmware reports `connected: true` for every existing port;
             // `hdmiPlugIn` is the actual cable state where it is provided.
-            connected: entry
-                .get("hdmiPlugIn")
-                .and_then(Value::as_bool)
+            connected: hdmi
+                .then(|| entry.get("hdmiPlugIn").and_then(Value::as_bool))
+                .flatten()
                 .or_else(|| entry.get("connected").and_then(Value::as_bool)),
         });
     }
