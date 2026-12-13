@@ -1595,12 +1595,11 @@ experimental.
 On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies `luma-early`,
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
 target and the input policy written into the copy) to LG's key-filter chain, all best effort.
-The filter shows a compositor loading screen during cold boot when that QML context is available;
-it stays over the snapshot's LG Home and Live TV while Luma is on its way and dismisses once Luma
-or another app is in front, on a key press, 10 seconds after `luma-early` settled, or after a
-90-second timeout. `loading-screen off` (flag file `no-loading-screen`) writes it out of the
-installed filter; reinstalls keep that choice. Packaging renders
-`tv/boot-logo.svg` to `boot-logo.png`, which the helper copies beside the installed filter.
+The filter creates no compositor UI. The former cold-boot logo/spinner and `loading-screen`
+command were removed after reports of alternating LG/Luma logos and unwanted QuickStart+ logos
+(#444). Re-enabling takeover from the updated package replaces the copied filter and removes its
+legacy `boot-logo.png` and `no-loading-screen` files. Reboot afterward to clear the old QML context.
+Early mounting, bounded launch retries and the optional input policy remain unchanged.
 `startup-home on|off` and `unpin` save, pin and restore EIM's `lastinput` and `lastInputApp` for
 the selected target. The `early` and `pin` paths stay in `home.sh`, so they run before the helper
 during a cold boot. `disable` removes the early start and restores the inputs even when single

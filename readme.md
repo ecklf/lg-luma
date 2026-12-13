@@ -271,16 +271,10 @@ On webOS 5/6, Home takeover preserves the TV's input policy. An experimental
 [power-on and Back/Exit policy](#optional-power-on-and-backexit-policy-webos-56) can open Luma
 instead of the last input; tested on webOS 5.6.2 only, not verified on webOS 24.
 
-Until Luma's window opens in a cold boot, the key filter shows a loading screen in LG's compositor:
-Luma's mark on black and, after 2 s, a spinner. It stays over the snapshot's LG Home and Live TV
-on the way to Luma and ends once Luma or an app the owner opened is in front, on any key, 10 s
-after the early start settled, or after 90 s. To keep the screen dark until Luma instead:
-
-```sh
-sh /var/lib/luma-home/home.sh loading-screen off
-# Show the loading screen again:
-sh /var/lib/luma-home/home.sh loading-screen on
-```
+The key filter does not draw a boot logo or spinner. LG controls the boot display until Luma's
+window opens. After updating an existing takeover installation, rerun the updated package's
+`home.sh enable` to replace the copied filter, then reboot to clear its old compositor context.
+The former `loading-screen` command is no longer available.
 
 </details>
 
