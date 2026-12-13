@@ -298,13 +298,6 @@ function runAction(action) {
   });
 }
 
-function pillButton(label, kind, action) {
-  const button = create('button', `pill-button ${kind}`.trim(), label);
-  button.type = 'button';
-  button.addEventListener('click', action);
-  return button;
-}
-
 /* ---------- Undo ---------- */
 
 // Removing something takes effect after a few seconds; until then the toast can bring it back.
@@ -346,22 +339,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') finishUndo();
 });
 
-function confirmButton(label, confirm, action) {
-  const button = create('button', 'pill-button danger', label);
-  button.type = 'button';
-  let armed = false;
-  button.addEventListener('click', () => {
-    // A second press confirms.
-    if (!armed) {
-      armed = true;
-      button.textContent = confirm;
-      return;
-    }
-    action();
-  });
-  return button;
-}
-
 function systemSection() {
   const l = state.labels;
   const system = state.system;
@@ -388,49 +365,6 @@ function systemSection() {
     return row;
   };
 
-  const devices = state.devices
-    .filter((device) => !pendingRemoval.has(device.id))
-    .map((device) => {
-      const row = create('div', 'row inline');
-      const name = create('span', 'title', device.name);
-      if (device.this) name.append(create('small', 'badge', l.thisDevice));
-      const removeNow = () => {
-        queue = queue.then(async () => {
-          try {
-            apply(await call('api/devices/remove', { id: device.id }));
-            message(strings.saved);
-          } catch (error) {
-            if (error instanceof PairingNeeded) {
-              state = undefined;
-              return startPairing(strings.unpaired);
-            }
-            message(error.message, true);
-          }
-        });
-      };
-      // This device signs itself out, which no undo can bring back; it asks first instead.
-      // Another device goes after a few seconds, with time to undo.
-      const remove = device.this
-        ? confirmButton(l.remove, `${l.remove}?`, removeNow)
-        : pillButton(l.remove, 'danger', () => {
-            pendingRemoval.add(device.id);
-            render();
-            undoable(
-              l.deviceRemoved,
-              () => {
-                removeNow();
-                pendingRemoval.delete(device.id);
-              },
-              () => {
-                pendingRemoval.delete(device.id);
-                render();
-              },
-            );
-          });
-      row.append(name, remove);
-      return row;
-    });
-
   // Show as TV input: read once, like the TV's System section; changing it takes a moment.
   if (tab === 'system' && system.tv_input === 'unknown' && !tvInputAsked) {
     tvInputAsked = true;
@@ -451,7 +385,6 @@ function systemSection() {
       choiceRow('text_rendering', l.textRendering),
       tvInput,
     ),
-    group(l.webAccess, ...devices),
   ];
 }
 
@@ -461,8 +394,12 @@ let tvInputAsked = false;
 setInterval(() => {
   if (state && tab === 'system' && document.visibilityState === 'visible') {
     call('api/settings')
-      .then(apply)
-      .catch(() => {});
+      .then((result) => {
+        if (state) apply(result);
+      })
+      .catch((error) => {
+        if (state && error instanceof PairingNeeded) startPairing(error.message);
+      });
   }
 }, 3000);
 
@@ -981,7 +918,7 @@ function tileEditor() {
     inputMode: 'url',
     autocapitalize: 'off',
     spellcheck: false,
-    placeholder: l.tileUrlHint,
+    placeholder: editingTile === 'new' ? l.tileUrlHint : l.keepUrl,
   });
   title.addEventListener('input', () => (tileDraft.title = title.value));
   url.addEventListener('input', () => (tileDraft.url = url.value));
@@ -1041,7 +978,7 @@ function tileEditor() {
   test.type = 'button';
   test.addEventListener('click', () => {
     const tile = draft();
-    if (!tile.title || !tile.url) return message(l.tileIncomplete, true);
+    if (!tile.title || (!tile.id && !tile.url)) return message(l.tileIncomplete, true);
     tileRequest('api/tiles/send', tile, l.tileSent.replace('{tile}', tile.title));
   });
   extra.append(test);
@@ -1064,7 +1001,7 @@ function tileEditor() {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const tile = draft();
-    if (!tile.title || !tile.url) return message(l.tileIncomplete, true);
+    if (!tile.title || (!tile.id && !tile.url)) return message(l.tileIncomplete, true);
     tileRequest('api/tiles/save', tile, strings.saved);
   });
   form.append(
@@ -1092,14 +1029,11 @@ function tileRows() {
     const row = create('button', 'row tile-row');
     row.type = 'button';
     const text = create('span', 'tile-text');
-    text.append(
-      create('span', 'title', tile.title),
-      create('span', 'muted', `${tile.method} · ${tile.url}`),
-    );
+    text.append(create('span', 'title', tile.title), create('span', 'muted', tile.method));
     row.append(tileGlyph(tile.icon), text);
     row.addEventListener('click', () => {
       editingTile = tile.id;
-      tileDraft = { ...tile, icon: tile.icon || state.tileIcons[0].id };
+      tileDraft = { ...tile, url: '', icon: tile.icon || state.tileIcons[0].id };
       render();
     });
     rows.push(row);
@@ -1719,6 +1653,7 @@ function changeMany(values) {
 /* ---------- Pairing ---------- */
 
 function startPairing(note = '') {
+  state = undefined;
   element('pair-title').textContent = strings.pairTitle;
   element('pair-intro').textContent = strings.pairIntro;
   element('pair-button').textContent = strings.pair;
@@ -1761,7 +1696,6 @@ element('pair-form').addEventListener('submit', (event) => {
 element('forget').addEventListener('click', async () => {
   try {
     await call('api/forget', {});
-    state = undefined;
     startPairing();
     message(strings.unpaired);
   } catch (error) {

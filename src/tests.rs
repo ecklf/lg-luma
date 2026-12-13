@@ -4197,8 +4197,13 @@ fn web_access_settings_pair_list_and_remove_devices() {
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::WebAccessDevice("abc".into()));
     assert!(state.activate().is_empty());
-    assert!(state.web_devices.is_empty());
-    assert_eq!(state.forget_web_devices, vec!["abc".to_owned()]);
+    assert_eq!(state.forget_web_devices, vec![Some("abc".to_owned())]);
+    assert_eq!(state.web_devices.len(), 1, "wait for durable revocation");
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessRevokeAll);
+    state.activate();
+    assert_eq!(state.forget_web_devices.last(), Some(&None));
+    state.update_web_devices(vec![]);
     assert_eq!(state.focus, Target::WebAccessPair);
 
     state.direction(Direction::Left, &controls(&state));

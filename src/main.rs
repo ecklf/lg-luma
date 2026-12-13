@@ -1453,8 +1453,28 @@ fn run() -> Result<(), String> {
                 _ => {}
             }
         }
-        for id in state.forget_web_devices.drain(..) {
-            web_access_service.forget(&id);
+        for id in std::mem::take(&mut state.forget_web_devices) {
+            let language = state.preferences.language;
+            match web_access_service.forget(id.as_deref()) {
+                Ok(()) => {
+                    if let Some(device) = state
+                        .web_devices
+                        .iter()
+                        .find(|d| Some(&d.id) == id.as_ref())
+                    {
+                        state.notify(
+                            language.format("webAccessRemoved", &[("device", &device.name)]),
+                        );
+                    }
+                }
+                Err(error) => {
+                    eprintln!("Luma web access: {error}");
+                    state.notify(language.t("webDeviceSaveError"));
+                }
+            }
+        }
+        if let Some(devices) = web_access_service.changed_devices() {
+            state.update_web_devices(devices);
         }
         web_access_service.sync(
             state.preferences.web_access,
@@ -1481,7 +1501,7 @@ fn run() -> Result<(), String> {
                 widgets: web_settings::WebWidget::all(&state.preferences),
             },
         );
-        while let Ok(event) = web_access_service.receiver.try_recv() {
+        while let Some(event) = web_access_service.next_event() {
             match event {
                 // Applied even when Luma is in the background: that is what web access is for.
                 web_access::Event::Settings(revision, _) if !web_access_service.newer(revision) => {
@@ -1521,10 +1541,6 @@ fn run() -> Result<(), String> {
                             .language
                             .format("webAccessPaired", &[("device", &name)]),
                     );
-                }
-                web_access::Event::Devices(devices) => {
-                    state.web_devices = devices;
-                    state.dirty = true;
                 }
                 web_access::Event::AppSheet { page, known, reply } => {
                     let _ = reply.send(app_sheet(&state, &assets, &mut renderer, page, known));
@@ -1586,7 +1602,11 @@ fn run() -> Result<(), String> {
                         &updates,
                     );
                 }
-                web_access::Event::Photo { bytes, reply } => wallpaper_service.store(bytes, reply),
+                web_access::Event::Photo {
+                    bytes,
+                    valid,
+                    reply,
+                } => wallpaper_service.store(bytes, valid, reply),
                 web_access::Event::DeletePhoto(id) => {
                     let pending = state.delete_web_photo(&id);
                     running &= effects(

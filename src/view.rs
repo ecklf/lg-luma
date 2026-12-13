@@ -613,7 +613,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     match state.page {
         Page::Home => home(&mut out, state, assets, now),
         Page::Apps => library(&mut out, state, assets, now),
-        Page::Settings => settings(&mut out, state, assets),
+        Page::Settings => settings(&mut out, state, assets, now),
     }
     if let Some(error) = &state.error
         && !state.inventory.apps.is_empty()
@@ -3005,8 +3005,8 @@ fn attributions(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
-fn settings(out: &mut Scene, state: &State, assets: &Assets) {
-    settings_content(out, state, assets);
+fn settings(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
+    settings_content(out, state, assets, now);
     settings_sidebar(out, state, assets);
 }
 
@@ -3176,7 +3176,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
-fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
+fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let language = state.preferences.language;
     let s = state.scroll;
     if let Some(subpage) = &state.subpage {
@@ -3206,7 +3206,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 Subpage::Shortcuts => shortcut_settings(out, state, assets),
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
-                Subpage::WebAccess => web_access_settings(out, state, assets),
+                Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [
                         (
@@ -4366,7 +4366,7 @@ fn settings_surface(out: &mut Scene, rect: Rect, radius: f32) {
     out.glass(rect, radius);
 }
 
-fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets) {
+fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let language = state.preferences.language;
     let s = state.scroll;
     row(
@@ -4403,8 +4403,28 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets) {
             chevron: false,
         },
     );
-    let remove = language.t("webAccessRemoveHint");
+    let timestamp = |seconds: u64| {
+        let Ok(at) = OffsetDateTime::from_unix_timestamp(seconds as i64) else {
+            return "?".to_owned();
+        };
+        let at = at.to_offset(now.offset());
+        format!("{} {:02}:{:02}", at.date(), at.hour(), at.minute())
+    };
     for (index, device) in state.web_devices.iter().enumerate() {
+        let seen = device.last_seen.max(device.paired);
+        let details = language.format(
+            "webDeviceDetails",
+            &[
+                ("paired", &timestamp(device.paired)),
+                ("seen", &timestamp(seen)),
+                (
+                    "ip",
+                    &device
+                        .last_ip
+                        .map_or_else(|| "-".to_owned(), |ip| ip.to_string()),
+                ),
+            ],
+        );
         row(
             out,
             state,
@@ -4414,14 +4434,35 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 rect: Rect::new(640., 371.5 + index as f32 * 102.7 - s, 1120., 90.7),
                 title: &device.name,
                 icon: Some("circle-minus"),
-                value: None,
-                description: Some(remove),
+                value: Some(language.t("webRemove")),
+                description: Some(&details),
                 selected: false,
                 chevron: false,
             },
         );
     }
-    if state.web_devices.is_empty() {
+    if !state.web_devices.is_empty() {
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target: Target::WebAccessRevokeAll,
+                rect: Rect::new(
+                    640.,
+                    383.5 + state.web_devices.len() as f32 * 102.7 - s,
+                    1120.,
+                    72.,
+                ),
+                title: language.t("webRevokeAll"),
+                icon: Some("circle-minus"),
+                value: None,
+                description: None,
+                selected: false,
+                chevron: false,
+            },
+        );
+    } else {
         out.text(
             language.t("webAccessNoDevices"),
             Rect::new(640., 383.5 - s, 1120., 32.),
@@ -5613,7 +5654,7 @@ mod tests {
             let label = language.t("uploadWallpaper");
             let label_width = assets.width(label, text(20.8, 550, -0.02));
             let mut scene = Scene::new();
-            settings(&mut scene, &state, &assets);
+            settings(&mut scene, &state, &assets, OffsetDateTime::UNIX_EPOCH);
             let button = scene
                 .controls
                 .iter()
@@ -5644,7 +5685,7 @@ mod tests {
         for enabled in [false, true] {
             state.preferences.wallpaper_cycle = enabled;
             let mut scene = Scene::new();
-            settings(&mut scene, &state, &assets);
+            settings(&mut scene, &state, &assets, OffsetDateTime::UNIX_EPOCH);
             let button = scene
                 .controls
                 .iter()

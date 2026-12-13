@@ -402,16 +402,13 @@ const LABELS: &[(&str, &str)] = &[
     ("save", "webSave"),
     ("undo", "webUndo"),
     ("photoDeleted", "webPhotoDeleted"),
-    ("deviceRemoved", "webDeviceRemovedUndo"),
+    ("keepUrl", "webKeepUrl"),
     ("favoriteRemoved", "webFavoriteRemoved"),
     ("uploadingCount", "webUploadingCount"),
     ("photosAdded", "webPhotosAdded"),
     ("refreshApps", "refreshApps"),
     ("refreshNotice", "refreshNotice"),
     ("resetIconCache", "resetIconCache"),
-    ("webAccess", "webAccess"),
-    ("thisDevice", "webThisDevice"),
-    ("remove", "webRemove"),
     ("cancel", "cancel"),
     ("general", "interface"),
     ("background", "background"),
@@ -535,7 +532,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "library": catalog.library,
         "inputs": catalog.inputs,
         "weatherLocation": catalog.weather_location,
-        "tiles": catalog.tiles,
+        "tiles": catalog.tiles.iter().map(|tile| serde_json::json!({
+            "id": tile.id, "title": tile.title, "method": tile.method, "icon": tile.icon,
+        })).collect::<Vec<_>>(),
         "tileIcons": crate::model::TILE_ICONS
             .iter()
             .map(|(icon, name)| serde_json::json!({ "id": icon, "name": t(name) }))

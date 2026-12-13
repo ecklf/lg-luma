@@ -8,7 +8,7 @@
 //! Exposure is kept small: the server is off unless the owner turns web access on, binds only the
 //! TV's private network address, answers only private peers, rejects any Host or Origin other than
 //! its own address (DNS rebinding, cross-site requests) and needs a custom header on every write.
-//! A PIN only exists while the pairing dialog is open and is replaced after a few wrong guesses.
+//! A PIN only exists while the pairing dialog is open and locks after five wrong guesses.
 //!
 //! The page is served over plain HTTP: a TV has no certificate a browser would trust, and a
 //! self-signed one shows a warning on every new device. Anyone who can read the home network's
@@ -19,6 +19,7 @@ use crate::companion::{
     response_with,
 };
 use crate::model::HomeWidget;
+use crate::state::unix_now;
 use crate::web_settings::{
     Arrangement, Catalog, InputChange, Settings, WidgetChange, listing, strings,
 };
@@ -34,7 +35,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 /// Fixed, so a bookmark keeps working; the address changes only if the TV's IP does.
@@ -57,7 +58,8 @@ const PEER_LIMIT: usize = 6;
 const COOKIE: &str = "luma_device";
 /// The pairing error the TV shows after too many wrong PINs.
 pub const LOCKED: &str = "locked";
-// Browsers cap cookie lifetimes at about 400 days; removing the device on the TV ends it sooner.
+const INACTIVITY: u64 = 90 * 24 * 60 * 60;
+// This only limits browser storage. The TV enforces inactivity independently.
 const COOKIE_AGE: u64 = 400 * 24 * 60 * 60;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -68,6 +70,35 @@ pub struct Device {
     hash: String,
     /// Unix seconds.
     pub paired: u64,
+    #[serde(default)]
+    pub last_seen: u64,
+    #[serde(default)]
+    pub last_ip: Option<IpAddr>,
+}
+
+impl Device {
+    fn current(&self, now: u64) -> bool {
+        now.saturating_sub(self.last_seen.max(self.paired)) < INACTIVITY
+    }
+}
+
+struct Connection {
+    stream: TcpStream,
+    device: Option<String>,
+}
+
+struct Delivery {
+    event: Event,
+    authorization: Option<(u64, String)>,
+}
+
+impl From<Event> for Delivery {
+    fn from(event: Event) -> Self {
+        Self {
+            event,
+            authorization: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -82,7 +113,6 @@ pub enum Event {
     /// The complete editable settings after an accepted change.
     Settings(u64, Settings),
     Paired(String),
-    Devices(Vec<Device>),
     /// One sheet of app tiles (see `view::app_sheet`), drawn unless `known` is still current.
     AppSheet {
         page: usize,
@@ -96,6 +126,7 @@ pub enum Event {
     /// A cropped photo for the wallpaper gallery; replies with its id.
     Photo {
         bytes: Vec<u8>,
+        valid: crate::wallpapers::UploadCheck,
         reply: mpsc::Sender<Result<String, String>>,
     },
     /// Removes one of the owner's own photos from the gallery.
@@ -135,6 +166,10 @@ struct Shared {
     revision: u64,
     acknowledged: u64,
     devices: Vec<Device>,
+    devices_changed: bool,
+    connections: BTreeMap<SocketAddr, Connection>,
+    epoch: u64,
+    uploading: bool,
     catalog: Catalog,
     /// An arrangement or input change from the page the launcher has not applied yet.
     arranging: bool,
@@ -159,7 +194,7 @@ pub struct Service {
     language: Arc<AtomicUsize>,
     path: PathBuf,
     wake: mpsc::Sender<()>,
-    pub receiver: mpsc::Receiver<Event>,
+    receiver: mpsc::Receiver<Delivery>,
     enabled: bool,
     pairing: bool,
     generation: u64,
@@ -251,6 +286,10 @@ impl Service {
         }
         self.enabled = enabled;
         shared.enabled = enabled;
+        if !enabled {
+            shared.epoch += 1;
+            shared.disconnect(None, None);
+        }
         if pairing != self.pairing {
             self.pairing = pairing;
             if pairing {
@@ -303,21 +342,103 @@ impl Service {
         self.shared.lock().unwrap().devices.clone()
     }
 
-    /// Removes a paired device; its key stops working immediately.
-    pub fn forget(&self, id: &str) -> Option<Device> {
+    pub fn changed_devices(&self) -> Option<Vec<Device>> {
         let mut shared = self.shared.lock().unwrap();
-        let index = shared.devices.iter().position(|device| device.id == id)?;
-        let device = shared.devices.remove(index);
-        if let Err(error) = save_devices(&self.path, &shared.devices) {
-            eprintln!("Luma web access: {error}");
+        std::mem::take(&mut shared.devices_changed).then(|| shared.devices.clone())
+    }
+
+    pub fn forget(&self, id: Option<&str>) -> Result<(), String> {
+        self.shared.lock().unwrap().revoke(&self.path, id, None)
+    }
+
+    // Recheck at the SDL boundary too: a request may already be queued when access ends.
+    pub fn next_event(&self) -> Option<Event> {
+        while let Ok(delivery) = self.receiver.try_recv() {
+            if let Some(event) = self.accept(delivery) {
+                return Some(event);
+            }
         }
-        Some(device)
+        None
+    }
+
+    fn accept(&self, delivery: Delivery) -> Option<Event> {
+        let event = delivery.event;
+        if let Some((epoch, id)) = delivery.authorization {
+            let mut shared = self.shared.lock().unwrap();
+            if !shared.authorized(epoch, &id) {
+                // Release optimistic snapshots so the next sync restores the TV's state.
+                match event {
+                    Event::Settings(revision, _) => {
+                        shared.acknowledged = shared.acknowledged.max(revision)
+                    }
+                    Event::Arrange(_) => shared.arranging = false,
+                    Event::Input(_) => shared.inputting = false,
+                    Event::WeatherLocation(..) => shared.locating = false,
+                    Event::Tiles(_) => shared.tiling = false,
+                    _ => {}
+                }
+                return None;
+            }
+        }
+        Some(event)
+    }
+}
+
+impl Shared {
+    fn authorized(&self, epoch: u64, id: &str) -> bool {
+        self.enabled
+            && !self.stop
+            && self.epoch == epoch
+            && self
+                .devices
+                .iter()
+                .any(|d| d.id == id && d.current(unix_now()))
+    }
+
+    fn disconnect(&self, id: Option<&str>, except: Option<SocketAddr>) {
+        for (peer, connection) in &self.connections {
+            if Some(*peer) != except && (id.is_none() || connection.device.as_deref() == id) {
+                let _ = connection.stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
+    }
+
+    // Commit first. A failed write must never make the UI claim a durable removal.
+    fn revoke(
+        &mut self,
+        path: &Path,
+        id: Option<&str>,
+        except: Option<SocketAddr>,
+    ) -> Result<(), String> {
+        let mut next = self.devices.clone();
+        next.retain(|d| id.is_some_and(|id| d.id != id));
+        save_devices(path, &next)?;
+        self.devices = next;
+        self.devices_changed = true;
+        self.places.retain(|key, _| id.is_some_and(|id| id != key));
+        self.disconnect(id, except);
+        Ok(())
+    }
+
+    fn expire(&mut self, now: u64) {
+        for d in &self.devices {
+            if !d.current(now) {
+                self.disconnect(Some(&d.id), None);
+            }
+        }
+        let before = self.devices.len();
+        self.devices.retain(|d| d.current(now));
+        self.devices_changed |= before != self.devices.len();
+        self.places
+            .retain(|id, _| self.devices.iter().any(|d| &d.id == id));
     }
 }
 
 impl Drop for Service {
     fn drop(&mut self) {
-        self.shared.lock().unwrap().stop = true;
+        let mut shared = self.shared.lock().unwrap();
+        shared.stop = true;
+        shared.disconnect(None, None);
         let _ = self.wake.send(());
     }
 }
@@ -325,8 +446,11 @@ impl Drop for Service {
 fn load_devices(path: &Path) -> Vec<Device> {
     std::fs::read(path)
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice::<Vec<Device>>(&bytes).ok())
         .unwrap_or_default()
+        .into_iter()
+        .filter(|d| d.current(unix_now()))
+        .collect()
 }
 
 fn save_devices(path: &Path, devices: &[Device]) -> Result<(), String> {
@@ -395,7 +519,7 @@ fn bind(ip: std::net::Ipv4Addr) -> Result<(TcpListener, SocketAddr), String> {
 fn worker(
     shared: Arc<Mutex<Shared>>,
     path: PathBuf,
-    sender: mpsc::SyncSender<Event>,
+    sender: mpsc::SyncSender<Delivery>,
     weather: Arc<crate::weather_service::Client>,
     language: Arc<AtomicUsize>,
     wake: &mpsc::Receiver<()>,
@@ -428,6 +552,7 @@ fn worker(
         // Follow the TV to a new address (DHCP renewal, Wi-Fi to Ethernet).
         if checked.is_none_or(|at| at.elapsed() >= ADDRESS_CHECK) {
             checked = Some(Instant::now());
+            shared.lock().unwrap().expire(unix_now());
             match local_address(loopback_only) {
                 Ok(ip)
                     if listener
@@ -463,6 +588,9 @@ fn worker(
             let result = match &listener {
                 Some((_, address)) => {
                     let mut current = shared.lock().unwrap();
+                    if current.pairing != pairing || !current.enabled {
+                        continue;
+                    }
                     current.locked = false;
                     issue_pin(&mut current).and_then(|pin| pairing_for(*address, &pin))
                 }
@@ -470,7 +598,7 @@ fn worker(
                     .clone()
                     .unwrap_or_else(|| "Web access is unavailable".into())),
             };
-            if sender.send(Event::Pairing(pairing, result)).is_err() {
+            if sender.send(Event::Pairing(pairing, result).into()).is_err() {
                 break;
             }
         }
@@ -495,6 +623,24 @@ fn worker(
                     let _ = error_response(&mut stream, "503 Service Unavailable", "Busy");
                     continue;
                 }
+                let Ok(socket) = stream.try_clone() else {
+                    give_slot(&peers, peer.ip());
+                    continue;
+                };
+                let mut current = shared.lock().unwrap();
+                if !current.enabled || current.stop {
+                    give_slot(&peers, peer.ip());
+                    continue;
+                }
+                current.connections.insert(
+                    peer,
+                    Connection {
+                        stream: socket,
+                        device: None,
+                    },
+                );
+                let epoch = current.epoch;
+                drop(current);
                 active.fetch_add(1, Ordering::AcqRel);
                 let context = Context {
                     shared: shared.clone(),
@@ -503,6 +649,8 @@ fn worker(
                     weather: weather.clone(),
                     language: language.clone(),
                     address: *address,
+                    epoch,
+                    peer,
                 };
                 let finished = active.clone();
                 let slots = peers.clone();
@@ -512,10 +660,12 @@ fn worker(
                         if let Err(error) = serve(&mut stream, &context) {
                             eprintln!("Luma web access: {error}");
                         }
+                        context.shared.lock().unwrap().connections.remove(&peer);
                         give_slot(&slots, peer.ip());
                         finished.fetch_sub(1, Ordering::AcqRel);
                     });
                 if spawned.is_err() {
+                    shared.lock().unwrap().connections.remove(&peer);
                     give_slot(&peers, peer.ip());
                     active.fetch_sub(1, Ordering::AcqRel);
                 }
@@ -565,13 +715,61 @@ fn give_slot(peers: &Mutex<BTreeMap<IpAddr, usize>>, peer: IpAddr) {
 struct Context {
     shared: Arc<Mutex<Shared>>,
     path: PathBuf,
-    sender: mpsc::SyncSender<Event>,
+    sender: mpsc::SyncSender<Delivery>,
     weather: Arc<crate::weather_service::Client>,
     language: Arc<AtomicUsize>,
     address: SocketAddr,
+    peer: SocketAddr,
+    epoch: u64,
 }
 
 impl Context {
+    fn send(&self, event: Event) -> Result<(), String> {
+        let shared = self.shared.lock().unwrap();
+        let id = shared
+            .connections
+            .get(&self.peer)
+            .and_then(|c| c.device.clone())
+            .ok_or("Device disconnected")?;
+        let authorization = Some((self.epoch, id));
+        drop(shared);
+        self.sender
+            .send(Delivery {
+                event,
+                authorization,
+            })
+            .map_err(|_| "Launcher stopped".to_owned())
+    }
+
+    // Associate the socket before reading any protected body. Persist activity at most
+    // once per hour per device (or when its address changes) to limit flash writes.
+    fn authorize(&self, request: &Request) -> bool {
+        let mut shared = self.shared.lock().unwrap();
+        if self.epoch != shared.epoch {
+            return false;
+        }
+        let Some(id) = device(request, &shared).map(|d| d.id.clone()) else {
+            return false;
+        };
+        let Some(connection) = shared.connections.get_mut(&self.peer) else {
+            return false;
+        };
+        connection.device = Some(id.clone());
+        let now = unix_now();
+        let d = shared.devices.iter_mut().find(|d| d.id == id).unwrap();
+        let address = Some(self.peer.ip());
+        if d.last_seen < now || d.last_ip != address {
+            let persist = d.last_seen / 3600 != now / 3600 || d.last_ip != address;
+            d.last_seen = now;
+            d.last_ip = address;
+            shared.devices_changed = true;
+            if persist && let Err(error) = save_devices(&self.path, &shared.devices) {
+                eprintln!("Luma web access: {error}");
+            }
+        }
+        true
+    }
+
     fn language(&self) -> crate::i18n::Language {
         let index = self.language.load(Ordering::Relaxed);
         crate::i18n::Language::ALL[index.min(crate::i18n::Language::ALL.len() - 1)]
@@ -610,24 +808,6 @@ fn input_icon(route: &str) -> Option<&'static [u8]> {
     )
 }
 
-/// Everything the page shows: the listing plus this device and the paired devices.
-fn page(shared: &Shared, request: &Request) -> serde_json::Value {
-    let mut body = listing(&shared.settings, &shared.catalog);
-    let this = device(request, shared).map(|device| device.id.clone());
-    body["devices"] = shared
-        .devices
-        .iter()
-        .map(|device| {
-            serde_json::json!({
-                "id": device.id,
-                "name": device.name,
-                "this": this.as_deref() == Some(device.id.as_str()),
-            })
-        })
-        .collect();
-    body
-}
-
 fn json(stream: &mut TcpStream, status: &str, body: &serde_json::Value) -> Result<(), String> {
     response(
         stream,
@@ -652,7 +832,9 @@ fn device<'a>(request: &Request, shared: &'a Shared) -> Option<&'a Device> {
         .find(|(name, _)| *name == COOKIE)?
         .1;
     let (id, key) = value.split_once('.')?;
-    let device = devices.iter().find(|device| device.id == id)?;
+    let device = devices
+        .iter()
+        .find(|device| device.id == id && device.current(unix_now()))?;
     same(key_hash(key).as_bytes(), device.hash.as_bytes()).then_some(device)
 }
 
@@ -667,7 +849,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
     // Turning web access off also ends requests that are still arriving.
     let valid = || {
         let shared = context.shared.lock().unwrap();
-        shared.enabled && !shared.stop
+        shared.enabled && !shared.stop && shared.epoch == context.epoch
     };
     let mut reader = BufReader::new(&mut *stream);
     let request = match crate::companion::request(
@@ -699,6 +881,13 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         .next()
         .unwrap_or_default()
         .to_owned();
+    if route.starts_with("/api/")
+        && !matches!(route.as_str(), "/api/strings" | "/api/pair")
+        && !context.authorize(&request)
+    {
+        drop(reader);
+        return unpaired(stream, context);
+    }
     if request.method == "GET" && request.length == 0 {
         drop(reader);
         if route == "/api/strings" {
@@ -717,7 +906,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 );
             };
             if api == "settings" {
-                let mut body = page(&shared, &request);
+                let mut body = listing(&shared.settings, &shared.catalog);
                 body["device"] = serde_json::json!(device.name);
                 drop(shared);
                 return json(stream, "200 OK", &body);
@@ -833,20 +1022,25 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
             .to_owned()
     });
     if route == "/api/photo" {
-        // Only a paired device may send a large body; check before reading it.
-        let paired = device(&request, &context.shared.lock().unwrap()).is_some();
-        if !paired {
-            drop(reader);
-            return unpaired(stream, context);
-        }
         if kind.as_deref() != Some("image/jpeg") {
             drop(reader);
             return refuse(stream, context, "415 Unsupported Media Type", "Send a JPEG");
         }
+        {
+            let mut shared = context.shared.lock().unwrap();
+            if shared.uploading {
+                drop(shared);
+                drop(reader);
+                return refuse(stream, context, "503 Service Unavailable", "Busy");
+            }
+            shared.uploading = true;
+        }
         let mut body = vec![0; request.length];
-        read_exact(&mut reader, &mut body, &valid, Instant::now() + PHOTO_TIME)?;
+        let read = read_exact(&mut reader, &mut body, &valid, Instant::now() + PHOTO_TIME);
         drop(reader);
-        return add_photo(stream, context, &request, body);
+        let result = read.and_then(|()| add_photo(stream, context, &request, body));
+        context.shared.lock().unwrap().uploading = false;
+        return result;
     }
     if request.length > MAX_BODY {
         drop(reader);
@@ -874,7 +1068,6 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/photo/delete" => delete_photo(stream, context, &request, &body),
         "/api/action" => system_action(stream, context, &request, &body),
         "/api/widgets" => change_widgets(stream, context, &request, &body),
-        "/api/devices/remove" => remove_device(stream, context, &request, &body),
         "/api/tiles/save" | "/api/tiles/remove" | "/api/tiles/send" => {
             edit_tile(stream, context, &request, &route, &body)
         }
@@ -898,7 +1091,7 @@ fn sheet(
         known: cached.as_ref().map(|picture| picture.key),
         reply,
     };
-    if context.sender.send(request).is_err() {
+    if context.send(request).is_err() {
         return refuse(
             stream,
             context,
@@ -973,13 +1166,10 @@ fn arrange(
     shared.catalog.library.favorites = next.favorites.clone();
     shared.catalog.library.hidden = next.hidden.clone();
     shared.arranging = true;
-    let mut reply = page(&shared, request);
+    let mut reply = listing(&shared.settings, &shared.catalog);
     drop(shared);
     reply["device"] = serde_json::json!(name);
-    context
-        .sender
-        .send(Event::Arrange(next))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::Arrange(next))?;
     json(stream, "200 OK", &reply)
 }
 
@@ -1031,13 +1221,10 @@ fn change_input(
     input.mode = change.mode;
     input.icon = change.icon.clone();
     shared.inputting = true;
-    let mut reply = page(&shared, request);
+    let mut reply = listing(&shared.settings, &shared.catalog);
     drop(shared);
     reply["device"] = serde_json::json!(name);
-    context
-        .sender
-        .send(Event::Input(change))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::Input(change))?;
     json(stream, "200 OK", &reply)
 }
 
@@ -1097,7 +1284,7 @@ fn reply_listing(
         drop(shared);
         return unpaired(stream, context);
     };
-    let mut reply = page(&shared, request);
+    let mut reply = listing(&shared.settings, &shared.catalog);
     drop(shared);
     reply["device"] = serde_json::json!(name);
     if let (Some(reply), serde_json::Value::Object(extra)) = (reply.as_object_mut(), extra) {
@@ -1140,10 +1327,7 @@ fn change_widgets(
             "Check the symbol.",
         );
     }
-    context
-        .sender
-        .send(Event::Widgets(change))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::Widgets(change))?;
     // A refused placement leaves the layout as it was; wait only briefly for that case.
     let deadline = Instant::now() + Duration::from_millis(600);
     while Instant::now() < deadline && context.shared.lock().unwrap().catalog.widgets == before {
@@ -1185,67 +1369,10 @@ fn system_action(
             "Reload the page.",
         );
     }
-    context
-        .sender
-        .send(Event::Action(action))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::Action(action))?;
     // Give the launcher a moment so the reply already shows the started action.
     thread::sleep(Duration::from_millis(300));
     reply_listing(stream, context, request, serde_json::json!({}))
-}
-
-/// Removes a paired device from the page; removing this one also clears its key.
-fn remove_device(
-    stream: &mut TcpStream,
-    context: &Context,
-    request: &Request,
-    body: &[u8],
-) -> Result<(), String> {
-    #[derive(Deserialize)]
-    struct Remove {
-        id: String,
-    }
-    let Ok(Remove { id }) = serde_json::from_slice::<Remove>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
-    };
-    let mut shared = context.shared.lock().unwrap();
-    let Some(this) = device(request, &shared).map(|device| device.id.clone()) else {
-        drop(shared);
-        return unpaired(stream, context);
-    };
-    if !shared.devices.iter().any(|device| device.id == id) {
-        drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
-    }
-    shared.devices.retain(|device| device.id != id);
-    let saved = save_devices(&context.path, &shared.devices);
-    let devices = shared.devices.clone();
-    let reply = page(&shared, request);
-    drop(shared);
-    if let Err(error) = saved {
-        eprintln!("Luma web access: {error}");
-    }
-    let _ = context.sender.send(Event::Devices(devices));
-    if id == this {
-        return response_with(
-            stream,
-            "200 OK",
-            "application/json; charset=utf-8",
-            &format!("Set-Cookie: {COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n"),
-            serde_json::json!({ "pair": true }).to_string().as_bytes(),
-        );
-    }
-    json(stream, "200 OK", &reply)
 }
 
 /// Stores a photo the page cropped to 1920×1080, through the wallpaper worker like an upload.
@@ -1256,7 +1383,25 @@ fn add_photo(
     bytes: Vec<u8>,
 ) -> Result<(), String> {
     let (reply, answer) = mpsc::channel();
-    if context.sender.send(Event::Photo { bytes, reply }).is_err() {
+    let id = device(request, &context.shared.lock().unwrap()).map(|d| d.id.clone());
+    let Some(id) = id else {
+        return unpaired(stream, context);
+    };
+    let shared = context.shared.clone();
+    let epoch = context.epoch;
+    let deadline = Instant::now() + PHOTO_TIME;
+    let valid = Box::new(move || {
+        let current = shared.lock().unwrap();
+        Instant::now() < deadline && current.authorized(epoch, &id)
+    });
+    if context
+        .send(Event::Photo {
+            bytes,
+            valid,
+            reply,
+        })
+        .is_err()
+    {
         return refuse(
             stream,
             context,
@@ -1311,10 +1456,7 @@ fn delete_photo(
             );
         }
     }
-    context
-        .sender
-        .send(Event::DeletePhoto(id.clone()))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::DeletePhoto(id.clone()))?;
     await_backgrounds(context, |catalog| {
         !catalog.backgrounds.iter().any(|item| item.id == id)
     });
@@ -1334,7 +1476,7 @@ fn edit_tile(
         drop(shared);
         return unpaired(stream, context);
     };
-    let Ok(edit) = serde_json::from_slice::<crate::tile_editor::Edit>(body) else {
+    let Ok(mut edit) = serde_json::from_slice::<crate::tile_editor::Edit>(body) else {
         drop(shared);
         return refuse(
             stream,
@@ -1343,15 +1485,29 @@ fn edit_tile(
             "Reload the page.",
         );
     };
+    // Blank means keep the existing secret. Never round-trip the stored URL to the browser.
+    if edit.url.is_empty()
+        && let Some(tile) = shared.catalog.tiles.iter().find(|t| t.id == edit.id)
+    {
+        edit.url.clone_from(&tile.url);
+    }
     if route == "/api/tiles/send" {
         drop(shared);
         // Sent from the TV, so the test takes the same network path as a tile press.
-        let result = edit
-            .tile()
-            .and_then(|tile| crate::webhook::send(&crate::webhook::agent(), &tile));
-        return match result {
+        let tile = match edit.tile() {
+            Ok(tile) => tile,
+            Err(error) => return refuse(stream, context, "422 Unprocessable Content", &error),
+        };
+        return match crate::webhook::send(&crate::webhook::agent(), &tile) {
             Ok(()) => json(stream, "200 OK", &serde_json::json!({})),
-            Err(error) => refuse(stream, context, "502 Bad Gateway", &error),
+            Err(_) => refuse(
+                stream,
+                context,
+                "502 Bad Gateway",
+                &context
+                    .language()
+                    .format("tileFailed", &[("tile", &tile.title)]),
+            ),
         };
     }
     let mut tiles = shared.catalog.tiles.clone();
@@ -1369,14 +1525,11 @@ fn edit_tile(
     };
     shared.catalog.tiles = tiles.clone();
     shared.tiling = true;
-    let mut reply = page(&shared, request);
+    let mut reply = listing(&shared.settings, &shared.catalog);
     drop(shared);
     reply["device"] = serde_json::json!(name);
     reply["id"] = serde_json::json!(id);
-    context
-        .sender
-        .send(Event::Tiles(tiles))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::Tiles(tiles))?;
     json(stream, "200 OK", &reply)
 }
 
@@ -1494,13 +1647,10 @@ fn choose_place(
         shared.catalog.weather_location = place.clone();
     }
     shared.locating = true;
-    let mut reply = page(&shared, request);
+    let mut reply = listing(&shared.settings, &shared.catalog);
     drop(shared);
     reply["device"] = serde_json::json!(name);
-    context
-        .sender
-        .send(Event::WeatherLocation(choice.widget, place))
-        .map_err(|_| "Launcher stopped".to_owned())?;
+    context.send(Event::WeatherLocation(choice.widget, place))?;
     json(stream, "200 OK", &reply)
 }
 
@@ -1526,6 +1676,10 @@ fn pair(stream: &mut TcpStream, context: &Context, body: &[u8]) -> Result<(), St
     };
     let guess: String = request.pin.chars().filter(char::is_ascii_digit).collect();
     let mut shared = context.shared.lock().unwrap();
+    if !shared.enabled || shared.stop || shared.epoch != context.epoch {
+        drop(shared);
+        return unpaired(stream, context);
+    }
     let pairing = shared.pairing;
     let Some(pin) = shared.pin.as_mut().filter(|_| pairing != 0) else {
         let key = if shared.locked {
@@ -1541,7 +1695,9 @@ fn pair(stream: &mut TcpStream, context: &Context, body: &[u8]) -> Result<(), St
             .and_then(|pin| pairing_for(context.address, &pin))
             .map_err(|error| error.to_string());
         drop(shared);
-        let _ = context.sender.send(Event::Pairing(pairing, replaced));
+        let _ = context
+            .sender
+            .send(Event::Pairing(pairing, replaced).into());
         return error_response(
             stream,
             "409 Conflict",
@@ -1560,7 +1716,7 @@ fn pair(stream: &mut TcpStream, context: &Context, body: &[u8]) -> Result<(), St
         drop(shared);
         let _ = context
             .sender
-            .send(Event::Pairing(pairing, Err(LOCKED.into())));
+            .send(Event::Pairing(pairing, Err(LOCKED.into())).into());
         return error_response(
             stream,
             "403 Forbidden",
@@ -1586,21 +1742,26 @@ fn pair(stream: &mut TcpStream, context: &Context, body: &[u8]) -> Result<(), St
             name
         },
         hash: key_hash(&key),
-        paired: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |time| time.as_secs()),
+        paired: unix_now(),
+        last_seen: unix_now(),
+        last_ip: Some(context.peer.ip()),
     };
-    shared.devices.push(device.clone());
-    // A PIN pairs one device; the TV closes the dialog.
-    shared.pin = None;
-    let saved = save_devices(&context.path, &shared.devices);
-    let devices = shared.devices.clone();
-    drop(shared);
-    if let Err(error) = saved {
-        eprintln!("Luma web access: {error}");
+    let mut next = shared.devices.clone();
+    next.push(device.clone());
+    if let Err(error) = save_devices(&context.path, &next) {
+        drop(shared);
+        return storage_error(stream, context, error);
     }
-    let _ = context.sender.send(Event::Devices(devices));
-    let _ = context.sender.send(Event::Paired(device.name.clone()));
+    shared.devices = next;
+    shared.devices_changed = true;
+    shared.pin = None;
+    if let Some(connection) = shared.connections.get_mut(&context.peer) {
+        connection.device = Some(id.clone());
+    }
+    drop(shared);
+    let _ = context
+        .sender
+        .send(Event::Paired(device.name.clone()).into());
     response_with(
         stream,
         "200 OK",
@@ -1643,17 +1804,24 @@ fn save(
         shared.revision += 1;
         Event::Settings(shared.revision, next)
     });
-    let mut reply = page(&shared, request);
+    let mut reply = listing(&shared.settings, &shared.catalog);
     drop(shared);
     reply["device"] = serde_json::json!(name);
     // Queue the change before replying; it applies even if the phone misses the reply.
     if let Some(event) = event {
-        context
-            .sender
-            .send(event)
-            .map_err(|_| "Launcher stopped".to_owned())?;
+        context.send(event)?;
     }
     json(stream, "200 OK", &reply)
+}
+
+fn storage_error(stream: &mut TcpStream, context: &Context, error: String) -> Result<(), String> {
+    eprintln!("Luma web access: {error}");
+    refuse(
+        stream,
+        context,
+        "500 Internal Server Error",
+        context.language().t("webDeviceSaveError"),
+    )
 }
 
 fn forget(stream: &mut TcpStream, context: &Context, request: &Request) -> Result<(), String> {
@@ -1667,14 +1835,11 @@ fn forget(stream: &mut TcpStream, context: &Context, request: &Request) -> Resul
             "This device is not paired.",
         );
     };
-    shared.devices.retain(|device| device.id != id);
-    let saved = save_devices(&context.path, &shared.devices);
-    let devices = shared.devices.clone();
+    let result = shared.revoke(&context.path, Some(&id), Some(context.peer));
     drop(shared);
-    if let Err(error) = saved {
-        eprintln!("Luma web access: {error}");
+    if let Err(error) = result {
+        return storage_error(stream, context, error);
     }
-    let _ = context.sender.send(Event::Devices(devices));
     response_with(
         stream,
         "200 OK",

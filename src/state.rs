@@ -151,6 +151,7 @@ pub enum Target {
     WebAccessToggle,
     WebAccessPair,
     WebAccessDevice(String),
+    WebAccessRevokeAll,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -325,7 +326,7 @@ pub struct State {
     /// Paired phones and computers, as the web access worker last reported them.
     pub web_devices: Vec<crate::web_access::Device>,
     /// Devices removed in Settings, for the main loop to revoke.
-    pub forget_web_devices: Vec<String>,
+    pub forget_web_devices: Vec<Option<String>>,
     /// Luma update (Settings → System), driven by the update worker.
     pub update: crate::update::InstallStatus,
     pub panel_started: Option<Instant>,
@@ -404,6 +405,21 @@ impl State {
             recents: crate::recents::Recents::default(),
             tv_input: TvInput::Unknown,
         }
+    }
+
+    pub fn update_web_devices(&mut self, devices: Vec<crate::web_access::Device>) {
+        let lost_focus = match &self.focus {
+            Target::WebAccessDevice(id) => !devices.iter().any(|d| d.id == *id),
+            Target::WebAccessRevokeAll => devices.is_empty(),
+            _ => false,
+        };
+        if lost_focus {
+            self.focus = Target::WebAccessPair;
+            self.scroll = 0.;
+            self.pressed = None;
+        }
+        self.web_devices = devices;
+        self.dirty |= self.subpage == Some(Subpage::WebAccess);
     }
 
     pub fn notify(&mut self, text: impl Into<String>) {
@@ -1991,6 +2007,7 @@ impl State {
                     | Target::WebAccessToggle
                     | Target::WebAccessPair
                     | Target::WebAccessDevice(_)
+                    | Target::WebAccessRevokeAll
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
@@ -3162,23 +3179,8 @@ impl State {
                 self.pressed = None;
                 return effects;
             }
-            Target::WebAccessDevice(id) => {
-                if let Some(index) = self.web_devices.iter().position(|device| device.id == id) {
-                    let device = self.web_devices.remove(index);
-                    self.forget_web_devices.push(device.id);
-                    self.notify(
-                        self.preferences
-                            .language
-                            .format("webAccessRemoved", &[("device", &device.name)]),
-                    );
-                    self.focus = self
-                        .web_devices
-                        .get(index.min(self.web_devices.len().saturating_sub(1)))
-                        .map_or(Target::WebAccessPair, |device| {
-                            Target::WebAccessDevice(device.id.clone())
-                        });
-                }
-            }
+            Target::WebAccessDevice(id) => self.forget_web_devices.push(Some(id)),
+            Target::WebAccessRevokeAll => self.forget_web_devices.push(None),
             Target::TvSettings => {
                 if matches!(self.overlay, Some(Overlay::Settings)) {
                     self.back();

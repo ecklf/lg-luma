@@ -94,6 +94,8 @@ pub enum Event {
     Ended(u64),
 }
 
+pub type UploadCheck = Box<dyn Fn() -> bool + Send>;
+
 enum Command {
     Wake,
     Delete {
@@ -102,6 +104,7 @@ enum Command {
     },
     /// A 1920×1080 image from the companion page; replies with the new wallpaper's id.
     Store {
+        valid: UploadCheck,
         bytes: Vec<u8>,
         reply: mpsc::Sender<Result<String, String>>,
     },
@@ -167,10 +170,17 @@ impl Service {
     }
 
     /// Adds a cropped image to the gallery off the SDL thread, like an upload session does.
-    pub fn store(&self, bytes: Vec<u8>, reply: mpsc::Sender<Result<String, String>>) {
-        if let Err(mpsc::SendError(Command::Store { reply, .. })) =
-            self.wake.send(Command::Store { bytes, reply })
-        {
+    pub fn store(
+        &self,
+        bytes: Vec<u8>,
+        valid: UploadCheck,
+        reply: mpsc::Sender<Result<String, String>>,
+    ) {
+        if let Err(mpsc::SendError(Command::Store { reply, .. })) = self.wake.send(Command::Store {
+            bytes,
+            valid,
+            reply,
+        }) {
             let _ = reply.send(Err("Wallpapers are unavailable".into()));
         }
     }
@@ -585,8 +595,16 @@ fn worker(
             sender.send(Event::Deleted(id, result)).is_ok()
                 && sender.send(Event::Catalog(catalog(directory))).is_ok()
         }
-        Command::Store { bytes, reply } => {
-            let result = store(directory, &bytes, || true).map(|item| item.id);
+        Command::Store {
+            bytes,
+            valid,
+            reply,
+        } => {
+            let result = if valid() {
+                store(directory, &bytes, valid).map(|item| item.id)
+            } else {
+                Err("Upload session ended".into())
+            };
             let stored = result.is_ok();
             let _ = reply.send(result);
             !stored || sender.send(Event::Catalog(catalog(directory))).is_ok()

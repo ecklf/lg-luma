@@ -358,16 +358,21 @@ whenever Luma runs, also while another app is in front.
 The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
 **Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
 photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
-and **System** (updates, refresh, icon cache, text rendering, TV input and the paired devices).
-Widgets and favorites move by dragging, and removing a photo, favorite or device can be undone for
-a few seconds.
+and **System** (updates, refresh, icon cache, text rendering and TV input).
+Widgets and favorites move by dragging, and removing a photo or favorite can be undone for
+a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
+shortcut to keep its existing URL.
+
+The TV shows a notification when a device pairs. In **Phone & computer**, each device shows
+when it paired, its last activity and its last IP address. Select a device to remove it immediately,
+or choose **Revoke access for all devices**. A browser can only sign itself out. Access expires
+after 90 days without activity. Switching web access off disconnects everyone but keeps pairings.
 
 Web access is off by default. The server answers only on the TV's home network address
 (port 8787) and only to private addresses, and refuses other sites' requests. Each paired device
 keeps a key in an HttpOnly cookie; the TV stores only its SHA-256 hash and lists the devices so any of
 them can be removed. A PIN exists only while the pairing dialog is open, pairs one device, and
-locks after five wrong tries until the dialog is opened again. Turn web access off in the same
-place to stop the server.
+locks after five wrong tries until the dialog is opened again.
 
 The page uses plain HTTP, because the TV has no certificate a browser would trust and a
 self-signed one would show a warning on every new device. Anyone who can read your home network's
