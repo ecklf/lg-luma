@@ -1568,6 +1568,25 @@ disable restores LG's dashboard. This is a targeted compatibility option, not co
 the unreported cause of #109. The reporter's device still needs to establish which Home app
 receives the key. Do not infer support for webOS 4 from this option.
 
+### Paired browser settings
+
+`src/web-access.rs` serves `assets/web-access/` on port 8787 only when enabled. The TV owns
+pairing and device management. The HTTP transport is unencrypted and intended for trusted
+networks. `web-devices.json` stores device IDs, key hashes, pairing and activity times and the
+last peer IP. Activity is checkpointed hourly or on address changes to limit flash writes.
+Keys expire after 90 days of inactivity. Revocation commits the new list before reporting
+success, closes matching sockets and invalidates queued work. Disabling access invalidates the
+current session generation without deleting device records. Wallpaper uploads are serialized
+and recheck authorization before committing. The settings API omits saved webhook URLs.
+
+The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
+the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers
+are rendered from `assets/app-icon.svg` on `#101214`. Standalone mode depends on the browser,
+especially over HTTP. The shortcut still needs a connection to the TV.
+
+`cargo test --locked web_access` exercises the service on loopback. `pnpm screenshots --web`
+captures the device list and pairing dialog with isolated sample data and a loopback listener.
+
 ### Native TV helper
 
 The `tv-helper/` workspace crate ports the former `tv/*.cjs` operations. Its `luma-helper` binary

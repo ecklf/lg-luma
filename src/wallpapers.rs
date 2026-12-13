@@ -94,11 +94,19 @@ pub enum Event {
     Ended(u64),
 }
 
+pub type UploadCheck = Box<dyn Fn() -> bool + Send>;
+
 enum Command {
     Wake,
     Delete {
         id: String,
         selected: String,
+    },
+    /// A 1920×1080 image from the companion page; replies with the new wallpaper's id.
+    Store {
+        valid: UploadCheck,
+        bytes: Vec<u8>,
+        reply: mpsc::Sender<Result<String, String>>,
     },
     /// Give older uploads their subtle variant (they predate it).
     PrepareSubtle,
@@ -159,6 +167,22 @@ impl Service {
 
     pub fn delete(&self, id: String, selected: String) {
         let _ = self.wake.send(Command::Delete { id, selected });
+    }
+
+    /// Adds a cropped image to the gallery off the SDL thread, like an upload session does.
+    pub fn store(
+        &self,
+        bytes: Vec<u8>,
+        valid: UploadCheck,
+        reply: mpsc::Sender<Result<String, String>>,
+    ) {
+        if let Err(mpsc::SendError(Command::Store { reply, .. })) = self.wake.send(Command::Store {
+            bytes,
+            valid,
+            reply,
+        }) {
+            let _ = reply.send(Err("Wallpapers are unavailable".into()));
+        }
     }
 
     /// Prepares the subtle variant of uploads that lack it, then reports the catalog again.
@@ -570,6 +594,20 @@ fn worker(
             let result = delete_wallpaper(directory, &id, &selected);
             sender.send(Event::Deleted(id, result)).is_ok()
                 && sender.send(Event::Catalog(catalog(directory))).is_ok()
+        }
+        Command::Store {
+            bytes,
+            valid,
+            reply,
+        } => {
+            let result = if valid() {
+                store(directory, &bytes, valid).map(|item| item.id)
+            } else {
+                Err("Upload session ended".into())
+            };
+            let stored = result.is_ok();
+            let _ = reply.send(result);
+            !stored || sender.send(Event::Catalog(catalog(directory))).is_ok()
         }
         Command::PrepareSubtle => {
             let missing: Vec<_> = catalog(directory)

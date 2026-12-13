@@ -35,6 +35,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Use your own photos as backgrounds, with automatic rotation.
 - Give TV inputs custom names and icons.
 - Create automation shortcuts, set up from your phone or computer.
+- [Change settings from a paired phone or computer](#phone-and-computer-web-access) on your home network.
 - Update Luma directly from Settings.
 
 Available in 17 interface languages.
@@ -347,6 +348,44 @@ depends on your TV's firmware.
 
 This does not automatically change Home Auto Launch, the selected input, or power-on settings.
 Select HDMI or Live TV before turning the feature off.
+
+## Phone and computer (web access)
+
+Change Luma from a phone or computer browser instead of the remote. Open
+**Settings → System → Phone & computer → Pair a device**, then scan the QR code, or open the
+shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
+whenever Luma runs, also while another app is in front.
+
+For a Home Screen shortcut, open the paired page in **Safari** on iPhone or iPad and tap
+**Share → Add to Home Screen → Add**. In **Chrome** on Android, open the top-right menu,
+choose **Add to Home screen** and confirm. The guide stays available under **System** after
+you dismiss it. Depending on the browser, the shortcut may open a normal tab or ask you to
+pair again. If the TV’s network address changes, save the new address instead.
+
+The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
+**Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
+photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
+and **System** (updates, refresh, icon cache, text rendering and TV input).
+Widgets and favorites move by dragging, and removing a photo or favorite can be undone for
+a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
+shortcut to keep its existing URL.
+
+The TV shows a notification when a device pairs. In **Phone & computer**, each device shows
+when it paired, its last activity and its last IP address. Select a device to remove it immediately,
+or choose **Revoke access for all devices**. A browser can only sign itself out. Access expires
+after 90 days without activity. Switching web access off disconnects everyone but keeps pairings.
+
+Web access is off by default. The server answers only on the TV's home network address
+(port 8787) and only to private addresses, and refuses other sites' requests. Each paired device
+keeps a key in an HttpOnly cookie; the TV stores only its SHA-256 hash and lists the devices so any of
+them can be removed. A PIN exists only while the pairing dialog is open, pairs one device, and
+locks after five wrong tries until the dialog is opened again.
+
+The page uses plain HTTP, because the TV has no certificate a browser would trust and a
+self-signed one would show a warning on every new device. Anyone who can read your home network's
+traffic could copy a device's cookie, so use web access only on a network you trust, such as
+your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
+on the TV; its cookie stops working at once.
 
 ## Development
 
