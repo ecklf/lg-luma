@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Use your own photos as backgrounds, with automatic rotation.
 - Give TV inputs custom names and icons.
 - Create automation shortcuts, set up from your phone or computer.
-- [Change settings from a paired phone or computer](#phone-and-computer-web-access) on your home network.
+- [Preview and control Luma from a paired phone or computer](#phone-and-computer-web-access) on your home network.
 - Update Luma directly from Settings.
 
 Available in 17 interface languages.
@@ -361,6 +361,11 @@ For a Home Screen shortcut, open the paired page in **Safari** on iPhone or iPad
 choose **Add to Home screen** and confirm. The guide stays available under **System** after
 you dismiss it. Depending on the browser, the shortcut may open a normal tab or ask you to
 pair again. If the TV’s network address changes, save the new address instead.
+
+The live preview shows Luma, never the contents of another app. When another app is in front,
+Luma shows its Home page instead. Open **Remote** to navigate with the arrows, OK, Back, Home,
+Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
+Device management, QR codes and saved shortcut addresses stay private on the TV.
 
 The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
 **Inputs** (name, visibility, icon), **Background** (including adding and deleting your own

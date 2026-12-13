@@ -4190,6 +4190,37 @@ fn hovering_corner_controls_keeps_their_geometry_and_does_not_change_pages() {
 }
 
 #[test]
+fn web_access_remote_respects_tv_only_controls() {
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::SYSTEM_SECTION;
+    state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
+    let rows = controls(&state);
+    let rect = rows.iter().find(|c| c.target == state.focus).unwrap().rect;
+    let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+    assert_eq!(state.hit_test(&rows, x, y), Some(state.focus.clone()));
+    state.web_tap(&rows, x, y);
+    state.web_key("ok", &rows);
+    assert!(state.subpage.is_none());
+    state.activate();
+    assert!(state.web_private());
+    let rows = controls(&state);
+    state.web_key("ok", &rows);
+    assert!(!state.preferences.web_access);
+    state.web_key("home", &rows);
+    assert!(state.web_private());
+    state.back();
+    assert!(!state.web_private());
+    state.web_key("up", &controls(&state));
+    assert_ne!(
+        state.focus,
+        Target::Setting(crate::state::WEB_ACCESS_SETTING)
+    );
+    state.subpage = Some(crate::state::Subpage::Shortcuts);
+    assert!(state.web_private());
+}
+
+#[test]
 fn web_access_settings_pair_list_and_remove_devices() {
     let mut state = ready();
     state.open(2);

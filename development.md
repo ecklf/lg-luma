@@ -1587,6 +1587,12 @@ success, closes matching sockets and invalidates queued work. Disabling access i
 current session generation without deleting device records. Wallpaper uploads are serialized
 and recheck authorization before committing. The settings API omits saved webhook URLs.
 
+The live preview renders Luma scenes only, falling back to Home in the background. Paired
+clients share a 1024×576 JPEG cache; the SDL thread checks the scene fingerprint and captures
+changed frames, and a worker encodes them. Remote keys and taps are handled directly on the SDL
+thread after authorization. Pairing, device management, shortcut URLs, upload codes and app
+uninstall confirmation stay on the TV.
+
 The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
 the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers
 are rendered from `assets/app-icon.svg` on `#101214`. Standalone mode depends on the browser,

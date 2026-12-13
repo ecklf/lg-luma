@@ -2807,7 +2807,7 @@ impl Renderer {
         .map(|((), stats)| stats)
     }
 
-    /// The scene's pixels, upright, for the companion page's app tiles. Encoding happens
+    /// The scene's pixels, upright, for the companion page's app tiles and live preview. Encoding happens
     /// elsewhere so the SDL thread only pays for drawing and reading back.
     pub fn capture_rgba(
         &mut self,

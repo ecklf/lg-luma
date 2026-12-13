@@ -1357,6 +1357,83 @@ impl State {
         vec![Effect::DeleteWallpaper(id.to_owned())]
     }
 
+    pub fn web_private(&self) -> bool {
+        matches!(self.subpage, Some(Subpage::WebAccess | Subpage::Shortcuts))
+            || matches!(
+                self.overlay,
+                Some(
+                    Overlay::WebAccessPair
+                        | Overlay::TileEditor
+                        | Overlay::WallpaperUpload
+                        | Overlay::Delete { .. }
+                )
+            )
+    }
+
+    fn web_selectable(target: &Target) -> bool {
+        !matches!(
+            target,
+            Target::Setting(WEB_ACCESS_SETTING)
+                | Target::Widget(2)
+                | Target::UploadWallpaper
+                | Target::TileEditor
+                | Target::WebAccessToggle
+                | Target::WebAccessPair
+                | Target::WebAccessDevice(_)
+                | Target::WebAccessRevokeAll
+                | Target::Option(2)
+                | Target::ConfirmDelete
+        )
+    }
+
+    pub fn web_key(&mut self, key: &str, controls: &[Control]) -> Vec<Effect> {
+        if self.web_private() {
+            return vec![];
+        }
+        match key {
+            "up" => self.direction(Direction::Up, controls),
+            "down" => self.direction(Direction::Down, controls),
+            "left" => self.direction(Direction::Left, controls),
+            "right" => self.direction(Direction::Right, controls),
+            "ok" if Self::web_selectable(&self.focus) => self.activate(),
+            "back" => self.back(),
+            "home" => self.return_home(),
+            "menu" => {
+                self.options();
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    pub fn web_tap(&mut self, controls: &[Control], x: f32, y: f32) -> Vec<Effect> {
+        if !self.web_private()
+            && let Some(target) = self.hit_test(controls, x, y)
+            && Self::web_selectable(&target)
+        {
+            self.pointer_focus(target);
+            return self.activate();
+        }
+        vec![]
+    }
+
+    /// Opens an app or sends a shortcut tile chosen on a paired phone or computer, as selecting
+    /// it on Home does.
+    pub fn web_launch(&mut self, id: &str) -> Vec<Effect> {
+        if self.launching || self.web_private() {
+            return vec![];
+        }
+        if let Some(tile) = self.preferences.custom_tile(id).cloned() {
+            return self.send_tile(tile);
+        }
+        if self.inventory.apps.iter().any(|app| app.id == id)
+            || self.inventory.inputs.iter().any(|input| input.id == id)
+        {
+            return vec![Effect::Launch(id.to_owned())];
+        }
+        vec![]
+    }
+
     /// A Settings › System action from a paired phone or computer, as pressing its row does.
     pub fn web_action(&mut self, action: &str) -> Vec<Effect> {
         match action {

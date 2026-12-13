@@ -622,11 +622,71 @@ fn app_sheet(
     let scene = view::app_sheet(state, assets, &apps);
     let key = renderer::fingerprint(&scene.draw);
     if known == Some(key) {
-        return Ok(web_access::Frame { key, image: None });
+        return Ok(web_access::Frame {
+            key,
+            on_screen: true,
+            image: None,
+        });
     }
     let image = renderer.capture_rgba(&scene.draw, Size::HD)?;
     Ok(web_access::Frame {
         key,
+        on_screen: true,
+        image: Some(image),
+    })
+}
+
+/// What Luma shows right now, as the companion page's live picture. While another app is in
+/// front Luma's own Home stands in: other apps' pictures are never captured.
+fn live_preview(
+    state: &mut State,
+    assets: &view::Assets,
+    renderer: &mut renderer::Renderer,
+    now: OffsetDateTime,
+    known: Option<u64>,
+    on_screen: bool,
+) -> Result<web_access::Frame, String> {
+    // Never draw pairing codes, per-device details or webhook URLs into a browser frame.
+    if state.web_private() {
+        return Err("Private TV screen".into());
+    }
+    let scene = if on_screen {
+        view::scene(state, assets, now)
+    } else {
+        let page = std::mem::replace(&mut state.page, state::Page::Home);
+        let focus = std::mem::replace(&mut state.focus, state::Target::Nav(0));
+        let overlay = state.overlay.take();
+        let subpage = state.subpage.take();
+        let notice = state.notice.take();
+        let panel = state.panel_started.take();
+        let previous = state.previous_background.take();
+        let hover = state.hover.take();
+        let scroll = std::mem::take(&mut state.scroll);
+        let scene = view::scene(state, assets, now);
+        state.page = page;
+        state.focus = focus;
+        state.overlay = overlay;
+        state.subpage = subpage;
+        state.notice = notice;
+        state.panel_started = panel;
+        state.previous_background = previous;
+        state.hover = hover;
+        state.scroll = scroll;
+        scene
+    };
+    // The same scene behind another app is a different picture for the page.
+    let key = renderer::fingerprint(&scene.draw) ^ u64::from(on_screen);
+    if known == Some(key) {
+        return Ok(web_access::Frame {
+            key,
+            on_screen,
+            image: None,
+        });
+    }
+    let image = renderer.capture_rgba(&scene.draw, Size::new(1024, 576))?;
+    Ok(web_access::Frame {
+        key,
+        on_screen,
         image: Some(image),
     })
 }
@@ -1560,6 +1620,16 @@ fn run() -> Result<(), String> {
                             .format("webAccessPaired", &[("device", &name)]),
                     );
                 }
+                web_access::Event::Preview { known, reply } => {
+                    let _ = reply.send(live_preview(
+                        &mut state,
+                        &assets,
+                        &mut renderer,
+                        now,
+                        known,
+                        visible && (focused || !webos),
+                    ));
+                }
                 web_access::Event::AppSheet { page, known, reply } => {
                     let _ = reply.send(app_sheet(&state, &assets, &mut renderer, page, known));
                 }
@@ -1640,6 +1710,60 @@ fn run() -> Result<(), String> {
                 }
                 web_access::Event::Action(action) => {
                     let pending = state.web_action(&action);
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                // Consume each remote input on the SDL thread while it is still authorized.
+                // Re-queueing synthetic SDL events would lose their source and bypass TV-only controls.
+                input @ (web_access::Event::Key(_) | web_access::Event::Tap(..)) => {
+                    if !focused || !visible || state.web_private() || press.is_some() {
+                        continue;
+                    }
+                    if state.dirty {
+                        scene = compose(&mut state, &assets, now);
+                    }
+                    let before = Route::capture(&state);
+                    let (pending, cue) = match input {
+                        web_access::Event::Key(key) => (
+                            state.web_key(key, &scene.controls),
+                            match key {
+                                "up" | "down" | "left" | "right" => Cue::Navigate,
+                                "back" => Cue::Back,
+                                _ => Cue::Select,
+                            },
+                        ),
+                        web_access::Event::Tap(x, y) => {
+                            (state.web_tap(&scene.controls, x, y), Cue::Select)
+                        }
+                        _ => unreachable!(),
+                    };
+                    if state.preferences.ui_sounds
+                        && !scripted_input
+                        && let Some(cue) = before.cue(Some(cue), &state, !pending.is_empty())
+                    {
+                        feedback.play(&sdl, cue);
+                    }
+                    running &= effects(
+                        pending,
+                        &mut state,
+                        &platform,
+                        &preferences_path,
+                        &weather_service,
+                        &wallpaper_service,
+                        &webhook_service,
+                        &updates,
+                    );
+                }
+                web_access::Event::Launch(id) => {
+                    let pending = state.web_launch(&id);
                     running &= effects(
                         pending,
                         &mut state,
