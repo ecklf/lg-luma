@@ -30,15 +30,15 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 
 ## Features
 
-- Customizable app drawer with optional names beneath selected non-favorite apps (General → App drawer → App names, off by default), input icons and recent app switching.
-- Left/right navigation wraps between the first and last app in favorites and the app drawer.
-- Movable greeting, weather, stock and crypto widgets.
-- Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
-- Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
-- Midnight background and custom uploads, with optional rotation.
-- Optional web access: change Luma's settings from a phone or computer browser. See
-  [Phone and computer](#phone-and-computer-web-access).
-- Webhook shortcuts and 16 interface languages.
+- Keep your favorite apps up front, with a customizable app drawer and recent app switching.
+- Personalize Home with movable greeting, weather, stock and crypto widgets.
+- Use your own photos as backgrounds, with automatic rotation.
+- Give TV inputs custom names and icons.
+- Create automation shortcuts, set up from your phone or computer.
+- [Change settings from a paired phone or computer](#phone-and-computer-web-access) on your home network.
+- Update Luma directly from Settings.
+
+Available in 17 interface languages.
 
 ## Compatibility
 
@@ -180,7 +180,7 @@ No custom repository needs to be added manually.
 On your computer, replace `TV_IP`:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.14.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.16.0_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -272,9 +272,10 @@ On webOS 5/6, Home takeover preserves the TV's input policy. An experimental
 [power-on and Back/Exit policy](#optional-power-on-and-backexit-policy-webos-56) can open Luma
 instead of the last input; tested on webOS 5.6.2 only, not verified on webOS 24.
 
-Until Luma's window opens in a cold boot, the key filter shows a loading screen in LG's compositor:
-Luma's mark on black and, after 2 s, a spinner. It ends as soon as an app is in front, on any key,
-or after 90 s.
+The key filter does not draw a boot logo or spinner. LG controls the boot display until Luma's
+window opens. After updating an existing takeover installation, rerun the updated package's
+`home.sh enable` to replace the copied filter, then reboot to clear its old compositor context.
+The former `loading-screen` command is no longer available.
 
 </details>
 
@@ -406,7 +407,7 @@ checksum-pinned SDL-webOS library; both downloads are cached under `.build/`.
 Output:
 
 ```text
-dist/com.ecklf.luma_3.14.0_arm.ipk
+dist/com.ecklf.luma_3.16.0_arm.ipk
 dist/sha256sums
 dist/repo.json
 dist/app-icon-large.png
@@ -418,6 +419,10 @@ Channel must be elevated; on webOS 26 use **0.8.0-rc1 or newer** for its `lunabu
 
 The native package uses **`com.ecklf.luma`**. Preferences are stored in local JSON files
 separately for each installation.
+
+On webOS 4, Luma defaults to full redraw to avoid reported UI flashing on older drivers.
+If another TV shows flashing or stale UI regions, a saved `partial_redraw: false` override
+is available. See [partial redraw troubleshooting](development.md#partial-redraw) for details.
 
 Wait for installation success; Ctrl+C closes an ongoing subscription. Fully close and reopen
 Luma after updating. The [development guide](development.md#tv-startup-diagnostics) has a jailed

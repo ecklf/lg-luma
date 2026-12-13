@@ -89,6 +89,16 @@ and `target/release/`. Desktop results do not establish TV size or performance.
 
 ## Controls and navigation
 
+Mouse and Magic Remote wheel input uses SDL's precise floating-point deltas, with
+integer-tick fallback and flipped-direction normalization. Never add both representations
+of the same event. Vertical wheel input over overflowing favorites scrolls their strip;
+otherwise scrolling down on Home opens the drawer. Scrolling up at the drawer's top
+returns Home. Settings retain their viewport bounds and values while scrolling.
+On webOS, missing keycodes for standard arrow and OK scancodes fall back to their
+navigation keycodes. Desktop keymaps and existing nonzero TV keycodes are preserved.
+These paths have automated desktop coverage; verify physical remote and mouse behavior
+on the target TV before claiming a hardware fix.
+
 Left/right navigation wraps between the first and last visible app in the favorites dock
 (on Home and in the drawer) and the app drawer grid. This is always enabled, with no preference.
 Drawer navigation still crosses row boundaries in list order; Up/Down keeps its six-column
@@ -508,7 +518,38 @@ behavior, input switching and native LG settings before release.
 services. Smoke coverage renders both this path and the `LUMA_GLASS=0` fallback. Diagnostics report
 the glass surface count and whether backdrop sampling was active.
 
-TV editing uses the system keyboard through SDL-webOS. Desktop editing uses the custom panel.
+Remote editing uses the system keyboard through SDL-webOS on TV and the custom panel on desktop.
+Connected keyboards can type directly while a weather city, name or symbol field is focused.
+Hardware editing stays inline: arrows and Home/End move the cursor, Shift selects,
+Backspace/Delete remove text, and Ctrl+A selects all. Enter finishes an edit and submits
+weather city searches; Tab finishes and moves focus. Up/Down, Back, Home and pointer selection
+finish edits using the existing save behavior.
+
+SDL text-event listening is separate from activating LG's on-screen panel. A worker polls
+keyboard presence in `/proc/bus/input/devices` every two seconds; connected Bluetooth/USB
+keyboards open inline editing through keyboard navigation. Clicking a field explicitly opens
+the on-screen keyboard, including while a hardware keyboard is connected.
+Virtual TV remotes and media/mouse interfaces do not
+count as keyboards. No input devices are opened or grabbed.
+
+Native SDL text commits are the default, preserving Unicode and composition even when commits
+arrive in a later event-loop batch. Queue timing cannot establish that a keyboard is key-down-only,
+so printable keycodes never synthesize text by default.
+
+Some webOS seats deliver printable key-down events without text commits. For those TVs only,
+fully close Luma, set `"keyboard_keycode_text": true` in its existing `preferences.json`, and
+restart. This is a saved compatibility option, not a Settings row. It uses mapped keycodes with
+case and standard US shifted punctuation instead of native physical-key commits, so it cannot
+provide native IME/composition or reliable non-US layouts. Set it back to `false` to restore native
+text. The on-screen keyboard still accepts native commits in either mode, and desktop text input
+is unchanged. Back and TV system navigation are never interpreted as printable text.
+
+When LG's panel disappears without an explicit completion key, keep the draft and field active
+for hardware typing instead of moving focus to Search. Back/Return still complete edits.
+Malformed fixed-size SDL text events are discarded before rust-sdl2's UTF-8 conversion.
+Tests cover delayed commits, composition, explicit key-down-only mode, panel dismissal,
+legacy Back, saved compatibility preferences, keyboard detection and editing. Physical
+verification of both text-input modes on affected TVs remains necessary.
 
 HDMI status refreshes every two seconds while the TV's header input pills are visible and
 focused. Only inputs are read on the existing platform worker; installed apps, artwork and saved
@@ -984,6 +1025,22 @@ full. Unknown buffer ages, changed clip or fade state, a new drawable and screen
 the whole frame, as does `LUMA_PARTIAL=0`. The startup log names the mode
 (`Luma partial redraw: …`).
 
+On webOS 4, partial redraw defaults off as a conservative workaround for flashing/stale tiles
+reported on the LG 32LM6300PLA (#140) and confirmed to disappear with full redraw on the
+32LM625BPSB (#438). This is a platform fallback, not a confirmed diagnosis for every webOS 4 TV.
+Other releases, unreadable/unknown release files and desktop previews retain the enabled default.
+Detection uses the `release 4.` version in `/etc/starfish-release`, not panel resolution or GPU names.
+
+The saved `partial_redraw` preference is `null` (automatic) by default. To force full redraw on any
+TV, fully close Luma, set `"partial_redraw": false` in its existing `preferences.json`, then reopen
+it normally. Find the active directory in the `Luma persistent storage:` startup log (see
+[persistent storage](#storage-weather-and-languages)). Keep the other preferences intact. The choice survives
+normal SAM/Home Chooser launches and reboot, without a shell wrapper. Set it to `true` to opt an
+unaffected webOS 4 TV back into partial redraw, or `null` to restore automatic selection.
+`LUMA_PARTIAL=0` always disables partial redraw, even with an explicit `true` preference.
+There is no Settings toggle. The workaround does not change resolution or text rendering.
+Verify the automatic fallback and normal relaunch on affected hardware before claiming a TV fix.
+
 `LUMA_DAMAGE_VERIFY=1` compares every frame with the same scene drawn in full offscreen at the
 window's sample count and reports differing pixels in the diagnostics (`damage_verify`, with the
 full frames as baseline). `--profile-frames` diagnostics include `redrawn_fraction_mean` and a
@@ -1305,10 +1362,10 @@ a location change resets this bounded startup backoff. Unit changes convert unro
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
-`assets/messages.json` supplies Catalan, Czech, Dutch, English, French, German, Hungarian, Italian,
-Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish, Traditional Chinese and
-Vietnamese, including locale formatting and weather labels. App/device names and saved city
-names remain real data. No geolocation,
+`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German,
+Hungarian, Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish,
+Traditional Chinese and Vietnamese, including locale formatting and weather labels. App/device
+names and saved city names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -1557,9 +1614,11 @@ experimental.
 On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies `luma-early`,
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
 target and the input policy written into the copy) to LG's key-filter chain, all best effort.
-The filter shows a compositor loading screen during cold boot when that QML context is available;
-it dismisses on foreground app delivery, a key press or a 90-second timeout. Packaging renders
-`tv/boot-logo.svg` to `boot-logo.png`, which the helper copies beside the installed filter.
+The filter creates no compositor UI. The former cold-boot logo/spinner and `loading-screen`
+command were removed after reports of alternating LG/Luma logos and unwanted QuickStart+ logos
+(#444). Re-enabling takeover from the updated package replaces the copied filter and removes its
+legacy `boot-logo.png` and `no-loading-screen` files. Reboot afterward to clear the old QML context.
+Early mounting, bounded launch retries and the optional input policy remain unchanged.
 `startup-home on|off` and `unpin` save, pin and restore EIM's `lastinput` and `lastInputApp` for
 the selected target. The `early` and `pin` paths stay in `home.sh`, so they run before the helper
 during a cold boot. `disable` removes the early start and restores the inputs even when single

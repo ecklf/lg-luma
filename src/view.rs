@@ -711,6 +711,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             Overlay::TileEditor => tile_editor(&mut out, state, assets),
             Overlay::WebAccessPair => web_access_pair(&mut out, state, assets),
             Overlay::SystemKeyboard
+            | Overlay::HardwareKeyboard
             | Overlay::Recents { .. }
             | Overlay::Inputs
             | Overlay::Settings => {}
@@ -2862,11 +2863,16 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
         Rect::new(664.2, y + 21.2, 21.6, 21.6),
         c(0xeeeeee, 0.73),
     );
+    let query_text = if state.hardware_editing() && state.keyboard_field == TextField::Location {
+        state.editing_display()
+    } else {
+        state.weather.query.clone()
+    };
     out.text(
-        if state.weather.query.is_empty() {
+        if query_text.is_empty() {
             language.t("cityPostcode")
         } else {
-            &state.weather.query
+            &query_text
         },
         Rect::new(699.4, y + 20.9, 950., 24.),
         text(18.4, 400, -0.02),
@@ -4099,7 +4105,7 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
     let config = crate::markets::settings(&state.preferences, kind);
     let editing = state.text_input_active() && state.keyboard_field == TextField::Market(kind);
     let draft = if editing {
-        format!("{}|", state.editing_text())
+        state.editing_display()
     } else {
         config.symbol.clone()
     };
@@ -4190,7 +4196,7 @@ fn greeting_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let editing = state.text_input_active() && state.keyboard_field == TextField::GreetingName;
     let value = if editing {
-        format!("{}|", state.editing_text())
+        state.editing_display()
     } else {
         state.preferences.greeting_name.clone()
     };
@@ -4284,7 +4290,7 @@ fn input_name_rows(out: &mut Scene, state: &State, assets: &Assets, id: &str, y:
     let custom = state.preferences.input_names.get(id);
     let editing = state.text_input_active() && state.keyboard_field == TextField::InputName;
     let description = if editing {
-        format!("{}|", state.input_name)
+        state.editing_display()
     } else {
         custom
             .cloned()
