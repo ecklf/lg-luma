@@ -439,6 +439,14 @@ Input connection dots are amber when a connected cable explicitly reports no sig
 other connected inputs, and gray for disconnected or unknown cable states. An unknown signal
 report alone does not imply no signal, and signal reports never override cable-based visibility.
 
+EIM-reported AV sources (`com.webos.app.externalinput.av1`, `av2`, etc.) appear alongside
+HDMI inputs, with the same custom names, icon picker and Auto/On/Off visibility controls.
+Only sources returned by the TV are listed, not synthetic AV ports. Auto uses the reported
+`connected` state for AV, without interpreting HDMI-only cable/signal fields. If the TV
+does not report AV connection status, select **On** in Settings → Inputs to show the port.
+AV switching launches the reported app ID through the existing native launch path.
+Verify discovery and switching on an AV-equipped TV before claiming hardware compatibility.
+
 Input icon picker: **Settings → Inputs → select input → Icon** opens a
 native picker for bundled input SVG icons. Its choices are **Automatic** (default label detection),
 **HDMI**, **USB**, **Apple TV**, **Computer**, **Console**, **PlayStation**, **NVIDIA Shield**,
