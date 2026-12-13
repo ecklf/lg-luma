@@ -61,6 +61,12 @@ const weatherConfiguration = (name) => ({
 });
 const widgetsPage = 'settings,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
+const webPage = 'settings,down,down,down,down,down,right,down,down,down,down,down,enter';
+const webPreviews = process.argv.includes('--web');
+const webCaptures = [
+  ['web-devices', `${webPage},down,down`],
+  ['web-pairing', `${webPage},down,enter,await-web-pairing`],
+];
 const captures = weatherIconPreviews
   ? [
       ['weather-icon-picker', `${weatherPage},down,down,enter,up,enter`],
@@ -122,10 +128,28 @@ const captures = weatherIconPreviews
             ['app-actions', 'settings,down,enter,enter'],
           ];
 try {
-  for (const [name, script] of captures) {
+  for (const [name, script] of webPreviews ? webCaptures : captures) {
     const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice(7);
     if (only && name !== only) continue;
     // Independent state makes screenshots stable regardless of capture order.
+    if (webPreviews) {
+      // Sample records have no usable credentials. Scripted previews bind to loopback only.
+      configuration.web_access = true;
+      const now = Math.floor(Date.now() / 1000);
+      await fs.writeFile(
+        path.join(temporary, 'web-devices.json'),
+        JSON.stringify(
+          ['iPhone · Safari', 'MacBook · Firefox', 'Pixel · Chrome'].map((device, i) => ({
+            id: `preview-${i}`,
+            hash: '',
+            name: device,
+            paired: now - (i + 1) * 86400 * 7,
+            last_seen: now - i * 86400,
+            last_ip: `192.168.1.${21 + i}`,
+          })),
+        ),
+      );
+    }
     await fs.writeFile(
       preferences,
       JSON.stringify(
@@ -177,7 +201,7 @@ try {
       '--weather-test-server',
       'http://127.0.0.1:1',
       '--time',
-      '2026-10-22T20:41:00+02:00',
+      webPreviews ? new Date().toISOString() : '2026-10-22T20:41:00+02:00',
       '--script',
       script,
       ...(name === 'update-card' ? ['--test-update-version', '99.0.0'] : []),

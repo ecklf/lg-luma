@@ -122,7 +122,7 @@ impl Drop for Service {
 pub(crate) struct Edit {
     pub(crate) id: String,
     title: String,
-    url: String,
+    pub(crate) url: String,
     method: TileMethod,
     icon: String,
 }

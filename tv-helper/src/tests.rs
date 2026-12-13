@@ -90,7 +90,6 @@ impl Fixture {
         f.put(&format!("{DIR}/luma-helper"), b"native-helper");
         f.put(&format!("{DIR}/luma-early"), b"native-early");
         f.put(&format!("{DIR}/home-filter.js"), FILTER_SOURCE.as_bytes());
-        f.put(&format!("{DIR}/boot-logo.png"), b"png");
         f.put(&format!("{DIR}/home.sh"), b"#!/bin/sh\n");
         f.put_json(
             "/var/lib/eim/lastinput",
@@ -1110,7 +1109,7 @@ fn enable_installs_the_early_start_and_disable_removes_it_again() {
     let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
     assert!(filter.contains("var lumaHomeTarget = 'com.webos.app.home';"));
     assert!(filter.contains("var lumaHomeInputOverride = false;"));
-    assert_eq!(f.read("/var/lib/luma-home/boot-logo.png"), b"png");
+    assert!(!system::exists(&f, "/var/lib/luma-home/boot-logo.png"));
     let status = home::dispatch(&f, "status", None, None).unwrap();
     assert_eq!(status["earlyStart"], true);
     assert_eq!(status["startupHome"], false);
@@ -1208,6 +1207,34 @@ fn startup_home_requires_executable_takeover_and_a_real_tv_input() {
     let error = home::dispatch(&f, "startup-home", Some("on"), None).unwrap_err();
     assert!(error.contains("Select a TV input"));
     assert!(!system::exists(&f, "/var/lib/luma-home/startup-home"));
+}
+#[test]
+fn reinstall_removes_legacy_boot_overlay_files_and_preserves_input_policy() {
+    let f = Fixture::new();
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    home::dispatch(&f, "startup-home", Some("on"), None).unwrap();
+    f.put("/var/lib/luma-home/boot-logo.png", b"legacy-logo");
+    f.put("/var/lib/luma-home/no-loading-screen", b"off\n");
+    f.put(home::FILTER, b"var lumaHomeLoadingScreen = true;");
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
+    assert!(filter.contains("var lumaHomeInputOverride = true;"));
+    assert!(!filter.contains("lumaHomeLoadingScreen"));
+    assert!(!filter.contains("createQmlObject"));
+    assert!(!system::exists(&f, "/var/lib/luma-home/boot-logo.png"));
+    assert!(!system::exists(&f, "/var/lib/luma-home/no-loading-screen"));
+    assert_eq!(ours(&f), 1);
+    let status = home::dispatch(&f, "status", None, None).unwrap();
+    assert_eq!(status["earlyStart"], true);
+    assert_eq!(status["startupHome"], true);
+    assert!(status.get("loadingScreen").is_none());
+    assert!(home::dispatch(&f, "loading-screen", Some("on"), None).is_err());
+    home::dispatch(&f, "startup-home", Some("off"), None).unwrap();
+    assert!(
+        String::from_utf8(f.read(home::FILTER))
+            .unwrap()
+            .contains("var lumaHomeInputOverride = false;")
+    );
 }
 #[test]
 fn restoration_parses_arbitrary_json_and_restores_only_while_owned() {

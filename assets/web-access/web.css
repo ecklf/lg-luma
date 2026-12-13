@@ -513,6 +513,32 @@ select {
   padding-bottom: 14px;
 }
 
+.home-guide {
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  margin-bottom: 22px;
+  padding: 18px;
+}
+.home-guide img {
+  width: 44px;
+  border-radius: 11px;
+}
+.home-guide h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.2px;
+}
+.home-guide p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.home-guide button {
+  grid-column: 2;
+  justify-self: end;
+}
+
 /* Choices: light pill for the selected option, like a focused row on the TV. */
 .segments {
   display: flex;

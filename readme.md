@@ -30,15 +30,15 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 
 ## Features
 
-- Customizable app drawer with optional names beneath selected non-favorite apps (General → App drawer → App names, off by default), input icons and recent app switching.
-- Left/right navigation wraps between the first and last app in favorites and the app drawer.
-- Movable greeting, weather, stock and crypto widgets.
-- Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
-- Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
-- Midnight background and custom uploads, with optional rotation.
-- Optional web access: change Luma from a phone or computer browser, with a live picture and a
-  remote. See [Phone and computer](#phone-and-computer-web-access).
-- Webhook shortcuts and 16 interface languages.
+- Keep your favorite apps up front, with a customizable app drawer and recent app switching.
+- Personalize Home with movable greeting, weather, stock and crypto widgets.
+- Use your own photos as backgrounds, with automatic rotation.
+- Give TV inputs custom names and icons.
+- Create automation shortcuts, set up from your phone or computer.
+- [Preview and control Luma from a paired phone or computer](#phone-and-computer-web-access) on your home network.
+- Update Luma directly from Settings.
+
+Available in 17 interface languages.
 
 ## Compatibility
 
@@ -180,7 +180,7 @@ No custom repository needs to be added manually.
 On your computer, replace `TV_IP`:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.14.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.17.0_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -272,9 +272,10 @@ On webOS 5/6, Home takeover preserves the TV's input policy. An experimental
 [power-on and Back/Exit policy](#optional-power-on-and-backexit-policy-webos-56) can open Luma
 instead of the last input; tested on webOS 5.6.2 only, not verified on webOS 24.
 
-Until Luma's window opens in a cold boot, the key filter shows a loading screen in LG's compositor:
-Luma's mark on black and, after 2 s, a spinner. It ends as soon as an app is in front, on any key,
-or after 90 s.
+The key filter does not draw a boot logo or spinner. LG controls the boot display until Luma's
+window opens. After updating an existing takeover installation, rerun the updated package's
+`home.sh enable` to replace the copied filter, then reboot to clear its old compositor context.
+The former `loading-screen` command is no longer available.
 
 </details>
 
@@ -355,23 +356,35 @@ Change Luma from a phone or computer browser instead of the remote. Open
 shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
 whenever Luma runs, also while another app is in front.
 
-The page looks like Luma and shows a live picture of what Luma shows on the TV (its Home while
-another app is in front; other apps are never captured). It covers **General**, **Apps**
-(favorites, their order, hidden apps), **Inputs** (name, visibility, icon), **Background**
-(including adding and deleting your own photos), **Widgets** (the Home grid, greeting, date,
-weather and market widgets, shortcut tiles) and **System** (updates, refresh, icon cache, text
-rendering, TV input and the paired devices). Widgets and favorites move by dragging, and removing
-a photo, favorite or device can be undone for a few seconds.
+For a Home Screen shortcut, open the paired page in **Safari** on iPhone or iPad and tap
+**Share → Add to Home Screen → Add**. In **Chrome** on Android, open the top-right menu,
+choose **Add to Home screen** and confirm. The guide stays available under **System** after
+you dismiss it. Depending on the browser, the shortcut may open a normal tab or ask you to
+pair again. If the TV’s network address changes, save the new address instead.
 
-**Remote** under the picture works like the TV remote inside Luma: arrows, OK, Back, Home,
-Options, a tap on the picture, the TV's inputs, and the computer keyboard.
+The live preview shows Luma, never the contents of another app. When another app is in front,
+Luma shows its Home page instead. Open **Remote** to navigate with the arrows, OK, Back, Home,
+Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
+Device management, QR codes and saved shortcut addresses stay private on the TV.
+
+The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
+**Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
+photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
+and **System** (updates, refresh, icon cache, text rendering and TV input).
+Widgets and favorites move by dragging, and removing a photo or favorite can be undone for
+a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
+shortcut to keep its existing URL.
+
+The TV shows a notification when a device pairs. In **Phone & computer**, each device shows
+when it paired, its last activity and its last IP address. Select a device to remove it immediately,
+or choose **Revoke access for all devices**. A browser can only sign itself out. Access expires
+after 90 days without activity. Switching web access off disconnects everyone but keeps pairings.
 
 Web access is off by default. The server answers only on the TV's home network address
 (port 8787) and only to private addresses, and refuses other sites' requests. Each paired device
 keeps a key in an HttpOnly cookie; the TV stores only its SHA-256 hash and lists the devices so any of
 them can be removed. A PIN exists only while the pairing dialog is open, pairs one device, and
-locks after five wrong tries until the dialog is opened again. Turn web access off in the same
-place to stop the server.
+locks after five wrong tries until the dialog is opened again.
 
 The page uses plain HTTP, because the TV has no certificate a browser would trust and a
 self-signed one would show a warning on every new device. Anyone who can read your home network's
@@ -399,7 +412,7 @@ checksum-pinned SDL-webOS library; both downloads are cached under `.build/`.
 Output:
 
 ```text
-dist/com.ecklf.luma_3.14.0_arm.ipk
+dist/com.ecklf.luma_3.17.0_arm.ipk
 dist/sha256sums
 dist/repo.json
 dist/app-icon-large.png
@@ -411,6 +424,10 @@ Channel must be elevated; on webOS 26 use **0.8.0-rc1 or newer** for its `lunabu
 
 The native package uses **`com.ecklf.luma`**. Preferences are stored in local JSON files
 separately for each installation.
+
+On webOS 4, Luma defaults to full redraw to avoid reported UI flashing on older drivers.
+If another TV shows flashing or stale UI regions, a saved `partial_redraw: false` override
+is available. See [partial redraw troubleshooting](development.md#partial-redraw) for details.
 
 Wait for installation success; Ctrl+C closes an ongoing subscription. Fully close and reopen
 Luma after updating. The [development guide](development.md#tv-startup-diagnostics) has a jailed

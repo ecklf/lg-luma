@@ -374,6 +374,10 @@ pub fn strings(language: Language) -> serde_json::Value {
 
 /// Page labels and the message keys the TV uses for the same words.
 const LABELS: &[(&str, &str)] = &[
+    ("homeScreen", "webHomeScreen"),
+    ("homeScreenIos", "webHomeScreenIos"),
+    ("homeScreenAndroid", "webHomeScreenAndroid"),
+    ("done", "done"),
     ("apps", "apps"),
     ("favorites", "favorites"),
     ("addFavorite", "addFavorite"),
@@ -414,16 +418,13 @@ const LABELS: &[(&str, &str)] = &[
     ("keyboardHint", "webKeyboardHint"),
     ("undo", "webUndo"),
     ("photoDeleted", "webPhotoDeleted"),
-    ("deviceRemoved", "webDeviceRemovedUndo"),
+    ("keepUrl", "webKeepUrl"),
     ("favoriteRemoved", "webFavoriteRemoved"),
     ("uploadingCount", "webUploadingCount"),
     ("photosAdded", "webPhotosAdded"),
     ("refreshApps", "refreshApps"),
     ("refreshNotice", "refreshNotice"),
     ("resetIconCache", "resetIconCache"),
-    ("webAccess", "webAccess"),
-    ("thisDevice", "webThisDevice"),
-    ("remove", "webRemove"),
     ("cancel", "cancel"),
     ("general", "interface"),
     ("background", "background"),
@@ -547,7 +548,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "library": catalog.library,
         "inputs": catalog.inputs,
         "weatherLocation": catalog.weather_location,
-        "tiles": catalog.tiles,
+        "tiles": catalog.tiles.iter().map(|tile| serde_json::json!({
+            "id": tile.id, "title": tile.title, "method": tile.method, "icon": tile.icon,
+        })).collect::<Vec<_>>(),
         "tileIcons": crate::model::TILE_ICONS
             .iter()
             .map(|(icon, name)| serde_json::json!({ "id": icon, "name": t(name) }))

@@ -26,10 +26,11 @@ fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
 }
 
 fn next_event(service: &Service) -> Event {
-    service
+    let delivery = service
         .receiver
         .recv_timeout(Duration::from_secs(5))
-        .expect("web access event")
+        .expect("web access event");
+    service.accept(delivery).expect("authorized event")
 }
 
 fn pairing(service: &Service) -> Pairing {
@@ -64,7 +65,9 @@ fn cookie_must_match_a_stored_key_hash() {
             id: "abc".into(),
             name: "Phone".into(),
             hash: key_hash("secret"),
-            paired: 0,
+            paired: unix_now(),
+            last_seen: 0,
+            last_ip: None,
         }],
         ..Shared::default()
     };
@@ -80,6 +83,15 @@ fn cookie_must_match_a_stored_key_hash() {
     assert!(device(&request("luma_device=xyz.secret"), &devices).is_none());
     assert!(device(&request("luma_device=abc"), &devices).is_none());
     // A request still arriving when web access is turned off is no longer trusted.
+    devices.devices[0].paired = unix_now() - INACTIVITY;
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_none());
+    devices.devices[0].last_seen = unix_now();
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_some());
+    // A file cannot serve as a parent directory. Failure must not falsely report success.
+    let invalid = std::env::current_exe().unwrap().join("devices.json");
+    assert!(devices.revoke(&invalid, None, None).is_err());
+    assert_eq!(devices.devices.len(), 1);
+    assert!(!devices.devices_changed);
     devices.enabled = false;
     assert!(device(&request("luma_device=abc.secret"), &devices).is_none());
 }
@@ -142,8 +154,23 @@ fn pairs_once_and_then_changes_settings() {
     let first = pairing(&service);
     assert!(first.session.url.ends_with(&format!("/#pin={}", first.pin)));
 
-    // Unpaired devices only get the page and a request to pair.
-    assert_eq!(get("/", "").0, 200);
+    // Mobile launchers can fetch metadata without the browser cookie. A shortcut
+    // must reopen the plain address rather than replay the pairing fragment.
+    let (status, headers, _) = get("/", "");
+    assert_eq!(status, 200);
+    assert!(headers.contains("manifest-src 'self'"));
+    let (status, headers, body) = get("/manifest.webmanifest", "");
+    assert_eq!(status, 200);
+    assert!(headers.contains("application/manifest+json"));
+    let manifest: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(manifest["start_url"], "/");
+    for path in ["/icon-180.png", "/icon-192.png", "/icon-512.png"] {
+        let (status, headers, _) = get(path, "");
+        assert_eq!(status, 200);
+        assert!(headers.contains("Content-Type: image/png"));
+    }
+
+    // Unpaired browsers are still asked to pair for settings.
     let (status, _, body) = get("/api/settings", "");
     assert_eq!(status, 401);
     assert!(body.contains("\"pair\":true"));
@@ -292,6 +319,12 @@ fn pairs_once_and_then_changes_settings() {
     }
 
     // The live preview is drawn by the launcher thread; an unchanged scene is not drawn again.
+    assert_eq!(get("/api/preview.jpg", "").0, 401);
+    assert_eq!(post("/api/key", "", r#"{"key":"ok"}"#).0, 401);
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 422);
+    assert_eq!(post("/api/tap", &cookie, r#"{"x":-1,"y":0}"#).0, 422);
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"back"}"#).0, 200);
+    assert!(matches!(next_event(&service), Event::Key("back")));
     let ask = |known: &str, answer: Frame| {
         // Past the shared check interval, so the server asks the launcher again.
         thread::sleep(PREVIEW_CHECK);
@@ -420,10 +453,7 @@ fn pairs_once_and_then_changes_settings() {
         let (status, head, _) = page.join().unwrap();
         assert!(status == 200 && head.contains("X-Luma-Frame: 10"));
     }
-    assert!(
-        !matches!(service.receiver.try_recv(), Ok(Event::Preview { .. })),
-        "one capture for both pages"
-    );
+    assert!(service.next_event().is_none(), "one capture for both pages");
 
     let mut changed = settings.clone();
     changed.hour_24 = true;
@@ -502,6 +532,21 @@ fn pairs_once_and_then_changes_settings() {
         }
     };
     assert_eq!(tiles.len(), 1);
+    assert!(!body.contains("/api/webhook/x"));
+    assert!(!get("/api/settings", &cookie).2.contains("/api/webhook/x"));
+    let mut renamed = serde_json::from_str::<serde_json::Value>(tile).unwrap();
+    renamed["id"] = tiles[0].id.clone().into();
+    renamed["url"] = "".into();
+    renamed["title"] = "Hall".into();
+    assert_eq!(
+        post("/api/tiles/save", &cookie, &renamed.to_string()).0,
+        200
+    );
+    let Event::Tiles(edited) = next_event(&service) else {
+        panic!("expected tiles")
+    };
+    assert_eq!(edited[0].url, tiles[0].url);
+    assert_eq!(edited[0].title, "Hall");
     assert!(body.contains(&format!("\"id\":\"{}\"", tiles[0].id)));
     let bad = r#"{"id":"","title":"Bad","url":"ftp://x","method":"POST","icon":""}"#;
     assert_eq!(post("/api/tiles/save", &cookie, bad).0, 422);
@@ -529,13 +574,19 @@ fn pairs_once_and_then_changes_settings() {
         thread::spawn(move || upload(&cookie, "image/jpeg"))
     };
     let id = "custom-0123456789abcdef0123456789abcdef".to_owned();
-    loop {
-        if let Event::Photo { bytes, reply } = next_event(&service) {
+    let upload_valid = loop {
+        if let Event::Photo {
+            bytes,
+            valid,
+            reply,
+        } = next_event(&service)
+        {
+            assert!(valid());
             assert_eq!(bytes, b"jpeg");
             reply.send(Ok(id.clone())).unwrap();
-            break;
+            break valid;
         }
-    }
+    };
     let mut with_photo = catalog.clone();
     with_photo
         .backgrounds
@@ -554,11 +605,11 @@ fn pairs_once_and_then_changes_settings() {
         422
     );
 
-    // System actions are a fixed set; the page sees the paired devices with itself marked.
+    // System actions are a fixed set; the page cannot enumerate or revoke other devices.
     assert_eq!(post("/api/action", &cookie, r#"{"action":"quit"}"#).0, 422);
     let (status, _, body) = post("/api/action", &cookie, r#"{"action":"refresh"}"#);
     assert_eq!(status, 200);
-    assert!(body.contains("\"this\":true"));
+    assert!(!body.contains("\"devices\""));
     loop {
         if let Event::Action(action) = next_event(&service) {
             assert_eq!(action, "refresh");
@@ -567,7 +618,7 @@ fn pairs_once_and_then_changes_settings() {
     }
     assert_eq!(
         post("/api/devices/remove", &cookie, r#"{"id":"nope"}"#).0,
-        422
+        404
     );
 
     // Unknown fields cannot reach other preferences.
@@ -593,38 +644,87 @@ fn pairs_once_and_then_changes_settings() {
     assert!(!String::from_utf8_lossy(&reply).starts_with("HTTP/1.1 200"));
     assert!(service.receiver.try_recv().is_err());
     service.sync(true, false, &settings, &catalog);
+    assert!(
+        !upload_valid(),
+        "re-enabling cannot revive an earlier upload"
+    );
     thread::sleep(Duration::from_millis(400));
 
-    // Removing the device on the TV ends its access at once, also for a preview that waits.
-    thread::sleep(PREVIEW_CHECK);
-    let waiting = {
-        let cookie = cookie.clone();
-        thread::spawn(move || get("/api/preview.jpg?known=10&wait=1", &cookie))
+    // Leave a long poll waiting for its frame during revocation, alongside an upload.
+    let mut waiting = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    waiting
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(waiting, "GET /api/preview.jpg?known=10&wait=1 HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n").unwrap();
+    let Event::Preview { reply: capture, .. } = next_event(&service) else {
+        panic!("expected preview")
     };
-    // Answers the launcher's preview requests with an unchanged scene; true once one came.
-    let unchanged = |service: &Service| {
-        let Ok(Event::Preview { reply, .. }) =
-            service.receiver.recv_timeout(Duration::from_millis(50))
-        else {
-            return false;
-        };
-        let frame = Frame {
-            key: 10,
-            on_screen: true,
-            image: None,
-        };
-        reply.send(Ok(frame)).unwrap();
-        true
-    };
-    // The page is waiting once the server has asked the launcher.
-    while !unchanged(&service) {}
     let id = service.devices()[0].id.clone();
-    assert!(service.forget(&id).is_some());
-    while !waiting.is_finished() {
-        unchanged(&service);
+    let mut pending = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    pending
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(pending, "POST /api/photo HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nj").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !service.shared.lock().unwrap().uploading {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(waiting.join().unwrap().0, 401);
+    assert_eq!(upload(&cookie, "image/jpeg").0, 503);
+    assert_eq!(
+        service.devices()[0].last_ip,
+        Some("127.0.0.1".parse().unwrap())
+    );
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"ok"}"#).0, 200);
+    service.forget(Some(&id)).unwrap();
+    assert_eq!(waiting.read(&mut [0]).unwrap(), 0);
+    drop(capture);
+    assert!(load_devices(&path).is_empty());
+    assert_eq!(pending.read(&mut [0]).unwrap(), 0);
+    assert!(service.next_event().is_none());
     assert_eq!(get("/api/settings", &cookie).0, 401);
+
+    // A browser can forget itself, but not another device. Revoking all invalidates
+    // queued operations as well as future requests, and survives a restart.
+    let mut pair_another = || {
+        service.sync(true, true, &settings, &catalog);
+        let code = pairing(&service).pin;
+        let (status, head, _) = post("/api/pair", "", &format!(r#"{{"pin":"{code}"}}"#));
+        assert_eq!(status, 200);
+        assert!(matches!(next_event(&service), Event::Paired(_)));
+        service.sync(true, false, &settings, &catalog);
+        head.lines()
+            .find_map(|line| line.strip_prefix("Set-Cookie: "))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let first = pair_another();
+    let second = pair_another();
+    let other = service.devices()[1].id.clone();
+    assert_eq!(
+        post(
+            "/api/devices/remove",
+            &first,
+            &format!(r#"{{"id":"{other}"}}"#)
+        )
+        .0,
+        404
+    );
+    assert_eq!(post("/api/forget", &first, "{}").0, 200);
+    assert_eq!(get("/api/settings", &first).0, 401);
+    assert_eq!(get("/api/settings", &second).0, 200);
+    assert_eq!(load_devices(&path).len(), 1);
+    assert_eq!(
+        post("/api/action", &second, r#"{"action":"refresh"}"#).0,
+        200
+    );
+    service.forget(None).unwrap();
+    assert!(service.next_event().is_none());
+    assert_eq!(get("/api/settings", &second).0, 401);
+    assert!(load_devices(&path).is_empty());
 
     // Turning web access off closes the server.
     service.sync(false, false, &settings, &catalog);

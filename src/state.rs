@@ -151,6 +151,7 @@ pub enum Target {
     WebAccessToggle,
     WebAccessPair,
     WebAccessDevice(String),
+    WebAccessRevokeAll,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -192,6 +193,7 @@ pub enum Overlay {
     Recents { restore: Target },
     Keyboard,
     SystemKeyboard,
+    HardwareKeyboard,
     WallpaperUpload,
     TileEditor,
     WebAccessPair,
@@ -325,12 +327,14 @@ pub struct State {
     /// Paired phones and computers, as the web access worker last reported them.
     pub web_devices: Vec<crate::web_access::Device>,
     /// Devices removed in Settings, for the main loop to revoke.
-    pub forget_web_devices: Vec<String>,
+    pub forget_web_devices: Vec<Option<String>>,
     /// Luma update (Settings → System), driven by the update worker.
     pub update: crate::update::InstallStatus,
     pub panel_started: Option<Instant>,
     pub weather: weather::Weather,
     pub keyboard_field: TextField,
+    pub hardware_keyboard_connected: bool,
+    pub text_editor: crate::text_input::Editor,
     pub input_name: String,
     pub recents: crate::recents::Recents,
     pub tv_input: TvInput,
@@ -400,10 +404,27 @@ impl State {
                 .map(|_| weather::Weather::default())
                 .collect(),
             keyboard_field: TextField::Apps,
+            hardware_keyboard_connected: false,
+            text_editor: crate::text_input::Editor::default(),
             input_name: String::new(),
             recents: crate::recents::Recents::default(),
             tv_input: TvInput::Unknown,
         }
+    }
+
+    pub fn update_web_devices(&mut self, devices: Vec<crate::web_access::Device>) {
+        let lost_focus = match &self.focus {
+            Target::WebAccessDevice(id) => !devices.iter().any(|d| d.id == *id),
+            Target::WebAccessRevokeAll => devices.is_empty(),
+            _ => false,
+        };
+        if lost_focus {
+            self.focus = Target::WebAccessPair;
+            self.scroll = 0.;
+            self.pressed = None;
+        }
+        self.web_devices = devices;
+        self.dirty |= self.subpage == Some(Subpage::WebAccess);
     }
 
     pub fn notify(&mut self, text: impl Into<String>) {
@@ -899,20 +920,23 @@ impl State {
             .map(|control| control.target.clone())
     }
 
-    /// Returns whether this wheel event scrolled favorites, so a pending card press is cancelled.
+    /// Returns whether wheel input moved favorites or changed pages, cancelling a card press.
     pub fn wheel_scroll(
         &mut self,
         controls: &[Control],
         position: Option<(f32, f32)>,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
     ) -> bool {
+        if self.overlay.is_some() || !x.is_finite() || !y.is_finite() || (x == 0. && y == 0.) {
+            return false;
+        }
         if self.page == Page::Settings
             && self.subpage == Some(Subpage::Attributions)
             && self.overlay.is_none()
         {
             if position.is_none_or(|(x, y)| self.attributions_viewport().contains(x, y)) {
-                self.scroll_attributions(controls, -y as f32 * 90.);
+                self.scroll_attributions(controls, -y * 90.);
                 self.pointer = true;
             }
             return false;
@@ -937,10 +961,26 @@ impl State {
                             && control.rect.contains(x, y)
                     })
             });
-        let favorites =
-            (self.page == Page::Home || self.page == Page::Apps) && (x != 0 || over_favorites);
+        let favorites = (self.page == Page::Home || self.page == Page::Apps)
+            && (x != 0. || (over_favorites && self.dock_apps().len() > HOME_DOCK_SLOTS));
         if favorites {
-            self.scroll_favorites((if x != 0 { x } else { -y }) as f32 * HOME_TILE_PITCH);
+            self.scroll_favorites((if x != 0. { x } else { -y }) * HOME_TILE_PITCH);
+        } else if self.page == Page::Home {
+            if y < 0.
+                && position.is_none_or(|(x, y)| self.content_viewport().contains(x, y))
+                && !self.drawer_apps().is_empty()
+            {
+                self.open(1);
+                self.focus = self.first_content();
+                self.pointer = true;
+                return true;
+            }
+            return false;
+        } else if self.page == Page::Apps && self.scroll == 0. && y > 0. {
+            self.open(0);
+            self.focus = self.first_content();
+            self.pointer = true;
+            return true;
         } else {
             let bottom = self.scroll_bottom();
             let max = controls
@@ -950,7 +990,7 @@ impl State {
                 })
                 .map(|c| c.rect.y + c.rect.h + self.scroll - bottom)
                 .fold(0., f32::max);
-            self.scroll = (self.scroll - y as f32 * 90.).clamp(0., max.max(0.));
+            self.scroll = (self.scroll - y * 90.).clamp(0., max.max(0.));
         }
         self.pointer = true;
         self.dirty = true;
@@ -1317,10 +1357,70 @@ impl State {
         vec![Effect::DeleteWallpaper(id.to_owned())]
     }
 
+    pub fn web_private(&self) -> bool {
+        matches!(self.subpage, Some(Subpage::WebAccess | Subpage::Shortcuts))
+            || matches!(
+                self.overlay,
+                Some(
+                    Overlay::WebAccessPair
+                        | Overlay::TileEditor
+                        | Overlay::WallpaperUpload
+                        | Overlay::Delete { .. }
+                )
+            )
+    }
+
+    fn web_selectable(target: &Target) -> bool {
+        !matches!(
+            target,
+            Target::Setting(WEB_ACCESS_SETTING)
+                | Target::Widget(2)
+                | Target::UploadWallpaper
+                | Target::TileEditor
+                | Target::WebAccessToggle
+                | Target::WebAccessPair
+                | Target::WebAccessDevice(_)
+                | Target::WebAccessRevokeAll
+                | Target::Option(2)
+                | Target::ConfirmDelete
+        )
+    }
+
+    pub fn web_key(&mut self, key: &str, controls: &[Control]) -> Vec<Effect> {
+        if self.web_private() {
+            return vec![];
+        }
+        match key {
+            "up" => self.direction(Direction::Up, controls),
+            "down" => self.direction(Direction::Down, controls),
+            "left" => self.direction(Direction::Left, controls),
+            "right" => self.direction(Direction::Right, controls),
+            "ok" if Self::web_selectable(&self.focus) => self.activate(),
+            "back" => self.back(),
+            "home" => self.return_home(),
+            "menu" => {
+                self.options();
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    pub fn web_tap(&mut self, controls: &[Control], x: f32, y: f32) -> Vec<Effect> {
+        if !self.web_private()
+            && let Some(target) = self.hit_test(controls, x, y)
+            && Self::web_selectable(&target)
+        {
+            self.pointer_focus(target);
+            return self.activate();
+        }
+        vec![]
+    }
+
     /// Opens an app or sends a shortcut tile chosen on a paired phone or computer, as selecting
     /// it on Home does.
     pub fn web_launch(&mut self, id: &str) -> Vec<Effect> {
-        if self.launching {
+        if self.launching || self.web_private() {
             return vec![];
         }
         if let Some(tile) = self.preferences.custom_tile(id).cloned() {
@@ -1544,6 +1644,24 @@ impl State {
     }
 
     pub fn direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
+        if self.hardware_editing() {
+            use sdl2::keyboard::{Keycode, Mod};
+            match direction {
+                Direction::Left => {
+                    self.edit_key(Keycode::Left, Mod::NOMOD);
+                    return vec![];
+                }
+                Direction::Right => {
+                    self.edit_key(Keycode::Right, Mod::NOMOD);
+                    return vec![];
+                }
+                Direction::Up | Direction::Down => {
+                    let mut pending = self.finish_text_input();
+                    pending.extend(self.direction(direction, controls));
+                    return pending;
+                }
+            }
+        }
         self.pointer = false;
         self.dirty = true;
         if self.recents_open() {
@@ -2008,6 +2126,7 @@ impl State {
                     | Target::WebAccessToggle
                     | Target::WebAccessPair
                     | Target::WebAccessDevice(_)
+                    | Target::WebAccessRevokeAll
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
@@ -2524,6 +2643,23 @@ impl State {
     }
 
     pub fn text(&mut self, text: &str) {
+        if !text.chars().any(|ch| !ch.is_control()) {
+            return;
+        }
+        if !self.text_input_active() {
+            self.use_hardware_keyboard();
+        }
+        if self.hardware_editing() {
+            let mut draft = self.editing_text().to_owned();
+            let limit = if matches!(self.keyboard_field, TextField::Location | TextField::Apps) {
+                120
+            } else {
+                INPUT_NAME_LIMIT
+            };
+            self.text_editor.insert(&mut draft, text, limit);
+            self.set_editing_text(draft);
+            return;
+        }
         if self.text_input_active() {
             if self.keyboard_field == TextField::Location {
                 let mut query = self.weather.query.clone();
@@ -2560,6 +2696,13 @@ impl State {
     }
 
     pub fn delete(&mut self) {
+        if self.hardware_editing() {
+            self.edit_key(
+                sdl2::keyboard::Keycode::Backspace,
+                sdl2::keyboard::Mod::NOMOD,
+            );
+            return;
+        }
         if self.text_input_active() {
             if self.keyboard_field == TextField::Location {
                 let mut query = self.weather.query.clone();
@@ -2580,8 +2723,112 @@ impl State {
     pub fn text_input_active(&self) -> bool {
         matches!(
             self.overlay,
-            Some(Overlay::Keyboard | Overlay::SystemKeyboard)
+            Some(Overlay::Keyboard | Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
         )
+    }
+
+    pub fn hardware_editing(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::HardwareKeyboard))
+    }
+
+    pub fn focused_text_field(&self) -> Option<TextField> {
+        if self.overlay.is_some() {
+            return None;
+        }
+        match self.focus {
+            Target::WeatherQuery => Some(TextField::Location),
+            Target::InputRename => Some(TextField::InputName),
+            Target::GreetingName => Some(TextField::GreetingName),
+            Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
+            Target::Search => Some(TextField::Apps),
+            _ => None,
+        }
+    }
+
+    pub fn use_hardware_keyboard(&mut self) -> bool {
+        if self.hardware_editing() {
+            return true;
+        }
+        if !self.text_input_active() {
+            let Some(field) = self.focused_text_field() else {
+                return false;
+            };
+            self.keyboard_field = field;
+            self.input_name = match field {
+                TextField::GreetingName => self.preferences.greeting_name.clone(),
+                TextField::InputName => {
+                    if let Some(Subpage::Input(id)) = &self.subpage {
+                        self.preferences
+                            .input_names
+                            .get(id)
+                            .cloned()
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    }
+                }
+                TextField::Market(kind) => crate::markets::settings(&self.preferences, kind)
+                    .symbol
+                    .clone(),
+                _ => String::new(),
+            };
+        }
+        self.overlay = Some(Overlay::HardwareKeyboard);
+        self.panel_started = None;
+        self.pointer = false;
+        self.hover = None;
+        self.text_editor = crate::text_input::Editor::at_end(self.editing_text());
+        self.dirty = true;
+        true
+    }
+
+    fn set_editing_text(&mut self, text: String) {
+        match self.keyboard_field {
+            TextField::Location => self.weather.edit(text),
+            TextField::Apps => {
+                self.query = text;
+                self.scroll = 0.;
+            }
+            _ => self.input_name = text,
+        }
+        self.dirty = true;
+    }
+
+    pub fn edit_key(
+        &mut self,
+        key: sdl2::keyboard::Keycode,
+        modifiers: sdl2::keyboard::Mod,
+    ) -> bool {
+        if !self.hardware_editing() {
+            return false;
+        }
+        let mut text = self.editing_text().to_owned();
+        if !self.text_editor.key(&mut text, key, modifiers) {
+            return false;
+        }
+        // Moving the caret should not restart a weather search/debounce.
+        if text != self.editing_text() {
+            self.set_editing_text(text);
+        }
+        self.dirty = true;
+        true
+    }
+
+    pub fn editing_display(&self) -> String {
+        if self.hardware_editing() {
+            self.text_editor.display(self.editing_text())
+        } else {
+            format!("{}|", self.editing_text())
+        }
+    }
+
+    pub fn submit_hardware_text(&mut self) -> Vec<Effect> {
+        let location = self.hardware_editing() && self.keyboard_field == TextField::Location;
+        let mut pending = self.finish_text_input();
+        if location {
+            pending.extend(self.activate());
+        }
+        pending
     }
 
     pub fn finish_text_input(&mut self) -> Vec<Effect> {
@@ -3053,6 +3300,20 @@ impl State {
     }
     pub fn open_keyboard(&mut self, field: TextField) {
         self.keyboard_field = field;
+        // Pointer activation explicitly requests the on-screen keyboard, even
+        // with a hardware keyboard connected. Keyboard navigation stays inline.
+        if self.hardware_keyboard_connected && !self.pointer {
+            self.focus = match field {
+                TextField::Location => Target::WeatherQuery,
+                TextField::InputName => Target::InputRename,
+                TextField::GreetingName => Target::GreetingName,
+                TextField::Market(kind) => Target::MarketSymbol(kind),
+                TextField::Apps => Target::Search,
+            };
+            self.overlay = None;
+            self.use_hardware_keyboard();
+            return;
+        }
         if matches!(
             field,
             TextField::InputName | TextField::GreetingName | TextField::Market(_)
@@ -3179,23 +3440,8 @@ impl State {
                 self.pressed = None;
                 return effects;
             }
-            Target::WebAccessDevice(id) => {
-                if let Some(index) = self.web_devices.iter().position(|device| device.id == id) {
-                    let device = self.web_devices.remove(index);
-                    self.forget_web_devices.push(device.id);
-                    self.notify(
-                        self.preferences
-                            .language
-                            .format("webAccessRemoved", &[("device", &device.name)]),
-                    );
-                    self.focus = self
-                        .web_devices
-                        .get(index.min(self.web_devices.len().saturating_sub(1)))
-                        .map_or(Target::WebAccessPair, |device| {
-                            Target::WebAccessDevice(device.id.clone())
-                        });
-                }
-            }
+            Target::WebAccessDevice(id) => self.forget_web_devices.push(Some(id)),
+            Target::WebAccessRevokeAll => self.forget_web_devices.push(None),
             Target::TvSettings => {
                 if matches!(self.overlay, Some(Overlay::Settings)) {
                     self.back();
