@@ -967,6 +967,22 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 include_bytes!("../assets/web-access/app.js"),
             ),
             "/luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
+            "/manifest.webmanifest" => (
+                "application/manifest+json",
+                include_bytes!("../assets/web-access/manifest.webmanifest"),
+            ),
+            "/icon-180.png" => (
+                "image/png",
+                include_bytes!("../assets/web-access/icon-180.png"),
+            ),
+            "/icon-192.png" => (
+                "image/png",
+                include_bytes!("../assets/web-access/icon-192.png"),
+            ),
+            "/icon-512.png" => (
+                "image/png",
+                include_bytes!("../assets/web-access/icon-512.png"),
+            ),
             // Luma's own interface icons for the page's buttons.
             "/icon/heart.svg" => (
                 "image/svg+xml",

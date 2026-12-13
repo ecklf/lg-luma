@@ -355,6 +355,12 @@ Change Luma from a phone or computer browser instead of the remote. Open
 shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
 whenever Luma runs, also while another app is in front.
 
+For a Home Screen shortcut, open the paired page in **Safari** on iPhone or iPad and tap
+**Share → Add to Home Screen → Add**. In **Chrome** on Android, open the top-right menu,
+choose **Add to Home screen** and confirm. The guide stays available under **System** after
+you dismiss it. Depending on the browser, the shortcut may open a normal tab or ask you to
+pair again. If the TV’s network address changes, save the new address instead.
+
 The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
 **Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
 photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)

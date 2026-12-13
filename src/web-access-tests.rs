@@ -154,8 +154,23 @@ fn pairs_once_and_then_changes_settings() {
     let first = pairing(&service);
     assert!(first.session.url.ends_with(&format!("/#pin={}", first.pin)));
 
-    // Unpaired devices only get the page and a request to pair.
-    assert_eq!(get("/", "").0, 200);
+    // Mobile launchers can fetch metadata without the browser cookie. A shortcut
+    // must reopen the plain address rather than replay the pairing fragment.
+    let (status, headers, _) = get("/", "");
+    assert_eq!(status, 200);
+    assert!(headers.contains("manifest-src 'self'"));
+    let (status, headers, body) = get("/manifest.webmanifest", "");
+    assert_eq!(status, 200);
+    assert!(headers.contains("application/manifest+json"));
+    let manifest: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(manifest["start_url"], "/");
+    for path in ["/icon-180.png", "/icon-192.png", "/icon-512.png"] {
+        let (status, headers, _) = get(path, "");
+        assert_eq!(status, 200);
+        assert!(headers.contains("Content-Type: image/png"));
+    }
+
+    // Unpaired browsers are still asked to pair for settings.
     let (status, _, body) = get("/api/settings", "");
     assert_eq!(status, 401);
     assert!(body.contains("\"pair\":true"));

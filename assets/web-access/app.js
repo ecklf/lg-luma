@@ -5,11 +5,13 @@ const status = element('status');
 let state;
 let strings = {};
 let tab = 'general';
+let homeGuideDismissed = false;
 let queue = Promise.resolve();
 let statusTimer;
 
 try {
   tab = localStorage.getItem('luma-tab') || tab;
+  homeGuideDismissed = localStorage.getItem('luma-home-guide') === 'dismissed';
 } catch {
   // Storage can be unavailable in private windows; the first tab is fine then.
 }
@@ -339,6 +341,43 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') finishUndo();
 });
 
+// A local HTTP page may only support a shortcut. Use the browser's own menu,
+// and never copy the pairing PIN or device key into a launch URL.
+function homeScreenGuide() {
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) return null;
+  const ios =
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (!ios && !/Android/.test(navigator.userAgent)) return null;
+
+  const l = state.labels;
+  const card = create('aside', 'row home-guide');
+  const icon = create('img');
+  icon.src = '/icon-180.png';
+  icon.alt = '';
+  const copy = create('div');
+  copy.append(
+    create('h2', '', l.homeScreen),
+    create('p', 'muted', ios ? l.homeScreenIos : l.homeScreenAndroid),
+  );
+  card.append(icon, copy);
+  if (!homeGuideDismissed) {
+    const done = create('button', 'pill-button strong', l.done);
+    done.type = 'button';
+    done.addEventListener('click', () => {
+      homeGuideDismissed = true;
+      try {
+        localStorage.setItem('luma-home-guide', 'dismissed');
+      } catch {
+        // Keep it dismissed for this visit when browser storage is disabled.
+      }
+      render();
+    });
+    card.append(done);
+  }
+  return card;
+}
+
 function systemSection() {
   const l = state.labels;
   const system = state.system;
@@ -564,8 +603,11 @@ const SHEET = {
   pitch: [376, 210],
 };
 const sheets = new Map();
+const loadingSheets = new Set();
 
 async function loadSheet(page, again = true) {
+  if (loadingSheets.has(page)) return;
+  loadingSheets.add(page);
   const known = sheets.get(page)?.frame ?? '';
   try {
     const response = await fetch(`api/apps.jpg?page=${page}&known=${known}`, { cache: 'no-store' });
@@ -580,6 +622,8 @@ async function loadSheet(page, again = true) {
     }
   } catch {
     // Tiles stay as plain cards; the next visit asks again.
+  } finally {
+    loadingSheets.delete(page);
   }
   // Icons decode in the background on the TV; pick up late ones.
   if (again) setTimeout(() => loadSheet(page, false), 2500);
@@ -1505,10 +1549,12 @@ function group(heading, ...rows) {
   return section;
 }
 
+// Build only the current tab. Fetching every app sheet and wallpaper up front
+// can crowd out the guide and other visible assets on the TV's bounded server.
 function sections() {
   const l = state.labels;
   return {
-    general: [
+    general: () => [
       group(l.clock, choiceRow('hour_24', l.clockFormat), choiceRow('show_seconds', l.timeFormat)),
       group(
         null,
@@ -1525,15 +1571,15 @@ function sections() {
         toggleRow('smooth_drawer_fade', l.smoothDrawerFade),
       ),
     ],
-    apps: appsSection(),
+    apps: appsSection,
     ...(state.inputs.length
-      ? { inputs: state.inputs.map(inputCard).map((card) => group(null, card)) }
+      ? { inputs: () => state.inputs.map(inputCard).map((card) => group(null, card)) }
       : {}),
-    background: [
+    background: () => [
       group(null, wallpapers()),
       group(null, gradientRow(), toggleRow('wallpaper_cycle', l.wallpaperCycle)),
     ],
-    widgets: [
+    widgets: () => [
       group(l.widgetPosition, widgetGrid()),
       group(
         l.greeting,
@@ -1556,7 +1602,7 @@ function sections() {
       ...widgetCards(),
       group(l.shortcuts, ...tileRows()),
     ],
-    system: systemSection(),
+    system: systemSection,
   };
 }
 
@@ -1579,7 +1625,7 @@ document.fonts?.ready.then(() => {
 function render() {
   const l = state.labels;
   const all = sections();
-  if (!all[tab]) tab = 'general';
+  if (!Object.hasOwn(all, tab)) tab = 'general';
   const tabs = element('tabs');
   tabs.replaceChildren(
     ...Object.keys(all).map((key) => {
@@ -1600,7 +1646,13 @@ function render() {
     }),
   );
   fitTabs();
-  element('sections').replaceChildren(...all[tab]);
+  const rows = all[tab]();
+  if (!homeGuideDismissed || tab === 'system') {
+    const guide = homeScreenGuide();
+    if (guide && homeGuideDismissed) rows.push(guide);
+    else if (guide) rows.unshift(guide);
+  }
+  element('sections').replaceChildren(...rows);
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
   element('backdrop').style.backgroundImage =
