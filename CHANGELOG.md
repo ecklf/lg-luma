@@ -1,5 +1,16 @@
 # lg-luma
 
+## 3.17.0
+
+### Minor Changes
+
+- ad63d9f: Add web access: pair a phone or computer once in **Settings → System → Phone & computer**, then change Luma from its browser without the remote. The page looks like Luma and covers General, Apps, Inputs, Background (including your own photos), Widgets and System. Web access is off by default, works only on the home network, and paired devices can be removed on the TV at any time.
+
+### Patch Changes
+
+- 2bde95a: Remove the Home takeover compositor boot logo and spinner to avoid alternating LG/Luma startup screens and unwanted QuickStart+ logos. Preserve early startup and the optional input policy. Existing takeover installations should rerun the updated package's home.sh enable and reboot to replace the copied filter.
+- bb1f97a: Default to full redraw on webOS 4 to work around reported UI flashing on older drivers. Add a persistent partial_redraw override for normal app launches, while preserving the LUMA_PARTIAL=0 diagnostic switch.
+
 ## 3.16.0
 
 ### Minor Changes
