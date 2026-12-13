@@ -259,7 +259,7 @@ fn typed_text_is_not_sent_twice_when_the_reply_is_lost() {
     let mut service = Service::at(address, key.clone(), true);
     service.set_enabled(true);
     assert_eq!(next_status(&service), Status::Ready);
-    service.send(Command::Text("hello".into()));
+    service.send(Command::Text("hello".into()), None);
     assert!(tv.join().unwrap(), "the text was sent again");
     let _ = std::fs::remove_file(key);
 }
@@ -270,6 +270,6 @@ fn commands_wait_in_a_bounded_queue() {
     let service = Service::at(address, key, false);
     // However far behind the TV's interface is, sending never holds up the launcher.
     for _ in 0..QUEUE * 4 {
-        service.send(Command::Button("UP"));
+        service.send(Command::Button("UP"), None);
     }
 }

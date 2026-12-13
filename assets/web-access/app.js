@@ -5,11 +5,13 @@ const status = element('status');
 let state;
 let strings = {};
 let tab = 'general';
+let homeGuideDismissed = false;
 let queue = Promise.resolve();
 let statusTimer;
 
 try {
   tab = localStorage.getItem('luma-tab') || tab;
+  homeGuideDismissed = localStorage.getItem('luma-home-guide') === 'dismissed';
 } catch {
   // Storage can be unavailable in private windows; the first tab is fine then.
 }
@@ -90,7 +92,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let previewUrl;
 let previewFrame = '';
 let previewRunning = false;
-let previewOnScreen = true;
+let previewOnScreen = false;
+
+function clearPreview() {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = undefined;
+  previewFrame = '';
+  previewOnScreen = false;
+  previewImage.classList.remove('ready');
+  previewImage.removeAttribute('src');
+  showRemote();
+}
 
 async function showFrame(response) {
   const frame = response.headers.get('X-Luma-Frame') || '';
@@ -124,6 +136,11 @@ async function refreshPreview() {
         cache: 'no-store',
         signal: controller.signal,
       });
+      if (response.status === 401) {
+        startPairing();
+        break;
+      }
+      if (response.status === 503) clearPreview();
       if (response.status === 200) await showFrame(response);
       else if (response.status !== 204) throw new Error();
       screen.classList.remove('stale');
@@ -173,7 +190,7 @@ function showRemote() {
   element('key-home').textContent = strings.home ?? '';
   element('key-menu').textContent = strings.options ?? '';
   // With the TV's remote interface every button works in any app; otherwise inside Luma only.
-  const whole = state?.tvRemote === 'ready';
+  const whole = state?.settings.tv_remote && state.tvRemote === 'ready';
   for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button')) {
     button.disabled = !previewOnScreen && !whole;
   }
@@ -190,7 +207,8 @@ function showRemote() {
   showInputs();
   showSleep();
   if (whole && remoteOpen) watchTv();
-  element('key-power').textContent = state?.labels.powerOff ?? '';
+  element('key-power').textContent =
+    powerArmed && whole ? `${state.labels.powerOff}?` : (state?.labels.powerOff ?? '');
   element('tv-text-send').textContent = state?.labels.sendText ?? '';
   element('tv-text-field').placeholder = state?.labels.textPlaceholder ?? '';
   screen.classList.toggle('tappable', remoteOpen && previewOnScreen);
@@ -260,7 +278,7 @@ function watchTv() {
   if (tvWatch) return;
   tv();
   tvWatch = setInterval(() => {
-    const whole = state?.tvRemote === 'ready';
+    const whole = state?.settings.tv_remote && state.tvRemote === 'ready';
     if (!whole || !remoteOpen || document.visibilityState !== 'visible') {
       clearInterval(tvWatch);
       tvWatch = null;
@@ -610,13 +628,6 @@ function runAction(action) {
   });
 }
 
-function pillButton(label, kind, action) {
-  const button = create('button', `pill-button ${kind}`.trim(), label);
-  button.type = 'button';
-  button.addEventListener('click', action);
-  return button;
-}
-
 /* ---------- Undo ---------- */
 
 // Removing something takes effect after a few seconds; until then the toast can bring it back.
@@ -658,20 +669,41 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') finishUndo();
 });
 
-function confirmButton(label, confirm, action) {
-  const button = create('button', 'pill-button danger', label);
-  button.type = 'button';
-  let armed = false;
-  button.addEventListener('click', () => {
-    // A second press confirms.
-    if (!armed) {
-      armed = true;
-      button.textContent = confirm;
-      return;
-    }
-    action();
-  });
-  return button;
+// A local HTTP page may only support a shortcut. Use the browser's own menu,
+// and never copy the pairing PIN or device key into a launch URL.
+function homeScreenGuide() {
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) return null;
+  const ios =
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (!ios && !/Android/.test(navigator.userAgent)) return null;
+
+  const l = state.labels;
+  const card = create('aside', 'row home-guide');
+  const icon = create('img');
+  icon.src = '/icon-180.png';
+  icon.alt = '';
+  const copy = create('div');
+  copy.append(
+    create('h2', '', l.homeScreen),
+    create('p', 'muted', ios ? l.homeScreenIos : l.homeScreenAndroid),
+  );
+  card.append(icon, copy);
+  if (!homeGuideDismissed) {
+    const done = create('button', 'pill-button strong', l.done);
+    done.type = 'button';
+    done.addEventListener('click', () => {
+      homeGuideDismissed = true;
+      try {
+        localStorage.setItem('luma-home-guide', 'dismissed');
+      } catch {
+        // Keep it dismissed for this visit when browser storage is disabled.
+      }
+      render();
+    });
+    card.append(done);
+  }
+  return card;
 }
 
 function systemSection() {
@@ -699,49 +731,6 @@ function systemSection() {
     });
     return row;
   };
-
-  const devices = state.devices
-    .filter((device) => !pendingRemoval.has(device.id))
-    .map((device) => {
-      const row = create('div', 'row inline');
-      const name = create('span', 'title', device.name);
-      if (device.this) name.append(create('small', 'badge', l.thisDevice));
-      const removeNow = () => {
-        queue = queue.then(async () => {
-          try {
-            apply(await call('api/devices/remove', { id: device.id }));
-            message(strings.saved);
-          } catch (error) {
-            if (error instanceof PairingNeeded) {
-              state = undefined;
-              return startPairing(strings.unpaired);
-            }
-            message(error.message, true);
-          }
-        });
-      };
-      // This device signs itself out, which no undo can bring back; it asks first instead.
-      // Another device goes after a few seconds, with time to undo.
-      const remove = device.this
-        ? confirmButton(l.remove, `${l.remove}?`, removeNow)
-        : pillButton(l.remove, 'danger', () => {
-            pendingRemoval.add(device.id);
-            render();
-            undoable(
-              l.deviceRemoved,
-              () => {
-                removeNow();
-                pendingRemoval.delete(device.id);
-              },
-              () => {
-                pendingRemoval.delete(device.id);
-                render();
-              },
-            );
-          });
-      row.append(name, remove);
-      return row;
-    });
 
   // Show as TV input: read once, like the TV's System section; changing it takes a moment.
   if (tab === 'system' && system.tv_input === 'unknown' && !tvInputAsked) {
@@ -778,7 +767,6 @@ function systemSection() {
             }[state.tvRemote] ?? l.tvRemoteHint)
           : l.tvRemoteHint,
       ),
-      ...devices,
     ),
   ];
 }
@@ -787,10 +775,26 @@ let tvInputAsked = false;
 
 // While System is open, follow update checks and refreshes as they run on the TV.
 setInterval(() => {
-  if (state && tab === 'system' && document.visibilityState === 'visible') {
+  if (!state || document.visibilityState !== 'visible') return;
+  if (tab === 'system') {
     call('api/settings')
-      .then(apply)
-      .catch(() => {});
+      .then((result) => {
+        if (state) apply(result);
+      })
+      .catch((error) => {
+        if (state && error instanceof PairingNeeded) startPairing(error.message);
+      });
+  } else if (remoteOpen) {
+    call('api/tv-status')
+      .then(({ enabled, status }) => {
+        if (!state || (state.tvRemote === status && state.settings.tv_remote === enabled)) return;
+        state.tvRemote = status;
+        state.settings.tv_remote = enabled;
+        showRemote();
+      })
+      .catch((error) => {
+        if (state && error instanceof PairingNeeded) startPairing(error.message);
+      });
   }
 }, 3000);
 
@@ -955,8 +959,11 @@ const SHEET = {
   pitch: [376, 210],
 };
 const sheets = new Map();
+const loadingSheets = new Set();
 
 async function loadSheet(page, again = true) {
+  if (loadingSheets.has(page)) return;
+  loadingSheets.add(page);
   const known = sheets.get(page)?.frame ?? '';
   try {
     const response = await fetch(`api/apps.jpg?page=${page}&known=${known}`, { cache: 'no-store' });
@@ -971,6 +978,8 @@ async function loadSheet(page, again = true) {
     }
   } catch {
     // Tiles stay as plain cards; the next visit asks again.
+  } finally {
+    loadingSheets.delete(page);
   }
   // Icons decode in the background on the TV; pick up late ones.
   if (again) setTimeout(() => loadSheet(page, false), 2500);
@@ -1316,7 +1325,7 @@ function tileEditor() {
     inputMode: 'url',
     autocapitalize: 'off',
     spellcheck: false,
-    placeholder: l.tileUrlHint,
+    placeholder: editingTile === 'new' ? l.tileUrlHint : l.keepUrl,
   });
   title.addEventListener('input', () => (tileDraft.title = title.value));
   url.addEventListener('input', () => (tileDraft.url = url.value));
@@ -1376,7 +1385,7 @@ function tileEditor() {
   test.type = 'button';
   test.addEventListener('click', () => {
     const tile = draft();
-    if (!tile.title || !tile.url) return message(l.tileIncomplete, true);
+    if (!tile.title || (!tile.id && !tile.url)) return message(l.tileIncomplete, true);
     tileRequest('api/tiles/send', tile, l.tileSent.replace('{tile}', tile.title));
   });
   extra.append(test);
@@ -1399,7 +1408,7 @@ function tileEditor() {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const tile = draft();
-    if (!tile.title || !tile.url) return message(l.tileIncomplete, true);
+    if (!tile.title || (!tile.id && !tile.url)) return message(l.tileIncomplete, true);
     tileRequest('api/tiles/save', tile, strings.saved);
   });
   form.append(
@@ -1427,14 +1436,11 @@ function tileRows() {
     const row = create('button', 'row tile-row');
     row.type = 'button';
     const text = create('span', 'tile-text');
-    text.append(
-      create('span', 'title', tile.title),
-      create('span', 'muted', `${tile.method} · ${tile.url}`),
-    );
+    text.append(create('span', 'title', tile.title), create('span', 'muted', tile.method));
     row.append(tileGlyph(tile.icon), text);
     row.addEventListener('click', () => {
       editingTile = tile.id;
-      tileDraft = { ...tile, icon: tile.icon || state.tileIcons[0].id };
+      tileDraft = { ...tile, url: '', icon: tile.icon || state.tileIcons[0].id };
       render();
     });
     rows.push(row);
@@ -1906,10 +1912,12 @@ function group(heading, ...rows) {
   return section;
 }
 
+// Build only the current tab. Fetching every app sheet and wallpaper up front
+// can crowd out the guide and other visible assets on the TV's bounded server.
 function sections() {
   const l = state.labels;
   return {
-    general: [
+    general: () => [
       group(l.clock, choiceRow('hour_24', l.clockFormat), choiceRow('show_seconds', l.timeFormat)),
       group(
         null,
@@ -1926,15 +1934,15 @@ function sections() {
         toggleRow('smooth_drawer_fade', l.smoothDrawerFade),
       ),
     ],
-    apps: appsSection(),
+    apps: appsSection,
     ...(state.inputs.length
-      ? { inputs: state.inputs.map(inputCard).map((card) => group(null, card)) }
+      ? { inputs: () => state.inputs.map(inputCard).map((card) => group(null, card)) }
       : {}),
-    background: [
+    background: () => [
       group(null, wallpapers()),
       group(null, gradientRow(), toggleRow('wallpaper_cycle', l.wallpaperCycle)),
     ],
-    widgets: [
+    widgets: () => [
       group(l.widgetPosition, widgetGrid()),
       group(
         l.greeting,
@@ -1957,7 +1965,7 @@ function sections() {
       ...widgetCards(),
       group(l.shortcuts, ...tileRows()),
     ],
-    system: systemSection(),
+    system: systemSection,
   };
 }
 
@@ -1980,7 +1988,7 @@ document.fonts?.ready.then(() => {
 function render() {
   const l = state.labels;
   const all = sections();
-  if (!all[tab]) tab = 'general';
+  if (!Object.hasOwn(all, tab)) tab = 'general';
   const tabs = element('tabs');
   tabs.replaceChildren(
     ...Object.keys(all).map((key) => {
@@ -2001,7 +2009,13 @@ function render() {
     }),
   );
   fitTabs();
-  element('sections').replaceChildren(...all[tab]);
+  const rows = all[tab]();
+  if (!homeGuideDismissed || tab === 'system') {
+    const guide = homeScreenGuide();
+    if (guide && homeGuideDismissed) rows.push(guide);
+    else if (guide) rows.unshift(guide);
+  }
+  element('sections').replaceChildren(...rows);
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
   showRemote();
@@ -2045,7 +2059,8 @@ function changeMany(values) {
   queue = queue.then(async () => {
     message(strings.saving, false, true);
     try {
-      apply(await call('api/settings', next));
+      const route = key === 'tv_remote' ? 'api/settings?change=tv_remote' : 'api/settings';
+      apply(await call(route, next));
       message(key === 'text_rendering' ? strings.restart : strings.saved);
       schedulePreview();
     } catch (error) {
@@ -2059,6 +2074,13 @@ function changeMany(values) {
 /* ---------- Pairing ---------- */
 
 function startPairing(note = '') {
+  state = undefined;
+  powerArmed = false;
+  tvReading = null;
+  sleepLeft = null;
+  clearTimeout(volumeTimer);
+  element('tv-text-field').value = '';
+  clearPreview();
   element('pair-title').textContent = strings.pairTitle;
   element('pair-intro').textContent = strings.pairIntro;
   element('pair-button').textContent = strings.pair;
@@ -2102,7 +2124,6 @@ element('pair-form').addEventListener('submit', (event) => {
 element('forget').addEventListener('click', async () => {
   try {
     await call('api/forget', {});
-    state = undefined;
     startPairing();
     message(strings.unpaired);
   } catch (error) {

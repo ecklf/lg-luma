@@ -99,8 +99,24 @@ pub struct Reading {
     pub screen_off: bool,
 }
 
+struct Queued {
+    at: Instant,
+    command: Command,
+    owner: Option<crate::web_access::Grant>,
+}
+
+impl Queued {
+    fn current(&self) -> bool {
+        self.at.elapsed() <= STALE
+            && self
+                .owner
+                .as_ref()
+                .is_none_or(crate::web_access::Grant::valid)
+    }
+}
+
 pub struct Service {
-    sender: mpsc::SyncSender<(Instant, Command)>,
+    sender: mpsc::SyncSender<Queued>,
     pub receiver: mpsc::Receiver<Status>,
     enabled: bool,
     /// What the switch says now; the worker checks it before every command, so turning control
@@ -150,13 +166,17 @@ impl Service {
             self.enabled = enabled;
             self.wanted.store(enabled, Ordering::Release);
             // Only wakes the worker; with a full queue it sees the switch at the next command.
-            let _ = self.sender.try_send((Instant::now(), Command::Wake));
+            self.send(Command::Wake, None);
         }
     }
 
     /// Queues a command; dropped when the TV's interface is too far behind.
-    pub fn send(&self, command: Command) {
-        let _ = self.sender.try_send((Instant::now(), command));
+    pub fn send(&self, command: Command, owner: Option<crate::web_access::Grant>) {
+        let _ = self.sender.try_send(Queued {
+            at: Instant::now(),
+            command,
+            owner,
+        });
     }
 }
 
@@ -180,7 +200,7 @@ struct Worker<'a> {
 }
 
 impl Worker<'_> {
-    fn run(mut self, commands: &mpsc::Receiver<(Instant, Command)>) {
+    fn run(mut self, commands: &mpsc::Receiver<Queued>) {
         loop {
             // An interface that was not reachable (the TV still starting, a restart of its
             // service) is tried again now and then, so the switch does not stay unavailable.
@@ -196,7 +216,7 @@ impl Worker<'_> {
             if wanted != self.enabled && !self.switch(wanted) {
                 break;
             }
-            let (queued, command) = match received {
+            let queued = match received {
                 Ok(received) => received,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     if self.enabled && !self.connect() {
@@ -206,14 +226,15 @@ impl Worker<'_> {
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             };
-            if matches!(command, Command::Wake)
+            if matches!(queued.command, Command::Wake)
                 || !self.enabled
                 || !self.available
-                || queued.elapsed() > STALE
+                || !queued.current()
+                || self.current == Status::Denied
             {
                 continue;
             }
-            if !self.execute(&command) {
+            if !self.execute(&queued) {
                 break;
             }
         }
@@ -271,7 +292,8 @@ impl Worker<'_> {
         self.connect()
     }
 
-    fn execute(&mut self, command: &Command) -> bool {
+    fn execute(&mut self, queued: &Queued) -> bool {
+        let command = &queued.command;
         // A dropped connection (TV standby, interface restart, a quiet connection the TV closed)
         // reconnects with the saved key. A command that may already have reached the TV is sent
         // again only if repeating it changes nothing (a volume level, not typed text).
@@ -289,6 +311,9 @@ impl Worker<'_> {
             let Some(open) = self.session.as_mut() else {
                 break;
             };
+            if !self.wanted.load(Ordering::Acquire) || !queued.current() {
+                break;
+            }
             match open.run(command) {
                 Ok(()) => break,
                 Err(Run::Unsent(error)) => {

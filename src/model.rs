@@ -81,7 +81,7 @@ pub struct Input {
 }
 
 impl Input {
-    /// A storage identity, not an application ID or an HDMI source.
+    /// A storage identity, not an application ID or a TV input source.
     pub fn is_usb_storage(&self) -> bool {
         self.id.starts_with("luma.usb.")
     }
@@ -507,6 +507,8 @@ pub struct Preferences {
     /// The drawer grid turns opaque at 70% of its motion, which keeps the animation at 60 fps
     /// on webOS 5 TVs; off, it fades in over the whole motion.
     pub smooth_drawer_fade: bool,
+    /// Opt-in TV compatibility mode for physical keyboards that never send native text commits.
+    pub keyboard_keycode_text: bool,
     pub app_launch_counts: BTreeMap<String, u64>,
     pub greeting_position: WidgetPosition,
     pub weather_position: WidgetPosition,
@@ -542,6 +544,8 @@ pub struct Preferences {
     /// Applied at launch because MSAA is selected when SDL creates the GL window.
     #[serde(deserialize_with = "crate::text_rendering::deserialize")]
     pub text_rendering: crate::text_rendering::TextRendering,
+    /// Applied at launch. None selects the platform default, false forces full redraw.
+    pub partial_redraw: Option<bool>,
     #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize")]
     pub wallpaper_cycle: bool,
     pub wallpaper_gradient: bool,
@@ -576,6 +580,7 @@ impl Default for Preferences {
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,
             smooth_drawer_fade: true,
+            keyboard_keycode_text: false,
             app_launch_counts: BTreeMap::new(),
             greeting_position: HomeWidget::Greeting.default_position(),
             weather_position: HomeWidget::Weather.default_position(),
@@ -601,6 +606,7 @@ impl Default for Preferences {
             temperature_unit: Unit::Celsius,
             language: Language::En,
             text_rendering: crate::text_rendering::TextRendering::default(),
+            partial_redraw: None,
             wallpaper_cycle: false,
             wallpaper_gradient: true,
             subtle_photo_gradient: false,
@@ -938,7 +944,7 @@ impl Preferences {
         self.input_names.get(&input.id).map(String::as_str)
     }
 
-    /// The custom name, otherwise the HDMI port or the storage device's name.
+    /// The custom name, otherwise the TV input port or the storage device's name.
     pub fn input_title<'a>(&'a self, input: &'a Input) -> &'a str {
         self.input_name(input).unwrap_or(if input.is_usb_storage() {
             &input.title

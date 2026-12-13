@@ -717,7 +717,7 @@ fn drawer_has_a_compact_gap_even_with_legacy_caption_preferences() {
             .unwrap();
         assert!((state.drawer_grid_top() - bottom - 24.).abs() < 0.001);
         assert_eq!(state.apps_viewport().y, 164.8);
-        state.wheel_scroll(&rendered.controls, Some((900., 900.)), 0, -1000);
+        state.wheel_scroll(&rendered.controls, Some((900., 900.)), 0., -1000.);
         let scrolled = scene(&state);
         let last_bottom = scrolled
             .controls
@@ -912,9 +912,9 @@ fn app_gallery_clips_pointer_hits_and_reveals_remote_focus_without_scrolling_sid
     assert_eq!(first.rect.h, 202.5);
     assert!(rendered.draw.iter().any(|draw| matches!(draw,
         Draw::TintedImage(path, rect, ..) if path.ends_with("eye-off.lvec") && first.rect.contains(rect.x, rect.y))));
-    state.wheel_scroll(&rendered.controls, Some((300., 500.)), 0, -3);
+    state.wheel_scroll(&rendered.controls, Some((300., 500.)), 0., -3.);
     assert_eq!(state.scroll, 0.);
-    state.wheel_scroll(&rendered.controls, Some((800., 500.)), 0, -3);
+    state.wheel_scroll(&rendered.controls, Some((800., 500.)), 0., -3.);
     assert!(state.scroll > 0.);
     let scrolled = scene(&state);
     assert_ne!(

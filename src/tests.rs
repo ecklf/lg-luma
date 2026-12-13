@@ -32,6 +32,12 @@ mod app_sorting_tests;
 #[path = "app-drawer-tests.rs"]
 mod app_drawer_tests;
 
+#[path = "scroll-input-tests.rs"]
+mod scroll_input_tests;
+
+#[path = "keyboard-input-tests.rs"]
+mod keyboard_input_tests;
+
 #[path = "markets-ui-tests.rs"]
 mod markets_ui_tests;
 #[path = "weather-style-tests.rs"]
@@ -565,20 +571,20 @@ fn favorites_stay_inside_their_card_for_drawing_hits_and_wheel() {
     assert_eq!((card.x, card.x + card.w), (60., 1860.));
     // The seventh tile lies beyond the card, so it is neither drawn there nor a target.
     assert!(state.hit_test(&controls(&state), 1880., 880.).is_none());
-    assert!(!state.wheel_scroll(&controls(&state), Some((1880., 880.)), 0, -1));
+    assert!(!state.wheel_scroll(&controls(&state), Some((1880., 880.)), 0., -1.));
     assert_eq!(state.home_scroll, 0.);
     assert_eq!(
         state.hit_test(&controls(&state), 1800., 880.),
         Some(Target::App(favorites[5].clone()))
     );
-    assert!(state.wheel_scroll(&controls(&state), Some((1800., 880.)), 0, -1));
+    assert!(state.wheel_scroll(&controls(&state), Some((1800., 880.)), 0., -1.));
     assert!((state.home_scroll - crate::state::HOME_TILE_PITCH).abs() < 0.01);
     assert_eq!(state.scroll, 0.);
     // After scrolling, the first tile has left the card at the left.
     assert!(state.hit_test(&controls(&state), 40., 880.).is_none());
     let scene = scene(&state);
     assert!(scene.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Clip(Some(rect)) if rect.x == card.x && rect.w == card.w)));
-    assert!(state.wheel_scroll(&scene.controls, Some((200., 880.)), 0, 1));
+    assert!(state.wheel_scroll(&scene.controls, Some((200., 880.)), 0., 1.));
     assert_eq!(state.home_scroll, 0.);
     assert_eq!(state.scroll, 0.);
 }
@@ -605,7 +611,7 @@ fn widening_favorites_does_not_widen_apps_or_unclip_offscreen_rows() {
         state.hit_test(&controls, 100., 600.),
         Some(Target::App("sample".into()))
     );
-    assert!(!state.wheel_scroll(&controls, Some((1860., 600.)), 0, -1));
+    assert!(!state.wheel_scroll(&controls, Some((1860., 600.)), 0., -1.));
     assert_eq!(state.home_scroll, 0.);
     let viewport = state.content_viewport();
     let scroll_limit = controls[0].rect.y + controls[0].rect.h - (viewport.y + viewport.h - 24.);
@@ -1512,6 +1518,26 @@ fn text_rendering_preferences_default_to_msaa_and_recover_invalid_values() {
 }
 
 #[test]
+fn partial_redraw_preferences_default_to_auto_and_preserve_explicit_choices() {
+    let legacy: Preferences = serde_json::from_value(json!({"greeting_name": "Ana"})).unwrap();
+    assert_eq!(legacy.partial_redraw, None);
+    for choice in [None, Some(false), Some(true)] {
+        let preferences: Preferences = serde_json::from_value(json!({
+            "partial_redraw": choice,
+            "greeting_name": "Ana",
+        }))
+        .unwrap();
+        let mut state = State::new(preferences);
+        state.preferences.sanitize();
+        let saved = serde_json::to_value(&state.preferences).unwrap();
+        assert_eq!(saved["partial_redraw"], json!(choice));
+        let restored: Preferences = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.partial_redraw, choice);
+        assert_eq!(restored.greeting_name, "Ana");
+    }
+}
+
+#[test]
 fn text_rendering_choices_persist_and_back_restores_the_system_row() {
     use crate::{state::Subpage, text_rendering::TextRendering};
     let mut state = ready();
@@ -2198,8 +2224,8 @@ fn language_picker_round_trip_and_scroll_boundary_after_hungarian() {
     state.open(2);
     state.focus = Target::Setting(4);
     state.activate();
-    assert_eq!(state.focus, Target::Choice(14));
-    for _ in 0..13 {
+    assert_eq!(state.focus, Target::Choice(15));
+    for _ in 0..14 {
         state.direction(Direction::Up, &controls(&state));
     }
     assert_eq!(state.focus, Target::Choice(Language::De.index()));
@@ -3234,7 +3260,7 @@ fn settings_lists_keep_bottom_padding_for_remote_and_wheel_scrolling() {
             .unwrap()
             .rect;
         assert!(rect.y + rect.h <= bottom + 0.01);
-        state.wheel_scroll(&controls(&state), Some((1000., 600.)), 0, -1000);
+        state.wheel_scroll(&controls(&state), Some((1000., 600.)), 0., -1000.);
         let rect = controls(&state)
             .into_iter()
             .find(|c| c.target == last)
@@ -4164,6 +4190,47 @@ fn hovering_corner_controls_keeps_their_geometry_and_does_not_change_pages() {
 }
 
 #[test]
+fn web_access_remote_respects_tv_only_controls() {
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::SYSTEM_SECTION;
+    state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
+    let rows = controls(&state);
+    let rect = rows.iter().find(|c| c.target == state.focus).unwrap().rect;
+    let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+    assert_eq!(state.hit_test(&rows, x, y), Some(state.focus.clone()));
+    state.web_tap(&rows, x, y);
+    state.web_key("ok", &rows);
+    assert!(state.subpage.is_none());
+    state.activate();
+    assert!(state.web_private());
+    let rows = controls(&state);
+    state.web_key("ok", &rows);
+    assert!(!state.preferences.web_access);
+    state.web_key("home", &rows);
+    assert!(state.web_private());
+    state.preferences.web_access = true;
+    state.preferences.tv_remote = true;
+    assert!(state.web_private());
+    state.tv_remote = crate::tv_remote::Status::Ready;
+    assert!(!state.web_private());
+    state.focus = Target::WebAccessPair;
+    state.web_key("ok", &rows);
+    assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
+    assert!(state.web_private());
+    state.back();
+    state.back();
+    assert!(!state.web_private());
+    state.web_key("up", &controls(&state));
+    assert_ne!(
+        state.focus,
+        Target::Setting(crate::state::WEB_ACCESS_SETTING)
+    );
+    state.subpage = Some(crate::state::Subpage::Shortcuts);
+    assert!(state.web_private());
+}
+
+#[test]
 fn web_access_settings_pair_list_and_remove_devices() {
     let mut state = ready();
     state.open(2);
@@ -4206,8 +4273,13 @@ fn web_access_settings_pair_list_and_remove_devices() {
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::WebAccessDevice("abc".into()));
     assert!(state.activate().is_empty());
-    assert!(state.web_devices.is_empty());
-    assert_eq!(state.forget_web_devices, vec!["abc".to_owned()]);
+    assert_eq!(state.forget_web_devices, vec![Some("abc".to_owned())]);
+    assert_eq!(state.web_devices.len(), 1, "wait for durable revocation");
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessRevokeAll);
+    state.activate();
+    assert_eq!(state.forget_web_devices.last(), Some(&None));
+    state.update_web_devices(vec![]);
     assert_eq!(state.focus, Target::WebAccessPair);
 
     state.direction(Direction::Left, &controls(&state));
