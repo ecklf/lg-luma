@@ -16,6 +16,9 @@ pub const WEB_ACCESS_SETTING: usize = 17;
 pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
 pub const CONTROL_CENTER_SECTION: usize = 6;
+pub const CONTROL_CENTER_COLUMNS: usize = 4;
+pub const CONTROL_CENTER_CELL: f32 = 76.;
+pub const CONTROL_CENTER_GAP: f32 = 12.;
 pub const SECTION_COUNT: usize = 7;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
@@ -1824,16 +1827,37 @@ impl State {
                 self.control_center_targets()
             };
             if let Some(index) = targets.iter().position(|target| *target == self.focus) {
-                let next = match direction {
-                    Direction::Up => index.saturating_sub(1),
-                    Direction::Down => (index + 1).min(targets.len() - 1),
-                    Direction::Left if matches!(self.overlay, Some(Overlay::Settings)) => {
-                        index.saturating_sub(1)
+                let next = if matches!(self.overlay, Some(Overlay::Settings)) {
+                    // The first two controls span all columns. Remaining controls are 1×1.
+                    match direction {
+                        Direction::Up if index < 2 => index.saturating_sub(1),
+                        Direction::Up if index < 2 + CONTROL_CENTER_COLUMNS => 1,
+                        Direction::Up => index - CONTROL_CENTER_COLUMNS,
+                        Direction::Down if index < 2 => (index + 1).min(targets.len() - 1),
+                        Direction::Down if index + CONTROL_CENTER_COLUMNS < targets.len() => {
+                            index + CONTROL_CENTER_COLUMNS
+                        }
+                        Direction::Left
+                            if index >= 2 && (index - 2) % CONTROL_CENTER_COLUMNS > 0 =>
+                        {
+                            index - 1
+                        }
+                        Direction::Right
+                            if index >= 2
+                                && (index - 2) % CONTROL_CENTER_COLUMNS + 1
+                                    < CONTROL_CENTER_COLUMNS
+                                && index + 1 < targets.len() =>
+                        {
+                            index + 1
+                        }
+                        _ => index,
                     }
-                    Direction::Right if matches!(self.overlay, Some(Overlay::Settings)) => {
-                        (index + 1).min(targets.len() - 1)
+                } else {
+                    match direction {
+                        Direction::Up => index.saturating_sub(1),
+                        Direction::Down => (index + 1).min(targets.len() - 1),
+                        _ => index,
                     }
-                    _ => index,
                 };
                 self.focus = targets[next].clone();
             }

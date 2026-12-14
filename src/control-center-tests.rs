@@ -67,8 +67,20 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             );
         }
         state.focus = Target::LumaSettings;
-        for expected in state.control_center_targets().into_iter().skip(1) {
-            state.direction(Direction::Down, &controls(&state));
+        for (index, expected) in state
+            .control_center_targets()
+            .into_iter()
+            .enumerate()
+            .skip(1)
+        {
+            state.direction(
+                if index < 3 {
+                    Direction::Down
+                } else {
+                    Direction::Right
+                },
+                &controls(&state),
+            );
             assert_eq!(state.focus, expected);
         }
         if pairing {
@@ -94,6 +106,63 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             state.back();
             assert!(matches!(state.overlay, Some(Overlay::Settings)));
             assert_eq!(state.focus, Target::GuestWifiShortcut);
+        }
+    }
+}
+
+#[test]
+fn control_center_has_four_columns_with_full_width_settings_and_square_shortcuts() {
+    use crate::state::{CONTROL_CENTER_CELL, CONTROL_CENTER_COLUMNS, CONTROL_CENTER_GAP};
+    for (pairing, wifi) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut state = ready();
+        state.preferences.web_access = pairing;
+        state.preferences.guest_wifi = wifi;
+        state.focus = Target::SettingsMenu;
+        state.activate();
+        let rendered = scene(&state);
+        let rect = |target: Target| {
+            rendered
+                .controls
+                .iter()
+                .find(|c| c.target == target)
+                .unwrap()
+                .rect
+        };
+        let launcher = rect(Target::LumaSettings);
+        let device = rect(Target::TvSettings);
+        let cell = CONTROL_CENTER_CELL;
+        let gap = CONTROL_CENTER_GAP;
+        assert_eq!(CONTROL_CENTER_COLUMNS, 4);
+        assert_eq!(launcher.w, cell * 4. + gap * 3.);
+        assert_eq!(launcher.h, cell);
+        assert_eq!(device.w, launcher.w);
+        assert_eq!(device.h, cell);
+        assert_eq!(device.y, launcher.y + cell + gap);
+        for (column, target) in state
+            .control_center_targets()
+            .into_iter()
+            .skip(2)
+            .enumerate()
+        {
+            let tile = rect(target.clone());
+            assert_eq!((tile.w, tile.h), (cell, cell));
+            assert_eq!(tile.x, launcher.x + column as f32 * (cell + gap));
+            assert_eq!(tile.y, device.y + cell + gap);
+            state.focus = target;
+            state.direction(Direction::Down, &rendered.controls);
+            assert_eq!(state.focus, rendered.controls[2 + column].target);
+            state.direction(Direction::Up, &rendered.controls);
+            assert_eq!(state.focus, Target::TvSettings);
+        }
+        state.focus = Target::LumaSettings;
+        state.direction(Direction::Right, &rendered.controls);
+        assert_eq!(state.focus, Target::LumaSettings);
+        if pairing && wifi {
+            state.focus = Target::PairingShortcut;
+            state.direction(Direction::Right, &rendered.controls);
+            assert_eq!(state.focus, Target::GuestWifiShortcut);
+            state.direction(Direction::Left, &rendered.controls);
+            assert_eq!(state.focus, Target::PairingShortcut);
         }
     }
 }

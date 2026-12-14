@@ -965,12 +965,13 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
     if matches!(state.overlay, Some(Overlay::Settings)) {
         // Independent floating controls, not nested glass inside a glass panel.
         let shortcuts = state.control_center_targets();
-        let panel = Rect::new(
-            1496.,
-            132.,
-            340.,
-            if shortcuts.len() > 2 { 280. } else { 156. },
-        );
+        let columns = crate::state::CONTROL_CENTER_COLUMNS;
+        let cell = crate::state::CONTROL_CENTER_CELL;
+        let gap = crate::state::CONTROL_CENTER_GAP;
+        let pitch = cell + gap;
+        let width = columns as f32 * pitch - gap;
+        let rows = 2 + (shortcuts.len() - 2).div_ceil(columns);
+        let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
         for (index, (target, label, icon)) in [
@@ -984,7 +985,7 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
         .into_iter()
         .enumerate()
         {
-            let rect = Rect::new(panel.x, panel.y + index as f32 * 84., panel.w, 72.);
+            let rect = Rect::new(panel.x, panel.y + index as f32 * pitch, panel.w, cell);
             out.shadow(rect, 28., 24., 8., 0.24);
             let focused = state.focus == target;
             out.draw.push(Draw::Glass(
@@ -996,13 +997,13 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
             out.icon(
                 assets,
                 icon,
-                Rect::new(rect.x + 20., rect.y + 22., 28., 28.),
+                Rect::new(rect.x + 20., rect.y + (cell - 28.) / 2., 28., 28.),
                 foreground,
             );
             let (label, style) = assets.fit_line(label, text(22., 550, -0.02), rect.w - 88., 18.);
             out.text(
                 label,
-                Rect::new(rect.x + 68., rect.y + 22., rect.w - 88., 32.),
+                Rect::new(rect.x + 68., rect.y + (cell - 32.) / 2., rect.w - 88., 32.),
                 style,
                 foreground,
                 false,
@@ -1010,7 +1011,12 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
             out.control(target, rect, false);
         }
         for (index, target) in shortcuts.into_iter().skip(2).enumerate() {
-            let rect = Rect::new(panel.x + index as f32 * 176., 308., 164., 104.);
+            let rect = Rect::new(
+                panel.x + (index % columns) as f32 * pitch,
+                panel.y + (2 + index / columns) as f32 * pitch,
+                cell,
+                cell,
+            );
             let focused = state.focus == target;
             out.shadow(rect, 28., 24., 8., 0.24);
             out.draw.push(Draw::Glass(
@@ -1019,15 +1025,20 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };
-            let icon = if target == Target::PairingShortcut {
-                "link"
+            let (icon, width, height) = if target == Target::PairingShortcut {
+                ("link", 40., 40.)
             } else {
-                "guest-wifi"
+                ("guest-wifi", 48., 36.)
             };
             out.icon(
                 assets,
                 icon,
-                Rect::new(rect.x + 58., rect.y + 28., 48., 48.),
+                Rect::new(
+                    rect.x + (cell - width) / 2.,
+                    rect.y + (cell - height) / 2.,
+                    width,
+                    height,
+                ),
                 foreground,
             );
             out.control(target, rect, false);
