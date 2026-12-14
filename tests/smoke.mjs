@@ -90,7 +90,7 @@ try {
   const manageApps = 'settings,down,enter';
   const backgroundsPage = 'settings,down,down,down,enter';
   const widgetsPage = 'settings,down,down,down,down,enter';
-  const systemPage = 'settings,down,down,down,down,down,right';
+  const systemPage = 'settings,down,down,down,down,down,down,right';
   const home = await scenario('home', 'home', ['--time', '2026-10-21T20:41:00+02:00']);
   assert.deepEqual(home.focus, { App: 'netflix' });
   assert.ok(!home.ui_text.includes('Favorites'));
@@ -501,7 +501,7 @@ try {
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
-  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down,down`);
+  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down`);
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -509,7 +509,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${systemPage},down,down,down,down,down,down,down,enter`;
+  const attributionPage = `${systemPage},down,down,down,down,down,down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');

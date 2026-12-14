@@ -352,7 +352,7 @@ Select HDMI or Live TV before turning the feature off.
 ## Phone and computer (web access)
 
 Change Luma from a phone or computer browser instead of the remote. Open
-**Settings → System → Phone & computer → Pair a device**, then scan the QR code, or open the
+**Settings → Control Center → Phone & computer → Pair a device**, then scan the QR code, or open the
 shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
 whenever Luma runs, also while another app is in front.
 
@@ -397,6 +397,20 @@ traffic could copy a device's cookie, so use web access only on a network you tr
 your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
 on the TV; its cookie stops working at once. With **Control the whole TV** on, such a cookie could
 also operate the TV itself, so leave that switch off unless you use it.
+
+## Control Center and guest Wi-Fi
+
+The top-right clock menu keeps the launcher and TV settings links. Enabling **Phone & computer**
+adds a link shortcut to pairing/device management; enabling **Guest Wi-Fi** adds a Wi-Fi shortcut.
+Configure both under **Settings → Control Center**.
+
+In **Guest Wi-Fi**, save your guest network name and WPA/WPA2 password, then enable sharing.
+Guests can scan the QR code on the TV to join. Use **No password (open network)** only if your
+network really has no password. This shares an existing network: it does not create a hotspot,
+configure your router, or change the TV’s connection. Credentials are stored locally on the TV;
+the Guest Wi-Fi screen is excluded from paired-device live previews and web settings. Anyone
+who can see the QR code can join that network. Turning sharing off hides the shortcut and QR
+code but keeps the saved credentials.
 
 ## Development
 

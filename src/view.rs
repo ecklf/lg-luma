@@ -7,10 +7,10 @@ use crate::{
     },
     renderer::{Color, Draw, TextStyle, WHITE},
     state::{
-        APPS_COLUMNS, APPS_SECTION, Control, DRAWER_NAME_HEIGHT, DRAWER_NAME_TOP,
-        HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH, INPUTS_SECTION, KEYS,
-        Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW, Target, TextField,
-        TvInput, WIDGETS_SECTION,
+        APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
+        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH,
+        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::{self, Unit},
 };
@@ -339,6 +339,106 @@ fn wallpaper_upload(out: &mut Scene, state: &State, assets: &Assets) {
             starting: "wallpaperUploadStarting",
         },
     );
+}
+
+fn guest_wifi_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let preferences = &state.preferences;
+    let editing = state.text_input_active();
+    let ssid = if editing && state.keyboard_field == TextField::GuestWifiSsid {
+        state.editing_display()
+    } else {
+        preferences.guest_wifi_ssid.clone()
+    };
+    let password = if editing && state.keyboard_field == TextField::GuestWifiPassword {
+        state.editing_display()
+    } else if preferences.guest_wifi_password.is_empty() {
+        language.t("guestWifiOpen").to_owned()
+    } else {
+        "••••••••".to_owned()
+    };
+    for (position, (target, key, icon, value)) in [
+        (
+            Target::GuestWifiToggle,
+            "guestWifi",
+            "wifi",
+            language.t(if preferences.guest_wifi {
+                "stateOn"
+            } else {
+                "stateOff"
+            }),
+        ),
+        (
+            Target::GuestWifiSsid,
+            "guestWifiSsid",
+            "wifi",
+            ssid.as_str(),
+        ),
+        (
+            Target::GuestWifiPassword,
+            "guestWifiPassword",
+            "eye-off",
+            password.as_str(),
+        ),
+        (Target::GuestWifiClearPassword, "guestWifiOpen", "wifi", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target,
+                rect: Rect::new(
+                    640.,
+                    164.8 + position as f32 * 84. - state.scroll,
+                    1120.,
+                    72.,
+                ),
+                title: language.t(key),
+                icon: Some(icon),
+                value: Some(value),
+                description: None,
+                selected: false,
+                chevron: false,
+            },
+        );
+    }
+    out.text(
+        language.t("guestWifiHint"),
+        Rect::new(664., 540. - state.scroll, 540., 336.),
+        text(21., 450, -0.02).leading(1.5),
+        c(0xffffff, 0.73),
+        false,
+    );
+    if let Some(payload) = preferences.guest_wifi_payload()
+        && let Ok(qr) = qrcodegen::QrCode::encode_text(&payload, qrcodegen::QrCodeEcc::Medium)
+    {
+        // Standard black-on-white, unbranded code with an intact four-module quiet zone.
+        let scale = (336. / (qr.size() + 8) as f32).floor();
+        let size = (qr.size() + 8) as f32 * scale;
+        let x = 1380. - size / 2.;
+        let y = 540. - state.scroll;
+        out.shape(Rect::new(x, y, size, size), 0., WHITE);
+        for row in 0..qr.size() {
+            for column in 0..qr.size() {
+                if qr.get_module(column, row) {
+                    out.shape(
+                        Rect::new(
+                            x + (column + 4) as f32 * scale,
+                            y + (row + 4) as f32 * scale,
+                            scale,
+                            scale,
+                        ),
+                        0.,
+                        c(0x000000, 1.),
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn web_access_pair(out: &mut Scene, state: &State, assets: &Assets) {
@@ -860,7 +960,13 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     if matches!(state.overlay, Some(Overlay::Settings)) {
         // Independent floating controls, not nested glass inside a glass panel.
-        let panel = Rect::new(1496., 132., 340., 156.);
+        let shortcuts = state.control_center_targets();
+        let panel = Rect::new(
+            1496.,
+            132.,
+            340.,
+            if shortcuts.len() > 2 { 280. } else { 156. },
+        );
         out.controls.clear();
         out.modal = Some(panel);
         for (index, (target, label, icon)) in [
@@ -896,6 +1002,38 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 style,
                 foreground,
                 false,
+            );
+            out.control(target, rect, false);
+        }
+        for (index, target) in shortcuts.into_iter().skip(2).enumerate() {
+            let rect = Rect::new(panel.x + index as f32 * 176., 308., 164., 104.);
+            let focused = state.focus == target;
+            out.shadow(rect, 28., 24., 8., 0.24);
+            out.draw.push(Draw::Glass(
+                rect,
+                28.,
+                c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
+            ));
+            let foreground = if focused { c(0x242424, 1.) } else { WHITE };
+            let (icon, label) = if target == Target::PairingShortcut {
+                ("link", "webAccess")
+            } else {
+                ("wifi", "guestWifi")
+            };
+            out.icon(
+                assets,
+                icon,
+                Rect::new(rect.x + 64., rect.y + 16., 36., 36.),
+                foreground,
+            );
+            let (label, style) =
+                assets.fit_line(language.t(label), text(17., 550, -0.02), rect.w - 20., 13.);
+            out.text(
+                label,
+                Rect::new(rect.x + 10., rect.y + 64., rect.w - 20., 24.),
+                style,
+                foreground,
+                true,
             );
             out.control(target, rect, false);
         }
@@ -3026,6 +3164,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "system",
             "apps",
             "inputs",
+            "controlCenter",
         ][index];
         let label = language.t(key);
         let rect = Rect::new(160., 164.8 + position as f32 * 84., 403.2, 72.);
@@ -3113,6 +3252,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
+                Some(Subpage::GuestWifi) => language.t("guestWifi"),
                 Some(Subpage::Attributions) => language.t("attributions"),
                 _ => "",
             };
@@ -3199,6 +3339,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::Greeting
                 | Subpage::Clock
                 | Subpage::WebAccess
+                | Subpage::GuestWifi
                 | Subpage::AppDrawer
                 | Subpage::WidgetPosition(_)
         ) {
@@ -3213,6 +3354,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
+                Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [
                         (
@@ -3370,6 +3512,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::Greeting
             | Subpage::Clock
             | Subpage::WebAccess
+            | Subpage::GuestWifi
             | Subpage::AppDrawer
             | Subpage::Market(_) => {
                 unreachable!()
@@ -3704,6 +3847,41 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 x += width + 20.;
             }
         }
+        CONTROL_CENTER_SECTION => {
+            for (position, (target, key, icon, enabled)) in [
+                (
+                    Target::Setting(crate::state::WEB_ACCESS_SETTING),
+                    "webAccess",
+                    "link",
+                    state.preferences.web_access,
+                ),
+                (
+                    Target::GuestWifiSettings,
+                    "guestWifi",
+                    "wifi",
+                    state.preferences.guest_wifi,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                row(
+                    out,
+                    state,
+                    assets,
+                    Row {
+                        target,
+                        rect: Rect::new(640., 164.8 + position as f32 * 84. - s, 1120., 72.),
+                        title: language.t(key),
+                        icon: Some(icon),
+                        value: Some(language.t(if enabled { "stateOn" } else { "stateOff" })),
+                        description: None,
+                        selected: false,
+                        chevron: true,
+                    },
+                );
+            }
+        }
         SYSTEM_SECTION => {
             let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
@@ -3777,17 +3955,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         TvInput::Unavailable => None,
                     },
                     false,
-                ),
-                (
-                    crate::state::WEB_ACCESS_SETTING,
-                    language.t("webAccess"),
-                    "globe",
-                    Some(language.t(if state.preferences.web_access {
-                        "stateOn"
-                    } else {
-                        "stateOff"
-                    })),
-                    true,
                 ),
                 (5, language.t("quitApp"), "power", None, false),
                 (16, language.t("attributions"), "copyright", None, false),
@@ -5247,6 +5414,8 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::Location => language.t("cityPostcode"),
             TextField::InputName => language.t("inputName"),
             TextField::GreetingName => language.t("name"),
+            TextField::GuestWifiSsid => language.t("guestWifiSsid"),
+            TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
             TextField::Apps => language.t("findApp"),
         },
@@ -5269,7 +5438,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         c(0xeeeeee, 0.73),
     );
     out.text(
-        format!("{}|", state.editing_text()),
+        state.editing_display(),
         Rect::new(446., 406., 1058., 25.),
         text(20.8, 400, -0.02),
         WHITE,

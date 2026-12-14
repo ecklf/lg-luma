@@ -23,6 +23,7 @@ fn inputs_have_their_own_sidebar_section_directly_below_apps() {
             INPUTS_SECTION,
             1,
             WIDGETS_SECTION,
+            crate::state::CONTROL_CENTER_SECTION,
             crate::state::SYSTEM_SECTION
         ]
     );

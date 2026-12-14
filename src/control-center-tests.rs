@@ -1,0 +1,192 @@
+use super::*;
+use crate::state::{CONTROL_CENTER_SECTION, Subpage, TextField, WEB_ACCESS_SETTING};
+
+#[test]
+fn control_center_groups_pairing_and_wifi_and_restores_the_parent() {
+    for language in crate::i18n::Language::ALL {
+        assert!(
+            language
+                .t("webPairIntro")
+                .contains(language.t("controlCenter"))
+        );
+    }
+    let mut state = ready();
+    state.open(2);
+    state.pointer_focus(Target::Sidebar(CONTROL_CENTER_SECTION));
+    state.activate();
+    assert_eq!(state.focus, Target::Setting(WEB_ACCESS_SETTING));
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::WebAccess));
+    state.back();
+    assert_eq!(state.focus, Target::Setting(WEB_ACCESS_SETTING));
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::GuestWifiSettings);
+    state.direction(Direction::Right, &controls(&state));
+    assert_eq!(state.subpage, Some(Subpage::GuestWifi));
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::GuestWifiSsid);
+    state.direction(Direction::Left, &controls(&state));
+    assert_eq!(state.subpage, None);
+    assert_eq!(state.focus, Target::GuestWifiSettings);
+    state.section = crate::state::SYSTEM_SECTION;
+    assert!(
+        !controls(&state)
+            .iter()
+            .any(|c| c.target == Target::Setting(WEB_ACCESS_SETTING))
+    );
+}
+
+#[test]
+fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
+    for (pairing, wifi) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut state = ready();
+        state.preferences.web_access = pairing;
+        state.preferences.guest_wifi = wifi;
+        state.focus = Target::SettingsMenu;
+        state.activate();
+        let targets = state.control_center_targets();
+        let original = controls(&state);
+        assert_eq!(original.len(), 2 + usize::from(pairing) + usize::from(wifi));
+        for target in targets {
+            let rect = original.iter().find(|c| c.target == target).unwrap().rect;
+            let (x, y) = rect.center();
+            assert_eq!(state.hit_test(&original, x, y), Some(target.clone()));
+            state.pointer_focus(target.clone());
+            let hovered = controls(&state);
+            let after = hovered.iter().find(|c| c.target == target).unwrap().rect;
+            assert_eq!(
+                (rect.x, rect.y, rect.w, rect.h),
+                (after.x, after.y, after.w, after.h)
+            );
+        }
+        state.focus = Target::LumaSettings;
+        for expected in state.control_center_targets().into_iter().skip(1) {
+            state.direction(Direction::Down, &controls(&state));
+            assert_eq!(state.focus, expected);
+        }
+        if pairing {
+            state.focus = Target::PairingShortcut;
+            state.activate();
+            assert_eq!(state.section, CONTROL_CENTER_SECTION);
+            assert_eq!(state.subpage, Some(Subpage::WebAccess));
+            assert!(
+                controls(&state)
+                    .iter()
+                    .any(|c| c.target == Target::WebAccessPair)
+            );
+        }
+        if wifi {
+            state.focus = Target::GuestWifiShortcut;
+            state.activate();
+            assert_eq!(state.section, CONTROL_CENTER_SECTION);
+            assert_eq!(state.subpage, Some(Subpage::GuestWifi));
+        }
+    }
+}
+
+#[test]
+fn guest_wifi_payload_is_opt_in_bounded_and_escapes_all_delimiters() {
+    let mut prefs = Preferences::default();
+    assert!(prefs.guest_wifi_payload().is_none());
+    prefs.guest_wifi = true;
+    assert!(prefs.guest_wifi_payload().is_none());
+    prefs.guest_wifi_ssid = "Guest;,:\"\\ ".into();
+    prefs.guest_wifi_password = "secret;:\\".into();
+    let payload = prefs.guest_wifi_payload().unwrap();
+    assert_eq!(
+        payload,
+        "WIFI:T:WPA;S:Guest\\;\\,\\:\\\"\\\\ ;P:secret\\;\\:\\\\;;"
+    );
+    assert!(qrcodegen::QrCode::encode_text(&payload, qrcodegen::QrCodeEcc::Medium).is_ok());
+    prefs.guest_wifi_password.clear();
+    assert!(
+        prefs
+            .guest_wifi_payload()
+            .unwrap()
+            .starts_with("WIFI:T:nopass;")
+    );
+    prefs.guest_wifi_ssid = "é".repeat(17);
+    assert!(prefs.guest_wifi_payload().is_none());
+    prefs.guest_wifi_ssid = "Guest".into();
+    prefs.guest_wifi_password = "short".into();
+    assert!(prefs.guest_wifi_payload().is_none());
+    prefs.guest_wifi_password = "x".repeat(64);
+    assert!(prefs.guest_wifi_payload().is_none());
+}
+
+#[test]
+fn guest_wifi_edits_save_locally_validate_and_never_appear_in_browser_settings() {
+    let mut state = ready();
+    state.focus = Target::GuestWifiSettings;
+    state.activate();
+    assert!(state.web_private());
+    for (field, input) in [
+        (TextField::GuestWifiSsid, "Guest network"),
+        (TextField::GuestWifiPassword, "a secret password"),
+    ] {
+        state.open_keyboard(field);
+        state.text(input);
+        if field == TextField::GuestWifiPassword {
+            assert!(!state.editing_display().contains(input));
+            assert!(!scene(&state).draw.iter().any(|draw| matches!(draw,
+                crate::renderer::Draw::Text(label, ..) if label.contains(input))));
+        }
+        assert_eq!(state.finish_text_input(), vec![Effect::Save]);
+        assert!(state.web_private());
+    }
+    state.focus = Target::GuestWifiToggle;
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    let saved = serde_json::to_string(&state.preferences).unwrap();
+    let prefs: Preferences = serde_json::from_str(&saved).unwrap();
+    assert_eq!(prefs.guest_wifi_ssid, "Guest network");
+    assert_eq!(prefs.guest_wifi_password, "a secret password");
+    assert!(prefs.guest_wifi_payload().is_some());
+    let browser = serde_json::to_string(&crate::web_settings::Settings::of(&prefs)).unwrap();
+    assert!(!browser.contains("guest_wifi"));
+    assert!(!browser.contains("a secret password"));
+    assert!(!browser.contains("Guest network"));
+    let before = state.preferences.clone();
+    state.web_key("ok", &controls(&state));
+    assert_eq!(state.preferences.guest_wifi, before.guest_wifi);
+    state.open_keyboard(TextField::GuestWifiPassword);
+    state.text("short");
+    assert!(state.finish_text_input().is_empty());
+    assert_eq!(state.preferences.guest_wifi_password, "a secret password");
+    state.focus = Target::GuestWifiClearPassword;
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(
+        state
+            .preferences
+            .guest_wifi_payload()
+            .unwrap()
+            .contains("T:nopass")
+    );
+    state.focus = Target::GuestWifiToggle;
+    state.activate();
+    assert!(state.preferences.guest_wifi_payload().is_none());
+    assert_eq!(state.preferences.guest_wifi_ssid, "Guest network");
+}
+
+#[test]
+fn guest_wifi_supports_hardware_and_native_keyboard_completion() {
+    let mut state = ready();
+    state.focus = Target::GuestWifiSettings;
+    state.activate();
+    state.preferences.guest_wifi_ssid = "Old network".into();
+    state.focus = Target::GuestWifiSsid;
+    assert!(state.use_hardware_keyboard());
+    assert_eq!(state.editing_text(), "Old network");
+    state.input_name = "New network".into();
+    assert_eq!(state.submit_hardware_text(), vec![Effect::Save]);
+    assert_eq!(state.focus, Target::GuestWifiSsid);
+    state.keyboard_field = TextField::GuestWifiPassword;
+    state.overlay = Some(Overlay::SystemKeyboard);
+    state.text("x".repeat(63).as_str());
+    assert_eq!(state.finish_text_input(), vec![Effect::Save]);
+    assert_eq!(state.preferences.guest_wifi_password.len(), 63);
+    state.overlay = Some(Overlay::SystemKeyboard);
+    state.input_name.clear();
+    assert!(state.finish_text_input().is_empty());
+    assert_eq!(state.preferences.guest_wifi_password.len(), 63);
+    assert!(state.web_private());
+}

@@ -26,6 +26,9 @@ mod input_icon_tests;
 #[path = "glass-home-tests.rs"]
 mod glass_home_tests;
 
+#[path = "control-center-tests.rs"]
+mod control_center_tests;
+
 #[path = "app-sorting-tests.rs"]
 mod app_sorting_tests;
 
@@ -1426,7 +1429,7 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
             .iter()
             .any(|c| c.target == Target::Sidebar(crate::state::SYSTEM_SECTION))
     );
-    state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION - 1);
+    state.focus = Target::Sidebar(crate::state::CONTROL_CENTER_SECTION);
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     assert_eq!(state.section, crate::state::SYSTEM_SECTION);
@@ -1448,11 +1451,6 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     );
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(crate::state::TV_INPUT_ROW));
-    state.direction(Direction::Down, &controls(&state));
-    assert_eq!(
-        state.focus,
-        Target::Setting(crate::state::WEB_ACCESS_SETTING)
-    );
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(5));
     assert_eq!(state.activate(), vec![Effect::Quit]);
@@ -3075,7 +3073,7 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
     }]);
     let saved = serde_json::to_value(&state.preferences).unwrap();
     state.open(2);
-    assert_eq!(SECTION_COUNT, 6);
+    assert_eq!(SECTION_COUNT, 7);
     assert!(
         !controls(&state)
             .iter()
@@ -3162,7 +3160,7 @@ fn widgets_are_localized_without_legacy_sidebar_entries() {
                 .iter()
                 .filter(|c| matches!(c.target, Target::Sidebar(_)))
                 .count(),
-            6
+            crate::state::SECTION_COUNT
         );
         assert_eq!(
             page.controls
@@ -4193,7 +4191,7 @@ fn hovering_corner_controls_keeps_their_geometry_and_does_not_change_pages() {
 fn web_access_remote_respects_tv_only_controls() {
     let mut state = ready();
     state.open(2);
-    state.section = crate::state::SYSTEM_SECTION;
+    state.section = crate::state::CONTROL_CENTER_SECTION;
     state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
     let rows = controls(&state);
     let rect = rows.iter().find(|c| c.target == state.focus).unwrap().rect;
