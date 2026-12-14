@@ -954,7 +954,7 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
     for (index, control) in rendered.controls.iter().enumerate() {
         assert_eq!(
             control.rect.x + control.rect.w,
-            if index == 0 { 1660. } else { 1836. }
+            if index == 0 { 1748. } else { 1836. }
         );
         assert!(rendered.draw.iter().any(|draw| matches!(draw,
             Draw::Glass(rect, radius, _) if (rect.x, rect.y, rect.w, rect.h) ==

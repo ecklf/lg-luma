@@ -52,7 +52,9 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
         assert!(!scene(&state).draw.iter().any(|draw| matches!(draw,
             crate::renderer::Draw::Text(label, ..)
                 if label == state.preferences.language.t("webAccess")
-                    || label == state.preferences.language.t("guestWifi"))));
+                    || label == state.preferences.language.t("guestWifi")
+                    || label == state.preferences.language.t("launcherSettings")
+                    || label == state.preferences.language.t("deviceSettings"))));
         assert_eq!(original.len(), 2 + usize::from(pairing) + usize::from(wifi));
         for target in targets {
             let rect = original.iter().find(|c| c.target == target).unwrap().rect;
@@ -67,20 +69,8 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             );
         }
         state.focus = Target::LumaSettings;
-        for (index, expected) in state
-            .control_center_targets()
-            .into_iter()
-            .enumerate()
-            .skip(1)
-        {
-            state.direction(
-                if index == 2 {
-                    Direction::Down
-                } else {
-                    Direction::Right
-                },
-                &controls(&state),
-            );
+        for expected in state.control_center_targets().into_iter().skip(1) {
+            state.direction(Direction::Right, &controls(&state));
             assert_eq!(state.focus, expected);
         }
         if pairing {
@@ -111,7 +101,7 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
 }
 
 #[test]
-fn control_center_has_two_column_pills_and_right_aligned_circular_shortcuts() {
+fn control_center_has_one_right_aligned_row_of_circular_icon_only_controls() {
     use crate::state::{CONTROL_CENTER_CELL, CONTROL_CENTER_COLUMNS, CONTROL_CENTER_GAP};
     for (pairing, wifi) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut state = ready();
@@ -133,7 +123,7 @@ fn control_center_has_two_column_pills_and_right_aligned_circular_shortcuts() {
         let cell = CONTROL_CENTER_CELL;
         let gap = CONTROL_CENTER_GAP;
         assert_eq!(CONTROL_CENTER_COLUMNS, 4);
-        assert_eq!(launcher.w, cell * 2. + gap);
+        assert_eq!(launcher.w, cell);
         assert_eq!(launcher.h, cell);
         assert_eq!(device.w, launcher.w);
         assert_eq!(device.h, cell);
@@ -145,32 +135,26 @@ fn control_center_has_two_column_pills_and_right_aligned_circular_shortcuts() {
                     if (bounds.x, bounds.y, bounds.w, bounds.h) == (pill.x, pill.y, pill.w, pill.h)
                         && *radius == cell / 2.)));
         }
-        let feature_count = usize::from(pairing) + usize::from(wifi);
-        for (index, target) in state
-            .control_center_targets()
-            .into_iter()
-            .skip(2)
-            .enumerate()
-        {
+        let count = state.control_center_targets().len();
+        let panel = rendered.modal.unwrap();
+        for (index, target) in state.control_center_targets().into_iter().enumerate() {
             let tile = rect(target.clone());
             assert_eq!((tile.w, tile.h), (cell, cell));
             assert!(rendered.draw.iter().any(|draw| matches!(draw,
                 crate::renderer::Draw::Glass(bounds, radius, _)
                     if (bounds.x, bounds.y, bounds.w, bounds.h) == (tile.x, tile.y, tile.w, tile.h)
                         && *radius == cell / 2.)));
-            let column = CONTROL_CENTER_COLUMNS - feature_count + index;
-            assert_eq!(tile.x, launcher.x + column as f32 * (cell + gap));
-            assert_eq!(tile.y, device.y + cell + gap);
+            let column = CONTROL_CENTER_COLUMNS - count + index;
+            assert_eq!(tile.x, panel.x + column as f32 * (cell + gap));
+            assert_eq!(tile.y, launcher.y);
             state.focus = target;
             state.direction(Direction::Down, &rendered.controls);
-            assert_eq!(state.focus, rendered.controls[2 + index].target);
+            assert_eq!(state.focus, rendered.controls[index].target);
             state.direction(Direction::Up, &rendered.controls);
-            assert_eq!(state.focus, Target::TvSettings);
+            assert_eq!(state.focus, rendered.controls[index].target);
         }
-        if feature_count > 0 {
-            let last = rendered.controls.last().unwrap().rect;
-            assert_eq!(last.x + last.w, device.x + device.w);
-        }
+        let last = rendered.controls.last().unwrap().rect;
+        assert_eq!(last.x + last.w, panel.x + panel.w);
         state.focus = Target::LumaSettings;
         state.direction(Direction::Right, &rendered.controls);
         assert_eq!(state.focus, Target::TvSettings);

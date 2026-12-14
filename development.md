@@ -91,8 +91,9 @@ and `target/release/`. Desktop results do not establish TV size or performance.
 
 Settings → Control Center, directly below General, groups Device Pairing and Guest Wi-Fi.
 The top-right menu retains launcher/TV settings and shows icon-only link/person-with-Wi-Fi tiles only for enabled
-features. Its four-column grid has two side-by-side 2×1 pills labeled Launcher and Settings,
-with right-aligned, circular 1×1 feature tiles below. Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
+features. Its four-column grid uses one right-aligned row of circular, icon-only 1×1 controls
+for Launcher, Settings and enabled features. Launcher uses an optically enlarged logo to match
+the other icons. Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
 through empty cells. Guest Wi-Fi shares a manually configured network, not a hotspot or TV network change.
 `guest_wifi`, `guest_wifi_ssid` and `guest_wifi_password` persist locally; SSIDs are limited to
 32 UTF-8 bytes and WPA/WPA2 passwords to 8–63 printable ASCII characters. Empty passwords

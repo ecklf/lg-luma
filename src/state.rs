@@ -1828,26 +1828,17 @@ impl State {
             };
             if let Some(index) = targets.iter().position(|target| *target == self.focus) {
                 let next = if matches!(self.overlay, Some(Overlay::Settings)) {
-                    // The first row contains two 2×1 pills. Remaining controls are 1×1.
+                    // Every control occupies one cell in the four-column grid.
                     match direction {
-                        Direction::Up if index < 2 => index,
-                        Direction::Up if index < 2 + CONTROL_CENTER_COLUMNS => 1,
-                        Direction::Up => index - CONTROL_CENTER_COLUMNS,
-                        Direction::Down if index < 2 && targets.len() > 2 => 2,
-                        Direction::Left if index == 1 => 0,
-                        Direction::Right if index == 0 => 1,
+                        Direction::Up if index >= CONTROL_CENTER_COLUMNS => {
+                            index - CONTROL_CENTER_COLUMNS
+                        }
                         Direction::Down if index + CONTROL_CENTER_COLUMNS < targets.len() => {
                             index + CONTROL_CENTER_COLUMNS
                         }
-                        Direction::Left
-                            if index >= 2 && (index - 2) % CONTROL_CENTER_COLUMNS > 0 =>
-                        {
-                            index - 1
-                        }
+                        Direction::Left if index % CONTROL_CENTER_COLUMNS > 0 => index - 1,
                         Direction::Right
-                            if index >= 2
-                                && (index - 2) % CONTROL_CENTER_COLUMNS + 1
-                                    < CONTROL_CENTER_COLUMNS
+                            if index % CONTROL_CENTER_COLUMNS + 1 < CONTROL_CENTER_COLUMNS
                                 && index + 1 < targets.len() =>
                         {
                             index + 1

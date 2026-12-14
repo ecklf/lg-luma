@@ -970,59 +970,17 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
         let gap = crate::state::CONTROL_CENTER_GAP;
         let pitch = cell + gap;
         let width = columns as f32 * pitch - gap;
-        let feature_count = shortcuts.len() - 2;
-        let rows = 1 + feature_count.div_ceil(columns);
+        let count = shortcuts.len();
+        let rows = count.div_ceil(columns);
         let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
-        for (index, (target, label, icon)) in [
-            (
-                Target::LumaSettings,
-                language.t("launcherSettings"),
-                "luma-mark",
-            ),
-            (Target::TvSettings, language.t("deviceSettings"), "settings"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let pill_width = width / 2. - gap / 2.;
-            let rect = Rect::new(
-                panel.x + index as f32 * (pill_width + gap),
-                panel.y,
-                pill_width,
-                cell,
-            );
-            out.shadow(rect, cell / 2., 24., 8., 0.24);
-            let focused = state.focus == target;
-            out.draw.push(Draw::Glass(
-                rect,
-                cell / 2.,
-                c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
-            ));
-            let foreground = if focused { c(0x242424, 1.) } else { WHITE };
-            out.icon(
-                assets,
-                icon,
-                Rect::new(rect.x + 16., rect.y + (cell - 24.) / 2., 24., 24.),
-                foreground,
-            );
-            let (label, style) = assets.fit_line(label, text(20., 550, -0.02), rect.w - 68., 14.);
-            out.text(
-                label,
-                Rect::new(rect.x + 52., rect.y + (cell - 28.) / 2., rect.w - 68., 28.),
-                style,
-                foreground,
-                false,
-            );
-            out.control(target, rect, false);
-        }
-        for (index, target) in shortcuts.into_iter().skip(2).enumerate() {
-            let row_items = (feature_count - index / columns * columns).min(columns);
+        for (index, target) in shortcuts.into_iter().enumerate() {
+            let row_items = (count - index / columns * columns).min(columns);
             let column = columns - row_items + index % columns;
             let rect = Rect::new(
                 panel.x + column as f32 * pitch,
-                panel.y + (1 + index / columns) as f32 * pitch,
+                panel.y + (index / columns) as f32 * pitch,
                 cell,
                 cell,
             );
@@ -1034,19 +992,22 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };
-            let (icon, width, height) = if target == Target::PairingShortcut {
-                ("link", 40., 40.)
-            } else {
-                ("guest-wifi", 40., 40.)
+            let (icon, size) = match target {
+                // The Luma source has more optical padding than the line icons.
+                Target::LumaSettings => ("luma-mark", 56.),
+                Target::TvSettings => ("settings", 40.),
+                Target::PairingShortcut => ("link", 40.),
+                Target::GuestWifiShortcut => ("guest-wifi", 40.),
+                _ => unreachable!(),
             };
             out.icon(
                 assets,
                 icon,
                 Rect::new(
-                    rect.x + (cell - width) / 2.,
-                    rect.y + (cell - height) / 2.,
-                    width,
-                    height,
+                    rect.x + (cell - size) / 2.,
+                    rect.y + (cell - size) / 2.,
+                    size,
+                    size,
                 ),
                 foreground,
             );
