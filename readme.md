@@ -337,6 +337,18 @@ You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputh
 
 Test on a spare button first. Disable the mapping in Input Hook to restore normal Home behavior.
 
+### Magic Mapper Method
+
+If LG Input Hook doesn't work on your firmware, [Magic Mapper](https://github.com/afonsojramos/magic-mapper-webos)
+can open Luma from a remote button. It reads the remote directly instead of injecting into TV
+system processes. It needs Python 3.7 or newer on the TV, built in or through Entware.
+
+1. In Homebrew Channel, add the repository `https://mm.afonsojramos.me` and install Magic Mapper.
+2. Open Magic Mapper, select **Add button**, and press a spare button.
+3. Select **Open an app**, then **Luma**.
+
+Restore that button in Magic Mapper before you enable takeover or select Luma in Home Chooser.
+
 </details>
 
 ### TV Input Method
