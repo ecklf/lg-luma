@@ -4209,6 +4209,16 @@ fn web_access_remote_respects_tv_only_controls() {
     assert!(!state.preferences.web_access);
     state.web_key("home", &rows);
     assert!(state.web_private());
+    state.preferences.web_access = true;
+    state.preferences.tv_remote = true;
+    assert!(state.web_private());
+    state.tv_remote = crate::tv_remote::Status::Ready;
+    assert!(!state.web_private());
+    state.focus = Target::WebAccessPair;
+    state.web_key("ok", &rows);
+    assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
+    assert!(state.web_private());
+    state.back();
     state.back();
     assert!(!state.web_private());
     state.web_key("up", &controls(&state));
@@ -4234,6 +4244,15 @@ fn web_access_settings_pair_list_and_remove_devices() {
     assert!(state.preferences.web_access);
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(!state.preferences.web_access);
+
+    // Whole-TV control is a separate opt-in below web access.
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::TvRemoteToggle);
+    assert!(!state.preferences.tv_remote, "whole-TV control is opt-in");
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.preferences.tv_remote);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(!state.preferences.tv_remote);
 
     // Asking to pair turns web access on and opens the dialog.
     state.direction(Direction::Down, &controls(&state));

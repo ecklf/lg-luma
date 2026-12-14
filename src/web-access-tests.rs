@@ -30,7 +30,7 @@ fn next_event(service: &Service) -> Event {
         .receiver
         .recv_timeout(Duration::from_secs(5))
         .expect("web access event");
-    service.accept(delivery).expect("authorized event")
+    service.accept(delivery).expect("authorized event").0
 }
 
 fn pairing(service: &Service) -> Pairing {
@@ -321,7 +321,7 @@ fn pairs_once_and_then_changes_settings() {
     // The live preview is drawn by the launcher thread; an unchanged scene is not drawn again.
     assert_eq!(get("/api/preview.jpg", "").0, 401);
     assert_eq!(post("/api/key", "", r#"{"key":"ok"}"#).0, 401);
-    assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 422);
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"unknown"}"#).0, 422);
     assert_eq!(post("/api/tap", &cookie, r#"{"x":-1,"y":0}"#).0, 422);
     assert_eq!(post("/api/key", &cookie, r#"{"key":"back"}"#).0, 200);
     assert!(matches!(next_event(&service), Event::Key("back")));
@@ -455,8 +455,48 @@ fn pairs_once_and_then_changes_settings() {
     }
     assert!(service.next_event().is_none(), "one capture for both pages");
 
+    assert_eq!(post("/api/tv", &cookie, r#"{"volume":101}"#).0, 422);
+    assert_eq!(get("/api/tv-status", "").0, 401);
+    assert_eq!(post("/api/text", "", r#"{"text":"hello"}"#).0, 401);
+    // Volume, picture and sleep timer go to the launcher, which answers with the TV's state.
+    assert_eq!(post("/api/tv", &cookie, r#"{"sleep":999}"#).0, 422);
+    assert_eq!(post("/api/tv", &cookie, r#"{"brightness":3}"#).0, 422);
+    assert_eq!(post("/api/tv", "", r#"{"volume":20}"#).0, 401);
+    let request = {
+        let cookie = cookie.clone();
+        thread::spawn(move || post("/api/tv", &cookie, r#"{"volume":20,"sleep":30}"#))
+    };
+    loop {
+        if let Event::Tv(change, reply) = next_event(&service) {
+            assert_eq!(
+                (change.volume, change.screen, change.sleep),
+                (Some(20), None, Some(30))
+            );
+            let (reading, answer) = mpsc::channel();
+            reading
+                .send(crate::tv_remote::Reading {
+                    volume: 20,
+                    max_volume: 100,
+                    muted: false,
+                    screen_off: false,
+                })
+                .unwrap();
+            reply
+                .send(TvAnswer {
+                    sleep_left: Some(Duration::from_secs(1800)),
+                    reading: answer,
+                })
+                .unwrap();
+            break;
+        }
+    }
+    let (status, _, body) = request.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(body.contains("\"volume\":20") && body.contains("\"sleepLeft\":1800"));
+
     let mut changed = settings.clone();
     changed.hour_24 = true;
+    changed.tv_remote = true;
     let (status, _, _) = post(
         "/api/settings",
         &cookie,
@@ -470,6 +510,21 @@ fn pairs_once_and_then_changes_settings() {
         }
     };
     assert!(applied.hour_24);
+    assert!(!applied.tv_remote, "a stale snapshot cannot opt in");
+    assert_eq!(
+        post(
+            "/api/settings?change=tv_remote",
+            &cookie,
+            &serde_json::to_string(&changed).unwrap()
+        )
+        .0,
+        200
+    );
+    let Event::Settings(revision, enabled) = next_event(&service) else {
+        panic!("expected TV opt-in")
+    };
+    assert!(enabled.tv_remote);
+    service.acknowledge(revision);
 
     // An input change reaches the launcher cleaned; unknown icons and inputs are refused.
     let (status, _, body) = post(
@@ -676,7 +731,12 @@ fn pairs_once_and_then_changes_settings() {
         Some("127.0.0.1".parse().unwrap())
     );
     assert_eq!(post("/api/key", &cookie, r#"{"key":"ok"}"#).0, 200);
+    let (_, grant) = service.next_event().unwrap();
+    let grant = grant.unwrap();
+    assert!(grant.valid());
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 200);
     service.forget(Some(&id)).unwrap();
+    assert!(!grant.valid());
     assert_eq!(waiting.read(&mut [0]).unwrap(), 0);
     drop(capture);
     assert!(load_devices(&path).is_empty());

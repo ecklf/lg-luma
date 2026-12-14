@@ -365,7 +365,12 @@ pair again. If the TV’s network address changes, save the new address instead.
 The live preview shows Luma, never the contents of another app. When another app is in front,
 Luma shows its Home page instead. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
-Device management, QR codes and saved shortcut addresses stay private on the TV.
+Pairing codes and saved shortcut addresses stay private on the TV.
+
+For control in other apps, turn on **Control the whole TV** under **System** on the paired page
+or in **Phone & computer** on the TV. Accept the TV’s permission prompt. This gives all paired
+browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
+and power off. Turning off whole-TV control or web access cancels the timer.
 
 The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
 **Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
@@ -377,7 +382,7 @@ shortcut to keep its existing URL.
 
 The TV shows a notification when a device pairs. In **Phone & computer**, each device shows
 when it paired, its last activity and its last IP address. Select a device to remove it immediately,
-or choose **Revoke access for all devices**. A browser can only sign itself out. Access expires
+or choose **Revoke access for all devices**. The browser’s sign-out button removes its own pairing. Access expires
 after 90 days without activity. Switching web access off disconnects everyone but keeps pairings.
 
 Web access is off by default. The server answers only on the TV's home network address
@@ -390,7 +395,8 @@ The page uses plain HTTP, because the TV has no certificate a browser would trus
 self-signed one would show a warning on every new device. Anyone who can read your home network's
 traffic could copy a device's cookie, so use web access only on a network you trust, such as
 your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
-on the TV; its cookie stops working at once.
+on the TV; its cookie stops working at once. With **Control the whole TV** on, such a cookie could
+also operate the TV itself, so leave that switch off unless you use it.
 
 ## Development
 

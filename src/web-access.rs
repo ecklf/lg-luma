@@ -62,11 +62,13 @@ const PREVIEW_WAIT: Duration = Duration::from_secs(20);
 const COOKIE: &str = "luma_device";
 /// The pairing error the TV shows after too many wrong PINs.
 pub const LOCKED: &str = "locked";
-/// The remote buttons the page may press; Luma reads them like the TV remote's.
-const KEYS: [&str; 8] = ["up", "down", "left", "right", "ok", "back", "home", "menu"];
-
+/// A remote button name the page may press: the TV remote's buttons, plus power off.
 fn known_key(key: &str) -> Option<&'static str> {
-    KEYS.into_iter().find(|known| *known == key)
+    crate::tv_remote::BUTTONS
+        .iter()
+        .map(|(page, _)| *page)
+        .chain(["power"])
+        .find(|known| *known == key)
 }
 const INACTIVITY: u64 = 90 * 24 * 60 * 60;
 // This only limits browser storage. The TV enforces inactivity independently.
@@ -97,9 +99,23 @@ struct Connection {
     device: Option<String>,
 }
 
+/// Keep the originating pairing attached through SSAP reconnects and delayed power-off.
+#[derive(Clone)]
+pub struct Grant {
+    shared: Arc<Mutex<Shared>>,
+    epoch: u64,
+    id: String,
+}
+
+impl Grant {
+    pub fn valid(&self) -> bool {
+        self.shared.lock().unwrap().authorized(self.epoch, &self.id)
+    }
+}
+
 struct Delivery {
     event: Event,
-    authorization: Option<(u64, String)>,
+    authorization: Option<Grant>,
 }
 
 impl From<Event> for Delivery {
@@ -151,6 +167,8 @@ pub enum Event {
     Action(String),
     /// A remote button pressed on the page (see `known_key`).
     Key(&'static str),
+    /// Text for the TV's focused input field, optionally followed by Enter.
+    Text(String, bool),
     /// A tap on the live picture, in the TV's 1920×1080 coordinates.
     Tap(f32, f32),
     /// Opens an app or sends a shortcut tile, like selecting it on Home.
@@ -161,7 +179,31 @@ pub enum Event {
     Tiles(Vec<crate::model::CustomTile>),
     /// A place from the page's search, or `None` to remove the weather location.
     WeatherLocation(HomeWidget, Option<crate::weather::Location>),
+    /// Volume, screen or sleep timer changes from the page, answered with the TV's state.
+    Tv(TvChange, mpsc::Sender<TvAnswer>),
 }
+
+/// What the page changes on the TV through its remote interface; all optional, an empty change
+/// only reads the state.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TvChange {
+    pub volume: Option<u8>,
+    /// `false` turns only the picture off.
+    pub screen: Option<bool>,
+    /// Minutes until the TV turns off; 0 cancels the timer.
+    pub sleep: Option<u32>,
+}
+
+/// The launcher's answer to a `TvChange`: the sleep timer it keeps, and the TV's reading once the
+/// remote interface has it (the sender is dropped when the interface is not ready).
+pub struct TvAnswer {
+    pub sleep_left: Option<Duration>,
+    pub reading: mpsc::Receiver<crate::tv_remote::Reading>,
+}
+
+/// The longest sleep timer the page offers, in minutes.
+pub const SLEEP_MAX: u32 = 240;
 
 /// A preview answer: the scene's fingerprint and, unless unchanged, its pixels.
 pub struct Frame {
@@ -303,6 +345,9 @@ impl Service {
         if shared.catalog.system != catalog.system {
             shared.catalog.system = catalog.system.clone();
         }
+        if shared.catalog.tv_remote != catalog.tv_remote {
+            shared.catalog.tv_remote = catalog.tv_remote;
+        }
         if shared.catalog.widgets != catalog.widgets {
             shared.catalog.widgets = catalog.widgets.clone();
         }
@@ -382,7 +427,7 @@ impl Service {
     }
 
     // Recheck at the SDL boundary too: a request may already be queued when access ends.
-    pub fn next_event(&self) -> Option<Event> {
+    pub fn next_event(&self) -> Option<(Event, Option<Grant>)> {
         while let Ok(delivery) = self.receiver.try_recv() {
             if let Some(event) = self.accept(delivery) {
                 return Some(event);
@@ -391,11 +436,11 @@ impl Service {
         None
     }
 
-    fn accept(&self, delivery: Delivery) -> Option<Event> {
+    fn accept(&self, delivery: Delivery) -> Option<(Event, Option<Grant>)> {
         let event = delivery.event;
-        if let Some((epoch, id)) = delivery.authorization {
+        if let Some(grant) = &delivery.authorization {
             let mut shared = self.shared.lock().unwrap();
-            if !shared.authorized(epoch, &id) {
+            if !shared.authorized(grant.epoch, &grant.id) {
                 // Release optimistic snapshots so the next sync restores the TV's state.
                 match event {
                     Event::Settings(revision, _) => {
@@ -410,7 +455,7 @@ impl Service {
                 return None;
             }
         }
-        Some(event)
+        Some((event, delivery.authorization))
     }
 }
 
@@ -766,7 +811,11 @@ impl Context {
             .get(&self.peer)
             .and_then(|c| c.device.clone())
             .ok_or("Device disconnected")?;
-        let authorization = Some((self.epoch, id));
+        let authorization = Some(Grant {
+            shared: self.shared.clone(),
+            epoch: self.epoch,
+            id,
+        });
         drop(shared);
         self.sender
             .send(Delivery {
@@ -940,6 +989,11 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                     &serde_json::json!({ "error": "Pair this device first.", "pair": true }),
                 );
             };
+            if api == "tv-status" {
+                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote});
+                drop(shared);
+                return json(stream, "200 OK", &status);
+            }
             if api == "settings" {
                 let mut body = listing(&shared.settings, &shared.catalog);
                 body["device"] = serde_json::json!(device.name);
@@ -1127,6 +1181,8 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/action" => system_action(stream, context, &request, &body),
         "/api/widgets" => change_widgets(stream, context, &request, &body),
         "/api/key" | "/api/tap" | "/api/launch" => remote(stream, context, &request, &route, &body),
+        "/api/text" => send_text(stream, context, &request, &body),
+        "/api/tv" => tv_state(stream, context, &request, &body),
         "/api/tiles/save" | "/api/tiles/remove" | "/api/tiles/send" => {
             edit_tile(stream, context, &request, &route, &body)
         }
@@ -1507,6 +1563,78 @@ fn change_widgets(
         thread::sleep(Duration::from_millis(30));
     }
     reply_listing(stream, context, request, serde_json::json!({}))
+}
+
+/// Volume, picture and sleep timer through the TV's remote interface, and their current state.
+fn tv_state(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    if device(request, &context.shared.lock().unwrap()).is_none() {
+        return unpaired(stream, context);
+    }
+    let change = match serde_json::from_slice::<TvChange>(body) {
+        Ok(change)
+            if change.volume.is_none_or(|v| v <= 100)
+                && change.sleep.is_none_or(|minutes| minutes <= SLEEP_MAX) =>
+        {
+            change
+        }
+        _ => {
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                "Reload the page.",
+            );
+        }
+    };
+    let (reply, answer) = mpsc::channel();
+    context.send(Event::Tv(change, reply))?;
+    let Ok(answer) = answer.recv_timeout(Duration::from_secs(3)) else {
+        return json(stream, "200 OK", &serde_json::json!({ "reading": null }));
+    };
+    // The TV answers within a few hundred milliseconds; a missing reading only hides the slider.
+    let reading = answer.reading.recv_timeout(Duration::from_secs(4)).ok();
+    json(
+        stream,
+        "200 OK",
+        &serde_json::json!({
+            "reading": reading,
+            "sleepLeft": answer.sleep_left.map(|left| left.as_secs()),
+        }),
+    )
+}
+
+/// Text typed on the phone for the input field that has focus on the TV.
+fn send_text(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Text {
+        text: String,
+        #[serde(default)]
+        enter: bool,
+    }
+    if device(request, &context.shared.lock().unwrap()).is_none() {
+        return unpaired(stream, context);
+    }
+    let Ok(Text { text, enter }) = serde_json::from_slice::<Text>(body) else {
+        return refuse(
+            stream,
+            context,
+            "422 Unprocessable Content",
+            "Reload the page.",
+        );
+    };
+    let text: String = text.chars().filter(|c| !c.is_control()).take(500).collect();
+    context.send(Event::Text(text, enter))?;
+    json(stream, "200 OK", &serde_json::json!({}))
 }
 
 /// Runs a System action on the TV, like pressing the same row in Settings › System.
@@ -2022,7 +2150,7 @@ fn save(
             &serde_json::json!({ "error": "This device was removed on the TV. Pair it again.", "pair": true }),
         );
     };
-    let Ok(next) = serde_json::from_slice::<Settings>(body).map(Settings::cleaned) else {
+    let Ok(mut next) = serde_json::from_slice::<Settings>(body).map(Settings::cleaned) else {
         drop(shared);
         return refuse(
             stream,
@@ -2031,6 +2159,10 @@ fn save(
             "These settings are not valid. Reload the page.",
         );
     };
+    // Saving a stale settings snapshot must not re-enable whole-TV control.
+    if request.target != "/api/settings?change=tv_remote" {
+        next.tv_remote = shared.settings.tv_remote;
+    }
     let event = (next != shared.settings).then(|| {
         shared.settings = next.clone();
         shared.revision += 1;

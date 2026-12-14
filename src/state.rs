@@ -149,6 +149,7 @@ pub enum Target {
     TileRemove(String),
     TileEditor,
     WebAccessToggle,
+    TvRemoteToggle,
     WebAccessPair,
     WebAccessDevice(String),
     WebAccessRevokeAll,
@@ -326,6 +327,8 @@ pub struct State {
     pub web_access_pairing: Option<Result<crate::web_access::Pairing, String>>,
     /// Paired phones and computers, as the web access worker last reported them.
     pub web_devices: Vec<crate::web_access::Device>,
+    /// The whole-TV remote's connection, as the worker last reported it.
+    pub tv_remote: crate::tv_remote::Status,
     /// Devices removed in Settings, for the main loop to revoke.
     pub forget_web_devices: Vec<Option<String>>,
     /// Luma update (Settings → System), driven by the update worker.
@@ -394,6 +397,7 @@ impl State {
             web_access_pairing: None,
             web_devices: vec![],
             forget_web_devices: vec![],
+            tv_remote: crate::tv_remote::Status::default(),
             update: crate::update::InstallStatus::default(),
             panel_started: None,
             weather: weather::Weather::default(),
@@ -1358,7 +1362,8 @@ impl State {
     }
 
     pub fn web_private(&self) -> bool {
-        matches!(self.subpage, Some(Subpage::WebAccess | Subpage::Shortcuts))
+        (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
+            || self.subpage == Some(Subpage::Shortcuts)
             || matches!(
                 self.overlay,
                 Some(
@@ -1370,7 +1375,26 @@ impl State {
             )
     }
 
-    fn web_selectable(target: &Target) -> bool {
+    pub fn whole_tv_ready(&self) -> bool {
+        self.preferences.web_access
+            && self.preferences.tv_remote
+            && self.tv_remote == crate::tv_remote::Status::Ready
+    }
+
+    fn web_selectable(&self, target: &Target) -> bool {
+        if self.whole_tv_ready()
+            && matches!(
+                target,
+                Target::Setting(WEB_ACCESS_SETTING)
+                    | Target::WebAccessToggle
+                    | Target::TvRemoteToggle
+                    | Target::WebAccessPair
+                    | Target::WebAccessDevice(_)
+                    | Target::WebAccessRevokeAll
+            )
+        {
+            return true;
+        }
         !matches!(
             target,
             Target::Setting(WEB_ACCESS_SETTING)
@@ -1378,6 +1402,7 @@ impl State {
                 | Target::UploadWallpaper
                 | Target::TileEditor
                 | Target::WebAccessToggle
+                | Target::TvRemoteToggle
                 | Target::WebAccessPair
                 | Target::WebAccessDevice(_)
                 | Target::WebAccessRevokeAll
@@ -1395,7 +1420,7 @@ impl State {
             "down" => self.direction(Direction::Down, controls),
             "left" => self.direction(Direction::Left, controls),
             "right" => self.direction(Direction::Right, controls),
-            "ok" if Self::web_selectable(&self.focus) => self.activate(),
+            "ok" if self.web_selectable(&self.focus) => self.activate(),
             "back" => self.back(),
             "home" => self.return_home(),
             "menu" => {
@@ -1409,7 +1434,7 @@ impl State {
     pub fn web_tap(&mut self, controls: &[Control], x: f32, y: f32) -> Vec<Effect> {
         if !self.web_private()
             && let Some(target) = self.hit_test(controls, x, y)
-            && Self::web_selectable(&target)
+            && self.web_selectable(&target)
         {
             self.pointer_focus(target);
             return self.activate();
@@ -2124,6 +2149,7 @@ impl State {
                 Target::TileEditor
                     | Target::Tile(_)
                     | Target::WebAccessToggle
+                    | Target::TvRemoteToggle
                     | Target::WebAccessPair
                     | Target::WebAccessDevice(_)
                     | Target::WebAccessRevokeAll
@@ -3149,6 +3175,7 @@ impl State {
         {
             self.use_background(settings.background.clone());
         }
+        self.preferences.tv_remote = settings.tv_remote;
         if settings.text_rendering != self.preferences.text_rendering {
             self.preferences.text_rendering = settings.text_rendering;
             self.notify(self.preferences.language.t("textRenderingRestart"));
@@ -3421,6 +3448,10 @@ impl State {
                 self.overlay = Some(Overlay::TileEditor);
                 self.focus = Target::CloseDialog;
                 self.pressed = None;
+            }
+            Target::TvRemoteToggle => {
+                self.preferences.tv_remote = !self.preferences.tv_remote;
+                return vec![Effect::Save];
             }
             Target::WebAccessToggle => {
                 self.preferences.web_access = !self.preferences.web_access;

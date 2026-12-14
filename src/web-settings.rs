@@ -44,6 +44,8 @@ pub struct Settings {
     /// With the gradient on: the subtle, photo-aware one for uploaded photos.
     pub subtle_photo_gradient: bool,
     pub text_rendering: TextRendering,
+    /// Remote control for the whole TV; the TV itself asks for permission once.
+    pub tv_remote: bool,
 }
 
 impl Settings {
@@ -73,6 +75,7 @@ impl Settings {
             wallpaper_gradient: preferences.wallpaper_gradient,
             subtle_photo_gradient: preferences.subtle_photo_gradient,
             text_rendering: preferences.text_rendering,
+            tv_remote: preferences.tv_remote,
         }
     }
 
@@ -146,6 +149,7 @@ pub struct Catalog {
     pub tiles: Vec<crate::model::CustomTile>,
     pub system: SystemStatus,
     pub widgets: Vec<WebWidget>,
+    pub tv_remote: crate::tv_remote::Status,
 }
 
 /// A Home widget on the 6×4 grid, or off it. Extra weather, crypto and stocks widgets are listed
@@ -415,6 +419,22 @@ const LABELS: &[(&str, &str)] = &[
     ("icon", "icon"),
     ("save", "webSave"),
     ("open", "open"),
+    ("webAccess", "webAccess"),
+    ("tvRemote", "webTvRemote"),
+    ("tvRemoteHint", "webTvRemoteHint"),
+    ("tvRemoteConfirm", "webTvRemoteConfirm"),
+    ("tvRemoteDenied", "webTvRemoteDenied"),
+    ("tvRemoteUnavailable", "webTvRemoteUnavailable"),
+    ("tvRemoteReady", "webTvRemoteReady"),
+    ("powerOff", "webPowerOff"),
+    ("volume", "webVolume"),
+    ("screenOff", "webScreenOff"),
+    ("screenOn", "webScreenOn"),
+    ("screenOffHint", "webScreenOffHint"),
+    ("sleepTimer", "webSleepTimer"),
+    ("sleepOff", "webSleepOff"),
+    ("minutes", "webMinutes"),
+    ("sleepLeft", "webSleepLeft"),
     ("keyboardHint", "webKeyboardHint"),
     ("undo", "webUndo"),
     ("photoDeleted", "webPhotoDeleted"),
@@ -422,6 +442,9 @@ const LABELS: &[(&str, &str)] = &[
     ("favoriteRemoved", "webFavoriteRemoved"),
     ("uploadingCount", "webUploadingCount"),
     ("photosAdded", "webPhotosAdded"),
+    ("mute", "webMute"),
+    ("sendText", "webSendText"),
+    ("textPlaceholder", "webTextPlaceholder"),
     ("refreshApps", "refreshApps"),
     ("refreshNotice", "refreshNotice"),
     ("resetIconCache", "resetIconCache"),
@@ -558,6 +581,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "tileLimit": crate::model::TILE_LIMIT,
         "system": catalog.system,
         "widgets": catalog.widgets,
+        "tvRemote": catalog.tv_remote,
         "grid": { "columns": crate::model::HOME_GRID_COLUMNS, "rows": crate::model::HOME_GRID_ROWS },
         "sheet": { "tiles": crate::view::SHEET_TILES, "columns": crate::view::SHEET_COLUMNS },
         "labels": labels,
