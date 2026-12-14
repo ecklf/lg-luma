@@ -951,11 +951,14 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
     state.activate();
     let rendered = scene(&state);
     assert_eq!(rendered.controls.len(), 2);
-    for control in &rendered.controls {
-        assert_eq!(control.rect.x + control.rect.w, 1836.);
+    for (index, control) in rendered.controls.iter().enumerate() {
+        assert_eq!(
+            control.rect.x + control.rect.w,
+            if index == 0 { 1660. } else { 1836. }
+        );
         assert!(rendered.draw.iter().any(|draw| matches!(draw,
             Draw::Glass(rect, radius, _) if (rect.x, rect.y, rect.w, rect.h) ==
-                (control.rect.x, control.rect.y, control.rect.w, control.rect.h) && *radius == 28.
+                (control.rect.x, control.rect.y, control.rect.w, control.rect.h) && *radius == control.rect.h / 2.
         )));
     }
     let panel = rendered.modal.unwrap();
@@ -963,7 +966,7 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
         Draw::Glass(rect, ..) if (rect.x, rect.y, rect.w, rect.h) == (panel.x, panel.y, panel.w, panel.h)
     )));
     assert_eq!(state.focus, Target::LumaSettings);
-    state.direction(Direction::Down, &rendered.controls);
+    state.direction(Direction::Right, &rendered.controls);
     assert_eq!(state.focus, Target::TvSettings);
     state.back();
     assert!(state.overlay.is_none());
@@ -1020,7 +1023,7 @@ fn corners_and_weather_setup_are_remote_accessible() {
     state.activate();
     assert!(matches!(state.overlay, Some(Overlay::Settings)));
     assert_eq!(controls(&state).len(), 2);
-    state.direction(Direction::Down, &controls(&state));
+    state.direction(Direction::Right, &controls(&state));
     assert_eq!(state.focus, Target::TvSettings);
     assert_eq!(
         state.activate(),

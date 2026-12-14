@@ -69,7 +69,7 @@ const controlCenterCaptures = [
   ['control-center', controlCenterPage],
   ['control-center-menu', 'home,up,right,right,enter'],
   ['guest-wifi-settings', `${controlCenterPage},down,enter`],
-  ['guest-wifi', 'home,up,right,right,enter,down,down,right,enter'],
+  ['guest-wifi', 'home,up,right,right,enter,down,right,enter'],
 ];
 const webCaptures = [
   ['web-devices', `${webPage},down,down`],

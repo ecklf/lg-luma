@@ -74,7 +74,7 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             .skip(1)
         {
             state.direction(
-                if index < 3 {
+                if index == 2 {
                     Direction::Down
                 } else {
                     Direction::Right
@@ -111,7 +111,7 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
 }
 
 #[test]
-fn control_center_has_four_columns_with_full_width_settings_and_right_aligned_square_shortcuts() {
+fn control_center_has_two_column_pills_and_right_aligned_circular_shortcuts() {
     use crate::state::{CONTROL_CENTER_CELL, CONTROL_CENTER_COLUMNS, CONTROL_CENTER_GAP};
     for (pairing, wifi) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut state = ready();
@@ -133,11 +133,18 @@ fn control_center_has_four_columns_with_full_width_settings_and_right_aligned_sq
         let cell = CONTROL_CENTER_CELL;
         let gap = CONTROL_CENTER_GAP;
         assert_eq!(CONTROL_CENTER_COLUMNS, 4);
-        assert_eq!(launcher.w, cell * 4. + gap * 3.);
+        assert_eq!(launcher.w, cell * 2. + gap);
         assert_eq!(launcher.h, cell);
         assert_eq!(device.w, launcher.w);
         assert_eq!(device.h, cell);
-        assert_eq!(device.y, launcher.y + cell + gap);
+        assert_eq!(device.y, launcher.y);
+        assert_eq!(device.x, launcher.x + launcher.w + gap);
+        for pill in [launcher, device] {
+            assert!(rendered.draw.iter().any(|draw| matches!(draw,
+                crate::renderer::Draw::Glass(bounds, radius, _)
+                    if (bounds.x, bounds.y, bounds.w, bounds.h) == (pill.x, pill.y, pill.w, pill.h)
+                        && *radius == cell / 2.)));
+        }
         let feature_count = usize::from(pairing) + usize::from(wifi);
         for (index, target) in state
             .control_center_targets()
@@ -162,10 +169,12 @@ fn control_center_has_four_columns_with_full_width_settings_and_right_aligned_sq
         }
         if feature_count > 0 {
             let last = rendered.controls.last().unwrap().rect;
-            assert_eq!(last.x + last.w, launcher.x + launcher.w);
+            assert_eq!(last.x + last.w, device.x + device.w);
         }
         state.focus = Target::LumaSettings;
         state.direction(Direction::Right, &rendered.controls);
+        assert_eq!(state.focus, Target::TvSettings);
+        state.direction(Direction::Left, &rendered.controls);
         assert_eq!(state.focus, Target::LumaSettings);
         if pairing && wifi {
             state.focus = Target::PairingShortcut;

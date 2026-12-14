@@ -971,7 +971,7 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
         let pitch = cell + gap;
         let width = columns as f32 * pitch - gap;
         let feature_count = shortcuts.len() - 2;
-        let rows = 2 + feature_count.div_ceil(columns);
+        let rows = 1 + feature_count.div_ceil(columns);
         let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
@@ -986,25 +986,31 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
         .into_iter()
         .enumerate()
         {
-            let rect = Rect::new(panel.x, panel.y + index as f32 * pitch, panel.w, cell);
-            out.shadow(rect, 28., 24., 8., 0.24);
+            let pill_width = width / 2. - gap / 2.;
+            let rect = Rect::new(
+                panel.x + index as f32 * (pill_width + gap),
+                panel.y,
+                pill_width,
+                cell,
+            );
+            out.shadow(rect, cell / 2., 24., 8., 0.24);
             let focused = state.focus == target;
             out.draw.push(Draw::Glass(
                 rect,
-                28.,
+                cell / 2.,
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };
             out.icon(
                 assets,
                 icon,
-                Rect::new(rect.x + 20., rect.y + (cell - 28.) / 2., 28., 28.),
+                Rect::new(rect.x + 16., rect.y + (cell - 24.) / 2., 24., 24.),
                 foreground,
             );
-            let (label, style) = assets.fit_line(label, text(22., 550, -0.02), rect.w - 88., 18.);
+            let (label, style) = assets.fit_line(label, text(20., 550, -0.02), rect.w - 68., 14.);
             out.text(
                 label,
-                Rect::new(rect.x + 68., rect.y + (cell - 32.) / 2., rect.w - 88., 32.),
+                Rect::new(rect.x + 52., rect.y + (cell - 28.) / 2., rect.w - 68., 28.),
                 style,
                 foreground,
                 false,
@@ -1016,7 +1022,7 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
             let column = columns - row_items + index % columns;
             let rect = Rect::new(
                 panel.x + column as f32 * pitch,
-                panel.y + (2 + index / columns) as f32 * pitch,
+                panel.y + (1 + index / columns) as f32 * pitch,
                 cell,
                 cell,
             );
