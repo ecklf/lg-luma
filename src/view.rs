@@ -1021,10 +1021,10 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 cell,
             );
             let focused = state.focus == target;
-            out.shadow(rect, 28., 24., 8., 0.24);
+            out.shadow(rect, cell / 2., 24., 8., 0.24);
             out.draw.push(Draw::Glass(
                 rect,
-                28.,
+                cell / 2.,
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };

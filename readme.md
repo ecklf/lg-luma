@@ -404,7 +404,7 @@ The top-right clock menu keeps the launcher and TV settings links. Enabling **De
 adds an icon-only link shortcut to pairing/device management. Enabling **Guest Wi-Fi** adds an
 icon-only person-with-Wi-Fi shortcut. Configure both under **Settings → Control Center**,
 directly below General.
-The menu uses a four-column grid: each feature occupies one right-aligned square, while Launcher settings
+The menu uses a four-column grid: each feature occupies one right-aligned circular 1×1 tile, while Launcher settings
 and Device settings each span the full width.
 
 In **Guest Wi-Fi**, save your guest network name and WPA/WPA2 password, then enable sharing.

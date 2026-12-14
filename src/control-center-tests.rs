@@ -147,6 +147,10 @@ fn control_center_has_four_columns_with_full_width_settings_and_right_aligned_sq
         {
             let tile = rect(target.clone());
             assert_eq!((tile.w, tile.h), (cell, cell));
+            assert!(rendered.draw.iter().any(|draw| matches!(draw,
+                crate::renderer::Draw::Glass(bounds, radius, _)
+                    if (bounds.x, bounds.y, bounds.w, bounds.h) == (tile.x, tile.y, tile.w, tile.h)
+                        && *radius == cell / 2.)));
             let column = CONTROL_CENTER_COLUMNS - feature_count + index;
             assert_eq!(tile.x, launcher.x + column as f32 * (cell + gap));
             assert_eq!(tile.y, device.y + cell + gap);
