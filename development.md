@@ -89,16 +89,18 @@ and `target/release/`. Desktop results do not establish TV size or performance.
 
 ## Controls and navigation
 
-Settings → Control Center groups Phone & computer pairing/device management and Guest Wi-Fi.
-The top-right menu retains launcher/TV settings and shows link/Wi-Fi tiles only for enabled
+Settings → Control Center, directly below General, groups Device Pairing and Guest Wi-Fi.
+The top-right menu retains launcher/TV settings and shows icon-only link/person-with-Wi-Fi tiles only for enabled
 features. Guest Wi-Fi shares a manually configured network, not a hotspot or TV network change.
 `guest_wifi`, `guest_wifi_ssid` and `guest_wifi_password` persist locally; SSIDs are limited to
 32 UTF-8 bytes and WPA/WPA2 passwords to 8–63 printable ASCII characters. Empty passwords
-represent open networks. QR payloads escape Wi-Fi delimiters and retain a four-module quiet
-zone. Guest Wi-Fi screens (including editing) are private to the TV and excluded from companion
+represent open networks. Settings contains configuration only. The Guest Wi-Fi tile opens the
+shared dark QR dialog with inverted modules, a Luma center mark, high error correction and a
+four-module quiet zone. QR payloads escape Wi-Fi delimiters.
+Guest Wi-Fi screens (including editing) are private to the TV and excluded from companion
 live previews/settings. Disabling sharing hides its shortcut and code without deleting credentials.
-`pnpm screenshots --control-center` captures the category, enabled shortcut tiles and a sample
-guest Wi-Fi QR screen using isolated, non-production credentials.
+`pnpm screenshots --control-center` captures the category, enabled shortcut tiles, configuration
+and a sample guest Wi-Fi QR dialog using isolated, non-production credentials.
 
 Mouse and Magic Remote wheel input uses SDL's precise floating-point deltas, with
 integer-tick fallback and flipped-direction normalization. Never add both representations

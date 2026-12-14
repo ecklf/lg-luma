@@ -349,10 +349,10 @@ depends on your TV's firmware.
 This does not automatically change Home Auto Launch, the selected input, or power-on settings.
 Select HDMI or Live TV before turning the feature off.
 
-## Phone and computer (web access)
+## Device Pairing (web access)
 
 Change Luma from a phone or computer browser instead of the remote. Open
-**Settings → Control Center → Phone & computer → Pair a device**, then scan the QR code, or open the
+**Settings → Control Center → Device Pairing → Pair a device**, then scan the QR code, or open the
 shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
 whenever Luma runs, also while another app is in front.
 
@@ -368,7 +368,7 @@ Options, a tap on the picture or a computer keyboard. Apps and inputs can be ope
 Pairing codes and saved shortcut addresses stay private on the TV.
 
 For control in other apps, turn on **Control the whole TV** under **System** on the paired page
-or in **Phone & computer** on the TV. Accept the TV’s permission prompt. This gives all paired
+or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
 browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
 and power off. Turning off whole-TV control or web access cancels the timer.
 
@@ -380,7 +380,7 @@ Widgets and favorites move by dragging, and removing a photo or favorite can be 
 a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
 shortcut to keep its existing URL.
 
-The TV shows a notification when a device pairs. In **Phone & computer**, each device shows
+The TV shows a notification when a device pairs. In **Device Pairing**, each device shows
 when it paired, its last activity and its last IP address. Select a device to remove it immediately,
 or choose **Revoke access for all devices**. The browser’s sign-out button removes its own pairing. Access expires
 after 90 days without activity. Switching web access off disconnects everyone but keeps pairings.
@@ -400,12 +400,15 @@ also operate the TV itself, so leave that switch off unless you use it.
 
 ## Control Center and guest Wi-Fi
 
-The top-right clock menu keeps the launcher and TV settings links. Enabling **Phone & computer**
-adds a link shortcut to pairing/device management; enabling **Guest Wi-Fi** adds a Wi-Fi shortcut.
-Configure both under **Settings → Control Center**.
+The top-right clock menu keeps the launcher and TV settings links. Enabling **Device Pairing**
+adds an icon-only link shortcut to pairing/device management. Enabling **Guest Wi-Fi** adds an
+icon-only person-with-Wi-Fi shortcut. Configure both under **Settings → Control Center**,
+directly below General.
 
 In **Guest Wi-Fi**, save your guest network name and WPA/WPA2 password, then enable sharing.
-Guests can scan the QR code on the TV to join. Use **No password (open network)** only if your
+Open the person-with-Wi-Fi tile in the top-right Control Center to show the QR dialog.
+Settings contains configuration only, not a QR preview. Guests can scan the QR code on the TV
+to join. Use **No password (open network)** only if your
 network really has no password. This shares an existing network: it does not create a hotspot,
 configure your router, or change the TV’s connection. Credentials are stored locally on the TV;
 the Guest Wi-Fi screen is excluded from paired-device live previews and web settings. Anyone

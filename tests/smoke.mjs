@@ -87,9 +87,9 @@ try {
     }
     return state;
   };
-  const manageApps = 'settings,down,enter';
-  const backgroundsPage = 'settings,down,down,down,enter';
-  const widgetsPage = 'settings,down,down,down,down,enter';
+  const manageApps = 'settings,down,down,enter';
+  const backgroundsPage = 'settings,down,down,down,down,enter';
+  const widgetsPage = 'settings,down,down,down,down,down,enter';
   const systemPage = 'settings,down,down,down,down,down,down,right';
   const home = await scenario('home', 'home', ['--time', '2026-10-21T20:41:00+02:00']);
   assert.deepEqual(home.focus, { App: 'netflix' });
@@ -392,7 +392,7 @@ try {
   assert.equal(clock.focus, 'ClockFormat');
   assert.ok(clock.ui_text.includes('Clock format'));
   assert.ok(clock.ui_text.includes('Time format'));
-  const inputsPage = 'settings,down,down,enter';
+  const inputsPage = 'settings,down,down,down,enter';
   const inputs = await scenario('inputs-page', inputsPage);
   assert.equal(inputs.subpage, null);
   assert.deepEqual(inputs.focus, { InputMode: 'com.webos.app.hdmi1' });
@@ -470,7 +470,7 @@ try {
   for (const [name, script] of [
     ['home-artwork-only', 'home'],
     ['drawer-artwork-only', 'apps'],
-    ['app-settings-artwork-only', 'settings,down,enter'],
+    ['app-settings-artwork-only', 'settings,down,down,enter'],
   ]) {
     const artwork = await scenario(name, script);
     assert.ok(!artwork.ui_text.includes('Netflix'));
@@ -807,6 +807,35 @@ try {
   );
   assert.equal(clearedGreeting.preferences.greeting_name, '');
   assert.ok(clearedGreeting.ui_text.includes('Good morning.'));
+  await fs.writeFile(
+    preferences,
+    JSON.stringify({
+      web_access: true,
+      guest_wifi: true,
+      guest_wifi_ssid: 'Luma Guest',
+      guest_wifi_password: 'sample-password',
+      reduced_motion: true,
+    }),
+  );
+  const controlCenterPage = 'settings,down,right';
+  const controlCenter = await scenario('control-center', controlCenterPage);
+  assert.deepEqual(controlCenter.focus, { Setting: 17 });
+  assert.ok(controlCenter.ui_text.includes('Device Pairing'));
+  const controlMenu = 'home,up,right,right,enter';
+  const tiles = await scenario('control-center-tiles', controlMenu);
+  assert.ok(!tiles.ui_text.includes('Guest Wi-Fi'));
+  assert.ok(!tiles.ui_text.includes('Device Pairing'));
+  const wifi = await scenario('guest-wifi-dialog', `${controlMenu},down,down,down,enter`);
+  assert.equal(wifi.focus, 'CloseDialog');
+  assert.ok(wifi.ui_text.includes('Luma Guest'));
+  assert.ok(!wifi.ui_text.includes('sample-password'));
+  assert.ok(!wifi.ui_text.some((label) => label.startsWith('WIFI:T:')));
+  const wifiBack = await scenario('guest-wifi-back', `${controlMenu},down,down,down,enter,back`);
+  assert.equal(wifiBack.focus, 'GuestWifiShortcut');
+  assert.equal(wifiBack.page, 'Home');
+  const wifiSettings = await scenario('guest-wifi-settings', `${controlCenterPage},down,enter`);
+  assert.equal(wifiSettings.subpage, 'GuestWifi');
+  assert.ok(wifiSettings.ui_text.includes('Network name'));
   console.log(
     'Native smoke checks passed: rendering/alpha, navigation, persistence, SDL pointer input, DPI-aware glyphs, 4K capture and presentation profiling.',
   );

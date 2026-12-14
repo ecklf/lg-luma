@@ -408,37 +408,11 @@ fn guest_wifi_settings(out: &mut Scene, state: &State, assets: &Assets) {
     }
     out.text(
         language.t("guestWifiHint"),
-        Rect::new(664., 540. - state.scroll, 540., 336.),
+        Rect::new(664., 540. - state.scroll, 1040., 180.),
         text(21., 450, -0.02).leading(1.5),
         c(0xffffff, 0.73),
         false,
     );
-    if let Some(payload) = preferences.guest_wifi_payload()
-        && let Ok(qr) = qrcodegen::QrCode::encode_text(&payload, qrcodegen::QrCodeEcc::Medium)
-    {
-        // Standard black-on-white, unbranded code with an intact four-module quiet zone.
-        let scale = (336. / (qr.size() + 8) as f32).floor();
-        let size = (qr.size() + 8) as f32 * scale;
-        let x = 1380. - size / 2.;
-        let y = 540. - state.scroll;
-        out.shape(Rect::new(x, y, size, size), 0., WHITE);
-        for row in 0..qr.size() {
-            for column in 0..qr.size() {
-                if qr.get_module(column, row) {
-                    out.shape(
-                        Rect::new(
-                            x + (column + 4) as f32 * scale,
-                            y + (row + 4) as f32 * scale,
-                            scale,
-                            scale,
-                        ),
-                        0.,
-                        c(0x000000, 1.),
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn web_access_pair(out: &mut Scene, state: &State, assets: &Assets) {
@@ -500,6 +474,7 @@ fn companion(
     strings: Companion,
 ) {
     let language = state.preferences.language;
+    let guest_wifi = matches!(state.overlay, Some(Overlay::GuestWifi { .. }));
     let panel = Rect::new(520., 144., 880., 816.);
     out.modal = Some(panel);
     out.shadow(panel, 24., 40., 12., 0.3);
@@ -581,15 +556,27 @@ fn companion(
             );
             out.icon(assets, "luma-mark", mark, WHITE);
             out.text(
-                language.t("wallpaperUploadBrowser"),
+                language.t(if guest_wifi {
+                    "guestWifiSsid"
+                } else {
+                    "wallpaperUploadBrowser"
+                }),
                 Rect::new(604., 670., 712., 32.),
                 text(19., 400, 0.).leading(1.5),
                 c(0xffffff, 0.65),
                 true,
             );
             // A fragment (the pairing PIN) is for the QR code only.
-            let display_url = session.url.split('#').next().unwrap_or_default();
-            let display_url = display_url.trim_end_matches('/');
+            let display_url = if guest_wifi {
+                state.preferences.guest_wifi_ssid.as_str()
+            } else {
+                session
+                    .url
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches('/')
+            };
             out.text(
                 display_url,
                 Rect::new(568., 716., 784., 36.),
@@ -609,19 +596,21 @@ fn companion(
             } else {
                 out.text(
                     language.t(strings.keep_open),
-                    Rect::new(604., 766., 712., 52.),
+                    Rect::new(604., 766., 712., if guest_wifi { 76. } else { 52. }),
                     text(16., 400, 0.).leading(1.4),
                     c(0xffffff, 0.75),
                     true,
                 );
             }
-            out.text(
-                language.t(strings.private),
-                Rect::new(604., 820., 712., 22.),
-                text(15., 400, 0.),
-                c(0xffffff, 0.5),
-                true,
-            );
+            if !guest_wifi {
+                out.text(
+                    language.t(strings.private),
+                    Rect::new(604., 820., 712., 22.),
+                    text(15., 400, 0.),
+                    c(0xffffff, 0.5),
+                    true,
+                );
+            }
         }
         result => {
             let key = if result.is_some() {
@@ -768,7 +757,8 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         | Overlay::Keyboard
         | Overlay::WallpaperUpload
         | Overlay::TileEditor
-        | Overlay::WebAccessPair),
+        | Overlay::WebAccessPair
+        | Overlay::GuestWifi { .. }),
     ) = &state.overlay
     {
         let anchor = match overlay {
@@ -810,6 +800,20 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             Overlay::WallpaperUpload => wallpaper_upload(&mut out, state, assets),
             Overlay::TileEditor => tile_editor(&mut out, state, assets),
             Overlay::WebAccessPair => web_access_pair(&mut out, state, assets),
+            Overlay::GuestWifi { session } => companion(
+                &mut out,
+                state,
+                assets,
+                Some(&Ok(session.clone())),
+                None,
+                Companion {
+                    title: "guestWifi",
+                    keep_open: "guestWifiShareHint",
+                    private: "",
+                    error: "guestWifiInvalid",
+                    starting: "guestWifiInvalid",
+                },
+            ),
             Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
             | Overlay::Recents { .. }
@@ -1015,25 +1019,16 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };
-            let (icon, label) = if target == Target::PairingShortcut {
-                ("link", "webAccess")
+            let icon = if target == Target::PairingShortcut {
+                "link"
             } else {
-                ("wifi", "guestWifi")
+                "guest-wifi"
             };
             out.icon(
                 assets,
                 icon,
-                Rect::new(rect.x + 64., rect.y + 16., 36., 36.),
+                Rect::new(rect.x + 58., rect.y + 28., 48., 48.),
                 foreground,
-            );
-            let (label, style) =
-                assets.fit_line(language.t(label), text(17., 550, -0.02), rect.w - 20., 13.);
-            out.text(
-                label,
-                Rect::new(rect.x + 10., rect.y + 64., rect.w - 20., 24.),
-                style,
-                foreground,
-                true,
             );
             out.control(target, rect, false);
         }
@@ -5804,7 +5799,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::Text(label, rect, style, color, _)
-                            if (rect.y - 524.3).abs() < 0.001 =>
+                            if (rect.y - 608.3).abs() < 0.001 =>
                         {
                             Some((label, rect, style, color))
                         }
@@ -5822,7 +5817,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::TintedImage(_, rect, _, _, color)
-                            if (rect.y - 527.8).abs() < 0.001 =>
+                            if (rect.y - 611.8).abs() < 0.001 =>
                         {
                             assert_eq!(color, parts[0].3);
                             Some(rect)

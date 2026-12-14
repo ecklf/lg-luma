@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 pub const WIDGETS_SECTION: usize = 2;
 pub const SYSTEM_SECTION: usize = 3;
-/// Settings › Control Center › Phone & computer.
+/// Settings › Control Center › Device Pairing.
 pub const WEB_ACCESS_SETTING: usize = 17;
 pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
@@ -19,11 +19,11 @@ pub const CONTROL_CENTER_SECTION: usize = 6;
 pub const SECTION_COUNT: usize = 7;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
+    CONTROL_CENTER_SECTION,
     APPS_SECTION,
     INPUTS_SECTION,
     1,
     WIDGETS_SECTION,
-    CONTROL_CENTER_SECTION,
     SYSTEM_SECTION,
 ];
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
@@ -207,6 +207,7 @@ pub enum Overlay {
     WallpaperUpload,
     TileEditor,
     WebAccessPair,
+    GuestWifi { session: crate::companion::Session },
     BackgroundOptions { id: String, restore: Target },
     BackgroundDelete { id: String, restore: Target },
     WidgetOptions { cell: usize },
@@ -1381,6 +1382,7 @@ impl State {
                 self.overlay,
                 Some(
                     Overlay::WebAccessPair
+                        | Overlay::GuestWifi { .. }
                         | Overlay::TileEditor
                         | Overlay::WallpaperUpload
                         | Overlay::Delete { .. }
@@ -1843,7 +1845,12 @@ impl State {
         }
         if matches!(
             self.overlay,
-            Some(Overlay::WallpaperUpload | Overlay::TileEditor | Overlay::WebAccessPair)
+            Some(
+                Overlay::WallpaperUpload
+                    | Overlay::TileEditor
+                    | Overlay::WebAccessPair
+                    | Overlay::GuestWifi { .. }
+            )
         ) {
             return vec![];
         }
@@ -3559,7 +3566,20 @@ impl State {
                 self.subpage = Some(Subpage::WebAccess);
                 self.focus = Target::WebAccessToggle;
             }
-            Target::GuestWifiSettings | Target::GuestWifiShortcut => {
+            Target::GuestWifiShortcut => {
+                if let Some(payload) = self.preferences.guest_wifi_payload()
+                    && let Ok(session) = crate::companion::qr(payload)
+                {
+                    self.overlay = Some(Overlay::GuestWifi { session });
+                    self.focus = Target::CloseDialog;
+                    self.pressed = None;
+                } else {
+                    self.focus = Target::GuestWifiSettings;
+                    self.activate();
+                    self.notify(self.preferences.language.t("guestWifiInvalid"));
+                }
+            }
+            Target::GuestWifiSettings => {
                 self.open(2);
                 self.section = CONTROL_CENTER_SECTION;
                 self.subpage = Some(Subpage::GuestWifi);
@@ -4483,6 +4503,12 @@ impl State {
                 } else {
                     Target::SettingsMenu
                 };
+                self.pressed = None;
+                return vec![];
+            }
+            if matches!(overlay, Overlay::GuestWifi { .. }) {
+                self.overlay = Some(Overlay::Settings);
+                self.focus = Target::GuestWifiShortcut;
                 self.pressed = None;
                 return vec![];
             }

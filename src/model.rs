@@ -553,13 +553,13 @@ pub struct Preferences {
     pub subtle_photo_gradient: bool,
     /// Unix seconds of the last automatic or chosen wallpaper change, for the timed modes.
     pub wallpaper_changed: u64,
-    /// Settings › Control Center › Phone & computer: paired devices may change settings.
+    /// Settings › Control Center › Device Pairing: paired devices may change settings.
     pub web_access: bool,
     /// Local-only guest network credentials; never exposed through companion settings.
     pub guest_wifi: bool,
     pub guest_wifi_ssid: String,
     pub guest_wifi_password: String,
-    /// Phone & computer › Control the whole TV, through the TV's remote-app interface.
+    /// Device Pairing › Control the whole TV, through the TV's remote-app interface.
     pub tv_remote: bool,
 }
 

@@ -9,6 +9,7 @@ fn control_center_groups_pairing_and_wifi_and_restores_the_parent() {
                 .t("webPairIntro")
                 .contains(language.t("controlCenter"))
         );
+        assert!(language.t("webPairIntro").contains(language.t("webAccess")));
     }
     let mut state = ready();
     state.open(2);
@@ -42,10 +43,16 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
         let mut state = ready();
         state.preferences.web_access = pairing;
         state.preferences.guest_wifi = wifi;
+        state.preferences.guest_wifi_ssid = "Guest network".into();
+        state.preferences.guest_wifi_password = "sample-password".into();
         state.focus = Target::SettingsMenu;
         state.activate();
         let targets = state.control_center_targets();
         let original = controls(&state);
+        assert!(!scene(&state).draw.iter().any(|draw| matches!(draw,
+            crate::renderer::Draw::Text(label, ..)
+                if label == state.preferences.language.t("webAccess")
+                    || label == state.preferences.language.t("guestWifi"))));
         assert_eq!(original.len(), 2 + usize::from(pairing) + usize::from(wifi));
         for target in targets {
             let rect = original.iter().find(|c| c.target == target).unwrap().rect;
@@ -78,10 +85,32 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
         if wifi {
             state.focus = Target::GuestWifiShortcut;
             state.activate();
-            assert_eq!(state.section, CONTROL_CENTER_SECTION);
-            assert_eq!(state.subpage, Some(Subpage::GuestWifi));
+            assert!(matches!(state.overlay, Some(Overlay::GuestWifi { .. })));
+            assert!(state.web_private());
+            assert_eq!(state.focus, Target::CloseDialog);
+            assert_eq!(controls(&state).len(), 1);
+            assert!(!scene(&state).draw.iter().any(|draw| matches!(draw,
+                crate::renderer::Draw::Text(label, ..) if label.contains("sample-password") || label.contains("WIFI:T:"))));
+            state.back();
+            assert!(matches!(state.overlay, Some(Overlay::Settings)));
+            assert_eq!(state.focus, Target::GuestWifiShortcut);
         }
     }
+}
+
+#[test]
+fn guest_wifi_settings_never_draw_a_qr_and_incomplete_shortcut_opens_configuration() {
+    let mut state = ready();
+    state.preferences.guest_wifi = true;
+    state.focus = Target::GuestWifiShortcut;
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::GuestWifi));
+    assert!(state.overlay.is_none());
+    state.notice = None;
+    let before = scene(&state).draw.len();
+    state.preferences.guest_wifi_ssid = "Guest network".into();
+    state.preferences.guest_wifi_password = "sample-password".into();
+    assert_eq!(scene(&state).draw.len(), before);
 }
 
 #[test]

@@ -59,16 +59,17 @@ const weatherConfiguration = (name) => ({
     ? { weather_position: { column: 0, row: 1 } }
     : {}),
 });
-const widgetsPage = 'settings,down,down,down,down,right';
+const widgetsPage = 'settings,down,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
-const webPage = 'settings,down,down,down,down,down,right,enter';
+const webPage = 'settings,down,right,enter';
 const webPreviews = process.argv.includes('--web');
 const controlCenterPreviews = process.argv.includes('--control-center');
-const controlCenterPage = 'settings,down,down,down,down,down,right';
+const controlCenterPage = 'settings,down,right';
 const controlCenterCaptures = [
   ['control-center', controlCenterPage],
   ['control-center-menu', 'home,up,right,right,enter'],
-  ['guest-wifi', `${controlCenterPage},down,enter`],
+  ['guest-wifi-settings', `${controlCenterPage},down,enter`],
+  ['guest-wifi', 'home,up,right,right,enter,down,down,down,enter'],
 ];
 const webCaptures = [
   ['web-devices', `${webPage},down,down`],
@@ -102,7 +103,7 @@ const captures = weatherIconPreviews
         ['home-widget-actions', `${widgetsPage},down,enter`],
         ['home-widget-add', `${widgetsPage},enter`],
         ['home-widget-shortcuts', `${widgetsPage},left,left,enter`],
-        ['input-settings', 'settings,down,down,right'],
+        ['input-settings', 'settings,down,down,down,right'],
       ]
     : weatherPreviews
       ? [
@@ -131,8 +132,8 @@ const captures = weatherIconPreviews
             ['update-card', 'settings,down,down,down,down,down,down,right'],
             ['inputs', 'home,up'],
             ['clock-menu', 'home,up,right,right,enter'],
-            ['manage-apps', 'settings,down,enter'],
-            ['app-actions', 'settings,down,enter,enter'],
+            ['manage-apps', 'settings,down,down,enter'],
+            ['app-actions', 'settings,down,down,enter,enter'],
           ];
 try {
   for (const [name, script] of controlCenterPreviews

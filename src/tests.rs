@@ -1429,7 +1429,7 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
             .iter()
             .any(|c| c.target == Target::Sidebar(crate::state::SYSTEM_SECTION))
     );
-    state.focus = Target::Sidebar(crate::state::CONTROL_CENTER_SECTION);
+    state.focus = Target::Sidebar(crate::state::WIDGETS_SECTION);
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     assert_eq!(state.section, crate::state::SYSTEM_SECTION);
@@ -3079,6 +3079,7 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
             .iter()
             .any(|control| control.target == Target::Setting(6))
     );
+    state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
