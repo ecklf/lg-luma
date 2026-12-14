@@ -240,10 +240,10 @@ try {
     assert.equal(center.render.capture.glass_backdrop_sampling, true);
     if (name === 'light') {
       // Sample an empty interior area of the unselected TV control. On white,
-      // adaptive absorption must still leave room for readable white labels.
+      // adaptive absorption must still leave room for readable white icons.
       const { data } = await sharp(path.join(out, 'glass-light.png'))
         .resize(1920, 1080)
-        .extract({ left: 1780, top: 264, width: 8, height: 8 })
+        .extract({ left: 1770, top: 166, width: 6, height: 6 })
         .removeAlpha()
         .raw()
         .toBuffer({ resolveWithObject: true });
