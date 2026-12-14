@@ -970,7 +970,8 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
         let gap = crate::state::CONTROL_CENTER_GAP;
         let pitch = cell + gap;
         let width = columns as f32 * pitch - gap;
-        let rows = 2 + (shortcuts.len() - 2).div_ceil(columns);
+        let feature_count = shortcuts.len() - 2;
+        let rows = 2 + feature_count.div_ceil(columns);
         let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
@@ -1011,8 +1012,10 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
             out.control(target, rect, false);
         }
         for (index, target) in shortcuts.into_iter().skip(2).enumerate() {
+            let row_items = (feature_count - index / columns * columns).min(columns);
+            let column = columns - row_items + index % columns;
             let rect = Rect::new(
-                panel.x + (index % columns) as f32 * pitch,
+                panel.x + column as f32 * pitch,
                 panel.y + (2 + index / columns) as f32 * pitch,
                 cell,
                 cell,
@@ -1028,7 +1031,7 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
             let (icon, width, height) = if target == Target::PairingShortcut {
                 ("link", 40., 40.)
             } else {
-                ("guest-wifi", 48., 36.)
+                ("guest-wifi", 40., 40.)
             };
             out.icon(
                 assets,

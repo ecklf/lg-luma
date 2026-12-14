@@ -111,7 +111,7 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
 }
 
 #[test]
-fn control_center_has_four_columns_with_full_width_settings_and_square_shortcuts() {
+fn control_center_has_four_columns_with_full_width_settings_and_right_aligned_square_shortcuts() {
     use crate::state::{CONTROL_CENTER_CELL, CONTROL_CENTER_COLUMNS, CONTROL_CENTER_GAP};
     for (pairing, wifi) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut state = ready();
@@ -138,7 +138,8 @@ fn control_center_has_four_columns_with_full_width_settings_and_square_shortcuts
         assert_eq!(device.w, launcher.w);
         assert_eq!(device.h, cell);
         assert_eq!(device.y, launcher.y + cell + gap);
-        for (column, target) in state
+        let feature_count = usize::from(pairing) + usize::from(wifi);
+        for (index, target) in state
             .control_center_targets()
             .into_iter()
             .skip(2)
@@ -146,13 +147,18 @@ fn control_center_has_four_columns_with_full_width_settings_and_square_shortcuts
         {
             let tile = rect(target.clone());
             assert_eq!((tile.w, tile.h), (cell, cell));
+            let column = CONTROL_CENTER_COLUMNS - feature_count + index;
             assert_eq!(tile.x, launcher.x + column as f32 * (cell + gap));
             assert_eq!(tile.y, device.y + cell + gap);
             state.focus = target;
             state.direction(Direction::Down, &rendered.controls);
-            assert_eq!(state.focus, rendered.controls[2 + column].target);
+            assert_eq!(state.focus, rendered.controls[2 + index].target);
             state.direction(Direction::Up, &rendered.controls);
             assert_eq!(state.focus, Target::TvSettings);
+        }
+        if feature_count > 0 {
+            let last = rendered.controls.last().unwrap().rect;
+            assert_eq!(last.x + last.w, launcher.x + launcher.w);
         }
         state.focus = Target::LumaSettings;
         state.direction(Direction::Right, &rendered.controls);
