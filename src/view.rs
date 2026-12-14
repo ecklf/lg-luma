@@ -7,10 +7,10 @@ use crate::{
     },
     renderer::{Color, Draw, TextStyle, WHITE},
     state::{
-        APPS_COLUMNS, APPS_SECTION, Control, DRAWER_NAME_HEIGHT, DRAWER_NAME_TOP,
-        HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH, INPUTS_SECTION, KEYS,
-        Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW, Target, TextField,
-        TvInput, WIDGETS_SECTION,
+        APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
+        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH,
+        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::{self, Unit},
 };
@@ -341,6 +341,80 @@ fn wallpaper_upload(out: &mut Scene, state: &State, assets: &Assets) {
     );
 }
 
+fn guest_wifi_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let preferences = &state.preferences;
+    let editing = state.text_input_active();
+    let ssid = if editing && state.keyboard_field == TextField::GuestWifiSsid {
+        state.editing_display()
+    } else {
+        preferences.guest_wifi_ssid.clone()
+    };
+    let password = if editing && state.keyboard_field == TextField::GuestWifiPassword {
+        state.editing_display()
+    } else if preferences.guest_wifi_password.is_empty() {
+        language.t("guestWifiOpen").to_owned()
+    } else {
+        "••••••••".to_owned()
+    };
+    for (position, (target, key, icon, value)) in [
+        (
+            Target::GuestWifiToggle,
+            "guestWifi",
+            "wifi",
+            language.t(if preferences.guest_wifi {
+                "stateOn"
+            } else {
+                "stateOff"
+            }),
+        ),
+        (
+            Target::GuestWifiSsid,
+            "guestWifiSsid",
+            "wifi",
+            ssid.as_str(),
+        ),
+        (
+            Target::GuestWifiPassword,
+            "guestWifiPassword",
+            "eye-off",
+            password.as_str(),
+        ),
+        (Target::GuestWifiClearPassword, "guestWifiOpen", "wifi", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target,
+                rect: Rect::new(
+                    640.,
+                    164.8 + position as f32 * 84. - state.scroll,
+                    1120.,
+                    72.,
+                ),
+                title: language.t(key),
+                icon: Some(icon),
+                value: Some(value),
+                description: None,
+                selected: false,
+                chevron: false,
+            },
+        );
+    }
+    out.text(
+        language.t("guestWifiHint"),
+        Rect::new(664., 540. - state.scroll, 1040., 180.),
+        text(21., 450, -0.02).leading(1.5),
+        c(0xffffff, 0.73),
+        false,
+    );
+}
+
 fn web_access_pair(out: &mut Scene, state: &State, assets: &Assets) {
     let session = state.web_access_pairing.as_ref().map(|result| {
         result
@@ -400,6 +474,7 @@ fn companion(
     strings: Companion,
 ) {
     let language = state.preferences.language;
+    let guest_wifi = matches!(state.overlay, Some(Overlay::GuestWifi { .. }));
     let panel = Rect::new(520., 144., 880., 816.);
     out.modal = Some(panel);
     out.shadow(panel, 24., 40., 12., 0.3);
@@ -481,15 +556,27 @@ fn companion(
             );
             out.icon(assets, "luma-mark", mark, WHITE);
             out.text(
-                language.t("wallpaperUploadBrowser"),
+                language.t(if guest_wifi {
+                    "guestWifiSsid"
+                } else {
+                    "wallpaperUploadBrowser"
+                }),
                 Rect::new(604., 670., 712., 32.),
                 text(19., 400, 0.).leading(1.5),
                 c(0xffffff, 0.65),
                 true,
             );
             // A fragment (the pairing PIN) is for the QR code only.
-            let display_url = session.url.split('#').next().unwrap_or_default();
-            let display_url = display_url.trim_end_matches('/');
+            let display_url = if guest_wifi {
+                state.preferences.guest_wifi_ssid.as_str()
+            } else {
+                session
+                    .url
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches('/')
+            };
             out.text(
                 display_url,
                 Rect::new(568., 716., 784., 36.),
@@ -509,19 +596,21 @@ fn companion(
             } else {
                 out.text(
                     language.t(strings.keep_open),
-                    Rect::new(604., 766., 712., 52.),
+                    Rect::new(604., 766., 712., if guest_wifi { 76. } else { 52. }),
                     text(16., 400, 0.).leading(1.4),
                     c(0xffffff, 0.75),
                     true,
                 );
             }
-            out.text(
-                language.t(strings.private),
-                Rect::new(604., 820., 712., 22.),
-                text(15., 400, 0.),
-                c(0xffffff, 0.5),
-                true,
-            );
+            if !guest_wifi {
+                out.text(
+                    language.t(strings.private),
+                    Rect::new(604., 820., 712., 22.),
+                    text(15., 400, 0.),
+                    c(0xffffff, 0.5),
+                    true,
+                );
+            }
         }
         result => {
             let key = if result.is_some() {
@@ -668,7 +757,8 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         | Overlay::Keyboard
         | Overlay::WallpaperUpload
         | Overlay::TileEditor
-        | Overlay::WebAccessPair),
+        | Overlay::WebAccessPair
+        | Overlay::GuestWifi { .. }),
     ) = &state.overlay
     {
         let anchor = match overlay {
@@ -710,6 +800,20 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             Overlay::WallpaperUpload => wallpaper_upload(&mut out, state, assets),
             Overlay::TileEditor => tile_editor(&mut out, state, assets),
             Overlay::WebAccessPair => web_access_pair(&mut out, state, assets),
+            Overlay::GuestWifi { session } => companion(
+                &mut out,
+                state,
+                assets,
+                Some(&Ok(session.clone())),
+                None,
+                Companion {
+                    title: "guestWifi",
+                    keep_open: "guestWifiShareHint",
+                    private: "",
+                    error: "guestWifiInvalid",
+                    starting: "guestWifiInvalid",
+                },
+            ),
             Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
             | Overlay::Recents { .. }
@@ -860,42 +964,53 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     if matches!(state.overlay, Some(Overlay::Settings)) {
         // Independent floating controls, not nested glass inside a glass panel.
-        let panel = Rect::new(1496., 132., 340., 156.);
+        let shortcuts = state.control_center_targets();
+        let columns = crate::state::CONTROL_CENTER_COLUMNS;
+        let tile_columns = crate::state::CONTROL_CENTER_TILE_COLUMNS;
+        let cell = crate::state::CONTROL_CENTER_CELL;
+        let gap = crate::state::CONTROL_CENTER_GAP;
+        let pitch = cell + gap;
+        let width = columns as f32 * pitch - gap;
+        let count = shortcuts.len();
+        let rows = count.div_ceil(tile_columns);
+        let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
-        for (index, (target, label, icon)) in [
-            (
-                Target::LumaSettings,
-                language.t("launcherSettings"),
-                "luma-mark",
-            ),
-            (Target::TvSettings, language.t("deviceSettings"), "settings"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let rect = Rect::new(panel.x, panel.y + index as f32 * 84., panel.w, 72.);
-            out.shadow(rect, 28., 24., 8., 0.24);
+        for (index, target) in shortcuts.into_iter().enumerate() {
+            let row_items = (count - index / tile_columns * tile_columns).min(tile_columns);
+            let column = columns - row_items + index % tile_columns;
+            let rect = Rect::new(
+                panel.x + column as f32 * pitch,
+                panel.y + (index / tile_columns) as f32 * pitch,
+                cell,
+                cell,
+            );
             let focused = state.focus == target;
+            out.shadow(rect, cell / 2., 24., 8., 0.24);
             out.draw.push(Draw::Glass(
                 rect,
-                28.,
+                cell / 2.,
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };
+            let (icon, size) = match target {
+                // The Luma source has more optical padding than the line icons.
+                Target::LumaSettings => ("luma-mark", 56.),
+                Target::TvSettings => ("settings", 40.),
+                Target::PairingShortcut => ("link", 40.),
+                Target::GuestWifiShortcut => ("guest-wifi", 40.),
+                _ => unreachable!(),
+            };
             out.icon(
                 assets,
                 icon,
-                Rect::new(rect.x + 20., rect.y + 22., 28., 28.),
+                Rect::new(
+                    rect.x + (cell - size) / 2.,
+                    rect.y + (cell - size) / 2.,
+                    size,
+                    size,
+                ),
                 foreground,
-            );
-            let (label, style) = assets.fit_line(label, text(22., 550, -0.02), rect.w - 88., 18.);
-            out.text(
-                label,
-                Rect::new(rect.x + 68., rect.y + 22., rect.w - 88., 32.),
-                style,
-                foreground,
-                false,
             );
             out.control(target, rect, false);
         }
@@ -3026,6 +3141,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "system",
             "apps",
             "inputs",
+            "controlCenter",
         ][index];
         let label = language.t(key);
         let rect = Rect::new(160., 164.8 + position as f32 * 84., 403.2, 72.);
@@ -3113,6 +3229,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
+                Some(Subpage::GuestWifi) => language.t("guestWifi"),
                 Some(Subpage::Attributions) => language.t("attributions"),
                 _ => "",
             };
@@ -3199,6 +3316,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::Greeting
                 | Subpage::Clock
                 | Subpage::WebAccess
+                | Subpage::GuestWifi
                 | Subpage::AppDrawer
                 | Subpage::WidgetPosition(_)
         ) {
@@ -3213,6 +3331,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
+                Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [
                         (
@@ -3370,6 +3489,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::Greeting
             | Subpage::Clock
             | Subpage::WebAccess
+            | Subpage::GuestWifi
             | Subpage::AppDrawer
             | Subpage::Market(_) => {
                 unreachable!()
@@ -3704,6 +3824,41 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 x += width + 20.;
             }
         }
+        CONTROL_CENTER_SECTION => {
+            for (position, (target, key, icon, enabled)) in [
+                (
+                    Target::Setting(crate::state::WEB_ACCESS_SETTING),
+                    "webAccess",
+                    "link",
+                    state.preferences.web_access,
+                ),
+                (
+                    Target::GuestWifiSettings,
+                    "guestWifi",
+                    "wifi",
+                    state.preferences.guest_wifi,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                row(
+                    out,
+                    state,
+                    assets,
+                    Row {
+                        target,
+                        rect: Rect::new(640., 164.8 + position as f32 * 84. - s, 1120., 72.),
+                        title: language.t(key),
+                        icon: Some(icon),
+                        value: Some(language.t(if enabled { "stateOn" } else { "stateOff" })),
+                        description: None,
+                        selected: false,
+                        chevron: true,
+                    },
+                );
+            }
+        }
         SYSTEM_SECTION => {
             let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
@@ -3777,17 +3932,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         TvInput::Unavailable => None,
                     },
                     false,
-                ),
-                (
-                    crate::state::WEB_ACCESS_SETTING,
-                    language.t("webAccess"),
-                    "globe",
-                    Some(language.t(if state.preferences.web_access {
-                        "stateOn"
-                    } else {
-                        "stateOff"
-                    })),
-                    true,
                 ),
                 (5, language.t("quitApp"), "power", None, false),
                 (16, language.t("attributions"), "copyright", None, false),
@@ -5247,6 +5391,8 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::Location => language.t("cityPostcode"),
             TextField::InputName => language.t("inputName"),
             TextField::GreetingName => language.t("name"),
+            TextField::GuestWifiSsid => language.t("guestWifiSsid"),
+            TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
             TextField::Apps => language.t("findApp"),
         },
@@ -5269,7 +5415,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         c(0xeeeeee, 0.73),
     );
     out.text(
-        format!("{}|", state.editing_text()),
+        state.editing_display(),
         Rect::new(446., 406., 1058., 25.),
         text(20.8, 400, -0.02),
         WHITE,
@@ -5635,7 +5781,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::Text(label, rect, style, color, _)
-                            if (rect.y - 524.3).abs() < 0.001 =>
+                            if (rect.y - 608.3).abs() < 0.001 =>
                         {
                             Some((label, rect, style, color))
                         }
@@ -5653,7 +5799,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::TintedImage(_, rect, _, _, color)
-                            if (rect.y - 527.8).abs() < 0.001 =>
+                            if (rect.y - 611.8).abs() < 0.001 =>
                         {
                             assert_eq!(color, parts[0].3);
                             Some(rect)

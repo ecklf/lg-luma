@@ -553,9 +553,13 @@ pub struct Preferences {
     pub subtle_photo_gradient: bool,
     /// Unix seconds of the last automatic or chosen wallpaper change, for the timed modes.
     pub wallpaper_changed: u64,
-    /// Settings › System › Phone & computer: paired devices may change settings.
+    /// Settings › Control Center › Device Pairing: paired devices may change settings.
     pub web_access: bool,
-    /// Phone & computer › Control the whole TV, through the TV's remote-app interface.
+    /// Local-only guest network credentials; never exposed through companion settings.
+    pub guest_wifi: bool,
+    pub guest_wifi_ssid: String,
+    pub guest_wifi_password: String,
+    /// Device Pairing › Control the whole TV, through the TV's remote-app interface.
     pub tv_remote: bool,
 }
 
@@ -612,12 +616,49 @@ impl Default for Preferences {
             subtle_photo_gradient: false,
             wallpaper_changed: 0,
             web_access: false,
+            guest_wifi: false,
+            guest_wifi_ssid: String::new(),
+            guest_wifi_password: String::new(),
             tv_remote: false,
         }
     }
 }
 
 impl Preferences {
+    /// Standard Wi-Fi QR payload. Escape every delimiter, including quotes and backslashes.
+    pub fn guest_wifi_payload(&self) -> Option<String> {
+        let ssid = &self.guest_wifi_ssid;
+        let password = &self.guest_wifi_password;
+        if !self.guest_wifi
+            || ssid.is_empty()
+            || ssid.len() > 32
+            || ssid.chars().any(char::is_control)
+            || (!password.is_empty()
+                && (password.len() < 8
+                    || password.len() > 63
+                    || !password.is_ascii()
+                    || password.chars().any(char::is_control)))
+        {
+            return None;
+        }
+        let escape = |value: &str| {
+            let mut escaped = String::new();
+            for ch in value.chars() {
+                if matches!(ch, '\\' | ';' | ',' | ':' | '"') {
+                    escaped.push('\\');
+                }
+                escaped.push(ch);
+            }
+            escaped
+        };
+        Some(format!(
+            "WIFI:T:{};S:{};P:{};;",
+            if password.is_empty() { "nopass" } else { "WPA" },
+            escape(ssid),
+            escape(password)
+        ))
+    }
+
     pub fn widgets(&self) -> Vec<HomeWidget> {
         HomeWidget::ALL
             .into_iter()

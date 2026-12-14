@@ -11,13 +11,19 @@ use std::time::{Duration, Instant};
 
 pub const WIDGETS_SECTION: usize = 2;
 pub const SYSTEM_SECTION: usize = 3;
-/// Settings › System › Phone & computer.
+/// Settings › Control Center › Device Pairing.
 pub const WEB_ACCESS_SETTING: usize = 17;
 pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
-pub const SECTION_COUNT: usize = 6;
+pub const CONTROL_CENTER_SECTION: usize = 6;
+pub const CONTROL_CENTER_COLUMNS: usize = 4;
+pub const CONTROL_CENTER_TILE_COLUMNS: usize = 2;
+pub const CONTROL_CENTER_CELL: f32 = 76.;
+pub const CONTROL_CENTER_GAP: f32 = 12.;
+pub const SECTION_COUNT: usize = 7;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
+    CONTROL_CENTER_SECTION,
     APPS_SECTION,
     INPUTS_SECTION,
     1,
@@ -83,6 +89,13 @@ pub enum Target {
     SettingsMenu,
     LumaSettings,
     TvSettings,
+    PairingShortcut,
+    GuestWifiShortcut,
+    GuestWifiSettings,
+    GuestWifiToggle,
+    GuestWifiSsid,
+    GuestWifiPassword,
+    GuestWifiClearPassword,
     InstallUpdate,
     ConfirmUpdate,
     CheckUpdates,
@@ -198,6 +211,7 @@ pub enum Overlay {
     WallpaperUpload,
     TileEditor,
     WebAccessPair,
+    GuestWifi { session: crate::companion::Session },
     BackgroundOptions { id: String, restore: Target },
     BackgroundDelete { id: String, restore: Target },
     WidgetOptions { cell: usize },
@@ -227,12 +241,15 @@ pub enum Subpage {
     RecentApps,
     TextRendering,
     WebAccess,
+    GuestWifi,
     WeatherIcons,
     Attributions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
+    GuestWifiSsid,
+    GuestWifiPassword,
     GreetingName,
     Market(HomeWidget),
     Apps,
@@ -1363,11 +1380,13 @@ impl State {
 
     pub fn web_private(&self) -> bool {
         (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
+            || self.subpage == Some(Subpage::GuestWifi)
             || self.subpage == Some(Subpage::Shortcuts)
             || matches!(
                 self.overlay,
                 Some(
                     Overlay::WebAccessPair
+                        | Overlay::GuestWifi { .. }
                         | Overlay::TileEditor
                         | Overlay::WallpaperUpload
                         | Overlay::Delete { .. }
@@ -1398,6 +1417,13 @@ impl State {
         !matches!(
             target,
             Target::Setting(WEB_ACCESS_SETTING)
+                | Target::GuestWifiSettings
+                | Target::GuestWifiShortcut
+                | Target::GuestWifiToggle
+                | Target::GuestWifiSsid
+                | Target::GuestWifiPassword
+                | Target::GuestWifiClearPassword
+                | Target::PairingShortcut
                 | Target::Widget(2)
                 | Target::UploadWallpaper
                 | Target::TileEditor
@@ -1587,8 +1613,20 @@ impl State {
                 }),
             SYSTEM_SECTION if self.available_update.is_some() => Target::InstallUpdate,
             SYSTEM_SECTION => Target::CheckUpdates,
+            CONTROL_CENTER_SECTION => Target::Setting(WEB_ACCESS_SETTING),
             _ => Target::Setting(1),
         }
+    }
+
+    pub fn control_center_targets(&self) -> Vec<Target> {
+        let mut targets = vec![Target::LumaSettings, Target::TvSettings];
+        if self.preferences.guest_wifi {
+            targets.push(Target::GuestWifiShortcut);
+        }
+        if self.preferences.web_access {
+            targets.push(Target::PairingShortcut);
+        }
+        targets
     }
 
     fn close_subpage(&mut self) {
@@ -1660,6 +1698,7 @@ impl State {
                 Target::Setting(15)
             }
             Some(Subpage::WebAccess) => Target::Setting(WEB_ACCESS_SETTING),
+            Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
             Some(Subpage::RecentApps) => Target::Setting(12),
             None => Target::Sidebar(self.section),
@@ -1786,13 +1825,35 @@ impl State {
                     .map(|input| Target::Input(input.id.clone()))
                     .collect()
             } else {
-                vec![Target::LumaSettings, Target::TvSettings]
+                self.control_center_targets()
             };
             if let Some(index) = targets.iter().position(|target| *target == self.focus) {
-                let next = match direction {
-                    Direction::Up => index.saturating_sub(1),
-                    Direction::Down => (index + 1).min(targets.len() - 1),
-                    _ => index,
+                let next = if matches!(self.overlay, Some(Overlay::Settings)) {
+                    // Controls occupy the rightmost two columns, with partial rows aligned right.
+                    let columns = CONTROL_CENTER_TILE_COLUMNS;
+                    let row_start = index / columns * columns;
+                    let row_items = (targets.len() - row_start).min(columns);
+                    let column = columns - row_items + index % columns;
+                    match direction {
+                        Direction::Up if row_start >= columns => row_start - columns + column,
+                        Direction::Down if row_start + columns < targets.len() => {
+                            let next_start = row_start + columns;
+                            let next_items = (targets.len() - next_start).min(columns);
+                            next_start
+                                + column
+                                    .saturating_sub(columns - next_items)
+                                    .min(next_items - 1)
+                        }
+                        Direction::Left if index > row_start => index - 1,
+                        Direction::Right if index + 1 < row_start + row_items => index + 1,
+                        _ => index,
+                    }
+                } else {
+                    match direction {
+                        Direction::Up => index.saturating_sub(1),
+                        Direction::Down => (index + 1).min(targets.len() - 1),
+                        _ => index,
+                    }
                 };
                 self.focus = targets[next].clone();
             }
@@ -1804,7 +1865,12 @@ impl State {
         }
         if matches!(
             self.overlay,
-            Some(Overlay::WallpaperUpload | Overlay::TileEditor | Overlay::WebAccessPair)
+            Some(
+                Overlay::WallpaperUpload
+                    | Overlay::TileEditor
+                    | Overlay::WebAccessPair
+                    | Overlay::GuestWifi { .. }
+            )
         ) {
             return vec![];
         }
@@ -2148,6 +2214,11 @@ impl State {
                 self.focus,
                 Target::TileEditor
                     | Target::Tile(_)
+                    | Target::GuestWifiSettings
+                    | Target::GuestWifiToggle
+                    | Target::GuestWifiSsid
+                    | Target::GuestWifiPassword
+                    | Target::GuestWifiClearPassword
                     | Target::WebAccessToggle
                     | Target::TvRemoteToggle
                     | Target::WebAccessPair
@@ -2177,6 +2248,7 @@ impl State {
                     | Target::WeatherTemperature
                     | Target::WeatherStyle
                     | Target::Attributions
+                    | Target::GuestWifiSettings
             ) && matches!(direction, Direction::Right)
             {
                 return self.activate();
@@ -2202,7 +2274,13 @@ impl State {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
-            if self.focus == Target::Setting(1) && matches!(direction, Direction::Up) {
+            if (self.focus == Target::Setting(1)
+                || (self.section == CONTROL_CENTER_SECTION
+                    && self.subpage.is_none()
+                    && self.focus == Target::Setting(WEB_ACCESS_SETTING))
+                || self.focus == Target::GuestWifiToggle)
+                && matches!(direction, Direction::Up)
+            {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
@@ -2700,13 +2778,22 @@ impl State {
             }
             if matches!(
                 self.keyboard_field,
-                TextField::InputName | TextField::GreetingName | TextField::Market(_)
+                TextField::InputName
+                    | TextField::GreetingName
+                    | TextField::Market(_)
+                    | TextField::GuestWifiSsid
+                    | TextField::GuestWifiPassword
             ) {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
-                    text.chars()
-                        .filter(|c| !c.is_control())
-                        .take(INPUT_NAME_LIMIT.saturating_sub(length)),
+                    text.chars().filter(|c| !c.is_control()).take(
+                        (if matches!(self.keyboard_field, TextField::GuestWifiPassword) {
+                            63usize
+                        } else {
+                            INPUT_NAME_LIMIT
+                        })
+                        .saturating_sub(length),
+                    ),
                 );
                 self.dirty = true;
                 return;
@@ -2736,7 +2823,11 @@ impl State {
                 self.weather.edit(query);
             } else if matches!(
                 self.keyboard_field,
-                TextField::InputName | TextField::GreetingName | TextField::Market(_)
+                TextField::InputName
+                    | TextField::GreetingName
+                    | TextField::Market(_)
+                    | TextField::GuestWifiSsid
+                    | TextField::GuestWifiPassword
             ) {
                 self.input_name.pop();
             } else {
@@ -2765,6 +2856,8 @@ impl State {
             Target::WeatherQuery => Some(TextField::Location),
             Target::InputRename => Some(TextField::InputName),
             Target::GreetingName => Some(TextField::GreetingName),
+            Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
+            Target::GuestWifiPassword => Some(TextField::GuestWifiPassword),
             Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
             Target::Search => Some(TextField::Apps),
             _ => None,
@@ -2781,6 +2874,8 @@ impl State {
             };
             self.keyboard_field = field;
             self.input_name = match field {
+                TextField::GuestWifiSsid => self.preferences.guest_wifi_ssid.clone(),
+                TextField::GuestWifiPassword => self.preferences.guest_wifi_password.clone(),
                 TextField::GreetingName => self.preferences.greeting_name.clone(),
                 TextField::InputName => {
                     if let Some(Subpage::Input(id)) = &self.subpage {
@@ -2841,6 +2936,9 @@ impl State {
     }
 
     pub fn editing_display(&self) -> String {
+        if self.keyboard_field == TextField::GuestWifiPassword {
+            return format!("{}|", "•".repeat(self.editing_text().chars().count()));
+        }
         if self.hardware_editing() {
             self.text_editor.display(self.editing_text())
         } else {
@@ -2870,6 +2968,39 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if matches!(
+            self.keyboard_field,
+            TextField::GuestWifiSsid | TextField::GuestWifiPassword
+        ) {
+            let draft = std::mem::take(&mut self.input_name);
+            let limit = if self.keyboard_field == TextField::GuestWifiSsid {
+                32
+            } else {
+                63
+            };
+            if draft.len() > limit
+                || draft.chars().any(char::is_control)
+                || (self.keyboard_field == TextField::GuestWifiPassword
+                    && !draft.is_empty()
+                    && (draft.len() < 8 || !draft.is_ascii()))
+            {
+                self.notify(self.preferences.language.t("guestWifiInvalid"));
+                return vec![];
+            }
+            if draft.is_empty() {
+                return vec![];
+            }
+            let saved = if self.keyboard_field == TextField::GuestWifiSsid {
+                &mut self.preferences.guest_wifi_ssid
+            } else {
+                &mut self.preferences.guest_wifi_password
+            };
+            if *saved != draft {
+                *saved = draft;
+                return vec![Effect::Save];
+            }
+            return vec![];
+        }
         if self.keyboard_field == TextField::GreetingName {
             let name = clean_input_name(&std::mem::take(&mut self.input_name));
             if !name.is_empty() && self.preferences.greeting_name != name {
@@ -3306,7 +3437,11 @@ impl State {
             self.weather.edit(query);
         } else if matches!(
             self.keyboard_field,
-            TextField::InputName | TextField::GreetingName | TextField::Market(_)
+            TextField::InputName
+                | TextField::GreetingName
+                | TextField::Market(_)
+                | TextField::GuestWifiSsid
+                | TextField::GuestWifiPassword
         ) {
             self.input_name = query;
         } else {
@@ -3321,6 +3456,7 @@ impl State {
             TextField::Location => &self.weather.query,
             TextField::InputName => &self.input_name,
             TextField::GreetingName => &self.input_name,
+            TextField::GuestWifiSsid | TextField::GuestWifiPassword => &self.input_name,
             TextField::Market(_) => &self.input_name,
             TextField::Apps => &self.query,
         }
@@ -3334,6 +3470,8 @@ impl State {
                 TextField::Location => Target::WeatherQuery,
                 TextField::InputName => Target::InputRename,
                 TextField::GreetingName => Target::GreetingName,
+                TextField::GuestWifiSsid => Target::GuestWifiSsid,
+                TextField::GuestWifiPassword => Target::GuestWifiPassword,
                 TextField::Market(kind) => Target::MarketSymbol(kind),
                 TextField::Apps => Target::Search,
             };
@@ -3343,7 +3481,11 @@ impl State {
         }
         if matches!(
             field,
-            TextField::InputName | TextField::GreetingName | TextField::Market(_)
+            TextField::InputName
+                | TextField::GreetingName
+                | TextField::Market(_)
+                | TextField::GuestWifiSsid
+                | TextField::GuestWifiPassword
         ) {
             // The TV keyboard starts empty, so a new name replaces the old one.
             self.input_name.clear();
@@ -3358,6 +3500,8 @@ impl State {
                 TextField::Location => Target::WeatherQuery,
                 TextField::InputName => Target::InputRename,
                 TextField::GreetingName => Target::GreetingName,
+                TextField::GuestWifiSsid => Target::GuestWifiSsid,
+                TextField::GuestWifiPassword => Target::GuestWifiPassword,
                 TextField::Market(kind) => Target::MarketSymbol(kind),
                 TextField::Apps => Target::Search,
             };
@@ -3387,6 +3531,8 @@ impl State {
             TextField::Location => Target::WeatherSearch,
             TextField::InputName => Target::InputRename,
             TextField::GreetingName => Target::GreetingName,
+            TextField::GuestWifiSsid => Target::GuestWifiSsid,
+            TextField::GuestWifiPassword => Target::GuestWifiPassword,
             TextField::Market(kind) => Target::MarketSymbol(kind),
             TextField::Apps => Target::Search,
         }
@@ -3433,6 +3579,41 @@ impl State {
                 self.open(2);
                 self.section = 0;
                 self.focus = Target::Sidebar(0);
+            }
+            Target::PairingShortcut => {
+                self.open(2);
+                self.section = CONTROL_CENTER_SECTION;
+                self.subpage = Some(Subpage::WebAccess);
+                self.focus = Target::WebAccessToggle;
+            }
+            Target::GuestWifiShortcut => {
+                if let Some(payload) = self.preferences.guest_wifi_payload()
+                    && let Ok(session) = crate::companion::qr(payload)
+                {
+                    self.overlay = Some(Overlay::GuestWifi { session });
+                    self.focus = Target::CloseDialog;
+                    self.pressed = None;
+                } else {
+                    self.focus = Target::GuestWifiSettings;
+                    self.activate();
+                    self.notify(self.preferences.language.t("guestWifiInvalid"));
+                }
+            }
+            Target::GuestWifiSettings => {
+                self.open(2);
+                self.section = CONTROL_CENTER_SECTION;
+                self.subpage = Some(Subpage::GuestWifi);
+                self.focus = Target::GuestWifiToggle;
+            }
+            Target::GuestWifiToggle => {
+                self.preferences.guest_wifi = !self.preferences.guest_wifi;
+                return vec![Effect::Save];
+            }
+            Target::GuestWifiSsid => self.open_keyboard(TextField::GuestWifiSsid),
+            Target::GuestWifiPassword => self.open_keyboard(TextField::GuestWifiPassword),
+            Target::GuestWifiClearPassword => {
+                self.preferences.guest_wifi_password.clear();
+                return vec![Effect::Save];
             }
             Target::Retry => return vec![Effect::Reload],
             Target::DismissNotice => self.notice = None,
@@ -3881,6 +4062,7 @@ impl State {
             Target::Setting(index) => {
                 match index {
                     WEB_ACCESS_SETTING => {
+                        self.section = CONTROL_CENTER_SECTION;
                         self.subpage = Some(Subpage::WebAccess);
                         self.focus = Target::WebAccessToggle;
                         self.scroll = 0.;
@@ -4145,6 +4327,7 @@ impl State {
                         | Subpage::Weather
                         | Subpage::Shortcuts
                         | Subpage::WebAccess
+                        | Subpage::GuestWifi
                         | Subpage::Attributions,
                     ) => {
                         return vec![];
@@ -4291,6 +4474,9 @@ impl State {
                     TextField::Location => self.weather.edit(String::new()),
                     TextField::InputName => self.input_name.clear(),
                     TextField::GreetingName => self.input_name.clear(),
+                    TextField::GuestWifiSsid | TextField::GuestWifiPassword => {
+                        self.input_name.clear()
+                    }
                     TextField::Market(_) => self.input_name.clear(),
                     TextField::Apps => self.query.clear(),
                 },
@@ -4337,6 +4523,12 @@ impl State {
                 } else {
                     Target::SettingsMenu
                 };
+                self.pressed = None;
+                return vec![];
+            }
+            if matches!(overlay, Overlay::GuestWifi { .. }) {
+                self.overlay = Some(Overlay::Settings);
+                self.focus = Target::GuestWifiShortcut;
                 self.pressed = None;
                 return vec![];
             }

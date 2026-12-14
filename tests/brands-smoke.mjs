@@ -57,7 +57,7 @@ try {
       '--preferences',
       preferences,
       '--script',
-      'settings,down,enter',
+      'settings,down,down,enter',
       '--frames',
       '18',
       '--screenshot',

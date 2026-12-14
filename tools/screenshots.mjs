@@ -59,10 +59,18 @@ const weatherConfiguration = (name) => ({
     ? { weather_position: { column: 0, row: 1 } }
     : {}),
 });
-const widgetsPage = 'settings,down,down,down,down,right';
+const widgetsPage = 'settings,down,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
-const webPage = 'settings,down,down,down,down,down,right,down,down,down,down,down,enter';
+const webPage = 'settings,down,right,enter';
 const webPreviews = process.argv.includes('--web');
+const controlCenterPreviews = process.argv.includes('--control-center');
+const controlCenterPage = 'settings,down,right';
+const controlCenterCaptures = [
+  ['control-center', controlCenterPage],
+  ['control-center-menu', 'home,up,right,right,enter'],
+  ['guest-wifi-settings', `${controlCenterPage},down,enter`],
+  ['guest-wifi', 'home,up,right,right,enter,down,enter'],
+];
 const webCaptures = [
   ['web-devices', `${webPage},down,down`],
   ['web-pairing', `${webPage},down,enter,await-web-pairing`],
@@ -84,7 +92,7 @@ const captures = weatherIconPreviews
       ['weather-setup', 'home,up,down'],
       [
         'attributions',
-        'settings,down,down,down,down,down,right,down,down,down,down,down,down,enter',
+        'settings,down,down,down,down,down,down,right,down,down,down,down,down,down,enter',
       ],
     ]
   : widgetPreviews
@@ -95,7 +103,7 @@ const captures = weatherIconPreviews
         ['home-widget-actions', `${widgetsPage},down,enter`],
         ['home-widget-add', `${widgetsPage},enter`],
         ['home-widget-shortcuts', `${widgetsPage},left,left,enter`],
-        ['input-settings', 'settings,down,down,right'],
+        ['input-settings', 'settings,down,down,down,right'],
       ]
     : weatherPreviews
       ? [
@@ -121,16 +129,26 @@ const captures = weatherIconPreviews
             ['weather-setup', 'home,up,down'],
             ['apps', 'apps,down'],
             ['settings', 'settings'],
-            ['update-card', 'settings,down,down,down,down,down,right'],
+            ['update-card', 'settings,down,down,down,down,down,down,right'],
             ['inputs', 'home,up'],
             ['clock-menu', 'home,up,right,right,enter'],
-            ['manage-apps', 'settings,down,enter'],
-            ['app-actions', 'settings,down,enter,enter'],
+            ['manage-apps', 'settings,down,down,enter'],
+            ['app-actions', 'settings,down,down,enter,enter'],
           ];
 try {
-  for (const [name, script] of webPreviews ? webCaptures : captures) {
+  for (const [name, script] of controlCenterPreviews
+    ? controlCenterCaptures
+    : webPreviews
+      ? webCaptures
+      : captures) {
     const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice(7);
     if (only && name !== only) continue;
+    if (controlCenterPreviews) {
+      configuration.web_access = true;
+      configuration.guest_wifi = true;
+      configuration.guest_wifi_ssid = 'Luma Guest';
+      configuration.guest_wifi_password = 'sample-wifi-password';
+    }
     // Independent state makes screenshots stable regardless of capture order.
     if (webPreviews) {
       // Sample records have no usable credentials. Scripted previews bind to loopback only.

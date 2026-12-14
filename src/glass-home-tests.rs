@@ -19,6 +19,7 @@ fn inputs_have_their_own_sidebar_section_directly_below_apps() {
         SETTINGS_ORDER,
         [
             0,
+            crate::state::CONTROL_CENTER_SECTION,
             APPS_SECTION,
             INPUTS_SECTION,
             1,
@@ -28,6 +29,11 @@ fn inputs_have_their_own_sidebar_section_directly_below_apps() {
     );
     let mut state = ready();
     state.open(2);
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(
+        state.focus,
+        Target::Sidebar(crate::state::CONTROL_CENTER_SECTION)
+    );
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Sidebar(APPS_SECTION));
     state.direction(Direction::Down, &controls(&state));
@@ -801,12 +807,15 @@ fn scrolling_drawer_continues_behind_dock_without_obscuring_remote_focus() {
 }
 
 #[test]
-fn settings_sidebar_places_apps_immediately_after_general() {
+fn settings_sidebar_places_control_center_immediately_after_general() {
     let mut state = ready();
     state.open(2);
     let rendered = scene(&state);
     state.direction(Direction::Down, &rendered.controls);
-    assert_eq!(state.focus, Target::Sidebar(APPS_SECTION));
+    assert_eq!(
+        state.focus,
+        Target::Sidebar(crate::state::CONTROL_CENTER_SECTION)
+    );
     let mut sidebar: Vec<_> = rendered
         .controls
         .iter()
@@ -814,7 +823,11 @@ fn settings_sidebar_places_apps_immediately_after_general() {
         .collect();
     sidebar.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y));
     assert_eq!(sidebar[0].target, Target::Sidebar(0));
-    assert_eq!(sidebar[1].target, Target::Sidebar(APPS_SECTION));
+    assert_eq!(
+        sidebar[1].target,
+        Target::Sidebar(crate::state::CONTROL_CENTER_SECTION)
+    );
+    assert_eq!(sidebar[2].target, Target::Sidebar(APPS_SECTION));
 }
 
 #[test]
@@ -938,11 +951,14 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
     state.activate();
     let rendered = scene(&state);
     assert_eq!(rendered.controls.len(), 2);
-    for control in &rendered.controls {
-        assert_eq!(control.rect.x + control.rect.w, 1836.);
+    for (index, control) in rendered.controls.iter().enumerate() {
+        assert_eq!(
+            control.rect.x + control.rect.w,
+            if index == 0 { 1748. } else { 1836. }
+        );
         assert!(rendered.draw.iter().any(|draw| matches!(draw,
             Draw::Glass(rect, radius, _) if (rect.x, rect.y, rect.w, rect.h) ==
-                (control.rect.x, control.rect.y, control.rect.w, control.rect.h) && *radius == 28.
+                (control.rect.x, control.rect.y, control.rect.w, control.rect.h) && *radius == control.rect.h / 2.
         )));
     }
     let panel = rendered.modal.unwrap();
@@ -950,7 +966,7 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
         Draw::Glass(rect, ..) if (rect.x, rect.y, rect.w, rect.h) == (panel.x, panel.y, panel.w, panel.h)
     )));
     assert_eq!(state.focus, Target::LumaSettings);
-    state.direction(Direction::Down, &rendered.controls);
+    state.direction(Direction::Right, &rendered.controls);
     assert_eq!(state.focus, Target::TvSettings);
     state.back();
     assert!(state.overlay.is_none());
@@ -1007,7 +1023,7 @@ fn corners_and_weather_setup_are_remote_accessible() {
     state.activate();
     assert!(matches!(state.overlay, Some(Overlay::Settings)));
     assert_eq!(controls(&state).len(), 2);
-    state.direction(Direction::Down, &controls(&state));
+    state.direction(Direction::Right, &controls(&state));
     assert_eq!(state.focus, Target::TvSettings);
     assert_eq!(
         state.activate(),
@@ -1654,17 +1670,23 @@ fn modal_cards_use_opaque_gray_surfaces_instead_of_glass() {
 
 #[test]
 fn qr_dialogs_share_one_opaque_background_with_the_quiet_zone_and_logo_plate() {
-    for overlay in [Overlay::WallpaperUpload, Overlay::TileEditor] {
+    let session = crate::companion::Session {
+        url: "http://192.168.1.20:12345/AbCd1234/".into(),
+        qr_size: 21,
+        qr: vec![true; 21 * 21],
+    };
+    for overlay in [
+        Overlay::WallpaperUpload,
+        Overlay::TileEditor,
+        Overlay::GuestWifi {
+            session: session.clone(),
+        },
+    ] {
         let mut state = ready();
         state.preferences.reduced_motion = true;
         state.overlay = Some(overlay);
-        let session = crate::companion::Session {
-            url: "http://192.168.1.20:12345/AbCd1234/".into(),
-            qr_size: 21,
-            qr: vec![true; 21 * 21],
-        };
         state.wallpaper_upload = Some(Ok(session.clone()));
-        state.tile_editor = Some(Ok(session));
+        state.tile_editor = Some(Ok(session.clone()));
         let rendered = scene(&state);
         let fills: Vec<_> = rendered
             .draw

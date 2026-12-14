@@ -111,11 +111,11 @@ function containsWeatherCondition(state, language) {
   );
 }
 const picker = 'settings,enter,down,enter';
-const widgetsPage = 'settings,down,down,down,down,enter';
+const widgetsPage = 'settings,down,down,down,down,down,enter';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
-const inputsPage = 'settings,down,down,enter';
-const backgroundsPage = 'settings,down,down,down,enter';
-const manageApps = 'settings,down,enter,enter';
+const inputsPage = 'settings,down,down,down,enter';
+const backgroundsPage = 'settings,down,down,down,down,enter';
+const manageApps = 'settings,down,down,enter,enter';
 const location = `${weatherPage},enter`;
 try {
   if (process.env.LUMA_SMOKE_SKIP_BUILD !== '1')
