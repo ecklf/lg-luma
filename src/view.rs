@@ -966,21 +966,22 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
         // Independent floating controls, not nested glass inside a glass panel.
         let shortcuts = state.control_center_targets();
         let columns = crate::state::CONTROL_CENTER_COLUMNS;
+        let tile_columns = crate::state::CONTROL_CENTER_TILE_COLUMNS;
         let cell = crate::state::CONTROL_CENTER_CELL;
         let gap = crate::state::CONTROL_CENTER_GAP;
         let pitch = cell + gap;
         let width = columns as f32 * pitch - gap;
         let count = shortcuts.len();
-        let rows = count.div_ceil(columns);
+        let rows = count.div_ceil(tile_columns);
         let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
         for (index, target) in shortcuts.into_iter().enumerate() {
-            let row_items = (count - index / columns * columns).min(columns);
-            let column = columns - row_items + index % columns;
+            let row_items = (count - index / tile_columns * tile_columns).min(tile_columns);
+            let column = columns - row_items + index % tile_columns;
             let rect = Rect::new(
                 panel.x + column as f32 * pitch,
-                panel.y + (index / columns) as f32 * pitch,
+                panel.y + (index / tile_columns) as f32 * pitch,
                 cell,
                 cell,
             );

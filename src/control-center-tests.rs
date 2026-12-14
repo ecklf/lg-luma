@@ -69,8 +69,19 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             );
         }
         state.focus = Target::LumaSettings;
-        for expected in state.control_center_targets().into_iter().skip(1) {
-            state.direction(Direction::Right, &controls(&state));
+        for (index, expected) in state
+            .control_center_targets()
+            .into_iter()
+            .enumerate()
+            .skip(1)
+        {
+            let direction = if index == 2 {
+                state.focus = Target::LumaSettings;
+                Direction::Down
+            } else {
+                Direction::Right
+            };
+            state.direction(direction, &controls(&state));
             assert_eq!(state.focus, expected);
         }
         if pairing {
@@ -101,7 +112,7 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
 }
 
 #[test]
-fn control_center_has_one_right_aligned_row_of_circular_icon_only_controls() {
+fn control_center_has_a_right_aligned_two_column_block_of_circular_controls() {
     use crate::state::{CONTROL_CENTER_CELL, CONTROL_CENTER_COLUMNS, CONTROL_CENTER_GAP};
     for (pairing, wifi) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut state = ready();
@@ -144,14 +155,27 @@ fn control_center_has_one_right_aligned_row_of_circular_icon_only_controls() {
                 crate::renderer::Draw::Glass(bounds, radius, _)
                     if (bounds.x, bounds.y, bounds.w, bounds.h) == (tile.x, tile.y, tile.w, tile.h)
                         && *radius == cell / 2.)));
-            let column = CONTROL_CENTER_COLUMNS - count + index;
+            let row_items = (count - index / 2 * 2).min(2);
+            let column = CONTROL_CENTER_COLUMNS - row_items + index % 2;
             assert_eq!(tile.x, panel.x + column as f32 * (cell + gap));
-            assert_eq!(tile.y, launcher.y);
-            state.focus = target;
+            assert_eq!(tile.y, launcher.y + (index / 2) as f32 * (cell + gap));
+            state.focus = target.clone();
             state.direction(Direction::Down, &rendered.controls);
-            assert_eq!(state.focus, rendered.controls[index].target);
+            assert_eq!(
+                state.focus,
+                rendered.controls[if index < 2 && count > 2 {
+                    (index + 2).min(count - 1)
+                } else {
+                    index
+                }]
+                .target
+            );
+            state.focus = target;
             state.direction(Direction::Up, &rendered.controls);
-            assert_eq!(state.focus, rendered.controls[index].target);
+            assert_eq!(
+                state.focus,
+                rendered.controls[if index >= 2 { column - 2 } else { index }].target
+            );
         }
         let last = rendered.controls.last().unwrap().rect;
         assert_eq!(last.x + last.w, panel.x + panel.w);
@@ -161,11 +185,20 @@ fn control_center_has_one_right_aligned_row_of_circular_icon_only_controls() {
         state.direction(Direction::Left, &rendered.controls);
         assert_eq!(state.focus, Target::LumaSettings);
         if pairing && wifi {
-            state.focus = Target::PairingShortcut;
+            assert_eq!(
+                state.control_center_targets(),
+                vec![
+                    Target::LumaSettings,
+                    Target::TvSettings,
+                    Target::GuestWifiShortcut,
+                    Target::PairingShortcut
+                ]
+            );
+            state.focus = Target::GuestWifiShortcut;
             state.direction(Direction::Right, &rendered.controls);
-            assert_eq!(state.focus, Target::GuestWifiShortcut);
-            state.direction(Direction::Left, &rendered.controls);
             assert_eq!(state.focus, Target::PairingShortcut);
+            state.direction(Direction::Left, &rendered.controls);
+            assert_eq!(state.focus, Target::GuestWifiShortcut);
         }
     }
 }

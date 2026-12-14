@@ -829,12 +829,12 @@ try {
   const tiles = await scenario('control-center-tiles', controlMenu);
   assert.ok(!tiles.ui_text.includes('Guest Wi-Fi'));
   assert.ok(!tiles.ui_text.includes('Device Pairing'));
-  const wifi = await scenario('guest-wifi-dialog', `${controlMenu},right,right,right,enter`);
+  const wifi = await scenario('guest-wifi-dialog', `${controlMenu},down,enter`);
   assert.equal(wifi.focus, 'CloseDialog');
   assert.ok(wifi.ui_text.includes('Luma Guest'));
   assert.ok(!wifi.ui_text.includes('sample-password'));
   assert.ok(!wifi.ui_text.some((label) => label.startsWith('WIFI:T:')));
-  const wifiBack = await scenario('guest-wifi-back', `${controlMenu},right,right,right,enter,back`);
+  const wifiBack = await scenario('guest-wifi-back', `${controlMenu},down,enter,back`);
   assert.equal(wifiBack.focus, 'GuestWifiShortcut');
   assert.equal(wifiBack.page, 'Home');
   const wifiSettings = await scenario('guest-wifi-settings', `${controlCenterPage},down,enter`);

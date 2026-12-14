@@ -17,6 +17,7 @@ pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
 pub const CONTROL_CENTER_SECTION: usize = 6;
 pub const CONTROL_CENTER_COLUMNS: usize = 4;
+pub const CONTROL_CENTER_TILE_COLUMNS: usize = 2;
 pub const CONTROL_CENTER_CELL: f32 = 76.;
 pub const CONTROL_CENTER_GAP: f32 = 12.;
 pub const SECTION_COUNT: usize = 7;
@@ -1619,11 +1620,11 @@ impl State {
 
     pub fn control_center_targets(&self) -> Vec<Target> {
         let mut targets = vec![Target::LumaSettings, Target::TvSettings];
-        if self.preferences.web_access {
-            targets.push(Target::PairingShortcut);
-        }
         if self.preferences.guest_wifi {
             targets.push(Target::GuestWifiShortcut);
+        }
+        if self.preferences.web_access {
+            targets.push(Target::PairingShortcut);
         }
         targets
     }
@@ -1828,21 +1829,23 @@ impl State {
             };
             if let Some(index) = targets.iter().position(|target| *target == self.focus) {
                 let next = if matches!(self.overlay, Some(Overlay::Settings)) {
-                    // Every control occupies one cell in the four-column grid.
+                    // Controls occupy the rightmost two columns, with partial rows aligned right.
+                    let columns = CONTROL_CENTER_TILE_COLUMNS;
+                    let row_start = index / columns * columns;
+                    let row_items = (targets.len() - row_start).min(columns);
+                    let column = columns - row_items + index % columns;
                     match direction {
-                        Direction::Up if index >= CONTROL_CENTER_COLUMNS => {
-                            index - CONTROL_CENTER_COLUMNS
+                        Direction::Up if row_start >= columns => row_start - columns + column,
+                        Direction::Down if row_start + columns < targets.len() => {
+                            let next_start = row_start + columns;
+                            let next_items = (targets.len() - next_start).min(columns);
+                            next_start
+                                + column
+                                    .saturating_sub(columns - next_items)
+                                    .min(next_items - 1)
                         }
-                        Direction::Down if index + CONTROL_CENTER_COLUMNS < targets.len() => {
-                            index + CONTROL_CENTER_COLUMNS
-                        }
-                        Direction::Left if index % CONTROL_CENTER_COLUMNS > 0 => index - 1,
-                        Direction::Right
-                            if index % CONTROL_CENTER_COLUMNS + 1 < CONTROL_CENTER_COLUMNS
-                                && index + 1 < targets.len() =>
-                        {
-                            index + 1
-                        }
+                        Direction::Left if index > row_start => index - 1,
+                        Direction::Right if index + 1 < row_start + row_items => index + 1,
                         _ => index,
                     }
                 } else {
