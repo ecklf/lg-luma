@@ -29,7 +29,10 @@ normally on phones, and preview polling pauses while Settings is selected. Page 
 remembered locally, with Settings as the default. One top-right button switches views. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
 persisted category. Connection/status labels are subdued, but errors remain visible. Keyboard
-shortcuts work without an on-screen instructional label.
+shortcuts work without an on-screen instructional label. A top-right information button opens a
+native modal dialog with the current device's pairing name, the trusted-network warning and its
+own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.
+The dialog closes when pairing ends, and failed unpair requests show an inline error with retry.
 
 ## Toolchain and commands
 

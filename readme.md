@@ -372,7 +372,8 @@ power, sleep and text controls together. Use the top-right **Remote** button to 
 settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
 large screens and a category select menu on phones, without the remote or preview taking up space.
 On phones, the preview scrolls normally with the controls. Keyboard shortcuts remain available
-without an on-screen keyboard hint.
+without an on-screen keyboard hint. The top-right information button opens pairing information
+and **Unpair this device** in a dialog instead of a persistent footer.
 
 For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired

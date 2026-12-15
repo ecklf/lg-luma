@@ -403,7 +403,10 @@ previewImage.addEventListener('click', (event) => {
 // On a computer the keyboard works too, unless someone is typing in a field.
 document.addEventListener('keydown', (event) => {
   if (!state || !remoteOpen || event.altKey || event.ctrlKey || event.metaKey) return;
+  // Dialog keys belong to the browser: Escape closes and Enter activates its controls.
+  if (document.querySelector('dialog[open]')) return;
   if (event.target.closest?.('input, select, textarea')) return;
+  if (event.key === 'Enter' && event.target.closest?.('button')) return;
   const key = {
     ArrowUp: 'up',
     ArrowDown: 'down',
@@ -2051,6 +2054,11 @@ function render() {
   element('sections').replaceChildren(...rows);
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
+  element('pairing-info-open').setAttribute('aria-label', state.labels.webAccess);
+  element('pairing-info-open').title = state.labels.webAccess;
+  element('pairing-info-title').textContent = state.labels.webAccess;
+  element('pairing-info-hint').textContent = state.labels.webAccessToggleHint;
+  element('pairing-info-close').textContent = state.labels.done;
   showRemote();
   element('preview-label').textContent = previewOnScreen
     ? strings.preview
@@ -2060,6 +2068,8 @@ function render() {
 
 function show(view) {
   element('view-toggle').hidden = view !== 'app';
+  element('pairing-info-open').hidden = view !== 'app';
+  if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }
@@ -2163,13 +2173,29 @@ element('pair-form').addEventListener('submit', (event) => {
   pair(element('pin').value);
 });
 
+element('pairing-info-open').addEventListener('click', () => {
+  if (!state) return;
+  element('pairing-info-error').hidden = true;
+  element('pairing-info').showModal();
+});
+
+element('pairing-info-close').addEventListener('click', () => element('pairing-info').close());
+
 element('forget').addEventListener('click', async () => {
+  const button = element('forget');
+  if (button.disabled) return;
+  button.disabled = true;
+  element('pairing-info-error').hidden = true;
   try {
     await call('api/forget', {});
     startPairing();
     message(strings.unpaired);
   } catch (error) {
+    element('pairing-info-error').textContent = error.message;
+    element('pairing-info-error').hidden = false;
     message(error.message, true);
+  } finally {
+    button.disabled = false;
   }
 });
 

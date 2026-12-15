@@ -189,6 +189,100 @@ test('desktop sidebar and mobile select share categories, selection and persiste
   assert.equal(context.tab, 'general');
 });
 
+function pairingDialogHarness() {
+  const result = harness();
+  const { context } = result;
+  const dialog = context.element('pairing-info');
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  vm.runInContext(
+    between('function show(view)', 'function apply(result)') +
+      between(
+        "element('pairing-info-open').addEventListener",
+        '// Settings changed with the remote',
+      ),
+    context,
+  );
+  context.startPairing = () => {
+    context.state = undefined;
+    vm.runInContext("show('pair')", context);
+  };
+  return result;
+}
+
+test('remote keyboard shortcuts leave dialog interaction to the browser', () => {
+  let handler;
+  let dialogOpen = true;
+  const keys = [];
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    document: {
+      addEventListener: (_name, callback) => {
+        handler = callback;
+      },
+      querySelector: () => dialogOpen,
+    },
+    press: (key) => keys.push(key),
+  });
+  vm.runInContext(
+    between('// On a computer the keyboard works too', '/* ---------- Controls ---------- */'),
+    context,
+  );
+  let prevented = false;
+  const event = {
+    key: 'Escape',
+    target: {},
+    preventDefault: () => {
+      prevented = true;
+    },
+  };
+  handler(event);
+  assert.deepEqual(keys, []);
+  assert.equal(prevented, false);
+  dialogOpen = false;
+  handler({ ...event, key: 'Enter', target: { closest: (selector) => selector === 'button' } });
+  assert.deepEqual(keys, []);
+  handler({ ...event, key: 'ArrowUp' });
+  assert.deepEqual(keys, ['up']);
+  assert.equal(prevented, true);
+});
+
+test('pairing info opens only for paired devices and closes when access ends', async () => {
+  const { context, elements, calls } = pairingDialogHarness();
+  vm.runInContext("show('app')", context);
+  assert.equal(elements.get('pairing-info-open').hidden, false);
+  elements.get('pairing-info-open').listeners.click();
+  assert.equal(elements.get('pairing-info').open, true);
+  elements.get('pairing-info-close').listeners.click();
+  assert.equal(elements.get('pairing-info').open, false);
+  elements.get('pairing-info-open').listeners.click();
+  await elements.get('forget').listeners.click();
+  assert.equal(calls[0].route, 'api/forget');
+  assert.equal(elements.get('pairing-info').open, false);
+  assert.equal(elements.get('pairing-info-open').hidden, true);
+  assert.equal(elements.get('forget').disabled, false);
+  elements.get('pairing-info-open').listeners.click();
+  assert.equal(elements.get('pairing-info').open, false);
+});
+
+test('unpair failures remain visible inside the dialog and allow retry', async () => {
+  const { context, elements } = pairingDialogHarness();
+  context.call = async () => {
+    throw new Error('Try again');
+  };
+  elements.get('pairing-info-open').listeners.click();
+  await elements.get('forget').listeners.click();
+  assert.equal(elements.get('pairing-info').open, true);
+  assert.equal(elements.get('pairing-info-error').hidden, false);
+  assert.equal(elements.get('pairing-info-error').textContent, 'Try again');
+  assert.equal(elements.get('forget').disabled, false);
+});
+
 test('Control Center groups the three non-secret switches, not credential fields', () => {
   const { context } = harness();
   const groups = vm.runInContext('controlCenterSection()', context);

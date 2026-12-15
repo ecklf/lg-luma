@@ -29,6 +29,16 @@
             aria-pressed="false"
             hidden
           ></button>
+          <button
+            id="pairing-info-open"
+            type="button"
+            class="info-button"
+            aria-haspopup="dialog"
+            aria-controls="pairing-info"
+            hidden
+          >
+            <span aria-hidden="true">i</span>
+          </button>
         </div>
       </header>
 
@@ -134,11 +144,24 @@
           </div>
           <div id="sections"></div>
         </div>
-        <footer class="foot">
-          <span id="device" class="muted"></span>
-          <button id="forget" type="button" class="link"></button>
-        </footer>
       </main>
+      <dialog
+        id="pairing-info"
+        class="pairing-info"
+        aria-labelledby="pairing-info-title"
+        aria-describedby="device pairing-info-hint"
+      >
+        <div class="pairing-info-header">
+          <h2 id="pairing-info-title"></h2>
+          <button id="pairing-info-close" type="button" class="pill-button" autofocus></button>
+        </div>
+        <p id="device"></p>
+        <p id="pairing-info-hint" class="muted"></p>
+        <p id="pairing-info-error" class="pairing-info-error" role="alert" hidden></p>
+        <div class="pairing-info-actions">
+          <button id="forget" type="button" class="pill-button danger"></button>
+        </div>
+      </dialog>
       <div id="undo" class="undo" role="status" aria-live="polite" hidden>
         <span id="undo-text"></span>
         <button id="undo-button" type="button" class="pill-button strong"></button>
