@@ -22,6 +22,21 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 `assets/wallpaper-upload/` and `assets/tile-editor/` are plain HTML/CSS/JavaScript, embedded in the
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
+The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
+Its dedicated Remote page groups the preview and all controls separately from the Settings page.
+Navigation and audio come first, followed by the remaining TV controls. The preview scrolls
+normally on phones, and preview polling pauses while Settings is selected. Page selection is
+remembered locally, with Settings as the default. One top-right button switches views. Settings
+uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
+persisted category. Connection/status labels are subdued, but errors remain visible. Keyboard
+shortcuts work without an on-screen instructional label. A top-right information button opens a
+native modal dialog with the current device's pairing name, the trusted-network warning and its
+own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.
+The dialog closes when pairing ends, and failed unpair requests show an inline error with retry.
+Use visible native selects for configuration choices, including widget options, input visibility
+and shortcut request methods. Preserve typed values when serializing choices. Only the remote's
+quick sleep-timer presets retain segmented buttons. Show a header reconnect action on network
+failure, not a positive connected/live label. Normal preview long-poll deadlines are not failures.
 
 ## Toolchain and commands
 

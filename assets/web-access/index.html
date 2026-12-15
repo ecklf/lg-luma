@@ -16,11 +16,31 @@
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div id="backdrop" class="backdrop" aria-hidden="true"></div>
     <div class="shell">
       <header class="top">
         <div class="brand"><img src="luma-mark.svg" alt="" /><span>luma</span></div>
-        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <div class="header-actions">
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+          <button id="reconnect" type="button" class="reconnect-button" hidden></button>
+          <button
+            id="view-toggle"
+            type="button"
+            class="pill-button"
+            aria-controls="stage"
+            aria-pressed="false"
+            hidden
+          ></button>
+          <button
+            id="pairing-info-open"
+            type="button"
+            class="info-button"
+            aria-haspopup="dialog"
+            aria-controls="pairing-info"
+            hidden
+          >
+            <span aria-hidden="true">i</span>
+          </button>
+        </div>
       </header>
 
       <section id="pair" class="pair glass" hidden>
@@ -42,16 +62,12 @@
       </section>
 
       <main id="app" class="layout" hidden>
-        <aside class="stage">
+        <section id="stage" class="stage">
           <figure class="preview">
             <div class="screen">
               <img id="preview" alt="" />
               <p id="preview-empty" class="preview-empty" hidden></p>
             </div>
-            <figcaption>
-              <span class="live-dot"></span><span id="preview-label"></span>
-              <button id="remote-toggle" type="button" class="pill-button remote-toggle"></button>
-            </figcaption>
           </figure>
           <div id="remote" class="remote" hidden>
             <div class="dpad">
@@ -76,47 +92,78 @@
               </button>
               <button type="button" data-key="menu" class="pill-button" id="key-menu"></button>
             </div>
-            <div id="tv-inputs" class="tv-inputs"></div>
-            <div id="tv-volume" class="tv-volume" hidden>
-              <button type="button" data-key="volume_down" class="round" aria-label="−">−</button>
-              <input id="volume" class="volume" type="range" min="0" max="100" step="1" />
-              <button type="button" data-key="volume_up" class="round" aria-label="+">+</button>
-              <output id="volume-value" class="volume-value" for="volume"></output>
+            <div id="tv-audio" class="tv-audio" hidden>
+              <div id="tv-volume" class="tv-volume" hidden>
+                <button type="button" data-key="volume_down" class="round" aria-label="−">−</button>
+                <input id="volume" class="volume" type="range" min="0" max="100" step="1" />
+                <button type="button" data-key="volume_up" class="round" aria-label="+">+</button>
+                <output id="volume-value" class="volume-value" for="volume"></output>
+              </div>
+              <button
+                type="button"
+                data-key="mute"
+                class="pill-button"
+                id="key-mute"
+                hidden
+              ></button>
             </div>
-            <div id="tv-keys" class="tv-keys" hidden>
-              <button type="button" data-key="mute" class="pill-button" id="key-mute"></button>
-              <button type="button" data-key="play" class="round" aria-label="▶">▶</button>
-              <button type="button" data-key="pause" class="round" aria-label="❚❚">❚❚</button>
-              <button type="button" class="pill-button" id="key-screen"></button>
-              <button type="button" class="pill-button danger" id="key-power"></button>
-            </div>
-            <div id="tv-sleep" class="tv-sleep" hidden>
-              <span id="sleep-label" class="muted"></span>
-              <div id="sleep-choices" class="segments" role="radiogroup"></div>
-              <p id="sleep-left" class="hint"></p>
-            </div>
-            <form id="tv-text" class="tv-text" hidden>
-              <input
-                id="tv-text-field"
-                class="text-field"
-                type="text"
-                autocomplete="off"
-                enterkeyhint="send"
-              />
-              <button type="submit" class="pill-button strong" id="tv-text-send"></button>
-            </form>
-            <p id="keyboard-hint" class="hint keyboard-hint"></p>
+            <section class="remote-options" aria-labelledby="remote-options-label">
+              <h2 id="remote-options-label"></h2>
+              <div class="remote-options-content">
+                <div id="tv-inputs" class="tv-inputs"></div>
+                <div id="tv-keys" class="tv-keys" hidden>
+                  <button type="button" data-key="play" class="round" aria-label="▶">▶</button>
+                  <button type="button" data-key="pause" class="round" aria-label="❚❚">❚❚</button>
+                  <button type="button" class="pill-button" id="key-screen"></button>
+                  <button type="button" class="pill-button danger" id="key-power"></button>
+                </div>
+                <div id="tv-sleep" class="tv-sleep" hidden>
+                  <span id="sleep-label" class="muted"></span>
+                  <div id="sleep-choices" class="segments" role="radiogroup"></div>
+                  <p id="sleep-left" class="hint"></p>
+                </div>
+                <form id="tv-text" class="tv-text" hidden>
+                  <input
+                    id="tv-text-field"
+                    class="text-field"
+                    type="text"
+                    autocomplete="off"
+                    enterkeyhint="send"
+                  />
+                  <button type="submit" class="pill-button strong" id="tv-text-send"></button>
+                </form>
+              </div>
+            </section>
           </div>
-        </aside>
-        <div class="panel">
-          <nav id="tabs" class="tabs" role="tablist"></nav>
+        </section>
+        <div id="settings-panel" class="panel">
+          <div class="settings-navigation">
+            <label id="category-label" for="category-select"></label>
+            <span class="select-control category-picker"
+              ><select id="category-select"></select
+            ></span>
+            <nav id="tabs" class="tabs"></nav>
+          </div>
           <div id="sections"></div>
-          <footer class="foot">
-            <span id="device" class="muted"></span>
-            <button id="forget" type="button" class="link"></button>
-          </footer>
         </div>
       </main>
+      <dialog
+        id="pairing-info"
+        class="pairing-info"
+        aria-labelledby="pairing-info-title"
+        aria-describedby="device pairing-info-hint"
+      >
+        <div class="pairing-info-header">
+          <h2 id="pairing-info-title"></h2>
+          <button id="pairing-info-close" type="button" class="pill-button" autofocus></button>
+        </div>
+        <p id="device"></p>
+        <p id="pairing-info-hint" class="muted"></p>
+        <p id="pairing-info-error" class="pairing-info-error" role="alert" hidden></p>
+        <div class="pairing-info-actions">
+          <button id="forget" type="button" class="pill-button danger"></button>
+        </div>
+      </dialog>
       <div id="undo" class="undo" role="status" aria-live="polite" hidden>
         <span id="undo-text"></span>
         <button id="undo-button" type="button" class="pill-button strong"></button>

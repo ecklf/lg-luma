@@ -1,4 +1,4 @@
-/* Luma's TV look: the wallpaper behind dark glass, light pills for the active choice. */
+/* A quiet, solid dark companion UI. TV wallpapers appear only in previews and the gallery. */
 @font-face {
   font-family: 'Inter';
   font-style: normal;
@@ -11,13 +11,13 @@
   --ink: #f5f6f7;
   --ink-soft: rgba(238, 238, 238, 0.73);
   --ink-faint: rgba(238, 238, 238, 0.5);
-  --glass: rgba(32, 32, 32, 0.52);
-  --glass-strong: rgba(28, 30, 32, 0.72);
+  --glass: #191c20;
+  --glass-strong: #22262b;
   --hairline: rgba(255, 255, 255, 0.09);
   --focus: #e5ebf0;
   --focus-ink: #2c2c2c;
   --danger: #ffb4a8;
-  --radius: 20px;
+  --radius: 14px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-feature-settings: 'cv11', 'ss01';
   color: var(--ink);
@@ -31,7 +31,7 @@
 body {
   min-height: 100vh;
   margin: 0;
-  /* The full-width preview bar must not cause sideways scrolling. */
+  /* Wide settings content must not cause sideways scrolling. */
   overflow-x: clip;
 }
 [hidden] {
@@ -42,22 +42,6 @@ input,
 select {
   font: inherit;
   color: inherit;
-}
-
-.backdrop {
-  position: fixed;
-  inset: -60px;
-  z-index: -1;
-  background: #1a1d20 center / cover no-repeat;
-  filter: blur(36px) saturate(1.25);
-  transform: scale(1.08);
-  transition: background-image 0.6s;
-}
-.backdrop::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(8, 11, 18, 0.35), rgba(8, 11, 18, 0.72) 60%);
-  content: '';
 }
 
 .shell {
@@ -87,19 +71,21 @@ select {
 }
 .status {
   margin: 0;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--glass);
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: right;
   opacity: 0;
   transition: opacity 0.25s;
 }
 .status:not(:empty) {
   opacity: 1;
+}
+.status:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 .status.error {
   color: var(--danger);
@@ -109,8 +95,6 @@ select {
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--glass);
-  backdrop-filter: blur(30px) saturate(1.4);
-  -webkit-backdrop-filter: blur(30px) saturate(1.4);
 }
 .muted {
   color: var(--ink-soft);
@@ -164,7 +148,44 @@ select {
   opacity: 0.6;
 }
 
-/* Layout: preview on top on phones, pinned beside the settings on wide screens. */
+/* One header action switches between the focused Remote and Settings views. */
+.header-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+}
+#view-toggle {
+  flex: none;
+  min-height: 44px;
+}
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  width: min(1100px, 100%);
+  justify-self: center;
+}
+.panel > * {
+  min-width: 0;
+}
+.settings-navigation {
+  display: grid;
+  gap: 16px;
+}
+#category-label {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+#category-select {
+  background: var(--glass);
+}
+.category-picker {
+  width: 100%;
+}
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -173,41 +194,32 @@ select {
 .layout > * {
   min-width: 0;
 }
-/* The pinned preview spans the whole width and fades out at the bottom, like an app's top
-   bar, so it never shows as a box with edges over the blurred wallpaper. */
 .stage {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0 calc(50% - 50vw);
-  padding: 0 calc(50vw - 50%) 36px;
-  background: linear-gradient(
-    180deg,
-    rgba(14, 16, 20, 0.9),
-    rgba(14, 16, 20, 0.9) calc(100% - 28px),
-    rgba(14, 16, 20, 0)
-  );
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+  width: 100%;
+  max-width: 1040px;
+  justify-self: center;
+  display: grid;
+  align-items: start;
+  gap: 24px;
 }
 @media (min-width: 900px) {
-  .layout {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 28px;
+  .panel {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .settings-navigation {
+    position: sticky;
+    top: 20px;
+  }
+  .settings-navigation .category-picker {
+    display: none;
   }
   .stage {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  .preview {
+    position: sticky;
     top: 20px;
-    margin: 0;
-    padding: 0;
-    background: none;
-    box-shadow: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    -webkit-mask-image: none;
-    mask-image: none;
   }
 }
 .preview {
@@ -217,10 +229,9 @@ select {
   position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
   background: #0b0d10;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
 }
 .screen img {
   display: block;
@@ -246,71 +257,31 @@ select {
   color: var(--ink-faint);
   font-size: 14px;
 }
-.preview figcaption {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  margin-top: 9px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
-}
-#preview-label {
+.reconnect-button {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The pulse is a separate ring that only scales and fades: an animated box-shadow
-   rendered as a dark disc over the blurred backdrop in some browsers. */
-.live-dot {
-  position: relative;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #5ee08a;
-}
-.live-dot::after {
-  position: absolute;
-  inset: -1px;
-  border: 1.5px solid #5ee08a;
-  border-radius: 50%;
-  content: '';
-  animation: pulse 2.4s ease-out infinite;
-}
-@keyframes pulse {
-  0% {
-    opacity: 0.8;
-    transform: scale(1);
-  }
-  70%,
-  100% {
-    opacity: 0;
-    transform: scale(2.6);
-  }
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: right;
+  cursor: pointer;
 }
 
-/* Remote: a compact pad under the live picture. */
-.preview figcaption .remote-toggle {
-  flex: none;
-  min-height: 32px;
-  margin-left: auto;
-  white-space: nowrap;
-  padding: 0 14px;
-  font-size: 13px;
-}
-.remote-toggle[aria-pressed='true'] {
-  background: var(--focus);
-  color: var(--focus-ink);
-}
+/* Remote: navigation and audio first, then the remaining TV controls. */
 .remote {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 22px;
-  margin-top: 12px;
+  gap: 16px;
+  margin-top: 0;
+  padding: 18px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
 }
 .dpad {
   display: grid;
@@ -418,8 +389,32 @@ select {
 .remote .tv-inputs,
 .remote .tv-volume,
 .remote .tv-sleep,
-.remote .keyboard-hint {
+.remote .tv-audio,
+.remote .remote-options {
   flex: 1 0 100%;
+}
+.tv-audio {
+  display: grid;
+  gap: 10px;
+}
+#key-mute {
+  justify-self: center;
+}
+.remote-options {
+  min-width: 0;
+  border-top: 1px solid var(--hairline);
+}
+.remote-options h2 {
+  margin: 0;
+  padding-top: 16px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 500;
+}
+.remote-options-content {
+  display: grid;
+  gap: 16px;
+  padding-top: 16px;
 }
 /* The TV's inputs, one tap each. */
 .tv-inputs {
@@ -511,71 +506,40 @@ select {
 .tv-sleep .hint:empty {
   display: none;
 }
-.keyboard-hint {
-  margin: 4px 0 0;
-  text-align: center;
-}
-/* The keyboard hint is for computers only. */
-@media (hover: none) {
-  .keyboard-hint {
-    display: none;
-  }
-}
 .screen.tappable img {
   cursor: pointer;
 }
 
-/* Tabs mirror the TV's settings sidebar. */
+/* TV-like sidebar on large screens, a native category select on small screens. */
 .tabs {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  margin-bottom: 18px;
-  padding: 5px;
-  border: 1px solid var(--hairline);
-  border-radius: 999px;
-  background: var(--glass);
-  backdrop-filter: blur(30px);
-  -webkit-backdrop-filter: blur(30px);
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
   display: none;
+  flex-direction: column;
+  gap: 6px;
 }
-/* When the labels do not fit one row (a phone, or long words in some languages), the bar
-   splits into two even rows so every tab stays in sight. */
-.tabs.two-rows {
-  display: grid;
-  grid-template-columns: repeat(var(--tab-columns, 3), minmax(0, 1fr));
-  gap: 4px;
-  border-radius: 24px;
-}
-.tabs.two-rows button {
-  min-height: 38px;
-  padding: 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@media (min-width: 900px) {
+  .tabs {
+    display: flex;
+  }
 }
 .tabs button {
-  flex: 1 1 auto;
-  min-height: 40px;
-  padding: 0 clamp(4px, 1.6vw, 16px);
+  min-height: 48px;
+  padding: 12px 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 24px;
   background: none;
   color: var(--ink-soft);
   font-size: 14px;
   font-weight: 550;
-  white-space: nowrap;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition:
     background 0.2s,
     color 0.2s;
 }
-.tabs button[aria-selected='true'] {
-  background: var(--focus);
-  color: var(--focus-ink);
+.tabs button[aria-current='page'] {
+  background: #30363e;
+  color: var(--ink);
 }
 
 /* Groups and rows, sized like the TV's settings rows. */
@@ -603,8 +567,6 @@ select {
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--glass);
-  backdrop-filter: blur(30px) saturate(1.4);
-  -webkit-backdrop-filter: blur(30px) saturate(1.4);
 }
 .row.inline {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -645,7 +607,7 @@ select {
   justify-self: end;
 }
 
-/* Choices: light pill for the selected option, like a focused row on the TV. */
+/* Quick sleep-timer presets in the remote view. Settings use native selects. */
 .segments {
   display: flex;
   gap: 6px;
@@ -679,43 +641,65 @@ select {
     color 0.2s;
 }
 .segments input:checked + span {
-  background: var(--focus);
-  color: var(--focus-ink);
+  background: #353b43;
+  color: var(--ink);
 }
 .segments input:focus-visible + span {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* A whole row opens the native picker; the value sits right, like on the TV. */
+/* Visible native select elements keep configuration choices compact and predictable. */
 .picker {
-  grid-template-columns: minmax(0, 1fr) auto;
-  cursor: pointer;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
 }
-.picker {
-  grid-template-columns: auto minmax(0, 1fr) auto;
+@media (min-width: 900px) {
+  .picker {
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(48%, 220px));
+  }
 }
-.picker .value {
+.select-control {
+  position: relative;
+  display: grid;
   min-width: 0;
-  overflow: hidden;
-  color: var(--ink-soft);
-  font-size: 15px;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.picker::after {
-  color: var(--ink-faint);
-  content: '›';
-  font-size: 22px;
-  line-height: 1;
-}
-.picker select {
+.select-control::after {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  right: 16px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--ink-soft);
+  border-bottom: 1.5px solid var(--ink-soft);
+  content: '';
+  pointer-events: none;
+  transform: translateY(-70%) rotate(45deg);
+}
+.select-control select {
+  min-width: 0;
   width: 100%;
-  opacity: 0;
+  min-height: 44px;
+  padding: 10px 38px 10px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: #101214;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.select-control select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  .picker {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
 }
 
 .switch {
@@ -1341,12 +1325,70 @@ select {
   font-weight: 500;
 }
 
-.foot {
+.info-button {
   display: grid;
-  gap: 4px;
-  justify-items: center;
-  margin-top: 30px;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.info-button span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
   font-size: 13px;
+  font-weight: 600;
+}
+.info-button:hover {
+  background: var(--glass-strong);
+}
+.pairing-info {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
+  color: var(--ink);
+}
+.pairing-info::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+.pairing-info-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.pairing-info h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.pairing-info p {
+  margin: 20px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pairing-info-error {
+  color: var(--danger);
+}
+.pairing-info-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
 }
 .link {
   padding: 6px;

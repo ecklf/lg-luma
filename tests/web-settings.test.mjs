@@ -6,15 +6,63 @@ import vm from 'node:vm';
 const source = await fs.readFile(new URL('../assets/web-access/app.js', import.meta.url), 'utf8');
 const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 
+test('companion uses plain dark mode without loading the configured wallpaper as a backdrop', async () => {
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /id="backdrop"/);
+  assert.doesNotMatch(source, /element\('backdrop'\)/);
+  assert.doesNotMatch(between('function render()', 'function show(view)'), /backgroundImage/);
+  assert.doesNotMatch(css, /\.backdrop\b/);
+  assert.match(css, /--glass:\s*#[a-f0-9]+;/);
+  // Selecting and previewing wallpapers on the TV remains available.
+  assert.match(source, /function wallpapers\(/);
+});
+
+test('dedicated remote page includes the screen and all controls without disclosures', async () => {
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  const extra = html.slice(
+    html.indexOf('<section class="remote-options"'),
+    html.indexOf('id="settings-panel"'),
+  );
+  assert.doesNotMatch(extra, /<details|id="key-mute"|id="tv-volume"/);
+  for (const id of ['tv-inputs', 'tv-keys', 'tv-sleep', 'tv-text', 'key-power', 'key-screen']) {
+    assert.ok(extra.includes(`id="${id}"`), `${id} stays available on the Remote page`);
+  }
+  assert.match(html, /aria-controls="stage"/);
+  assert.match(html, /id="view-toggle"/);
+  assert.doesNotMatch(html, /id="keyboard-hint"|id="page-tabs"/);
+  assert.doesNotMatch(html, /live-dot|preview-label/);
+  assert.match(html, /id="reconnect"[^>]*hidden/);
+  assert.match(source, /addEventListener\('keydown'/);
+  assert.match(source, /element\('remote-options-label'\)\.textContent = strings\.moreControls/);
+  assert.match(source, /element\('key-mute'\)\.hidden = !whole/);
+});
+
 function harness(confirm = () => true) {
   const elements = new Map();
   const node = () => ({
     children: [],
     listeners: {},
+    attributes: {},
     append(...children) {
       this.children.push(...children);
     },
-    setAttribute() {},
+    replaceChildren(...children) {
+      this.children = children;
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    },
+    querySelector() {
+      return this.children.find((child) => child.attributes['aria-current'] === 'page');
+    },
+    focus() {},
     addEventListener(name, callback) {
       this.listeners[name] = callback;
     },
@@ -57,7 +105,7 @@ function harness(confirm = () => true) {
     },
   });
   vm.runInContext(
-    between('function create(', 'function segmentRow(') +
+    between('function create(', 'function pickerRow(') +
       between('function controlCenterSection(', 'let tvInputAsked') +
       between('function group(', '// Build only the current tab.') +
       between('function change(key,', '/* ---------- Pairing ---------- */'),
@@ -65,6 +113,280 @@ function harness(confirm = () => true) {
   );
   return { context, calls, elements };
 }
+
+test('configuration choices use native selects and preserve typed values', () => {
+  const { context } = harness();
+  const selected = [];
+  context.selected = (value) => selected.push(value);
+  vm.runInContext(between('function choiceControl(', "// The TV's gradient row"), context);
+  for (const choices of [
+    [
+      { value: false, label: '12-hour' },
+      { value: true, label: '24-hour' },
+    ],
+    [
+      { value: 'on', label: 'On' },
+      { value: 'subtle', label: 'Subtle' },
+      { value: 'off', label: 'Off' },
+    ],
+    [
+      { value: 1, label: 'One' },
+      { value: 2, label: 'Two' },
+      { value: 3, label: 'Three' },
+      { value: 4, label: 'Four' },
+    ],
+  ]) {
+    context.choices = choices;
+    const row = vm.runInContext(
+      "choiceControl('Setting', 'setting', choices, choices[0].value, selected)",
+      context,
+    );
+    const select = row.children[1].children[0];
+    assert.equal(select.name, 'setting');
+    assert.equal(select.attributes['aria-label'], 'Setting');
+    assert.equal(select.children.length, choices.length);
+    assert.equal(select.children[0].selected, true);
+    select.value = JSON.stringify(choices[1].value);
+    select.listeners.change();
+    assert.equal(selected.at(-1), choices[1].value);
+  }
+  assert.doesNotMatch(source, /function segmentRow|choices\.length > 3/);
+});
+
+test('select styling reserves horizontal padding and caps desktop choice widths', async () => {
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /@media \(min-width: 900px\)\s*{\s*\.picker\s*{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, min\(48%, 220px\)\)/,
+  );
+  assert.match(css, /padding: 10px 38px 10px 16px/);
+  assert.match(css, /\.select-control::after/);
+});
+
+test('connection failures show a reconnect prompt and successful responses hide it', async () => {
+  const { context, elements } = harness();
+  Object.assign(context, {
+    TypeError,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    strings: {
+      notConnected: 'Not connected',
+      reconnect: 'Reconnect',
+      offline: 'Offline',
+      timeout: 'Timed out',
+    },
+    fetch: async () => {
+      throw new TypeError('Network failure');
+    },
+  });
+  vm.runInContext(between('function connectionStatus(', '// A readable default name'), context);
+  await assert.rejects(vm.runInContext("call('api/settings')", context), /Offline/);
+  assert.equal(elements.get('reconnect').hidden, false);
+  assert.equal(elements.get('reconnect').textContent, 'Not connected · Reconnect');
+  context.fetch = async () => ({ ok: true, json: async () => ({}) });
+  await vm.runInContext("call('api/settings')", context);
+  assert.equal(elements.get('reconnect').hidden, true);
+  // A validation error is not a broken connection.
+  context.fetch = async () => ({ ok: false, json: async () => ({ error: 'Invalid setting' }) });
+  await assert.rejects(vm.runInContext("call('api/settings')", context), /Invalid setting/);
+  assert.equal(elements.get('reconnect').hidden, true);
+});
+
+test('reconnect action avoids duplicate retries and clears its busy state', async () => {
+  const { context, elements } = harness();
+  let finish;
+  let attempts = 0;
+  context.load = () => {
+    attempts++;
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  vm.runInContext(
+    between("element('reconnect').addEventListener", "element('pair-form').addEventListener"),
+    context,
+  );
+  const click = elements.get('reconnect').listeners.click;
+  const pending = click();
+  assert.equal(elements.get('reconnect').disabled, true);
+  await click();
+  assert.equal(attempts, 1);
+  finish();
+  await pending;
+  assert.equal(elements.get('reconnect').disabled, false);
+});
+
+test('Remote and Settings are separate pages and switching restarts the preview', () => {
+  const { context, elements } = harness();
+  Object.assign(context, {
+    remoteOpen: true,
+    previewOnScreen: false,
+    tvReading: null,
+    powerArmed: false,
+    screen: { classList: { toggle() {} } },
+    showInputs() {},
+    showSleep() {},
+    watchTv() {},
+    localStorage: { setItem() {} },
+    refreshPreview() {},
+  });
+  context.element('remote').querySelectorAll = () => [];
+  vm.runInContext(
+    between('function showRemote()', "element('view-toggle').addEventListener"),
+    context,
+  );
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('stage').hidden, false);
+  assert.equal(elements.get('settings-panel').hidden, true);
+  assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'settings-panel');
+  vm.runInContext('openPage(false)', context);
+  assert.equal(elements.get('stage').hidden, true);
+  assert.equal(elements.get('settings-panel').hidden, false);
+  assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'stage');
+  let previews = 0;
+  context.refreshPreview = () => previews++;
+  vm.runInContext('openPage(true)', context);
+  assert.equal(elements.get('stage').hidden, false);
+  assert.equal(elements.get('settings-panel').hidden, true);
+  assert.equal(previews, 1);
+  assert.match(source, /while \(state && remoteOpen && document\.visibilityState === 'visible'\)/);
+});
+
+test('desktop sidebar and mobile select share categories, selection and persistence', () => {
+  const { context, elements } = harness();
+  const saved = [];
+  Object.assign(context, {
+    tab: 'general',
+    sections: () => ({ general: () => [], controlCenter: () => [] }),
+    localStorage: { setItem: (key, value) => saved.push([key, value]) },
+  });
+  Object.assign(context.state.labels, {
+    settings: 'Settings',
+    general: 'General',
+    controlCenter: 'Control Center',
+  });
+  vm.runInContext(between('// Desktop sidebar and mobile select', 'function render()'), context);
+  context.render = () => vm.runInContext('renderCategories(sections())', context);
+  context.render();
+  const sidebar = elements.get('tabs');
+  const select = elements.get('category-select');
+  assert.deepEqual(
+    sidebar.children.map((item) => item.textContent),
+    ['General', 'Control Center'],
+  );
+  assert.deepEqual(
+    select.children.map((item) => item.value),
+    ['general', 'controlCenter'],
+  );
+  select.listeners.change({ target: { value: 'controlCenter' } });
+  assert.equal(context.tab, 'controlCenter');
+  assert.equal(sidebar.children[1].attributes['aria-current'], 'page');
+  assert.equal(select.children[1].selected, true);
+  sidebar.children[0].listeners.click();
+  assert.equal(context.tab, 'general');
+  assert.equal(select.children[0].selected, true);
+  assert.deepEqual(saved, [
+    ['luma-tab', 'controlCenter'],
+    ['luma-tab', 'general'],
+  ]);
+  vm.runInContext("selectCategory('missing')", context);
+  assert.equal(context.tab, 'general');
+});
+
+function pairingDialogHarness() {
+  const result = harness();
+  const { context } = result;
+  const dialog = context.element('pairing-info');
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  vm.runInContext(
+    between('function show(view)', 'function apply(result)') +
+      between(
+        "element('pairing-info-open').addEventListener",
+        '// Settings changed with the remote',
+      ),
+    context,
+  );
+  context.startPairing = () => {
+    context.state = undefined;
+    vm.runInContext("show('pair')", context);
+  };
+  return result;
+}
+
+test('remote keyboard shortcuts leave dialog interaction to the browser', () => {
+  let handler;
+  let dialogOpen = true;
+  const keys = [];
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    document: {
+      addEventListener: (_name, callback) => {
+        handler = callback;
+      },
+      querySelector: () => dialogOpen,
+    },
+    press: (key) => keys.push(key),
+  });
+  vm.runInContext(
+    between('// On a computer the keyboard works too', '/* ---------- Controls ---------- */'),
+    context,
+  );
+  let prevented = false;
+  const event = {
+    key: 'Escape',
+    target: {},
+    preventDefault: () => {
+      prevented = true;
+    },
+  };
+  handler(event);
+  assert.deepEqual(keys, []);
+  assert.equal(prevented, false);
+  dialogOpen = false;
+  handler({ ...event, key: 'Enter', target: { closest: (selector) => selector === 'button' } });
+  assert.deepEqual(keys, []);
+  handler({ ...event, key: 'ArrowUp' });
+  assert.deepEqual(keys, ['up']);
+  assert.equal(prevented, true);
+});
+
+test('pairing info opens only for paired devices and closes when access ends', async () => {
+  const { context, elements, calls } = pairingDialogHarness();
+  vm.runInContext("show('app')", context);
+  assert.equal(elements.get('pairing-info-open').hidden, false);
+  elements.get('pairing-info-open').listeners.click();
+  assert.equal(elements.get('pairing-info').open, true);
+  elements.get('pairing-info-close').listeners.click();
+  assert.equal(elements.get('pairing-info').open, false);
+  elements.get('pairing-info-open').listeners.click();
+  await elements.get('forget').listeners.click();
+  assert.equal(calls[0].route, 'api/forget');
+  assert.equal(elements.get('pairing-info').open, false);
+  assert.equal(elements.get('pairing-info-open').hidden, true);
+  assert.equal(elements.get('forget').disabled, false);
+  elements.get('pairing-info-open').listeners.click();
+  assert.equal(elements.get('pairing-info').open, false);
+});
+
+test('unpair failures remain visible inside the dialog and allow retry', async () => {
+  const { context, elements } = pairingDialogHarness();
+  context.call = async () => {
+    throw new Error('Try again');
+  };
+  elements.get('pairing-info-open').listeners.click();
+  await elements.get('forget').listeners.click();
+  assert.equal(elements.get('pairing-info').open, true);
+  assert.equal(elements.get('pairing-info-error').hidden, false);
+  assert.equal(elements.get('pairing-info-error').textContent, 'Try again');
+  assert.equal(elements.get('forget').disabled, false);
+});
 
 test('Control Center groups the three non-secret switches, not credential fields', () => {
   const { context } = harness();
@@ -83,7 +405,7 @@ test('Control Center groups the three non-secret switches, not credential fields
   // The actual tab map includes Control Center immediately after General.
   const tabs = source.slice(
     source.indexOf('function sections()'),
-    source.indexOf('function fitTabs()'),
+    source.indexOf('function selectCategory('),
   );
   assert.match(tabs, /controlCenter: controlCenterSection,\s+apps:/);
   const system = between('function systemSection(', 'function controlCenterSection(');
