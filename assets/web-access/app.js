@@ -127,7 +127,7 @@ async function showFrame(response) {
 async function refreshPreview() {
   if (previewRunning) return;
   previewRunning = true;
-  while (state && document.visibilityState === 'visible') {
+  while (state && remoteOpen && document.visibilityState === 'visible') {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
@@ -167,9 +167,9 @@ function schedulePreview() {
 /* ---------- Remote ---------- */
 
 // Buttons, taps on the picture and keyboard keys go to Luma like the TV remote's presses.
-let remoteOpen = false;
+let remoteOpen = true;
 try {
-  remoteOpen = localStorage.getItem('luma-remote') === '1';
+  remoteOpen = localStorage.getItem('luma-page') !== 'settings';
 } catch {
   // Remembering the remote is only a convenience.
 }
@@ -183,9 +183,14 @@ function press(key) {
 }
 
 function showRemote() {
+  element('stage').hidden = !remoteOpen;
+  element('settings-panel').hidden = remoteOpen;
   element('remote').hidden = !remoteOpen;
-  element('remote-toggle').setAttribute('aria-pressed', String(remoteOpen));
-  element('remote-toggle').textContent = strings.remote ?? '';
+  element('remote-page').setAttribute('aria-pressed', String(remoteOpen));
+  element('settings-page').setAttribute('aria-pressed', String(!remoteOpen));
+  element('remote-page').textContent = strings.remote ?? '';
+  element('settings-page').textContent = state?.labels.settings ?? '';
+  element('remote-options-label').textContent = strings.moreControls ?? '';
   element('key-back').textContent = strings.back ?? '';
   element('key-home').textContent = strings.home ?? '';
   element('key-menu').textContent = strings.options ?? '';
@@ -197,6 +202,8 @@ function showRemote() {
   element('tv-keys').hidden = !whole;
   element('tv-text').hidden = !whole;
   element('tv-volume').hidden = !whole || !tvReading;
+  element('tv-audio').hidden = !whole;
+  element('key-mute').hidden = !whole;
   element('tv-sleep').hidden = !whole;
   element('key-mute').textContent = state?.labels.mute ?? '';
   element('key-screen').textContent = tvReading?.screen_off
@@ -215,15 +222,20 @@ function showRemote() {
   screen.title = remoteOpen ? (strings.tapHint ?? '') : '';
 }
 
-element('remote-toggle').addEventListener('click', () => {
-  remoteOpen = !remoteOpen;
+function openPage(remote) {
+  remoteOpen = remote;
   try {
-    localStorage.setItem('luma-remote', remoteOpen ? '1' : '0');
+    localStorage.setItem('luma-page', remote ? 'remote' : 'settings');
   } catch {
     // Remembering the remote is only a convenience.
   }
   showRemote();
-});
+  if (remote) refreshPreview();
+  else fitTabs();
+}
+
+element('remote-page').addEventListener('click', () => openPage(true));
+element('settings-page').addEventListener('click', () => openPage(false));
 
 for (const button of element('remote').querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => press(button.dataset.key));
@@ -2039,12 +2051,11 @@ function render() {
   element('preview-label').textContent = previewOnScreen
     ? strings.preview
     : strings.previewBackground;
-  element('backdrop').style.backgroundImage =
-    `url("api/thumbnail/${encodeURIComponent(state.settings.background)}")`;
   document.documentElement.lang = strings.lang || 'en';
 }
 
 function show(view) {
+  element('page-tabs').hidden = view !== 'app';
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
   // A hidden bar has no width to measure, so check again once it shows.

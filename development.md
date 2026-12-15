@@ -22,6 +22,11 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 `assets/wallpaper-upload/` and `assets/tile-editor/` are plain HTML/CSS/JavaScript, embedded in the
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
+The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
+Its dedicated Remote page groups the preview and all controls separately from the Settings page.
+Navigation and audio come first, followed by the remaining TV controls. The preview scrolls
+normally on phones, and preview polling pauses while Settings is selected. Page selection is
+remembered locally, with Remote as the default.
 
 ## Toolchain and commands
 

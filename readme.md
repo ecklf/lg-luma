@@ -366,6 +366,10 @@ The live preview shows Luma, never the contents of another app. When another app
 Luma shows its Home page instead. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
+The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
+**Remote** page brings the screen preview, navigation, volume, mute, inputs, playback, screen,
+power, sleep and text controls together. Switch to **Settings** for configuration without the
+remote or preview taking up space. On phones, the preview scrolls normally with the controls.
 
 For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired

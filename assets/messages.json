@@ -1,4 +1,23 @@
 {
+  "webMoreControls": {
+    "en": "More controls",
+    "de": "Weitere Steuerungen",
+    "es": "Más controles",
+    "zh": "更多控制",
+    "zh-tw": "更多控制",
+    "pt": "Mais controles",
+    "it": "Altri controlli",
+    "ru": "Другие элементы управления",
+    "pl": "Więcej opcji sterowania",
+    "fr": "Autres commandes",
+    "vi": "Điều khiển khác",
+    "nl": "Meer bediening",
+    "sv": "Fler kontroller",
+    "cs": "Další ovládání",
+    "ca": "Més controls",
+    "hu": "További vezérlők",
+    "bg": "Още контроли"
+  },
   "webControlCenterPrivate": {
     "en": "Pair new devices, manage trusted devices and edit Guest Wi-Fi credentials on the TV. Only the sharing switch is available here.",
     "de": "Neue Geräte koppeln, vertrauenswürdige Geräte verwalten und Gäste-WLAN-Zugangsdaten am TV bearbeiten. Hier ist nur der Schalter zum Teilen verfügbar.",

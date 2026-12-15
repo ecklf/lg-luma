@@ -6,6 +6,40 @@ import vm from 'node:vm';
 const source = await fs.readFile(new URL('../assets/web-access/app.js', import.meta.url), 'utf8');
 const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 
+test('companion uses plain dark mode without loading the configured wallpaper as a backdrop', async () => {
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /id="backdrop"/);
+  assert.doesNotMatch(source, /element\('backdrop'\)/);
+  assert.doesNotMatch(between('function render()', 'function show(view)'), /backgroundImage/);
+  assert.doesNotMatch(css, /\.backdrop\b/);
+  assert.match(css, /--glass:\s*#[a-f0-9]+;/);
+  // Selecting and previewing wallpapers on the TV remains available.
+  assert.match(source, /function wallpapers\(/);
+});
+
+test('dedicated remote page includes the screen and all controls without disclosures', async () => {
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  const extra = html.slice(
+    html.indexOf('<section class="remote-options"'),
+    html.indexOf('id="settings-panel"'),
+  );
+  assert.doesNotMatch(extra, /<details|id="key-mute"|id="tv-volume"/);
+  for (const id of ['tv-inputs', 'tv-keys', 'tv-sleep', 'tv-text', 'key-power', 'key-screen']) {
+    assert.ok(extra.includes(`id="${id}"`), `${id} stays available on the Remote page`);
+  }
+  assert.match(html, /aria-controls="stage"/);
+  assert.match(html, /aria-controls="settings-panel"/);
+  assert.match(source, /element\('remote-options-label'\)\.textContent = strings\.moreControls/);
+  assert.match(source, /element\('key-mute'\)\.hidden = !whole/);
+});
+
 function harness(confirm = () => true) {
   const elements = new Map();
   const node = () => ({
@@ -65,6 +99,41 @@ function harness(confirm = () => true) {
   );
   return { context, calls, elements };
 }
+
+test('Remote and Settings are separate pages and switching restarts the preview', () => {
+  const { context, elements } = harness();
+  Object.assign(context, {
+    remoteOpen: true,
+    previewOnScreen: false,
+    tvReading: null,
+    powerArmed: false,
+    screen: { classList: { toggle() {} } },
+    showInputs() {},
+    showSleep() {},
+    watchTv() {},
+    localStorage: { setItem() {} },
+    fitTabs() {},
+    refreshPreview() {},
+  });
+  context.element('remote').querySelectorAll = () => [];
+  vm.runInContext(
+    between('function showRemote()', "element('remote-page').addEventListener"),
+    context,
+  );
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('stage').hidden, false);
+  assert.equal(elements.get('settings-panel').hidden, true);
+  vm.runInContext('openPage(false)', context);
+  assert.equal(elements.get('stage').hidden, true);
+  assert.equal(elements.get('settings-panel').hidden, false);
+  let previews = 0;
+  context.refreshPreview = () => previews++;
+  vm.runInContext('openPage(true)', context);
+  assert.equal(elements.get('stage').hidden, false);
+  assert.equal(elements.get('settings-panel').hidden, true);
+  assert.equal(previews, 1);
+  assert.match(source, /while \(state && remoteOpen && document\.visibilityState === 'visible'\)/);
+});
 
 test('Control Center groups the three non-secret switches, not credential fields', () => {
   const { context } = harness();
