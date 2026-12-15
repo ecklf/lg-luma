@@ -3307,6 +3307,8 @@ impl State {
             self.use_background(settings.background.clone());
         }
         self.preferences.tv_remote = settings.tv_remote;
+        self.preferences.web_access = settings.web_access;
+        self.preferences.guest_wifi = settings.guest_wifi;
         if settings.text_rendering != self.preferences.text_rendering {
             self.preferences.text_rendering = settings.text_rendering;
             self.notify(self.preferences.language.t("textRenderingRestart"));

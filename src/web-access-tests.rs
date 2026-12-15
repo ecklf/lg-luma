@@ -129,7 +129,10 @@ fn pairs_once_and_then_changes_settings() {
     let _ = std::fs::remove_file(&path);
     let weather = crate::weather_service::Client::new(None).unwrap();
     let mut service = Service::new(path.clone(), true, weather).unwrap();
-    let settings = Settings::of(&crate::model::Preferences::default());
+    let settings = Settings::of(&crate::model::Preferences {
+        web_access: true,
+        ..Default::default()
+    });
     let thumbnail = path.with_extension("jpg");
     std::fs::write(&thumbnail, b"jpeg").unwrap();
     let backgrounds = vec![crate::web_settings::Background {
@@ -497,6 +500,8 @@ fn pairs_once_and_then_changes_settings() {
     let mut changed = settings.clone();
     changed.hour_24 = true;
     changed.tv_remote = true;
+    changed.web_access = false;
+    changed.guest_wifi = true;
     let (status, _, _) = post(
         "/api/settings",
         &cookie,
@@ -511,6 +516,11 @@ fn pairs_once_and_then_changes_settings() {
     };
     assert!(applied.hour_24);
     assert!(!applied.tv_remote, "a stale snapshot cannot opt in");
+    assert!(
+        applied.web_access,
+        "a stale snapshot cannot disconnect everyone"
+    );
+    assert!(!applied.guest_wifi, "sharing requires an explicit change");
     assert_eq!(
         post(
             "/api/settings?change=tv_remote",
@@ -524,7 +534,51 @@ fn pairs_once_and_then_changes_settings() {
         panic!("expected TV opt-in")
     };
     assert!(enabled.tv_remote);
+    assert!(enabled.web_access);
+    assert!(!enabled.guest_wifi);
     service.acknowledge(revision);
+
+    let (status, _, body) = post(
+        "/api/settings?change=guest_wifi",
+        &cookie,
+        &serde_json::to_string(&changed).unwrap(),
+    );
+    assert_eq!(status, 200);
+    assert!(body.contains("\"guest_wifi\":true"));
+    let Event::Settings(revision, enabled) = next_event(&service) else {
+        panic!("expected sharing opt-in")
+    };
+    assert!(enabled.guest_wifi);
+    assert!(enabled.web_access);
+    assert!(enabled.tv_remote);
+    service.acknowledge(revision);
+    // A cached page predating Control Center omits the fields entirely.
+    let mut legacy = serde_json::to_value(&enabled).unwrap();
+    legacy.as_object_mut().unwrap().remove("web_access");
+    legacy.as_object_mut().unwrap().remove("guest_wifi");
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"web_access\":true"));
+    assert!(body.contains("\"guest_wifi\":true"));
+    assert!(
+        service.receiver.try_recv().is_err(),
+        "legacy save is a no-op"
+    );
+
+    // The sharing switch does not open a write path for private credentials.
+    for key in ["guest_wifi_ssid", "guest_wifi_password"] {
+        let mut private = legacy.clone();
+        private[key] = serde_json::json!("must stay on the TV");
+        assert_eq!(
+            post(
+                "/api/settings?change=guest_wifi",
+                &cookie,
+                &private.to_string()
+            )
+            .0,
+            422
+        );
+    }
 
     // An input change reaches the launcher cleaned; unknown icons and inputs are refused.
     let (status, _, body) = post(
@@ -679,6 +733,24 @@ fn pairs_once_and_then_changes_settings() {
     // Unknown fields cannot reach other preferences.
     let (status, _, _) = post("/api/settings", &cookie, r#"{"hidden":["x"]}"#);
     assert_eq!(status, 422);
+
+    let before: serde_json::Value = serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    let (status, _, body) = post(
+        "/api/settings?change=web_access",
+        &cookie,
+        &serde_json::to_string(&changed).unwrap(),
+    );
+    assert_eq!(status, 200);
+    assert!(body.contains("\"web_access\":false"));
+    let Event::Settings(revision, disabled) = next_event(&service) else {
+        panic!("expected explicit web access shutdown")
+    };
+    assert!(!disabled.web_access);
+    assert_eq!(
+        disabled.guest_wifi,
+        before["settings"]["guest_wifi"].as_bool().unwrap()
+    );
+    service.acknowledge(revision);
 
     // A save whose body is still arriving when web access is turned off is dropped.
     let mut late = TcpStream::connect(("127.0.0.1", PORT)).unwrap();

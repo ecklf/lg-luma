@@ -46,6 +46,12 @@ pub struct Settings {
     pub text_rendering: TextRendering,
     /// Remote control for the whole TV; the TV itself asks for permission once.
     pub tv_remote: bool,
+    /// Disabling access disconnects every browser, but retains trusted devices.
+    #[serde(default)]
+    pub web_access: bool,
+    /// Only the sharing switch is public to paired devices, never network credentials.
+    #[serde(default)]
+    pub guest_wifi: bool,
 }
 
 impl Settings {
@@ -76,6 +82,8 @@ impl Settings {
             subtle_photo_gradient: preferences.subtle_photo_gradient,
             text_rendering: preferences.text_rendering,
             tv_remote: preferences.tv_remote,
+            web_access: preferences.web_access,
+            guest_wifi: preferences.guest_wifi,
         }
     }
 
@@ -420,6 +428,13 @@ const LABELS: &[(&str, &str)] = &[
     ("save", "webSave"),
     ("open", "open"),
     ("webAccess", "webAccess"),
+    ("controlCenter", "controlCenter"),
+    ("webAccessToggle", "webAccessToggle"),
+    ("webAccessToggleHint", "webAccessToggleHint"),
+    ("guestWifi", "guestWifi"),
+    ("controlCenterPrivate", "webControlCenterPrivate"),
+    ("disableWebAccess", "webDisableAccess"),
+    ("webAccessDisabled", "webAccessDisabled"),
     ("tvRemote", "webTvRemote"),
     ("tvRemoteHint", "webTvRemoteHint"),
     ("tvRemoteConfirm", "webTvRemoteConfirm"),

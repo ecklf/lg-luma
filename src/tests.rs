@@ -4290,6 +4290,45 @@ fn web_access_settings_pair_list_and_remove_devices() {
 }
 
 #[test]
+fn web_control_center_switches_preserve_private_preferences() {
+    let mut state = ready();
+    state.preferences.web_access = true;
+    state.preferences.guest_wifi_ssid = "Private guest network".into();
+    state.preferences.guest_wifi_password = "private-password".into();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    settings.guest_wifi = true;
+    settings.tv_remote = true;
+    assert_eq!(
+        state.apply_web_settings(settings.clone()),
+        vec![Effect::Save]
+    );
+    assert!(state.preferences.guest_wifi_payload().is_some());
+    assert!(state.preferences.tv_remote);
+    let listing = crate::web_settings::listing(&settings, &Default::default());
+    assert_eq!(listing["settings"]["web_access"], true);
+    assert_eq!(listing["settings"]["guest_wifi"], true);
+    assert_eq!(listing["labels"]["controlCenter"], "Control Center");
+    let body = listing.to_string();
+    for private in [
+        "guest_wifi_ssid",
+        "guest_wifi_password",
+        "private-password",
+        "Private guest network",
+    ] {
+        assert!(!body.contains(private));
+    }
+    // Disabling either switch retains credentials and the separate whole-TV opt-in.
+    settings.web_access = false;
+    settings.guest_wifi = false;
+    assert_eq!(state.apply_web_settings(settings), vec![Effect::Save]);
+    assert!(!state.preferences.web_access);
+    assert!(!state.preferences.guest_wifi);
+    assert!(state.preferences.tv_remote);
+    assert_eq!(state.preferences.guest_wifi_ssid, "Private guest network");
+    assert_eq!(state.preferences.guest_wifi_password, "private-password");
+}
+
+#[test]
 fn web_settings_apply_like_the_same_choices_on_the_tv() {
     let mut state = ready();
     let mut settings = crate::web_settings::Settings::of(&state.preferences);

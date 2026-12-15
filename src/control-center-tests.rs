@@ -249,7 +249,7 @@ fn guest_wifi_payload_is_opt_in_bounded_and_escapes_all_delimiters() {
 }
 
 #[test]
-fn guest_wifi_edits_save_locally_validate_and_never_appear_in_browser_settings() {
+fn guest_wifi_credentials_save_locally_validate_and_never_appear_in_browser_settings() {
     let mut state = ready();
     state.focus = Target::GuestWifiSettings;
     state.activate();
@@ -276,7 +276,9 @@ fn guest_wifi_edits_save_locally_validate_and_never_appear_in_browser_settings()
     assert_eq!(prefs.guest_wifi_password, "a secret password");
     assert!(prefs.guest_wifi_payload().is_some());
     let browser = serde_json::to_string(&crate::web_settings::Settings::of(&prefs)).unwrap();
-    assert!(!browser.contains("guest_wifi"));
+    assert!(browser.contains("\"guest_wifi\":true"));
+    assert!(!browser.contains("guest_wifi_ssid"));
+    assert!(!browser.contains("guest_wifi_password"));
     assert!(!browser.contains("a secret password"));
     assert!(!browser.contains("Guest network"));
     let before = state.preferences.clone();
