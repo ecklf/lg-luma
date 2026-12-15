@@ -367,12 +367,13 @@ Luma shows its Home page instead. Open **Remote** to navigate with the arrows, O
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
 
-For control in other apps, turn on **Control the whole TV** under **System** on the paired page
+For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
 browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
 and power off. Turning off whole-TV control or web access cancels the timer.
 
-The page looks like Luma and covers **General**, **Apps** (favorites, their order, hidden apps),
+The page looks like Luma and covers **General**, **Control Center** (web access, whole-TV control
+and Guest Wi-Fi sharing), **Apps** (favorites, their order, hidden apps),
 **Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
 photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
 and **System** (updates, refresh, icon cache, text rendering and TV input).
@@ -414,7 +415,10 @@ Settings contains configuration only, not a QR preview. Guests can scan the QR c
 to join. Use **No password (open network)** only if your
 network really has no password. This shares an existing network: it does not create a hotspot,
 configure your router, or change the TV’s connection. Credentials are stored locally on the TV;
-the Guest Wi-Fi screen is excluded from paired-device live previews and web settings. Anyone
+Guest Wi-Fi credentials and QR codes are excluded from paired-device live previews and web settings.
+The paired page can toggle sharing, but editing credentials, pairing new devices and managing
+other trusted devices remain TV-only. Disabling web access on the page asks for confirmation,
+disconnects all browsers and requires re-enabling it on the TV. Anyone
 who can see the QR code can join that network. Turning sharing off hides the shortcut and QR
 code but keeps the saved credentials.
 

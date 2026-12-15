@@ -431,7 +431,13 @@ function toggleRow(key, label) {
   input.role = 'switch';
   input.checked = state.settings[key];
   input.setAttribute('aria-label', label);
-  input.addEventListener('change', () => change(key, input.checked));
+  input.addEventListener('change', () => {
+    if (key === 'web_access' && !input.checked && !confirm(state.labels.disableWebAccess)) {
+      input.checked = true;
+      return;
+    }
+    change(key, input.checked);
+  });
   holder.append(input, create('span'));
   row.append(title(label), holder);
   return row;
@@ -752,8 +758,17 @@ function systemSection() {
       choiceRow('text_rendering', l.textRendering),
       tvInput,
     ),
+  ];
+}
+
+function controlCenterSection() {
+  const l = state.labels;
+  return [
+    group(null, create('p', 'hint', l.controlCenterPrivate)),
     group(
       l.webAccess,
+      toggleRow('web_access', l.webAccessToggle),
+      create('p', 'hint', l.webAccessToggleHint),
       toggleRow('tv_remote', l.tvRemote),
       create(
         'p',
@@ -768,15 +783,16 @@ function systemSection() {
           : l.tvRemoteHint,
       ),
     ),
+    group(l.guestWifi, toggleRow('guest_wifi', l.guestWifi)),
   ];
 }
 
 let tvInputAsked = false;
 
-// While System is open, follow update checks and refreshes as they run on the TV.
+// Follow system tasks and Control Center switches changed on the TV or another device.
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system') {
+  if (tab === 'system' || tab === 'controlCenter') {
     call('api/settings')
       .then((result) => {
         if (state) apply(result);
@@ -1934,6 +1950,7 @@ function sections() {
         toggleRow('smooth_drawer_fade', l.smoothDrawerFade),
       ),
     ],
+    controlCenter: controlCenterSection,
     apps: appsSection,
     ...(state.inputs.length
       ? { inputs: () => state.inputs.map(inputCard).map((card) => group(null, card)) }
@@ -2057,10 +2074,21 @@ function changeMany(values) {
   if (key === 'background' || key === 'weather_show_icon') render();
   // Changes go out one at a time, in order, so the TV ends on the last one.
   queue = queue.then(async () => {
+    if (!state) return;
     message(strings.saving, false, true);
     try {
-      const route = key === 'tv_remote' ? 'api/settings?change=tv_remote' : 'api/settings';
-      apply(await call(route, next));
+      const explicit = ['tv_remote', 'web_access', 'guest_wifi'].includes(key);
+      const route = explicit ? `api/settings?change=${key}` : 'api/settings';
+      const result = await call(route, next);
+      if (key === 'web_access' && !result.settings.web_access) {
+        startPairing();
+        element('pair-form').hidden = true;
+        element('pair-title').textContent = result.labels.webAccessToggle;
+        element('pair-intro').textContent = result.labels.webAccessDisabled;
+        message('');
+        return;
+      }
+      apply(result);
       message(key === 'text_rendering' ? strings.restart : strings.saved);
       schedulePreview();
     } catch (error) {
@@ -2084,6 +2112,7 @@ function startPairing(note = '') {
   element('pair-title').textContent = strings.pairTitle;
   element('pair-intro').textContent = strings.pairIntro;
   element('pair-button').textContent = strings.pair;
+  element('pair-form').hidden = false;
   show('pair');
   if (note) message(note, true);
   element('pin').focus();

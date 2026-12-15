@@ -101,8 +101,13 @@ through empty cells. Guest Wi-Fi shares a manually configured network, not a hot
 represent open networks. Settings contains configuration only. The Guest Wi-Fi tile opens the
 shared dark QR dialog with inverted modules, a Luma center mark, high error correction and a
 four-module quiet zone. QR payloads escape Wi-Fi delimiters.
-Guest Wi-Fi screens (including editing) are private to the TV and excluded from companion
-live previews/settings. Disabling sharing hides its shortcut and code without deleting credentials.
+Guest Wi-Fi credentials, editing and QR screens are private to the TV and excluded from companion
+live previews/settings. The paired web UI has a Control Center tab for web access, whole-TV control
+and the Guest Wi-Fi sharing switch only. Pairing new devices and managing other trusted devices
+remain TV-only. All three switches require explicit `api/settings?change=<key>` requests so stale
+or older pages cannot overwrite them. Disabling web access asks for confirmation and shows how to
+re-enable it on the TV, without deleting pairings. Disabling sharing hides its shortcut and code
+without deleting credentials.
 `pnpm screenshots --control-center` captures the category, enabled shortcut tiles, configuration
 and a sample guest Wi-Fi QR dialog using isolated, non-production credentials.
 

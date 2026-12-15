@@ -2163,6 +2163,14 @@ fn save(
     if request.target != "/api/settings?change=tv_remote" {
         next.tv_remote = shared.settings.tv_remote;
     }
+    // Control Center switches are also explicit changes. Old pages omit these fields,
+    // and stale snapshots must not undo changes made on the TV or another browser.
+    if request.target != "/api/settings?change=web_access" {
+        next.web_access = shared.settings.web_access;
+    }
+    if request.target != "/api/settings?change=guest_wifi" {
+        next.guest_wifi = shared.settings.guest_wifi;
+    }
     let event = (next != shared.settings).then(|| {
         shared.settings = next.clone();
         shared.revision += 1;
