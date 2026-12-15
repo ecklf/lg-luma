@@ -8,6 +8,7 @@ let tab = 'general';
 let homeGuideDismissed = false;
 let queue = Promise.resolve();
 let statusTimer;
+let connectionLost = false;
 
 try {
   tab = localStorage.getItem('luma-tab') || tab;
@@ -18,9 +19,18 @@ try {
 
 function message(text, error = false, sticky = false) {
   clearTimeout(statusTimer);
+  if (error && connectionLost) text = '';
   status.textContent = text;
   status.classList.toggle('error', error);
   if (text && !error && !sticky) statusTimer = setTimeout(() => (status.textContent = ''), 2200);
+}
+
+function connectionStatus(lost) {
+  connectionLost = lost;
+  const button = element('reconnect');
+  button.hidden = !lost;
+  button.textContent = `${strings.notConnected ?? 'Not connected'} · ${strings.reconnect ?? 'Reconnect'}`;
+  if (lost) message('');
 }
 
 class PairingNeeded extends Error {}
@@ -40,14 +50,17 @@ async function call(route, body) {
       signal: controller.signal,
     });
     const result = await response.json().catch(() => ({}));
+    connectionStatus(false);
     // Only the server's flag; the strings themselves have a "pair" label.
     if (result.pair === true) throw new PairingNeeded(result.error);
     if (!response.ok) throw new Error(result.error || strings.offline);
     return result;
   } catch (error) {
     if (error instanceof PairingNeeded) throw error;
-    if (error.name === 'AbortError') throw new Error(strings.timeout);
-    if (error instanceof TypeError) throw new Error(strings.offline);
+    if (error.name === 'AbortError' || error instanceof TypeError) {
+      connectionStatus(true);
+      throw new Error(error.name === 'AbortError' ? strings.timeout : strings.offline);
+    }
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -117,7 +130,7 @@ async function showFrame(response) {
   previewUrl = url;
   previewFrame = frame;
   previewOnScreen = onScreen;
-  element('preview-label').textContent = onScreen ? strings.preview : strings.previewBackground;
+  previewImage.alt = onScreen ? strings.preview : strings.previewBackground;
   screen.parentElement.classList.toggle('behind', !onScreen);
   showRemote();
   previewImage.classList.add('ready');
@@ -136,6 +149,7 @@ async function refreshPreview() {
         cache: 'no-store',
         signal: controller.signal,
       });
+      connectionStatus(false);
       if (response.status === 401) {
         startPairing();
         break;
@@ -144,7 +158,9 @@ async function refreshPreview() {
       if (response.status === 200) await showFrame(response);
       else if (response.status !== 204) throw new Error();
       screen.classList.remove('stale');
-    } catch {
+    } catch (error) {
+      // A quiet long poll reaching its deadline is normal, not a lost connection.
+      if (error instanceof TypeError) connectionStatus(true);
       if (previewUrl) {
         screen.classList.add('stale');
       } else {
@@ -456,39 +472,10 @@ function toggleRow(key, label) {
   return row;
 }
 
-function segmentRow(key, label) {
-  const row = create('div', 'row stacked');
-  const group = create('div', 'segments');
-  group.role = 'radiogroup';
-  group.setAttribute('aria-label', label);
-  for (const choice of state.choices[key]) {
-    const option = create('label');
-    const input = create('input');
-    input.type = 'radio';
-    input.name = key;
-    input.checked = choice.value === state.settings[key];
-    input.addEventListener('change', () => change(key, choice.value));
-    option.append(input, create('span', '', choice.label));
-    group.append(option);
-  }
-  row.append(title(label), group);
-  return row;
-}
-
 function pickerRow(key, label) {
-  const row = create('label', 'row picker');
-  const current = state.choices[key].find((choice) => choice.value === state.settings[key]);
-  const select = create('select');
-  select.setAttribute('aria-label', label);
-  for (const choice of state.choices[key]) {
-    const option = create('option', '', choice.label);
-    option.value = JSON.stringify(choice.value);
-    option.selected = choice === current;
-    select.append(option);
-  }
-  select.addEventListener('change', () => change(key, JSON.parse(select.value)));
-  row.append(title(label), create('span', 'value', current?.label ?? ''), select);
-  return row;
+  return choiceControl(label, key, state.choices[key], state.settings[key], (value) =>
+    change(key, value),
+  );
 }
 
 // Free text saved when the field is left or Enter is pressed, like the TV's keyboard.
@@ -525,35 +512,18 @@ function switchControl(label, checked, onChange) {
 
 function choiceControl(label, name, choices, value, onChange) {
   const current = choices.find((choice) => choice.value === value);
-  if (choices.length > 3) {
-    const row = create('label', 'row picker');
-    const select = create('select');
-    select.setAttribute('aria-label', label);
-    for (const choice of choices) {
-      const option = create('option', '', choice.label);
-      option.value = JSON.stringify(choice.value);
-      option.selected = choice === current;
-      select.append(option);
-    }
-    select.addEventListener('change', () => onChange(JSON.parse(select.value)));
-    row.append(title(label), create('span', 'value', current?.label ?? ''), select);
-    return row;
-  }
-  const row = create('div', 'row stacked');
-  const group = create('div', 'segments');
-  group.role = 'radiogroup';
-  group.setAttribute('aria-label', label);
+  const row = create('label', 'row picker');
+  const select = create('select');
+  select.name = name;
+  select.setAttribute('aria-label', label);
   for (const choice of choices) {
-    const option = create('label');
-    const input = create('input');
-    input.type = 'radio';
-    input.name = name;
-    input.checked = choice === current;
-    input.addEventListener('change', () => onChange(choice.value));
-    option.append(input, create('span', '', choice.label));
-    group.append(option);
+    const option = create('option', '', choice.label);
+    option.value = JSON.stringify(choice.value);
+    option.selected = choice === current;
+    select.append(option);
   }
-  row.append(title(label), group);
+  select.addEventListener('change', () => onChange(JSON.parse(select.value)));
+  row.append(title(label), select);
   return row;
 }
 
@@ -574,7 +544,7 @@ function gradientRow() {
 }
 
 function choiceRow(key, label) {
-  return state.choices[key].length > 3 ? pickerRow(key, label) : segmentRow(key, label);
+  return pickerRow(key, label);
 }
 
 function wallpapers() {
@@ -1359,17 +1329,14 @@ function tileEditor() {
   title.addEventListener('input', () => (tileDraft.title = title.value));
   url.addEventListener('input', () => (tileDraft.url = url.value));
 
-  const methods = create('div', 'segments');
-  for (const method of ['POST', 'GET']) {
-    const option = create('label');
-    const radio = create('input');
-    radio.type = 'radio';
-    radio.name = 'tile-method';
-    radio.checked = tileDraft.method === method;
-    radio.addEventListener('change', () => (tileDraft.method = method));
-    option.append(radio, create('span', '', method));
-    methods.append(option);
-  }
+  const methods = choiceControl(
+    l.requestMethod,
+    'tile-method',
+    ['POST', 'GET'].map((value) => ({ value, label: value })),
+    tileDraft.method,
+    (value) => (tileDraft.method = value),
+  );
+  methods.classList.add('nested');
 
   const icons = create('div', 'tile-icons');
   for (const icon of state.tileIcons) {
@@ -1443,7 +1410,6 @@ function tileEditor() {
   form.append(
     titleField,
     urlField,
-    create('span', 'muted field-label', l.requestMethod),
     methods,
     create('span', 'muted field-label', l.icon),
     icons,
@@ -1892,41 +1858,28 @@ function inputCard(input) {
   name.addEventListener('change', () => changeInput(input, { name: name.value.trim() }));
   name.addEventListener('keydown', (event) => event.key === 'Enter' && name.blur());
 
-  const modes = create('div', 'segments');
-  modes.role = 'radiogroup';
-  for (const choice of state.choices.input_mode) {
-    const option = create('label');
-    option.title = choice.hint;
-    const radio = create('input');
-    radio.type = 'radio';
-    radio.name = `mode-${input.id}`;
-    radio.checked = choice.value === input.mode;
-    radio.addEventListener('change', () => changeInput(input, { mode: choice.value }));
-    option.append(radio, create('span', '', choice.label));
-    modes.append(option);
-  }
+  const modes = choiceControl(
+    l.inputVisibility,
+    `mode-${input.id}`,
+    state.choices.input_mode,
+    input.mode,
+    (value) => changeInput(input, { mode: value }),
+  );
+  modes.classList.add('nested');
   const hint = create(
     'p',
     'hint inline-hint',
     state.choices.input_mode.find((choice) => choice.value === input.mode)?.hint ?? '',
   );
 
-  const picker = create('label', 'row picker nested');
-  const current = state.choices.input_icon.find((choice) => choice.value === input.icon);
-  const select = create('select');
-  select.setAttribute('aria-label', l.inputIcon);
-  for (const choice of state.choices.input_icon) {
-    const option = create('option', '', choice.label);
-    option.value = choice.value;
-    option.selected = choice === current;
-    select.append(option);
-  }
-  select.addEventListener('change', () => changeInput(input, { icon: select.value }));
-  picker.append(
-    create('span', 'title', l.inputIcon),
-    create('span', 'value', current?.label ?? ''),
-    select,
+  const picker = choiceControl(
+    l.inputIcon,
+    `icon-${input.id}`,
+    state.choices.input_icon,
+    input.icon,
+    (value) => changeInput(input, { icon: value }),
   );
+  picker.classList.add('nested');
 
   card.append(head, name, modes, hint, picker);
   return card;
@@ -2060,9 +2013,6 @@ function render() {
   element('pairing-info-hint').textContent = state.labels.webAccessToggleHint;
   element('pairing-info-close').textContent = state.labels.done;
   showRemote();
-  element('preview-label').textContent = previewOnScreen
-    ? strings.preview
-    : strings.previewBackground;
   document.documentElement.lang = strings.lang || 'en';
 }
 
@@ -2167,6 +2117,17 @@ async function load() {
     message(error.message, true);
   }
 }
+
+element('reconnect').addEventListener('click', async () => {
+  const button = element('reconnect');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await load();
+  } finally {
+    button.disabled = false;
+  }
+});
 
 element('pair-form').addEventListener('submit', (event) => {
   event.preventDefault();

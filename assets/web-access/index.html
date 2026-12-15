@@ -21,6 +21,7 @@
         <div class="brand"><img src="luma-mark.svg" alt="" /><span>luma</span></div>
         <div class="header-actions">
           <p id="status" class="status" role="status" aria-live="polite"></p>
+          <button id="reconnect" type="button" class="reconnect-button" hidden></button>
           <button
             id="view-toggle"
             type="button"
@@ -67,7 +68,6 @@
               <img id="preview" alt="" />
               <p id="preview-empty" class="preview-empty" hidden></p>
             </div>
-            <figcaption><span class="live-dot"></span><span id="preview-label"></span></figcaption>
           </figure>
           <div id="remote" class="remote" hidden>
             <div class="dpad">

@@ -81,6 +81,12 @@ select {
 .status:not(:empty) {
   opacity: 1;
 }
+.status:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
 .status.error {
   color: var(--danger);
 }
@@ -254,28 +260,18 @@ select {
   color: var(--ink-faint);
   font-size: 14px;
 }
-.preview figcaption {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 28px;
-  margin-top: 9px;
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-#preview-label {
+.reconnect-button {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.live-dot {
-  position: relative;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #789a86;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: right;
+  cursor: pointer;
 }
 
 /* Remote: navigation and audio first, then the remaining TV controls. */
@@ -614,7 +610,7 @@ select {
   justify-self: end;
 }
 
-/* Choices: light pill for the selected option, like a focused row on the TV. */
+/* Quick sleep-timer presets in the remote view. Settings use native selects. */
 .segments {
   display: flex;
   gap: 6px;
@@ -656,35 +652,26 @@ select {
   outline-offset: 2px;
 }
 
-/* A whole row opens the native picker; the value sits right, like on the TV. */
+/* Visible native select elements keep configuration choices compact and predictable. */
 .picker {
-  grid-template-columns: minmax(0, 1fr) auto;
-  cursor: pointer;
-}
-.picker {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-.picker .value {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink-soft);
-  font-size: 15px;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.picker::after {
-  color: var(--ink-faint);
-  content: '›';
-  font-size: 22px;
-  line-height: 1;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
 }
 .picker select {
-  position: absolute;
-  inset: 0;
+  min-width: 0;
   width: 100%;
-  opacity: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: #101214;
+  font-size: 16px;
   cursor: pointer;
+}
+@media (max-width: 520px) {
+  .picker {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
 }
 
 .switch {

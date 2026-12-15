@@ -33,6 +33,10 @@ shortcuts work without an on-screen instructional label. A top-right information
 native modal dialog with the current device's pairing name, the trusted-network warning and its
 own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.
 The dialog closes when pairing ends, and failed unpair requests show an inline error with retry.
+Use visible native selects for configuration choices, including widget options, input visibility
+and shortcut request methods. Preserve typed values when serializing choices. Only the remote's
+quick sleep-timer presets retain segmented buttons. Show a header reconnect action on network
+failure, not a positive connected/live label. Normal preview long-poll deadlines are not failures.
 
 ## Toolchain and commands
 

@@ -374,6 +374,9 @@ large screens and a category select menu on phones, without the remote or previe
 On phones, the preview scrolls normally with the controls. Keyboard shortcuts remain available
 without an on-screen keyboard hint. The top-right information button opens pairing information
 and **Unpair this device** in a dialog instead of a persistent footer.
+Configuration choices use native select menus, while on/off preferences remain switches.
+There is no persistent connected/live status label. A small **Not connected · Reconnect**
+action appears in the header only when the connection fails.
 
 For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired

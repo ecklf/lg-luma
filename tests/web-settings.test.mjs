@@ -37,6 +37,8 @@ test('dedicated remote page includes the screen and all controls without disclos
   assert.match(html, /aria-controls="stage"/);
   assert.match(html, /id="view-toggle"/);
   assert.doesNotMatch(html, /id="keyboard-hint"|id="page-tabs"/);
+  assert.doesNotMatch(html, /live-dot|preview-label/);
+  assert.match(html, /id="reconnect"[^>]*hidden/);
   assert.match(source, /addEventListener\('keydown'/);
   assert.match(source, /element\('remote-options-label'\)\.textContent = strings\.moreControls/);
   assert.match(source, /element\('key-mute'\)\.hidden = !whole/);
@@ -103,7 +105,7 @@ function harness(confirm = () => true) {
     },
   });
   vm.runInContext(
-    between('function create(', 'function segmentRow(') +
+    between('function create(', 'function pickerRow(') +
       between('function controlCenterSection(', 'let tvInputAsked') +
       between('function group(', '// Build only the current tab.') +
       between('function change(key,', '/* ---------- Pairing ---------- */'),
@@ -111,6 +113,99 @@ function harness(confirm = () => true) {
   );
   return { context, calls, elements };
 }
+
+test('configuration choices use native selects and preserve typed values', () => {
+  const { context } = harness();
+  const selected = [];
+  context.selected = (value) => selected.push(value);
+  vm.runInContext(between('function choiceControl(', "// The TV's gradient row"), context);
+  for (const choices of [
+    [
+      { value: false, label: '12-hour' },
+      { value: true, label: '24-hour' },
+    ],
+    [
+      { value: 'on', label: 'On' },
+      { value: 'subtle', label: 'Subtle' },
+      { value: 'off', label: 'Off' },
+    ],
+    [
+      { value: 1, label: 'One' },
+      { value: 2, label: 'Two' },
+      { value: 3, label: 'Three' },
+      { value: 4, label: 'Four' },
+    ],
+  ]) {
+    context.choices = choices;
+    const row = vm.runInContext(
+      "choiceControl('Setting', 'setting', choices, choices[0].value, selected)",
+      context,
+    );
+    const select = row.children[1];
+    assert.equal(select.name, 'setting');
+    assert.equal(select.attributes['aria-label'], 'Setting');
+    assert.equal(select.children.length, choices.length);
+    assert.equal(select.children[0].selected, true);
+    select.value = JSON.stringify(choices[1].value);
+    select.listeners.change();
+    assert.equal(selected.at(-1), choices[1].value);
+  }
+  assert.doesNotMatch(source, /function segmentRow|choices\.length > 3/);
+});
+
+test('connection failures show a reconnect prompt and successful responses hide it', async () => {
+  const { context, elements } = harness();
+  Object.assign(context, {
+    TypeError,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    strings: {
+      notConnected: 'Not connected',
+      reconnect: 'Reconnect',
+      offline: 'Offline',
+      timeout: 'Timed out',
+    },
+    fetch: async () => {
+      throw new TypeError('Network failure');
+    },
+  });
+  vm.runInContext(between('function connectionStatus(', '// A readable default name'), context);
+  await assert.rejects(vm.runInContext("call('api/settings')", context), /Offline/);
+  assert.equal(elements.get('reconnect').hidden, false);
+  assert.equal(elements.get('reconnect').textContent, 'Not connected · Reconnect');
+  context.fetch = async () => ({ ok: true, json: async () => ({}) });
+  await vm.runInContext("call('api/settings')", context);
+  assert.equal(elements.get('reconnect').hidden, true);
+  // A validation error is not a broken connection.
+  context.fetch = async () => ({ ok: false, json: async () => ({ error: 'Invalid setting' }) });
+  await assert.rejects(vm.runInContext("call('api/settings')", context), /Invalid setting/);
+  assert.equal(elements.get('reconnect').hidden, true);
+});
+
+test('reconnect action avoids duplicate retries and clears its busy state', async () => {
+  const { context, elements } = harness();
+  let finish;
+  let attempts = 0;
+  context.load = () => {
+    attempts++;
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  vm.runInContext(
+    between("element('reconnect').addEventListener", "element('pair-form').addEventListener"),
+    context,
+  );
+  const click = elements.get('reconnect').listeners.click;
+  const pending = click();
+  assert.equal(elements.get('reconnect').disabled, true);
+  await click();
+  assert.equal(attempts, 1);
+  finish();
+  await pending;
+  assert.equal(elements.get('reconnect').disabled, false);
+});
 
 test('Remote and Settings are separate pages and switching restarts the preview', () => {
   const { context, elements } = harness();
