@@ -523,7 +523,9 @@ function choiceControl(label, name, choices, value, onChange) {
     select.append(option);
   }
   select.addEventListener('change', () => onChange(JSON.parse(select.value)));
-  row.append(title(label), select);
+  const control = create('span', 'select-control');
+  control.append(select);
+  row.append(title(label), control);
   return row;
 }
 

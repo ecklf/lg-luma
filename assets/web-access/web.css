@@ -181,13 +181,10 @@ select {
   letter-spacing: -0.5px;
 }
 #category-select {
-  width: 100%;
-  min-height: 48px;
-  padding: 10px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
   background: var(--glass);
-  color: var(--ink);
+}
+.category-picker {
+  width: 100%;
 }
 .layout {
   display: grid;
@@ -214,7 +211,7 @@ select {
     position: sticky;
     top: 20px;
   }
-  #category-select {
+  .settings-navigation .category-picker {
     display: none;
   }
   .stage {
@@ -656,16 +653,47 @@ select {
 .picker {
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
 }
-.picker select {
+@media (min-width: 900px) {
+  .picker {
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(48%, 220px));
+  }
+}
+.select-control {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.select-control::after {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--ink-soft);
+  border-bottom: 1.5px solid var(--ink-soft);
+  content: '';
+  pointer-events: none;
+  transform: translateY(-70%) rotate(45deg);
+}
+.select-control select {
   min-width: 0;
   width: 100%;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 10px 38px 10px 16px;
   border: 1px solid var(--hairline);
   border-radius: 10px;
   background: #101214;
+  color: var(--ink);
   font-size: 16px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.select-control select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 @media (max-width: 520px) {
   .picker {

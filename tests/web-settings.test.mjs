@@ -141,7 +141,7 @@ test('configuration choices use native selects and preserve typed values', () =>
       "choiceControl('Setting', 'setting', choices, choices[0].value, selected)",
       context,
     );
-    const select = row.children[1];
+    const select = row.children[1].children[0];
     assert.equal(select.name, 'setting');
     assert.equal(select.attributes['aria-label'], 'Setting');
     assert.equal(select.children.length, choices.length);
@@ -151,6 +151,16 @@ test('configuration choices use native selects and preserve typed values', () =>
     assert.equal(selected.at(-1), choices[1].value);
   }
   assert.doesNotMatch(source, /function segmentRow|choices\.length > 3/);
+});
+
+test('select styling reserves horizontal padding and caps desktop choice widths', async () => {
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /@media \(min-width: 900px\)\s*{\s*\.picker\s*{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, min\(48%, 220px\)\)/,
+  );
+  assert.match(css, /padding: 10px 38px 10px 16px/);
+  assert.match(css, /\.select-control::after/);
 });
 
 test('connection failures show a reconnect prompt and successful responses hide it', async () => {
