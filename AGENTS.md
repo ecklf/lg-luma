@@ -63,6 +63,12 @@ remote focus/reordering reveals the whole selected card. Apps Up/Down follows si
 indices, including offscreen rows, so headers cannot steal mid-grid navigation. Back restores
 setting subpage parents and supports SDL-webOS Back. OK finishes move mode without launching.
 
+When adding or changing settings, implement the corresponding controls in the paired-device
+web UI in the same change, including new settings categories such as Control Center. Update
+the companion settings API, validation, translations and web controls together; do not treat
+TV-only implementation as complete. Preserve intentional privacy/security exclusions (such as
+pairing codes, device credentials and Guest Wi-Fi secrets) and document any TV-only exceptions.
+
 Vector icon/logo assets are standalone SVGs compiled to `.lvec` at build time. Font outlines
 are tessellated only as needed; text runs use bounded GPU caches, lazy CJK and no glyph bitmap
 atlas. Text AA prefers MSAA of intact outlines, with a narrow fringe fallback; keep physical
