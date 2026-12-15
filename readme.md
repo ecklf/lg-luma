@@ -368,8 +368,11 @@ Options, a tap on the picture or a computer keyboard. Apps and inputs can be ope
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
 **Remote** page brings the screen preview, navigation, volume, mute, inputs, playback, screen,
-power, sleep and text controls together. Switch to **Settings** for configuration without the
-remote or preview taking up space. On phones, the preview scrolls normally with the controls.
+power, sleep and text controls together. Use the top-right **Remote** button to switch from
+settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
+large screens and a category select menu on phones, without the remote or preview taking up space.
+On phones, the preview scrolls normally with the controls. Keyboard shortcuts remain available
+without an on-screen keyboard hint.
 
 For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired

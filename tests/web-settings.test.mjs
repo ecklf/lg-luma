@@ -35,7 +35,9 @@ test('dedicated remote page includes the screen and all controls without disclos
     assert.ok(extra.includes(`id="${id}"`), `${id} stays available on the Remote page`);
   }
   assert.match(html, /aria-controls="stage"/);
-  assert.match(html, /aria-controls="settings-panel"/);
+  assert.match(html, /id="view-toggle"/);
+  assert.doesNotMatch(html, /id="keyboard-hint"|id="page-tabs"/);
+  assert.match(source, /addEventListener\('keydown'/);
   assert.match(source, /element\('remote-options-label'\)\.textContent = strings\.moreControls/);
   assert.match(source, /element\('key-mute'\)\.hidden = !whole/);
 });
@@ -45,10 +47,20 @@ function harness(confirm = () => true) {
   const node = () => ({
     children: [],
     listeners: {},
+    attributes: {},
     append(...children) {
       this.children.push(...children);
     },
-    setAttribute() {},
+    replaceChildren(...children) {
+      this.children = children;
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    },
+    querySelector() {
+      return this.children.find((child) => child.attributes['aria-current'] === 'page');
+    },
+    focus() {},
     addEventListener(name, callback) {
       this.listeners[name] = callback;
     },
@@ -112,20 +124,21 @@ test('Remote and Settings are separate pages and switching restarts the preview'
     showSleep() {},
     watchTv() {},
     localStorage: { setItem() {} },
-    fitTabs() {},
     refreshPreview() {},
   });
   context.element('remote').querySelectorAll = () => [];
   vm.runInContext(
-    between('function showRemote()', "element('remote-page').addEventListener"),
+    between('function showRemote()', "element('view-toggle').addEventListener"),
     context,
   );
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
+  assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'settings-panel');
   vm.runInContext('openPage(false)', context);
   assert.equal(elements.get('stage').hidden, true);
   assert.equal(elements.get('settings-panel').hidden, false);
+  assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'stage');
   let previews = 0;
   context.refreshPreview = () => previews++;
   vm.runInContext('openPage(true)', context);
@@ -133,6 +146,47 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   assert.equal(elements.get('settings-panel').hidden, true);
   assert.equal(previews, 1);
   assert.match(source, /while \(state && remoteOpen && document\.visibilityState === 'visible'\)/);
+});
+
+test('desktop sidebar and mobile select share categories, selection and persistence', () => {
+  const { context, elements } = harness();
+  const saved = [];
+  Object.assign(context, {
+    tab: 'general',
+    sections: () => ({ general: () => [], controlCenter: () => [] }),
+    localStorage: { setItem: (key, value) => saved.push([key, value]) },
+  });
+  Object.assign(context.state.labels, {
+    settings: 'Settings',
+    general: 'General',
+    controlCenter: 'Control Center',
+  });
+  vm.runInContext(between('// Desktop sidebar and mobile select', 'function render()'), context);
+  context.render = () => vm.runInContext('renderCategories(sections())', context);
+  context.render();
+  const sidebar = elements.get('tabs');
+  const select = elements.get('category-select');
+  assert.deepEqual(
+    sidebar.children.map((item) => item.textContent),
+    ['General', 'Control Center'],
+  );
+  assert.deepEqual(
+    select.children.map((item) => item.value),
+    ['general', 'controlCenter'],
+  );
+  select.listeners.change({ target: { value: 'controlCenter' } });
+  assert.equal(context.tab, 'controlCenter');
+  assert.equal(sidebar.children[1].attributes['aria-current'], 'page');
+  assert.equal(select.children[1].selected, true);
+  sidebar.children[0].listeners.click();
+  assert.equal(context.tab, 'general');
+  assert.equal(select.children[0].selected, true);
+  assert.deepEqual(saved, [
+    ['luma-tab', 'controlCenter'],
+    ['luma-tab', 'general'],
+  ]);
+  vm.runInContext("selectCategory('missing')", context);
+  assert.equal(context.tab, 'general');
 });
 
 test('Control Center groups the three non-secret switches, not credential fields', () => {
@@ -152,7 +206,7 @@ test('Control Center groups the three non-secret switches, not credential fields
   // The actual tab map includes Control Center immediately after General.
   const tabs = source.slice(
     source.indexOf('function sections()'),
-    source.indexOf('function fitTabs()'),
+    source.indexOf('function selectCategory('),
   );
   assert.match(tabs, /controlCenter: controlCenterSection,\s+apps:/);
   const system = between('function systemSection(', 'function controlCenterSection(');

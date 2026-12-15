@@ -71,12 +71,10 @@ select {
 }
 .status {
   margin: 0;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--glass);
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: right;
   opacity: 0;
   transition: opacity 0.25s;
 }
@@ -144,28 +142,46 @@ select {
   opacity: 0.6;
 }
 
-/* Separate Remote and Settings pages keep each task focused. */
-.page-tabs {
+/* One header action switches between the focused Remote and Settings views. */
+.header-actions {
   display: flex;
-  gap: 8px;
-  margin-bottom: 24px;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
 }
-.page-tabs button {
+#view-toggle {
+  flex: none;
   min-height: 44px;
-  padding: 0 24px;
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  background: none;
-  color: var(--ink-soft);
-  cursor: pointer;
-}
-.page-tabs button[aria-pressed='true'] {
-  background: #30363e;
-  color: var(--ink);
 }
 .panel {
-  width: min(820px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  width: min(1100px, 100%);
   justify-self: center;
+}
+.panel > * {
+  min-width: 0;
+}
+.settings-navigation {
+  display: grid;
+  gap: 16px;
+}
+#category-label {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+#category-select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--glass);
+  color: var(--ink);
 }
 .layout {
   display: grid;
@@ -184,6 +200,17 @@ select {
   gap: 24px;
 }
 @media (min-width: 900px) {
+  .panel {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 40px;
+  }
+  .settings-navigation {
+    position: sticky;
+    top: 20px;
+  }
+  #category-select {
+    display: none;
+  }
   .stage {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   }
@@ -230,12 +257,11 @@ select {
 .preview figcaption {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 36px;
+  gap: 7px;
+  min-height: 28px;
   margin-top: 9px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--ink-faint);
+  font-size: 12px;
 }
 #preview-label {
   min-width: 0;
@@ -246,10 +272,10 @@ select {
 .live-dot {
   position: relative;
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #5ee08a;
+  background: #789a86;
 }
 
 /* Remote: navigation and audio first, then the remaining TV controls. */
@@ -371,8 +397,7 @@ select {
 .remote .tv-volume,
 .remote .tv-sleep,
 .remote .tv-audio,
-.remote .remote-options,
-.remote .keyboard-hint {
+.remote .remote-options {
   flex: 1 0 100%;
 }
 .tv-audio {
@@ -488,67 +513,38 @@ select {
 .tv-sleep .hint:empty {
   display: none;
 }
-.keyboard-hint {
-  margin: 4px 0 0;
-  text-align: center;
-}
-/* The keyboard hint is for computers only. */
-@media (hover: none) {
-  .keyboard-hint {
-    display: none;
-  }
-}
 .screen.tappable img {
   cursor: pointer;
 }
 
-/* Tabs mirror the TV's settings sidebar. */
+/* TV-like sidebar on large screens, a native category select on small screens. */
 .tabs {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  margin-bottom: 18px;
-  padding: 5px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  background: var(--glass);
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
   display: none;
+  flex-direction: column;
+  gap: 6px;
 }
-/* When the labels do not fit one row (a phone, or long words in some languages), the bar
-   splits into two even rows so every tab stays in sight. */
-.tabs.two-rows {
-  display: grid;
-  grid-template-columns: repeat(var(--tab-columns, 3), minmax(0, 1fr));
-  gap: 4px;
-  border-radius: var(--radius);
-}
-.tabs.two-rows button {
-  min-height: 38px;
-  padding: 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@media (min-width: 900px) {
+  .tabs {
+    display: flex;
+  }
 }
 .tabs button {
-  flex: 1 1 auto;
-  min-height: 40px;
-  padding: 0 clamp(4px, 1.6vw, 16px);
+  min-height: 48px;
+  padding: 12px 18px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 24px;
   background: none;
   color: var(--ink-soft);
   font-size: 14px;
   font-weight: 550;
-  white-space: nowrap;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition:
     background 0.2s,
     color 0.2s;
 }
-.tabs button[aria-selected='true'] {
+.tabs button[aria-current='page'] {
   background: #30363e;
   color: var(--ink);
 }

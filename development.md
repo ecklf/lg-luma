@@ -26,7 +26,10 @@ The paired-device page uses solid dark surfaces, never the configured TV wallpap
 Its dedicated Remote page groups the preview and all controls separately from the Settings page.
 Navigation and audio come first, followed by the remaining TV controls. The preview scrolls
 normally on phones, and preview polling pauses while Settings is selected. Page selection is
-remembered locally, with Remote as the default.
+remembered locally, with Settings as the default. One top-right button switches views. Settings
+uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
+persisted category. Connection/status labels are subdued, but errors remain visible. Keyboard
+shortcuts work without an on-screen instructional label.
 
 ## Toolchain and commands
 

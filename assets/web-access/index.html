@@ -19,7 +19,17 @@
     <div class="shell">
       <header class="top">
         <div class="brand"><img src="luma-mark.svg" alt="" /><span>luma</span></div>
-        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <div class="header-actions">
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+          <button
+            id="view-toggle"
+            type="button"
+            class="pill-button"
+            aria-controls="stage"
+            aria-pressed="false"
+            hidden
+          ></button>
+        </div>
       </header>
 
       <section id="pair" class="pair glass" hidden>
@@ -40,15 +50,6 @@
         </form>
       </section>
 
-      <nav id="page-tabs" class="page-tabs" aria-label="Luma" hidden>
-        <button id="remote-page" type="button" aria-controls="stage" aria-pressed="true"></button>
-        <button
-          id="settings-page"
-          type="button"
-          aria-controls="settings-panel"
-          aria-pressed="false"
-        ></button>
-      </nav>
       <main id="app" class="layout" hidden>
         <section id="stage" class="stage">
           <figure class="preview">
@@ -121,13 +122,16 @@
                   />
                   <button type="submit" class="pill-button strong" id="tv-text-send"></button>
                 </form>
-                <p id="keyboard-hint" class="hint keyboard-hint"></p>
               </div>
             </section>
           </div>
         </section>
         <div id="settings-panel" class="panel">
-          <nav id="tabs" class="tabs" role="tablist"></nav>
+          <div class="settings-navigation">
+            <label id="category-label" for="category-select"></label>
+            <select id="category-select"></select>
+            <nav id="tabs" class="tabs"></nav>
+          </div>
           <div id="sections"></div>
         </div>
         <footer class="foot">

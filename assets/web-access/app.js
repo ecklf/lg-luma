@@ -167,9 +167,9 @@ function schedulePreview() {
 /* ---------- Remote ---------- */
 
 // Buttons, taps on the picture and keyboard keys go to Luma like the TV remote's presses.
-let remoteOpen = true;
+let remoteOpen = false;
 try {
-  remoteOpen = localStorage.getItem('luma-page') !== 'settings';
+  remoteOpen = localStorage.getItem('luma-page') === 'remote';
 } catch {
   // Remembering the remote is only a convenience.
 }
@@ -186,10 +186,11 @@ function showRemote() {
   element('stage').hidden = !remoteOpen;
   element('settings-panel').hidden = remoteOpen;
   element('remote').hidden = !remoteOpen;
-  element('remote-page').setAttribute('aria-pressed', String(remoteOpen));
-  element('settings-page').setAttribute('aria-pressed', String(!remoteOpen));
-  element('remote-page').textContent = strings.remote ?? '';
-  element('settings-page').textContent = state?.labels.settings ?? '';
+  element('view-toggle').setAttribute('aria-pressed', String(remoteOpen));
+  element('view-toggle').setAttribute('aria-controls', remoteOpen ? 'settings-panel' : 'stage');
+  element('view-toggle').textContent = remoteOpen
+    ? (state?.labels.settings ?? '')
+    : (strings.remote ?? '');
   element('remote-options-label').textContent = strings.moreControls ?? '';
   element('key-back').textContent = strings.back ?? '';
   element('key-home').textContent = strings.home ?? '';
@@ -210,7 +211,6 @@ function showRemote() {
     ? (state?.labels.screenOn ?? '')
     : (state?.labels.screenOff ?? '');
   element('key-screen').title = state?.labels.screenOffHint ?? '';
-  element('keyboard-hint').textContent = state?.labels.keyboardHint ?? '';
   showInputs();
   showSleep();
   if (whole && remoteOpen) watchTv();
@@ -231,11 +231,9 @@ function openPage(remote) {
   }
   showRemote();
   if (remote) refreshPreview();
-  else fitTabs();
 }
 
-element('remote-page').addEventListener('click', () => openPage(true));
-element('settings-page').addEventListener('click', () => openPage(false));
+element('view-toggle').addEventListener('click', () => openPage(!remoteOpen));
 
 for (const button of element('remote').querySelectorAll('[data-key]')) {
   button.addEventListener('click', () => press(button.dataset.key));
@@ -1998,46 +1996,52 @@ function sections() {
   };
 }
 
-// One row while every label fits, otherwise two even rows; never a bar that hides tabs.
-function fitTabs() {
-  const tabs = element('tabs');
-  tabs.style.setProperty('--tab-columns', String(Math.ceil(tabs.children.length / 2)));
-  tabs.classList.remove('two-rows');
-  if (tabs.scrollWidth > tabs.clientWidth + 1) tabs.classList.add('two-rows');
+// Desktop sidebar and mobile select share one category and the same persistence.
+function selectCategory(key, focusSidebar = false) {
+  if (!state || !Object.hasOwn(sections(), key)) return;
+  tab = key;
+  try {
+    localStorage.setItem('luma-tab', key);
+  } catch {
+    // Category persistence is optional in private windows.
+  }
+  render();
+  if (focusSidebar) element('tabs').querySelector('[aria-current="page"]')?.focus();
 }
 
-addEventListener('resize', () => {
-  if (state) fitTabs();
-});
-// The page font arrives after the first layout and is wider than the fallback.
-document.fonts?.ready.then(() => {
-  if (state) fitTabs();
-});
+element('category-select').addEventListener('change', (event) =>
+  selectCategory(event.target.value),
+);
 
-function render() {
+function renderCategories(all) {
   const l = state.labels;
-  const all = sections();
-  if (!Object.hasOwn(all, tab)) tab = 'general';
   const tabs = element('tabs');
+  tabs.setAttribute('aria-label', l.settings);
+  element('category-label').textContent = l.settings;
+  const categories = Object.keys(all);
   tabs.replaceChildren(
-    ...Object.keys(all).map((key) => {
+    ...categories.map((key) => {
       const button = create('button', '', l[key]);
       button.type = 'button';
-      button.role = 'tab';
-      button.setAttribute('aria-selected', String(key === tab));
-      button.addEventListener('click', () => {
-        tab = key;
-        try {
-          localStorage.setItem('luma-tab', key);
-        } catch {
-          // Remembering the tab is only a convenience.
-        }
-        render();
-      });
+      button.setAttribute('aria-current', key === tab ? 'page' : 'false');
+      button.addEventListener('click', () => selectCategory(key, true));
       return button;
     }),
   );
-  fitTabs();
+  element('category-select').replaceChildren(
+    ...categories.map((key) => {
+      const option = create('option', '', l[key]);
+      option.value = key;
+      option.selected = key === tab;
+      return option;
+    }),
+  );
+}
+
+function render() {
+  const all = sections();
+  if (!Object.hasOwn(all, tab)) tab = 'general';
+  renderCategories(all);
   const rows = all[tab]();
   if (!homeGuideDismissed || tab === 'system') {
     const guide = homeScreenGuide();
@@ -2055,11 +2059,9 @@ function render() {
 }
 
 function show(view) {
-  element('page-tabs').hidden = view !== 'app';
+  element('view-toggle').hidden = view !== 'app';
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
-  // A hidden bar has no width to measure, so check again once it shows.
-  if (view === 'app' && state) fitTabs();
 }
 
 function apply(result) {
