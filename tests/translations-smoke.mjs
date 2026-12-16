@@ -16,6 +16,7 @@ const places = {
   ca: { name: 'Viena', region: 'Viena', country: 'Àustria' },
   hu: { name: 'Bécs', region: 'Bécs', country: 'Ausztria' },
   bg: { name: 'Виена', region: 'Виена', country: 'Австрия' },
+  uk: { name: 'Відень', region: 'Відень', country: 'Австрія' },
   en: { name: 'Vienna', region: 'Vienna', country: 'Austria' },
   de: { name: 'Wien', region: 'Wien', country: 'Österreich' },
   zh: { name: '维也纳', region: '维也纳', country: '奥地利' },
@@ -145,7 +146,7 @@ try {
 
   const chinese = await scenario(
     'zh-home',
-    `${picker},${Array(14).fill('down').join(',')},enter,home`,
+    `${picker},${Array(15).fill('down').join(',')},enter,home`,
   );
   assert.equal(chinese.preferences.language, 'zh');
   contains(chinese, 'setWeatherLocation', 'zh');
@@ -164,7 +165,7 @@ try {
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
   const changed = await scenario(
     'de-weather',
-    `${picker},${Array(14).fill('up').join(',')},enter,home,await-weather`,
+    `${picker},${Array(15).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
   assert.equal(changed.preferences.weather_location.name, '维也纳');
@@ -309,11 +310,12 @@ try {
   const vietnameseFocused = await scenario('vi-picker', vietnamesePicker);
   assert.deepEqual(vietnameseFocused.focus, { Choice: 11 });
   assert.ok(vietnameseFocused.ui_text.includes('Tiếng Việt'));
-  const chineseFocused = await scenario(
-    'zh-picker-last',
-    `${vietnamesePicker},down,down,down,down`,
-  );
-  assert.deepEqual(chineseFocused.focus, { Choice: 15 });
+  const ukrainianPicker = `${vietnamesePicker},down,down,down,down`;
+  const ukrainianFocused = await scenario('uk-picker', ukrainianPicker);
+  assert.deepEqual(ukrainianFocused.focus, { Choice: 15 });
+  assert.ok(ukrainianFocused.ui_text.includes('Українська'));
+  const chineseFocused = await scenario('zh-picker-last', `${ukrainianPicker},down`);
+  assert.deepEqual(chineseFocused.focus, { Choice: 16 });
   assert.ok(chineseFocused.scroll > 0, 'Simplified Chinese must scroll fully into view');
   assert.ok(chineseFocused.ui_text.includes('简体中文'));
   const vietnamese = await scenario('vi-home', `${vietnamesePicker},enter,home`);
@@ -367,9 +369,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const traditionalPicker = `${picker},${Array(14).fill('down').join(',')}`;
+  const traditionalPicker = `${picker},${Array(15).fill('down').join(',')}`;
   const traditionalFocused = await scenario('zh-tw-picker', traditionalPicker);
-  assert.deepEqual(traditionalFocused.focus, { Choice: 16 });
+  assert.deepEqual(traditionalFocused.focus, { Choice: 17 });
   assert.ok(traditionalFocused.scroll > 0);
   assert.ok(traditionalFocused.ui_text.includes('繁體中文'));
   const traditional = await scenario('zh-tw-home', `${traditionalPicker},enter,home`);
@@ -510,6 +512,25 @@ try {
   assert.equal(bulgarianSearch.query.language, 'bg', 'Geocoding must use the Bulgarian locale');
   assert.equal(bulgarianSearch.query.name, 'Виена', 'Cyrillic queries must round-trip unchanged');
   await scenario('bg-4k', 'home,down', ['--capture-scale', '2']);
+
+  // From Bulgarian, move past Russian to Ukrainian.
+  const ukrainian = await scenario('uk-home', `${picker},down,down,enter,home`);
+  assert.equal(ukrainian.preferences.language, 'uk');
+  assert.ok(ukrainian.ui_text.includes('СЕРЕДА, 21 ЖОВТНЯ'));
+  const ukrainianSettings = await scenario('uk-settings', 'settings');
+  assert.equal(ukrainianSettings.preferences.language, 'uk', 'Ukrainian survives a restart');
+  assert.ok(ukrainianSettings.ui_text.includes('Українська'));
+  contains(ukrainianSettings, 'language', 'uk');
+  const ukrainianWeather = await scenario(
+    'uk-weather',
+    `${location},type:Відень,back,enter,await-search,down,enter,home,await-weather`,
+  );
+  assert.equal(ukrainianWeather.preferences.weather_location.name, 'Відень');
+  containsWeatherCondition(ukrainianWeather, 'uk');
+  assert.equal(
+    requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
+    'uk',
+  );
 
   console.log(
     'Native translation checks passed: saved language selection, shared labels, locale formatting, accented and Cyrillic glyphs, deletion dialogs, localized geocoding/weather, unchanged app names, Chinese glyphs and 4K rendering.',

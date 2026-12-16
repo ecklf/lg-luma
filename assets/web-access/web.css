@@ -28,6 +28,21 @@
 * {
   box-sizing: border-box;
 }
+html {
+  /* Keep the same content origin on short and long settings categories and modal open. */
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 body {
   min-height: 100vh;
   margin: 0;
@@ -70,11 +85,23 @@ select {
   height: 30px;
 }
 .status {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: #24292f;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
   margin: 0;
   color: var(--ink-faint);
   font-size: 12px;
   line-height: 1.4;
-  text-align: right;
+  text-align: center;
   opacity: 0;
   transition: opacity 0.25s;
 }
@@ -157,8 +184,19 @@ select {
   gap: 16px;
 }
 #view-toggle {
-  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 0;
   min-height: 44px;
+}
+/* Size the toggle to the longer translation in either view. */
+#view-toggle span {
+  grid-area: 1 / 1;
+  overflow-wrap: anywhere;
+}
+#view-toggle[aria-pressed='true'] #show-remote,
+#view-toggle[aria-pressed='false'] #show-settings {
+  visibility: hidden;
 }
 .panel {
   display: grid;
@@ -174,11 +212,6 @@ select {
 .settings-navigation {
   display: grid;
   gap: 16px;
-}
-#category-label {
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.5px;
 }
 #category-select {
   background: var(--glass);
@@ -215,15 +248,99 @@ select {
     display: none;
   }
   .stage {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  }
-  .preview {
-    position: sticky;
-    top: 20px;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .preview {
   margin: 0;
+}
+.pip {
+  position: fixed;
+  z-index: 35;
+  width: min(300px, var(--pip-limit, calc(100vw - 16px)));
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 19px;
+  background: var(--glass);
+  box-shadow: 0 18px 64px rgba(0, 0, 0, 0.45);
+}
+.pip.expanded {
+  width: min(560px, var(--pip-limit, calc(100vw - 16px)));
+}
+.pip.dragging {
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.pip-source {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.pip-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 36px;
+  gap: 2px;
+  border-radius: 14px;
+}
+.pip-bar button {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.pip-bar button:hover,
+.pip-bar button:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+}
+.pip-bar .pip-handle {
+  justify-content: flex-start;
+  gap: 6px;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.pip-handle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.pip-bar svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pip .screen {
+  border: 0;
+  border-radius: 13px;
+}
+@media (max-width: 899px) {
+  .pip {
+    width: min(224px, var(--pip-limit, calc(100vw - 16px)));
+  }
 }
 .screen {
   position: relative;
@@ -271,75 +388,192 @@ select {
   cursor: pointer;
 }
 
-/* Remote: navigation and audio first, then the remaining TV controls. */
+/* A handheld control, not a settings dashboard. Secondary actions live in dialogs. */
 .remote {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 0;
-  padding: 18px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  background: var(--glass);
-}
-.dpad {
   display: grid;
-  grid-template: repeat(3, 46px) / repeat(3, 46px);
-  gap: 4px;
+  justify-items: center;
+  gap: clamp(18px, 3.5vh, 36px);
+  width: min(340px, 100%);
+  justify-self: center;
+  padding: 20px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 36px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 16px 48px rgba(0, 0, 0, 0.18);
+}
+.remote-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.input-dropdown {
+  position: relative;
+}
+.input-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  width: min(240px, calc(100vw - 24px));
   padding: 6px;
   border: 1px solid var(--hairline);
-  border-radius: 50%;
-  background: var(--glass-strong);
+  border-radius: 14px;
+  background: #282d33;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
 }
-.dpad button,
-.remote-side button {
+.input-menu button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.input-menu button:hover,
+.input-menu button:focus-visible {
+  background: #3b424b;
+}
+.remote-tool {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px;
+  border: 0;
+  border-radius: 18px;
+  color: var(--ink-soft);
+  background: var(--glass-strong);
+  cursor: pointer;
+}
+.remote-tool[aria-expanded='true'] {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+.remote svg,
+.remote-dialog svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.power-tool {
+  color: var(--danger);
+}
+.remote button {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
 }
-.dpad button {
+.remote button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.remote button:focus-visible,
+.remote-dialog button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.dpad {
   display: grid;
+  --center-key: calc(var(--pad-key, 56px) * 1.3);
+  grid-template:
+    var(--pad-key, 56px) var(--center-key) var(--pad-key, 56px) /
+    var(--pad-key, 56px) var(--center-key) var(--pad-key, 56px);
+  gap: 5px;
+  padding: 8px;
+  margin: 4px 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  overflow: hidden;
+  background: #121518;
+}
+.dpad button {
+  position: relative;
+  display: grid;
+  grid-area: 1 / 1 / 4 / 4;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
+  border-radius: 50%;
+  background: #2c3239;
   color: var(--ink);
   cursor: pointer;
-  --icon: url('icon/left.svg');
+}
+.dpad .dpad-chevron {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+}
+.dpad button:focus-visible {
+  outline: none;
+  background: #414b56;
+  box-shadow: inset 0 0 0 2px var(--focus);
 }
 .dpad button:active:not(:disabled),
-.remote-side button:active:not(:disabled) {
+.remote-side button:active:not(:disabled),
+.remote-tool:active:not(:disabled) {
   background: var(--focus);
   color: var(--focus-ink);
 }
 .dpad-up {
-  grid-area: 1 / 2;
+  clip-path: polygon(2% 0, 98% 0, 50% 48%);
 }
 .dpad-left {
-  grid-area: 2 / 1;
+  clip-path: polygon(0 98%, 0 2%, 48% 50%);
 }
-.dpad-ok {
+.dpad .dpad-ok {
   grid-area: 2 / 2;
+  z-index: 1;
   border-radius: 50% !important;
-  font-size: 14px;
-  font-weight: 650;
+  border: 1px solid #414851;
+  background: #161a1f;
+  box-shadow: 0 0 0 5px #121518;
+}
+.dpad .dpad-ok:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .dpad-right {
-  grid-area: 2 / 3;
+  clip-path: polygon(100% 2%, 100% 98%, 52% 50%);
 }
 .dpad-down {
-  grid-area: 3 / 2;
+  clip-path: polygon(98% 100%, 2% 100%, 50% 52%);
 }
-.dpad-up .glyph {
-  transform: rotate(90deg);
+.dpad-up .dpad-chevron {
+  top: 14%;
+  left: 50%;
+  transform: translateX(-50%) rotate(90deg);
 }
-.dpad-right .glyph {
-  transform: rotate(180deg);
+.dpad-left .dpad-chevron {
+  top: 50%;
+  left: 14%;
+  transform: translateY(-50%);
 }
-.dpad-down .glyph {
-  transform: rotate(-90deg);
+.dpad-right .dpad-chevron {
+  top: 50%;
+  right: 14%;
+  transform: translateY(-50%) rotate(180deg);
+}
+.dpad-down .dpad-chevron {
+  bottom: 14%;
+  left: 50%;
+  transform: translateX(-50%) rotate(-90deg);
 }
 .dpad button:disabled,
 .remote-side button:disabled {
@@ -348,24 +582,47 @@ select {
 }
 .remote-side {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
 }
 .remote-side .pill-button {
-  min-width: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.remote-side svg {
+  display: block;
+  flex: none;
+}
+.remote .playback-icon {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  stroke: none;
 }
 .tv-keys {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 12px;
+  margin: 0;
 }
 .remote .round {
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--glass-strong);
   color: var(--ink);
   font-size: 18px;
   font-weight: 600;
@@ -379,66 +636,142 @@ select {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  margin-top: 10px;
-}
-.remote {
-  flex-wrap: wrap;
-}
-.remote .tv-keys,
-.remote .tv-text,
-.remote .tv-inputs,
-.remote .tv-volume,
-.remote .tv-sleep,
-.remote .tv-audio,
-.remote .remote-options {
-  flex: 1 0 100%;
+  margin-top: 20px;
 }
 .tv-audio {
   display: grid;
+  width: 100%;
+  gap: 8px;
+}
+.audio-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+.remote-functions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
   gap: 10px;
 }
-#key-mute {
+.remote-functions .remote-tool {
+  min-height: 44px;
+}
+.remote-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.remote-actions .round {
   justify-self: center;
 }
-.remote-options {
-  min-width: 0;
-  border-top: 1px solid var(--hairline);
+@media (max-width: 899px), (orientation: landscape) and (max-height: 540px) {
+  body.remote-view {
+    min-height: 0;
+  }
+  .shell {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .top {
+    margin-bottom: 8px;
+  }
+  /* Let the actual header and safe areas consume their share of the visible viewport. */
+  .remote-view .shell {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    height: 100dvh;
+  }
+  .remote-view .stage {
+    align-items: stretch;
+  }
+  .remote-view .remote {
+    --pad-key: clamp(44px, 8.5svh, 72px);
+    width: 100%;
+    align-content: center;
+    gap: clamp(6px, 8svh - 30px, 32px);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .remote-view .remote-top {
+    padding: 0 8px;
+  }
 }
-.remote-options h2 {
-  margin: 0;
-  padding-top: 16px;
-  color: var(--ink-soft);
-  font-size: 14px;
-  font-weight: 500;
+@media (max-width: 899px) and (max-height: 760px) {
+  .remote-view .dpad {
+    gap: 4px;
+    margin: 0;
+  }
 }
-.remote-options-content {
-  display: grid;
-  gap: 16px;
-  padding-top: 16px;
+@media (max-width: 899px) and (orientation: portrait) {
+  /* Share spare height between controls instead of centering the whole stack. */
+  .remote-view .remote {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .remote-view .remote > * {
+    flex: none;
+  }
+  .remote-view .remote-top,
+  .remote-view .remote-actions {
+    margin-top: auto;
+  }
+  .remote-view .remote-actions,
+  .remote-view .tv-audio,
+  .remote-view .dpad,
+  .remote-view .remote-side {
+    margin-bottom: auto;
+  }
+  .remote-view .tv-audio {
+    gap: clamp(8px, 3svh - 8px, 18px);
+  }
 }
-/* The TV's inputs, one tap each. */
-.tv-inputs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 448px) {
+  .remote-view .remote {
+    max-width: 760px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    column-gap: 24px;
+    row-gap: clamp(4px, 10svh - 28px, 20px);
+    align-items: center;
+  }
+  .remote-view .dpad {
+    grid-area: 1 / 2 / 5 / 3;
+    --pad-key: clamp(44px, min(14svh, 11vw), 64px);
+  }
 }
-.input-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.input-chip .glyph {
-  width: 20px;
-  height: 20px;
+/* Move navigation under the pad when browser bars leave very little height. */
+@media (orientation: landscape) and (max-height: 310px) and (min-width: 448px) {
+  .remote-view .remote {
+    column-gap: 12px;
+  }
+  .remote-view .dpad {
+    grid-area: 1 / 2 / 4 / 3;
+    --pad-key: 44px;
+    padding: 0;
+    gap: 2px;
+    margin: 0;
+  }
+  .remote-view .remote-side {
+    grid-area: 4 / 2;
+  }
+  .remote-view .tv-audio {
+    grid-area: 3 / 1 / 5 / 2;
+  }
 }
 /* Volume: the TV's own level, set by dragging. */
 .tv-volume {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto 3ch;
+  grid-template-columns: minmax(0, 1fr) 3ch;
   align-items: center;
   gap: 10px;
-  margin-top: 4px;
+  min-height: 28px;
+  margin: 0 10px;
 }
 .volume {
   width: 100%;
@@ -1001,13 +1334,6 @@ select {
 .icon-heart {
   --icon: url('icon/heart.svg');
 }
-.key-home {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  --icon: url('icon/house.svg');
-}
 .icon-heart-filled {
   --icon: url('icon/heart-filled.svg');
 }
@@ -1351,16 +1677,19 @@ select {
 .info-button:hover {
   background: var(--glass-strong);
 }
-.pairing-info {
+.pairing-info,
+.remote-dialog {
   width: min(440px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
+  overflow-y: auto;
   padding: 24px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--glass);
   color: var(--ink);
 }
-.pairing-info::backdrop {
+.pairing-info::backdrop,
+.remote-dialog::backdrop {
   background: rgba(0, 0, 0, 0.65);
 }
 .pairing-info-header {
@@ -1369,10 +1698,31 @@ select {
   justify-content: space-between;
   gap: 16px;
 }
-.pairing-info h2 {
+.pairing-info h2,
+.remote-dialog h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
+}
+.power-actions {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+.remote-dialog .text-field {
+  min-width: 0;
+  width: 100%;
+}
+.remote-dialog .tv-sleep {
+  margin-top: 24px;
+}
+@media (max-width: 380px) {
+  .remote-dialog {
+    padding: 18px;
+  }
+  .remote-dialog .tv-text {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .pairing-info p {
   margin: 20px 0 0;
@@ -1382,6 +1732,18 @@ select {
 }
 .pairing-info-error {
   color: var(--danger);
+}
+.tv-remote-error {
+  margin: 20px 0 0;
+  padding: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: #101214;
+  color: var(--ink-soft);
+  font: 12px / 1.6 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .pairing-info-actions {
   display: flex;

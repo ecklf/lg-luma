@@ -142,6 +142,7 @@ fn pairs_once_and_then_changes_settings() {
     }];
     let catalog = Catalog {
         backgrounds,
+        tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
         inputs: vec![crate::web_settings::WebInput {
             id: "com.webos.app.hdmi1".into(),
             port: "HDMI 1".into(),
@@ -177,6 +178,9 @@ fn pairs_once_and_then_changes_settings() {
     let (status, _, body) = get("/api/settings", "");
     assert_eq!(status, 401);
     assert!(body.contains("\"pair\":true"));
+    let (status, _, body) = get("/api/tv-status", "");
+    assert_eq!(status, 401);
+    assert!(!body.contains("test failure"));
 
     // Another site, a rebinding host name, and writes without the custom header are refused.
     let (status, _, _) = http(&format!(
@@ -240,6 +244,10 @@ fn pairs_once_and_then_changes_settings() {
     // Pairing is done; the page now works with the dialog closed.
     service.sync(true, false, &settings, &catalog);
     let (status, _, body) = get("/api/settings", &cookie);
+    assert!(body.contains("test failure"));
+    let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
+    assert_eq!(tv_status, 200);
+    assert!(tv_body.contains("test failure"));
     assert_eq!(status, 200);
     assert!(body.contains("\"device\":\"Test phone\""));
 
@@ -250,6 +258,18 @@ fn pairs_once_and_then_changes_settings() {
     assert!(head.contains("image/jpeg") && body == "jpeg");
     assert_eq!(get("/api/thumbnail/..%2Fpreferences", &cookie).0, 404);
     assert_eq!(get("/inter.woff2", "").0, 200);
+    {
+        let (status, head, body) = get("/pip.js", "");
+        assert_eq!(status, 200);
+        assert!(head.contains("text/javascript"));
+        assert!(!body.is_empty());
+    }
+    assert_eq!(get("/glass.js", "").0, 404);
+    assert_eq!(get("/vendor/liquidGL.js", "").0, 404);
+    assert_eq!(
+        post("/api/launch", &cookie, r#"{"id":"example.not.installed"}"#).0,
+        422
+    );
     assert!(get("/api/strings", "").2.contains("\"pairTitle\""));
 
     {
@@ -341,7 +361,7 @@ fn pairs_once_and_then_changes_settings() {
                 if frame.image.is_none() {
                     assert_eq!(known, Some(frame.key), "the server offers its cached frame");
                 }
-                reply.send(Ok(frame)).unwrap();
+                reply.send(Ok(Preview::Luma(frame))).unwrap();
                 break;
             }
         }
@@ -420,7 +440,7 @@ fn pairs_once_and_then_changes_settings() {
                     image: pixels(),
                 }
             };
-            reply.send(Ok(frame)).unwrap();
+            reply.send(Ok(Preview::Luma(frame))).unwrap();
             if answers == 3 {
                 break;
             }
@@ -448,7 +468,7 @@ fn pairs_once_and_then_changes_settings() {
                 on_screen: true,
                 image: pixels(),
             };
-            reply.send(Ok(frame)).unwrap();
+            reply.send(Ok(Preview::Luma(frame))).unwrap();
             break;
         }
     }

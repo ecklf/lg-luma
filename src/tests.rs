@@ -1452,6 +1452,13 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(crate::state::TV_INPUT_ROW));
     state.direction(Direction::Down, &controls(&state));
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::REMOTE_SHORTCUT_ROW)
+    );
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::Setting(crate::state::MAPPER_CHECK_ROW));
+    state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(5));
     assert_eq!(state.activate(), vec![Effect::Quit]);
     state.back();
@@ -2222,8 +2229,8 @@ fn language_picker_round_trip_and_scroll_boundary_after_hungarian() {
     state.open(2);
     state.focus = Target::Setting(4);
     state.activate();
-    assert_eq!(state.focus, Target::Choice(15));
-    for _ in 0..14 {
+    assert_eq!(state.focus, Target::Choice(Language::Zh.index()));
+    for _ in Language::De.index()..Language::Zh.index() {
         state.direction(Direction::Up, &controls(&state));
     }
     assert_eq!(state.focus, Target::Choice(Language::De.index()));
@@ -4655,4 +4662,98 @@ fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
             > 3
     );
     assert!(last_shadow < last_face && last_face < first_logo);
+}
+
+#[test]
+fn remote_shortcut_uses_the_same_picker_and_worker_for_tv_and_web() {
+    use crate::state::{REMOTE_SHORTCUT_ROW, SYSTEM_SECTION, Subpage};
+    let mut state = ready();
+    assert!(state.shortcut_due().is_none());
+    state.open(2);
+    state.section = SYSTEM_SECTION;
+    let read = Effect::Shortcut("status".into());
+    assert_eq!(
+        state.shortcut_due(),
+        Some(Effect::Shortcut("status".into()))
+    );
+    assert!(state.shortcut_due().is_none());
+    assert!(state.web_action("shortcut_home").is_empty());
+    state.shortcut_response(Ok("red".into()));
+    state.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
+    assert_eq!(state.activate(), vec![read]);
+    assert_eq!(state.subpage, Some(Subpage::RemoteShortcut));
+    assert_eq!(state.focus, Target::Choice(1));
+    assert!(state.activate().is_empty());
+    state.shortcut_response(Ok("red".into()));
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.activate(), vec![Effect::Shortcut("green".into())]);
+    state.shortcut_response(Ok("conflict".into()));
+    assert_eq!(state.shortcut, "conflict");
+    assert!(state.web_action("shortcut_home").is_empty());
+    assert_eq!(
+        state.web_action("shortcut_off"),
+        vec![Effect::Shortcut("off".into())]
+    );
+    state.shortcut_response(Err("offline".into()));
+    assert_eq!(state.shortcut, "unavailable");
+    state.back();
+    assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+}
+
+#[test]
+fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
+    use crate::state::{REMOTE_SHORTCUT_ROW, SYSTEM_SECTION, Subpage};
+    let mut s = ready();
+    s.open(2);
+    s.section = SYSTEM_SECTION;
+    s.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
+    for mouse in [false, true] {
+        s.shortcut_response(Ok("blue".into()));
+        let request = if mouse {
+            s.context_click()
+        } else {
+            s.direction(Direction::Right, &controls(&s))
+        };
+        assert_eq!(request, vec![Effect::Shortcut("status".into())]);
+        assert_eq!(s.subpage, Some(Subpage::RemoteShortcut));
+        assert_eq!(s.focus, Target::Choice(4));
+        s.back();
+        assert_eq!(s.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+    }
+}
+
+#[test]
+fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
+    use crate::state::{MAPPER_CHECK_ROW, SYSTEM_SECTION, Subpage};
+    let mut s = ready();
+    s.open(2);
+    s.section = SYSTEM_SECTION;
+    s.focus = Target::Setting(MAPPER_CHECK_ROW);
+    assert!(s.web_action("mapper_pause-both").is_empty());
+    assert_eq!(
+        s.direction(Direction::Right, &controls(&s)),
+        vec![Effect::Mapper("diagnose".into())]
+    );
+    assert_eq!(s.subpage, Some(Subpage::MapperCheck));
+    assert!(s.web_action("mapper_restore").is_empty());
+    for code in ["clear", "blocked", "inuse", "unavailable"] {
+        s.mapper_response(Ok(code.into()));
+        assert!(s.web_action("mapper_pause-both").is_empty());
+        assert!(!controls(&s).iter().any(|c| c.target == Target::Choice(1)));
+    }
+    s.mapper_response(Ok("both".into()));
+    assert!(s.web_action("mapper_pause-python").is_empty());
+    assert!(s.web_action("mapper_restore").is_empty());
+    s.direction(Direction::Down, &controls(&s));
+    assert_eq!(s.activate(), vec![Effect::Mapper("pause-both".into())]);
+    assert_eq!(s.focus, Target::Choice(0));
+    assert!(s.activate().is_empty());
+    s.mapper_response(Ok("paused".into()));
+    assert_eq!(
+        s.web_action("mapper_restore"),
+        vec![Effect::Mapper("restore".into())]
+    );
+    assert!(s.web_action("mapper_restore").is_empty());
+    s.back();
+    assert_eq!(s.focus, Target::Setting(MAPPER_CHECK_ROW));
 }

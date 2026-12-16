@@ -2,11 +2,125 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { clampPosition, pictureInPicture } from '../assets/web-access/pip.js';
 
 const source = await fs.readFile(new URL('../assets/web-access/app.js', import.meta.url), 'utf8');
 const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 
-test('companion uses plain dark mode without loading the configured wallpaper as a backdrop', async () => {
+test('PiP bounds account for small and zoomed viewports', () => {
+  const view = { left: 20, top: 50, width: 390, height: 700 };
+  assert.deepEqual(clampPosition(-100, -100, 224, 170, view), { x: 28, y: 58 });
+  assert.deepEqual(clampPosition(900, 900, 224, 170, view), { x: 178, y: 572 });
+  assert.deepEqual(clampPosition(50, 80, 224, 170, view), { x: 50, y: 80 });
+});
+
+test('PiP moves with pointer or keyboard, resizes and closes without invoking TV controls', () => {
+  const old = Object.fromEntries(
+    ['window', 'innerWidth', 'innerHeight', 'requestAnimationFrame', 'cancelAnimationFrame'].map(
+      (key) => [key, globalThis[key]],
+    ),
+  );
+  const node = () => ({
+    listeners: {},
+    style: { setProperty() {} },
+    hidden: false,
+    classList: {
+      values: new Set(),
+      add(key) {
+        this.values.add(key);
+      },
+      remove(key) {
+        this.values.delete(key);
+      },
+      toggle(key) {
+        if (this.values.has(key)) {
+          this.values.delete(key);
+          return false;
+        }
+        this.values.add(key);
+        return true;
+      },
+    },
+    addEventListener(name, fn) {
+      this.listeners[name] = fn;
+    },
+    setAttribute() {},
+    setPointerCapture() {},
+    hasPointerCapture() {
+      return false;
+    },
+    getBoundingClientRect() {
+      return { width: 224, height: 170 };
+    },
+  });
+  try {
+    const listeners = {};
+    globalThis.window = {
+      addEventListener: (key, fn) => {
+        listeners[key] = fn;
+      },
+    };
+    globalThis.innerWidth = 390;
+    globalThis.innerHeight = 844;
+    globalThis.requestAnimationFrame = (fn) => {
+      fn();
+      return 1;
+    };
+    globalThis.cancelAnimationFrame = () => {};
+    const panel = node(),
+      handle = node(),
+      size = node(),
+      close = node();
+    let closed = false;
+    const pip = pictureInPicture({
+      panel,
+      handle,
+      size,
+      close,
+      onClose: () => {
+        closed = true;
+      },
+    });
+    pip.sync();
+    assert.equal(panel.style.left, '150px');
+    let stopped = false;
+    handle.listeners.keydown({
+      key: 'ArrowLeft',
+      preventDefault() {},
+      stopPropagation() {
+        stopped = true;
+      },
+    });
+    assert.equal(panel.style.left, '140px');
+    assert.equal(stopped, true);
+    handle.listeners.pointerdown({
+      isPrimary: true,
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+    });
+    handle.listeners.pointermove({ pointerId: 1, clientX: -1000, clientY: -1000 });
+    assert.equal(panel.style.left, '8px');
+    assert.equal(panel.style.top, '8px');
+    handle.listeners.pointercancel();
+    assert.equal(panel.classList.values.has('dragging'), false);
+    size.listeners.click();
+    assert.equal(panel.classList.values.has('expanded'), true);
+    globalThis.innerWidth = 250;
+    listeners.resize();
+    assert.equal(panel.style.left, '8px');
+    close.listeners.click();
+    assert.equal(closed, true);
+  } finally {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
+});
+
+test('companion keeps plain dark styling without liquidGL or a wallpaper backdrop', async () => {
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
     'utf8',
@@ -16,40 +130,63 @@ test('companion uses plain dark mode without loading the configured wallpaper as
   assert.doesNotMatch(source, /element\('backdrop'\)/);
   assert.doesNotMatch(between('function render()', 'function show(view)'), /backgroundImage/);
   assert.doesNotMatch(css, /\.backdrop\b/);
-  assert.match(css, /--glass:\s*#[a-f0-9]+;/);
+  assert.match(css, /--glass:\s*#191c20/);
+  assert.doesNotMatch(html, /glass-backdrop|glass-lens/);
+  assert.doesNotMatch(source, /syncGlass|liquidGL|glass\.js/);
+  assert.doesNotMatch(css, /\.ambient/);
+  assert.match(css, /\.pip\s*\{[^}]*background:\s*var\(--glass\)/s);
   // Selecting and previewing wallpapers on the TV remains available.
   assert.match(source, /function wallpapers\(/);
 });
 
-test('dedicated remote page includes the screen and all controls without disclosures', async () => {
+test('handset keeps primary controls visible and secondary actions in accessible dialogs', async () => {
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
     'utf8',
   );
-  const extra = html.slice(
-    html.indexOf('<section class="remote-options"'),
-    html.indexOf('id="settings-panel"'),
-  );
-  assert.doesNotMatch(extra, /<details|id="key-mute"|id="tv-volume"/);
-  for (const id of ['tv-inputs', 'tv-keys', 'tv-sleep', 'tv-text', 'key-power', 'key-screen']) {
-    assert.ok(extra.includes(`id="${id}"`), `${id} stays available on the Remote page`);
+  const remote = html.slice(html.indexOf('id="remote"'), html.indexOf('id="settings-panel"'));
+  for (const id of [
+    'tv-inputs',
+    'input-open',
+    'input-menu',
+    'tv-keys',
+    'key-mute',
+    'tv-volume',
+    'preview-toggle',
+  ]) {
+    assert.ok(remote.includes(`id="${id}"`), `${id} stays on the handset`);
   }
+  for (const name of ['keyboard', 'sleep', 'power']) {
+    assert.match(html, new RegExp(`<dialog id="${name}-dialog"`));
+    assert.match(remote, new RegExp(`aria-controls="${name}-dialog"`));
+  }
+  assert.match(html, /id="preview-panel"[^>]*hidden/);
+  assert.match(html, /aria-haspopup="menu"/);
+  assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
+  for (const id of ['key-back', 'key-home', 'key-menu']) {
+    assert.match(remote, new RegExp(`<button\\s+id="${id}"`));
+  }
+  assert.match(html, /id="category-label" class="sr-only"/);
   assert.match(html, /aria-controls="stage"/);
   assert.match(html, /id="view-toggle"/);
   assert.doesNotMatch(html, /id="keyboard-hint"|id="page-tabs"/);
   assert.doesNotMatch(html, /live-dot|preview-label/);
   assert.match(html, /id="reconnect"[^>]*hidden/);
   assert.match(source, /addEventListener\('keydown'/);
-  assert.match(source, /element\('remote-options-label'\)\.textContent = strings\.moreControls/);
-  assert.match(source, /element\('key-mute'\)\.hidden = !whole/);
+  assert.doesNotMatch(html, /id="remote-options-label"/);
+  assert.match(source, /element\('tv-audio'\)\.hidden = !whole/);
 });
 
 function harness(confirm = () => true) {
   const elements = new Map();
+  const documentListeners = {};
   const node = () => ({
     children: [],
     listeners: {},
     attributes: {},
+    dataset: {},
+    style: {},
+    classList: { toggle() {} },
     append(...children) {
       this.children.push(...children);
     },
@@ -59,17 +196,40 @@ function harness(confirm = () => true) {
     setAttribute(name, value) {
       this.attributes[name] = value;
     },
-    querySelector() {
+    querySelector(selector) {
+      if (selector === 'button') return this.children.find((child) => child.type === 'button');
+      if (selector === 'select') return this.children[1].children[0];
       return this.children.find((child) => child.attributes['aria-current'] === 'page');
     },
-    focus() {},
+    querySelectorAll(selector) {
+      return this.children.filter((child) => selector === 'button' && child.type === 'button');
+    },
+    getBoundingClientRect() {
+      return { left: 100, right: 340, top: 100, bottom: 144, height: 44 };
+    },
+    contains(target) {
+      return this === target || this.children.includes(target);
+    },
+    focus() {
+      context.document.activeElement = this;
+    },
     addEventListener(name, callback) {
       this.listeners[name] = callback;
     },
   });
   const calls = [];
   const context = vm.createContext({
-    document: { createElement: node },
+    document: {
+      createElement: node,
+      querySelectorAll: () => [],
+      body: { classList: { toggle() {} } },
+      addEventListener: (name, callback) => {
+        documentListeners[name] = callback;
+      },
+    },
+    window: { addEventListener() {} },
+    innerWidth: 390,
+    innerHeight: 844,
     confirm,
     element: (id) => {
       if (!elements.has(id)) elements.set(id, node());
@@ -96,6 +256,10 @@ function harness(confirm = () => true) {
     render() {},
     schedulePreview() {},
     load() {},
+    closeRemoteDialogs() {},
+    pip: { sync() {} },
+    nativePip: undefined,
+    closeInputs() {},
     startPairing() {
       context.state = undefined;
     },
@@ -111,7 +275,7 @@ function harness(confirm = () => true) {
       between('function change(key,', '/* ---------- Pairing ---------- */'),
     context,
   );
-  return { context, calls, elements };
+  return { context, calls, elements, documentListeners };
 }
 
 test('configuration choices use native selects and preserve typed values', () => {
@@ -217,11 +381,13 @@ test('reconnect action avoids duplicate retries and clears its busy state', asyn
   assert.equal(elements.get('reconnect').disabled, false);
 });
 
-test('Remote and Settings are separate pages and switching restarts the preview', () => {
+test('Remote navigation works without video and page changes only restart an opted-in preview', () => {
   const { context, elements } = harness();
   Object.assign(context, {
     remoteOpen: true,
     previewOnScreen: false,
+    previewEnabled: false,
+    previewError: '',
     tvReading: null,
     powerArmed: false,
     screen: { classList: { toggle() {} } },
@@ -230,8 +396,11 @@ test('Remote and Settings are separate pages and switching restarts the preview'
     watchTv() {},
     localStorage: { setItem() {} },
     refreshPreview() {},
+    stopPreview() {},
+    closeRemoteDialogs() {},
   });
-  context.element('remote').querySelectorAll = () => [];
+  const arrow = { disabled: true };
+  context.element('remote').querySelectorAll = () => [arrow];
   vm.runInContext(
     between('function showRemote()', "element('view-toggle').addEventListener"),
     context,
@@ -239,6 +408,21 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
+  assert.equal(elements.get('preview-panel').hidden, true);
+  assert.equal(arrow.disabled, false, 'navigation remains usable with the preview off');
+  context.state.settings.tv_remote = true;
+  context.state.tvRemote = 'unavailable';
+  context.state.tvRemoteError = 'wss://127.0.0.1:3001: connect/upgrade: refused';
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('tv-remote-error').hidden, false);
+  assert.match(elements.get('tv-remote-error').textContent, /connect\/upgrade/);
+  context.state.settings.tv_remote = false;
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('tv-remote-error').hidden, true);
+  context.previewError = 'Display capture helper failed: permission denied';
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('tv-remote-error').hidden, false);
+  assert.match(elements.get('tv-remote-error').textContent, /permission denied/);
   assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'settings-panel');
   vm.runInContext('openPage(false)', context);
   assert.equal(elements.get('stage').hidden, true);
@@ -249,8 +433,320 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   vm.runInContext('openPage(true)', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
+  assert.equal(previews, 0);
+  context.previewEnabled = true;
+  vm.runInContext('openPage(true)', context);
   assert.equal(previews, 1);
-  assert.match(source, /while \(state && remoteOpen && document\.visibilityState === 'visible'\)/);
+});
+
+test('TV display snapshots are live pictures but never enable Luma tap coordinates', async () => {
+  const image = {
+    classList: { add() {} },
+    set src(value) {
+      this.url = value;
+    },
+  };
+  const behind = [];
+  const context = vm.createContext({
+    previewImage: image,
+    nativePip: undefined,
+    previewUrl: '',
+    previewFrame: '',
+    previewOnScreen: false,
+    previewError: 'previous error',
+    previewGeneration: 0,
+    Image: class {
+      decode() {
+        return Promise.resolve();
+      }
+    },
+    screen: { parentElement: { classList: { toggle: (_, value) => behind.push(value) } } },
+    strings: { preview: 'Live on your TV', previewBackground: 'Showing Luma Home' },
+    URL: { createObjectURL: () => 'blob:frame', revokeObjectURL() {} },
+    showRemote() {},
+    element: () => ({}),
+  });
+  vm.runInContext(between('async function showFrame(', 'async function refreshPreview('), context);
+  context.response = {
+    headers: new Map([
+      ['X-Luma-Frame', '123'],
+      ['X-Luma-On-Screen', 'false'],
+      ['X-Luma-Display', 'true'],
+    ]),
+    blob: async () => ({}),
+  };
+  await vm.runInContext('showFrame(response)', context);
+  assert.equal(context.previewOnScreen, false);
+  assert.equal(image.alt, 'Live on your TV');
+  assert.equal(behind.at(-1), false);
+  assert.equal(context.previewError, '');
+  context.response.headers.set('X-Luma-Display', 'false');
+  await vm.runInContext('showFrame(response)', context);
+  assert.equal(image.alt, 'Showing Luma Home');
+  assert.equal(behind.at(-1), true);
+});
+
+test('capture failures keep a bounded diagnostic for the information dialog', async () => {
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    previewRunning: false,
+    previewFrame: '',
+    previewUrl: '',
+    previewError: '',
+    previewEnabled: true,
+    previewGeneration: 0,
+    previewController: undefined,
+    document: { visibilityState: 'visible' },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({
+      status: 503,
+      json: async () => ({ error: 'capture denied '.repeat(200) }),
+    }),
+    clearPreview() {},
+    showRemote() {},
+    connectionStatus() {},
+    startPairing() {},
+    screen: { classList: { add() {}, remove() {} } },
+    strings: { previewUnavailable: 'Preview unavailable' },
+    element: () => ({}),
+    sleep: async () => {
+      context.remoteOpen = false;
+    },
+  });
+  vm.runInContext(between('async function refreshPreview(', 'function stopPreview('), context);
+  await vm.runInContext('refreshPreview()', context);
+  assert.match(context.previewError, /^capture denied/);
+  assert.equal(context.previewError.length, 1024);
+});
+
+test('hiding the preview during image decoding discards the frame and revokes its URL', async () => {
+  let finish;
+  const revoked = [];
+  const context = vm.createContext({
+    previewGeneration: 0,
+    previewImage: {},
+    Image: class {
+      decode() {
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+    },
+    URL: { createObjectURL: () => 'blob:late', revokeObjectURL: (url) => revoked.push(url) },
+    response: { headers: new Map(), blob: async () => ({}) },
+  });
+  vm.runInContext(between('async function showFrame(', 'async function refreshPreview('), context);
+  const pending = vm.runInContext('showFrame(response)', context);
+  await new Promise(setImmediate);
+  context.previewGeneration++;
+  finish();
+  await pending;
+  assert.deepEqual(revoked, ['blob:late']);
+  assert.equal(context.previewImage.src, undefined);
+});
+
+test('only active native PiP keeps an opted-in preview polling with the document hidden', async () => {
+  let requests = 0;
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    previewRunning: false,
+    previewEnabled: true,
+    previewGeneration: 0,
+    previewFrame: '',
+    previewController: undefined,
+    document: { visibilityState: 'hidden' },
+    nativePip: { active: false },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    connectionStatus() {},
+    screen: { classList: { remove() {} } },
+    fetch: async () => {
+      requests++;
+      context.nativePip.active = false;
+      return { status: 204 };
+    },
+  });
+  vm.runInContext(between('async function refreshPreview(', 'function stopPreview('), context);
+  await context.refreshPreview();
+  assert.equal(requests, 0);
+  context.nativePip.active = true;
+  await context.refreshPreview();
+  assert.equal(requests, 1);
+  assert.equal(context.previewRunning, false);
+});
+
+test('preview stays idle by default and hiding it aborts and discards an in-flight response', async () => {
+  let respond;
+  let signal;
+  let requests = 0;
+  let cleared = 0;
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    previewRunning: false,
+    previewEnabled: false,
+    previewGeneration: 0,
+    previewController: undefined,
+    previewFrame: '',
+    document: { visibilityState: 'visible', querySelector() {} },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    element: () => ({ addEventListener() {} }),
+    pictureInPicture: () => ({ sync() {} }),
+    clearPreview() {
+      cleared++;
+    },
+    showRemote() {},
+    fetch: (_, options) => {
+      requests++;
+      signal = options.signal;
+      return new Promise((resolve) => {
+        respond = resolve;
+      });
+    },
+    showFrame() {
+      assert.fail('hidden preview must not display late frames');
+    },
+  });
+  vm.runInContext(between('async function refreshPreview(', '// A change made here'), context);
+  await vm.runInContext('refreshPreview()', context);
+  assert.equal(requests, 0);
+  context.previewEnabled = true;
+  const pending = vm.runInContext('refreshPreview()', context);
+  assert.equal(requests, 1);
+  vm.runInContext('setPreview(false)', context);
+  assert.equal(signal.aborted, true);
+  assert.equal(cleared, 1);
+  respond({ status: 200 });
+  await pending;
+  assert.equal(context.previewRunning, false);
+  assert.equal(requests, 1);
+});
+
+test('input button menu supports keyboard navigation, selection and dismissal without rebuilding during polling', () => {
+  const { context, elements, calls, documentListeners } = harness();
+  context.state.inputs = [
+    { id: 'hdmi1', name: 'Console', port: 'HDMI 1' },
+    { id: 'hdmi2', name: '', port: 'HDMI 2' },
+  ];
+  const launches = [];
+  context.launch = (id) => launches.push(id);
+  context.document.querySelectorAll = () => [];
+  context.element('input-menu').hidden = true;
+  vm.runInContext(between('function showInputs()', 'function closeRemoteDialogs()'), context);
+  vm.runInContext('showInputs()', context);
+  const button = elements.get('input-open');
+  const menu = elements.get('input-menu');
+  const options = menu.children;
+  assert.equal(options.length, 2);
+  button.listeners.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(context.document.activeElement, options[0]);
+  vm.runInContext('showInputs()', context);
+  assert.equal(menu.children, options, 'TV state polling must not disturb the open menu');
+  assert.deepEqual(launches, []);
+  const event = (key) => ({ key, preventDefault() {}, stopPropagation() {} });
+  menu.listeners.keydown(event('ArrowDown'));
+  assert.equal(context.document.activeElement, options[1]);
+  options[1].listeners.click();
+  assert.deepEqual(launches, ['hdmi2']);
+  assert.equal(menu.hidden, true);
+  assert.equal(context.document.activeElement, button);
+  button.listeners.click();
+  menu.listeners.keydown(event('Escape'));
+  assert.equal(menu.hidden, true);
+  assert.equal(button.attributes['aria-expanded'], 'false');
+  button.listeners.click();
+  documentListeners.pointerdown({ target: {} });
+  assert.equal(menu.hidden, true, 'outside clicks dismiss the dropdown');
+  assert.deepEqual(launches, ['hdmi2']);
+  assert.equal(calls.length, 0);
+});
+
+test('center selection is larger and textless, navigation icons are centered and playback uses matching SVGs', async () => {
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
+  assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
+  assert.match(
+    css,
+    /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
+  );
+  assert.equal((html.match(/class="playback-icon"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /▶|❚/);
+  assert.match(source, /ok:\s*strings.select/);
+  assert.equal((html.match(/class="dpad-chevron"/g) ?? []).length, 4);
+  assert.match(css, /\.dpad \.dpad-ok\s*\{[^}]*background:\s*#161a1f/s);
+  assert.equal((css.match(/clip-path:\s*polygon\(/g) ?? []).length, 4);
+});
+
+test('settings reserve scrollbar space and the category label is not a visible heading', async () => {
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(css, /html\s*\{[^}]*scrollbar-gutter:\s*stable/s);
+  assert.match(css, /\.panel\s*\{[^}]*width:\s*min\(1100px,\s*100%\)/s);
+  assert.match(css, /\.status\s*\{[^}]*position:\s*fixed/s);
+});
+
+test('power stays behind its dialog, requires confirmation, and resets when dismissed', () => {
+  const { context, elements } = harness();
+  const commands = [];
+  const open = context.element('power-open');
+  const dialog = context.element('power-dialog');
+  const done = context.element('power-done');
+  open.dataset.dialog = 'power-dialog';
+  dialog.id = 'power-dialog';
+  dialog.open = false;
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+    dialog.listeners.close();
+  };
+  done.closest = () => dialog;
+  context.document.querySelectorAll = (selector) => {
+    if (selector === '[data-dialog]') return [open];
+    if (selector === '[data-close-dialog]') return [done];
+    if (selector === '.remote-dialog[open]') return dialog.open ? [dialog] : [];
+    return [];
+  };
+  Object.assign(context, {
+    press: (key) => commands.push(key),
+    setTimeout: () => 1,
+    clearTimeout() {},
+  });
+  context.state.settings.tv_remote = true;
+  context.state.labels.powerOff = 'Power off';
+  vm.runInContext(
+    between('function closeRemoteDialogs()', "// The TV's volume and picture state") +
+      between('// Turning the TV off from a phone', "element('tv-text').addEventListener"),
+    context,
+  );
+  open.listeners.click();
+  assert.equal(dialog.open, true);
+  elements.get('key-power').listeners.click();
+  assert.deepEqual(commands, []);
+  done.listeners.click();
+  assert.equal(dialog.open, false);
+  assert.equal(open.attributes['aria-expanded'], 'false');
+  open.listeners.click();
+  elements.get('key-power').listeners.click();
+  assert.deepEqual(commands, [], 'closing the menu must disarm the previous confirmation');
+  elements.get('key-power').listeners.click();
+  assert.deepEqual(commands, ['power']);
+  assert.equal(dialog.open, false);
+  context.state.tvRemote = 'unavailable';
+  open.listeners.click();
+  assert.equal(dialog.open, false);
 });
 
 test('desktop sidebar and mobile select share categories, selection and persistence', () => {
@@ -322,10 +818,12 @@ function pairingDialogHarness() {
 test('remote keyboard shortcuts leave dialog interaction to the browser', () => {
   let handler;
   let dialogOpen = true;
+  let menuOpen = false;
   const keys = [];
   const context = vm.createContext({
     state: {},
     remoteOpen: true,
+    element: () => ({ hidden: !menuOpen }),
     document: {
       addEventListener: (_name, callback) => {
         handler = callback;
@@ -355,6 +853,9 @@ test('remote keyboard shortcuts leave dialog interaction to the browser', () => 
   handler({ ...event, key: 'ArrowUp' });
   assert.deepEqual(keys, ['up']);
   assert.equal(prevented, true);
+  menuOpen = true;
+  handler({ ...event, key: 'ArrowDown' });
+  assert.deepEqual(keys, ['up'], 'menu arrows must not also navigate the TV');
 });
 
 test('pairing info opens only for paired devices and closes when access ends', async () => {
@@ -452,4 +953,203 @@ test('ordinary settings retain their existing route', async () => {
   vm.runInContext("change('hour_24', true)", context);
   await context.queue;
   assert.equal(calls[0].route, 'api/settings');
+});
+
+test('paired System shortcuts load lazily, block busy changes and allow recovery', async () => {
+  const { context } = harness();
+  const calls = [];
+  const labels = {
+    remoteShortcut: 'Open Luma with',
+    remoteShortcutHelp: 'Choose Off to restore the usual action.',
+    shortcutConflict: 'Button in use',
+    shortcutBlocked: 'Turn off the other remote mapper first',
+    shortcutInactive: 'Start Magic Mapper or choose Off',
+    shortcutUnavailable: 'Check Homebrew Channel',
+  };
+  Object.assign(context, {
+    tab: 'general',
+    state: {
+      labels,
+      system: { shortcut: 'unknown' },
+      choices: {
+        shortcut: [
+          { value: 'off', label: 'Off' },
+          { value: 'lg_channels', label: 'LG Channels' },
+        ],
+      },
+    },
+    call: async (route, { action }) => {
+      assert.equal(route, 'api/action');
+      calls.push(action);
+      return context.state;
+    },
+  });
+  vm.runInContext(
+    between('function choiceControl(', "// The TV's gradient row") +
+      between('function runAction(', '/* ---------- Undo') +
+      between('let shortcutAsked', 'function systemSection()'),
+    context,
+  );
+  const section = () => context.shortcutSection().children[0].children;
+  const select = () => section()[0].querySelector('select');
+  assert.equal(select().disabled, true);
+  await context.queue;
+  assert.deepEqual(calls, []);
+  context.tab = 'system';
+  assert.equal(select().disabled, true);
+  assert.equal(select().children[0].disabled, true);
+  await context.queue;
+  assert.deepEqual(calls, ['shortcut_status']);
+  context.state.system.shortcut = 'busy';
+  assert.equal(select().disabled, true);
+  for (const [status, notice, value] of [
+    ['conflict', labels.shortcutConflict, 'lg_channels'],
+    ['blocked', labels.shortcutBlocked, 'lg_channels'],
+    ['inactive', labels.shortcutInactive, 'off'],
+    ['unavailable', labels.shortcutUnavailable, 'off'],
+  ]) {
+    context.state.system.shortcut = status;
+    const [row, warning, help] = section();
+    const picker = row.querySelector('select');
+    assert.equal(picker.disabled, false);
+    assert.equal(picker.attributes['aria-label'], labels.remoteShortcut);
+    assert.equal(warning.textContent, notice);
+    assert.equal(help.textContent, labels.remoteShortcutHelp);
+    picker.value = JSON.stringify(value);
+    picker.listeners.change();
+    assert.equal(picker.disabled, true);
+    await context.queue;
+    assert.equal(calls.at(-1), 'shortcut_' + value);
+  }
+  context.state.system.shortcut = 'lg_channels';
+  assert.equal(select().children[1].selected, true);
+  assert.equal(section().length, 2);
+});
+
+test('remote button labels cover all TV languages', async () => {
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const key of [
+    'remoteShortcut',
+    'remoteShortcutHelp',
+    'mapperCheck',
+    'mapperSession',
+    'mapperClear',
+    'mapperPython',
+    'mapperInputHook',
+    'mapperBoth',
+    'mapperPaused',
+    'mapperBlocked',
+    'mapperInUse',
+    'mapperPause',
+    'mapperRestore',
+    'mapperRestart',
+    'shortcutConflict',
+    'shortcutBlocked',
+    'shortcutInactive',
+    'shortcutUnavailable',
+    'shortcutRed',
+    'shortcutGreen',
+    'shortcutYellow',
+    'shortcutBlue',
+  ]) {
+    for (const [lang, off] of Object.entries(catalog.stateOff)) {
+      assert.ok(catalog[key][lang]?.trim(), key + ' in ' + lang);
+      if (key === 'remoteShortcutHelp' || key === 'shortcutInactive')
+        assert.ok(catalog[key][lang].includes(off));
+    }
+  }
+});
+
+test('a passive settings poll leaves the remote button picker in place until blur', async () => {
+  const { context } = harness();
+  let poll;
+  const updates = [];
+  Object.assign(context, {
+    tab: 'system',
+    document: { visibilityState: 'visible', activeElement: { name: 'shortcut' } },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => ({ system: { shortcut: 'blue' } }),
+    apply: (result) => updates.push(result.system.shortcut),
+  });
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+  poll();
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, []);
+  context.document.activeElement = null;
+  poll();
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, ['blue']);
+});
+
+test('mapper diagnostics require an explicit check and confirmed startup change', async () => {
+  const { context } = harness();
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  const labels = Object.fromEntries(Object.entries(catalog).map(([key, texts]) => [key, texts.en]));
+  const calls = [];
+  let approved = false;
+  Object.assign(context, {
+    state: { labels, system: { mapper: 'unknown' } },
+    confirm: (copy) => {
+      assert.ok(copy.includes(labels.mapperRestart));
+      return approved;
+    },
+    call: async (route, { action }) => {
+      assert.equal(route, 'api/action');
+      calls.push(action);
+      return context.state;
+    },
+  });
+  vm.runInContext(
+    between('function runAction(', '/* ---------- Undo') +
+      between('function mapperSection()', 'function systemSection()'),
+    context,
+  );
+  for (const status of [
+    'unknown',
+    'busy',
+    'clear',
+    'live-python',
+    'live-inputhook',
+    'live-both',
+    'unavailable',
+    'inuse',
+    'blocked',
+    'python',
+    'inputhook',
+    'both',
+    'paused',
+  ]) {
+    context.state.system.mapper = status;
+    const rows = context.mapperSection().children[0].children;
+    await context.queue;
+    assert.deepEqual(calls, []);
+    const [check, , warning, button] = rows;
+    if (status.startsWith('live-')) assert.ok(rows[1].textContent.includes(labels.mapperSession));
+    assert.equal(check.disabled, status === 'busy');
+    if (!check.disabled) {
+      check.listeners.click();
+      await context.queue;
+      assert.equal(calls.pop(), 'mapper_diagnose');
+    }
+    if (!['python', 'inputhook', 'both', 'paused'].includes(status)) {
+      assert.equal(button, undefined);
+      continue;
+    }
+    assert.equal(warning.textContent, labels.mapperRestart);
+    approved = false;
+    button.listeners.click();
+    await context.queue;
+    assert.deepEqual(calls, []);
+    approved = true;
+    button.listeners.click();
+    assert.equal(check.disabled, true);
+    await context.queue;
+    assert.equal(calls.pop(), status === 'paused' ? 'mapper_restore' : `mapper_pause-${status}`);
+  }
 });

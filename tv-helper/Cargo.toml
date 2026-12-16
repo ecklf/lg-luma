@@ -18,3 +18,4 @@ webos = ["dep:libc"]
 libc = { version = "0.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+magic-mapper-webos = "0.1"

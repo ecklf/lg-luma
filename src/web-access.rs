@@ -139,11 +139,10 @@ pub enum Event {
     /// The complete editable settings after an accepted change.
     Settings(u64, Settings),
     Paired(String),
-    /// The page asks for Luma's Home as it looks now. `known` is the fingerprint of the
-    /// picture the server already has; an unchanged scene is answered without drawing.
+    /// Ask SDL for the current safe preview source. An unchanged Luma scene needs no drawing.
     Preview {
         known: Option<u64>,
-        reply: mpsc::Sender<Result<Frame, String>>,
+        reply: mpsc::Sender<Result<Preview, String>>,
     },
     /// One sheet of app tiles (see `view::app_sheet`), drawn unless `known` is still current.
     AppSheet {
@@ -163,7 +162,7 @@ pub enum Event {
     },
     /// Removes one of the owner's own photos from the gallery.
     DeletePhoto(String),
-    /// A System action: "refresh", "reset_icons", "update", "tv_input" or "tv_input_status".
+    /// An allowlisted System action from a paired device.
     Action(String),
     /// A remote button pressed on the page (see `known_key`).
     Key(&'static str),
@@ -213,6 +212,16 @@ pub struct Frame {
     pub image: Option<image::RgbaImage>,
 }
 
+/// SDL decides the source and privacy gate. The HTTP worker performs TV capture.
+pub enum Preview {
+    Luma(Frame),
+    Display,
+}
+
+#[cfg(test)]
+#[path = "web-preview-tests.rs"]
+mod preview_tests;
+
 struct Pin {
     code: String,
     attempts: u32,
@@ -239,6 +248,8 @@ struct Shared {
     catalog: Catalog,
     /// The last preview, encoded once and served until the scene changes.
     preview: Option<Picture>,
+    display_attempt: Option<Instant>,
+    display_error: Option<String>,
     /// An arrangement or input change from the page the launcher has not applied yet.
     arranging: bool,
     inputting: bool,
@@ -257,6 +268,8 @@ struct Picture {
     jpeg: Arc<Vec<u8>>,
     /// When the launcher last confirmed this is still the scene.
     checked: Instant,
+    display: bool,
+    captured: Instant,
 }
 
 pub struct Service {
@@ -347,12 +360,19 @@ impl Service {
         }
         if shared.catalog.tv_remote != catalog.tv_remote {
             shared.catalog.tv_remote = catalog.tv_remote;
+            shared.preview = None;
+        }
+        if shared.catalog.tv_remote_error != catalog.tv_remote_error {
+            shared.catalog.tv_remote_error = catalog.tv_remote_error.clone();
         }
         if shared.catalog.widgets != catalog.widgets {
             shared.catalog.widgets = catalog.widgets.clone();
         }
         // A change from the phone stays authoritative until the launcher has applied it.
         if shared.revision == shared.acknowledged && shared.settings != *settings {
+            if shared.settings.tv_remote != settings.tv_remote {
+                shared.preview = None;
+            }
             shared.settings = settings.clone();
         }
         if enabled == self.enabled && pairing == self.pairing {
@@ -804,6 +824,17 @@ struct Context {
 }
 
 impl Context {
+    fn display_authorized(&self) -> bool {
+        let shared = self.shared.lock().unwrap();
+        shared.settings.tv_remote
+            && shared.catalog.tv_remote == crate::tv_remote::Status::Ready
+            && shared
+                .connections
+                .get(&self.peer)
+                .and_then(|connection| connection.device.as_deref())
+                .is_some_and(|id| shared.authorized(self.epoch, id))
+    }
+
     fn send(&self, event: Event) -> Result<(), String> {
         let shared = self.shared.lock().unwrap();
         let id = shared
@@ -990,7 +1021,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 );
             };
             if api == "tv-status" {
-                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote});
+                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote, "error": shared.catalog.tv_remote_error});
                 drop(shared);
                 return json(stream, "200 OK", &status);
             }
@@ -1057,6 +1088,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
             "/app.js" => (
                 "text/javascript; charset=utf-8",
                 include_bytes!("../assets/web-access/app.js"),
+            ),
+            "/pip.js" => (
+                "text/javascript; charset=utf-8",
+                include_bytes!("../assets/web-access/pip.js"),
             ),
             "/luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
             "/manifest.webmanifest" => (
@@ -1195,6 +1230,23 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
 /// wait. An unchanged scene is confirmed without drawing; a changed one is encoded here, off the
 /// launcher's thread.
 fn picture(context: &Context) -> Result<Picture, String> {
+    picture_with(context, crate::platform::capture_display)
+}
+
+fn picture_with(
+    context: &Context,
+    capture: impl FnOnce() -> Result<Vec<u8>, String>,
+) -> Result<Picture, String> {
+    if !context.display_authorized() {
+        let mut shared = context.shared.lock().unwrap();
+        if shared
+            .preview
+            .as_ref()
+            .is_some_and(|picture| picture.display)
+        {
+            shared.preview = None;
+        }
+    }
     let fresh = |cached: &Option<Picture>| {
         cached
             .as_ref()
@@ -1210,15 +1262,80 @@ fn picture(context: &Context) -> Result<Picture, String> {
     if let Some(picture) = fresh(&cached) {
         return Ok(picture);
     }
-    let (reply, answer) = mpsc::channel();
-    let request = Event::Preview {
-        known: cached.as_ref().map(|picture| picture.key),
-        reply,
+    let source = preview_source(context, cached.as_ref().map(|picture| picture.key))?;
+    let frame = match source {
+        Preview::Luma(frame) => frame,
+        Preview::Display => {
+            if !context.display_authorized() {
+                return Err("Full Control is not ready".into());
+            }
+            // Confirm the source on SDL at PREVIEW_CHECK cadence, but capture at most once
+            // per second across all clients. No continuous work when nobody is watching.
+            if let Some(picture) = &cached
+                && picture.display
+                && picture.captured.elapsed() < Duration::from_secs(1)
+            {
+                let picture = Picture {
+                    checked: Instant::now(),
+                    ..picture.clone()
+                };
+                context.shared.lock().unwrap().preview = Some(picture.clone());
+                return Ok(picture);
+            }
+            {
+                let mut shared = context.shared.lock().unwrap();
+                if shared
+                    .display_attempt
+                    .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+                {
+                    return Err(shared
+                        .display_error
+                        .clone()
+                        .unwrap_or_else(|| "Display capture retrying".into()));
+                }
+                shared.display_attempt = Some(Instant::now());
+            }
+            let jpeg = match capture() {
+                Ok(jpeg) => {
+                    context.shared.lock().unwrap().display_error = None;
+                    jpeg
+                }
+                Err(error) => {
+                    let error: String = error
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(1024)
+                        .collect();
+                    context.shared.lock().unwrap().display_error = Some(error.clone());
+                    return Err(error);
+                }
+            };
+            // A private Luma page, app transition or Full Control change during capture
+            // invalidates its pixels. The delivery rechecks the paired device's grant too.
+            match preview_source(context, None)? {
+                Preview::Luma(frame) => frame,
+                Preview::Display => {
+                    if !context.display_authorized() {
+                        return Err("Full Control is not ready".into());
+                    }
+                    use std::hash::{Hash, Hasher};
+                    let mut hash = std::collections::hash_map::DefaultHasher::new();
+                    "display".hash(&mut hash);
+                    jpeg.hash(&mut hash);
+                    let picture = Picture {
+                        key: hash.finish(),
+                        on_screen: false,
+                        display: true,
+                        jpeg: Arc::new(jpeg),
+                        checked: Instant::now(),
+                        captured: Instant::now(),
+                    };
+                    context.shared.lock().unwrap().preview = Some(picture.clone());
+                    return Ok(picture);
+                }
+            }
+        }
     };
-    context.send(request)?;
-    let frame = answer
-        .recv_timeout(Duration::from_secs(6))
-        .map_err(|_| "The TV is busy".to_owned())??;
     let picture = match (frame.image, cached) {
         (Some(image), _) => {
             let jpeg = Arc::new(encode(&image)?);
@@ -1227,9 +1344,11 @@ fn picture(context: &Context) -> Result<Picture, String> {
                 on_screen: frame.on_screen,
                 jpeg,
                 checked: Instant::now(),
+                display: false,
+                captured: Instant::now(),
             }
         }
-        (None, Some(picture)) if picture.key == frame.key => Picture {
+        (None, Some(picture)) if !picture.display && picture.key == frame.key => Picture {
             checked: Instant::now(),
             ..picture
         },
@@ -1237,6 +1356,15 @@ fn picture(context: &Context) -> Result<Picture, String> {
     };
     context.shared.lock().unwrap().preview = Some(picture.clone());
     Ok(picture)
+}
+
+fn preview_source(context: &Context, known: Option<u64>) -> Result<Preview, String> {
+    let (reply, answer) = mpsc::channel();
+    let request = Event::Preview { known, reply };
+    context.send(request)?;
+    answer
+        .recv_timeout(Duration::from_secs(6))
+        .map_err(|_| "The TV is busy".to_owned())?
 }
 
 /// Draws or confirms one sheet during this connection's capture turn.
@@ -1268,6 +1396,8 @@ fn sheet_picture(context: &Context, page: usize) -> Result<Picture, (&'static st
             on_screen: true,
             jpeg: Arc::new(encode(&image).map_err(|error| busy(&error))?),
             checked: Instant::now(),
+            display: false,
+            captured: Instant::now(),
         },
         (None, Some(picture)) if picture.key == frame.key => picture,
         (None, _) => return Err(busy("Try again")),
@@ -1637,6 +1767,76 @@ fn send_text(
     json(stream, "200 OK", &serde_json::json!({}))
 }
 
+fn valid_system_action(action: &str, mapper: &str) -> bool {
+    match action {
+        "mapper_diagnose" => return mapper != "busy",
+        "mapper_pause-python" => return mapper == "python",
+        "mapper_pause-inputhook" => return mapper == "inputhook",
+        "mapper_pause-both" => return mapper == "both",
+        "mapper_restore" => return mapper == "paused",
+        _ => {}
+    }
+    matches!(
+        action,
+        "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status" | "shortcut_status"
+    ) || action.strip_prefix("shortcut_").is_some_and(|button| {
+        crate::web_settings::SHORTCUT_OPTIONS
+            .iter()
+            .any(|&(key, _)| key == button)
+    })
+}
+
+#[test]
+fn shortcut_actions_accept_only_status_and_picker_options() {
+    assert!(valid_system_action("shortcut_status", "unknown"));
+    for (key, _) in crate::web_settings::SHORTCUT_OPTIONS {
+        assert!(valid_system_action(&format!("shortcut_{key}"), "unknown"));
+    }
+    for action in [
+        "shortcut_",
+        "shortcut_home",
+        "shortcut_busy",
+        "shortcut_conflict",
+        "shortcut_off extra",
+        "shortcut_red/blue",
+    ] {
+        assert!(!valid_system_action(action, "unknown"));
+    }
+}
+
+#[test]
+fn mapper_actions_require_a_matching_check() {
+    for status in [
+        "unknown",
+        "busy",
+        "unavailable",
+        "clear",
+        "blocked",
+        "inuse",
+        "python",
+        "inputhook",
+        "both",
+        "paused",
+    ] {
+        assert_eq!(
+            valid_system_action("mapper_diagnose", status),
+            status != "busy"
+        );
+        assert!(!valid_system_action("mapper_pause", status));
+        for expected in ["python", "inputhook", "both"] {
+            assert_eq!(
+                valid_system_action(&format!("mapper_pause-{expected}"), status),
+                status == expected
+            );
+        }
+        assert_eq!(
+            valid_system_action("mapper_restore", status),
+            status == "paused"
+        );
+        assert!(!valid_system_action("mapper_delete", status));
+    }
+}
+
 /// Runs a System action on the TV, like pressing the same row in Settings › System.
 fn system_action(
     stream: &mut TcpStream,
@@ -1659,9 +1859,9 @@ fn system_action(
             "Reload the page.",
         );
     };
-    if !matches!(
-        action.as_str(),
-        "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status"
+    if !valid_system_action(
+        &action,
+        &context.shared.lock().unwrap().catalog.system.mapper,
     ) {
         return refuse(
             stream,
@@ -1977,6 +2177,14 @@ fn preview(
         if device(request, &context.shared.lock().unwrap()).is_none() {
             return unpaired(stream, context);
         }
+        if picture.display && !context.display_authorized() {
+            return refuse(
+                stream,
+                context,
+                "503 Service Unavailable",
+                "Full Control is not ready",
+            );
+        }
         if Some(picture.key) != shown {
             break picture;
         }
@@ -1990,8 +2198,8 @@ fn preview(
         "200 OK",
         "image/jpeg",
         &format!(
-            "X-Luma-Frame: {}\r\nX-Luma-On-Screen: {}\r\n",
-            picture.key, picture.on_screen
+            "X-Luma-Frame: {}\r\nX-Luma-On-Screen: {}\r\nX-Luma-Display: {}\r\n",
+            picture.key, picture.on_screen, picture.display
         ),
         &picture.jpeg,
     )

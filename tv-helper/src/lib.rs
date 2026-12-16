@@ -1,8 +1,12 @@
 //! Privileged, bounded TV operations. Shared with Luma for its already-root Home process.
 //! No SDL, image decoding, browser engine, or persistent daemon is needed by the helper.
+pub mod capture;
 pub mod files;
 pub mod home;
 pub mod input;
+pub mod shortcut;
+#[cfg(unix)]
+pub mod shortcut_setting;
 pub mod system;
 pub mod uninstall;
 

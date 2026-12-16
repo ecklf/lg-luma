@@ -243,6 +243,8 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
+    Mapper(String),
+    Shortcut(String),
     Recent {
         generation: u64,
         command: crate::recents::Command,
@@ -259,6 +261,8 @@ pub enum Response {
         id: String,
         result: Result<(), String>,
     },
+    Mapper(Result<String, String>),
+    Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
@@ -307,6 +311,7 @@ impl Platform {
         }
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
+            let mut desktop_shortcut = String::from("off");
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut desktop_recents = if webos {
@@ -442,6 +447,19 @@ impl Platform {
                         };
                         Response::Launched { id, result }
                     }
+                    Request::Mapper(action) => Response::Mapper(if webos {
+                        mapper_diagnostic(&action)
+                    } else {
+                        Ok("clear".into())
+                    }),
+                    Request::Shortcut(button) => Response::Shortcut(if webos {
+                        remote_shortcut(&button)
+                    } else {
+                        if button != "status" {
+                            desktop_shortcut = button;
+                        }
+                        Ok(desktop_shortcut.clone())
+                    }),
                     Request::TvInput(request) => Response::TvInput {
                         request,
                         result: if webos {
@@ -579,6 +597,58 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
         }
         .to_owned()],
     )?;
+    helper_setting(command, "registered")?
+        .as_bool()
+        .ok_or_else(|| "Invalid TV input status".into())
+}
+
+fn mapper_diagnostic(action: &str) -> Result<String, String> {
+    if !matches!(
+        action,
+        "diagnose" | "pause-python" | "pause-inputhook" | "pause-both" | "restore"
+    ) {
+        return Err("Invalid mapper action".into());
+    }
+    let command = helper_command("shortcut-setting", &[action.to_owned()])?;
+    helper_setting(command, "button")?
+        .as_str()
+        .filter(|v| {
+            matches!(
+                *v,
+                "clear"
+                    | "live-python"
+                    | "live-inputhook"
+                    | "live-both"
+                    | "python"
+                    | "inputhook"
+                    | "both"
+                    | "paused"
+                    | "blocked"
+                    | "inuse"
+            )
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid mapper response".into())
+}
+
+fn remote_shortcut(button: &str) -> Result<String, String> {
+    let valid = |value: &str| {
+        crate::web_settings::SHORTCUT_OPTIONS
+            .iter()
+            .any(|&(key, _)| key == value)
+    };
+    if button != "status" && !valid(button) {
+        return Err("Invalid remote shortcut".into());
+    }
+    let command = helper_command("shortcut-setting", &[button.to_owned()])?;
+    helper_setting(command, "button")?
+        .as_str()
+        .filter(|v| matches!(*v, "conflict" | "blocked" | "inactive") || valid(v))
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid shortcut status".into())
+}
+
+fn helper_setting(command: String, field: &str) -> Result<Value, String> {
     let payload = json!({"command": command});
     // Up to three EIM calls of at most 4 s each: longer than the default Luna timeout.
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
@@ -589,9 +659,7 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
     );
     #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
     let envelope = raw_call("luna://org.webosbrew.hbchannel.service/exec", &payload);
-    inventory_payload(&envelope.and_then(checked_response)?, "registered")?
-        .as_bool()
-        .ok_or_else(|| "Invalid TV input status".into())
+    inventory_payload(&envelope.and_then(checked_response)?, field)
 }
 
 /// Protect launcher identities and vendor system namespaces, never titles.
@@ -752,6 +820,71 @@ pub fn read_app_icons(source: &app_artwork::Source) -> Result<Vec<Vec<u8>>, Stri
                 .collect()
         })
         .collect()
+}
+
+/// Called only on a paired preview worker, never on SDL. Keep display pixels out of logs.
+pub fn capture_display() -> Result<Vec<u8>, String> {
+    if !cfg!(all(
+        feature = "webos",
+        target_os = "linux",
+        target_arch = "arm"
+    )) {
+        return Err("Display capture requires an ARM webOS build".into());
+    }
+    let reply = if luma_tv_helper::system::System::uid(&luma_tv_helper::system::Tv) == 0 {
+        luma_tv_helper::capture::display(&luma_tv_helper::system::Tv)?
+    } else {
+        let command = helper_command("capture-display", &[])?;
+        // Do not use call(): its generic error logger could print captured pixel data.
+        let envelope = raw_call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            &json!({"command": command}),
+        )?;
+        command_reply(&envelope).map_err(|_| {
+            format!(
+                "Display capture helper failed: {}",
+                output_excerpt(
+                    envelope["stderrString"]
+                        .as_str()
+                        .unwrap_or("No helper diagnostic")
+                )
+            )
+        })?
+    };
+    display_jpeg(&reply)
+}
+
+fn display_jpeg(reply: &Value) -> Result<Vec<u8>, String> {
+    let hex = reply["jpeg"]
+        .as_str()
+        .ok_or("Missing display capture JPEG")?;
+    if hex.len() % 2 != 0 || hex.len() / 2 > luma_tv_helper::capture::MAX_JPEG {
+        return Err("Display capture exceeds its size limit".into());
+    }
+    let bytes: Vec<u8> = hex
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let digit = |b: u8| {
+                (b as char)
+                    .to_digit(16)
+                    .ok_or("Invalid display capture encoding")
+            };
+            Ok((digit(pair[0])? * 16 + digit(pair[1])?) as u8)
+        })
+        .collect::<Result<_, String>>()?;
+    use image::ImageDecoder;
+    let decoder = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes))
+        .map_err(|_| "Invalid display capture JPEG")?;
+    if decoder.dimensions()
+        != (
+            luma_tv_helper::capture::WIDTH,
+            luma_tv_helper::capture::HEIGHT,
+        )
+    {
+        return Err("Unexpected display capture dimensions".into());
+    }
+    Ok(bytes)
 }
 
 fn output_excerpt(output: &str) -> String {
@@ -995,6 +1128,31 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
 #[cfg(test)]
 mod update_argument_tests {
     use super::*;
+
+    #[test]
+    fn display_jpegs_are_bounded_and_require_the_fixed_capture_dimensions() {
+        let jpeg = |width, height| {
+            let image = image::RgbImage::new(width, height);
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+                .encode_image(&image)
+                .unwrap();
+            let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            (bytes, json!({"jpeg": hex}))
+        };
+        let (bytes, reply) = jpeg(1024, 576);
+        assert_eq!(display_jpeg(&reply).unwrap(), bytes);
+        assert!(display_jpeg(&jpeg(1920, 1080).1).is_err());
+        for reply in [
+            json!({}),
+            json!({"jpeg": "f"}),
+            json!({"jpeg": "xx"}),
+            json!({"jpeg": "ffd8ffd9"}),
+            json!({"jpeg": "00".repeat(luma_tv_helper::capture::MAX_JPEG + 1)}),
+        ] {
+            assert!(display_jpeg(&reply).is_err());
+        }
+    }
 
     #[test]
     fn installer_variables_are_escaped_and_printf_formats_are_preserved() {

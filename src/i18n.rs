@@ -897,6 +897,13 @@ mod tests {
         assert_eq!(Language::Bg.date(now), "СРЯДА, 21 ОКТОМВРИ");
         assert_eq!(Language::Bg.clock(now, true, false), "20:41");
         assert_eq!(Language::Bg.clock(now, false, true), "8:41:00 сл.об.");
+        assert_eq!(Language::Uk.date(now), "СЕРЕДА, 21 ЖОВТНЯ");
+        assert_eq!(Language::Uk.clock(now, true, false), "20:41");
+        assert_eq!(Language::Uk.clock(now, false, true), "8:41:00 пп");
+        assert_eq!(
+            Language::Uk.clock(now.replace_hour(8).unwrap(), false, false),
+            "8:41 дп"
+        );
         assert_eq!(Language::Zh.clock(now, false, false), "下午8:41");
         assert_eq!(Language::Zh.clock(now, false, true), "下午8:41:00");
         assert_eq!(Language::En.clock(now, true, false), "20:41");
