@@ -85,9 +85,8 @@ fn a_connection_the_tv_closed_is_noticed_before_the_next_press() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (peer, _) = listener.accept().unwrap();
-    let socket = Socket {
-        reader: std::io::BufReader::new(stream.try_clone().unwrap()),
-        stream,
+    let mut socket = Socket {
+        reader: std::io::BufReader::new(Transport::Plain(stream)),
     };
     assert!(socket.idle_and_open());
 
@@ -149,7 +148,11 @@ fn accept(listener: &TcpListener) -> (std::net::TcpStream, BufReader<std::net::T
 }
 
 /// One masked client frame, as text.
-fn receive(reader: &mut BufReader<std::net::TcpStream>) -> serde_json::Value {
+fn receive(reader: &mut impl Read) -> serde_json::Value {
+    serde_json::from_str(&receive_text(reader)).unwrap()
+}
+
+fn receive_text(reader: &mut impl Read) -> String {
     let mut head = [0; 2];
     reader.read_exact(&mut head).unwrap();
     let length = match head[1] & 0x7f {
@@ -167,10 +170,10 @@ fn receive(reader: &mut BufReader<std::net::TcpStream>) -> serde_json::Value {
     for (index, byte) in payload.iter_mut().enumerate() {
         *byte ^= mask[index % 4];
     }
-    serde_json::from_slice(&payload).unwrap()
+    String::from_utf8(payload).unwrap()
 }
 
-fn reply(mut stream: &std::net::TcpStream, message: &serde_json::Value) {
+fn reply(mut stream: impl Write, message: &serde_json::Value) {
     let text = message.to_string();
     let mut frame = vec![0x81];
     if text.len() < 126 {
@@ -181,6 +184,207 @@ fn reply(mut stream: &std::net::TcpStream, message: &serde_json::Value) {
     }
     frame.extend_from_slice(text.as_bytes());
     stream.write_all(&frame).unwrap();
+}
+
+fn tls_config(protocol: &'static rustls::SupportedProtocolVersion) -> Arc<rustls::ServerConfig> {
+    let certificate = rustls::pki_types::CertificateDer::from(
+        include_bytes!("../tests/fixtures/ssap/localhost-cert.der").to_vec(),
+    );
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(
+        include_bytes!("../tests/fixtures/ssap/localhost-key.der").to_vec(),
+    );
+    Arc::new(
+        rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_protocol_versions(&[protocol])
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], key.into())
+        .unwrap(),
+    )
+}
+
+fn accept_tls(
+    listener: &TcpListener,
+    config: Arc<rustls::ServerConfig>,
+) -> BufReader<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>> {
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    stream.set_write_timeout(Some(TIMEOUT)).unwrap();
+    let mut reader = BufReader::new(rustls::StreamOwned::new(
+        rustls::ServerConnection::new(config).unwrap(),
+        stream,
+    ));
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+    }
+    reader
+        .get_mut()
+        .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+        .unwrap();
+    reader
+}
+
+#[test]
+fn secure_remote_prompts_registers_and_controls_over_both_tls_versions() {
+    for protocol in [&rustls::version::TLS13, &rustls::version::TLS12] {
+        let (listener, address, key) = fake_tv();
+        let endpoints = Box::leak(Box::new([Endpoint {
+            address,
+            secure: true,
+        }]));
+        let config = tls_config(protocol);
+        let tv = thread::spawn(move || {
+            let mut control = accept_tls(&listener, config.clone());
+            assert_eq!(receive(&mut control)["type"], "register");
+            reply(
+                control.get_mut(),
+                &serde_json::json!({
+                    "type": "response", "id": "register", "payload": { "pairingType": "PROMPT" }
+                }),
+            );
+            reply(
+                control.get_mut(),
+                &serde_json::json!({
+                    "type": "registered", "id": "register", "payload": { "client-key": "test-key" }
+                }),
+            );
+            let request = receive(&mut control);
+            assert!(
+                request["uri"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("getPointerInputSocket")
+            );
+            reply(
+                control.get_mut(),
+                &serde_json::json!({
+                    "type": "response", "id": request["id"],
+                    "payload": { "socketPath": "wss://203.0.113.1:3001/resources/pointer" }
+                }),
+            );
+            // Despite the returned remote host, the pointer stays on this local TLS listener.
+            let mut pointer = accept_tls(&listener, config);
+            assert_eq!(receive_text(&mut pointer), "type:button\nname:UP\n\n");
+            let request = receive(&mut control);
+            assert_eq!(request["uri"], "ssap://audio/getVolume");
+            reply(
+                control.get_mut(),
+                &serde_json::json!({
+                    "type": "response", "id": request["id"], "payload": { "volume": 20, "mute": true }
+                }),
+            );
+            let request = receive(&mut control);
+            reply(
+                control.get_mut(),
+                &serde_json::json!({
+                    "type": "response", "id": request["id"], "payload": { "state": "Active" }
+                }),
+            );
+        });
+        let mut service = Service::with_endpoints(endpoints, key.clone(), true);
+        service.set_enabled(true);
+        assert_eq!(next_status(&service), Status::Confirm);
+        assert_eq!(next_status(&service), Status::Ready);
+        assert_eq!(std::fs::read_to_string(&key).unwrap(), "test-key");
+        service.send(Command::Button("UP"), None);
+        let (send, receive) = mpsc::channel();
+        service.send(Command::Read(send), None);
+        let reading = receive.recv_timeout(TIMEOUT).unwrap();
+        assert_eq!(reading.volume, 20);
+        assert!(reading.muted);
+        tv.join().unwrap();
+        let _ = std::fs::remove_file(key);
+    }
+}
+
+#[test]
+fn unavailable_secure_port_falls_back_to_legacy_plain_remote() {
+    let (listener, address, key) = fake_tv();
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_address = Box::leak(closed.local_addr().unwrap().to_string().into_boxed_str());
+    drop(closed);
+    let endpoints = Box::leak(Box::new([
+        Endpoint {
+            address: closed_address,
+            secure: true,
+        },
+        Endpoint {
+            address,
+            secure: false,
+        },
+    ]));
+    let tv = thread::spawn(move || {
+        let (control, mut reader) = accept(&listener);
+        assert_eq!(receive(&mut reader)["type"], "register");
+        reply(
+            &control,
+            &serde_json::json!({
+                "type": "registered", "id": "register", "payload": { "client-key": "legacy" }
+            }),
+        );
+        let request = receive(&mut reader);
+        reply(
+            &control,
+            &serde_json::json!({
+                "type": "response", "id": request["id"], "payload": { "socketPath": "ws://tv:3000/pointer" }
+            }),
+        );
+        let (_pointer, mut reader) = accept(&listener);
+        assert_eq!(receive_text(&mut reader), "type:button\nname:HOME\n\n");
+    });
+    let mut service = Service::with_endpoints(endpoints, key.clone(), true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Ready);
+    service.send(Command::Button("HOME"), None);
+    tv.join().unwrap();
+    let _ = std::fs::remove_file(key);
+}
+
+#[test]
+fn denied_secure_pairing_never_retries_on_the_plain_port() {
+    let (listener, address, key) = fake_tv();
+    let fallback = TcpListener::bind("127.0.0.1:0").unwrap();
+    let plain = Box::leak(fallback.local_addr().unwrap().to_string().into_boxed_str());
+    let endpoints = Box::leak(Box::new([
+        Endpoint {
+            address,
+            secure: true,
+        },
+        Endpoint {
+            address: plain,
+            secure: false,
+        },
+    ]));
+    let tv = thread::spawn(move || {
+        let mut control = accept_tls(&listener, tls_config(&rustls::version::TLS13));
+        assert_eq!(receive(&mut control)["type"], "register");
+        reply(
+            control.get_mut(),
+            &serde_json::json!({
+                "type": "error", "id": "register", "error": "403 denied"
+            }),
+        );
+    });
+    let mut service = Service::with_endpoints(endpoints, key.clone(), true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Denied);
+    fallback.set_nonblocking(true).unwrap();
+    assert!(fallback.accept().is_err());
+    tv.join().unwrap();
+    let _ = std::fs::remove_file(key);
+}
+
+#[test]
+fn tv_transport_rejects_non_loopback_peers_before_connecting() {
+    for secure in [true, false] {
+        assert!(Transport::connect("192.0.2.1:3001".parse().unwrap(), secure, TIMEOUT).is_err());
+    }
 }
 
 fn fake_tv() -> (TcpListener, &'static str, std::path::PathBuf) {

@@ -1,5 +1,5 @@
 //! Whole-TV remote control for the companion page, through the TV's own remote-app interface
-//! (SSAP on ws://127.0.0.1:3000), the same way LG's remote apps work.
+//! (SSAP on wss://127.0.0.1:3001, with ws://127.0.0.1:3000 for older firmware).
 //!
 //! The first connection asks the TV to show its "Allow?" prompt, which someone has to accept with
 //! the TV remote; the TV then hands out a client key that is kept next to Luma's preferences. With
@@ -7,7 +7,6 @@
 //! here runs unless the owner turns "Control the whole TV" on.
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -17,8 +16,26 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[path = "tv-remote-transport.rs"]
+mod transport;
+use transport::Transport;
 
-const ADDRESS: &str = "127.0.0.1:3000";
+#[derive(Clone, Copy)]
+struct Endpoint {
+    address: &'static str,
+    secure: bool,
+}
+
+const ENDPOINTS: &[Endpoint] = &[
+    Endpoint {
+        address: "127.0.0.1:3001",
+        secure: true,
+    },
+    Endpoint {
+        address: "127.0.0.1:3000",
+        secure: false,
+    },
+];
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// How often an unreachable remote interface is tried again while the switch is on.
 const RETRY: Duration = Duration::from_secs(15);
@@ -71,7 +88,7 @@ pub enum Status {
     Confirm,
     Ready,
     Denied,
-    /// This TV has no remote-app interface Luma can reach.
+    /// The remote-app interface is currently unreachable, not necessarily unsupported.
     Unavailable,
 }
 
@@ -126,14 +143,26 @@ pub struct Service {
 
 impl Service {
     pub fn new(preferences: &Path, available: bool) -> Self {
-        Self::at(
-            ADDRESS,
+        Self::with_endpoints(
+            ENDPOINTS,
             preferences.with_file_name("tv-remote-key"),
             available,
         )
     }
 
+    #[cfg(test)]
     fn at(address: &'static str, key_path: PathBuf, available: bool) -> Self {
+        Self::with_endpoints(
+            Box::leak(Box::new([Endpoint {
+                address,
+                secure: false,
+            }])),
+            key_path,
+            available,
+        )
+    }
+
+    fn with_endpoints(endpoints: &'static [Endpoint], key_path: PathBuf, available: bool) -> Self {
         let (sender, commands) = mpsc::sync_channel(QUEUE);
         let (status, receiver) = mpsc::channel();
         let wanted = Arc::new(AtomicBool::new(false));
@@ -142,7 +171,7 @@ impl Service {
             .name("luma-tv-remote".into())
             .spawn(move || {
                 Worker {
-                    address,
+                    endpoints,
                     key_path: &key_path,
                     available,
                     status: &status,
@@ -188,7 +217,7 @@ pub fn button(name: &str) -> Option<&'static str> {
 }
 
 struct Worker<'a> {
-    address: &'static str,
+    endpoints: &'static [Endpoint],
     key_path: &'a Path,
     available: bool,
     status: &'a mpsc::Sender<Status>,
@@ -252,18 +281,33 @@ impl Worker<'_> {
     /// Opens a session with the saved key. A prompt shown on the TV meanwhile is reported, and
     /// so is how it ended. A refusal by the owner is final until the switch is turned on again.
     fn open(&mut self) -> Result<(), Failure> {
-        let mut prompted = false;
-        let status = self.status;
-        let opened = Session::open(self.address, self.key_path, &mut || {
-            // Shown at once, while the owner can still answer on the TV.
-            prompted = true;
-            let _ = status.send(Status::Confirm);
-        });
-        if prompted {
-            self.current = Status::Confirm;
+        let mut errors = Vec::new();
+        for endpoint in self.endpoints {
+            let mut prompted = false;
+            let status = self.status;
+            let opened = Session::open(*endpoint, self.key_path, &mut || {
+                prompted = true;
+                let _ = status.send(Status::Confirm);
+            });
+            if prompted {
+                self.current = Status::Confirm;
+            }
+            match opened {
+                Ok(session) => {
+                    self.session = Some(session);
+                    return Ok(());
+                }
+                // Never bypass an owner's refusal, or open another Allow prompt.
+                Err(error @ Failure::Denied) => return Err(error),
+                Err(error) if prompted => return Err(error),
+                Err(Failure::Other(error)) => errors.push(format!(
+                    "{}://{}: {error}",
+                    if endpoint.secure { "wss" } else { "ws" },
+                    endpoint.address,
+                )),
+            }
         }
-        self.session = Some(opened?);
-        Ok(())
+        Err(Failure::Other(errors.join("; ")))
     }
 
     fn connect(&mut self) -> bool {
@@ -382,8 +426,12 @@ struct Session {
 
 impl Session {
     /// Registers with the saved key; `prompted` runs when the TV shows its Allow prompt.
-    fn open(address: &str, key_path: &Path, prompted: &mut dyn FnMut()) -> Result<Self, Failure> {
-        let mut control = Socket::connect(address, "/")?;
+    fn open(
+        endpoint: Endpoint,
+        key_path: &Path,
+        prompted: &mut dyn FnMut(),
+    ) -> Result<Self, Failure> {
+        let mut control = Socket::connect_to(endpoint, "/")?;
         let saved = std::fs::read_to_string(key_path).ok();
         let mut payload = serde_json::json!({
             "forcePairing": false,
@@ -406,7 +454,9 @@ impl Session {
                 .to_string(),
         )?;
         control
-            .stream
+            .reader
+            .get_mut()
+            .tcp()
             .set_read_timeout(Some(PROMPT_TIME))
             .map_err(|e| e.to_string())?;
         loop {
@@ -435,7 +485,9 @@ impl Session {
             }
         }
         control
-            .stream
+            .reader
+            .get_mut()
+            .tcp()
             .set_read_timeout(Some(TIMEOUT))
             .map_err(|e| e.to_string())?;
         let mut session = Self {
@@ -450,7 +502,9 @@ impl Session {
         let socket = reply["payload"]["socketPath"]
             .as_str()
             .ok_or_else(|| Failure::Other("No pointer input socket".into()))?;
-        session.pointer = Some(Socket::connect(address, &socket_path(socket))?);
+        // Keep the pointer connection on the selected local transport. Never follow
+        // a TV-supplied hostname onto the LAN, or downgrade a secure session.
+        session.pointer = Some(Socket::connect_to(endpoint, &socket_path(socket))?);
         Ok(session)
     }
 
@@ -479,7 +533,7 @@ impl Session {
     }
 
     fn run(&mut self, command: &Command) -> Result<(), Run> {
-        let pointer_open = self.pointer.as_ref().is_some_and(Socket::idle_and_open);
+        let pointer_open = self.pointer.as_mut().is_some_and(Socket::idle_and_open);
         if !self.control.idle_and_open() || !pointer_open {
             return Err(Run::Unsent("Remote interface connection went stale".into()));
         }
@@ -554,7 +608,7 @@ fn reading(audio: &serde_json::Value, power: &serde_json::Value) -> Reading {
 }
 
 /// The pointer socket's path on the local interface; the TV may name its network address or
-/// the TLS port, but locally the plain port serves the same path.
+/// the TLS port; retain only the path and use the selected loopback transport.
 fn socket_path(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     match rest.find('/') {
@@ -569,31 +623,32 @@ fn save_key(path: &Path, key: &str) -> Result<(), String> {
 
 /// A minimal WebSocket client: text frames, masked as clients must, with ping replies.
 struct Socket {
-    stream: TcpStream,
-    reader: BufReader<TcpStream>,
+    reader: BufReader<Transport>,
 }
 
 impl Socket {
+    #[cfg(test)]
     fn connect(address: &str, path: &str) -> Result<Self, String> {
-        let stream = TcpStream::connect_timeout(
-            &address.parse().map_err(|_| "Invalid address".to_owned())?,
+        Self::connect_at(address, false, path)
+    }
+
+    fn connect_to(endpoint: Endpoint, path: &str) -> Result<Self, String> {
+        Self::connect_at(endpoint.address, endpoint.secure, path)
+    }
+
+    fn connect_at(address: &str, secure: bool, path: &str) -> Result<Self, String> {
+        let stream = Transport::connect(
+            address.parse().map_err(|_| "Invalid address".to_owned())?,
+            secure,
             TIMEOUT,
-        )
-        .map_err(|e| format!("Remote interface unavailable: {e}"))?;
-        stream
-            .set_read_timeout(Some(TIMEOUT))
-            .map_err(|e| e.to_string())?;
-        stream
-            .set_write_timeout(Some(TIMEOUT))
-            .map_err(|e| e.to_string())?;
+        )?;
         let mut key = [0; 16];
         getrandom::getrandom(&mut key).map_err(|e| e.to_string())?;
         let mut socket = Self {
-            reader: BufReader::new(stream.try_clone().map_err(|e| e.to_string())?),
-            stream,
+            reader: BufReader::new(stream),
         };
         write!(
-            socket.stream,
+            socket.reader.get_mut(),
             "GET {path} HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
             base64(&key)
         )
@@ -631,20 +686,16 @@ impl Socket {
     /// connection after a while (it pings, and nobody reads to answer between presses), and a
     /// write to a closed socket still succeeds once, so the press would vanish. Anything waiting
     /// (a ping, a close, a late reply) also means starting over is simpler than catching up.
-    fn idle_and_open(&self) -> bool {
-        if !self.reader.buffer().is_empty() || self.stream.set_nonblocking(true).is_err() {
-            return false;
-        }
-        let quiet = matches!(
-            self.stream.peek(&mut [0; 1]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-        );
-        self.stream.set_nonblocking(false).is_ok() && quiet
+    fn idle_and_open(&mut self) -> bool {
+        self.reader.buffer().is_empty() && self.reader.get_mut().idle_and_open()
     }
 
     fn send_frame(&mut self, opcode: u8, payload: &[u8]) -> Result<(), String> {
         let frame = frame(opcode, payload, random_mask()?);
-        self.stream.write_all(&frame).map_err(|e| e.to_string())
+        self.reader
+            .get_mut()
+            .write_all(&frame)
+            .map_err(|e| e.to_string())
     }
 
     fn read_text(&mut self) -> Result<String, String> {

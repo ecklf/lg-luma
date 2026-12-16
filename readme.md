@@ -382,6 +382,10 @@ For control in other apps, turn on **Control the whole TV** under **Control Cent
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
 browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
 and power off. Turning off whole-TV control or web access cancels the timer.
+Luma tries LG's secure local remote interface first, with a legacy connection for older firmware.
+If you see **Connection failed · retrying**, Luma has not connected to that interface yet:
+the launcher preview and launcher-only controls can still work independently. This local TLS
+connection does not change the browser page's HTTP security described below.
 
 The page looks like Luma and covers **General**, **Control Center** (web access, whole-TV control
 and Guest Wi-Fi sharing), **Apps** (favorites, their order, hidden apps),
