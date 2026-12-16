@@ -380,7 +380,7 @@ dependencies = [
 [[package]]
 name = "magic-mapper-core"
 version = "0.1.0"
-source = "git+https://github.com/afonsojramos/magic-mapper-webos.git?rev=7d835006c02b79b32f73a16447693842bd227b4f#7d835006c02b79b32f73a16447693842bd227b4f"
+source = "git+https://github.com/afonsojramos/magic-mapper-webos.git?rev=f7d0e540cbfca52c81e641fec91768c683140667#f7d0e540cbfca52c81e641fec91768c683140667"
 dependencies = [
  "serde",
  "serde_json",
@@ -389,7 +389,7 @@ dependencies = [
 [[package]]
 name = "magic-mapper-webos"
 version = "0.1.0"
-source = "git+https://github.com/afonsojramos/magic-mapper-webos.git?rev=7d835006c02b79b32f73a16447693842bd227b4f#7d835006c02b79b32f73a16447693842bd227b4f"
+source = "git+https://github.com/afonsojramos/magic-mapper-webos.git?rev=f7d0e540cbfca52c81e641fec91768c683140667#f7d0e540cbfca52c81e641fec91768c683140667"
 dependencies = [
  "libc",
  "magic-mapper-core",

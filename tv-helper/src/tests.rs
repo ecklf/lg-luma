@@ -1959,9 +1959,29 @@ output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')
 "#;
     f.put(boot, b"boot-1");
     assert_eq!(action("diagnose"), "clear");
-    f.put("/tmp/inputhook", b"");
+    let process = "/proc/123/cmdline";
+    for cmd in [
+        b"vi\0/home/root/magic_mapper.py\0".as_slice(),
+        b"python3\0other.py\0/home/root/magic_mapper.py\0",
+        b"python3\0-c\0managed_mapper.py\0",
+    ] {
+        f.put(process, cmd);
+        assert_eq!(action("diagnose"), "clear");
+    }
+    for cmd in [
+        b"/usr/bin/python3\0-u\0/home/root/magic_mapper.py\0".as_slice(),
+        b"python3\0-u\0managed_mapper.py\0",
+        b"/opt/bin/python3.11\0./managed_mapper.py\0",
+    ] {
+        f.put(process, cmd);
+        assert_eq!(action("diagnose"), "live-python");
+    }
     assert_eq!(action("status"), "blocked");
-    assert_eq!(action("diagnose"), "blocked");
+    f.put("/tmp/inputhook", b"");
+    assert_eq!(action("diagnose"), "live-both");
+    fs::remove_file(f.p(process)).unwrap();
+    assert_eq!(action("status"), "blocked");
+    assert_eq!(action("diagnose"), "live-inputhook");
     fs::remove_file(f.p("/tmp/inputhook")).unwrap();
     f.put(input, hook);
     assert_eq!(action("diagnose"), "inputhook");

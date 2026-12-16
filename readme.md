@@ -339,7 +339,9 @@ button alongside your other mappings. Choose another button if one is already in
 Turn the shortcut off before setting up Magic Mapper for the first time, then select it again.
 
 If another app controls the remote, select **Check for other mappers** in System.
-The check looks for startup scripts from Python Magic Mapper and LG Input Hook.
+The check looks for Python Magic Mapper processes, LG Input Hook’s session marker and
+both apps’ startup scripts. If no startup script is present, fully restart the TV to end
+the current session.
 **Disable at startup** saves those scripts and disables all their mappings at the next
 full TV restart. Standby is insufficient. After restarting, choose your button in Luma.
 

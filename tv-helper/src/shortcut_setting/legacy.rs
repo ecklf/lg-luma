@@ -310,10 +310,21 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
         change_subset(sys, &ready, false, &ready, &held)?;
         return Ok(code(&ready));
     }
-    if active.is_empty() && system::exists(sys, "/tmp/inputhook") {
-        return Ok("blocked");
+    // A session-only mapper has no startup script for Luma to disable.
+    if active.is_empty() {
+        return Ok(
+            match (
+                super::python_running(sys)?,
+                system::exists(sys, "/tmp/inputhook"),
+            ) {
+                (true, true) => "live-both",
+                (true, false) => "live-python",
+                (false, true) => "live-inputhook",
+                (false, false) => "clear",
+            },
+        );
     }
-    if cmd.strip_prefix("pause-") != Some(code(&active)) || active.is_empty() {
+    if cmd.strip_prefix("pause-") != Some(code(&active)) {
         return Ok(code(&active));
     }
     if !system::exists(sys, PAUSED) {

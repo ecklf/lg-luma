@@ -622,6 +622,7 @@ test('remote button labels cover all TV languages', async () => {
     'remoteShortcut',
     'remoteShortcutHelp',
     'mapperCheck',
+    'mapperSession',
     'mapperClear',
     'mapperPython',
     'mapperInputHook',
@@ -701,6 +702,9 @@ test('mapper diagnostics require an explicit check and confirmed startup change'
     'unknown',
     'busy',
     'clear',
+    'live-python',
+    'live-inputhook',
+    'live-both',
     'unavailable',
     'inuse',
     'blocked',
@@ -714,6 +718,7 @@ test('mapper diagnostics require an explicit check and confirmed startup change'
     await context.queue;
     assert.deepEqual(calls, []);
     const [check, , warning, button] = rows;
+    if (status.startsWith('live-')) assert.ok(rows[1].textContent.includes(labels.mapperSession));
     assert.equal(check.disabled, status === 'busy');
     if (!check.disabled) {
       check.listeners.click();

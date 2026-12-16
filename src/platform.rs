@@ -615,7 +615,16 @@ fn mapper_diagnostic(action: &str) -> Result<String, String> {
         .filter(|v| {
             matches!(
                 *v,
-                "clear" | "python" | "inputhook" | "both" | "paused" | "blocked" | "inuse"
+                "clear"
+                    | "live-python"
+                    | "live-inputhook"
+                    | "live-both"
+                    | "python"
+                    | "inputhook"
+                    | "both"
+                    | "paused"
+                    | "blocked"
+                    | "inuse"
             )
         })
         .map(str::to_owned)

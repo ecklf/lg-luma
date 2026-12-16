@@ -526,6 +526,7 @@ const LABELS: &[(&str, &str)] = &[
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("mapperCheck", "mapperCheck"),
+    ("mapperSession", "mapperSession"),
     ("mapperClear", "mapperClear"),
     ("mapperPython", "mapperPython"),
     ("mapperInputHook", "mapperInputHook"),

@@ -96,10 +96,7 @@ enum Owner {
     Managed(String),
     Conflict,
 }
-fn owner(sys: &impl System) -> Result<Owner> {
-    if legacy::blocked(sys) {
-        return Ok(Owner::Conflict);
-    }
+fn python_running(sys: &impl System) -> Result<bool> {
     // A manually started legacy mapper need not have an init.d hook.
     for entry in fs::read_dir(path(sys, "/proc"))
         .map_err(|e| e.to_string())?
@@ -111,13 +108,35 @@ fn owner(sys: &impl System) -> Result<Owner> {
         let Ok(cmd) = fs::read(entry.path().join("cmdline")) else {
             continue;
         };
-        if cmd.split(|b| *b == 0).any(|s| {
-            s.ends_with(b"/managed_mapper.py")
-                || s.ends_with(b"/magic_mapper.py")
-                || s == b"magic_mapper.py"
-        }) {
-            return Ok(Owner::Conflict);
+        // A text editor or a copy command may also name a mapper script.
+        // Match only the interpreter and its script argument.
+        let mut args = cmd.split(|b| *b == 0);
+        let Some(interpreter) = args.next().and_then(|a| a.rsplit(|b| *b == b'/').next()) else {
+            continue;
+        };
+        let Some(version) = interpreter.strip_prefix(b"python") else {
+            continue;
+        };
+        if !version.iter().all(|b| b.is_ascii_digit() || *b == b'.') {
+            continue;
         }
+        let script = args.find(|arg| !matches!(*arg, b"-u" | b"-B" | b"--"));
+        if matches!(
+            script.and_then(|s| s.rsplit(|b| *b == b'/').next()),
+            Some(b"managed_mapper.py" | b"magic_mapper.py")
+        ) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn owner(sys: &impl System) -> Result<Owner> {
+    if legacy::blocked(sys) {
+        return Ok(Owner::Conflict);
+    }
+    if python_running(sys)? {
+        return Ok(Owner::Conflict);
     }
     if let Some(script) = text(sys, MAPPER_HOOK)? {
         for root in ROOTS {

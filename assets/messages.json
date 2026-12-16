@@ -7979,6 +7979,25 @@
     "hu": "Más gombkezelők keresése",
     "bg": "Проверка за други приложения за бутони"
   },
+  "mapperSession": {
+    "en": "Detected without a startup script. Fully restart the TV to clear this session.",
+    "de": "Ohne Autostartskript erkannt. Starte den Fernseher vollständig neu.",
+    "es": "Detectado sin script de inicio. Reinicia el televisor por completo.",
+    "zh": "检测到正在运行的映射程序，但未找到启动脚本。请完全重启电视。",
+    "zh-tw": "偵測到對應程式，但找不到啟動指令碼。請完整重新啟動電視。",
+    "pt": "Detetado sem script de arranque. Reinicie totalmente a TV.",
+    "it": "Rilevato senza script di avvio. Riavvia completamente il televisore.",
+    "ru": "Обнаружено без скрипта автозапуска. Полностью перезагрузите телевизор.",
+    "pl": "Wykryto bez skryptu startowego. Uruchom telewizor ponownie, całkowicie wyłączając zasilanie.",
+    "fr": "Détecté sans script de démarrage. Redémarrez complètement le téléviseur.",
+    "vi": "Đã phát hiện nhưng không có tập lệnh khởi động. Hãy khởi động lại hoàn toàn TV.",
+    "nl": "Gedetecteerd zonder opstartscript. Start de tv volledig opnieuw op.",
+    "sv": "Hittades utan startskript. Starta om tv:n helt.",
+    "cs": "Zjištěno bez spouštěcího skriptu. Úplně restartujte televizor.",
+    "ca": "Detectat sense script d’inici. Reinicia completament el televisor.",
+    "hu": "Nem található indítóparancsfájl. Indítsd újra teljesen a tévét.",
+    "bg": "Открито без скрипт за стартиране. Рестартирайте напълно телевизора."
+  },
   "mapperClear": {
     "en": "No other startup mappers found.",
     "de": "Keine weiteren Belegungs-Apps im Autostart.",

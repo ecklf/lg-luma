@@ -761,6 +761,9 @@ function mapperSection() {
   const { labels: l, system } = state;
   const status = system.mapper;
   const notice = {
+    'live-python': `Magic Mapper (Python) · ${l.mapperSession}`,
+    'live-inputhook': `LG Input Hook · ${l.mapperSession}`,
+    'live-both': `Magic Mapper (Python) + LG Input Hook · ${l.mapperSession}`,
     clear: l.mapperClear,
     python: l.mapperPython,
     inputhook: l.mapperInputHook,

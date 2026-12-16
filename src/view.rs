@@ -3556,6 +3556,9 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
         let mut top = 164.8;
         if *subpage == Subpage::MapperCheck {
             let message = match state.mapper.as_str() {
+                "live-python" => "Magic Mapper (Python)",
+                "live-inputhook" => "LG Input Hook",
+                "live-both" => "Magic Mapper (Python) + LG Input Hook",
                 "clear" => language.t("mapperClear"),
                 "python" => language.t("mapperPython"),
                 "inputhook" => language.t("mapperInputHook"),
@@ -3569,6 +3572,10 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             let style = text(22., 500, -0.02).leading(1.4);
             for line in [
                 Some(message),
+                state
+                    .mapper
+                    .starts_with("live-")
+                    .then(|| language.t("mapperSession")),
                 state.mapper_action().map(|_| language.t("mapperRestart")),
             ]
             .into_iter()
