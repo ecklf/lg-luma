@@ -1546,22 +1546,33 @@ select {
   border-color: rgba(255, 110, 110, 0.85);
   background: rgba(255, 110, 110, 0.12);
 }
-.widget-actions {
-  flex-wrap: wrap;
-  justify-content: flex-start;
+.tile-actions.widget-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-self: end;
+  width: fit-content;
+  min-width: min(100%, 216px);
+  max-width: 100%;
+}
+.widget-actions .danger {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 .widget-actions .select-control select {
   field-sizing: content;
-  width: auto;
-  max-width: 100%;
+  text-align: center;
+  text-align-last: center;
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   font-weight: 550;
 }
+.widget-actions .select-control select,
 .widget-actions .pill-button,
 .widget-reset .pill-button {
   min-height: 44px;
+  font-size: 14px;
+  line-height: 1.4;
 }
 .widget-actions .select-control select:hover,
 .widget-actions .pill-button:not(.danger):hover,

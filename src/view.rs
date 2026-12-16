@@ -4657,7 +4657,7 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
             target: Target::TvRemoteToggle,
             rect: Rect::new(640., 351.5 - s, 1120., 90.7),
             title: language.t("webTvRemote"),
-            icon: Some("tv"),
+            icon: Some("remote-control"),
             value: Some(language.t(if state.preferences.tv_remote {
                 match state.tv_remote {
                     crate::tv_remote::Status::Confirm => "webTvRemoteConfirm",
