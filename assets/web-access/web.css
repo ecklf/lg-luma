@@ -707,6 +707,30 @@ select {
     margin: 0;
   }
 }
+@media (max-width: 899px) and (orientation: portrait) {
+  /* Share spare height between controls instead of centering the whole stack. */
+  .remote-view .remote {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .remote-view .remote > * {
+    flex: none;
+  }
+  .remote-view .remote-top,
+  .remote-view .remote-actions {
+    margin-top: auto;
+  }
+  .remote-view .remote-actions,
+  .remote-view .tv-audio,
+  .remote-view .dpad,
+  .remote-view .remote-side {
+    margin-bottom: auto;
+  }
+  .remote-view .tv-audio {
+    gap: clamp(8px, 3svh - 8px, 18px);
+  }
+}
 @media (orientation: landscape) and (max-height: 540px) and (min-width: 448px) {
   .remote-view .remote {
     max-width: 760px;

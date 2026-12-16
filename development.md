@@ -53,7 +53,8 @@ rejected requests leave the in-page controls available. While native PiP is acti
 poll may continue when the document is hidden, subject to browser suspension. Exiting system
 PiP stops preview, and pagehide tears down polling and tracks. Safari behavior needs device testing.
 The mobile remote uses a safe-area-aware `100dvh` grid with an auto-sized header. Portrait
-row gaps are capped at 32px, and short landscape layouts put the D-pad beside the controls
+rows share spare height through flexible margins that collapse on short screens.
+Short landscape layouts put the D-pad beside the controls
 to fit without scrolling. Desktop uses a padded handset with more space between rows.
 The floating preview has a compact 32px toolbar and defaults above
 the D-pad on portrait phones. Status messages are fixed toasts so
