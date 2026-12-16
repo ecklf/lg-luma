@@ -34,9 +34,9 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Personalize Home with movable greeting, weather, stock and crypto widgets.
 - Use your own photos as backgrounds, with automatic rotation.
 - Give TV inputs custom names and icons.
-- Create automation shortcuts, set up from your phone or computer.
-- [Preview and control Luma from a paired phone or computer](#phone-and-computer-web-access) on your home network.
-- Update Luma directly from Settings.
+- [Pair a phone or computer](#device-pairing-web-access) to:
+  - Configure launcher settings remotely.
+  - Take full control of your TV.
 
 Available in 17 interface languages.
 
@@ -395,125 +395,24 @@ Test on a spare button first. Disable the mapping in Input Hook to restore norma
 
 ### TV Input Method
 
-Turn on **Settings → System → Show as TV input** to open Luma from LG's input picker,
-just like HDMI or Live TV. Select Luma there and, where supported, use the TV's last-input
-startup option to return to Luma when the TV turns on without Home takeover. Startup support
-depends on your TV's firmware.
-
-This does not automatically change Home Auto Launch, the selected input, or power-on settings.
-Select HDMI or Live TV before turning the feature off.
+1. Turn on **Settings → System → Show as TV input**.
+2. Select **Luma** in LG’s input picker.
+3. To start in Luma, choose **Last Input** in the TV’s startup settings if available.
+4. Switch to HDMI or Live TV before turning this feature off.
 
 ## Device Pairing (web access)
 
-Change Luma from a phone or computer browser instead of the remote. Open
-**Settings → Control Center → Device Pairing → Pair a device**, then scan the QR code, or open the
-shown address and enter the PIN. A device pairs once; afterwards it opens the page from a bookmark
-whenever Luma runs, also while another app is in front.
-
-For a Home Screen shortcut, open the paired page in **Safari** on iPhone or iPad and tap
-**Share → Add to Home Screen → Add**. In **Chrome** on Android, open the top-right menu,
-choose **Add to Home screen** and confirm. The guide stays available under **System** after
-you dismiss it. Depending on the browser, the shortcut may open a normal tab or ask you to
-pair again. If the TV’s network address changes, save the new address instead.
-
-The live preview shows Luma. With **Full Control** connected, it also requests snapshots of the
-TV display when another app is in front. This uses the TV's capture service at up to one frame per
-second, without audio, not a full-motion video stream. Unsupported capture services or insufficient
-Homebrew root access produce a preview error, with details in the information dialog. Protected
-video may be black or unavailable. Without Full Control, the background preview still shows Luma
-Home. Open **Remote** to navigate with the arrows, OK, Back, Home,
-Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
-Pairing codes and saved shortcut addresses stay private on the TV.
-The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
-**Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
-playback and volume controls above the directional pad so it sits within thumb reach on phones.
-Four distinct ring segments use directional chevrons. The dark center button selects without an
-OK caption. Back, Home, Options, timer and keyboard use icons, with
-accessible names and desktop tooltips rather than visible captions. The input icon opens a
-dropdown list. Sleep, keyboard and power controls open from their own buttons. Power off still
-needs a second confirmation tap.
-The screen preview is **hidden by default**. Use the monitor button to show or hide it.
-No preview requests start until you enable it, and hiding it stops browser polling. Use the top-right **Remote** button to switch from
-settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
-large screens and a category select menu on phones, without the remote or preview taking up space.
-An enabled preview floats as an in-page picture-in-picture window on phones and desktops.
-Drag its titlebar to move it, resize with its corner icon, or close it to stop polling.
-Keyboard users can move the focused titlebar with arrows, reset its position with Home,
-and close it with Escape. On iPhone and iPad, look for a picture-in-picture icon next to
-expand once the first frame arrives. If supported, tap it to try system PiP. If the browser
-declines, the in-page preview stays available. Both use the same low-rate snapshots without
-audio. iOS may pause updates when Safari is in the background.
-The phone remote adapts to the visible screen height. In landscape, the D-pad sits beside
-the other controls to keep them in view. Desktop uses a compact handset with roomier rows.
-Settings keep their column positions when switching between short and long categories, without
-a redundant Settings heading. Keyboard shortcuts remain available
-without an on-screen keyboard hint. The top-right information button opens pairing information
-and **Unpair this device** in a dialog instead of a persistent footer.
-Configuration choices use native select menus, while on/off preferences remain switches.
-There is no persistent connected/live status label. A small **Not connected · Reconnect**
-action appears in the header only when the connection fails.
-
-**Remote Access** enables the paired browser interface. For control in other apps, turn on
-**Full Control** under **Control Center → Device Pairing** on the paired page
-or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
-browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
-and power off, plus display snapshots in other apps where capture is supported. Tapping the
-picture is available only for Luma, not captured apps. Turning off whole-TV control or web access
-cancels the timer and stops other-app captures.
-Luma tries LG's secure local remote interface first, with a legacy connection for older firmware.
-If you see **Connection failed · retrying**, Luma has not connected to that interface yet:
-the launcher preview and launcher-only controls can still work independently. This local TLS
-connection does not change the browser page's HTTP security described below.
-
-The page looks like Luma and covers **General**, **Control Center** (web access, whole-TV control
-and Guest Wi-Fi sharing), **Apps** (favorites, their order, hidden apps),
-**Inputs** (name, visibility, icon), **Background** (including adding and deleting your own
-photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
-and **System** (updates, refresh, icon cache, text rendering and TV input).
-Widgets and favorites move by dragging, and removing a photo or favorite can be undone for
-a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
-shortcut to keep its existing URL.
-
-The TV shows a notification when a device pairs. In **Device Pairing**, each device shows
-when it paired, its last activity and its last IP address. Select a device to remove it immediately,
-or choose **Revoke access for all devices**. The browser’s sign-out button removes its own pairing. Access expires
-after 90 days without activity. Switching web access off disconnects everyone but keeps pairings.
-
-Web access is off by default. The server answers only on the TV's home network address
-(port 8787) and only to private addresses, and refuses other sites' requests. Each paired device
-keeps a key in an HttpOnly cookie; the TV stores only its SHA-256 hash and lists the devices so any of
-them can be removed. A PIN exists only while the pairing dialog is open, pairs one device, and
-locks after five wrong tries until the dialog is opened again.
-
-The page uses plain HTTP, because the TV has no certificate a browser would trust and a
-self-signed one would show a warning on every new device. Anyone who can read your home network's
-traffic could copy a device's cookie, so use web access only on a network you trust, such as
-your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
-on the TV; its cookie stops working at once. With **Full Control** on, such a cookie could
-also operate the TV and view captured app screens, so leave that switch off unless you use it.
+1. On the TV, open **Settings → Control Center → Device Pairing → Pair a device**.
+2. On trusted Wi-Fi, scan the QR code or open the shown address and enter the PIN.
+3. Tap **Remote** to control Luma or **Settings** to customize it.
+4. To control other apps, enable **Full Control** in **Device Pairing** and approve it on the TV.
 
 ## Control Center and guest Wi-Fi
 
-The top-right clock menu keeps the launcher and TV settings links. Enabling **Device Pairing**
-adds an icon-only link shortcut to pairing/device management. Enabling **Guest Wi-Fi** adds an
-icon-only person-with-Wi-Fi shortcut. Configure both under **Settings → Control Center**,
-directly below General.
-The menu uses the rightmost two columns of a four-column grid. Circular, icon-only 1×1
-Launcher and Settings tiles sit above Guest Wi-Fi and Device Pairing. Disabled features are
-hidden, and a single feature tile stays aligned right.
-
-In **Guest Wi-Fi**, save your guest network name and WPA/WPA2 password, then enable sharing.
-Open the person-with-Wi-Fi tile in the top-right Control Center to show the QR dialog.
-Settings contains configuration only, not a QR preview. Guests can scan the QR code on the TV
-to join. Use **No password (open network)** only if your
-network really has no password. This shares an existing network: it does not create a hotspot,
-configure your router, or change the TV’s connection. Credentials are stored locally on the TV;
-Guest Wi-Fi credentials and QR codes are excluded from paired-device live previews and web settings.
-The paired page can toggle sharing, but editing credentials, pairing new devices and managing
-other trusted devices remain TV-only. Disabling web access on the page asks for confirmation,
-disconnects all browsers and requires re-enabling it on the TV. Anyone
-who can see the QR code can join that network. Turning sharing off hides the shortcut and QR
-code but keeps the saved credentials.
+1. On the TV, open **Settings → Control Center → Guest Wi-Fi**.
+2. Enter your guest network name and password, then enable sharing.
+3. Select the top-right clock, then **Guest Wi-Fi** to display the QR code.
+4. Have guests scan the code to join your network.
 
 ## Development
 
@@ -547,10 +446,6 @@ Channel must be elevated; on webOS 26 use **0.8.0-rc1 or newer** for its `lunabu
 
 The native package uses **`com.ecklf.luma`**. Preferences are stored in local JSON files
 separately for each installation.
-
-On webOS 4, Luma defaults to full redraw to avoid reported UI flashing on older drivers.
-If another TV shows flashing or stale UI regions, a saved `partial_redraw: false` override
-is available. See [partial redraw troubleshooting](development.md#partial-redraw) for details.
 
 Wait for installation success; Ctrl+C closes an ongoing subscription. Fully close and reopen
 Luma after updating. The [development guide](development.md#tv-startup-diagnostics) has a jailed
