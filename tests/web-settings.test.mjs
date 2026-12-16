@@ -691,7 +691,6 @@ test('center selection is larger and textless, navigation icons are centered and
 test('settings reserve scrollbar space and the category label is not a visible heading', async () => {
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(css, /html\s*\{[^}]*scrollbar-gutter:\s*stable/s);
-  assert.match(css, /html\s*\{[^}]*overflow-y:\s*scroll/s);
   assert.match(css, /\.panel\s*\{[^}]*width:\s*min\(1100px,\s*100%\)/s);
   assert.match(css, /\.status\s*\{[^}]*position:\s*fixed/s);
 });

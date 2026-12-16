@@ -389,8 +389,8 @@ and close it with Escape. On iPhone and iPad, look for a picture-in-picture icon
 expand once the first frame arrives. If supported, tap it to try system PiP. If the browser
 declines, the in-page preview stays available. Both use the same low-rate snapshots without
 audio. iOS may pause updates when Safari is in the background.
-The phone remote fills the available screen width and height with minimal padding, while
-desktop keeps a compact handset. Short landscape viewports can scroll to reach every control.
+The phone remote adapts to the visible screen height. In landscape, the D-pad sits beside
+the other controls to keep them in view. Desktop uses a compact handset with roomier rows.
 Settings keep their column positions when switching between short and long categories, without
 a redundant Settings heading. Keyboard shortcuts remain available
 without an on-screen keyboard hint. The top-right information button opens pairing information

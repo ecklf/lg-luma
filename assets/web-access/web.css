@@ -30,7 +30,7 @@
 }
 html {
   /* Keep the same content origin on short and long settings categories and modal open. */
-  overflow-y: scroll;
+  overflow-y: auto;
   scrollbar-gutter: stable;
 }
 .sr-only {
@@ -392,10 +392,10 @@ select {
 .remote {
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: clamp(18px, 3.5vh, 36px);
   width: min(340px, 100%);
   justify-self: center;
-  padding: 12px;
+  padding: 20px 16px;
   border: 1px solid var(--hairline);
   border-radius: 36px;
   background: var(--glass);
@@ -666,25 +666,32 @@ select {
 .remote-actions .round {
   justify-self: center;
 }
-@media (max-width: 899px) {
+@media (max-width: 899px), (orientation: landscape) and (max-height: 540px) {
   body.remote-view {
-    min-height: 100svh;
+    min-height: 0;
   }
   .shell {
-    padding: max(8px, env(safe-area-inset-top)) 12px max(8px, env(safe-area-inset-bottom));
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
   .top {
     margin-bottom: 8px;
   }
+  /* Let the actual header and safe areas consume their share of the visible viewport. */
+  .remote-view .shell {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    height: 100dvh;
+  }
+  .remote-view .stage {
+    align-items: stretch;
+  }
   .remote-view .remote {
-    --pad-key: clamp(54px, 8.5svh, 72px);
+    --pad-key: clamp(44px, 8.5svh, 72px);
     width: 100%;
-    min-height: calc(
-      100svh - max(8px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)) - 52px
-    );
-    align-content: space-between;
-    gap: 8px;
-    padding: 8px 0;
+    align-content: center;
+    gap: clamp(6px, 8svh - 30px, 32px);
+    padding: 0;
     border: 0;
     border-radius: 0;
     background: none;
@@ -695,14 +702,42 @@ select {
   }
 }
 @media (max-width: 899px) and (max-height: 760px) {
-  .remote-view .remote {
-    --pad-key: clamp(50px, 8.5svh, 64px);
-    gap: 6px;
-    padding: 4px 0;
-  }
   .remote-view .dpad {
     gap: 4px;
     margin: 0;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 448px) {
+  .remote-view .remote {
+    max-width: 760px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    column-gap: 24px;
+    row-gap: clamp(4px, 10svh - 28px, 20px);
+    align-items: center;
+  }
+  .remote-view .dpad {
+    grid-area: 1 / 2 / 5 / 3;
+    --pad-key: clamp(44px, min(14svh, 11vw), 64px);
+  }
+}
+/* Move navigation under the pad when browser bars leave very little height. */
+@media (orientation: landscape) and (max-height: 310px) and (min-width: 448px) {
+  .remote-view .remote {
+    column-gap: 12px;
+  }
+  .remote-view .dpad {
+    grid-area: 1 / 2 / 4 / 3;
+    --pad-key: 44px;
+    padding: 0;
+    gap: 2px;
+    margin: 0;
+  }
+  .remote-view .remote-side {
+    grid-area: 4 / 2;
+  }
+  .remote-view .tv-audio {
+    grid-area: 3 / 1 / 5 / 2;
   }
 }
 /* Volume: the TV's own level, set by dragging. */

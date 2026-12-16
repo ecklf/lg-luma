@@ -52,10 +52,11 @@ gesture after playback starts. Only confirmed entry hides the in-page preview. U
 rejected requests leave the in-page controls available. While native PiP is active the same
 poll may continue when the document is hidden, subject to browser suspension. Exiting system
 PiP stops preview, and pagehide tears down polling and tracks. Safari behavior needs device testing.
-The mobile remote uses the available viewport width and safe-area-aware `svh` height instead of
-a floating padded card. Short portrait viewports reduce directional-pad spacing without reducing
-handset buttons below 44px. The floating preview has a compact 32px toolbar and defaults above
-the D-pad on portrait phones. Short landscape viewports may scroll. Status messages are fixed toasts so
+The mobile remote uses a safe-area-aware `100dvh` grid with an auto-sized header. Portrait
+row gaps are capped at 32px, and short landscape layouts put the D-pad beside the controls
+to fit without scrolling. Desktop uses a padded handset with more space between rows.
+The floating preview has a compact 32px toolbar and defaults above
+the D-pad on portrait phones. Status messages are fixed toasts so
 they cannot wrap the header and move the controls.
 Playback, sleep and keyboard sit below the power row, followed by volume. The directional pad
 and Back/Home/Options occupy the lower part of the handset for one-handed navigation.
