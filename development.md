@@ -1644,6 +1644,12 @@ or when web access or whole-TV control is disabled. Desktop tests use mock socke
 self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
 real LG prompt and control in another app manually on the TV. This does not add screen capture
 of other apps or protected video.
+The user-facing switches are **Remote Access** and **Full Control** on both native and companion
+settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
+top-right information dialog shows a bounded diagnostic with connection/registration/pointer
+stages and attempted local endpoints. Saved client keys and terminal control codes are removed
+before diagnostics reach the page or logs. Diagnostics clear when disabled or connected, and
+only paired requests can fetch them.
 
 The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
 the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers

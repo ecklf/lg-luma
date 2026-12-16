@@ -2,6 +2,41 @@ use super::*;
 use std::net::TcpListener;
 
 #[test]
+fn connection_diagnostics_are_bounded_and_remove_client_keys_and_control_codes() {
+    let (_listener, _address, key) = fake_tv();
+    std::fs::write(&key, "private-client-key\n").unwrap();
+    let error = format!(
+        "registration: private-client-key\u{1b}\u{0}\n{}",
+        "x".repeat(2000)
+    );
+    let safe = diagnostic(&error, &key);
+    assert!(safe.contains("[redacted]"));
+    assert!(!safe.contains("private-client-key"));
+    assert!(!safe.contains('\u{1b}'));
+    assert!(!safe.contains('\0'));
+    assert!(safe.chars().count() <= 1024);
+    let _ = std::fs::remove_file(key);
+}
+
+#[test]
+fn connection_failures_remain_available_until_control_is_disabled() {
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address: &'static str =
+        Box::leak(closed.local_addr().unwrap().to_string().into_boxed_str());
+    drop(closed);
+    let (_listener, _unused, key) = fake_tv();
+    let mut service = Service::at(address, key, true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Unavailable);
+    let detail = service.diagnostic().unwrap();
+    assert!(detail.contains(address));
+    assert!(detail.contains("connect/upgrade"));
+    service.set_enabled(false);
+    assert_eq!(next_status(&service), Status::Off);
+    assert!(service.diagnostic().is_none());
+}
+
+#[test]
 fn base64_matches_the_websocket_rfc_example() {
     assert_eq!(base64(b"the sample nonce"), "dGhlIHNhbXBsZSBub25jZQ==");
     assert_eq!(base64(b"ab"), "YWI=");
@@ -291,6 +326,7 @@ fn secure_remote_prompts_registers_and_controls_over_both_tls_versions() {
         service.set_enabled(true);
         assert_eq!(next_status(&service), Status::Confirm);
         assert_eq!(next_status(&service), Status::Ready);
+        assert!(service.diagnostic().is_none());
         assert_eq!(std::fs::read_to_string(&key).unwrap(), "test-key");
         service.send(Command::Button("UP"), None);
         let (send, receive) = mpsc::channel();

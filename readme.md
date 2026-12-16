@@ -378,7 +378,8 @@ Configuration choices use native select menus, while on/off preferences remain s
 There is no persistent connected/live status label. A small **Not connected · Reconnect**
 action appears in the header only when the connection fails.
 
-For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
+**Remote Access** enables the paired browser interface. For control in other apps, turn on
+**Full Control** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
 browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
 and power off. Turning off whole-TV control or web access cancels the timer.
@@ -411,7 +412,7 @@ The page uses plain HTTP, because the TV has no certificate a browser would trus
 self-signed one would show a warning on every new device. Anyone who can read your home network's
 traffic could copy a device's cookie, so use web access only on a network you trust, such as
 your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
-on the TV; its cookie stops working at once. With **Control the whole TV** on, such a cookie could
+on the TV; its cookie stops working at once. With **Full Control** on, such a cookie could
 also operate the TV itself, so leave that switch off unless you use it.
 
 ## Control Center and guest Wi-Fi

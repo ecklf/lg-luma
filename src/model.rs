@@ -559,7 +559,7 @@ pub struct Preferences {
     pub guest_wifi: bool,
     pub guest_wifi_ssid: String,
     pub guest_wifi_password: String,
-    /// Device Pairing › Control the whole TV, through the TV's remote-app interface.
+    /// Device Pairing › Full Control, through the TV's remote-app interface.
     pub tv_remote: bool,
 }
 

@@ -348,6 +348,9 @@ impl Service {
         if shared.catalog.tv_remote != catalog.tv_remote {
             shared.catalog.tv_remote = catalog.tv_remote;
         }
+        if shared.catalog.tv_remote_error != catalog.tv_remote_error {
+            shared.catalog.tv_remote_error = catalog.tv_remote_error.clone();
+        }
         if shared.catalog.widgets != catalog.widgets {
             shared.catalog.widgets = catalog.widgets.clone();
         }
@@ -990,7 +993,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 );
             };
             if api == "tv-status" {
-                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote});
+                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote, "error": shared.catalog.tv_remote_error});
                 drop(shared);
                 return json(stream, "200 OK", &status);
             }

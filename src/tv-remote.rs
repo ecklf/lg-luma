@@ -4,12 +4,12 @@
 //! The first connection asks the TV to show its "Allow?" prompt, which someone has to accept with
 //! the TV remote; the TV then hands out a client key that is kept next to Luma's preferences. With
 //! it, buttons reach whatever app is in front, and volume, power and text input work too. Nothing
-//! here runs unless the owner turns "Control the whole TV" on.
+//! here runs unless the owner turns "Full Control" on.
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -139,6 +139,7 @@ pub struct Service {
     /// What the switch says now; the worker checks it before every command, so turning control
     /// off takes effect ahead of anything still queued.
     wanted: Arc<AtomicBool>,
+    diagnostic: Arc<Mutex<Option<String>>>,
 }
 
 impl Service {
@@ -167,6 +168,8 @@ impl Service {
         let (status, receiver) = mpsc::channel();
         let wanted = Arc::new(AtomicBool::new(false));
         let worker_wanted = wanted.clone();
+        let diagnostic = Arc::new(Mutex::new(None));
+        let worker_diagnostic = diagnostic.clone();
         let _ = thread::Builder::new()
             .name("luma-tv-remote".into())
             .spawn(move || {
@@ -179,6 +182,7 @@ impl Service {
                     enabled: false,
                     current: Status::Off,
                     session: None,
+                    diagnostic: worker_diagnostic,
                 }
                 .run(&commands);
             });
@@ -187,6 +191,7 @@ impl Service {
             receiver,
             enabled: false,
             wanted,
+            diagnostic,
         }
     }
 
@@ -197,6 +202,10 @@ impl Service {
             // Only wakes the worker; with a full queue it sees the switch at the next command.
             self.send(Command::Wake, None);
         }
+    }
+
+    pub fn diagnostic(&self) -> Option<String> {
+        self.diagnostic.lock().unwrap().clone()
     }
 
     /// Queues a command; dropped when the TV's interface is too far behind.
@@ -226,6 +235,7 @@ struct Worker<'a> {
     /// The status the page shows, including an Allow prompt reported while connecting.
     current: Status,
     session: Option<Session>,
+    diagnostic: Arc<Mutex<Option<String>>>,
 }
 
 impl Worker<'_> {
@@ -271,11 +281,20 @@ impl Worker<'_> {
 
     /// Reports a status the page should show; false once the launcher is gone.
     fn report(&mut self, next: Status) -> bool {
+        if matches!(next, Status::Off | Status::Ready) {
+            *self.diagnostic.lock().unwrap() = None;
+        }
         if next == self.current {
             return true;
         }
         self.current = next;
         self.status.send(next).is_ok()
+    }
+
+    fn failed(&self, error: &str) {
+        let message = diagnostic(error, self.key_path);
+        eprintln!("Luma TV remote: {message}");
+        *self.diagnostic.lock().unwrap() = Some(message);
     }
 
     /// Opens a session with the saved key. A prompt shown on the TV meanwhile is reported, and
@@ -313,9 +332,12 @@ impl Worker<'_> {
     fn connect(&mut self) -> bool {
         let next = match self.open() {
             Ok(()) => Status::Ready,
-            Err(Failure::Denied) => Status::Denied,
+            Err(Failure::Denied) => {
+                self.failed("TV denied remote registration");
+                Status::Denied
+            }
             Err(Failure::Other(error)) => {
-                eprintln!("Luma TV remote: {error}");
+                self.failed(&error);
                 Status::Unavailable
             }
         };
@@ -329,6 +351,7 @@ impl Worker<'_> {
             return self.report(Status::Off);
         }
         if !self.available {
+            self.failed("Whole-TV remote control requires a native webOS build");
             return self.report(Status::Unavailable);
         }
         // Pairing happens now, so the Allow prompt appears while the owner is looking at the
@@ -345,7 +368,7 @@ impl Worker<'_> {
             if self.session.is_none()
                 && let Err(error) = self.open()
             {
-                eprintln!("Luma TV remote: {}", error.text());
+                self.failed(&error.text());
                 let next = match error {
                     Failure::Denied => Status::Denied,
                     Failure::Other(_) => Status::Unavailable,
@@ -363,20 +386,39 @@ impl Worker<'_> {
                 Err(Run::Unsent(error)) => {
                     self.session = None;
                     if attempt == 1 {
-                        eprintln!("Luma TV remote: {error}");
+                        self.failed(&error);
                     }
                 }
                 Err(Run::Failed(error)) => {
                     self.session = None;
                     if attempt == 1 || !command.repeatable() {
-                        eprintln!("Luma TV remote: {error}");
+                        self.failed(&error);
                         break;
                     }
                 }
             }
         }
-        self.session.is_none() || self.report(Status::Ready)
+        if self.session.is_none() {
+            self.report(Status::Unavailable)
+        } else {
+            self.report(Status::Ready)
+        }
     }
+}
+
+/// Never put the saved client key, terminal escapes or unbounded server text on the page.
+fn diagnostic(error: &str, key_path: &Path) -> String {
+    let key = std::fs::read_to_string(key_path).unwrap_or_default();
+    let key = key.trim();
+    let safe = if key.is_empty() {
+        error.to_owned()
+    } else {
+        error.replace(key, "[redacted]")
+    };
+    safe.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .take(1024)
+        .collect()
 }
 
 impl Command {
@@ -431,7 +473,8 @@ impl Session {
         key_path: &Path,
         prompted: &mut dyn FnMut(),
     ) -> Result<Self, Failure> {
-        let mut control = Socket::connect_to(endpoint, "/")?;
+        let mut control = Socket::connect_to(endpoint, "/")
+            .map_err(|error| format!("connect/upgrade: {error}"))?;
         let saved = std::fs::read_to_string(key_path).ok();
         let mut payload = serde_json::json!({
             "forcePairing": false,
@@ -449,10 +492,12 @@ impl Session {
         {
             payload["client-key"] = serde_json::json!(key);
         }
-        control.send_text(
-            &serde_json::json!({ "type": "register", "id": "register", "payload": payload })
-                .to_string(),
-        )?;
+        control
+            .send_text(
+                &serde_json::json!({ "type": "register", "id": "register", "payload": payload })
+                    .to_string(),
+            )
+            .map_err(|error| format!("registration send: {error}"))?;
         control
             .reader
             .get_mut()
@@ -460,14 +505,18 @@ impl Session {
             .set_read_timeout(Some(PROMPT_TIME))
             .map_err(|e| e.to_string())?;
         loop {
-            let message: serde_json::Value =
-                serde_json::from_str(&control.read_text()?).map_err(|e| e.to_string())?;
+            let text = control
+                .read_text()
+                .map_err(|error| format!("registration read: {error}"))?;
+            let message: serde_json::Value = serde_json::from_str(&text)
+                .map_err(|error| format!("registration response: {error}"))?;
             match message["type"].as_str() {
                 Some("registered") => {
                     if let Some(key) = message["payload"]["client-key"].as_str()
                         && saved.as_deref().map(str::trim) != Some(key)
                     {
-                        save_key(key_path, key)?;
+                        save_key(key_path, key)
+                            .map_err(|error| format!("save client key: {error}"))?;
                     }
                     break;
                 }
@@ -478,7 +527,7 @@ impl Session {
                     return Err(if error.contains("denied") || error.contains("403") {
                         Failure::Denied
                     } else {
-                        Failure::Other(error.into())
+                        Failure::Other(format!("registration rejected: {error}"))
                     });
                 }
                 _ => {}
@@ -495,16 +544,21 @@ impl Session {
             pointer: None,
             next_id: 0,
         };
-        let reply = session.request(
-            "ssap://com.webos.service.networkinput/getPointerInputSocket",
-            None,
-        )?;
+        let reply = session
+            .request(
+                "ssap://com.webos.service.networkinput/getPointerInputSocket",
+                None,
+            )
+            .map_err(|error| format!("pointer socket request: {error}"))?;
         let socket = reply["payload"]["socketPath"]
             .as_str()
             .ok_or_else(|| Failure::Other("No pointer input socket".into()))?;
         // Keep the pointer connection on the selected local transport. Never follow
         // a TV-supplied hostname onto the LAN, or downgrade a secure session.
-        session.pointer = Some(Socket::connect_to(endpoint, &socket_path(socket))?);
+        session.pointer = Some(
+            Socket::connect_to(endpoint, &socket_path(socket))
+                .map_err(|error| format!("pointer connect/upgrade: {error}"))?,
+        );
         Ok(session)
     }
 

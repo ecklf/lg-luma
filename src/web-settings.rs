@@ -158,6 +158,7 @@ pub struct Catalog {
     pub system: SystemStatus,
     pub widgets: Vec<WebWidget>,
     pub tv_remote: crate::tv_remote::Status,
+    pub tv_remote_error: Option<String>,
 }
 
 /// A Home widget on the 6×4 grid, or off it. Extra weather, crypto and stocks widgets are listed
@@ -602,6 +603,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "system": catalog.system,
         "widgets": catalog.widgets,
         "tvRemote": catalog.tv_remote,
+        "tvRemoteError": catalog.tv_remote_error,
         "grid": { "columns": crate::model::HOME_GRID_COLUMNS, "rows": crate::model::HOME_GRID_ROWS },
         "sheet": { "tiles": crate::view::SHEET_TILES, "columns": crate::view::SHEET_COLUMNS },
         "labels": labels,
