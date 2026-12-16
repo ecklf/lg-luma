@@ -244,6 +244,7 @@ function press(key) {
 }
 
 function showRemote() {
+  document.body.classList.toggle('remote-view', Boolean(state && remoteOpen));
   element('stage').hidden = !remoteOpen;
   element('settings-panel').hidden = remoteOpen;
   element('remote').hidden = !remoteOpen;
@@ -260,9 +261,14 @@ function showRemote() {
     strings.livePreview ?? strings.preview ?? '',
   );
   element('preview-toggle').title = strings.livePreview ?? strings.preview ?? '';
-  element('key-back').textContent = strings.back ?? '';
-  element('key-home').textContent = strings.home ?? '';
-  element('key-menu').textContent = strings.options ?? '';
+  for (const [id, label] of [
+    ['key-back', strings.back],
+    ['key-home', strings.home],
+    ['key-menu', strings.options],
+  ]) {
+    element(id).setAttribute('aria-label', label ?? '');
+    element(id).title = label ?? '';
+  }
   // With the TV's remote interface every button works in any app; otherwise inside Luma only.
   const whole = state?.settings.tv_remote && state.tvRemote === 'ready';
   const diagnostic = [state?.settings.tv_remote ? state.tvRemoteError : null, previewError]
@@ -297,8 +303,6 @@ function showRemote() {
     button.setAttribute('aria-label', label ?? '');
     button.title = label ?? '';
   }
-  element('keyboard-button-label').textContent = strings.keyboard ?? '';
-  element('sleep-button-label').textContent = state?.labels.sleepTimer ?? '';
   element('keyboard-title').textContent = strings.keyboard ?? '';
   element('power-title').textContent = strings.powerMenu ?? '';
   for (const button of document.querySelectorAll('[data-close-dialog]'))
@@ -316,6 +320,7 @@ function showRemote() {
     : (state?.labels.screenOff ?? '');
   element('key-screen').title = state?.labels.screenOffHint ?? '';
   showInputs();
+  showAppKeys();
   showSleep();
   if (whole && remoteOpen) watchTv();
   element('key-power').textContent =
@@ -328,6 +333,7 @@ function showRemote() {
 
 function openPage(remote) {
   remoteOpen = remote;
+  closeInputs();
   closeRemoteDialogs();
   if (!remote) stopPreview();
   try {
@@ -347,37 +353,114 @@ for (const button of element('remote').querySelectorAll('[data-key]')) {
 
 /* ---------- Whole TV: inputs, volume, picture, sleep timer ---------- */
 
-// The TV's inputs open like on Home; that works without the TV's remote interface too.
+// The TV's inputs open like on Home, without requiring the TV's remote interface.
 function showInputs() {
-  const select = element('input-select');
+  const button = element('input-open');
+  const menu = element('input-menu');
   const inputs = state?.inputs ?? [];
-  select.disabled = !inputs.length;
-  select.setAttribute('aria-label', state?.labels.inputs ?? '');
+  button.disabled = !inputs.length;
+  button.setAttribute('aria-label', state?.labels.inputs ?? '');
+  button.title = state?.labels.inputs ?? '';
+  if (!inputs.length) closeInputs();
   const signature = JSON.stringify([
     state?.labels.inputs,
     inputs.map(({ id, name, port }) => [id, name, port]),
   ]);
-  if (select.dataset.inputs === signature) return;
-  select.dataset.inputs = signature;
-  const placeholder = create('option', '', state?.labels.inputs ?? '');
-  placeholder.value = '';
-  placeholder.disabled = true;
-  placeholder.selected = true;
-  select.replaceChildren(
-    placeholder,
+  if (menu.dataset.inputs === signature) return;
+  menu.dataset.inputs = signature;
+  menu.replaceChildren(
     ...inputs.map((input) => {
-      const option = create('option', '', input.name || input.port);
-      option.value = input.id;
+      const option = create('button', '', input.name || input.port);
+      option.type = 'button';
+      option.setAttribute('role', 'menuitem');
+      option.addEventListener('click', () => {
+        launch(input.id);
+        closeInputs(true);
+      });
       return option;
     }),
   );
+  if (!menu.hidden) menu.querySelector('button')?.focus();
 }
 
-element('input-select').addEventListener('change', (event) => {
-  const id = event.target.value;
-  if (state?.inputs.some((input) => input.id === id)) launch(id);
-  event.target.value = '';
+function closeInputs(focus = false) {
+  element('input-menu').hidden = true;
+  element('input-open').setAttribute('aria-expanded', 'false');
+  if (focus) element('input-open').focus();
+}
+
+function openInputs(last = false) {
+  const menu = element('input-menu');
+  if (!state?.inputs.length) return;
+  menu.hidden = false;
+  menu.style.left = '0px';
+  const bounds = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(12 - bounds.left, Math.min(0, innerWidth - 12 - bounds.right))}px`;
+  element('input-open').setAttribute('aria-expanded', 'true');
+  const items = menu.querySelectorAll('button');
+  (last ? items[items.length - 1] : items[0])?.focus();
+}
+
+element('input-open').addEventListener('click', () => {
+  if (element('input-menu').hidden) openInputs();
+  else closeInputs();
 });
+element('input-open').addEventListener('keydown', (event) => {
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openInputs(event.key === 'ArrowUp');
+});
+element('input-menu').addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') {
+    closeInputs(true);
+    event.stopPropagation();
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === 'Escape') return closeInputs(true);
+  const items = [...element('input-menu').querySelectorAll('button')];
+  const current = items.indexOf(document.activeElement);
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+  items[next]?.focus();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!element('tv-inputs').contains(event.target)) closeInputs();
+});
+window.addEventListener('resize', () => closeInputs());
+
+// The server resolves exact installed IDs from its curated allowlist, never app title matches.
+function showAppKeys() {
+  const holder = element('remote-apps');
+  const apps = state?.remoteApps ?? [];
+  const signature = JSON.stringify(apps);
+  if (holder.dataset.apps === signature) return;
+  holder.dataset.apps = signature;
+  holder.replaceChildren(
+    ...apps.map((app) => {
+      const button = create('button', `app-key app-key-${app.key}`);
+      button.type = 'button';
+      button.disabled = !app.id;
+      button.setAttribute('aria-label', app.title);
+      button.title = app.title;
+      if (app.logo) {
+        const image = create('img');
+        image.src = `remote-logo/${app.logo}.svg`;
+        image.alt = '';
+        button.append(image);
+      } else button.append(create('span', '', app.title));
+      if (app.id) button.addEventListener('click', () => launch(app.id));
+      return button;
+    }),
+  );
+}
 
 function closeRemoteDialogs() {
   for (const dialog of document.querySelectorAll('.remote-dialog[open]')) dialog.close();
@@ -569,6 +652,7 @@ document.addEventListener('keydown', (event) => {
   if (!state || !remoteOpen || event.altKey || event.ctrlKey || event.metaKey) return;
   // Dialog keys belong to the browser: Escape closes and Enter activates its controls.
   if (document.querySelector('dialog[open]')) return;
+  if (!element('input-menu').hidden) return;
   if (event.target.closest?.('input, select, textarea')) return;
   if (event.key === 'Enter' && event.target.closest?.('button')) return;
   const key = {
@@ -2178,6 +2262,7 @@ function show(view) {
   element('pairing-info-open').hidden = view !== 'app';
   if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
   if (view !== 'app') closeRemoteDialogs();
+  if (view !== 'app') closeInputs();
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }

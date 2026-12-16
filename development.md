@@ -24,7 +24,10 @@ native executable and served temporarily to the owner's phone or computer; they 
 TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
 Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
-Options, audio and playback controls. Inputs use a native select. Keyboard, sleep and power
+Options, audio and playback controls. Navigation and utility buttons are icon-only with localized
+accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
+navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
+rebuild an unchanged open menu. Keyboard, sleep and power
 actions open separate native dialogs, with Escape/Done dismissal and focus return. Power off
 still requires two taps, and closing its dialog resets confirmation. The screen preview is hidden
 by default on every page load, with an explicit monitor button to show/hide it. Loading settings
@@ -32,12 +35,24 @@ or opening the remote does not start preview requests. Hiding the preview, leavi
 unpairing or hiding the document aborts its pending request and discards late frames. Already
 started TV capture work may finish. Launcher navigation works without requesting a preview.
 On phones, an enabled preview appears below the handset. Desktop places it beside the handset.
+The mobile remote uses the available viewport width and safe-area-aware `svh` height instead of
+a floating padded card. Short portrait viewports reduce directional-pad spacing without reducing
+buttons below 44px. Short landscape viewports may scroll. Status messages are fixed toasts so
+they cannot wrap the header and move the controls.
+The settings response includes `remoteApps`: Netflix, Prime Video, Disney+, Rakuten TV,
+LG Channels and Alexa keys. The first four resolve IDs through `branding::for_key`, and the last
+two use exact `com.webos.app.lgchannels` and `amazon.alexa.view` IDs. Keys are enabled only when
+their target is present in `Library.apps`. No title/substring matching, synthetic inventory or
+unvalidated launch route is added. A fixed four-route allowlist serves the existing bundled SVG
+wordmarks under `/remote-logo/`. LG Channels and Alexa use text wordmarks, not new curated logos.
+Alexa launches its app only, not the physical remote's microphone or phone voice capture.
+The six app launches still need manual TV verification.
 Page selection is
 remembered locally, with Settings as the default. One top-right button switches views. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
 persisted category. Its Settings label is accessible but visually hidden. Reserve root scrollbar
 space so short/long category changes do not move the shell, sidebar or content column horizontally.
-Connection/status labels are subdued, but errors remain visible. Keyboard
+Status toasts are subdued, but errors remain visible. Keyboard
 shortcuts work without an on-screen instructional label. A top-right information button opens a
 native modal dialog with the current device's pairing name, the trusted-network warning and its
 own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.

@@ -258,6 +258,17 @@ fn pairs_once_and_then_changes_settings() {
     assert!(head.contains("image/jpeg") && body == "jpeg");
     assert_eq!(get("/api/thumbnail/..%2Fpreferences", &cookie).0, 404);
     assert_eq!(get("/inter.woff2", "").0, 200);
+    for key in ["netflix", "prime-video", "disney-plus", "rakuten-tv"] {
+        let (status, _, body) = get(&format!("/remote-logo/{key}.svg"), "");
+        assert_eq!(status, 200);
+        assert!(body.contains("<svg"));
+    }
+    assert_eq!(get("/remote-logo/not-a-brand.svg", "").0, 404);
+    assert_eq!(get("/remote-logo/../../appinfo.json", "").0, 404);
+    assert_eq!(
+        post("/api/launch", &cookie, r#"{"id":"example.not.installed"}"#).0,
+        422
+    );
     assert!(get("/api/strings", "").2.contains("\"pairTitle\""));
 
     {

@@ -29,7 +29,9 @@ test('handset keeps primary controls visible and secondary actions in accessible
   const remote = html.slice(html.indexOf('id="remote"'), html.indexOf('id="settings-panel"'));
   for (const id of [
     'tv-inputs',
-    'input-select',
+    'input-open',
+    'input-menu',
+    'remote-apps',
     'tv-keys',
     'key-mute',
     'tv-volume',
@@ -42,7 +44,11 @@ test('handset keeps primary controls visible and secondary actions in accessible
     assert.match(remote, new RegExp(`aria-controls="${name}-dialog"`));
   }
   assert.match(html, /id="preview-panel"[^>]*hidden/);
-  assert.match(html, /<select id="input-select"/);
+  assert.match(html, /aria-haspopup="menu"/);
+  assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
+  for (const id of ['key-back', 'key-home', 'key-menu']) {
+    assert.match(remote, new RegExp(`<button\\s+id="${id}"`));
+  }
   assert.match(html, /id="category-label" class="sr-only"/);
   assert.match(html, /aria-controls="stage"/);
   assert.match(html, /id="view-toggle"/);
@@ -56,6 +62,7 @@ test('handset keeps primary controls visible and secondary actions in accessible
 
 function harness(confirm = () => true) {
   const elements = new Map();
+  const documentListeners = {};
   const node = () => ({
     children: [],
     listeners: {},
@@ -72,17 +79,38 @@ function harness(confirm = () => true) {
     setAttribute(name, value) {
       this.attributes[name] = value;
     },
-    querySelector() {
+    querySelector(selector) {
+      if (selector === 'button') return this.children.find((child) => child.type === 'button');
       return this.children.find((child) => child.attributes['aria-current'] === 'page');
     },
-    focus() {},
+    querySelectorAll(selector) {
+      return this.children.filter((child) => selector === 'button' && child.type === 'button');
+    },
+    getBoundingClientRect() {
+      return { left: 100, right: 340 };
+    },
+    contains(target) {
+      return this === target || this.children.includes(target);
+    },
+    focus() {
+      context.document.activeElement = this;
+    },
     addEventListener(name, callback) {
       this.listeners[name] = callback;
     },
   });
   const calls = [];
   const context = vm.createContext({
-    document: { createElement: node, querySelectorAll: () => [] },
+    document: {
+      createElement: node,
+      querySelectorAll: () => [],
+      body: { classList: { toggle() {} } },
+      addEventListener: (name, callback) => {
+        documentListeners[name] = callback;
+      },
+    },
+    window: { addEventListener() {} },
+    innerWidth: 390,
     confirm,
     element: (id) => {
       if (!elements.has(id)) elements.set(id, node());
@@ -110,6 +138,8 @@ function harness(confirm = () => true) {
     schedulePreview() {},
     load() {},
     closeRemoteDialogs() {},
+    closeInputs() {},
+    showAppKeys() {},
     startPairing() {
       context.state = undefined;
     },
@@ -125,7 +155,7 @@ function harness(confirm = () => true) {
       between('function change(key,', '/* ---------- Pairing ---------- */'),
     context,
   );
-  return { context, calls, elements };
+  return { context, calls, elements, documentListeners };
 }
 
 test('configuration choices use native selects and preserve typed values', () => {
@@ -449,28 +479,67 @@ test('preview stays idle by default and hiding it aborts and discards an in-flig
   assert.equal(requests, 1);
 });
 
-test('input select dispatches only a user-selected known input and does not rebuild during polling', () => {
-  const { context, elements, calls } = harness();
-  context.state.inputs = [{ id: 'hdmi1', name: 'Console', port: 'HDMI 1' }];
+test('input button menu supports keyboard navigation, selection and dismissal without rebuilding during polling', () => {
+  const { context, elements, calls, documentListeners } = harness();
+  context.state.inputs = [
+    { id: 'hdmi1', name: 'Console', port: 'HDMI 1' },
+    { id: 'hdmi2', name: '', port: 'HDMI 2' },
+  ];
   const launches = [];
   context.launch = (id) => launches.push(id);
   context.document.querySelectorAll = () => [];
+  context.element('input-menu').hidden = true;
   vm.runInContext(between('function showInputs()', 'function closeRemoteDialogs()'), context);
   vm.runInContext('showInputs()', context);
-  const select = elements.get('input-select');
-  const options = select.children;
+  const button = elements.get('input-open');
+  const menu = elements.get('input-menu');
+  const options = menu.children;
   assert.equal(options.length, 2);
+  button.listeners.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(context.document.activeElement, options[0]);
   vm.runInContext('showInputs()', context);
-  assert.equal(select.children, options, 'TV state polling must not disturb an open select');
+  assert.equal(menu.children, options, 'TV state polling must not disturb the open menu');
   assert.deepEqual(launches, []);
-  select.value = 'hdmi1';
-  select.listeners.change({ target: select });
-  assert.deepEqual(launches, ['hdmi1']);
-  assert.equal(select.value, '');
-  select.value = 'not-an-input';
-  select.listeners.change({ target: select });
-  assert.deepEqual(launches, ['hdmi1']);
+  const event = (key) => ({ key, preventDefault() {}, stopPropagation() {} });
+  menu.listeners.keydown(event('ArrowDown'));
+  assert.equal(context.document.activeElement, options[1]);
+  options[1].listeners.click();
+  assert.deepEqual(launches, ['hdmi2']);
+  assert.equal(menu.hidden, true);
+  assert.equal(context.document.activeElement, button);
+  button.listeners.click();
+  menu.listeners.keydown(event('Escape'));
+  assert.equal(menu.hidden, true);
+  assert.equal(button.attributes['aria-expanded'], 'false');
+  button.listeners.click();
+  documentListeners.pointerdown({ target: {} });
+  assert.equal(menu.hidden, true, 'outside clicks dismiss the dropdown');
+  assert.deepEqual(launches, ['hdmi2']);
   assert.equal(calls.length, 0);
+});
+
+test('app keys only launch resolved IDs, preserve focus across polling and use bundled vector logos', () => {
+  const { context, elements } = harness();
+  context.state.remoteApps = [
+    { key: 'netflix', title: 'Netflix', id: 'netflix', logo: 'netflix' },
+    { key: 'alexa', title: 'Alexa', id: null, logo: null },
+  ];
+  const launches = [];
+  context.launch = (id) => launches.push(id);
+  vm.runInContext(between('function showAppKeys()', 'function closeRemoteDialogs()'), context);
+  vm.runInContext('showAppKeys()', context);
+  const holder = elements.get('remote-apps');
+  const buttons = holder.children;
+  assert.equal(buttons.length, 2);
+  assert.equal(buttons[0].attributes['aria-label'], 'Netflix');
+  assert.equal(buttons[0].children[0].src, 'remote-logo/netflix.svg');
+  assert.equal(buttons[1].disabled, true);
+  assert.equal(buttons[1].listeners.click, undefined);
+  buttons[0].listeners.click();
+  assert.deepEqual(launches, ['netflix']);
+  vm.runInContext('showAppKeys()', context);
+  assert.equal(holder.children, buttons);
 });
 
 test('settings reserve scrollbar space and the category label is not a visible heading', async () => {
@@ -478,6 +547,7 @@ test('settings reserve scrollbar space and the category label is not a visible h
   assert.match(css, /html\s*\{[^}]*scrollbar-gutter:\s*stable/s);
   assert.match(css, /html\s*\{[^}]*overflow-y:\s*scroll/s);
   assert.match(css, /\.panel\s*\{[^}]*width:\s*min\(1100px,\s*100%\)/s);
+  assert.match(css, /\.status\s*\{[^}]*position:\s*fixed/s);
 });
 
 test('power stays behind its dialog, requires confirmation, and resets when dismissed', () => {
@@ -602,10 +672,12 @@ function pairingDialogHarness() {
 test('remote keyboard shortcuts leave dialog interaction to the browser', () => {
   let handler;
   let dialogOpen = true;
+  let menuOpen = false;
   const keys = [];
   const context = vm.createContext({
     state: {},
     remoteOpen: true,
+    element: () => ({ hidden: !menuOpen }),
     document: {
       addEventListener: (_name, callback) => {
         handler = callback;
@@ -635,6 +707,9 @@ test('remote keyboard shortcuts leave dialog interaction to the browser', () => 
   handler({ ...event, key: 'ArrowUp' });
   assert.deepEqual(keys, ['up']);
   assert.equal(prevented, true);
+  menuOpen = true;
+  handler({ ...event, key: 'ArrowDown' });
+  assert.deepEqual(keys, ['up'], 'menu arrows must not also navigate the TV');
 });
 
 test('pairing info opens only for paired devices and closes when access ends', async () => {

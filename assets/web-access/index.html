@@ -78,8 +78,26 @@
                   <path d="M12 3v9M6.3 5.7a9 9 0 1 0 11.4 0" />
                 </svg>
               </button>
-              <div id="tv-inputs" class="select-control">
-                <select id="input-select"></select>
+              <div id="tv-inputs" class="input-dropdown">
+                <button
+                  id="input-open"
+                  type="button"
+                  class="remote-tool"
+                  aria-haspopup="menu"
+                  aria-controls="input-menu"
+                  aria-expanded="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M13 4h7v16h-7M3 12h12m-4-4 4 4-4 4" />
+                  </svg>
+                </button>
+                <div
+                  id="input-menu"
+                  class="input-menu"
+                  role="menu"
+                  aria-labelledby="input-open"
+                  hidden
+                ></div>
               </div>
               <button
                 id="preview-toggle"
@@ -110,20 +128,20 @@
               </button>
             </div>
             <div class="remote-side">
-              <button type="button" data-key="back" class="pill-button">
+              <button id="key-back" type="button" data-key="back" class="pill-button">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 0 12" /></svg
-                ><span id="key-back"></span>
+                  <path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 0 12" />
+                </svg>
               </button>
-              <button type="button" data-key="home" class="pill-button key-home">
+              <button id="key-home" type="button" data-key="home" class="pill-button key-home">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z" /></svg
-                ><span id="key-home"></span>
+                  <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z" />
+                </svg>
               </button>
-              <button type="button" data-key="menu" class="pill-button">
+              <button id="key-menu" type="button" data-key="menu" class="pill-button">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 6h16M4 12h16M4 18h16" /></svg
-                ><span id="key-menu"></span>
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
               </button>
             </div>
             <div id="tv-audio" class="tv-audio" hidden>
@@ -141,42 +159,45 @@
                 <output id="volume-value" class="volume-value" for="volume"></output>
               </div>
             </div>
-            <div id="tv-keys" class="tv-keys" hidden>
-              <button type="button" data-key="play" class="round">▶</button>
-              <button type="button" data-key="pause" class="round">❚❚</button>
+            <div class="remote-actions">
+              <div id="tv-keys" class="tv-keys" hidden>
+                <button type="button" data-key="play" class="round">▶</button>
+                <button type="button" data-key="pause" class="round">❚❚</button>
+              </div>
+              <div class="remote-functions">
+                <button
+                  id="sleep-open"
+                  type="button"
+                  class="remote-tool"
+                  data-dialog="sleep-dialog"
+                  aria-haspopup="dialog"
+                  aria-controls="sleep-dialog"
+                  aria-expanded="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="13" r="8" />
+                    <path d="M12 9v4l3 2M9 2h6" />
+                  </svg>
+                </button>
+                <button
+                  id="keyboard-open"
+                  type="button"
+                  class="remote-tool"
+                  data-dialog="keyboard-dialog"
+                  aria-haspopup="dialog"
+                  aria-controls="keyboard-dialog"
+                  aria-expanded="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="2" y="5" width="20" height="14" rx="2" />
+                    <path
+                      d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"
+                    />
+                  </svg>
+                </button>
+              </div>
             </div>
-            <div class="remote-functions">
-              <button
-                id="sleep-open"
-                type="button"
-                class="remote-tool"
-                data-dialog="sleep-dialog"
-                aria-haspopup="dialog"
-                aria-controls="sleep-dialog"
-                aria-expanded="false"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="13" r="8" />
-                  <path d="M12 9v4l3 2M9 2h6" /></svg
-                ><span id="sleep-button-label"></span>
-              </button>
-              <button
-                id="keyboard-open"
-                type="button"
-                class="remote-tool"
-                data-dialog="keyboard-dialog"
-                aria-haspopup="dialog"
-                aria-controls="keyboard-dialog"
-                aria-expanded="false"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="2" y="5" width="20" height="14" rx="2" />
-                  <path
-                    d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"
-                  /></svg
-                ><span id="keyboard-button-label"></span>
-              </button>
-            </div>
+            <div id="remote-apps" class="remote-apps"></div>
           </div>
           <figure id="preview-panel" class="preview" hidden>
             <div class="screen">

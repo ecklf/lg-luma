@@ -372,13 +372,20 @@ Options, a tap on the picture or a computer keyboard. Apps and inputs can be ope
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
 **Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
-volume, mute and playback controls. Choose an input from the select menu. Sleep, keyboard and
-power controls open from their own buttons. Power off still needs a second confirmation tap.
+volume, mute and playback controls. Back, Home, Options, timer and keyboard use icons, with
+accessible names and desktop tooltips rather than visible captions. The input icon opens a
+dropdown list. Sleep, keyboard and power controls open from their own buttons. Power off still
+needs a second confirmation tap.
+Netflix, Prime Video, Disney+, Rakuten TV, LG Channels and Alexa keys launch matching apps from
+Luma's inventory. Missing or filtered apps have disabled keys, not guessed launch targets.
+Alexa opens the TV app only, without phone microphone or hardware remote voice-button support.
 The screen preview is **hidden by default**. Use the monitor button to show or hide it.
 No preview requests start until you enable it, and hiding it stops browser polling. Use the top-right **Remote** button to switch from
 settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
 large screens and a category select menu on phones, without the remote or preview taking up space.
 On phones, an enabled preview appears below the remote. On desktop it sits beside it.
+The phone remote fills the available screen width and height with minimal padding, while
+desktop keeps a compact handset. Short landscape viewports can scroll to reach every control.
 Settings keep their column positions when switching between short and long categories, without
 a redundant Settings heading. Keyboard shortcuts remain available
 without an on-screen keyboard hint. The top-right information button opens pairing information
