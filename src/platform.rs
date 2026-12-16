@@ -754,6 +754,71 @@ pub fn read_app_icons(source: &app_artwork::Source) -> Result<Vec<Vec<u8>>, Stri
         .collect()
 }
 
+/// Called only on a paired preview worker, never on SDL. Keep display pixels out of logs.
+pub fn capture_display() -> Result<Vec<u8>, String> {
+    if !cfg!(all(
+        feature = "webos",
+        target_os = "linux",
+        target_arch = "arm"
+    )) {
+        return Err("Display capture requires an ARM webOS build".into());
+    }
+    let reply = if luma_tv_helper::system::System::uid(&luma_tv_helper::system::Tv) == 0 {
+        luma_tv_helper::capture::display(&luma_tv_helper::system::Tv)?
+    } else {
+        let command = helper_command("capture-display", &[])?;
+        // Do not use call(): its generic error logger could print captured pixel data.
+        let envelope = raw_call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            &json!({"command": command}),
+        )?;
+        command_reply(&envelope).map_err(|_| {
+            format!(
+                "Display capture helper failed: {}",
+                output_excerpt(
+                    envelope["stderrString"]
+                        .as_str()
+                        .unwrap_or("No helper diagnostic")
+                )
+            )
+        })?
+    };
+    display_jpeg(&reply)
+}
+
+fn display_jpeg(reply: &Value) -> Result<Vec<u8>, String> {
+    let hex = reply["jpeg"]
+        .as_str()
+        .ok_or("Missing display capture JPEG")?;
+    if hex.len() % 2 != 0 || hex.len() / 2 > luma_tv_helper::capture::MAX_JPEG {
+        return Err("Display capture exceeds its size limit".into());
+    }
+    let bytes: Vec<u8> = hex
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let digit = |b: u8| {
+                (b as char)
+                    .to_digit(16)
+                    .ok_or("Invalid display capture encoding")
+            };
+            Ok((digit(pair[0])? * 16 + digit(pair[1])?) as u8)
+        })
+        .collect::<Result<_, String>>()?;
+    use image::ImageDecoder;
+    let decoder = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes))
+        .map_err(|_| "Invalid display capture JPEG")?;
+    if decoder.dimensions()
+        != (
+            luma_tv_helper::capture::WIDTH,
+            luma_tv_helper::capture::HEIGHT,
+        )
+    {
+        return Err("Unexpected display capture dimensions".into());
+    }
+    Ok(bytes)
+}
+
 fn output_excerpt(output: &str) -> String {
     output
         .chars()
@@ -995,6 +1060,31 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
 #[cfg(test)]
 mod update_argument_tests {
     use super::*;
+
+    #[test]
+    fn display_jpegs_are_bounded_and_require_the_fixed_capture_dimensions() {
+        let jpeg = |width, height| {
+            let image = image::RgbImage::new(width, height);
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+                .encode_image(&image)
+                .unwrap();
+            let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            (bytes, json!({"jpeg": hex}))
+        };
+        let (bytes, reply) = jpeg(1024, 576);
+        assert_eq!(display_jpeg(&reply).unwrap(), bytes);
+        assert!(display_jpeg(&jpeg(1920, 1080).1).is_err());
+        for reply in [
+            json!({}),
+            json!({"jpeg": "f"}),
+            json!({"jpeg": "xx"}),
+            json!({"jpeg": "ffd8ffd9"}),
+            json!({"jpeg": "00".repeat(luma_tv_helper::capture::MAX_JPEG + 1)}),
+        ] {
+            assert!(display_jpeg(&reply).is_err());
+        }
+    }
 
     #[test]
     fn installer_variables_are_escaped_and_printf_formats_are_preserved() {

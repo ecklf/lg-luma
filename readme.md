@@ -362,8 +362,12 @@ choose **Add to Home screen** and confirm. The guide stays available under **Sys
 you dismiss it. Depending on the browser, the shortcut may open a normal tab or ask you to
 pair again. If the TV’s network address changes, save the new address instead.
 
-The live preview shows Luma, never the contents of another app. When another app is in front,
-Luma shows its Home page instead. Open **Remote** to navigate with the arrows, OK, Back, Home,
+The live preview shows Luma. With **Full Control** connected, it also requests snapshots of the
+TV display when another app is in front. This uses the TV's capture service at up to one frame per
+second, without audio, not a full-motion video stream. Unsupported capture services or insufficient
+Homebrew root access produce a preview error, with details in the information dialog. Protected
+video may be black or unavailable. Without Full Control, the background preview still shows Luma
+Home. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
@@ -382,7 +386,9 @@ action appears in the header only when the connection fails.
 **Full Control** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
 browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
-and power off. Turning off whole-TV control or web access cancels the timer.
+and power off, plus display snapshots in other apps where capture is supported. Tapping the
+picture is available only for Luma, not captured apps. Turning off whole-TV control or web access
+cancels the timer and stops other-app captures.
 Luma tries LG's secure local remote interface first, with a legacy connection for older firmware.
 If you see **Connection failed · retrying**, Luma has not connected to that interface yet:
 the launcher preview and launcher-only controls can still work independently. This local TLS
@@ -413,7 +419,7 @@ self-signed one would show a warning on every new device. Anyone who can read yo
 traffic could copy a device's cookie, so use web access only on a network you trust, such as
 your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
 on the TV; its cookie stops working at once. With **Full Control** on, such a cookie could
-also operate the TV itself, so leave that switch off unless you use it.
+also operate the TV and view captured app screens, so leave that switch off unless you use it.
 
 ## Control Center and guest Wi-Fi
 
