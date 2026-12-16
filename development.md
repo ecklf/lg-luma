@@ -1647,7 +1647,8 @@ of other apps or protected video.
 The user-facing switches are **Remote Access** and **Full Control** on both native and companion
 settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
 top-right information dialog shows a bounded diagnostic with connection/registration/pointer
-stages and attempted local endpoints. Saved client keys and terminal control codes are removed
+stages and attempted local endpoints, plus WebSocket close codes and reasons when provided by
+the TV. Saved client keys and terminal control codes are removed
 before diagnostics reach the page or logs. Diagnostics clear when disabled or connected, and
 only paired requests can fetch them.
 

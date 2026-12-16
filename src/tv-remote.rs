@@ -798,7 +798,22 @@ impl Socket {
                 }
             }
             match opcode {
-                0x8 => return Err("Remote interface closed".into()),
+                0x8 => {
+                    let detail = match payload.as_slice() {
+                        [] => "no close code".to_owned(),
+                        [_] => "invalid close payload".to_owned(),
+                        [high, low, reason @ ..] => {
+                            let code = u16::from_be_bytes([*high, *low]);
+                            let reason = String::from_utf8_lossy(reason);
+                            if reason.is_empty() {
+                                format!("code {code}")
+                            } else {
+                                format!("code {code}: {reason}")
+                            }
+                        }
+                    };
+                    return Err(format!("Remote interface closed ({detail})"));
+                }
                 0x9 => self.send_frame(0xA, &payload)?,
                 0xA => {}
                 0x0 | 0x1 => {

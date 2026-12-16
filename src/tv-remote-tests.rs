@@ -137,6 +137,37 @@ fn a_connection_the_tv_closed_is_noticed_before_the_next_press() {
 }
 
 #[test]
+fn websocket_close_diagnostics_preserve_codes_and_reasons() {
+    for (payload, expected) in [
+        (
+            [&1008_u16.to_be_bytes()[..], b"invalid origin"].concat(),
+            "Remote interface closed (code 1008: invalid origin)",
+        ),
+        (
+            1002_u16.to_be_bytes().to_vec(),
+            "Remote interface closed (code 1002)",
+        ),
+        (vec![], "Remote interface closed (no close code)"),
+        (vec![3], "Remote interface closed (invalid close payload)"),
+        (
+            vec![3, 240, 255],
+            "Remote interface closed (code 1008: \u{fffd})",
+        ),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = accept(&listener);
+            stream.write_all(&[0x88, payload.len() as u8]).unwrap();
+            stream.write_all(&payload).unwrap();
+        });
+        let mut socket = Socket::connect(&address, "/").unwrap();
+        assert_eq!(socket.read_text().unwrap_err(), expected);
+        server.join().unwrap();
+    }
+}
+
+#[test]
 fn readings_understand_nested_and_flat_volume_answers() {
     let nested = serde_json::json!({
         "volumeStatus": { "volume": 15, "maxVolume": 100, "muteStatus": false }
