@@ -2441,7 +2441,7 @@ function changeMany(values) {
     if (!state) return;
     message(strings.saving, false, true);
     try {
-      const explicit = ['tv_remote', 'web_access', 'guest_wifi'].includes(key);
+      const explicit = ['tv_remote', 'web_access', 'guest_wifi', 'hour_24'].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);
       if (key === 'web_access' && !result.settings.web_access) {

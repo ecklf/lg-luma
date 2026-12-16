@@ -453,10 +453,23 @@ reply was lost. Otherwise the error closes the popup and refreshes inventory wit
 preferences. Uninstall mutations are never automatically retried. Desktop deletion changes only
 in-memory sample inventory. Verify app opening, real deletion, denial and focus restoration
 manually on a TV, including Home-takeover mode.
-The **Clock** subpage contains **Clock format** (12-hour or 24-hour) and **Time format** (`HH:MM`
-or `HH:MM:SS`, defaulting to `HH:MM`). Choosing a format returns to its row in Clock, and Back
-from Clock restores its General row. With seconds shown, the header clock redraws once per second
-instead of once per minute. Existing saved hour and seconds preferences are retained.
+The **Clock** subpage contains **Clock format** (Auto, 12-hour or 24-hour; explicit choices
+use `clock_hour_24`, omitted for Auto) and **Time format** (`HH:MM` or `HH:MM:SS`, defaulting to
+`HH:MM`). While `clock_hour_24` is unset, Luma follows the TV's runtime format (`localeInfo.clock`,
+else the region of `localeInfo.locales.FMT` or `UI`, else 12-hour for English and 24-hour for other
+languages) without writing the TV default into preferences. The paired page uses the same
+three choices (`hour_24`: null, false or true) and only changes the override through
+`/api/settings?change=hour_24`. On webOS a dedicated worker reads
+`/var/luna/preferences/localeInfo` (bounded to 64 KiB) at startup, on foreground return and
+when switching back to Auto. If the file yields no format, the worker tries `getSystemSettings`
+and then Homebrew if necessary. Only the initial clock text waits for a result, for up to
+two seconds. Legacy `hour_24` is read-only
+for migration and never written back: `true` migrates to `clock_hour_24: true`, while `false`
+migrates to unset because earlier versions always wrote `"hour_24": false` as the default (a user
+who deliberately chose 12-hour on a 24-hour-region TV before this version must choose 12-hour once
+more). Choosing a format returns to its row in Clock, and Back from Clock restores its General row.
+With seconds shown, the header clock redraws once per second instead of once per minute. Existing
+saved seconds preferences are retained.
 App cards on Home, in the drawer, and in Settings → Apps are artwork-only, with no name captions
 or App names setting. Legacy `show_names`, `show_home_names`, and `show_app_names` preferences
 are ignored and are not written back. App titles remain available in the management popup.

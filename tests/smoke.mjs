@@ -501,9 +501,11 @@ try {
   assert.equal(withSeconds.subpage, 'Clock');
   assert.equal(withSeconds.focus, 'ClockTimeFormat');
   assert.equal(withSeconds.preferences.show_seconds, true);
-  assert.equal(withSeconds.preferences.hour_24, false);
+  assert.equal(withSeconds.preferences.clock_hour_24, undefined);
+  assert.equal(withSeconds.preferences.hour_24, undefined);
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');
+  for (const label of ['Auto', '12-hour', '24-hour']) assert.ok(clockFocus.ui_text.includes(label));
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
   const remoteButton = `${systemPage},down,down,down,down,down`;
   const remotePicker = await scenario('remote-button', `${remoteButton},right,down,enter`);

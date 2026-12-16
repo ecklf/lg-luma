@@ -285,6 +285,7 @@ test('configuration choices use native selects and preserve typed values', () =>
   vm.runInContext(between('function choiceControl(', "// The TV's gradient row"), context);
   for (const choices of [
     [
+      { value: null, label: 'Auto' },
       { value: false, label: '12-hour' },
       { value: true, label: '24-hour' },
     ],
@@ -1063,9 +1064,17 @@ test('confirmed shutdown hides the pairing form and skips queued changes', async
   assert.equal(calls.length, 1);
 });
 
+test('returning to automatic clock format sends an explicit null override', async () => {
+  const { context, calls } = harness();
+  vm.runInContext("change('hour_24', null)", context);
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=hour_24');
+  assert.equal(calls[0].settings.hour_24, null);
+});
+
 test('ordinary settings retain their existing route', async () => {
   const { context, calls } = harness();
-  vm.runInContext("change('hour_24', true)", context);
+  vm.runInContext("change('show_seconds', true)", context);
   await context.queue;
   assert.equal(calls[0].route, 'api/settings');
 });

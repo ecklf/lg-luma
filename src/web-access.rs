@@ -2367,6 +2367,10 @@ fn save(
             "These settings are not valid. Reload the page.",
         );
     };
+    // A cached page's old boolean default must not pin an automatic clock.
+    if request.target != "/api/settings?change=hour_24" {
+        next.hour_24 = shared.settings.hour_24;
+    }
     // Saving a stale settings snapshot must not re-enable whole-TV control.
     if request.target != "/api/settings?change=tv_remote" {
         next.tv_remote = shared.settings.tv_remote;

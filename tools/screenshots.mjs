@@ -23,7 +23,7 @@ const preferences = path.join(temporary, 'preferences.json');
 const configuration = {
   language: 'en',
   background: 'midnight',
-  hour_24: false,
+  clock_hour_24: false,
   show_home_names: false,
   show_weather: true,
   weather_location: {

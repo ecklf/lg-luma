@@ -15,7 +15,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    pub hour_24: bool,
+    pub hour_24: Option<bool>,
     pub show_seconds: bool,
     pub language: Language,
     pub app_sorting: AppSorting,
@@ -57,7 +57,7 @@ pub struct Settings {
 impl Settings {
     pub fn of(preferences: &Preferences) -> Self {
         Self {
-            hour_24: preferences.hour_24,
+            hour_24: preferences.clock_hour_24,
             show_seconds: preferences.show_seconds,
             language: preferences.language,
             app_sorting: preferences.app_sorting,
@@ -588,7 +588,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         .map(|(name, key)| ((*name).to_owned(), serde_json::json!(t(key))))
         .collect();
     let choices = serde_json::json!({
-        "hour_24": [choice(false, t("hour12")), choice(true, t("hour24"))],
+        "hour_24": crate::model::CLOCK_FORMATS.map(|(value, key)| choice(value, t(key))),
         "show_seconds": [choice(false, "HH:MM"), choice(true, "HH:MM:SS")],
         "language": Language::ALL
             .iter()

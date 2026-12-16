@@ -720,6 +720,40 @@ fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
         && state.moving.is_none()
 }
 
+#[derive(Default)]
+struct TvClockRefresh {
+    automatic: bool,
+    hide_until: Option<Instant>,
+    revealed: bool,
+}
+
+impl TvClockRefresh {
+    /// Request the format on entry to Auto and on foreground return. Never blank a
+    /// clock that has already been shown, even if a later service call is slow.
+    fn request(&mut self, automatic: bool, foreground: bool, now: Instant) -> bool {
+        let request = automatic && (!self.automatic || foreground);
+        self.automatic = automatic;
+        if !automatic {
+            self.completed();
+        } else if request && !self.revealed && self.hide_until.is_none() {
+            self.hide_until = Some(now + Duration::from_secs(2));
+        }
+        request
+    }
+
+    fn completed(&mut self) {
+        self.hide_until = None;
+        self.revealed = true;
+    }
+
+    fn pending(&mut self, now: Instant) -> bool {
+        if self.hide_until.is_some_and(|deadline| now >= deadline) {
+            self.completed();
+        }
+        self.hide_until.is_some()
+    }
+}
+
 fn pointer_motion_active(state: &State, xrel: i32, yrel: i32) -> bool {
     state.pointer || xrel != 0 || yrel != 0
 }
@@ -1091,6 +1125,15 @@ fn run() -> Result<(), String> {
         &webhook_service,
         &updates,
     );
+    let mut tv_clock_refresh = TvClockRefresh::default();
+    if tv_clock_refresh.request(
+        webos && state.preferences.clock_hour_24.is_none(),
+        false,
+        Instant::now(),
+    ) {
+        state.set_tv_clock_pending(true);
+        platform.refresh_clock();
+    }
     startup_stage("preferences and workers");
 
     // The first scene's images need no GL context: decode them on other cores while SDL,
@@ -2006,6 +2049,11 @@ fn run() -> Result<(), String> {
                         initial_focus = false;
                     }
                 }
+                Response::Clock(hour_24) => {
+                    tv_clock_refresh.completed();
+                    state.set_tv_clock_pending(false);
+                    state.tv_clock_response(hour_24);
+                }
                 Response::Inputs(result) => {
                     if let Err(error) = input_refresh.completed(Instant::now(), result) {
                         eprintln!("Luma input refresh: {error}");
@@ -2106,6 +2154,7 @@ fn run() -> Result<(), String> {
                 }
             }
         }
+        let mut refresh_tv_clock = false;
         while let Ok(webhook::Response::Done { title, result }) =
             webhook_service.receiver.try_recv()
         {
@@ -2253,6 +2302,9 @@ fn run() -> Result<(), String> {
             // A key can precede FocusGained. Restore Home before marking the
             // surface focused, otherwise the later window event skips recovery.
             if !controller_input && matches!(event, Event::KeyDown { .. } | Event::KeyUp { .. }) {
+                if !focused {
+                    refresh_tv_clock = true;
+                }
                 if home_on_focus(&state, webos, focused) {
                     pending.extend(state.return_home());
                     pointer_motion.reset();
@@ -2287,6 +2339,7 @@ fn run() -> Result<(), String> {
                         visible = true;
                         state.dirty = true;
                         pending.push(Effect::Refresh);
+                        refresh_tv_clock = true;
                     } else if code == 2 {
                         running = false;
                     }
@@ -2358,6 +2411,7 @@ fn run() -> Result<(), String> {
                             }
                             focused = true;
                             foreground.confirmed();
+                            refresh_tv_clock = true;
                         }
                         state.dirty = true;
                         if webos
@@ -2795,6 +2849,15 @@ fn run() -> Result<(), String> {
             running && focused && visible && matches!(state.overlay, Some(Overlay::TileEditor)),
             &state.preferences.custom_tiles,
         );
+        let clock_now = Instant::now();
+        if tv_clock_refresh.request(
+            webos && state.preferences.clock_hour_24.is_none(),
+            refresh_tv_clock,
+            clock_now,
+        ) {
+            platform.refresh_clock();
+        }
+        state.set_tv_clock_pending(tv_clock_refresh.pending(clock_now));
         // state.loading stays set meanwhile, so focus/relaunch refreshes do not add requests.
         if inventory_retry.is_some_and(|at| Instant::now() >= at) {
             inventory_retry = None;

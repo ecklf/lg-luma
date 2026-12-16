@@ -866,11 +866,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
 
 fn header(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let language = state.preferences.language;
-    let clock = language.clock(
-        now,
-        state.preferences.hour_24,
-        state.preferences.show_seconds,
-    );
+    let clock = language.clock(now, state.hour_24_clock(), state.preferences.show_seconds);
     // An exact-width box can wrap the last digit onto a hidden second line
     // after padding subtraction or tiny font-metric rounding differences.
     let clock_width = assets.width(&clock, text(24., 550, -0.02)).ceil() + 1. + 48.;
@@ -945,18 +941,20 @@ fn header(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) 
     if state.focus == target {
         out.border(rect.inset(-4.), 36., 2., WHITE);
     }
-    out.text(
-        label,
-        Rect::new(
-            rect.x + 24.,
-            rect.y + (rect.h - 28.8) / 2.,
-            rect.w - 48.,
-            28.8,
-        ),
-        text(24., 550, -0.02),
-        WHITE,
-        true,
-    );
+    if !state.hide_header_clock() {
+        out.text(
+            label,
+            Rect::new(
+                rect.x + 24.,
+                rect.y + (rect.h - 28.8) / 2.,
+                rect.w - 48.,
+                28.8,
+            ),
+            text(24., 550, -0.02),
+            WHITE,
+            true,
+        );
+    }
     out.control(target, rect, false);
 }
 
@@ -3419,10 +3417,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
-            Subpage::ClockFormat => vec![
-                (language.t("hour12"), None, !state.preferences.hour_24),
-                (language.t("hour24"), None, state.preferences.hour_24),
-            ],
+            Subpage::ClockFormat => crate::model::CLOCK_FORMATS
+                .into_iter()
+                .map(|(value, key)| {
+                    (
+                        language.t(key),
+                        None,
+                        state.preferences.clock_hour_24 == value,
+                    )
+                })
+                .collect(),
             Subpage::TimeFormat => vec![
                 ("HH:MM", None, !state.preferences.show_seconds),
                 ("HH:MM:SS", None, state.preferences.show_seconds),
@@ -4488,10 +4492,10 @@ fn clock_settings(out: &mut Scene, state: &State, assets: &Assets) {
         (
             Target::ClockFormat,
             "clockFormat",
-            language.t(if state.preferences.hour_24 {
-                "hour24"
-            } else {
-                "hour12"
+            language.t(match state.preferences.clock_hour_24 {
+                None => "stateAuto",
+                Some(true) => "hour24",
+                Some(false) => "hour12",
             }),
         ),
         (
@@ -5675,7 +5679,7 @@ mod tests {
         for language in Language::ALL {
             state.preferences.language = language;
             for hour_24 in [false, true] {
-                state.preferences.hour_24 = hour_24;
+                state.preferences.clock_hour_24 = Some(hour_24);
                 for seconds in [false, true] {
                     state.preferences.show_seconds = seconds;
                     for (hour, minute, second) in [

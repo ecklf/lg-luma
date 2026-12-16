@@ -518,12 +518,12 @@ fn pairs_once_and_then_changes_settings() {
     assert!(body.contains("\"volume\":20") && body.contains("\"sleepLeft\":1800"));
 
     let mut changed = settings.clone();
-    changed.hour_24 = true;
+    changed.hour_24 = Some(true);
     changed.tv_remote = true;
     changed.web_access = false;
     changed.guest_wifi = true;
     let (status, _, _) = post(
-        "/api/settings",
+        "/api/settings?change=hour_24",
         &cookie,
         &serde_json::to_string(&changed).unwrap(),
     );
@@ -534,7 +534,8 @@ fn pairs_once_and_then_changes_settings() {
             break settings;
         }
     };
-    assert!(applied.hour_24);
+    assert_eq!(applied.hour_24, Some(true));
+    changed.hour_24 = None;
     assert!(!applied.tv_remote, "a stale snapshot cannot opt in");
     assert!(
         applied.web_access,
@@ -554,6 +555,11 @@ fn pairs_once_and_then_changes_settings() {
         panic!("expected TV opt-in")
     };
     assert!(enabled.tv_remote);
+    assert_eq!(
+        enabled.hour_24,
+        Some(true),
+        "unrelated saves preserve the clock choice"
+    );
     assert!(enabled.web_access);
     assert!(!enabled.guest_wifi);
     service.acknowledge(revision);
