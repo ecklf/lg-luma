@@ -1512,6 +1512,8 @@ fn shortcut_never_grabs_without_safe_replay_or_launches_after_a_refused_grab() {
     );
     assert_eq!(busy.unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
     assert!(shortcut::Shortcut::parse("replace", "power").is_err());
+    assert!(shortcut::Shortcut::parse("replace", "code_1040").is_err());
+    assert!(shortcut::Shortcut::parse("replace", "code-1040").is_err());
     assert!(shortcut::Shortcut::parse("anything", "red").is_err());
 }
 

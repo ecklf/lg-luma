@@ -18,7 +18,7 @@ use std::{
 
 use magic_mapper_webos::{
     Error,
-    core::code,
+    core::{code, name as button_name},
     input::{self, Devices, Event, Inputs, Mode, Readout},
 };
 
@@ -90,7 +90,10 @@ impl Shortcut {
             "replace-both" => (Mode::Replace, Mode::Replace),
             _ => return Err("Choose hold, replace, replace-ir or replace-both".into()),
         };
-        let button = code(&name.replace('-', "_")).ok_or("Unknown shortcut button")?;
+        // The helper accepts only names advertised by `shortcut buttons`.
+        let button = code(&name.replace('-', "_"))
+            .filter(|&key| button_name(key).is_some())
+            .ok_or("Unknown shortcut button")?;
         Ok(Self {
             inputs: Inputs {
                 bluetooth,

@@ -1743,7 +1743,7 @@ tested on hardware in this run; standby and cold boot were not tested.
 
 ## Remote button shortcut
 
-Cargo fetches the pinned revision of `afonsojramos/magic-mapper-webos` for the TV helper.
+The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.
 The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pause-python`, `pause-inputhook`, `pause-both` and
 `restore` to check and manage known legacy startup scripts. Backups stay outside
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
