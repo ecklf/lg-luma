@@ -28,6 +28,21 @@
 * {
   box-sizing: border-box;
 }
+html {
+  /* Keep the same content origin on short and long settings categories and modal open. */
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 body {
   min-height: 100vh;
   margin: 0;
@@ -175,11 +190,6 @@ select {
   display: grid;
   gap: 16px;
 }
-#category-label {
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.5px;
-}
 #category-select {
   background: var(--glass);
 }
@@ -215,7 +225,11 @@ select {
     display: none;
   }
   .stage {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stage.has-preview {
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 48px;
   }
   .preview {
     position: sticky;
@@ -271,32 +285,87 @@ select {
   cursor: pointer;
 }
 
-/* Remote: navigation and audio first, then the remaining TV controls. */
+/* A handheld control, not a settings dashboard. Secondary actions live in dialogs. */
 .remote {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 0;
-  padding: 18px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  background: var(--glass);
-}
-.dpad {
   display: grid;
-  grid-template: repeat(3, 46px) / repeat(3, 46px);
-  gap: 4px;
-  padding: 6px;
+  justify-items: center;
+  gap: 14px;
+  width: min(340px, 100%);
+  justify-self: center;
+  padding: 18px;
   border: 1px solid var(--hairline);
-  border-radius: 50%;
+  border-radius: 36px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 16px 48px rgba(0, 0, 0, 0.18);
+}
+.remote-top {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.remote-top select {
+  font-size: 13px;
+  border: 0;
   background: var(--glass-strong);
 }
-.dpad button,
-.remote-side button {
+.remote-tool {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px;
+  border: 0;
+  border-radius: 18px;
+  color: var(--ink-soft);
+  background: var(--glass-strong);
+  cursor: pointer;
+}
+.remote-tool[aria-expanded='true'] {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+.remote svg,
+.remote-dialog svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.power-tool {
+  color: var(--danger);
+}
+.remote button {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+}
+.remote button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.remote button:focus-visible,
+.remote-dialog button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.dpad {
+  display: grid;
+  grid-template: repeat(3, 56px) / repeat(3, 56px);
+  gap: 5px;
+  padding: 12px;
+  margin: 4px 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--glass-strong);
 }
 .dpad button {
   display: grid;
@@ -304,13 +373,14 @@ select {
   padding: 0;
   border: 0;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
+  background: transparent;
   color: var(--ink);
   cursor: pointer;
   --icon: url('icon/left.svg');
 }
 .dpad button:active:not(:disabled),
-.remote-side button:active:not(:disabled) {
+.remote-side button:active:not(:disabled),
+.remote-tool:active:not(:disabled) {
   background: var(--focus);
   color: var(--focus-ink);
 }
@@ -320,10 +390,11 @@ select {
 .dpad-left {
   grid-area: 2 / 1;
 }
-.dpad-ok {
+.dpad .dpad-ok {
   grid-area: 2 / 2;
   border-radius: 50% !important;
-  font-size: 14px;
+  background: #3b424b;
+  font-size: 16px;
   font-weight: 650;
 }
 .dpad-right {
@@ -348,24 +419,38 @@ select {
 }
 .remote-side {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
 }
 .remote-side .pill-button {
-  min-width: 112px;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .tv-keys {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin-top: 12px;
+  margin: 0;
 }
 .remote .round {
-  width: 44px;
-  height: 44px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--glass-strong);
   color: var(--ink);
   font-size: 18px;
   font-weight: 600;
@@ -379,66 +464,39 @@ select {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  margin-top: 10px;
-}
-.remote {
-  flex-wrap: wrap;
-}
-.remote .tv-keys,
-.remote .tv-text,
-.remote .tv-inputs,
-.remote .tv-volume,
-.remote .tv-sleep,
-.remote .tv-audio,
-.remote .remote-options {
-  flex: 1 0 100%;
+  margin-top: 20px;
 }
 .tv-audio {
   display: grid;
+  width: 100%;
+  gap: 8px;
+}
+.audio-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+.remote-functions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
   gap: 10px;
-}
-#key-mute {
-  justify-self: center;
-}
-.remote-options {
-  min-width: 0;
+  padding-top: 12px;
   border-top: 1px solid var(--hairline);
 }
-.remote-options h2 {
-  margin: 0;
-  padding-top: 16px;
-  color: var(--ink-soft);
-  font-size: 14px;
-  font-weight: 500;
-}
-.remote-options-content {
-  display: grid;
-  gap: 16px;
-  padding-top: 16px;
-}
-/* The TV's inputs, one tap each. */
-.tv-inputs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-.input-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.input-chip .glyph {
-  width: 20px;
-  height: 20px;
+.remote-functions .remote-tool {
+  font-size: 11px;
+  min-height: 54px;
+  overflow-wrap: anywhere;
 }
 /* Volume: the TV's own level, set by dragging. */
 .tv-volume {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto 3ch;
+  grid-template-columns: minmax(0, 1fr) 3ch;
   align-items: center;
   gap: 10px;
-  margin-top: 4px;
+  min-height: 28px;
+  margin: 0 10px;
 }
 .volume {
   width: 100%;
@@ -1001,13 +1059,6 @@ select {
 .icon-heart {
   --icon: url('icon/heart.svg');
 }
-.key-home {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  --icon: url('icon/house.svg');
-}
 .icon-heart-filled {
   --icon: url('icon/heart-filled.svg');
 }
@@ -1351,7 +1402,8 @@ select {
 .info-button:hover {
   background: var(--glass-strong);
 }
-.pairing-info {
+.pairing-info,
+.remote-dialog {
   width: min(440px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
@@ -1361,7 +1413,8 @@ select {
   background: var(--glass);
   color: var(--ink);
 }
-.pairing-info::backdrop {
+.pairing-info::backdrop,
+.remote-dialog::backdrop {
   background: rgba(0, 0, 0, 0.65);
 }
 .pairing-info-header {
@@ -1370,10 +1423,31 @@ select {
   justify-content: space-between;
   gap: 16px;
 }
-.pairing-info h2 {
+.pairing-info h2,
+.remote-dialog h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
+}
+.power-actions {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+.remote-dialog .text-field {
+  min-width: 0;
+  width: 100%;
+}
+.remote-dialog .tv-sleep {
+  margin-top: 24px;
+}
+@media (max-width: 380px) {
+  .remote-dialog {
+    padding: 18px;
+  }
+  .remote-dialog .tv-text {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .pairing-info p {
   margin: 20px 0 0;

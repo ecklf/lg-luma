@@ -23,19 +23,28 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
-Its dedicated Remote page groups the preview and all controls separately from the Settings page.
-Navigation and audio come first, followed by the remaining TV controls. The preview scrolls
-normally on phones, and preview polling pauses while Settings is selected. Page selection is
+Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
+Options, audio and playback controls. Inputs use a native select. Keyboard, sleep and power
+actions open separate native dialogs, with Escape/Done dismissal and focus return. Power off
+still requires two taps, and closing its dialog resets confirmation. The screen preview is hidden
+by default on every page load, with an explicit monitor button to show/hide it. Loading settings
+or opening the remote does not start preview requests. Hiding the preview, leaving Remote,
+unpairing or hiding the document aborts its pending request and discards late frames. Already
+started TV capture work may finish. Launcher navigation works without requesting a preview.
+On phones, an enabled preview appears below the handset. Desktop places it beside the handset.
+Page selection is
 remembered locally, with Settings as the default. One top-right button switches views. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
-persisted category. Connection/status labels are subdued, but errors remain visible. Keyboard
+persisted category. Its Settings label is accessible but visually hidden. Reserve root scrollbar
+space so short/long category changes do not move the shell, sidebar or content column horizontally.
+Connection/status labels are subdued, but errors remain visible. Keyboard
 shortcuts work without an on-screen instructional label. A top-right information button opens a
 native modal dialog with the current device's pairing name, the trusted-network warning and its
 own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.
 The dialog closes when pairing ends, and failed unpair requests show an inline error with retry.
 Use visible native selects for configuration choices, including widget options, input visibility
-and shortcut request methods. Preserve typed values when serializing choices. Only the remote's
-quick sleep-timer presets retain segmented buttons. Show a header reconnect action on network
+and shortcut request methods. Preserve typed values when serializing choices. The remote's
+sleep-timer dialog retains quick segmented presets. Show a header reconnect action on network
 failure, not a positive connected/live label. Normal preview long-poll deadlines are not failures.
 
 ## Toolchain and commands

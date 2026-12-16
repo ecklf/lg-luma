@@ -107,6 +107,10 @@ let previewFrame = '';
 let previewRunning = false;
 let previewOnScreen = false;
 let previewError = '';
+// Deliberately session-only. Loading the page never starts screen capture.
+let previewEnabled = false;
+let previewController;
+let previewGeneration = 0;
 
 function clearPreview() {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -119,16 +123,28 @@ function clearPreview() {
   showRemote();
 }
 
-async function showFrame(response) {
+async function showFrame(response, generation = previewGeneration) {
   const frame = response.headers.get('X-Luma-Frame') || '';
   const onScreen = response.headers.get('X-Luma-On-Screen') !== 'false';
   const display = response.headers.get('X-Luma-Display') === 'true';
   const url = URL.createObjectURL(await response.blob());
-  await new Promise((resolve) => {
-    previewImage.onload = resolve;
-    previewImage.onerror = resolve;
-    previewImage.src = url;
-  });
+  if (generation !== previewGeneration) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+  if (generation !== previewGeneration) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  previewImage.src = url;
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = url;
   previewFrame = frame;
@@ -144,8 +160,10 @@ async function showFrame(response) {
 async function refreshPreview() {
   if (previewRunning) return;
   previewRunning = true;
-  while (state && remoteOpen && document.visibilityState === 'visible') {
+  while (state && remoteOpen && previewEnabled && document.visibilityState === 'visible') {
+    const generation = previewGeneration;
     const controller = new AbortController();
+    previewController = controller;
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
       const wait = previewFrame ? '&wait=1' : '';
@@ -153,6 +171,7 @@ async function refreshPreview() {
         cache: 'no-store',
         signal: controller.signal,
       });
+      if (generation !== previewGeneration) continue;
       connectionStatus(false);
       if (response.status === 401) {
         startPairing();
@@ -164,10 +183,11 @@ async function refreshPreview() {
         previewError = String(failure.error ?? strings.previewUnavailable).slice(0, 1024);
         showRemote();
       }
-      if (response.status === 200) await showFrame(response);
+      if (response.status === 200) await showFrame(response, generation);
       else if (response.status !== 204) throw new Error();
       screen.classList.remove('stale');
     } catch (error) {
+      if (generation !== previewGeneration) continue;
       // A quiet long poll reaching its deadline is normal, not a lost connection.
       if (error instanceof TypeError) connectionStatus(true);
       if (previewUrl) {
@@ -179,10 +199,26 @@ async function refreshPreview() {
       await sleep(2000);
     } finally {
       clearTimeout(timeout);
+      if (previewController === controller) previewController = undefined;
     }
   }
   previewRunning = false;
 }
+
+function stopPreview() {
+  previewGeneration++;
+  previewController?.abort();
+  clearPreview();
+}
+
+function setPreview(enabled) {
+  previewEnabled = Boolean(enabled);
+  if (!previewEnabled) stopPreview();
+  showRemote();
+  if (previewEnabled) refreshPreview();
+}
+
+element('preview-toggle').addEventListener('click', () => setPreview(!previewEnabled));
 
 // A change made here shows up through the open request; this only restarts a stopped loop.
 function schedulePreview() {
@@ -216,7 +252,14 @@ function showRemote() {
   element('view-toggle').textContent = remoteOpen
     ? (state?.labels.settings ?? '')
     : (strings.remote ?? '');
-  element('remote-options-label').textContent = strings.moreControls ?? '';
+  element('preview-panel').hidden = !remoteOpen || !previewEnabled;
+  element('stage').classList.toggle('has-preview', previewEnabled);
+  element('preview-toggle').setAttribute('aria-expanded', String(previewEnabled));
+  element('preview-toggle').setAttribute(
+    'aria-label',
+    strings.livePreview ?? strings.preview ?? '',
+  );
+  element('preview-toggle').title = strings.livePreview ?? strings.preview ?? '';
   element('key-back').textContent = strings.back ?? '';
   element('key-home').textContent = strings.home ?? '';
   element('key-menu').textContent = strings.options ?? '';
@@ -228,16 +271,46 @@ function showRemote() {
   element('tv-remote-error').hidden = !diagnostic;
   element('tv-remote-error').textContent = diagnostic ?? '';
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
-  for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button')) {
-    button.disabled = !previewOnScreen && !whole;
+  // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
+  for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
+    button.disabled = !state;
+  for (const [key, label] of Object.entries({
+    up: strings.up,
+    down: strings.down,
+    left: strings.left,
+    right: strings.right,
+    volume_up: strings.volumeUp,
+    volume_down: strings.volumeDown,
+    play: strings.play,
+    pause: strings.pause,
+  }))
+    element('remote')
+      .querySelector(`[data-key="${key}"]`)
+      ?.setAttribute('aria-label', label ?? '');
+  for (const [id, label] of [
+    ['keyboard-open', strings.keyboard],
+    ['sleep-open', state?.labels.sleepTimer],
+    ['power-open', strings.powerMenu],
+  ]) {
+    const button = element(id);
+    button.disabled = !whole;
+    button.setAttribute('aria-label', label ?? '');
+    button.title = label ?? '';
   }
+  element('keyboard-button-label').textContent = strings.keyboard ?? '';
+  element('sleep-button-label').textContent = state?.labels.sleepTimer ?? '';
+  element('keyboard-title').textContent = strings.keyboard ?? '';
+  element('power-title').textContent = strings.powerMenu ?? '';
+  for (const button of document.querySelectorAll('[data-close-dialog]'))
+    button.textContent = state?.labels.done ?? '';
+  if (!whole) closeRemoteDialogs();
   element('tv-keys').hidden = !whole;
-  element('tv-text').hidden = !whole;
-  element('tv-volume').hidden = !whole || !tvReading;
+  element('tv-volume').hidden = !whole;
+  element('tv-volume').style.visibility = tvReading ? '' : 'hidden';
   element('tv-audio').hidden = !whole;
-  element('key-mute').hidden = !whole;
-  element('tv-sleep').hidden = !whole;
-  element('key-mute').textContent = state?.labels.mute ?? '';
+  element('key-mute').setAttribute('aria-label', state?.labels.mute ?? '');
+  element('key-mute').title = state?.labels.mute ?? '';
+  element('key-mute').setAttribute('aria-pressed', String(Boolean(tvReading?.muted)));
   element('key-screen').textContent = tvReading?.screen_off
     ? (state?.labels.screenOn ?? '')
     : (state?.labels.screenOff ?? '');
@@ -249,19 +322,21 @@ function showRemote() {
     powerArmed && whole ? `${state.labels.powerOff}?` : (state?.labels.powerOff ?? '');
   element('tv-text-send').textContent = state?.labels.sendText ?? '';
   element('tv-text-field').placeholder = state?.labels.textPlaceholder ?? '';
-  screen.classList.toggle('tappable', remoteOpen && previewOnScreen);
-  screen.title = remoteOpen ? (strings.tapHint ?? '') : '';
+  screen.classList.toggle('tappable', remoteOpen && previewEnabled && previewOnScreen);
+  screen.title = remoteOpen && previewEnabled && previewOnScreen ? (strings.tapHint ?? '') : '';
 }
 
 function openPage(remote) {
   remoteOpen = remote;
+  closeRemoteDialogs();
+  if (!remote) stopPreview();
   try {
     localStorage.setItem('luma-page', remote ? 'remote' : 'settings');
   } catch {
     // Remembering the remote is only a convenience.
   }
   showRemote();
-  if (remote) refreshPreview();
+  if (remote && previewEnabled) refreshPreview();
 }
 
 element('view-toggle').addEventListener('click', () => openPage(!remoteOpen));
@@ -274,20 +349,62 @@ for (const button of element('remote').querySelectorAll('[data-key]')) {
 
 // The TV's inputs open like on Home; that works without the TV's remote interface too.
 function showInputs() {
-  const holder = element('tv-inputs');
+  const select = element('input-select');
   const inputs = state?.inputs ?? [];
-  holder.hidden = !inputs.length;
-  holder.replaceChildren(
+  select.disabled = !inputs.length;
+  select.setAttribute('aria-label', state?.labels.inputs ?? '');
+  const signature = JSON.stringify([
+    state?.labels.inputs,
+    inputs.map(({ id, name, port }) => [id, name, port]),
+  ]);
+  if (select.dataset.inputs === signature) return;
+  select.dataset.inputs = signature;
+  const placeholder = create('option', '', state?.labels.inputs ?? '');
+  placeholder.value = '';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  select.replaceChildren(
+    placeholder,
     ...inputs.map((input) => {
-      const button = create('button', 'pill-button input-chip');
-      button.type = 'button';
-      const mark = create('span', 'glyph');
-      mark.style.setProperty('--icon', `url('icon/input-${input.icon || input.auto_icon}.svg')`);
-      button.append(mark, create('span', '', input.name || input.port));
-      button.addEventListener('click', () => launch(input.id));
-      return button;
+      const option = create('option', '', input.name || input.port);
+      option.value = input.id;
+      return option;
     }),
   );
+}
+
+element('input-select').addEventListener('change', (event) => {
+  const id = event.target.value;
+  if (state?.inputs.some((input) => input.id === id)) launch(id);
+  event.target.value = '';
+});
+
+function closeRemoteDialogs() {
+  for (const dialog of document.querySelectorAll('.remote-dialog[open]')) dialog.close();
+}
+
+for (const button of document.querySelectorAll('[data-dialog]')) {
+  const dialog = element(button.dataset.dialog);
+  button.addEventListener('click', () => {
+    if (!state?.settings.tv_remote || state.tvRemote !== 'ready') return;
+    dialog.showModal();
+    button.setAttribute('aria-expanded', 'true');
+    if (dialog.id === 'keyboard-dialog') {
+      element('keyboard-error').hidden = true;
+      element('tv-text-field').focus();
+    }
+  });
+  dialog.addEventListener('close', () => {
+    button.setAttribute('aria-expanded', 'false');
+    if (dialog.id === 'power-dialog') {
+      clearTimeout(powerTimer);
+      powerArmed = false;
+      element('key-power').textContent = state?.labels.powerOff ?? '';
+    }
+  });
+}
+for (const button of document.querySelectorAll('[data-close-dialog]')) {
+  button.addEventListener('click', () => button.closest('dialog').close());
 }
 
 // The TV's volume and picture state, read while the remote is open.
@@ -374,56 +491,72 @@ function showSleep() {
     minutesLeft === null ? 0 : (SLEEP_CHOICES.find((value) => value >= minutesLeft) ?? 90);
   const choices = element('sleep-choices');
   choices.setAttribute('aria-label', l.sleepTimer);
-  choices.replaceChildren(
-    ...SLEEP_CHOICES.map((value) => {
-      const option = create('label');
-      const radio = create('input');
-      radio.type = 'radio';
-      radio.name = 'sleep';
-      radio.checked = value === current;
-      radio.addEventListener('change', () => tv({ sleep: value }));
-      option.append(
-        radio,
-        create('span', '', value ? l.minutes.replace('{minutes}', value) : l.sleepOff),
-      );
-      return option;
-    }),
+  const labels = SLEEP_CHOICES.map((value) =>
+    value ? l.minutes.replace('{minutes}', value) : l.sleepOff,
   );
+  const signature = JSON.stringify(labels);
+  if (choices.dataset.labels !== signature) {
+    choices.dataset.labels = signature;
+    choices.replaceChildren(
+      ...SLEEP_CHOICES.map((value) => {
+        const option = create('label');
+        const radio = create('input');
+        radio.type = 'radio';
+        radio.name = 'sleep';
+        radio.checked = value === current;
+        radio.addEventListener('change', () => tv({ sleep: value }));
+        option.append(radio, create('span', '', labels[SLEEP_CHOICES.indexOf(value)]));
+        return option;
+      }),
+    );
+  } else {
+    for (const [index, radio] of [...choices.querySelectorAll('input')].entries())
+      radio.checked = SLEEP_CHOICES[index] === current;
+  }
   element('sleep-left').textContent =
     minutesLeft === null ? '' : l.sleepLeft.replace('{minutes}', minutesLeft);
 }
 
 // Turning the TV off from a phone deserves a second tap.
 let powerArmed = false;
+let powerTimer;
 element('key-power').addEventListener('click', () => {
   if (!powerArmed) {
     powerArmed = true;
     element('key-power').textContent = `${state.labels.powerOff}?`;
-    setTimeout(() => {
+    clearTimeout(powerTimer);
+    powerTimer = setTimeout(() => {
       powerArmed = false;
       showRemote();
     }, 4000);
     return;
   }
   powerArmed = false;
+  clearTimeout(powerTimer);
   press('power');
+  element('power-dialog').close();
 });
 
 element('tv-text').addEventListener('submit', (event) => {
   event.preventDefault();
   const field = element('tv-text-field');
   if (!field.value) return;
+  element('keyboard-error').hidden = true;
   call('api/text', { text: field.value, enter: true })
     .then(() => {
       field.value = '';
       message(strings.saved);
     })
-    .catch((error) => message(error.message, true));
+    .catch((error) => {
+      if (error instanceof PairingNeeded) return startPairing(error.message);
+      element('keyboard-error').textContent = error.message;
+      element('keyboard-error').hidden = false;
+    });
 });
 
 // A tap on the picture clicks the same spot on the TV, like the Magic Remote's pointer.
 previewImage.addEventListener('click', (event) => {
-  if (!remoteOpen || !previewOnScreen) return;
+  if (!remoteOpen || !previewEnabled || !previewOnScreen) return;
   const box = previewImage.getBoundingClientRect();
   const x = ((event.clientX - box.left) / box.width) * 1920;
   const y = ((event.clientY - box.top) / box.height) * 1080;
@@ -2044,6 +2177,7 @@ function show(view) {
   element('view-toggle').hidden = view !== 'app';
   element('pairing-info-open').hidden = view !== 'app';
   if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
+  if (view !== 'app') closeRemoteDialogs();
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }
@@ -2105,7 +2239,8 @@ function startPairing(note = '') {
   sleepLeft = null;
   clearTimeout(volumeTimer);
   element('tv-text-field').value = '';
-  clearPreview();
+  previewEnabled = false;
+  stopPreview();
   element('pair-title').textContent = strings.pairTitle;
   element('pair-intro').textContent = strings.pairIntro;
   element('pair-button').textContent = strings.pair;
@@ -2187,6 +2322,7 @@ element('forget').addEventListener('click', async () => {
 // Settings changed with the remote show up when the page comes back into view.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state) load();
+  else stopPreview();
 });
 
 async function start() {

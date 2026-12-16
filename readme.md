@@ -371,11 +371,16 @@ Home. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
-**Remote** page brings the screen preview, navigation, volume, mute, inputs, playback, screen,
-power, sleep and text controls together. Use the top-right **Remote** button to switch from
+**Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
+volume, mute and playback controls. Choose an input from the select menu. Sleep, keyboard and
+power controls open from their own buttons. Power off still needs a second confirmation tap.
+The screen preview is **hidden by default**. Use the monitor button to show or hide it.
+No preview requests start until you enable it, and hiding it stops browser polling. Use the top-right **Remote** button to switch from
 settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
 large screens and a category select menu on phones, without the remote or preview taking up space.
-On phones, the preview scrolls normally with the controls. Keyboard shortcuts remain available
+On phones, an enabled preview appears below the remote. On desktop it sits beside it.
+Settings keep their column positions when switching between short and long categories, without
+a redundant Settings heading. Keyboard shortcuts remain available
 without an on-screen keyboard hint. The top-right information button opens pairing information
 and **Unpair this device** in a dialog instead of a persistent footer.
 Configuration choices use native select menus, while on/off preferences remain switches.
