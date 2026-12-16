@@ -123,113 +123,6 @@ pub struct LibraryApp {
     pub title: String,
 }
 
-#[derive(Serialize)]
-struct RemoteApp {
-    key: &'static str,
-    title: &'static str,
-    id: Option<String>,
-}
-
-/// Real remote-style keys. Missing/filtered apps stay disabled, never guessed or substituted.
-fn remote_apps(library: &Library) -> Vec<RemoteApp> {
-    let mut keys: Vec<_> = ["netflix", "prime-video", "disney-plus", "rakuten-tv"]
-        .into_iter()
-        .filter_map(crate::branding::for_key)
-        .map(|brand| RemoteApp {
-            key: brand.key,
-            title: brand.title,
-            id: library
-                .apps
-                .iter()
-                .find(|app| brand.ids.contains(&app.id.as_str()))
-                .map(|app| app.id.clone()),
-        })
-        .collect();
-    for (key, title, id) in [
-        ("lg-channels", "LG Channels", "com.webos.app.lgchannels"),
-        ("alexa", "Alexa", "amazon.alexa.view"),
-    ] {
-        keys.push(RemoteApp {
-            key,
-            title,
-            id: library
-                .apps
-                .iter()
-                .find(|app| app.id == id)
-                .map(|app| app.id.clone()),
-        });
-    }
-    keys
-}
-
-#[cfg(test)]
-mod remote_app_tests {
-    use super::*;
-
-    #[test]
-    fn remote_keys_resolve_only_exact_inventory_ids() {
-        let library = Library {
-            apps: [
-                ("netflix", "Renamed Netflix"),
-                ("amazon", "Video"),
-                ("com.disney.disneyplus-prod", "Disney"),
-                ("ui30", "Rakuten"),
-                ("com.webos.app.lgchannels", "Channels"),
-                ("amazon.alexa.view", "Amazon Alexa"),
-            ]
-            .map(|(id, title)| LibraryApp {
-                id: id.into(),
-                title: title.into(),
-            })
-            .to_vec(),
-            ..Library::default()
-        };
-        let keys = remote_apps(&library);
-        assert_eq!(keys.len(), 6);
-        for (key, app) in keys.iter().zip(&library.apps) {
-            assert_eq!(key.id.as_deref(), Some(app.id.as_str()));
-        }
-        assert_eq!(keys[1].key, "prime-video");
-        assert_eq!(keys[5].key, "alexa");
-    }
-
-    #[test]
-    fn absent_apps_or_lookalike_titles_never_produce_a_launch_target() {
-        for library in [
-            Library::default(),
-            Library {
-                apps: [
-                    "Netflix",
-                    "Prime Video",
-                    "Disney+",
-                    "Rakuten TV",
-                    "LG Channels",
-                    "Alexa",
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(index, title)| LibraryApp {
-                    id: format!("example.app.{index}"),
-                    title: title.into(),
-                })
-                .collect(),
-                ..Library::default()
-            },
-            Library {
-                apps: vec![LibraryApp {
-                    id: "amazon.alexa.view.extra".into(),
-                    title: "Alexa".into(),
-                }],
-                ..Library::default()
-            },
-        ] {
-            let keys = remote_apps(&library);
-            assert_eq!(keys.len(), 6);
-            assert!(keys.iter().all(|key| key.id.is_none()));
-        }
-    }
-}
-
 /// A TV input as Settings › Widgets › Inputs shows it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct WebInput {
@@ -717,7 +610,6 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "strings": strings(language),
         "backgrounds": catalog.backgrounds,
         "library": catalog.library,
-        "remoteApps": remote_apps(&catalog.library),
         "inputs": catalog.inputs,
         "weatherLocation": catalog.weather_location,
         "tiles": catalog.tiles.iter().map(|tile| serde_json::json!({

@@ -37,31 +37,30 @@ actions open separate native dialogs, with Escape/Done dismissal and focus retur
 still requires two taps, and closing its dialog resets confirmation. The screen preview is hidden
 by default on every page load, with an explicit monitor button to show/hide it. Loading settings
 or opening the remote does not start preview requests. Hiding the preview, leaving Remote,
-unpairing or hiding the document aborts its pending request and discards late frames. Already
+unpairing or hiding the document without active system PiP aborts its pending request and discards late frames. Already
 started TV capture work may finish. Launcher navigation works without requesting a preview.
-The optional preview is a non-modal, fixed in-page PiP on phone and desktop, not native browser
-video PiP. It displays the existing JPEG frames and stays hidden until requested. `pip.js` handles
+The default preview is a non-modal, fixed in-page PiP on phone and desktop.
+It displays the existing JPEG frames and stays hidden until requested. `pip.js` handles
 dragging from its title handle, arrow-key movement (Shift for larger steps), Home to reset,
 compact/expanded sizing and close/Escape. Its position is session-local and bounded to the visual
 viewport after movement, zoom or resize. Hiding stops dragging and preview requests, and closing
 returns focus to the monitor button. The PiP never changes handset geometry and does not add
 audio or higher capture rates. Dragging uses the titlebar, not the tappable Luma picture.
+On iOS and iPadOS, `iosPreview` draws the same decoded frames to a 1024×576 canvas and feeds
+its captured stream to a muted inline video. A separate button requests system PiP from a user
+gesture after playback starts. Only confirmed entry hides the in-page preview. Unsupported or
+rejected requests leave the in-page controls available. While native PiP is active the same
+poll may continue when the document is hidden, subject to browser suspension. Exiting system
+PiP stops preview, and pagehide tears down polling and tracks. Safari behavior needs device testing.
 The mobile remote uses the available viewport width and safe-area-aware `svh` height instead of
 a floating padded card. Short portrait viewports reduce directional-pad spacing without reducing
-buttons below 44px. Short landscape viewports may scroll. Status messages are fixed toasts so
+handset buttons below 44px. The floating preview has a compact 32px toolbar and defaults above
+the D-pad on portrait phones. Short landscape viewports may scroll. Status messages are fixed toasts so
 they cannot wrap the header and move the controls.
-The settings response includes `remoteApps`: Netflix, Prime Video, Disney+, Rakuten TV,
-LG Channels and Alexa choices in a text-only popup opened by the Apps button. Apps and Inputs
-share popup navigation, dismissal and focus-return behavior, with Apps preferring a position
-above its button and both menus bounded to the viewport. The first four resolve IDs through `branding::for_key`, and the last
-two use exact `com.webos.app.lgchannels` and `amazon.alexa.view` IDs. Choices are enabled only when
-their target is present in `Library.apps`. No title/substring matching, synthetic inventory or
-unvalidated launch route is added. The popup uses labels without brand SVGs, and the companion
-does not serve remote-logo routes. Polling preserves its options unless inventory or language changes.
-Alexa launches its app only, not the physical remote's microphone or phone voice capture.
-The six app launches still need manual TV verification.
-Page selection is
-remembered locally, with Settings as the default. One top-right button switches views. Settings
+Playback, sleep and keyboard sit below the power row, followed by volume. The directional pad
+and Back/Home/Options occupy the lower part of the handset for one-handed navigation.
+Page selection is remembered locally, with Settings as the default. Both views share header
+spacing, and the toggle reserves room for the longer of its two localized labels. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
 persisted category. Its Settings label is accessible but visually hidden. Reserve root scrollbar
 space so short/long category changes do not move the shell, sidebar or content column horizontally.

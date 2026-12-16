@@ -372,16 +372,12 @@ Options, a tap on the picture or a computer keyboard. Apps and inputs can be ope
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
 **Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
-volume, mute and playback controls. Four distinct ring segments use directional chevrons.
-The larger, dark center button selects without an OK
-caption. Back, Home, Options, timer and keyboard use icons, with
+playback and volume controls above the directional pad so it sits within thumb reach on phones.
+Four distinct ring segments use directional chevrons. The dark center button selects without an
+OK caption. Back, Home, Options, timer and keyboard use icons, with
 accessible names and desktop tooltips rather than visible captions. The input icon opens a
 dropdown list. Sleep, keyboard and power controls open from their own buttons. Power off still
 needs a second confirmation tap.
-The Apps button opens a text-only popup listing Netflix, Prime Video, Disney+, Rakuten TV, LG Channels and Alexa
-and launches matching apps from Luma's inventory. Missing or filtered apps have disabled choices,
-not guessed launch targets.
-Alexa opens the TV app only, without phone microphone or hardware remote voice-button support.
 The screen preview is **hidden by default**. Use the monitor button to show or hide it.
 No preview requests start until you enable it, and hiding it stops browser polling. Use the top-right **Remote** button to switch from
 settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
@@ -389,7 +385,10 @@ large screens and a category select menu on phones, without the remote or previe
 An enabled preview floats as an in-page picture-in-picture window on phones and desktops.
 Drag its titlebar to move it, resize with its corner icon, or close it to stop polling.
 Keyboard users can move the focused titlebar with arrows, reset its position with Home,
-and close it with Escape. It remains a low-rate JPEG preview, not native browser video PiP.
+and close it with Escape. On iPhone and iPad, look for a picture-in-picture icon next to
+expand once the first frame arrives. If supported, tap it to try system PiP. If the browser
+declines, the in-page preview stays available. Both use the same low-rate snapshots without
+audio. iOS may pause updates when Safari is in the background.
 The phone remote fills the available screen width and height with minimal padding, while
 desktop keeps a compact handset. Short landscape viewports can scroll to reach every control.
 Settings keep their column positions when switching between short and long categories, without

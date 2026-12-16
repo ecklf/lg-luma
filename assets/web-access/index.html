@@ -29,7 +29,10 @@
             aria-controls="stage"
             aria-pressed="false"
             hidden
-          ></button>
+          >
+            <span id="show-remote"></span>
+            <span id="show-settings"></span>
+          </button>
           <button
             id="pairing-info-open"
             type="button"
@@ -112,61 +115,6 @@
                 </svg>
               </button>
             </div>
-            <div class="dpad">
-              <button type="button" data-key="up" class="dpad-up">
-                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m15 6-6 6 6 6" />
-                </svg>
-              </button>
-              <button type="button" data-key="left" class="dpad-left">
-                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m15 6-6 6 6 6" />
-                </svg>
-              </button>
-              <button type="button" data-key="ok" class="dpad-ok"></button>
-              <button type="button" data-key="right" class="dpad-right">
-                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m15 6-6 6 6 6" />
-                </svg>
-              </button>
-              <button type="button" data-key="down" class="dpad-down">
-                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m15 6-6 6 6 6" />
-                </svg>
-              </button>
-            </div>
-            <div class="remote-side">
-              <button id="key-back" type="button" data-key="back" class="pill-button">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m9 14-5-5 5-5M4 9h12a4 4 0 0 1 4 4v7" />
-                </svg>
-              </button>
-              <button id="key-home" type="button" data-key="home" class="pill-button key-home">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z" />
-                </svg>
-              </button>
-              <button id="key-menu" type="button" data-key="menu" class="pill-button">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-              </button>
-            </div>
-            <div id="tv-audio" class="tv-audio" hidden>
-              <div class="audio-buttons">
-                <button type="button" data-key="volume_down" class="round">−</button>
-                <button type="button" data-key="mute" class="round" id="key-mute">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m11 4-6 5H2v6h3l6 5V4Zm5 5 6 6m0-6-6 6" />
-                  </svg>
-                </button>
-                <button type="button" data-key="volume_up" class="round">+</button>
-              </div>
-              <div id="tv-volume" class="tv-volume" hidden>
-                <input id="volume" class="volume" type="range" min="0" max="100" step="1" />
-                <output id="volume-value" class="volume-value" for="volume"></output>
-              </div>
-            </div>
             <div class="remote-actions">
               <div id="tv-keys" class="tv-keys" hidden>
                 <button type="button" data-key="play" class="round">
@@ -213,30 +161,60 @@
                 </button>
               </div>
             </div>
-            <div id="remote-apps" class="input-dropdown remote-apps">
-              <button
-                id="app-open"
-                type="button"
-                class="remote-tool app-open"
-                aria-haspopup="menu"
-                aria-controls="app-menu"
-                aria-expanded="false"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="3" width="7" height="7" rx="1" />
-                  <rect x="14" y="3" width="7" height="7" rx="1" />
-                  <rect x="3" y="14" width="7" height="7" rx="1" />
-                  <rect x="14" y="14" width="7" height="7" rx="1" />
+            <div id="tv-audio" class="tv-audio" hidden>
+              <div class="audio-buttons">
+                <button type="button" data-key="volume_down" class="round">−</button>
+                <button type="button" data-key="mute" class="round" id="key-mute">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m11 4-6 5H2v6h3l6 5V4Zm5 5 6 6m0-6-6 6" />
+                  </svg>
+                </button>
+                <button type="button" data-key="volume_up" class="round">+</button>
+              </div>
+              <div id="tv-volume" class="tv-volume" hidden>
+                <input id="volume" class="volume" type="range" min="0" max="100" step="1" />
+                <output id="volume-value" class="volume-value" for="volume"></output>
+              </div>
+            </div>
+            <div class="dpad">
+              <button type="button" data-key="up" class="dpad-up">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
                 </svg>
-                <span id="app-button-label"></span>
               </button>
-              <div
-                id="app-menu"
-                class="input-menu app-menu"
-                role="menu"
-                aria-labelledby="app-open"
-                hidden
-              ></div>
+              <button type="button" data-key="left" class="dpad-left">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+              <button type="button" data-key="ok" class="dpad-ok"></button>
+              <button type="button" data-key="right" class="dpad-right">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+              <button type="button" data-key="down" class="dpad-down">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+            </div>
+            <div class="remote-side">
+              <button id="key-back" type="button" data-key="back" class="pill-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 14-5-5 5-5M4 9h12a4 4 0 0 1 4 4v7" />
+                </svg>
+              </button>
+              <button id="key-home" type="button" data-key="home" class="pill-button key-home">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z" />
+                </svg>
+              </button>
+              <button id="key-menu" type="button" data-key="menu" class="pill-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
             </div>
           </div>
           <figure
@@ -250,6 +228,12 @@
               <button id="pip-handle" type="button" class="pip-handle" data-pip-handle>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8M8 12h8M8 16h8" /></svg>
                 <span id="pip-title"></span>
+              </button>
+              <button id="pip-native" type="button" class="pip-button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2" y="4" width="20" height="16" rx="2" />
+                  <rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" />
+                </svg>
               </button>
               <button id="pip-size" type="button" class="pip-button" aria-pressed="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true">

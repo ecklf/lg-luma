@@ -149,7 +149,6 @@ test('handset keeps primary controls visible and secondary actions in accessible
     'tv-inputs',
     'input-open',
     'input-menu',
-    'remote-apps',
     'tv-keys',
     'key-mute',
     'tv-volume',
@@ -258,9 +257,8 @@ function harness(confirm = () => true) {
     load() {},
     closeRemoteDialogs() {},
     pip: { sync() {} },
+    nativePip: undefined,
     closeInputs() {},
-    closeApps() {},
-    showAppKeys() {},
     startPairing() {
       context.state = undefined;
     },
@@ -438,10 +436,6 @@ test('Remote navigation works without video and page changes only restart an opt
   context.previewEnabled = true;
   vm.runInContext('openPage(true)', context);
   assert.equal(previews, 1);
-  assert.match(
-    source,
-    /while \(state && remoteOpen && previewEnabled && document\.visibilityState === 'visible'\)/,
-  );
 });
 
 test('TV display snapshots are live pictures but never enable Luma tap coordinates', async () => {
@@ -454,6 +448,7 @@ test('TV display snapshots are live pictures but never enable Luma tap coordinat
   const behind = [];
   const context = vm.createContext({
     previewImage: image,
+    nativePip: undefined,
     previewUrl: '',
     previewFrame: '',
     previewOnScreen: false,
@@ -552,6 +547,38 @@ test('hiding the preview during image decoding discards the frame and revokes it
   assert.equal(context.previewImage.src, undefined);
 });
 
+test('only active native PiP keeps an opted-in preview polling with the document hidden', async () => {
+  let requests = 0;
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    previewRunning: false,
+    previewEnabled: true,
+    previewGeneration: 0,
+    previewFrame: '',
+    previewController: undefined,
+    document: { visibilityState: 'hidden' },
+    nativePip: { active: false },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    connectionStatus() {},
+    screen: { classList: { remove() {} } },
+    fetch: async () => {
+      requests++;
+      context.nativePip.active = false;
+      return { status: 204 };
+    },
+  });
+  vm.runInContext(between('async function refreshPreview(', 'function stopPreview('), context);
+  await context.refreshPreview();
+  assert.equal(requests, 0);
+  context.nativePip.active = true;
+  await context.refreshPreview();
+  assert.equal(requests, 1);
+  assert.equal(context.previewRunning, false);
+});
+
 test('preview stays idle by default and hiding it aborts and discards an in-flight response', async () => {
   let respond;
   let signal;
@@ -565,7 +592,7 @@ test('preview stays idle by default and hiding it aborts and discards an in-flig
     previewGeneration: 0,
     previewController: undefined,
     previewFrame: '',
-    document: { visibilityState: 'visible' },
+    document: { visibilityState: 'visible', querySelector() {} },
     AbortController,
     setTimeout,
     clearTimeout,
@@ -641,41 +668,6 @@ test('input button menu supports keyboard navigation, selection and dismissal wi
   assert.equal(calls.length, 0);
 });
 
-test('Apps button opens a text-only popup, skips missing apps and preserves options during polling', () => {
-  const { context, elements } = harness();
-  context.state.remoteApps = [
-    { key: 'netflix', title: 'Netflix', id: 'netflix' },
-    { key: 'alexa', title: 'Alexa', id: null },
-    { key: 'prime-video', title: 'Prime Video', id: 'amazon' },
-  ];
-  const launches = [];
-  context.launch = (id) => launches.push(id);
-  context.element('app-menu').hidden = true;
-  context.element('input-menu').hidden = true;
-  vm.runInContext(between('function showInputs()', 'function closeRemoteDialogs()'), context);
-  vm.runInContext('showAppKeys()', context);
-  const button = elements.get('app-open');
-  const menu = elements.get('app-menu');
-  const options = menu.children;
-  assert.equal(options.length, 3);
-  assert.equal(options[0].textContent, 'Netflix');
-  assert.equal(options[1].disabled, true);
-  assert.equal(options[1].listeners.click, undefined);
-  assert.ok(options.every((option) => option.children.length === 0));
-  assert.deepEqual(launches, []);
-  button.listeners.click();
-  assert.equal(menu.hidden, false);
-  assert.equal(context.document.activeElement, options[0]);
-  vm.runInContext('showAppKeys()', context);
-  assert.equal(menu.children, options);
-  menu.listeners.keydown({ key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
-  assert.equal(context.document.activeElement, options[2]);
-  options[2].listeners.click();
-  assert.deepEqual(launches, ['amazon']);
-  assert.equal(menu.hidden, true);
-  assert.equal(context.document.activeElement, button);
-});
-
 test('center selection is larger and textless, navigation icons are centered and playback uses matching SVGs', async () => {
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
@@ -690,10 +682,6 @@ test('center selection is larger and textless, navigation icons are centered and
   );
   assert.equal((html.match(/class="playback-icon"/g) ?? []).length, 2);
   assert.doesNotMatch(html, /▶|❚/);
-  assert.match(html, /id="app-open"/);
-  assert.match(html, /id="app-menu"/);
-  assert.doesNotMatch(html, /id="app-select"/);
-  assert.doesNotMatch(source, /remote-logo|app-key-/);
   assert.match(source, /ok:\s*strings.select/);
   assert.equal((html.match(/class="dpad-chevron"/g) ?? []).length, 4);
   assert.match(css, /\.dpad \.dpad-ok\s*\{[^}]*background:\s*#161a1f/s);

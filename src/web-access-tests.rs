@@ -266,11 +266,6 @@ fn pairs_once_and_then_changes_settings() {
     }
     assert_eq!(get("/glass.js", "").0, 404);
     assert_eq!(get("/vendor/liquidGL.js", "").0, 404);
-    for key in ["netflix", "prime-video", "disney-plus", "rakuten-tv"] {
-        assert_eq!(get(&format!("/remote-logo/{key}.svg"), "").0, 404);
-    }
-    assert_eq!(get("/remote-logo/not-a-brand.svg", "").0, 404);
-    assert_eq!(get("/remote-logo/../../appinfo.json", "").0, 404);
     assert_eq!(
         post("/api/launch", &cookie, r#"{"id":"example.not.installed"}"#).0,
         422

@@ -1,5 +1,5 @@
 import { cropRect, panPosition } from './crop.js';
-import { pictureInPicture } from './pip.js';
+import { iosPreview, pictureInPicture } from './pip.js';
 
 const element = (id) => document.getElementById(id);
 const status = element('status');
@@ -99,7 +99,7 @@ function deviceName() {
 /* ---------- Live preview ---------- */
 
 // Long polling: the TV holds each request until its screen changes, so a new picture arrives as
-// soon as Luma has drawn it. One request is open at a time, only while the page is in view.
+// soon as Luma has drawn it. Poll only while the page or native PiP is visible.
 const screen = document.querySelector('.screen');
 const previewImage = element('preview');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -112,8 +112,10 @@ let previewError = '';
 let previewEnabled = false;
 let previewController;
 let previewGeneration = 0;
+const nativePip = iosPreview(element('pip-native'), showRemote, () => setPreview(false));
 
 function clearPreview() {
+  nativePip?.reset();
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = undefined;
   previewFrame = '';
@@ -146,6 +148,7 @@ async function showFrame(response, generation = previewGeneration) {
     return;
   }
   previewImage.src = url;
+  nativePip?.frame(image);
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = url;
   previewFrame = frame;
@@ -161,7 +164,12 @@ async function showFrame(response, generation = previewGeneration) {
 async function refreshPreview() {
   if (previewRunning) return;
   previewRunning = true;
-  while (state && remoteOpen && previewEnabled && document.visibilityState === 'visible') {
+  while (
+    state &&
+    remoteOpen &&
+    previewEnabled &&
+    (document.visibilityState === 'visible' || nativePip?.active)
+  ) {
     const generation = previewGeneration;
     const controller = new AbortController();
     previewController = controller;
@@ -221,6 +229,7 @@ function setPreview(enabled) {
 
 element('preview-toggle').addEventListener('click', () => setPreview(!previewEnabled));
 const pip = pictureInPicture({
+  toolbar: document.querySelector('.remote-top'),
   panel: element('preview-panel'),
   handle: element('pip-handle'),
   size: element('pip-size'),
@@ -261,10 +270,10 @@ function showRemote() {
   element('remote').hidden = !remoteOpen;
   element('view-toggle').setAttribute('aria-pressed', String(remoteOpen));
   element('view-toggle').setAttribute('aria-controls', remoteOpen ? 'settings-panel' : 'stage');
-  element('view-toggle').textContent = remoteOpen
-    ? (state?.labels.settings ?? '')
-    : (strings.remote ?? '');
-  element('preview-panel').hidden = !remoteOpen || !previewEnabled;
+  element('show-remote').textContent = strings.remote ?? '';
+  element('show-settings').textContent = state?.labels.settings ?? '';
+  element('preview-panel').hidden = !remoteOpen || !previewEnabled || Boolean(nativePip?.active);
+  element('pip-native').setAttribute('aria-label', `${strings.livePreview ?? ''} (iOS PiP)`);
   pip.sync();
   element('pip-title').textContent = strings.livePreview ?? '';
   for (const [id, label] of [
@@ -341,7 +350,6 @@ function showRemote() {
     : (state?.labels.screenOff ?? '');
   element('key-screen').title = state?.labels.screenOffHint ?? '';
   showInputs();
-  showAppKeys();
   showSleep();
   if (whole && remoteOpen) watchTv();
   element('key-power').textContent =
@@ -355,7 +363,6 @@ function showRemote() {
 function openPage(remote) {
   remoteOpen = remote;
   closeInputs();
-  closeApps();
   closeRemoteDialogs();
   if (!remote) stopPreview();
   try {
@@ -406,114 +413,60 @@ function showInputs() {
 }
 
 function closeInputs(focus = false) {
-  closeDropdown('input', focus);
+  element('input-menu').hidden = true;
+  element('input-open').setAttribute('aria-expanded', 'false');
+  if (focus) element('input-open').focus();
 }
 
-function closeApps(focus = false) {
-  closeDropdown('app', focus);
-}
-
-function closeDropdown(name, focus = false) {
-  element(`${name}-menu`).hidden = true;
-  element(`${name}-open`).setAttribute('aria-expanded', 'false');
-  if (focus) element(`${name}-open`).focus();
-}
-
-function openDropdown(name, holderId, last = false) {
-  const menu = element(`${name}-menu`);
-  const button = element(`${name}-open`);
-  if (button.disabled) return;
-  closeDropdown(name === 'input' ? 'app' : 'input');
+function openInputs(last = false) {
+  const menu = element('input-menu');
+  if (!state?.inputs.length) return;
   menu.hidden = false;
   menu.style.left = '0px';
   const bounds = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(12 - bounds.left, Math.min(0, innerWidth - 12 - bounds.right))}px`;
-  const anchor = button.getBoundingClientRect();
-  const holder = element(holderId).getBoundingClientRect();
-  const wantedTop = name === 'app' ? anchor.top - bounds.height - 8 : anchor.bottom + 8;
-  const top = Math.max(12, Math.min(wantedTop, innerHeight - bounds.height - 12));
-  menu.style.bottom = 'auto';
-  menu.style.top = `${top - holder.top}px`;
-  button.setAttribute('aria-expanded', 'true');
-  const items = [...menu.querySelectorAll('button')].filter((item) => !item.disabled);
+  const anchor = element('tv-inputs').getBoundingClientRect();
+  const top = Math.max(12, Math.min(anchor.bottom + 8, innerHeight - bounds.height - 12));
+  menu.style.top = `${top - anchor.top}px`;
+  element('input-open').setAttribute('aria-expanded', 'true');
+  const items = menu.querySelectorAll('button');
   (last ? items[items.length - 1] : items[0])?.focus();
 }
 
-function wireDropdown(name, holderId) {
-  element(`${name}-open`).addEventListener('click', () => {
-    if (element(`${name}-menu`).hidden) openDropdown(name, holderId);
-    else closeDropdown(name);
-  });
-  element(`${name}-open`).addEventListener('keydown', (event) => {
-    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-    event.preventDefault();
+element('input-open').addEventListener('click', () => {
+  if (element('input-menu').hidden) openInputs();
+  else closeInputs();
+});
+element('input-open').addEventListener('keydown', (event) => {
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openInputs(event.key === 'ArrowUp');
+});
+element('input-menu').addEventListener('keydown', (event) => {
+  if (event.key === 'Tab') {
+    closeInputs(true);
     event.stopPropagation();
-    openDropdown(name, holderId, event.key === 'ArrowUp');
-  });
-  element(`${name}-menu`).addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') {
-      closeDropdown(name, true);
-      event.stopPropagation();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === 'Escape') return closeDropdown(name, true);
-    const items = [...element(`${name}-menu`).querySelectorAll('button')].filter(
-      (item) => !item.disabled,
-    );
-    const current = items.indexOf(document.activeElement);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? items.length - 1
-          : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
-    items[next]?.focus();
-  });
-}
-wireDropdown('input', 'tv-inputs');
-wireDropdown('app', 'remote-apps');
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === 'Escape') return closeInputs(true);
+  const items = [...element('input-menu').querySelectorAll('button')];
+  const current = items.indexOf(document.activeElement);
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+  items[next]?.focus();
+});
 document.addEventListener('pointerdown', (event) => {
   if (!element('tv-inputs').contains(event.target)) closeInputs();
-  if (!element('remote-apps').contains(event.target)) closeApps();
 });
-window.addEventListener('resize', () => {
-  closeInputs();
-  closeApps();
-});
-
-// The server resolves exact installed IDs from its curated allowlist, never app title matches.
-function showAppKeys() {
-  const button = element('app-open');
-  const menu = element('app-menu');
-  const apps = state?.remoteApps ?? [];
-  const label = state?.labels.apps ?? '';
-  button.setAttribute('aria-label', label);
-  button.title = label;
-  element('app-button-label').textContent = label;
-  button.disabled = !apps.some((app) => app.id);
-  if (button.disabled) closeApps();
-  const signature = JSON.stringify([label, apps]);
-  if (menu.dataset.apps === signature) return;
-  menu.dataset.apps = signature;
-  menu.replaceChildren(
-    ...apps.map((app) => {
-      const option = create('button', '', app.title);
-      option.type = 'button';
-      option.setAttribute('role', 'menuitem');
-      option.disabled = !app.id;
-      if (app.id)
-        option.addEventListener('click', () => {
-          launch(app.id);
-          closeApps(true);
-        });
-      return option;
-    }),
-  );
-  if (!menu.hidden) menu.querySelector('button:not(:disabled)')?.focus();
-}
+window.addEventListener('resize', () => closeInputs());
 
 function closeRemoteDialogs() {
   for (const dialog of document.querySelectorAll('.remote-dialog[open]')) dialog.close();
@@ -705,7 +658,7 @@ document.addEventListener('keydown', (event) => {
   if (!state || !remoteOpen || event.altKey || event.ctrlKey || event.metaKey) return;
   // Dialog keys belong to the browser: Escape closes and Enter activates its controls.
   if (document.querySelector('dialog[open]')) return;
-  if (!element('input-menu').hidden || !element('app-menu').hidden) return;
+  if (!element('input-menu').hidden) return;
   if (event.target.closest?.('input, select, textarea')) return;
   if (event.target.closest?.('[data-pip-handle]')) return;
   if (event.key === 'Enter' && event.target.closest?.('button')) return;
@@ -2317,7 +2270,6 @@ function show(view) {
   if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
   if (view !== 'app') closeRemoteDialogs();
   if (view !== 'app') closeInputs();
-  if (view !== 'app') closeApps();
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }
@@ -2462,8 +2414,9 @@ element('forget').addEventListener('click', async () => {
 // Settings changed with the remote show up when the page comes back into view.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state) load();
-  else stopPreview();
+  else if (!nativePip?.active) stopPreview();
 });
+window.addEventListener('pagehide', stopPreview);
 
 async function start() {
   try {
