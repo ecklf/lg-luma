@@ -639,27 +639,52 @@ test('input button menu supports keyboard navigation, selection and dismissal wi
   assert.equal(calls.length, 0);
 });
 
-test('app keys only launch resolved IDs, preserve focus across polling and use bundled vector logos', () => {
+test('text-only app select launches resolved IDs on change and stays stable during polling', () => {
   const { context, elements } = harness();
   context.state.remoteApps = [
-    { key: 'netflix', title: 'Netflix', id: 'netflix', logo: 'netflix' },
-    { key: 'alexa', title: 'Alexa', id: null, logo: null },
+    { key: 'netflix', title: 'Netflix', id: 'netflix' },
+    { key: 'alexa', title: 'Alexa', id: null },
   ];
   const launches = [];
   context.launch = (id) => launches.push(id);
   vm.runInContext(between('function showAppKeys()', 'function closeRemoteDialogs()'), context);
   vm.runInContext('showAppKeys()', context);
-  const holder = elements.get('remote-apps');
-  const buttons = holder.children;
-  assert.equal(buttons.length, 2);
-  assert.equal(buttons[0].attributes['aria-label'], 'Netflix');
-  assert.equal(buttons[0].children[0].src, 'remote-logo/netflix.svg');
-  assert.equal(buttons[1].disabled, true);
-  assert.equal(buttons[1].listeners.click, undefined);
-  buttons[0].listeners.click();
+  const select = elements.get('app-select');
+  const options = select.children;
+  assert.equal(options.length, 3);
+  assert.equal(options[1].textContent, 'Netflix');
+  assert.equal(options[2].disabled, true);
+  assert.deepEqual(launches, []);
+  select.value = 'netflix';
+  select.listeners.change({ target: select });
+  assert.deepEqual(launches, ['netflix']);
+  assert.equal(select.value, '');
+  select.value = 'alexa';
+  select.listeners.change({ target: select });
+  select.value = 'unknown';
+  select.listeners.change({ target: select });
   assert.deepEqual(launches, ['netflix']);
   vm.runInContext('showAppKeys()', context);
-  assert.equal(holder.children, buttons);
+  assert.equal(select.children, options);
+});
+
+test('center selection is larger and textless, navigation icons are centered and playback uses matching SVGs', async () => {
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
+  assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
+  assert.match(
+    css,
+    /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
+  );
+  assert.equal((html.match(/class="playback-icon"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /▶|❚/);
+  assert.match(html, /<select id="app-select"/);
+  assert.doesNotMatch(source, /remote-logo|app-key-/);
+  assert.match(source, /ok:\s*strings.select/);
 });
 
 test('settings reserve scrollbar space and the category label is not a visible heading', async () => {

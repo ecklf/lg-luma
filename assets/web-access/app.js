@@ -305,6 +305,7 @@ function showRemote() {
     down: strings.down,
     left: strings.left,
     right: strings.right,
+    ok: strings.select,
     volume_up: strings.volumeUp,
     volume_down: strings.volumeDown,
     play: strings.play,
@@ -458,29 +459,33 @@ window.addEventListener('resize', () => closeInputs());
 
 // The server resolves exact installed IDs from its curated allowlist, never app title matches.
 function showAppKeys() {
-  const holder = element('remote-apps');
+  const select = element('app-select');
   const apps = state?.remoteApps ?? [];
-  const signature = JSON.stringify(apps);
-  if (holder.dataset.apps === signature) return;
-  holder.dataset.apps = signature;
-  holder.replaceChildren(
+  const label = state?.labels.apps ?? '';
+  select.setAttribute('aria-label', label);
+  select.disabled = !apps.some((app) => app.id);
+  const signature = JSON.stringify([label, apps]);
+  if (select.dataset.apps === signature) return;
+  select.dataset.apps = signature;
+  const placeholder = create('option', '', label);
+  placeholder.value = '';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  select.replaceChildren(
+    placeholder,
     ...apps.map((app) => {
-      const button = create('button', `app-key app-key-${app.key}`);
-      button.type = 'button';
-      button.disabled = !app.id;
-      button.setAttribute('aria-label', app.title);
-      button.title = app.title;
-      if (app.logo) {
-        const image = create('img');
-        image.src = `remote-logo/${app.logo}.svg`;
-        image.alt = '';
-        button.append(image);
-      } else button.append(create('span', '', app.title));
-      if (app.id) button.addEventListener('click', () => launch(app.id));
-      return button;
+      const option = create('option', '', app.title);
+      option.value = app.key;
+      option.disabled = !app.id;
+      return option;
     }),
   );
 }
+element('app-select').addEventListener('change', (event) => {
+  const app = state?.remoteApps?.find((app) => app.key === event.target.value);
+  if (app?.id) launch(app.id);
+  event.target.value = '';
+});
 
 function closeRemoteDialogs() {
   for (const dialog of document.querySelectorAll('.remote-dialog[open]')) dialog.close();

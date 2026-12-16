@@ -25,7 +25,9 @@ TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
 The floating preview does not use liquidGL, WebGL effects or an ambient background.
 Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
-Options, audio and playback controls. Navigation and utility buttons are icon-only with localized
+Options, audio and playback controls. The colored, textless center button is 30% larger than the
+direction buttons, with a localized Select name. Playback uses equal-sized SVG glyphs, and
+Back/Home/Options use centered flex layout. Navigation and utility buttons are icon-only with localized
 accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
 navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
 rebuild an unchanged open menu. Keyboard, sleep and power
@@ -47,11 +49,11 @@ a floating padded card. Short portrait viewports reduce directional-pad spacing 
 buttons below 44px. Short landscape viewports may scroll. Status messages are fixed toasts so
 they cannot wrap the header and move the controls.
 The settings response includes `remoteApps`: Netflix, Prime Video, Disney+, Rakuten TV,
-LG Channels and Alexa keys. The first four resolve IDs through `branding::for_key`, and the last
-two use exact `com.webos.app.lgchannels` and `amazon.alexa.view` IDs. Keys are enabled only when
+LG Channels and Alexa choices in a text-only native Apps select. The first four resolve IDs through `branding::for_key`, and the last
+two use exact `com.webos.app.lgchannels` and `amazon.alexa.view` IDs. Choices are enabled only when
 their target is present in `Library.apps`. No title/substring matching, synthetic inventory or
-unvalidated launch route is added. A fixed four-route allowlist serves the existing bundled SVG
-wordmarks under `/remote-logo/`. LG Channels and Alexa use text wordmarks, not new curated logos.
+unvalidated launch route is added. The select uses labels without brand SVGs, and the companion
+does not serve remote-logo routes. Polling preserves its options unless inventory or language changes.
 Alexa launches its app only, not the physical remote's microphone or phone voice capture.
 The six app launches still need manual TV verification.
 Page selection is

@@ -128,7 +128,6 @@ struct RemoteApp {
     key: &'static str,
     title: &'static str,
     id: Option<String>,
-    logo: Option<&'static str>,
 }
 
 /// Real remote-style keys. Missing/filtered apps stay disabled, never guessed or substituted.
@@ -144,7 +143,6 @@ fn remote_apps(library: &Library) -> Vec<RemoteApp> {
                 .iter()
                 .find(|app| brand.ids.contains(&app.id.as_str()))
                 .map(|app| app.id.clone()),
-            logo: Some(brand.key),
         })
         .collect();
     for (key, title, id) in [
@@ -154,7 +152,6 @@ fn remote_apps(library: &Library) -> Vec<RemoteApp> {
         keys.push(RemoteApp {
             key,
             title,
-            logo: None,
             id: library
                 .apps
                 .iter()
@@ -194,8 +191,6 @@ mod remote_app_tests {
         }
         assert_eq!(keys[1].key, "prime-video");
         assert_eq!(keys[5].key, "alexa");
-        assert!(keys[..4].iter().all(|key| key.logo.is_some()));
-        assert!(keys[4..].iter().all(|key| key.logo.is_none()));
     }
 
     #[test]
@@ -500,6 +495,7 @@ pub fn strings(language: Language) -> serde_json::Value {
     });
     for (name, key) in [
         ("livePreview", "webLivePreview"),
+        ("select", "select"),
         ("movePreview", "webMovePreview"),
         ("resizePreview", "webResizePreview"),
         ("closePreview", "webClosePreview"),

@@ -468,7 +468,10 @@ select {
 }
 .dpad {
   display: grid;
-  grid-template: repeat(3, var(--pad-key, 56px)) / repeat(3, var(--pad-key, 56px));
+  --center-key: calc(var(--pad-key, 56px) * 1.3);
+  grid-template:
+    var(--pad-key, 56px) var(--center-key) var(--pad-key, 56px) /
+    var(--pad-key, 56px) var(--center-key) var(--pad-key, 56px);
   gap: 5px;
   padding: 8px;
   margin: 4px 0;
@@ -502,9 +505,7 @@ select {
 .dpad .dpad-ok {
   grid-area: 2 / 2;
   border-radius: 50% !important;
-  background: #3b424b;
-  font-size: 16px;
-  font-weight: 650;
+  background: #526878;
 }
 .dpad-right {
   grid-area: 2 / 3;
@@ -533,8 +534,9 @@ select {
   width: 100%;
 }
 .remote-side .pill-button {
-  display: grid;
-  justify-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   min-height: 44px;
   padding: 8px;
@@ -543,6 +545,16 @@ select {
   background: var(--glass-strong);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+.remote-side svg {
+  display: block;
+  flex: none;
+}
+.remote .playback-icon {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  stroke: none;
 }
 .tv-keys {
   display: grid;
@@ -602,52 +614,7 @@ select {
   justify-self: center;
 }
 .remote-apps {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
   width: 100%;
-}
-.app-key {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid var(--hairline);
-  border-radius: 999px;
-  background: #edf0f3;
-  color: #24292f;
-  font-size: 14px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.app-key img {
-  display: block;
-  width: 100%;
-  max-width: 88px;
-  height: 27px;
-  object-fit: contain;
-}
-.app-key-prime-video {
-  background: #192f3e;
-}
-.app-key-prime-video img {
-  filter: brightness(0) invert(1);
-}
-.app-key-disney-plus img {
-  height: 32px;
-}
-.app-key-alexa {
-  background: #173642;
-  color: #7ad8f2;
-  font-size: 18px;
-  font-weight: 500;
-}
-.app-key-lg-channels {
-  color: #a50034;
-}
-.app-key:active:not(:disabled) {
-  filter: brightness(0.8);
 }
 @media (max-width: 899px) {
   body.remote-view {

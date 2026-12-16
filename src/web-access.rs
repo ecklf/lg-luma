@@ -1135,22 +1135,6 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/left.svg"),
             ),
-            "/remote-logo/netflix.svg" => (
-                "image/svg+xml",
-                include_bytes!("../assets/logos/netflix.svg"),
-            ),
-            "/remote-logo/prime-video.svg" => (
-                "image/svg+xml",
-                include_bytes!("../assets/logos/prime-video.svg"),
-            ),
-            "/remote-logo/disney-plus.svg" => (
-                "image/svg+xml",
-                include_bytes!("../assets/logos/disney-plus.svg"),
-            ),
-            "/remote-logo/rakuten-tv.svg" => (
-                "image/svg+xml",
-                include_bytes!("../assets/logos/rakuten-tv.svg"),
-            ),
             route if route.starts_with("/icon/tile-") => {
                 let icon = route
                     .strip_prefix("/icon/tile-")
