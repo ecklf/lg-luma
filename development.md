@@ -1653,6 +1653,13 @@ receives the key. Do not infer support for webOS 4 from this option.
 
 ### Paired browser settings
 
+On the TV, Device Pairing opens with **Pair a device** focused. Device rows and the revoke-all
+control appear only when at least one device is paired.
+
+In the browser's Widgets section, **Add** opens a native picker. Choosing a widget highlights
+valid positions. Selecting a cell adds it. **Reset** asks before restoring the default widgets and
+positions, keeping their configuration. Background thumbnails reserve their 16:9 slot while loading.
+
 `src/web-access.rs` serves `assets/web-access/` on port 8787 only when enabled. The TV owns
 pairing and device management. The HTTP transport is unencrypted and intended for trusted
 networks. `web-devices.json` stores device IDs, key hashes, pairing and activity times and the

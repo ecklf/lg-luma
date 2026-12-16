@@ -522,7 +522,10 @@ const LABELS: &[(&str, &str)] = &[
     ("reducedMotion", "reducedMotion"),
     ("uiSounds", "uiSounds"),
     ("greeting", "greeting"),
+    ("add", "webWidgetAdd"),
     ("addWidget", "addWidget"),
+    ("reset", "webWidgetReset"),
+    ("resetWidgetsHint", "webWidgetResetHint"),
     ("removeWidget", "removeWidget"),
     ("resetWidgets", "resetWidgets"),
     ("allWidgetsAdded", "allWidgetsAdded"),
@@ -670,6 +673,26 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "labels": labels,
         "choices": choices,
     })
+}
+
+#[test]
+fn paired_widget_actions_use_the_selected_language() {
+    for language in Language::ALL {
+        let listing = listing(
+            &Settings {
+                language,
+                ..Settings::default()
+            },
+            &Catalog::default(),
+        );
+        for (label, key) in [
+            ("add", "webWidgetAdd"),
+            ("reset", "webWidgetReset"),
+            ("resetWidgetsHint", "webWidgetResetHint"),
+        ] {
+            assert_eq!(listing["labels"][label], language.t(key));
+        }
+    }
 }
 
 #[test]
