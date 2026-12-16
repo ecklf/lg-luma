@@ -500,6 +500,9 @@ pub fn strings(language: Language) -> serde_json::Value {
     });
     for (name, key) in [
         ("livePreview", "webLivePreview"),
+        ("movePreview", "webMovePreview"),
+        ("resizePreview", "webResizePreview"),
+        ("closePreview", "webClosePreview"),
         ("keyboard", "webRemoteKeyboard"),
         ("powerMenu", "webRemotePower"),
         ("up", "webRemoteUp"),

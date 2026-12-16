@@ -2,11 +2,204 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
+import { clampPosition, pictureInPicture } from '../assets/web-access/pip.js';
 
 const source = await fs.readFile(new URL('../assets/web-access/app.js', import.meta.url), 'utf8');
 const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 
-test('companion uses plain dark mode without loading the configured wallpaper as a backdrop', async () => {
+test('PiP bounds account for small and zoomed viewports', () => {
+  const view = { left: 20, top: 50, width: 390, height: 700 };
+  assert.deepEqual(clampPosition(-100, -100, 224, 170, view), { x: 28, y: 58 });
+  assert.deepEqual(clampPosition(900, 900, 224, 170, view), { x: 178, y: 572 });
+  assert.deepEqual(clampPosition(50, 80, 224, 170, view), { x: 50, y: 80 });
+});
+
+test('PiP moves with pointer or keyboard, resizes and closes without invoking TV controls', () => {
+  const old = Object.fromEntries(
+    ['window', 'innerWidth', 'innerHeight', 'requestAnimationFrame', 'cancelAnimationFrame'].map(
+      (key) => [key, globalThis[key]],
+    ),
+  );
+  const node = () => ({
+    listeners: {},
+    style: { setProperty() {} },
+    hidden: false,
+    classList: {
+      values: new Set(),
+      add(key) {
+        this.values.add(key);
+      },
+      remove(key) {
+        this.values.delete(key);
+      },
+      toggle(key) {
+        if (this.values.has(key)) {
+          this.values.delete(key);
+          return false;
+        }
+        this.values.add(key);
+        return true;
+      },
+    },
+    addEventListener(name, fn) {
+      this.listeners[name] = fn;
+    },
+    setAttribute() {},
+    setPointerCapture() {},
+    hasPointerCapture() {
+      return false;
+    },
+    getBoundingClientRect() {
+      return { width: 224, height: 170 };
+    },
+  });
+  try {
+    const listeners = {};
+    globalThis.window = {
+      addEventListener: (key, fn) => {
+        listeners[key] = fn;
+      },
+    };
+    globalThis.innerWidth = 390;
+    globalThis.innerHeight = 844;
+    globalThis.requestAnimationFrame = (fn) => {
+      fn();
+      return 1;
+    };
+    globalThis.cancelAnimationFrame = () => {};
+    const panel = node(),
+      handle = node(),
+      size = node(),
+      close = node();
+    let closed = false;
+    const pip = pictureInPicture({
+      panel,
+      handle,
+      size,
+      close,
+      onClose: () => {
+        closed = true;
+      },
+    });
+    pip.sync();
+    assert.equal(panel.style.left, '150px');
+    let stopped = false;
+    handle.listeners.keydown({
+      key: 'ArrowLeft',
+      preventDefault() {},
+      stopPropagation() {
+        stopped = true;
+      },
+    });
+    assert.equal(panel.style.left, '140px');
+    assert.equal(stopped, true);
+    handle.listeners.pointerdown({
+      isPrimary: true,
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+    });
+    handle.listeners.pointermove({ pointerId: 1, clientX: -1000, clientY: -1000 });
+    assert.equal(panel.style.left, '8px');
+    assert.equal(panel.style.top, '8px');
+    handle.listeners.pointercancel();
+    assert.equal(panel.classList.values.has('dragging'), false);
+    size.listeners.click();
+    assert.equal(panel.classList.values.has('expanded'), true);
+    globalThis.innerWidth = 250;
+    listeners.resize();
+    assert.equal(panel.style.left, '8px');
+    close.listeners.click();
+    assert.equal(closed, true);
+  } finally {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
+});
+
+test('liquidGL is pinned and unmodified and only enhances a non-sensitive decorative surface', async () => {
+  const bytes = await fs.readFile(
+    new URL('../assets/web-access/vendor/liquidGL.js', import.meta.url),
+  );
+  assert.equal(
+    createHash('sha256').update(bytes).digest('hex'),
+    '1025e58436096a8d66ba787fac840ebd2e211c29835cd4c356f4d268f58b8926',
+  );
+  const license = await fs.readFile(
+    new URL('../assets/licenses/liquidGL.txt', import.meta.url),
+    'utf8',
+  );
+  assert.match(license, /MIT License/);
+  const code = await fs.readFile(new URL('../assets/web-access/glass.js', import.meta.url), 'utf8');
+  const media = new Map(),
+    events = {};
+  let created = 0,
+    destroyed = 0;
+  const context = vm.createContext({
+    matchMedia: (query) => {
+      const item = {
+        matches: false,
+        addEventListener(_, fn) {
+          this.change = fn;
+        },
+      };
+      media.set(query, item);
+      return item;
+    },
+    document: {
+      visibilityState: 'visible',
+      addEventListener: (key, fn) => {
+        events[key] = fn;
+      },
+      documentElement: { classList: { add() {}, remove() {} } },
+    },
+    navigator: { connection: { saveData: false } },
+    loadVendor: async () => {},
+    window: {
+      liquidGL: (options) => {
+        assert.equal(options.snapshot, '#glass-backdrop');
+        assert.equal(options.target, '.header-lens');
+        assert.equal(options.content, false);
+        assert.equal(options.tilt, false);
+        created++;
+        return {
+          destroy: () => {
+            destroyed++;
+          },
+        };
+      },
+    },
+  });
+  vm.runInContext(
+    code
+      .replace('export function', 'function')
+      .replace("import('./vendor/liquidGL.js')", 'loadVendor()'),
+    context,
+  );
+  vm.runInContext('syncGlass(true, true)', context);
+  await new Promise(setImmediate);
+  assert.equal(created, 0, 'reduced motion uses CSS');
+  vm.runInContext('syncGlass(true, false)', context);
+  await new Promise(setImmediate);
+  assert.equal(created, 1);
+  context.document.visibilityState = 'hidden';
+  await events.visibilitychange();
+  assert.equal(destroyed, 1);
+  context.document.visibilityState = 'visible';
+  context.navigator.connection.saveData = true;
+  await events.visibilitychange();
+  assert.equal(created, 1);
+  context.navigator.connection.saveData = false;
+  vm.runInContext('syncGlass(true, false); syncGlass(false, false)', context);
+  await new Promise(setImmediate);
+  assert.equal(created, 1, 'a late vendor load cannot start a hidden enhancement');
+});
+
+test('companion uses a local ambient glass backdrop, never the configured TV wallpaper', async () => {
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
     'utf8',
@@ -16,7 +209,14 @@ test('companion uses plain dark mode without loading the configured wallpaper as
   assert.doesNotMatch(source, /element\('backdrop'\)/);
   assert.doesNotMatch(between('function render()', 'function show(view)'), /backgroundImage/);
   assert.doesNotMatch(css, /\.backdrop\b/);
-  assert.match(css, /--glass:\s*#[a-f0-9]+;/);
+  assert.match(css, /--glass:\s*rgba\(/);
+  assert.match(html, /id="glass-backdrop"/);
+  const glass = await fs.readFile(
+    new URL('../assets/web-access/glass.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(glass, /snapshot: '#glass-backdrop'/);
+  assert.match(glass, /content: false/);
   // Selecting and previewing wallpapers on the TV remains available.
   assert.match(source, /function wallpapers\(/);
 });
@@ -138,6 +338,8 @@ function harness(confirm = () => true) {
     schedulePreview() {},
     load() {},
     closeRemoteDialogs() {},
+    syncGlass() {},
+    pip: { sync() {} },
     closeInputs() {},
     showAppKeys() {},
     startPairing() {
@@ -449,6 +651,7 @@ test('preview stays idle by default and hiding it aborts and discards an in-flig
     setTimeout,
     clearTimeout,
     element: () => ({ addEventListener() {} }),
+    pictureInPicture: () => ({ sync() {} }),
     clearPreview() {
       cleared++;
     },

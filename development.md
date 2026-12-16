@@ -22,7 +22,18 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 `assets/wallpaper-upload/` and `assets/tile-editor/` are plain HTML/CSS/JavaScript, embedded in the
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
-The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
+The paired-device page uses smoked-glass surfaces over a bundled CSS ambient backdrop,
+never the configured TV wallpaper. `glass.js` lazily loads vendored liquidGL v3.0.0 only for
+the small decorative header lens while Remote is visible. `content: false` and a dedicated
+`#glass-backdrop` snapshot exclude settings, app names, credentials and preview pixels from
+the rasterizer. Controls remain ordinary DOM. No CDN, demo assets or external runtime dependencies
+are used. Vendor source is unmodified and pinned by SHA-256 in a regression test and
+`assets/licenses/liquidGL.txt`; lint/format ignore only that vendor directory.
+Use WebGL for the TV-served HTTP origin, at 0.75 snapshot resolution, without animated specular,
+tilt or fluid interaction. Destroy the lens on leaving Remote or hiding the document. Reduced
+motion, reduced transparency and Save-Data use the CSS baseline. The rest of the UI uses CSS
+glass shading, not one GPU lens per control. This approximates the TV style but does not use
+the native GLES renderer. Mobile Safari is not verified.
 Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
 Options, audio and playback controls. Navigation and utility buttons are icon-only with localized
 accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
@@ -34,7 +45,13 @@ by default on every page load, with an explicit monitor button to show/hide it. 
 or opening the remote does not start preview requests. Hiding the preview, leaving Remote,
 unpairing or hiding the document aborts its pending request and discards late frames. Already
 started TV capture work may finish. Launcher navigation works without requesting a preview.
-On phones, an enabled preview appears below the handset. Desktop places it beside the handset.
+The optional preview is a non-modal, fixed in-page PiP on phone and desktop, not native browser
+video PiP. It displays the existing JPEG frames and stays hidden until requested. `pip.js` handles
+dragging from its title handle, arrow-key movement (Shift for larger steps), Home to reset,
+compact/expanded sizing and close/Escape. Its position is session-local and bounded to the visual
+viewport after movement, zoom or resize. Hiding stops dragging and preview requests, and closing
+returns focus to the monitor button. The PiP never changes handset geometry and does not add
+audio or higher capture rates. Dragging uses the titlebar, not the tappable Luma picture.
 The mobile remote uses the available viewport width and safe-area-aware `svh` height instead of
 a floating padded card. Short portrait viewports reduce directional-pad spacing without reducing
 buttons below 44px. Short landscape viewports may scroll. Status messages are fixed toasts so

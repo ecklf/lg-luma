@@ -16,10 +16,16 @@
     <script type="module" src="app.js"></script>
   </head>
   <body>
+    <div id="glass-backdrop" class="glass-backdrop" aria-hidden="true">
+      <div class="ambient ambient-blue"></div>
+      <div class="ambient ambient-violet"></div>
+      <div class="ambient ambient-teal"></div>
+    </div>
     <div class="shell">
       <header class="top">
         <div class="brand"><img src="luma-mark.svg" alt="" /><span>luma</span></div>
         <div class="header-actions">
+          <div class="glass-lens header-lens" aria-hidden="true"></div>
           <p id="status" class="status" role="status" aria-live="polite"></p>
           <button id="reconnect" type="button" class="reconnect-button" hidden></button>
           <button
@@ -199,7 +205,28 @@
             </div>
             <div id="remote-apps" class="remote-apps"></div>
           </div>
-          <figure id="preview-panel" class="preview" hidden>
+          <figure
+            id="preview-panel"
+            class="preview pip"
+            role="region"
+            aria-labelledby="pip-title"
+            hidden
+          >
+            <div class="pip-bar">
+              <div class="glass-lens pip-lens" aria-hidden="true"></div>
+              <button id="pip-handle" type="button" class="pip-handle" data-pip-handle>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8M8 12h8M8 16h8" /></svg>
+                <span id="pip-title"></span>
+              </button>
+              <button id="pip-size" type="button" class="pip-button" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" />
+                </svg>
+              </button>
+              <button id="pip-close" type="button" class="pip-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
+            </div>
             <div class="screen">
               <img id="preview" alt="" />
               <p id="preview-empty" class="preview-empty" hidden></p>

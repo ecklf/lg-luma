@@ -7,5 +7,12 @@
   "rules": {
     "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }]
   },
-  "ignorePatterns": [".agents/skills/**", "node_modules/**", "dist/**", ".build/**", "target/**"]
+  "ignorePatterns": [
+    "assets/web-access/vendor/**",
+    ".agents/skills/**",
+    "node_modules/**",
+    "dist/**",
+    ".build/**",
+    "target/**"
+  ]
 }

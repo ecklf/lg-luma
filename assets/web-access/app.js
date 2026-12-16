@@ -1,4 +1,6 @@
 import { cropRect, panPosition } from './crop.js';
+import { pictureInPicture } from './pip.js';
+import { syncGlass } from './glass.js';
 
 const element = (id) => document.getElementById(id);
 const status = element('status');
@@ -219,6 +221,16 @@ function setPreview(enabled) {
 }
 
 element('preview-toggle').addEventListener('click', () => setPreview(!previewEnabled));
+const pip = pictureInPicture({
+  panel: element('preview-panel'),
+  handle: element('pip-handle'),
+  size: element('pip-size'),
+  close: element('pip-close'),
+  onClose: () => {
+    setPreview(false);
+    element('preview-toggle').focus();
+  },
+});
 
 // A change made here shows up through the open request; this only restarts a stopped loop.
 function schedulePreview() {
@@ -254,7 +266,17 @@ function showRemote() {
     ? (state?.labels.settings ?? '')
     : (strings.remote ?? '');
   element('preview-panel').hidden = !remoteOpen || !previewEnabled;
-  element('stage').classList.toggle('has-preview', previewEnabled);
+  pip.sync();
+  element('pip-title').textContent = strings.livePreview ?? '';
+  for (const [id, label] of [
+    ['pip-handle', strings.movePreview],
+    ['pip-size', strings.resizePreview],
+    ['pip-close', strings.closePreview],
+  ]) {
+    element(id).setAttribute('aria-label', label ?? '');
+    element(id).title = label ?? '';
+  }
+  syncGlass(Boolean(state && remoteOpen), Boolean(state?.settings.reduced_motion));
   element('preview-toggle').setAttribute('aria-expanded', String(previewEnabled));
   element('preview-toggle').setAttribute(
     'aria-label',
@@ -654,6 +676,7 @@ document.addEventListener('keydown', (event) => {
   if (document.querySelector('dialog[open]')) return;
   if (!element('input-menu').hidden) return;
   if (event.target.closest?.('input, select, textarea')) return;
+  if (event.target.closest?.('[data-pip-handle]')) return;
   if (event.key === 'Enter' && event.target.closest?.('button')) return;
   const key = {
     ArrowUp: 'up',
@@ -2263,6 +2286,7 @@ function show(view) {
   if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
   if (view !== 'app') closeRemoteDialogs();
   if (view !== 'app') closeInputs();
+  if (view !== 'app') syncGlass(false, true);
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }

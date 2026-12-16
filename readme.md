@@ -370,7 +370,9 @@ video may be black or unavailable. Without Full Control, the background preview 
 Home. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
-The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
+The web page uses smoked-glass controls over a soft ambient background, independent of the TV
+wallpaper. A locally bundled liquidGL enhancement adds subtle refraction to the header, with CSS
+fallback for reduced motion or unsupported graphics. Its dedicated
 **Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
 volume, mute and playback controls. Back, Home, Options, timer and keyboard use icons, with
 accessible names and desktop tooltips rather than visible captions. The input icon opens a
@@ -383,7 +385,10 @@ The screen preview is **hidden by default**. Use the monitor button to show or h
 No preview requests start until you enable it, and hiding it stops browser polling. Use the top-right **Remote** button to switch from
 settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
 large screens and a category select menu on phones, without the remote or preview taking up space.
-On phones, an enabled preview appears below the remote. On desktop it sits beside it.
+An enabled preview floats as an in-page picture-in-picture window on phones and desktops.
+Drag its titlebar to move it, resize with its corner icon, or close it to stop polling.
+Keyboard users can move the focused titlebar with arrows, reset its position with Home,
+and close it with Escape. It remains a low-rate JPEG preview, not native browser video PiP.
 The phone remote fills the available screen width and height with minimal padding, while
 desktop keeps a compact handset. Short landscape viewports can scroll to reach every control.
 Settings keep their column positions when switching between short and long categories, without
