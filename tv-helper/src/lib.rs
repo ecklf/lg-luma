@@ -4,6 +4,9 @@ pub mod capture;
 pub mod files;
 pub mod home;
 pub mod input;
+pub mod shortcut;
+#[cfg(unix)]
+pub mod shortcut_setting;
 pub mod system;
 pub mod uninstall;
 

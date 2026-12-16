@@ -505,7 +505,14 @@ try {
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
-  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down`);
+  const remoteButton = `${systemPage},down,down,down,down,down`;
+  const remotePicker = await scenario('remote-button', `${remoteButton},right,down,enter`);
+  assert.equal(remotePicker.subpage, 'RemoteShortcut');
+  assert.deepEqual(remotePicker.focus, { Choice: 1 });
+  assert.ok(remotePicker.ui_text.includes('Netflix'));
+  const mapperCheck = await scenario('mapper-check', `${remoteButton},down,right`);
+  assert.equal(mapperCheck.subpage, 'MapperCheck');
+  const system = await scenario('system-settings', `${remoteButton},down,down`);
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -513,7 +520,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${systemPage},down,down,down,down,down,down,enter`;
+  const attributionPage = `${remoteButton},down,down,down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');

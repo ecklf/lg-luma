@@ -322,6 +322,7 @@ name = "luma-tv-helper"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "magic-mapper-webos",
  "serde",
  "serde_json",
 ]
@@ -374,6 +375,26 @@ dependencies = [
  "float_next_after",
  "lyon_path",
  "num-traits",
+]
+
+[[package]]
+name = "magic-mapper-core"
+version = "0.1.0"
+source = "git+https://github.com/afonsojramos/magic-mapper-webos.git?rev=7d835006c02b79b32f73a16447693842bd227b4f#7d835006c02b79b32f73a16447693842bd227b4f"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magic-mapper-webos"
+version = "0.1.0"
+source = "git+https://github.com/afonsojramos/magic-mapper-webos.git?rev=7d835006c02b79b32f73a16447693842bd227b4f#7d835006c02b79b32f73a16447693842bd227b4f"
+dependencies = [
+ "libc",
+ "magic-mapper-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

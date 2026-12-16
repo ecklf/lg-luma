@@ -3222,6 +3222,8 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Weather) => language.t("weather"),
                 Some(Subpage::Shortcuts) => language.t("shortcuts"),
                 Some(Subpage::Clock) => language.t("clock"),
+                Some(Subpage::MapperCheck) => language.t("mapperCheck"),
+                Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
@@ -3495,6 +3497,17 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 unreachable!()
             }
             Subpage::WidgetPosition(_) => unreachable!(),
+            Subpage::MapperCheck => {
+                let mut choices = vec![(language.t("mapperCheck"), None, false)];
+                if let Some((_, key)) = state.mapper_action() {
+                    choices.push((language.t(key), None, false));
+                }
+                choices
+            }
+            Subpage::RemoteShortcut => crate::web_settings::SHORTCUT_OPTIONS
+                .iter()
+                .map(|&(key, label)| (language.t(label), None, state.shortcut == key))
+                .collect(),
             Subpage::Language => Language::ALL
                 .into_iter()
                 .map(|option| (option.name(), None, option == language))
@@ -3540,8 +3553,64 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 })
                 .collect(),
         };
+        let mut top = 164.8;
+        if *subpage == Subpage::MapperCheck {
+            let message = match state.mapper.as_str() {
+                "clear" => language.t("mapperClear"),
+                "python" => language.t("mapperPython"),
+                "inputhook" => language.t("mapperInputHook"),
+                "both" => language.t("mapperBoth"),
+                "paused" => language.t("mapperPaused"),
+                "blocked" => language.t("mapperBlocked"),
+                "inuse" => language.t("mapperInUse"),
+                "unavailable" => language.t("shortcutUnavailable"),
+                _ => "…",
+            };
+            let style = text(22., 500, -0.02).leading(1.4);
+            for line in [
+                Some(message),
+                state.mapper_action().map(|_| language.t("mapperRestart")),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let height = assets.lines(line, style, 1080.) as f32 * 32.;
+                out.text(
+                    line,
+                    Rect::new(640., top - s, 1080., height),
+                    style,
+                    c(0xeeeeee, 0.9),
+                    false,
+                );
+                top += height + 22.;
+            }
+        }
+        if *subpage == Subpage::RemoteShortcut {
+            let help = match state.shortcut.as_str() {
+                "inactive" => language.t("shortcutInactive"),
+                "blocked" => language.t("shortcutBlocked"),
+                "conflict" => language.t("shortcutConflict"),
+                "unavailable" => language.t("shortcutUnavailable"),
+                "busy" | "unknown" => "…",
+                _ => language.t("remoteShortcutHelp"),
+            };
+            out.text(
+                help,
+                Rect::new(640., top - s, 1120., 60.),
+                text(20.8, 450, -0.02).leading(1.4),
+                c(0xeeeeee, 0.8),
+                false,
+            );
+            top += 68.;
+        }
         for (index, (title, description, selected)) in options.into_iter().enumerate() {
-            let h = if description.is_some() { 90.7 } else { 72. };
+            let h = if *subpage == Subpage::RemoteShortcut {
+                60.
+            } else if description.is_some() {
+                90.7
+            } else {
+                72.
+            };
             let icon = if matches!(subpage, Subpage::InputIcons(_)) && index > 0 {
                 Some(format!("input-{}", crate::model::INPUT_ICONS[index - 1].0))
             } else {
@@ -3553,7 +3622,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 assets,
                 Row {
                     target: Target::Choice(index),
-                    rect: Rect::new(640., 164.8 + index as f32 * (h + 12.) - s, 1120., h),
+                    rect: Rect::new(640., top + index as f32 * (h + 12.) - s, 1120., h),
                     title,
                     icon: icon.as_deref(),
                     value: None,
@@ -3933,6 +4002,26 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     },
                     false,
                 ),
+                (
+                    crate::state::REMOTE_SHORTCUT_ROW,
+                    language.t("remoteShortcut"),
+                    "tv",
+                    match state.shortcut.as_str() {
+                        "unknown" | "busy" => Some("…"),
+                        key => crate::web_settings::SHORTCUT_OPTIONS
+                            .iter()
+                            .find(|&&(v, _)| v == key)
+                            .map(|&(_, label)| language.t(label)),
+                    },
+                    true,
+                ),
+                (
+                    crate::state::MAPPER_CHECK_ROW,
+                    language.t("mapperCheck"),
+                    "refresh",
+                    None,
+                    true,
+                ),
                 (5, language.t("quitApp"), "power", None, false),
                 (16, language.t("attributions"), "copyright", None, false),
             ]
@@ -3952,12 +4041,12 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         rect: Rect::new(
                             640.,
                             408.8
-                                + position as f32 * 84.
+                                + position as f32 * 72.
                                 + if position > 0 { 16. } else { 0. }
-                                + if position > 3 { 16. } else { 0. }
+                                + if position > 5 { 16. } else { 0. }
                                 - s,
                             1120.,
-                            72.,
+                            60.,
                         ),
                         title,
                         icon: Some(icon),
