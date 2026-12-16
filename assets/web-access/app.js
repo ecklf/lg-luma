@@ -750,8 +750,13 @@ function switchControl(label, checked, onChange) {
 }
 
 function choiceControl(label, name, choices, value, onChange) {
-  const current = choices.find((choice) => choice.value === value);
   const row = create('label', 'row picker');
+  row.append(title(label), selectControl(label, name, choices, value, onChange));
+  return row;
+}
+
+function selectControl(label, name, choices, value, onChange) {
+  const current = choices.find((choice) => choice.value === value);
   const select = create('select');
   select.name = name;
   select.setAttribute('aria-label', label);
@@ -765,8 +770,7 @@ function choiceControl(label, name, choices, value, onChange) {
   select.addEventListener('change', () => onChange(JSON.parse(select.value)));
   const control = create('span', 'select-control');
   control.append(select);
-  row.append(title(label), control);
-  return row;
+  return control;
 }
 
 // The TV's gradient row covers two settings: on, subtle (uploaded photos only) or off.
@@ -800,6 +804,8 @@ function wallpapers() {
     const image = create('img');
     image.loading = 'lazy';
     image.alt = '';
+    image.width = 480;
+    image.height = 270;
     image.src = `api/thumbnail/${encodeURIComponent(background.id)}`;
     button.append(image, create('span', '', background.name || strings.custom));
     button.addEventListener('click', () => change('background', background.id));
@@ -1959,7 +1965,7 @@ function widgetName(entry) {
   const l = state.labels;
   const kind = widgetKind(entry.widget);
   const name = { greeting: l.greeting, crypto: l.crypto, stocks: l.stocks }[kind] ?? l.weather;
-  // A not yet created next widget does not count; it only shows as "Add: Weather 2".
+  // The next available widget (e.g. Weather 2 in the Add picker) does not count yet.
   const more = state.widgets.some(
     (other) =>
       other !== entry &&
@@ -2137,25 +2143,62 @@ function widgetGrid() {
     });
     actions.append(remove);
   }
-  for (const entry of state.widgets.filter((item) => !item.present)) {
-    const add = create('button', 'pill-button', `${l.addWidget}: ${widgetName(entry)}`);
-    add.type = 'button';
-    add.setAttribute('aria-pressed', String(sameWidget(entry.widget, selectedWidget)));
-    add.addEventListener('click', () => {
-      selectedWidget = entry.widget;
-      render();
-    });
-    actions.append(add);
+  const available = state.widgets.filter((entry) => !entry.present);
+  if (available.length) {
+    const adding = selected && !selected.present;
+    const choices = [
+      { label: adding ? l.cancel : l.add, value: null, disabled: !adding },
+      ...available.map((entry) => ({ label: widgetName(entry), value: entry.widget })),
+    ];
+    const picker = selectControl(
+      l.addWidget,
+      'add-widget',
+      choices,
+      adding ? selected.widget : null,
+      (widget) => {
+        selectedWidget = widget;
+        render();
+        const editor = element('sections');
+        const target =
+          editor.querySelector('.grid-cell.allowed') ?? editor.querySelector('[name="add-widget"]');
+        target?.focus();
+      },
+    );
+    actions.append(picker);
   }
-  const reset = create('button', 'pill-button', l.resetWidgets);
+  const dialog = widgetResetDialog(l);
+  const reset = create('button', 'pill-button', l.reset);
   reset.type = 'button';
-  reset.addEventListener('click', () => {
+  reset.setAttribute('aria-haspopup', 'dialog');
+  reset.addEventListener('click', () => dialog.showModal());
+  actions.append(reset);
+  wrap.append(board, create('p', 'hint', selected ? l.widgetPlace : l.widgetPick), actions, dialog);
+  return wrap;
+}
+
+function widgetResetDialog(l) {
+  const dialog = create('dialog', 'remote-dialog widget-reset');
+  const heading = create('h2', '', l.resetWidgets);
+  heading.id = 'widget-reset-title';
+  const hint = create('p', 'muted', l.resetWidgetsHint);
+  hint.id = 'widget-reset-hint';
+  dialog.setAttribute('aria-labelledby', heading.id);
+  dialog.setAttribute('aria-describedby', hint.id);
+  const actions = create('div', 'pairing-info-actions');
+  const cancel = create('button', 'pill-button', l.cancel);
+  cancel.type = 'button';
+  cancel.autofocus = true;
+  cancel.addEventListener('click', () => dialog.close());
+  const confirm = create('button', 'pill-button strong', l.reset);
+  confirm.type = 'button';
+  confirm.addEventListener('click', () => {
+    dialog.close();
     selectedWidget = null;
     changeWidgets({ action: 'reset' });
   });
-  actions.append(reset);
-  wrap.append(board, create('p', 'hint', selected ? l.widgetPlace : l.widgetPick), actions);
-  return wrap;
+  actions.append(cancel, confirm);
+  dialog.append(heading, hint, actions);
+  return dialog;
 }
 
 /* ---------- Inputs ---------- */

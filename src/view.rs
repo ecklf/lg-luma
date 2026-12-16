@@ -4620,8 +4620,23 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
         state,
         assets,
         Row {
+            target: Target::WebAccessPair,
+            rect: Rect::new(640., 164.8 - s, 1120., 72.),
+            title: language.t("webAccessPair"),
+            icon: Some("arrow"),
+            value: None,
+            description: None,
+            selected: false,
+            chevron: false,
+        },
+    );
+    row(
+        out,
+        state,
+        assets,
+        Row {
             target: Target::WebAccessToggle,
-            rect: Rect::new(640., 164.8 - s, 1120., 90.7),
+            rect: Rect::new(640., 248.8 - s, 1120., 90.7),
             title: language.t("webAccessToggle"),
             icon: Some("globe"),
             value: Some(language.t(if state.preferences.web_access {
@@ -4640,9 +4655,9 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
         assets,
         Row {
             target: Target::TvRemoteToggle,
-            rect: Rect::new(640., 267.5 - s, 1120., 90.7),
+            rect: Rect::new(640., 351.5 - s, 1120., 90.7),
             title: language.t("webTvRemote"),
-            icon: Some("tv"),
+            icon: Some("remote-control"),
             value: Some(language.t(if state.preferences.tv_remote {
                 match state.tv_remote {
                     crate::tv_remote::Status::Confirm => "webTvRemoteConfirm",
@@ -4654,21 +4669,6 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
                 "stateOff"
             })),
             description: Some(language.t("webTvRemoteHint")),
-            selected: false,
-            chevron: false,
-        },
-    );
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WebAccessPair,
-            rect: Rect::new(640., 370.2 - s, 1120., 72.),
-            title: language.t("webAccessPair"),
-            icon: Some("arrow"),
-            value: None,
-            description: None,
             selected: false,
             chevron: false,
         },
@@ -4731,14 +4731,6 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
                 selected: false,
                 chevron: false,
             },
-        );
-    } else {
-        out.text(
-            language.t("webAccessNoDevices"),
-            Rect::new(640., 486.2 - s, 1120., 32.),
-            text(19., 400, 0.),
-            c(0xffffff, 0.6),
-            true,
         );
     }
 }

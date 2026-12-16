@@ -72,8 +72,8 @@ const controlCenterCaptures = [
   ['guest-wifi', 'home,up,right,right,enter,down,enter'],
 ];
 const webCaptures = [
-  ['web-devices', `${webPage},down,down`],
-  ['web-pairing', `${webPage},down,enter,await-web-pairing`],
+  ['web-devices', webPage],
+  ['web-pairing', `${webPage},enter,await-web-pairing`],
 ];
 const captures = weatherIconPreviews
   ? [

@@ -1105,6 +1105,8 @@ select {
 .wallpaper {
   position: relative;
   display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   padding: 0;
   border: 0;
@@ -1117,11 +1119,13 @@ select {
 }
 .wallpaper img {
   width: 100%;
+  height: auto;
   aspect-ratio: 16 / 9;
   border-radius: 14px;
   object-fit: cover;
+  background: var(--glass);
   outline: 2px solid transparent;
-  outline-offset: 3px;
+  outline-offset: -2px;
   transition: outline-color 0.2s;
 }
 .wallpaper[aria-pressed='true'] {
@@ -1145,11 +1149,11 @@ select {
   font-size: 13px;
   font-weight: 700;
 }
-.wallpaper:focus-visible {
-  outline: none;
-}
-.wallpaper:focus-visible img {
-  outline-color: var(--focus);
+.wallpaper:focus-visible,
+.add-photo:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 14px;
 }
 .wallpaper-cell {
   position: relative;
@@ -1542,13 +1546,55 @@ select {
   border-color: rgba(255, 110, 110, 0.85);
   background: rgba(255, 110, 110, 0.12);
 }
-.widget-actions {
-  flex-wrap: wrap;
-  justify-content: flex-start;
+.tile-actions.widget-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-self: end;
+  width: fit-content;
+  min-width: min(100%, 216px);
+  max-width: 100%;
 }
-.widget-actions .pill-button[aria-pressed='true'] {
-  background: var(--focus);
-  color: var(--focus-ink);
+.widget-actions .danger {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+.widget-actions .select-control select {
+  field-sizing: content;
+  text-align: center;
+  text-align-last: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  font-weight: 550;
+}
+.widget-actions .select-control select,
+.widget-actions .pill-button,
+.widget-reset .pill-button {
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.widget-actions .select-control select:hover,
+.widget-actions .pill-button:not(.danger):hover,
+.widget-reset .pill-button:not(.strong):hover {
+  background: #40454b;
+}
+@media (max-width: 380px) {
+  .widget-actions .pill-button {
+    padding-inline: 10px;
+  }
+  .widget-actions .select-control select {
+    padding-inline: 10px 28px;
+  }
+  .widget-actions .select-control::after {
+    right: 12px;
+  }
+}
+.widget-reset {
+  overscroll-behavior: contain;
+}
+.widget-reset h2 {
+  color: var(--ink);
 }
 
 /* Shortcuts */
@@ -1724,7 +1770,8 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.pairing-info p {
+.pairing-info p,
+.widget-reset p {
   margin: 20px 0 0;
   font-size: 14px;
   line-height: 1.5;

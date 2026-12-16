@@ -317,6 +317,121 @@ test('configuration choices use native selects and preserve typed values', () =>
   assert.doesNotMatch(source, /function segmentRow|choices\.length > 3/);
 });
 
+test('wallpaper selection reserves the whole thumbnail before lazy loading', async () => {
+  const { context } = harness();
+  context.pendingRemoval = new Set();
+  context.state.backgrounds = [{ id: 'midnight', name: 'Midnight' }];
+  context.state.settings.background = 'midnight';
+  vm.runInContext(between('function wallpapers()', '/* ---------- System ---------- */'), context);
+  const [cell] = vm.runInContext('wallpapers()', context).children;
+  const [button] = cell.children;
+  const [image] = button.children;
+  assert.equal(button.attributes['aria-pressed'], 'true');
+  assert.equal(image.width / image.height, 16 / 9);
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(css, /\.wallpaper\s*\{[^}]*width:\s*100%/);
+  assert.match(css, /\.wallpaper img\s*\{[^}]*aspect-ratio:\s*16 \/ 9/);
+});
+
+function widgetHarness() {
+  const { context, calls } = harness();
+  Object.assign(context.state.labels, {
+    add: 'Add',
+    addWidget: 'Add widget',
+    stocks: 'Stocks',
+    weather: 'Weather',
+    reset: 'Reset',
+    resetWidgets: 'Reset to defaults',
+    resetWidgetsHint: 'Keep widget settings.',
+    cancel: 'Cancel',
+  });
+  context.state.grid = { columns: 2, rows: 1 };
+  context.state.widgets = [
+    { widget: 'weather', number: 1, present: true, column: 0, row: 0, width: 1, height: 1 },
+    { widget: { extra_weather: 0 }, number: 2, present: false, width: 1, height: 1 },
+    { widget: 'stocks', number: 1, present: false, width: 1, height: 1 },
+  ];
+  context.selectedWidget = null;
+  vm.runInContext(
+    between('function selectControl(', "// The TV's gradient row") +
+      between('function widgetKey(', '// A further weather widget:') +
+      between('function changeWidgets(', '/* ---------- Inputs ---------- */'),
+    context,
+  );
+  return { context, calls, grid: () => vm.runInContext('widgetGrid()', context).children };
+}
+
+test('one Add picker lists missing widgets and commits the typed widget only on placement', async () => {
+  const { context, calls, grid } = widgetHarness();
+  const [, , actions] = grid();
+  assert.equal(actions.children.length, 2);
+  const [picker, reset] = actions.children;
+  assert.equal(reset.textContent, 'Reset');
+  const [select] = picker.children;
+  assert.equal(select.attributes['aria-label'], 'Add widget');
+  assert.deepEqual(
+    select.children.map((option) => option.textContent),
+    ['Add', 'Weather 2', 'Stocks'],
+  );
+  select.value = select.children[1].value;
+  select.listeners.change();
+  const [board, , placing] = grid();
+  assert.equal(placing.children[0].children[0].children[1].selected, true);
+  assert.equal(board.children[0].disabled, true);
+  assert.equal(board.children[1].disabled, false);
+  assert.equal(calls.length, 0);
+  board.children[1].listeners.click();
+  await context.queue;
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    {
+      route: 'api/widgets',
+      settings: { action: 'add', widget: { extra_weather: 0 }, column: 1, row: 0 },
+    },
+  ]);
+});
+
+test('the Add picker can cancel placement without saving', async () => {
+  const { context, calls, grid } = widgetHarness();
+  context.selectedWidget = 'stocks';
+  const select = grid()[2].children[0].children[0];
+  assert.equal(select.children[0].textContent, 'Cancel');
+  select.value = select.children[0].value;
+  select.listeners.change();
+  await context.queue;
+  assert.equal(context.selectedWidget, null);
+  assert.equal(calls.length, 0);
+});
+
+test('widget reset requires confirmation and Cancel preserves pending placement', async () => {
+  const { context, calls, grid } = widgetHarness();
+  context.selectedWidget = 'stocks';
+  const [, , actions, dialog] = grid();
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  const [cancel, confirm] = dialog.children[2].children;
+  const reset = actions.children.at(-1);
+  reset.listeners.click();
+  assert.equal(dialog.open, true);
+  assert.equal(cancel.autofocus, true);
+  assert.equal(dialog.children[1].textContent, context.state.labels.resetWidgetsHint);
+  cancel.listeners.click();
+  await context.queue;
+  assert.equal(dialog.open, false);
+  assert.equal(context.selectedWidget, 'stocks');
+  assert.equal(calls.length, 0);
+  reset.listeners.click();
+  confirm.listeners.click();
+  await context.queue;
+  assert.equal(dialog.open, false);
+  assert.equal(context.selectedWidget, null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].settings.action, 'reset');
+});
+
 test('select styling reserves horizontal padding and caps desktop choice widths', async () => {
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(

@@ -1970,6 +1970,9 @@ impl State {
                         targets[(index + 1).min(targets.len() - 1)].clone(),
                         controls,
                     ),
+                    Direction::Down if self.subpage == Some(Subpage::WebAccess) => {
+                        self.focus(Target::WebAccessPair, controls)
+                    }
                     Direction::Down if self.page == Page::Home && self.dock_apps().is_empty() => {
                         self.open(1);
                         self.focus = self.first_content();
@@ -2060,7 +2063,17 @@ impl State {
                     return vec![];
                 }
             }
+            let pairing_rows;
             let setting_rows: Option<&[Target]> = match self.subpage {
+                Some(Subpage::WebAccess) => {
+                    // Follow the rendered device list, including rows scrolled above the header.
+                    pairing_rows = controls
+                        .iter()
+                        .filter(|row| row.scrollable)
+                        .map(|row| row.target.clone())
+                        .collect::<Vec<_>>();
+                    Some(&pairing_rows)
+                }
                 Some(Subpage::Market(kind)) if kind.kind() == HomeWidget::Crypto => {
                     Some(&[Target::MarketSymbol(kind), Target::MarketCurrency])
                 }
@@ -2235,11 +2248,6 @@ impl State {
                     | Target::GuestWifiSsid
                     | Target::GuestWifiPassword
                     | Target::GuestWifiClearPassword
-                    | Target::WebAccessToggle
-                    | Target::TvRemoteToggle
-                    | Target::WebAccessPair
-                    | Target::WebAccessDevice(_)
-                    | Target::WebAccessRevokeAll
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
@@ -2306,10 +2314,6 @@ impl State {
                 || self.focus == Target::GuestWifiToggle)
                 && matches!(direction, Direction::Up)
             {
-                self.focus(Target::SettingsMenu, controls);
-                return vec![];
-            }
-            if self.focus == Target::WebAccessToggle && matches!(direction, Direction::Up) {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
@@ -3694,7 +3698,7 @@ impl State {
                 self.open(2);
                 self.section = CONTROL_CENTER_SECTION;
                 self.subpage = Some(Subpage::WebAccess);
-                self.focus = Target::WebAccessToggle;
+                self.focus = Target::WebAccessPair;
             }
             Target::GuestWifiShortcut => {
                 if let Some(payload) = self.preferences.guest_wifi_payload()
@@ -4174,7 +4178,7 @@ impl State {
                     WEB_ACCESS_SETTING => {
                         self.section = CONTROL_CENTER_SECTION;
                         self.subpage = Some(Subpage::WebAccess);
-                        self.focus = Target::WebAccessToggle;
+                        self.focus = Target::WebAccessPair;
                         self.scroll = 0.;
                         if !self.preferences.reduced_motion {
                             self.panel_started = Some(Instant::now());

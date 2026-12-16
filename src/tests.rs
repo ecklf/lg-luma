@@ -4220,7 +4220,7 @@ fn web_access_remote_respects_tv_only_controls() {
     assert!(state.web_private());
     state.tv_remote = crate::tv_remote::Status::Ready;
     assert!(!state.web_private());
-    state.focus = Target::WebAccessPair;
+    assert_eq!(state.focus, Target::WebAccessPair);
     state.web_key("ok", &rows);
     assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
     assert!(state.web_private());
@@ -4237,13 +4237,44 @@ fn web_access_remote_respects_tv_only_controls() {
 }
 
 #[test]
-fn web_access_settings_pair_list_and_remove_devices() {
+fn web_access_settings_pair_first_without_an_empty_devices_label() {
+    use crate::renderer::Draw;
     let mut state = ready();
     state.open(2);
-    state.section = crate::state::SYSTEM_SECTION;
-    state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
+    state.direction(Direction::Down, &controls(&state));
+    state.direction(Direction::Right, &controls(&state));
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::WEB_ACCESS_SETTING)
+    );
     assert!(state.activate().is_empty());
     assert_eq!(state.subpage, Some(crate::state::Subpage::WebAccess));
+    assert_eq!(state.focus, Target::WebAccessPair);
+    let rendered = scene(&state);
+    let rows: Vec<_> = rendered
+        .controls
+        .iter()
+        .filter(|row| row.scrollable)
+        .collect();
+    assert_eq!(
+        rows.iter().map(|row| &row.target).collect::<Vec<_>>(),
+        [
+            &Target::WebAccessPair,
+            &Target::WebAccessToggle,
+            &Target::TvRemoteToggle
+        ]
+    );
+    assert!(
+        rows.windows(2)
+            .all(|pair| pair[0].rect.y + pair[0].rect.h <= pair[1].rect.y)
+    );
+    assert!(!rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(label, ..) if label == "No devices paired yet" || label == "webAccessNoDevices")));
+    state.direction(Direction::Up, &rendered.controls);
+    assert_eq!(state.focus, Target::SettingsMenu);
+    state.direction(Direction::Down, &rendered.controls);
+    assert_eq!(state.focus, Target::WebAccessPair);
+    state.direction(Direction::Down, &rendered.controls);
     assert_eq!(state.focus, Target::WebAccessToggle);
     assert!(!state.preferences.web_access, "web access is opt-in");
     assert_eq!(state.activate(), vec![Effect::Save]);
@@ -4260,9 +4291,24 @@ fn web_access_settings_pair_list_and_remove_devices() {
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(!state.preferences.tv_remote);
 
-    // Asking to pair turns web access on and opens the dialog.
+    // Down stops at the last row rather than jumping into the sidebar.
     state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::TvRemoteToggle);
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessToggle);
+    state.direction(Direction::Up, &controls(&state));
     assert_eq!(state.focus, Target::WebAccessPair);
+}
+
+#[test]
+fn web_access_settings_pair_list_and_remove_devices() {
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::CONTROL_CENTER_SECTION;
+    state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
+    state.activate();
+
+    // Asking to pair turns web access on and opens the dialog.
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert!(state.preferences.web_access);
     assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
@@ -4271,17 +4317,46 @@ fn web_access_settings_pair_list_and_remove_devices() {
     assert!(state.overlay.is_none());
     assert_eq!(state.focus, Target::WebAccessPair);
 
-    let device: crate::web_access::Device = serde_json::from_value(serde_json::json!({
-        "id": "abc", "name": "iPhone · Safari", "hash": "00", "paired": 0
-    }))
-    .unwrap();
-    state.web_devices = vec![device];
-    state.direction(Direction::Down, &controls(&state));
-    assert_eq!(state.focus, Target::WebAccessDevice("abc".into()));
+    state.update_web_devices(
+        (0..8)
+            .map(|i| {
+                serde_json::from_value(json!({
+                    "id": i.to_string(), "name": format!("Phone {i}"), "hash": "00", "paired": 0
+                }))
+                .unwrap()
+            })
+            .collect(),
+    );
+    let rendered = scene(&state);
+    for label in [
+        "Phone 0",
+        state.preferences.language.t("webRemove"),
+        state.preferences.language.t("webRevokeAll"),
+    ] {
+        assert!(rendered.draw.iter().any(|draw| matches!(draw,
+            crate::renderer::Draw::Text(text, ..) if text == label)));
+    }
+    for target in [Target::WebAccessToggle, Target::TvRemoteToggle] {
+        state.direction(Direction::Down, &controls(&state));
+        assert_eq!(state.focus, target);
+    }
+    for i in 0..8 {
+        state.direction(Direction::Down, &controls(&state));
+        assert_eq!(state.focus, Target::WebAccessDevice(i.to_string()));
+    }
     assert!(state.activate().is_empty());
-    assert_eq!(state.forget_web_devices, vec![Some("abc".to_owned())]);
-    assert_eq!(state.web_devices.len(), 1, "wait for durable revocation");
+    assert_eq!(state.forget_web_devices, vec![Some("7".to_owned())]);
+    assert_eq!(state.web_devices.len(), 8, "wait for durable revocation");
     state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessRevokeAll);
+    assert!(state.scroll > 0.);
+    for i in (0..8).rev() {
+        state.direction(Direction::Up, &controls(&state));
+        assert_eq!(state.focus, Target::WebAccessDevice(i.to_string()));
+    }
+    for _ in 0..8 {
+        state.direction(Direction::Down, &controls(&state));
+    }
     assert_eq!(state.focus, Target::WebAccessRevokeAll);
     state.activate();
     assert_eq!(state.forget_web_devices.last(), Some(&None));

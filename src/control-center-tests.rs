@@ -18,6 +18,7 @@ fn control_center_groups_pairing_and_wifi_and_restores_the_parent() {
     assert_eq!(state.focus, Target::Setting(WEB_ACCESS_SETTING));
     state.activate();
     assert_eq!(state.subpage, Some(Subpage::WebAccess));
+    assert_eq!(state.focus, Target::WebAccessPair);
     state.back();
     assert_eq!(state.focus, Target::Setting(WEB_ACCESS_SETTING));
     state.direction(Direction::Down, &controls(&state));
@@ -89,11 +90,14 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             state.activate();
             assert_eq!(state.section, CONTROL_CENTER_SECTION);
             assert_eq!(state.subpage, Some(Subpage::WebAccess));
-            assert!(
-                controls(&state)
-                    .iter()
-                    .any(|c| c.target == Target::WebAccessPair)
-            );
+            assert_eq!(state.focus, Target::WebAccessPair);
+            assert!(state.activate().is_empty());
+            assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
+            assert!(state.web_private());
+            state.back();
+            assert_eq!(state.focus, Target::WebAccessPair);
+            state.back();
+            assert_eq!(state.focus, Target::Setting(WEB_ACCESS_SETTING));
         }
         if wifi {
             state.focus = Target::GuestWifiShortcut;
