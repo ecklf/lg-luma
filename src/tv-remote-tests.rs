@@ -89,6 +89,7 @@ fn socket_round_trips_text_with_a_server() {
         }
         assert!(request.starts_with("GET /path HTTP/1.1\r\n"));
         assert!(request.contains("Upgrade: websocket"));
+        assert_eq!(request.matches("\r\nOrigin: null\r\n").count(), 1);
         stream
             .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
             .unwrap();
@@ -199,18 +200,28 @@ fn readings_understand_nested_and_flat_volume_answers() {
 fn accept(listener: &TcpListener) -> (std::net::TcpStream, BufReader<std::net::TcpStream>) {
     let (stream, _) = listener.accept().unwrap();
     let mut reader = BufReader::new(stream.try_clone().unwrap());
-    loop {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        if line == "\r\n" {
-            break;
-        }
-    }
+    expect_native_origin(&mut reader);
     let mut writer = stream.try_clone().unwrap();
     writer
         .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
         .unwrap();
     (stream, reader)
+}
+
+/// Reject missing, duplicated or browser-derived origins on control and pointer upgrades.
+fn expect_native_origin(reader: &mut impl BufRead) {
+    let mut origins = Vec::new();
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if line.to_ascii_lowercase().starts_with("origin:") {
+            origins.push(line);
+        }
+    }
+    assert_eq!(origins, ["Origin: null\r\n"]);
 }
 
 /// One masked client frame, as text.
@@ -282,13 +293,7 @@ fn accept_tls(
         rustls::ServerConnection::new(config).unwrap(),
         stream,
     ));
-    loop {
-        let mut line = String::new();
-        assert!(reader.read_line(&mut line).unwrap() > 0);
-        if line == "\r\n" {
-            break;
-        }
-    }
+    expect_native_origin(&mut reader);
     reader
         .get_mut()
         .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")

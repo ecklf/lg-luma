@@ -1644,6 +1644,10 @@ or when web access or whole-TV control is disabled. Desktop tests use mock socke
 self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
 real LG prompt and control in another app manually on the TV. This does not add screen capture
 of other apps or protected video.
+Both control and pointer WebSocket upgrades explicitly send `Origin: null` for the native
+on-device client: some gateway firmware closes connections with `1008: invalid origin` when
+the header is absent. This does not replace SSAP registration or the owner's Allow prompt.
+Plain and TLS mock gateways require this header on both sockets.
 The user-facing switches are **Remote Access** and **Full Control** on both native and companion
 settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
 top-right information dialog shows a bounded diagnostic with connection/registration/pointer
