@@ -258,6 +258,18 @@ fn pairs_once_and_then_changes_settings() {
     assert!(head.contains("image/jpeg") && body == "jpeg");
     assert_eq!(get("/api/thumbnail/..%2Fpreferences", &cookie).0, 404);
     assert_eq!(get("/inter.woff2", "").0, 200);
+    {
+        let (status, head, body) = get("/pip.js", "");
+        assert_eq!(status, 200);
+        assert!(head.contains("text/javascript"));
+        assert!(!body.is_empty());
+    }
+    assert_eq!(get("/glass.js", "").0, 404);
+    assert_eq!(get("/vendor/liquidGL.js", "").0, 404);
+    assert_eq!(
+        post("/api/launch", &cookie, r#"{"id":"example.not.installed"}"#).0,
+        422
+    );
     assert!(get("/api/strings", "").2.contains("\"pairTitle\""));
 
     {

@@ -372,7 +372,7 @@ fn choice<T: Serialize>(value: T, label: &str) -> serde_json::Value {
 /// Page text that is not a setting, in the TV's language. Needed before pairing too.
 pub fn strings(language: Language) -> serde_json::Value {
     let t = |key| language.t(key);
-    serde_json::json!({
+    let mut words = serde_json::json!({
         "lang": serde_json::to_value(language).unwrap_or_default(),
         "preview": t("webPreview"),
         "previewUnavailable": t("webPreviewUnavailable"),
@@ -405,7 +405,27 @@ pub fn strings(language: Language) -> serde_json::Value {
         // The remote's house button, named as printed on LG remotes where "Start" would not be.
         "home": t("webHomeKey"),
         "options": t("options"),
-    })
+    });
+    for (name, key) in [
+        ("livePreview", "webLivePreview"),
+        ("select", "select"),
+        ("movePreview", "webMovePreview"),
+        ("resizePreview", "webResizePreview"),
+        ("closePreview", "webClosePreview"),
+        ("keyboard", "webRemoteKeyboard"),
+        ("powerMenu", "webRemotePower"),
+        ("up", "webRemoteUp"),
+        ("down", "webRemoteDown"),
+        ("left", "webRemoteLeft"),
+        ("right", "webRemoteRight"),
+        ("volumeUp", "webRemoteVolumeUp"),
+        ("volumeDown", "webRemoteVolumeDown"),
+        ("play", "webRemotePlay"),
+        ("pause", "webRemotePause"),
+    ] {
+        words[name] = t(key).into();
+    }
+    words
 }
 
 /// Page labels and the message keys the TV uses for the same words.

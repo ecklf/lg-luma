@@ -29,7 +29,10 @@
             aria-controls="stage"
             aria-pressed="false"
             hidden
-          ></button>
+          >
+            <span id="show-remote"></span>
+            <span id="show-settings"></span>
+          </button>
           <button
             id="pairing-info-open"
             type="button"
@@ -63,82 +66,193 @@
 
       <main id="app" class="layout" hidden>
         <section id="stage" class="stage">
-          <figure class="preview">
+          <div id="remote" class="remote" hidden>
+            <div class="remote-top">
+              <button
+                id="power-open"
+                type="button"
+                class="remote-tool power-tool"
+                data-dialog="power-dialog"
+                aria-haspopup="dialog"
+                aria-controls="power-dialog"
+                aria-expanded="false"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v9M6.3 5.7a9 9 0 1 0 11.4 0" />
+                </svg>
+              </button>
+              <div id="tv-inputs" class="input-dropdown">
+                <button
+                  id="input-open"
+                  type="button"
+                  class="remote-tool"
+                  aria-haspopup="menu"
+                  aria-controls="input-menu"
+                  aria-expanded="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M13 4h7v16h-7M3 12h12m-4-4 4 4-4 4" />
+                  </svg>
+                </button>
+                <div
+                  id="input-menu"
+                  class="input-menu"
+                  role="menu"
+                  aria-labelledby="input-open"
+                  hidden
+                ></div>
+              </div>
+              <button
+                id="preview-toggle"
+                type="button"
+                class="remote-tool"
+                aria-controls="preview-panel"
+                aria-expanded="false"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="13" rx="2" />
+                  <path d="M8 21h8m-4-4v4" />
+                </svg>
+              </button>
+            </div>
+            <div class="remote-actions">
+              <div id="tv-keys" class="tv-keys" hidden>
+                <button type="button" data-key="play" class="round">
+                  <svg class="playback-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M8 5v14l11-7Z" />
+                  </svg>
+                </button>
+                <button type="button" data-key="pause" class="round">
+                  <svg class="playback-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 5h4v14H6ZM14 5h4v14h-4Z" />
+                  </svg>
+                </button>
+              </div>
+              <div class="remote-functions">
+                <button
+                  id="sleep-open"
+                  type="button"
+                  class="remote-tool"
+                  data-dialog="sleep-dialog"
+                  aria-haspopup="dialog"
+                  aria-controls="sleep-dialog"
+                  aria-expanded="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="13" r="8" />
+                    <path d="M12 9v4l3 2M9 2h6" />
+                  </svg>
+                </button>
+                <button
+                  id="keyboard-open"
+                  type="button"
+                  class="remote-tool"
+                  data-dialog="keyboard-dialog"
+                  aria-haspopup="dialog"
+                  aria-controls="keyboard-dialog"
+                  aria-expanded="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="2" y="5" width="20" height="14" rx="2" />
+                    <path
+                      d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div id="tv-audio" class="tv-audio" hidden>
+              <div class="audio-buttons">
+                <button type="button" data-key="volume_down" class="round">−</button>
+                <button type="button" data-key="mute" class="round" id="key-mute">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m11 4-6 5H2v6h3l6 5V4Zm5 5 6 6m0-6-6 6" />
+                  </svg>
+                </button>
+                <button type="button" data-key="volume_up" class="round">+</button>
+              </div>
+              <div id="tv-volume" class="tv-volume" hidden>
+                <input id="volume" class="volume" type="range" min="0" max="100" step="1" />
+                <output id="volume-value" class="volume-value" for="volume"></output>
+              </div>
+            </div>
+            <div class="dpad">
+              <button type="button" data-key="up" class="dpad-up">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+              <button type="button" data-key="left" class="dpad-left">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+              <button type="button" data-key="ok" class="dpad-ok"></button>
+              <button type="button" data-key="right" class="dpad-right">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+              <button type="button" data-key="down" class="dpad-down">
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+            </div>
+            <div class="remote-side">
+              <button id="key-back" type="button" data-key="back" class="pill-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 14-5-5 5-5M4 9h12a4 4 0 0 1 4 4v7" />
+                </svg>
+              </button>
+              <button id="key-home" type="button" data-key="home" class="pill-button key-home">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z" />
+                </svg>
+              </button>
+              <button id="key-menu" type="button" data-key="menu" class="pill-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <figure
+            id="preview-panel"
+            class="preview pip"
+            role="region"
+            aria-labelledby="pip-title"
+            hidden
+          >
+            <div class="pip-bar">
+              <button id="pip-handle" type="button" class="pip-handle" data-pip-handle>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8M8 12h8M8 16h8" /></svg>
+                <span id="pip-title"></span>
+              </button>
+              <button id="pip-native" type="button" class="pip-button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2" y="4" width="20" height="16" rx="2" />
+                  <rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" />
+                </svg>
+              </button>
+              <button id="pip-size" type="button" class="pip-button" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" />
+                </svg>
+              </button>
+              <button id="pip-close" type="button" class="pip-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
+            </div>
             <div class="screen">
               <img id="preview" alt="" />
               <p id="preview-empty" class="preview-empty" hidden></p>
             </div>
           </figure>
-          <div id="remote" class="remote" hidden>
-            <div class="dpad">
-              <button type="button" data-key="up" class="dpad-up">
-                <span class="glyph"></span>
-              </button>
-              <button type="button" data-key="left" class="dpad-left">
-                <span class="glyph"></span>
-              </button>
-              <button type="button" data-key="ok" class="dpad-ok">OK</button>
-              <button type="button" data-key="right" class="dpad-right">
-                <span class="glyph"></span>
-              </button>
-              <button type="button" data-key="down" class="dpad-down">
-                <span class="glyph"></span>
-              </button>
-            </div>
-            <div class="remote-side">
-              <button type="button" data-key="back" class="pill-button" id="key-back"></button>
-              <button type="button" data-key="home" class="pill-button key-home">
-                <span class="glyph"></span><span id="key-home"></span>
-              </button>
-              <button type="button" data-key="menu" class="pill-button" id="key-menu"></button>
-            </div>
-            <div id="tv-audio" class="tv-audio" hidden>
-              <div id="tv-volume" class="tv-volume" hidden>
-                <button type="button" data-key="volume_down" class="round" aria-label="−">−</button>
-                <input id="volume" class="volume" type="range" min="0" max="100" step="1" />
-                <button type="button" data-key="volume_up" class="round" aria-label="+">+</button>
-                <output id="volume-value" class="volume-value" for="volume"></output>
-              </div>
-              <button
-                type="button"
-                data-key="mute"
-                class="pill-button"
-                id="key-mute"
-                hidden
-              ></button>
-            </div>
-            <section class="remote-options" aria-labelledby="remote-options-label">
-              <h2 id="remote-options-label"></h2>
-              <div class="remote-options-content">
-                <div id="tv-inputs" class="tv-inputs"></div>
-                <div id="tv-keys" class="tv-keys" hidden>
-                  <button type="button" data-key="play" class="round" aria-label="▶">▶</button>
-                  <button type="button" data-key="pause" class="round" aria-label="❚❚">❚❚</button>
-                  <button type="button" class="pill-button" id="key-screen"></button>
-                  <button type="button" class="pill-button danger" id="key-power"></button>
-                </div>
-                <div id="tv-sleep" class="tv-sleep" hidden>
-                  <span id="sleep-label" class="muted"></span>
-                  <div id="sleep-choices" class="segments" role="radiogroup"></div>
-                  <p id="sleep-left" class="hint"></p>
-                </div>
-                <form id="tv-text" class="tv-text" hidden>
-                  <input
-                    id="tv-text-field"
-                    class="text-field"
-                    type="text"
-                    autocomplete="off"
-                    enterkeyhint="send"
-                  />
-                  <button type="submit" class="pill-button strong" id="tv-text-send"></button>
-                </form>
-              </div>
-            </section>
-          </div>
         </section>
         <div id="settings-panel" class="panel">
           <div class="settings-navigation">
-            <label id="category-label" for="category-select"></label>
+            <label id="category-label" class="sr-only" for="category-select"></label>
             <span class="select-control category-picker"
               ><select id="category-select"></select
             ></span>
@@ -147,6 +261,43 @@
           <div id="sections"></div>
         </div>
       </main>
+      <dialog id="keyboard-dialog" class="remote-dialog" aria-labelledby="keyboard-title">
+        <div class="pairing-info-header">
+          <h2 id="keyboard-title"></h2>
+          <button type="button" class="pill-button" data-close-dialog></button>
+        </div>
+        <form id="tv-text" class="tv-text">
+          <input
+            id="tv-text-field"
+            class="text-field"
+            type="text"
+            autocomplete="off"
+            enterkeyhint="send"
+          />
+          <button type="submit" class="pill-button strong" id="tv-text-send"></button>
+        </form>
+        <p id="keyboard-error" class="pairing-info-error" role="alert" hidden></p>
+      </dialog>
+      <dialog id="sleep-dialog" class="remote-dialog" aria-labelledby="sleep-label">
+        <div class="pairing-info-header">
+          <h2 id="sleep-label"></h2>
+          <button type="button" class="pill-button" data-close-dialog></button>
+        </div>
+        <div id="tv-sleep" class="tv-sleep">
+          <div id="sleep-choices" class="segments" role="radiogroup"></div>
+          <p id="sleep-left" class="hint"></p>
+        </div>
+      </dialog>
+      <dialog id="power-dialog" class="remote-dialog" aria-labelledby="power-title">
+        <div class="pairing-info-header">
+          <h2 id="power-title"></h2>
+          <button type="button" class="pill-button" data-close-dialog></button>
+        </div>
+        <div class="power-actions">
+          <button type="button" class="pill-button" id="key-screen"></button>
+          <button type="button" class="pill-button danger" id="key-power"></button>
+        </div>
+      </dialog>
       <dialog
         id="pairing-info"
         class="pairing-info"

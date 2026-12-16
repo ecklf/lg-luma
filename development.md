@@ -23,19 +23,57 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
-Its dedicated Remote page groups the preview and all controls separately from the Settings page.
-Navigation and audio come first, followed by the remaining TV controls. The preview scrolls
-normally on phones, and preview polling pauses while Settings is selected. Page selection is
-remembered locally, with Settings as the default. One top-right button switches views. Settings
+The floating preview does not use liquidGL, WebGL effects or an ambient background.
+Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
+Options, audio and playback controls. Four clipped ring sectors with chevrons provide clear
+directional segments and hit boundaries. The dark, textless center retains its enlarged size
+and localized Select name. Focus and pressed states distinguish the selected sector without
+moving controls. Playback uses equal-sized SVG glyphs, and
+Back/Home/Options use centered flex layout. Navigation and utility buttons are icon-only with localized
+accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
+navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
+rebuild an unchanged open menu. Keyboard, sleep and power
+actions open separate native dialogs, with Escape/Done dismissal and focus return. Power off
+still requires two taps, and closing its dialog resets confirmation. The screen preview is hidden
+by default on every page load, with an explicit monitor button to show/hide it. Loading settings
+or opening the remote does not start preview requests. Hiding the preview, leaving Remote,
+unpairing or hiding the document without active system PiP aborts its pending request and discards late frames. Already
+started TV capture work may finish. Launcher navigation works without requesting a preview.
+The default preview is a non-modal, fixed in-page PiP on phone and desktop.
+It displays the existing JPEG frames and stays hidden until requested. `pip.js` handles
+dragging from its title handle, arrow-key movement (Shift for larger steps), Home to reset,
+compact/expanded sizing and close/Escape. Its position is session-local and bounded to the visual
+viewport after movement, zoom or resize. Hiding stops dragging and preview requests, and closing
+returns focus to the monitor button. The PiP never changes handset geometry and does not add
+audio or higher capture rates. Dragging uses the titlebar, not the tappable Luma picture.
+On iOS and iPadOS, `iosPreview` draws the same decoded frames to a 1024×576 canvas and feeds
+its captured stream to a muted inline video. A separate button requests system PiP from a user
+gesture after playback starts. Only confirmed entry hides the in-page preview. Unsupported or
+rejected requests leave the in-page controls available. While native PiP is active the same
+poll may continue when the document is hidden, subject to browser suspension. Exiting system
+PiP stops preview, and pagehide tears down polling and tracks. Safari behavior needs device testing.
+The mobile remote uses a safe-area-aware `100dvh` grid with an auto-sized header. Portrait
+rows share spare height through flexible margins that collapse on short screens.
+Short landscape layouts put the D-pad beside the controls
+to fit without scrolling. Desktop uses a padded handset with more space between rows.
+The floating preview has a compact 32px toolbar and defaults above
+the D-pad on portrait phones. Status messages are fixed toasts so
+they cannot wrap the header and move the controls.
+Playback, sleep and keyboard sit below the power row, followed by volume. The directional pad
+and Back/Home/Options occupy the lower part of the handset for one-handed navigation.
+Page selection is remembered locally, with Settings as the default. Both views share header
+spacing, and the toggle reserves room for the longer of its two localized labels. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
-persisted category. Connection/status labels are subdued, but errors remain visible. Keyboard
+persisted category. Its Settings label is accessible but visually hidden. Reserve root scrollbar
+space so short/long category changes do not move the shell, sidebar or content column horizontally.
+Status toasts are subdued, but errors remain visible. Keyboard
 shortcuts work without an on-screen instructional label. A top-right information button opens a
 native modal dialog with the current device's pairing name, the trusted-network warning and its
 own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.
 The dialog closes when pairing ends, and failed unpair requests show an inline error with retry.
 Use visible native selects for configuration choices, including widget options, input visibility
-and shortcut request methods. Preserve typed values when serializing choices. Only the remote's
-quick sleep-timer presets retain segmented buttons. Show a header reconnect action on network
+and shortcut request methods. Preserve typed values when serializing choices. The remote's
+sleep-timer dialog retains quick segmented presets. Show a header reconnect action on network
 failure, not a positive connected/live label. Normal preview long-poll deadlines are not failures.
 
 ## Toolchain and commands

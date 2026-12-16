@@ -425,11 +425,28 @@ Home. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
-**Remote** page brings the screen preview, navigation, volume, mute, inputs, playback, screen,
-power, sleep and text controls together. Use the top-right **Remote** button to switch from
+**Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
+playback and volume controls above the directional pad so it sits within thumb reach on phones.
+Four distinct ring segments use directional chevrons. The dark center button selects without an
+OK caption. Back, Home, Options, timer and keyboard use icons, with
+accessible names and desktop tooltips rather than visible captions. The input icon opens a
+dropdown list. Sleep, keyboard and power controls open from their own buttons. Power off still
+needs a second confirmation tap.
+The screen preview is **hidden by default**. Use the monitor button to show or hide it.
+No preview requests start until you enable it, and hiding it stops browser polling. Use the top-right **Remote** button to switch from
 settings to the remote, then **Settings** to return. Settings uses a TV-style category sidebar on
 large screens and a category select menu on phones, without the remote or preview taking up space.
-On phones, the preview scrolls normally with the controls. Keyboard shortcuts remain available
+An enabled preview floats as an in-page picture-in-picture window on phones and desktops.
+Drag its titlebar to move it, resize with its corner icon, or close it to stop polling.
+Keyboard users can move the focused titlebar with arrows, reset its position with Home,
+and close it with Escape. On iPhone and iPad, look for a picture-in-picture icon next to
+expand once the first frame arrives. If supported, tap it to try system PiP. If the browser
+declines, the in-page preview stays available. Both use the same low-rate snapshots without
+audio. iOS may pause updates when Safari is in the background.
+The phone remote adapts to the visible screen height. In landscape, the D-pad sits beside
+the other controls to keep them in view. Desktop uses a compact handset with roomier rows.
+Settings keep their column positions when switching between short and long categories, without
+a redundant Settings heading. Keyboard shortcuts remain available
 without an on-screen keyboard hint. The top-right information button opens pairing information
 and **Unpair this device** in a dialog instead of a persistent footer.
 Configuration choices use native select menus, while on/off preferences remain switches.

@@ -1089,6 +1089,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 "text/javascript; charset=utf-8",
                 include_bytes!("../assets/web-access/app.js"),
             ),
+            "/pip.js" => (
+                "text/javascript; charset=utf-8",
+                include_bytes!("../assets/web-access/pip.js"),
+            ),
             "/luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
             "/manifest.webmanifest" => (
                 "application/manifest+json",
