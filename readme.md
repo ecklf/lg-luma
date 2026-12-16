@@ -33,10 +33,12 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 - Keep your favorite apps up front, with a customizable app drawer and recent app switching.
 - Personalize Home with movable greeting, weather, stock and crypto widgets.
 - Use your own photos as backgrounds, with automatic rotation.
+- [Open Luma with a spare remote button](#remote-button-shortcut-experimental).
 - Give TV inputs custom names and icons.
 - [Pair a phone or computer](#device-pairing-web-access) to:
   - Configure launcher settings remotely.
   - Take full control of your TV.
+- [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 
 Available in 17 interface languages.
 
@@ -400,14 +402,16 @@ Test on a spare button first. Disable the mapping in Input Hook to restore norma
 3. To start in Luma, choose **Last Input** in the TV’s startup settings if available.
 4. Switch to HDMI or Live TV before turning this feature off.
 
-## Device Pairing (web access)
+## Feature setup
+
+### Device Pairing (web access)
 
 1. On the TV, open **Settings → Control Center → Device Pairing → Pair a device**.
 2. On trusted Wi-Fi, scan the QR code or open the shown address and enter the PIN.
 3. Tap **Remote** to control Luma or **Settings** to customize it.
 4. To control other apps, enable **Full Control** in **Device Pairing** and approve it on the TV.
 
-## Control Center and guest Wi-Fi
+### Control Center and guest Wi-Fi
 
 1. On the TV, open **Settings → Control Center → Guest Wi-Fi**.
 2. Enter your guest network name and password, then enable sharing.
