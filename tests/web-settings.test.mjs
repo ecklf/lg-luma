@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
-import { createHash } from 'node:crypto';
 import { clampPosition, pictureInPicture } from '../assets/web-access/pip.js';
 
 const source = await fs.readFile(new URL('../assets/web-access/app.js', import.meta.url), 'utf8');
@@ -121,85 +120,7 @@ test('PiP moves with pointer or keyboard, resizes and closes without invoking TV
   }
 });
 
-test('liquidGL is pinned and unmodified and only enhances a non-sensitive decorative surface', async () => {
-  const bytes = await fs.readFile(
-    new URL('../assets/web-access/vendor/liquidGL.js', import.meta.url),
-  );
-  assert.equal(
-    createHash('sha256').update(bytes).digest('hex'),
-    '1025e58436096a8d66ba787fac840ebd2e211c29835cd4c356f4d268f58b8926',
-  );
-  const license = await fs.readFile(
-    new URL('../assets/licenses/liquidGL.txt', import.meta.url),
-    'utf8',
-  );
-  assert.match(license, /MIT License/);
-  const code = await fs.readFile(new URL('../assets/web-access/glass.js', import.meta.url), 'utf8');
-  const media = new Map(),
-    events = {};
-  let created = 0,
-    destroyed = 0;
-  const context = vm.createContext({
-    matchMedia: (query) => {
-      const item = {
-        matches: false,
-        addEventListener(_, fn) {
-          this.change = fn;
-        },
-      };
-      media.set(query, item);
-      return item;
-    },
-    document: {
-      visibilityState: 'visible',
-      addEventListener: (key, fn) => {
-        events[key] = fn;
-      },
-      documentElement: { classList: { add() {}, remove() {} } },
-    },
-    navigator: { connection: { saveData: false } },
-    loadVendor: async () => {},
-    window: {
-      liquidGL: (options) => {
-        assert.equal(options.snapshot, '#glass-backdrop');
-        assert.equal(options.target, '.header-lens');
-        assert.equal(options.content, false);
-        assert.equal(options.tilt, false);
-        created++;
-        return {
-          destroy: () => {
-            destroyed++;
-          },
-        };
-      },
-    },
-  });
-  vm.runInContext(
-    code
-      .replace('export function', 'function')
-      .replace("import('./vendor/liquidGL.js')", 'loadVendor()'),
-    context,
-  );
-  vm.runInContext('syncGlass(true, true)', context);
-  await new Promise(setImmediate);
-  assert.equal(created, 0, 'reduced motion uses CSS');
-  vm.runInContext('syncGlass(true, false)', context);
-  await new Promise(setImmediate);
-  assert.equal(created, 1);
-  context.document.visibilityState = 'hidden';
-  await events.visibilitychange();
-  assert.equal(destroyed, 1);
-  context.document.visibilityState = 'visible';
-  context.navigator.connection.saveData = true;
-  await events.visibilitychange();
-  assert.equal(created, 1);
-  context.navigator.connection.saveData = false;
-  vm.runInContext('syncGlass(true, false); syncGlass(false, false)', context);
-  await new Promise(setImmediate);
-  assert.equal(created, 1, 'a late vendor load cannot start a hidden enhancement');
-});
-
-test('companion uses a local ambient glass backdrop, never the configured TV wallpaper', async () => {
+test('companion keeps plain dark styling without liquidGL or a wallpaper backdrop', async () => {
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
     'utf8',
@@ -209,14 +130,11 @@ test('companion uses a local ambient glass backdrop, never the configured TV wal
   assert.doesNotMatch(source, /element\('backdrop'\)/);
   assert.doesNotMatch(between('function render()', 'function show(view)'), /backgroundImage/);
   assert.doesNotMatch(css, /\.backdrop\b/);
-  assert.match(css, /--glass:\s*rgba\(/);
-  assert.match(html, /id="glass-backdrop"/);
-  const glass = await fs.readFile(
-    new URL('../assets/web-access/glass.js', import.meta.url),
-    'utf8',
-  );
-  assert.match(glass, /snapshot: '#glass-backdrop'/);
-  assert.match(glass, /content: false/);
+  assert.match(css, /--glass:\s*#191c20/);
+  assert.doesNotMatch(html, /glass-backdrop|glass-lens/);
+  assert.doesNotMatch(source, /syncGlass|liquidGL|glass\.js/);
+  assert.doesNotMatch(css, /\.ambient/);
+  assert.match(css, /\.pip\s*\{[^}]*background:\s*var\(--glass\)/s);
   // Selecting and previewing wallpapers on the TV remains available.
   assert.match(source, /function wallpapers\(/);
 });
@@ -338,7 +256,6 @@ function harness(confirm = () => true) {
     schedulePreview() {},
     load() {},
     closeRemoteDialogs() {},
-    syncGlass() {},
     pip: { sync() {} },
     closeInputs() {},
     showAppKeys() {},

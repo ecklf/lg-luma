@@ -258,12 +258,14 @@ fn pairs_once_and_then_changes_settings() {
     assert!(head.contains("image/jpeg") && body == "jpeg");
     assert_eq!(get("/api/thumbnail/..%2Fpreferences", &cookie).0, 404);
     assert_eq!(get("/inter.woff2", "").0, 200);
-    for module in ["/pip.js", "/glass.js", "/vendor/liquidGL.js"] {
-        let (status, head, body) = get(module, "");
+    {
+        let (status, head, body) = get("/pip.js", "");
         assert_eq!(status, 200);
         assert!(head.contains("text/javascript"));
         assert!(!body.is_empty());
     }
+    assert_eq!(get("/glass.js", "").0, 404);
+    assert_eq!(get("/vendor/liquidGL.js", "").0, 404);
     for key in ["netflix", "prime-video", "disney-plus", "rakuten-tv"] {
         let (status, _, body) = get(&format!("/remote-logo/{key}.svg"), "");
         assert_eq!(status, 200);

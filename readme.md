@@ -370,9 +370,7 @@ video may be black or unavailable. Without Full Control, the background preview 
 Home. Open **Remote** to navigate with the arrows, OK, Back, Home,
 Options, a tap on the picture or a computer keyboard. Apps and inputs can be opened directly.
 Pairing codes and saved shortcut addresses stay private on the TV.
-The web page uses smoked-glass controls over a soft ambient background, independent of the TV
-wallpaper. A locally bundled liquidGL enhancement adds subtle refraction to the header, with CSS
-fallback for reduced motion or unsupported graphics. Its dedicated
+The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
 **Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
 volume, mute and playback controls. Back, Home, Options, timer and keyboard use icons, with
 accessible names and desktop tooltips rather than visible captions. The input icon opens a

@@ -8,7 +8,6 @@
     { "files": ["tv/*.cjs", "tv/home-filter.js"], "options": { "trailingComma": "none" } }
   ],
   "ignorePatterns": [
-    "assets/web-access/vendor/**",
     "**/.changeset/**",
     ".agents/skills/**",
     "node_modules/**",

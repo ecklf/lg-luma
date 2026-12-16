@@ -22,18 +22,8 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 `assets/wallpaper-upload/` and `assets/tile-editor/` are plain HTML/CSS/JavaScript, embedded in the
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
-The paired-device page uses smoked-glass surfaces over a bundled CSS ambient backdrop,
-never the configured TV wallpaper. `glass.js` lazily loads vendored liquidGL v3.0.0 only for
-the small decorative header lens while Remote is visible. `content: false` and a dedicated
-`#glass-backdrop` snapshot exclude settings, app names, credentials and preview pixels from
-the rasterizer. Controls remain ordinary DOM. No CDN, demo assets or external runtime dependencies
-are used. Vendor source is unmodified and pinned by SHA-256 in a regression test and
-`assets/licenses/liquidGL.txt`; lint/format ignore only that vendor directory.
-Use WebGL for the TV-served HTTP origin, at 0.75 snapshot resolution, without animated specular,
-tilt or fluid interaction. Destroy the lens on leaving Remote or hiding the document. Reduced
-motion, reduced transparency and Save-Data use the CSS baseline. The rest of the UI uses CSS
-glass shading, not one GPU lens per control. This approximates the TV style but does not use
-the native GLES renderer. Mobile Safari is not verified.
+The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
+The floating preview does not use liquidGL, WebGL effects or an ambient background.
 Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
 Options, audio and playback controls. Navigation and utility buttons are icon-only with localized
 accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End

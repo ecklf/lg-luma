@@ -1,6 +1,5 @@
 import { cropRect, panPosition } from './crop.js';
 import { pictureInPicture } from './pip.js';
-import { syncGlass } from './glass.js';
 
 const element = (id) => document.getElementById(id);
 const status = element('status');
@@ -276,7 +275,6 @@ function showRemote() {
     element(id).setAttribute('aria-label', label ?? '');
     element(id).title = label ?? '';
   }
-  syncGlass(Boolean(state && remoteOpen), Boolean(state?.settings.reduced_motion));
   element('preview-toggle').setAttribute('aria-expanded', String(previewEnabled));
   element('preview-toggle').setAttribute(
     'aria-label',
@@ -2286,7 +2284,6 @@ function show(view) {
   if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
   if (view !== 'app') closeRemoteDialogs();
   if (view !== 'app') closeInputs();
-  if (view !== 'app') syncGlass(false, true);
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }

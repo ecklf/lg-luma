@@ -16,16 +16,10 @@
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div id="glass-backdrop" class="glass-backdrop" aria-hidden="true">
-      <div class="ambient ambient-blue"></div>
-      <div class="ambient ambient-violet"></div>
-      <div class="ambient ambient-teal"></div>
-    </div>
     <div class="shell">
       <header class="top">
         <div class="brand"><img src="luma-mark.svg" alt="" /><span>luma</span></div>
         <div class="header-actions">
-          <div class="glass-lens header-lens" aria-hidden="true"></div>
           <p id="status" class="status" role="status" aria-live="polite"></p>
           <button id="reconnect" type="button" class="reconnect-button" hidden></button>
           <button
@@ -213,7 +207,6 @@
             hidden
           >
             <div class="pip-bar">
-              <div class="glass-lens pip-lens" aria-hidden="true"></div>
               <button id="pip-handle" type="button" class="pip-handle" data-pip-handle>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8M8 12h8M8 16h8" /></svg>
                 <span id="pip-title"></span>

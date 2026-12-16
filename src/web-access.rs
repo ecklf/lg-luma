@@ -1093,14 +1093,6 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 "text/javascript; charset=utf-8",
                 include_bytes!("../assets/web-access/pip.js"),
             ),
-            "/glass.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/web-access/glass.js"),
-            ),
-            "/vendor/liquidGL.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/web-access/vendor/liquidGL.js"),
-            ),
             "/luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
             "/manifest.webmanifest" => (
                 "application/manifest+json",
