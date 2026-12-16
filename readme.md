@@ -2,7 +2,7 @@
 
 A native launcher for rooted LG webOS TVs, inspired by Apple TV.
 
-https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
+https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 <details>
 <summary>Screenshots</summary>
