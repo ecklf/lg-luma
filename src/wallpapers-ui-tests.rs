@@ -502,7 +502,7 @@ fn gallery_scrolls_behind_fixed_controls_without_clipping_or_fades() {
     state.section = 1;
     state.set_wallpapers((1..=16).map(custom).collect());
     let before = controls(&state);
-    state.wheel_scroll(&before, Some((1000., 600.)), 0, -3);
+    state.wheel_scroll(&before, Some((1000., 600.)), 0., -3.);
     assert!(state.scroll > 0.);
     let scrolled = scene(&state);
     for target in [
@@ -562,7 +562,7 @@ fn gallery_scrolls_behind_fixed_controls_without_clipping_or_fades() {
         assert!(fixed > last_card, "{key} must be drawn above the gallery");
     }
     let scroll = state.scroll;
-    state.wheel_scroll(&scrolled.controls, Some((300., 300.)), 0, -3);
+    state.wheel_scroll(&scrolled.controls, Some((300., 300.)), 0., -3.);
     assert_eq!(state.scroll, scroll);
 }
 
@@ -585,7 +585,7 @@ fn scrolled_backgrounds_cannot_capture_upload_or_sidebar_pointer_hits() {
     );
     assert_eq!(state.hit_test(&gallery, 1000., 200.), None);
     assert_eq!(
-        state.hit_test(&gallery, 300., 448.),
+        state.hit_test(&gallery, 300., 532.),
         Some(Target::Sidebar(1))
     );
     assert_eq!(

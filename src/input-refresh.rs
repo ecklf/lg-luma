@@ -1,4 +1,4 @@
-//! Refresh HDMI and USB storage, without reloading apps or queueing repeated reads.
+//! Refresh TV inputs and USB storage, without reloading apps or queueing repeated reads.
 use crate::model::Input;
 use std::time::{Duration, Instant};
 

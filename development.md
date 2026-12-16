@@ -22,6 +22,59 @@ is the Rust executable `luma`, with app ID `com.ecklf.luma`. The companion pages
 `assets/wallpaper-upload/` and `assets/tile-editor/` are plain HTML/CSS/JavaScript, embedded in the
 native executable and served temporarily to the owner's phone or computer; they do not render the
 TV interface.
+The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
+The floating preview does not use liquidGL, WebGL effects or an ambient background.
+Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
+Options, audio and playback controls. Four clipped ring sectors with chevrons provide clear
+directional segments and hit boundaries. The dark, textless center retains its enlarged size
+and localized Select name. Focus and pressed states distinguish the selected sector without
+moving controls. Playback uses equal-sized SVG glyphs, and
+Back/Home/Options use centered flex layout. Navigation and utility buttons are icon-only with localized
+accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
+navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
+rebuild an unchanged open menu. Keyboard, sleep and power
+actions open separate native dialogs, with Escape/Done dismissal and focus return. Power off
+still requires two taps, and closing its dialog resets confirmation. The screen preview is hidden
+by default on every page load, with an explicit monitor button to show/hide it. Loading settings
+or opening the remote does not start preview requests. Hiding the preview, leaving Remote,
+unpairing or hiding the document without active system PiP aborts its pending request and discards late frames. Already
+started TV capture work may finish. Launcher navigation works without requesting a preview.
+The default preview is a non-modal, fixed in-page PiP on phone and desktop.
+It displays the existing JPEG frames and stays hidden until requested. `pip.js` handles
+dragging from its title handle, arrow-key movement (Shift for larger steps), Home to reset,
+compact/expanded sizing and close/Escape. Its position is session-local and bounded to the visual
+viewport after movement, zoom or resize. Hiding stops dragging and preview requests, and closing
+returns focus to the monitor button. The PiP never changes handset geometry and does not add
+audio or higher capture rates. Dragging uses the titlebar, not the tappable Luma picture.
+On iOS and iPadOS, `iosPreview` draws the same decoded frames to a 1024×576 canvas and feeds
+its captured stream to a muted inline video. A separate button requests system PiP from a user
+gesture after playback starts. Only confirmed entry hides the in-page preview. Unsupported or
+rejected requests leave the in-page controls available. While native PiP is active the same
+poll may continue when the document is hidden, subject to browser suspension. Exiting system
+PiP stops preview, and pagehide tears down polling and tracks. Safari behavior needs device testing.
+The mobile remote uses a safe-area-aware `100dvh` grid with an auto-sized header. Portrait
+rows share spare height through flexible margins that collapse on short screens.
+Short landscape layouts put the D-pad beside the controls
+to fit without scrolling. Desktop uses a padded handset with more space between rows.
+The floating preview has a compact 32px toolbar and defaults above
+the D-pad on portrait phones. Status messages are fixed toasts so
+they cannot wrap the header and move the controls.
+Playback, sleep and keyboard sit below the power row, followed by volume. The directional pad
+and Back/Home/Options occupy the lower part of the handset for one-handed navigation.
+Page selection is remembered locally, with Settings as the default. Both views share header
+spacing, and the toggle reserves room for the longer of its two localized labels. Settings
+uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
+persisted category. Its Settings label is accessible but visually hidden. Reserve root scrollbar
+space so short/long category changes do not move the shell, sidebar or content column horizontally.
+Status toasts are subdued, but errors remain visible. Keyboard
+shortcuts work without an on-screen instructional label. A top-right information button opens a
+native modal dialog with the current device's pairing name, the trusted-network warning and its
+own unpair action. Keep device controls grouped in the dialog, not in a persistent footer.
+The dialog closes when pairing ends, and failed unpair requests show an inline error with retry.
+Use visible native selects for configuration choices, including widget options, input visibility
+and shortcut request methods. Preserve typed values when serializing choices. The remote's
+sleep-timer dialog retains quick segmented presets. Show a header reconnect action on network
+failure, not a positive connected/live label. Normal preview long-poll deadlines are not failures.
 
 ## Toolchain and commands
 
@@ -88,6 +141,38 @@ Desktop measurements use `cargo build --locked --release --package luma --packag
 and `target/release/`. Desktop results do not establish TV size or performance.
 
 ## Controls and navigation
+
+Settings → Control Center, directly below General, groups Device Pairing and Guest Wi-Fi.
+The top-right menu retains launcher/TV settings and shows icon-only link/person-with-Wi-Fi tiles only for enabled
+features. Its four-column grid uses the rightmost two columns for circular, icon-only 1×1
+controls: Launcher/Settings above Guest Wi-Fi/Device Pairing. A partial bottom row aligns right.
+Launcher uses an optically enlarged logo to match
+the other icons. Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
+through empty cells. Guest Wi-Fi shares a manually configured network, not a hotspot or TV network change.
+`guest_wifi`, `guest_wifi_ssid` and `guest_wifi_password` persist locally; SSIDs are limited to
+32 UTF-8 bytes and WPA/WPA2 passwords to 8–63 printable ASCII characters. Empty passwords
+represent open networks. Settings contains configuration only. The Guest Wi-Fi tile opens the
+shared dark QR dialog with inverted modules, a Luma center mark, high error correction and a
+four-module quiet zone. QR payloads escape Wi-Fi delimiters.
+Guest Wi-Fi credentials, editing and QR screens are private to the TV and excluded from companion
+live previews/settings. The paired web UI has a Control Center tab for web access, whole-TV control
+and the Guest Wi-Fi sharing switch only. Pairing new devices and managing other trusted devices
+remain TV-only. All three switches require explicit `api/settings?change=<key>` requests so stale
+or older pages cannot overwrite them. Disabling web access asks for confirmation and shows how to
+re-enable it on the TV, without deleting pairings. Disabling sharing hides its shortcut and code
+without deleting credentials.
+`pnpm screenshots --control-center` captures the category, enabled shortcut tiles, configuration
+and a sample guest Wi-Fi QR dialog using isolated, non-production credentials.
+
+Mouse and Magic Remote wheel input uses SDL's precise floating-point deltas, with
+integer-tick fallback and flipped-direction normalization. Never add both representations
+of the same event. Vertical wheel input over overflowing favorites scrolls their strip;
+otherwise scrolling down on Home opens the drawer. Scrolling up at the drawer's top
+returns Home. Settings retain their viewport bounds and values while scrolling.
+On webOS, missing keycodes for standard arrow and OK scancodes fall back to their
+navigation keycodes. Desktop keymaps and existing nonzero TV keycodes are preserved.
+These paths have automated desktop coverage; verify physical remote and mouse behavior
+on the target TV before claiming a hardware fix.
 
 Left/right navigation wraps between the first and last visible app in the favorites dock
 (on Home and in the drawer) and the app drawer grid. This is always enabled, with no preference.
@@ -368,15 +453,17 @@ reply was lost. Otherwise the error closes the popup and refreshes inventory wit
 preferences. Uninstall mutations are never automatically retried. Desktop deletion changes only
 in-memory sample inventory. Verify app opening, real deletion, denial and focus restoration
 manually on a TV, including Home-takeover mode.
-The **Clock** subpage contains **Clock format** (12-hour or 24-hour; stored explicitly in
-`clock_hour_24`, omitted while unset) and **Time format** (`HH:MM` or `HH:MM:SS`, defaulting to
+The **Clock** subpage contains **Clock format** (Auto, 12-hour or 24-hour; explicit choices
+use `clock_hour_24`, omitted for Auto) and **Time format** (`HH:MM` or `HH:MM:SS`, defaulting to
 `HH:MM`). While `clock_hour_24` is unset, Luma follows the TV's runtime format (`localeInfo.clock`,
 else the region of `localeInfo.locales.FMT` or `UI`, else 12-hour for English and 24-hour for other
-languages) without writing the TV default into preferences. On webOS it reads
-`/var/luna/preferences/localeInfo` synchronously (bounded to 64 KiB) before the first frame and on
-foreground returns so there is no startup flicker; only when the file is missing or unreadable does
-it fall back to an async `getSystemSettings` / Homebrew read (at most one in flight), withholding
-the header clock text until that reply arrives or 2 seconds elapse. Legacy `hour_24` is read-only
+languages) without writing the TV default into preferences. The paired page uses the same
+three choices (`hour_24`: null, false or true) and only changes the override through
+`/api/settings?change=hour_24`. On webOS a dedicated worker reads
+`/var/luna/preferences/localeInfo` (bounded to 64 KiB) at startup, on foreground return and
+when switching back to Auto. If the file yields no format, the worker tries `getSystemSettings`
+and then Homebrew if necessary. Only the initial clock text waits for a result, for up to
+two seconds. Legacy `hour_24` is read-only
 for migration and never written back: `true` migrates to `clock_hour_24: true`, while `false`
 migrates to unset because earlier versions always wrote `"hour_24": false` as the default (a user
 who deliberately chose 12-hour on a 24-hour-region TV before this version must choose 12-hour once
@@ -439,6 +526,14 @@ Choice checkmarks identify saved values, while the bright row fill identifies on
 Input connection dots are amber when a connected cable explicitly reports no signal, green for
 other connected inputs, and gray for disconnected or unknown cable states. An unknown signal
 report alone does not imply no signal, and signal reports never override cable-based visibility.
+
+EIM-reported AV sources (`com.webos.app.externalinput.av1`, `av2`, etc.) appear alongside
+HDMI inputs, with the same custom names, icon picker and Auto/On/Off visibility controls.
+Only sources returned by the TV are listed, not synthetic AV ports. Auto uses the reported
+`connected` state for AV, without interpreting HDMI-only cable/signal fields. If the TV
+does not report AV connection status, select **On** in Settings → Inputs to show the port.
+AV switching launches the reported app ID through the existing native launch path.
+Verify discovery and switching on an AV-equipped TV before claiming hardware compatibility.
 
 Input icon picker: **Settings → Inputs → select input → Icon** opens a
 native picker for bundled input SVG icons. Its choices are **Automatic** (default label detection),
@@ -519,7 +614,38 @@ behavior, input switching and native LG settings before release.
 services. Smoke coverage renders both this path and the `LUMA_GLASS=0` fallback. Diagnostics report
 the glass surface count and whether backdrop sampling was active.
 
-TV editing uses the system keyboard through SDL-webOS. Desktop editing uses the custom panel.
+Remote editing uses the system keyboard through SDL-webOS on TV and the custom panel on desktop.
+Connected keyboards can type directly while a weather city, name or symbol field is focused.
+Hardware editing stays inline: arrows and Home/End move the cursor, Shift selects,
+Backspace/Delete remove text, and Ctrl+A selects all. Enter finishes an edit and submits
+weather city searches; Tab finishes and moves focus. Up/Down, Back, Home and pointer selection
+finish edits using the existing save behavior.
+
+SDL text-event listening is separate from activating LG's on-screen panel. A worker polls
+keyboard presence in `/proc/bus/input/devices` every two seconds; connected Bluetooth/USB
+keyboards open inline editing through keyboard navigation. Clicking a field explicitly opens
+the on-screen keyboard, including while a hardware keyboard is connected.
+Virtual TV remotes and media/mouse interfaces do not
+count as keyboards. No input devices are opened or grabbed.
+
+Native SDL text commits are the default, preserving Unicode and composition even when commits
+arrive in a later event-loop batch. Queue timing cannot establish that a keyboard is key-down-only,
+so printable keycodes never synthesize text by default.
+
+Some webOS seats deliver printable key-down events without text commits. For those TVs only,
+fully close Luma, set `"keyboard_keycode_text": true` in its existing `preferences.json`, and
+restart. This is a saved compatibility option, not a Settings row. It uses mapped keycodes with
+case and standard US shifted punctuation instead of native physical-key commits, so it cannot
+provide native IME/composition or reliable non-US layouts. Set it back to `false` to restore native
+text. The on-screen keyboard still accepts native commits in either mode, and desktop text input
+is unchanged. Back and TV system navigation are never interpreted as printable text.
+
+When LG's panel disappears without an explicit completion key, keep the draft and field active
+for hardware typing instead of moving focus to Search. Back/Return still complete edits.
+Malformed fixed-size SDL text events are discarded before rust-sdl2's UTF-8 conversion.
+Tests cover delayed commits, composition, explicit key-down-only mode, panel dismissal,
+legacy Back, saved compatibility preferences, keyboard detection and editing. Physical
+verification of both text-input modes on affected TVs remains necessary.
 
 HDMI status refreshes every two seconds while the TV's header input pills are visible and
 focused. Only inputs are read on the existing platform worker; installed apps, artwork and saved
@@ -995,6 +1121,22 @@ full. Unknown buffer ages, changed clip or fade state, a new drawable and screen
 the whole frame, as does `LUMA_PARTIAL=0`. The startup log names the mode
 (`Luma partial redraw: …`).
 
+On webOS 4, partial redraw defaults off as a conservative workaround for flashing/stale tiles
+reported on the LG 32LM6300PLA (#140) and confirmed to disappear with full redraw on the
+32LM625BPSB (#438). This is a platform fallback, not a confirmed diagnosis for every webOS 4 TV.
+Other releases, unreadable/unknown release files and desktop previews retain the enabled default.
+Detection uses the `release 4.` version in `/etc/starfish-release`, not panel resolution or GPU names.
+
+The saved `partial_redraw` preference is `null` (automatic) by default. To force full redraw on any
+TV, fully close Luma, set `"partial_redraw": false` in its existing `preferences.json`, then reopen
+it normally. Find the active directory in the `Luma persistent storage:` startup log (see
+[persistent storage](#storage-weather-and-languages)). Keep the other preferences intact. The choice survives
+normal SAM/Home Chooser launches and reboot, without a shell wrapper. Set it to `true` to opt an
+unaffected webOS 4 TV back into partial redraw, or `null` to restore automatic selection.
+`LUMA_PARTIAL=0` always disables partial redraw, even with an explicit `true` preference.
+There is no Settings toggle. The workaround does not change resolution or text rendering.
+Verify the automatic fallback and normal relaunch on affected hardware before claiming a TV fix.
+
 `LUMA_DAMAGE_VERIFY=1` compares every frame with the same scene drawn in full offscreen at the
 window's sample count and reports differing pixels in the diagnostics (`damage_verify`, with the
 full frames as baseline). `--profile-frames` diagnostics include `redrawn_fraction_mean` and a
@@ -1316,10 +1458,10 @@ a location change resets this bounded startup backoff. Unit changes convert unro
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
-`assets/messages.json` supplies Catalan, Czech, Dutch, English, French, German, Hungarian, Italian,
-Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish, Traditional Chinese and
-Vietnamese, including locale formatting and weather labels. App/device names and saved city
-names remain real data. No geolocation,
+`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German,
+Hungarian, Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish,
+Traditional Chinese, Ukrainian and Vietnamese, including locale formatting and weather labels. App/device
+names and saved city names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -1522,6 +1664,81 @@ disable restores LG's dashboard. This is a targeted compatibility option, not co
 the unreported cause of #109. The reporter's device still needs to establish which Home app
 receives the key. Do not infer support for webOS 4 from this option.
 
+### Paired browser settings
+
+On the TV, Device Pairing opens with **Pair a device** focused. Device rows and the revoke-all
+control appear only when at least one device is paired.
+
+In the browser's Widgets section, **Add** opens a native picker. Choosing a widget highlights
+valid positions. Selecting a cell adds it. **Reset** asks before restoring the default widgets and
+positions, keeping their configuration. Background thumbnails reserve their 16:9 slot while loading.
+
+`src/web-access.rs` serves `assets/web-access/` on port 8787 only when enabled. The TV owns
+pairing and device management. The HTTP transport is unencrypted and intended for trusted
+networks. `web-devices.json` stores device IDs, key hashes, pairing and activity times and the
+last peer IP. Activity is checkpointed hourly or on address changes to limit flash writes.
+Keys expire after 90 days of inactivity. Revocation commits the new list before reporting
+success, closes matching sockets and invalidates queued work. Disabling access invalidates the
+current session generation without deleting device records. Wallpaper uploads are serialized
+and recheck authorization before committing. The settings API omits saved webhook URLs.
+
+The live preview renders Luma scenes on SDL. While Luma is behind another app, connected
+Full Control selects display capture instead. A paired HTTP worker invokes the native helper's
+fixed `capture-display` operation through Homebrew's root exec, or directly for already-root Luma.
+The helper calls `com.webos.service.capture/executeOneShot` with `DISPLAY`, `JPG`, 1024×576.
+Each capture uses a newly created random 0700 directory under `/tmp`, removed after reading or
+failure, with a 512 KiB JPEG limit and bounded service/process deadlines. Pixel data is not logged.
+The worker validates JPEG dimensions and serves the original JPEG without decoding/re-encoding.
+Paired clients share one serialized cache, at most one display snapshot per second, with no
+capture work when nobody requests the preview. This is not full-motion video or audio streaming.
+The SDL thread rechecks foreground/privacy and Full Control before and after the service call.
+Revocation and disable are checked again before delivering display pixels. Returning to Luma
+discards an in-flight display snapshot. Capture failures produce 503 and a bounded diagnostic
+in the information dialog, not a fake Home picture. Protected video may be black or unavailable.
+Without Full Control, background previews retain the existing Luma Home fallback.
+The reporter's C5/webOS 26 returned a successful 1024×576 capture response manually, but that
+alone does not verify its image contents or the integrated preview.
+Paired clients share a 1024×576 JPEG cache; the SDL thread checks the Luma scene fingerprint and captures
+changed frames, and a worker encodes them. Remote keys and Luma-only taps are handled directly on the SDL
+thread after authorization. Pairing codes, shortcut URLs, upload codes and app uninstall
+confirmation stay out of the preview. Device settings are reachable with whole-TV control.
+
+Whole-TV control is a separate opt-in shared by all paired browsers. `src/tv-remote.rs` uses
+the TV's SSAP service on secure loopback port 3001 first, with plain port 3000 as a fallback
+for older firmware, saving its client key next to preferences. The pointer socket stays on the
+selected local transport even if the TV returns a LAN host in its URL. The loopback-only TLS
+client accepts LG's private/self-signed certificate but still verifies handshake signatures.
+This private TLS configuration is not used by weather or any other HTTP client. Explicit pairing
+denial or an already-shown Allow prompt stops transport fallback. Failed connection logs identify
+both attempted endpoints instead of implying that the TV permanently lacks the feature. The
+worker checks the original device authorization before sending commands, including after a
+reconnect. The sleep timer belongs to the device that set it and is cancelled on revocation
+or when web access or whole-TV control is disabled. Desktop tests use mock sockets, including
+self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
+real LG prompt and control in another app manually on the TV. Display capture is a separate
+privileged helper operation, not an SSAP request, and cannot bypass protected video restrictions.
+Both control and pointer WebSocket upgrades explicitly send `Origin: http://localhost` for the
+native on-device client. The gateway source supplied from an LG C5 running webOS 26 explicitly
+allows HTTP(S) localhost origins but blocks `Origin: null` from local clients; an absent header
+also produced `1008: invalid origin` on that TV. This does not replace SSAP registration or the
+owner's Allow prompt. Compatibility with the source policy is not proof of successful TV pairing.
+Plain and TLS mock gateways require this header on both sockets.
+The user-facing switches are **Remote Access** and **Full Control** on both native and companion
+settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
+top-right information dialog shows a bounded diagnostic with connection/registration/pointer
+stages and attempted local endpoints, plus WebSocket close codes and reasons when provided by
+the TV. Saved client keys and terminal control codes are removed
+before diagnostics reach the page or logs. Diagnostics clear when disabled or connected, and
+only paired requests can fetch them.
+
+The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
+the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers
+are rendered from `assets/app-icon.svg` on `#101214`. Standalone mode depends on the browser,
+especially over HTTP. The shortcut still needs a connection to the TV.
+
+`cargo test --locked web_access` exercises the service on loopback. `pnpm screenshots --web`
+captures the device list and pairing dialog with isolated sample data and a loopback listener.
+
 ### Native TV helper
 
 The `tv-helper/` workspace crate ports the former `tv/*.cjs` operations. Its `luma-helper` binary
@@ -1549,9 +1766,11 @@ experimental.
 On webOS 5/6 the helper also installs the early cold-boot start: `enable` copies `luma-early`,
 writes its four LS2 definitions, rescans, and appends `home-filter.js` (with the selected Home
 target and the input policy written into the copy) to LG's key-filter chain, all best effort.
-The filter shows a compositor loading screen during cold boot when that QML context is available;
-it dismisses on foreground app delivery, a key press or a 90-second timeout. Packaging renders
-`tv/boot-logo.svg` to `boot-logo.png`, which the helper copies beside the installed filter.
+The filter creates no compositor UI. The former cold-boot logo/spinner and `loading-screen`
+command were removed after reports of alternating LG/Luma logos and unwanted QuickStart+ logos
+(#444). Re-enabling takeover from the updated package replaces the copied filter and removes its
+legacy `boot-logo.png` and `no-loading-screen` files. Reboot afterward to clear the old QML context.
+Early mounting, bounded launch retries and the optional input policy remain unchanged.
 `startup-home on|off` and `unpin` save, pin and restore EIM's `lastinput` and `lastInputApp` for
 the selected target. The `early` and `pin` paths stay in `home.sh`, so they run before the helper
 during a cold boot. `disable` removes the early start and restores the inputs even when single
@@ -1579,3 +1798,37 @@ synchronization, copied recovery files, protected uninstall rejection, and compl
 new disposable test app through status 31. The previous build, preferences and integration policy
 were restored after testing. Manifest takeover on webOS 10/11 is covered by fixtures, but was not
 tested on hardware in this run; standby and cold boot were not tested.
+
+## Remote button shortcut
+
+The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.
+The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pause-python`, `pause-inputhook`, `pause-both` and
+`restore` to check and manage known legacy startup scripts. Backups stay outside
+`init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
+
+The TV and paired System panels share a button list. Both call
+`luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
+belongs to the TV and stays out of preference imports. With native Magic Mapper set up,
+the helper delegates to `mapperctl luma-shortcut`. Otherwise it manages a single
+`replace-both` worker and the `66-luma-shortcut` boot hook. Select Off before testing
+foreground commands.
+
+The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.
+It discovers devices through sysfs after each disconnect. The button codes and replay choices
+follow [Magic Mapper](https://github.com/andrewfraley/magic_mapper). Launch requests target
+only `com.ecklf.luma` and run on a separate worker so the input loop never waits for Luna.
+
+- `hold` measures kernel timestamps on `LGE M-RCU - Builtin [0]` without grabbing the remote.
+- `replace` grabs that device. `replace-ir` grabs `LGE RCU` instead.
+  `replace-both` uses both sources. All three suppress the selected
+  button's press, repeats and release. A press requests one launch. Other events pass through
+  `LGE M-RCU - Builtin [2]` or, if missing, `[1]`. On internal webOS 10 and newer the helper
+  requires `[1]` because replaying Back through `[2]` can exit apps.
+- The helper opens the output before grabbing input. Input loss, queue overflow or a failed
+  write closes the descriptors and releases the grab before retrying. Stopping the helper
+  releases the grab immediately.
+
+Run `cargo test --locked -p luma-tv-helper shortcut` for fixture coverage. For manual TV
+verification, follow the README foreground instructions. Check a tap, repeats, Back, volume,
+pointer and wheel while another app is open. Verify the original button after Ctrl+C.
+Test cold boot separately if using the hook.

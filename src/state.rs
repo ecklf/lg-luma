@@ -11,11 +11,19 @@ use std::time::{Duration, Instant};
 
 pub const WIDGETS_SECTION: usize = 2;
 pub const SYSTEM_SECTION: usize = 3;
+/// Settings › Control Center › Device Pairing.
+pub const WEB_ACCESS_SETTING: usize = 17;
 pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
-pub const SECTION_COUNT: usize = 6;
+pub const CONTROL_CENTER_SECTION: usize = 6;
+pub const CONTROL_CENTER_COLUMNS: usize = 4;
+pub const CONTROL_CENTER_TILE_COLUMNS: usize = 2;
+pub const CONTROL_CENTER_CELL: f32 = 76.;
+pub const CONTROL_CENTER_GAP: f32 = 12.;
+pub const SECTION_COUNT: usize = 7;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
+    CONTROL_CENTER_SECTION,
     APPS_SECTION,
     INPUTS_SECTION,
     1,
@@ -26,6 +34,8 @@ pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 /// System row registering Luma as a TV input (luma-helper tv-input). Rows up to 16 are taken
 /// (14 drawer app names, 15 drawer style, 16 attributions); 17 is reserved for web access.
+pub const MAPPER_CHECK_ROW: usize = 21;
+pub const REMOTE_SHORTCUT_ROW: usize = 20;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
@@ -81,6 +91,13 @@ pub enum Target {
     SettingsMenu,
     LumaSettings,
     TvSettings,
+    PairingShortcut,
+    GuestWifiShortcut,
+    GuestWifiSettings,
+    GuestWifiToggle,
+    GuestWifiSsid,
+    GuestWifiPassword,
+    GuestWifiClearPassword,
     InstallUpdate,
     ConfirmUpdate,
     CheckUpdates,
@@ -146,6 +163,11 @@ pub enum Target {
     TileTest(String),
     TileRemove(String),
     TileEditor,
+    WebAccessToggle,
+    TvRemoteToggle,
+    WebAccessPair,
+    WebAccessDevice(String),
+    WebAccessRevokeAll,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -187,8 +209,11 @@ pub enum Overlay {
     Recents { restore: Target },
     Keyboard,
     SystemKeyboard,
+    HardwareKeyboard,
     WallpaperUpload,
     TileEditor,
+    WebAccessPair,
+    GuestWifi { session: crate::companion::Session },
     BackgroundOptions { id: String, restore: Target },
     BackgroundDelete { id: String, restore: Target },
     WidgetOptions { cell: usize },
@@ -216,13 +241,19 @@ pub enum Subpage {
     AppDrawerStyle,
     AppDrawer,
     RecentApps,
+    MapperCheck,
+    RemoteShortcut,
     TextRendering,
+    WebAccess,
+    GuestWifi,
     WeatherIcons,
     Attributions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
+    GuestWifiSsid,
+    GuestWifiPassword,
     GreetingName,
     Market(HomeWidget),
     Apps,
@@ -259,6 +290,8 @@ pub enum Effect {
     Quit,
     Weather(weather::Command),
     /// Read (`None`) or change Luma's TV input registration.
+    Mapper(String),
+    Shortcut(String),
     TvInput(Option<bool>),
     UpdateDownload(String),
 }
@@ -314,13 +347,24 @@ pub struct State {
     pub deleting_wallpaper: Option<String>,
     pub wallpaper_upload: Option<Result<crate::wallpapers::Session, String>>,
     pub tile_editor: Option<Result<crate::companion::Session, String>>,
+    pub web_access_pairing: Option<Result<crate::web_access::Pairing, String>>,
+    /// Paired phones and computers, as the web access worker last reported them.
+    pub web_devices: Vec<crate::web_access::Device>,
+    /// The whole-TV remote's connection, as the worker last reported it.
+    pub tv_remote: crate::tv_remote::Status,
+    /// Devices removed in Settings, for the main loop to revoke.
+    pub forget_web_devices: Vec<Option<String>>,
     /// Luma update (Settings → System), driven by the update worker.
     pub update: crate::update::InstallStatus,
     pub panel_started: Option<Instant>,
     pub weather: weather::Weather,
     pub keyboard_field: TextField,
+    pub hardware_keyboard_connected: bool,
+    pub text_editor: crate::text_input::Editor,
     pub input_name: String,
     pub recents: crate::recents::Recents,
+    pub mapper: String,
+    pub shortcut: String,
     pub tv_input: TvInput,
     /// Runtime-only clock format read from the TV; never written to preferences.
     pub tv_hour_24: Option<bool>,
@@ -379,6 +423,10 @@ impl State {
             deleting_wallpaper: None,
             wallpaper_upload: None,
             tile_editor: None,
+            web_access_pairing: None,
+            web_devices: vec![],
+            forget_web_devices: vec![],
+            tv_remote: crate::tv_remote::Status::default(),
             update: crate::update::InstallStatus::default(),
             panel_started: None,
             weather: weather::Weather::default(),
@@ -389,8 +437,12 @@ impl State {
                 .map(|_| weather::Weather::default())
                 .collect(),
             keyboard_field: TextField::Apps,
+            hardware_keyboard_connected: false,
+            text_editor: crate::text_input::Editor::default(),
             input_name: String::new(),
             recents: crate::recents::Recents::default(),
+            mapper: "unknown".into(),
+            shortcut: "unknown".into(),
             tv_input: TvInput::Unknown,
             tv_hour_24: None,
             tv_clock_pending: false,
@@ -430,6 +482,21 @@ impl State {
                 self.dirty = true;
             }
         }
+    }
+
+    pub fn update_web_devices(&mut self, devices: Vec<crate::web_access::Device>) {
+        let lost_focus = match &self.focus {
+            Target::WebAccessDevice(id) => !devices.iter().any(|d| d.id == *id),
+            Target::WebAccessRevokeAll => devices.is_empty(),
+            _ => false,
+        };
+        if lost_focus {
+            self.focus = Target::WebAccessPair;
+            self.scroll = 0.;
+            self.pressed = None;
+        }
+        self.web_devices = devices;
+        self.dirty |= self.subpage == Some(Subpage::WebAccess);
     }
 
     pub fn notify(&mut self, text: impl Into<String>) {
@@ -925,20 +992,23 @@ impl State {
             .map(|control| control.target.clone())
     }
 
-    /// Returns whether this wheel event scrolled favorites, so a pending card press is cancelled.
+    /// Returns whether wheel input moved favorites or changed pages, cancelling a card press.
     pub fn wheel_scroll(
         &mut self,
         controls: &[Control],
         position: Option<(f32, f32)>,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
     ) -> bool {
+        if self.overlay.is_some() || !x.is_finite() || !y.is_finite() || (x == 0. && y == 0.) {
+            return false;
+        }
         if self.page == Page::Settings
             && self.subpage == Some(Subpage::Attributions)
             && self.overlay.is_none()
         {
             if position.is_none_or(|(x, y)| self.attributions_viewport().contains(x, y)) {
-                self.scroll_attributions(controls, -y as f32 * 90.);
+                self.scroll_attributions(controls, -y * 90.);
                 self.pointer = true;
             }
             return false;
@@ -963,10 +1033,26 @@ impl State {
                             && control.rect.contains(x, y)
                     })
             });
-        let favorites =
-            (self.page == Page::Home || self.page == Page::Apps) && (x != 0 || over_favorites);
+        let favorites = (self.page == Page::Home || self.page == Page::Apps)
+            && (x != 0. || (over_favorites && self.dock_apps().len() > HOME_DOCK_SLOTS));
         if favorites {
-            self.scroll_favorites((if x != 0 { x } else { -y }) as f32 * HOME_TILE_PITCH);
+            self.scroll_favorites((if x != 0. { x } else { -y }) * HOME_TILE_PITCH);
+        } else if self.page == Page::Home {
+            if y < 0.
+                && position.is_none_or(|(x, y)| self.content_viewport().contains(x, y))
+                && !self.drawer_apps().is_empty()
+            {
+                self.open(1);
+                self.focus = self.first_content();
+                self.pointer = true;
+                return true;
+            }
+            return false;
+        } else if self.page == Page::Apps && self.scroll == 0. && y > 0. {
+            self.open(0);
+            self.focus = self.first_content();
+            self.pointer = true;
+            return true;
         } else {
             let bottom = self.scroll_bottom();
             let max = controls
@@ -976,7 +1062,7 @@ impl State {
                 })
                 .map(|c| c.rect.y + c.rect.h + self.scroll - bottom)
                 .fold(0., f32::max);
-            self.scroll = (self.scroll - y as f32 * 90.).clamp(0., max.max(0.));
+            self.scroll = (self.scroll - y * 90.).clamp(0., max.max(0.));
         }
         self.pointer = true;
         self.dirty = true;
@@ -1330,6 +1416,159 @@ impl State {
         self.finish_background_delete(&id);
     }
 
+    /// Deletes one of the owner's own photos for a paired phone or computer, like confirming
+    /// Delete in the TV's background options.
+    pub fn delete_web_photo(&mut self, id: &str) -> Vec<Effect> {
+        if !crate::wallpapers::valid_id(id)
+            || !self.can_delete_background(id)
+            || self.deleting_wallpaper.is_some()
+        {
+            return vec![];
+        }
+        self.deleting_wallpaper = Some(id.to_owned());
+        vec![Effect::DeleteWallpaper(id.to_owned())]
+    }
+
+    pub fn web_private(&self) -> bool {
+        (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
+            || self.subpage == Some(Subpage::GuestWifi)
+            || self.subpage == Some(Subpage::Shortcuts)
+            || matches!(
+                self.overlay,
+                Some(
+                    Overlay::WebAccessPair
+                        | Overlay::GuestWifi { .. }
+                        | Overlay::TileEditor
+                        | Overlay::WallpaperUpload
+                        | Overlay::Delete { .. }
+                )
+            )
+    }
+
+    pub fn whole_tv_ready(&self) -> bool {
+        self.preferences.web_access
+            && self.preferences.tv_remote
+            && self.tv_remote == crate::tv_remote::Status::Ready
+    }
+
+    fn web_selectable(&self, target: &Target) -> bool {
+        if self.whole_tv_ready()
+            && matches!(
+                target,
+                Target::Setting(WEB_ACCESS_SETTING)
+                    | Target::WebAccessToggle
+                    | Target::TvRemoteToggle
+                    | Target::WebAccessPair
+                    | Target::WebAccessDevice(_)
+                    | Target::WebAccessRevokeAll
+            )
+        {
+            return true;
+        }
+        !matches!(
+            target,
+            Target::Setting(WEB_ACCESS_SETTING)
+                | Target::GuestWifiSettings
+                | Target::GuestWifiShortcut
+                | Target::GuestWifiToggle
+                | Target::GuestWifiSsid
+                | Target::GuestWifiPassword
+                | Target::GuestWifiClearPassword
+                | Target::PairingShortcut
+                | Target::Widget(2)
+                | Target::UploadWallpaper
+                | Target::TileEditor
+                | Target::WebAccessToggle
+                | Target::TvRemoteToggle
+                | Target::WebAccessPair
+                | Target::WebAccessDevice(_)
+                | Target::WebAccessRevokeAll
+                | Target::Option(2)
+                | Target::ConfirmDelete
+        )
+    }
+
+    pub fn web_key(&mut self, key: &str, controls: &[Control]) -> Vec<Effect> {
+        if self.web_private() {
+            return vec![];
+        }
+        match key {
+            "up" => self.direction(Direction::Up, controls),
+            "down" => self.direction(Direction::Down, controls),
+            "left" => self.direction(Direction::Left, controls),
+            "right" => self.direction(Direction::Right, controls),
+            "ok" if self.web_selectable(&self.focus) => self.activate(),
+            "back" => self.back(),
+            "home" => self.return_home(),
+            "menu" => {
+                self.options();
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    pub fn web_tap(&mut self, controls: &[Control], x: f32, y: f32) -> Vec<Effect> {
+        if !self.web_private()
+            && let Some(target) = self.hit_test(controls, x, y)
+            && self.web_selectable(&target)
+        {
+            self.pointer_focus(target);
+            return self.activate();
+        }
+        vec![]
+    }
+
+    /// Opens an app or sends a shortcut tile chosen on a paired phone or computer, as selecting
+    /// it on Home does.
+    pub fn web_launch(&mut self, id: &str) -> Vec<Effect> {
+        if self.launching || self.web_private() {
+            return vec![];
+        }
+        if let Some(tile) = self.preferences.custom_tile(id).cloned() {
+            return self.send_tile(tile);
+        }
+        if self.inventory.apps.iter().any(|app| app.id == id)
+            || self.inventory.inputs.iter().any(|input| input.id == id)
+        {
+            return vec![Effect::Launch(id.to_owned())];
+        }
+        vec![]
+    }
+
+    /// A Settings › System action from a paired phone or computer, as pressing its row does.
+    pub fn web_action(&mut self, action: &str) -> Vec<Effect> {
+        match action {
+            "refresh" => vec![Effect::Reload],
+            "reset_icons" => {
+                self.reset_icon_cache = true;
+                vec![]
+            }
+            a if a.starts_with("mapper_") => self.request_mapper(&a["mapper_".len()..]),
+            a if a.starts_with("shortcut_") => self.request_shortcut(&a["shortcut_".len()..]),
+            "tv_input" => self.toggle_tv_input(),
+            // The page's System tab reads the input registration like the TV's System section.
+            "tv_input_status" if self.tv_input == TvInput::Unknown => {
+                self.tv_input = TvInput::Busy;
+                self.dirty = true;
+                vec![Effect::TvInput(None)]
+            }
+            "update" if !self.update_busy() => {
+                if let Some(version) = self.available_update.clone() {
+                    self.update = crate::update::InstallStatus::Downloading(0);
+                    vec![Effect::UpdateDownload(version)]
+                } else {
+                    self.update = crate::update::InstallStatus::Idle;
+                    self.update_status = crate::update::Status::Checking;
+                    self.update_check_requested = true;
+                    self.dirty = true;
+                    vec![]
+                }
+            }
+            _ => vec![],
+        }
+    }
+
     fn finish_background_delete(&mut self, id: &str) {
         let index = self
             .background_ids()
@@ -1427,8 +1666,20 @@ impl State {
                 }),
             SYSTEM_SECTION if self.available_update.is_some() => Target::InstallUpdate,
             SYSTEM_SECTION => Target::CheckUpdates,
+            CONTROL_CENTER_SECTION => Target::Setting(WEB_ACCESS_SETTING),
             _ => Target::Setting(1),
         }
+    }
+
+    pub fn control_center_targets(&self) -> Vec<Target> {
+        let mut targets = vec![Target::LumaSettings, Target::TvSettings];
+        if self.preferences.guest_wifi {
+            targets.push(Target::GuestWifiShortcut);
+        }
+        if self.preferences.web_access {
+            targets.push(Target::PairingShortcut);
+        }
+        targets
     }
 
     fn close_subpage(&mut self) {
@@ -1489,6 +1740,8 @@ impl State {
                 Target::WeatherIcons
             }
             Some(Subpage::Attributions) => Target::Attributions,
+            Some(Subpage::MapperCheck) => Target::Setting(MAPPER_CHECK_ROW),
+            Some(Subpage::RemoteShortcut) => Target::Setting(REMOTE_SHORTCUT_ROW),
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
             Some(Subpage::AppSorting) => {
@@ -1499,6 +1752,8 @@ impl State {
                 self.subpage = Some(Subpage::AppDrawer);
                 Target::Setting(15)
             }
+            Some(Subpage::WebAccess) => Target::Setting(WEB_ACCESS_SETTING),
+            Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
             Some(Subpage::RecentApps) => Target::Setting(12),
             None => Target::Sidebar(self.section),
@@ -1508,6 +1763,24 @@ impl State {
     }
 
     pub fn direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
+        if self.hardware_editing() {
+            use sdl2::keyboard::{Keycode, Mod};
+            match direction {
+                Direction::Left => {
+                    self.edit_key(Keycode::Left, Mod::NOMOD);
+                    return vec![];
+                }
+                Direction::Right => {
+                    self.edit_key(Keycode::Right, Mod::NOMOD);
+                    return vec![];
+                }
+                Direction::Up | Direction::Down => {
+                    let mut pending = self.finish_text_input();
+                    pending.extend(self.direction(direction, controls));
+                    return pending;
+                }
+            }
+        }
         self.pointer = false;
         self.dirty = true;
         if self.recents_open() {
@@ -1607,13 +1880,35 @@ impl State {
                     .map(|input| Target::Input(input.id.clone()))
                     .collect()
             } else {
-                vec![Target::LumaSettings, Target::TvSettings]
+                self.control_center_targets()
             };
             if let Some(index) = targets.iter().position(|target| *target == self.focus) {
-                let next = match direction {
-                    Direction::Up => index.saturating_sub(1),
-                    Direction::Down => (index + 1).min(targets.len() - 1),
-                    _ => index,
+                let next = if matches!(self.overlay, Some(Overlay::Settings)) {
+                    // Controls occupy the rightmost two columns, with partial rows aligned right.
+                    let columns = CONTROL_CENTER_TILE_COLUMNS;
+                    let row_start = index / columns * columns;
+                    let row_items = (targets.len() - row_start).min(columns);
+                    let column = columns - row_items + index % columns;
+                    match direction {
+                        Direction::Up if row_start >= columns => row_start - columns + column,
+                        Direction::Down if row_start + columns < targets.len() => {
+                            let next_start = row_start + columns;
+                            let next_items = (targets.len() - next_start).min(columns);
+                            next_start
+                                + column
+                                    .saturating_sub(columns - next_items)
+                                    .min(next_items - 1)
+                        }
+                        Direction::Left if index > row_start => index - 1,
+                        Direction::Right if index + 1 < row_start + row_items => index + 1,
+                        _ => index,
+                    }
+                } else {
+                    match direction {
+                        Direction::Up => index.saturating_sub(1),
+                        Direction::Down => (index + 1).min(targets.len() - 1),
+                        _ => index,
+                    }
                 };
                 self.focus = targets[next].clone();
             }
@@ -1625,7 +1920,12 @@ impl State {
         }
         if matches!(
             self.overlay,
-            Some(Overlay::WallpaperUpload | Overlay::TileEditor)
+            Some(
+                Overlay::WallpaperUpload
+                    | Overlay::TileEditor
+                    | Overlay::WebAccessPair
+                    | Overlay::GuestWifi { .. }
+            )
         ) {
             return vec![];
         }
@@ -1711,6 +2011,9 @@ impl State {
                         targets[(index + 1).min(targets.len() - 1)].clone(),
                         controls,
                     ),
+                    Direction::Down if self.subpage == Some(Subpage::WebAccess) => {
+                        self.focus(Target::WebAccessPair, controls)
+                    }
                     Direction::Down if self.page == Page::Home && self.dock_apps().is_empty() => {
                         self.open(1);
                         self.focus = self.first_content();
@@ -1801,7 +2104,17 @@ impl State {
                     return vec![];
                 }
             }
+            let pairing_rows;
             let setting_rows: Option<&[Target]> = match self.subpage {
+                Some(Subpage::WebAccess) => {
+                    // Follow the rendered device list, including rows scrolled above the header.
+                    pairing_rows = controls
+                        .iter()
+                        .filter(|row| row.scrollable)
+                        .map(|row| row.target.clone())
+                        .collect::<Vec<_>>();
+                    Some(&pairing_rows)
+                }
                 Some(Subpage::Market(kind)) if kind.kind() == HomeWidget::Crypto => {
                     Some(&[Target::MarketSymbol(kind), Target::MarketCurrency])
                 }
@@ -1868,9 +2181,9 @@ impl State {
             }
             if let Target::Choice(index) = self.focus {
                 let count = match self.subpage {
+                    Some(Subpage::ClockFormat) => crate::model::CLOCK_FORMATS.len(),
                     Some(
-                        Subpage::ClockFormat
-                        | Subpage::TimeFormat
+                        Subpage::TimeFormat
                         | Subpage::Temperature
                         | Subpage::TextRendering
                         | Subpage::AppSorting
@@ -1879,6 +2192,8 @@ impl State {
                     Some(Subpage::RecentApps) => crate::model::RecentAppsBehavior::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
+                    Some(Subpage::MapperCheck) => 1 + usize::from(self.mapper_action().is_some()),
+                    Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
                     Some(Subpage::Language) => Language::ALL.len(),
                     Some(Subpage::DateFormat) => crate::model::DateFormat::ALL.len(),
                     _ => 3,
@@ -1969,6 +2284,11 @@ impl State {
                 self.focus,
                 Target::TileEditor
                     | Target::Tile(_)
+                    | Target::GuestWifiSettings
+                    | Target::GuestWifiToggle
+                    | Target::GuestWifiSsid
+                    | Target::GuestWifiPassword
+                    | Target::GuestWifiClearPassword
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
@@ -1985,14 +2305,24 @@ impl State {
             }
             if matches!(
                 self.focus,
-                Target::Setting(0 | 1 | 4 | 7 | 10 | 13 | 15)
-                    | Target::Widget(_)
+                Target::Setting(
+                    0 | 1
+                        | 4
+                        | 7
+                        | 10
+                        | 13
+                        | 15
+                        | WEB_ACCESS_SETTING
+                        | REMOTE_SHORTCUT_ROW
+                        | MAPPER_CHECK_ROW
+                ) | Target::Widget(_)
                     | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
                     | Target::WeatherStyle
                     | Target::Attributions
+                    | Target::GuestWifiSettings
             ) && matches!(direction, Direction::Right)
             {
                 return self.activate();
@@ -2018,7 +2348,13 @@ impl State {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
-            if self.focus == Target::Setting(1) && matches!(direction, Direction::Up) {
+            if (self.focus == Target::Setting(1)
+                || (self.section == CONTROL_CENTER_SECTION
+                    && self.subpage.is_none()
+                    && self.focus == Target::Setting(WEB_ACCESS_SETTING))
+                || self.focus == Target::GuestWifiToggle)
+                && matches!(direction, Direction::Up)
+            {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
@@ -2321,6 +2657,19 @@ impl State {
         vec![]
     }
 
+    pub fn context_click(&mut self) -> Vec<Effect> {
+        if self.overlay.is_none()
+            && matches!(
+                self.focus,
+                Target::Setting(REMOTE_SHORTCUT_ROW | MAPPER_CHECK_ROW)
+            )
+        {
+            return self.activate();
+        }
+        self.options();
+        vec![]
+    }
+
     pub fn options(&mut self) {
         if self.overlay.is_some() || self.moving.is_some() {
             return;
@@ -2361,6 +2710,76 @@ impl State {
         }
     }
 
+    pub fn mapper_action(&self) -> Option<(&'static str, &'static str)> {
+        match self.mapper.as_str() {
+            "python" => Some(("pause-python", "mapperPause")),
+            "inputhook" => Some(("pause-inputhook", "mapperPause")),
+            "both" => Some(("pause-both", "mapperPause")),
+            "paused" => Some(("restore", "mapperRestore")),
+            _ => None,
+        }
+    }
+
+    fn request_mapper(&mut self, action: &str) -> Vec<Effect> {
+        if self.mapper == "busy"
+            || (self.shortcut == "busy" && action != "diagnose")
+            || (action != "diagnose" && self.mapper_action().map(|(key, _)| key) != Some(action))
+        {
+            return vec![];
+        }
+        self.mapper = "busy".into();
+        if self.subpage == Some(Subpage::MapperCheck) {
+            self.focus = Target::Choice(0);
+        }
+        self.dirty = true;
+        vec![Effect::Mapper(action.to_owned())]
+    }
+
+    pub fn mapper_response(&mut self, result: Result<String, String>) {
+        self.mapper = result.unwrap_or_else(|_| "unavailable".into());
+        self.dirty = true;
+    }
+
+    fn request_shortcut(&mut self, button: &str) -> Vec<Effect> {
+        if self.mapper == "busy"
+            || self.shortcut == "busy"
+            || (button != "status"
+                && !crate::web_settings::SHORTCUT_OPTIONS
+                    .iter()
+                    .any(|&(key, _)| key == button))
+        {
+            return vec![];
+        }
+        self.shortcut = "busy".into();
+        self.dirty = true;
+        vec![Effect::Shortcut(button.to_owned())]
+    }
+
+    pub fn shortcut_response(&mut self, result: Result<String, String>) {
+        self.shortcut = result.unwrap_or_else(|_| "unavailable".into());
+        self.dirty = true;
+        if let Some(key) = match self.shortcut.as_str() {
+            "inactive" => Some("shortcutInactive"),
+            "blocked" => Some("shortcutBlocked"),
+            "conflict" => Some("shortcutConflict"),
+            "unavailable" => Some("shortcutUnavailable"),
+            _ => None,
+        } && self.subpage == Some(Subpage::RemoteShortcut)
+        {
+            self.notify(self.preferences.language.t(key));
+        }
+    }
+
+    pub fn shortcut_due(&mut self) -> Option<Effect> {
+        if self.page == Page::Settings
+            && self.section == SYSTEM_SECTION
+            && self.shortcut == "unknown"
+        {
+            return self.request_shortcut("status").pop();
+        }
+        None
+    }
+
     /// The first time the System section shows, read whether LG lists Luma as an input.
     pub fn tv_input_due(&mut self) -> Option<Effect> {
         if self.page != Page::Settings
@@ -2372,6 +2791,18 @@ impl State {
         self.tv_input = TvInput::Busy;
         self.dirty = true;
         Some(Effect::TvInput(None))
+    }
+
+    /// Adds or removes Luma from LG's input list, as the System row and the web page do.
+    fn toggle_tv_input(&mut self) -> Vec<Effect> {
+        let enable = match self.tv_input {
+            TvInput::Busy => return vec![],
+            TvInput::Known(registered) => !registered,
+            TvInput::Unknown | TvInput::Unavailable => true,
+        };
+        self.tv_input = TvInput::Busy;
+        self.dirty = true;
+        vec![Effect::TvInput(Some(enable))]
     }
 
     pub fn tv_input_response(
@@ -2469,6 +2900,23 @@ impl State {
     }
 
     pub fn text(&mut self, text: &str) {
+        if !text.chars().any(|ch| !ch.is_control()) {
+            return;
+        }
+        if !self.text_input_active() {
+            self.use_hardware_keyboard();
+        }
+        if self.hardware_editing() {
+            let mut draft = self.editing_text().to_owned();
+            let limit = if matches!(self.keyboard_field, TextField::Location | TextField::Apps) {
+                120
+            } else {
+                INPUT_NAME_LIMIT
+            };
+            self.text_editor.insert(&mut draft, text, limit);
+            self.set_editing_text(draft);
+            return;
+        }
         if self.text_input_active() {
             if self.keyboard_field == TextField::Location {
                 let mut query = self.weather.query.clone();
@@ -2483,13 +2931,22 @@ impl State {
             }
             if matches!(
                 self.keyboard_field,
-                TextField::InputName | TextField::GreetingName | TextField::Market(_)
+                TextField::InputName
+                    | TextField::GreetingName
+                    | TextField::Market(_)
+                    | TextField::GuestWifiSsid
+                    | TextField::GuestWifiPassword
             ) {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
-                    text.chars()
-                        .filter(|c| !c.is_control())
-                        .take(INPUT_NAME_LIMIT.saturating_sub(length)),
+                    text.chars().filter(|c| !c.is_control()).take(
+                        (if matches!(self.keyboard_field, TextField::GuestWifiPassword) {
+                            63usize
+                        } else {
+                            INPUT_NAME_LIMIT
+                        })
+                        .saturating_sub(length),
+                    ),
                 );
                 self.dirty = true;
                 return;
@@ -2505,6 +2962,13 @@ impl State {
     }
 
     pub fn delete(&mut self) {
+        if self.hardware_editing() {
+            self.edit_key(
+                sdl2::keyboard::Keycode::Backspace,
+                sdl2::keyboard::Mod::NOMOD,
+            );
+            return;
+        }
         if self.text_input_active() {
             if self.keyboard_field == TextField::Location {
                 let mut query = self.weather.query.clone();
@@ -2512,7 +2976,11 @@ impl State {
                 self.weather.edit(query);
             } else if matches!(
                 self.keyboard_field,
-                TextField::InputName | TextField::GreetingName | TextField::Market(_)
+                TextField::InputName
+                    | TextField::GreetingName
+                    | TextField::Market(_)
+                    | TextField::GuestWifiSsid
+                    | TextField::GuestWifiPassword
             ) {
                 self.input_name.pop();
             } else {
@@ -2525,8 +2993,119 @@ impl State {
     pub fn text_input_active(&self) -> bool {
         matches!(
             self.overlay,
-            Some(Overlay::Keyboard | Overlay::SystemKeyboard)
+            Some(Overlay::Keyboard | Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
         )
+    }
+
+    pub fn hardware_editing(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::HardwareKeyboard))
+    }
+
+    pub fn focused_text_field(&self) -> Option<TextField> {
+        if self.overlay.is_some() {
+            return None;
+        }
+        match self.focus {
+            Target::WeatherQuery => Some(TextField::Location),
+            Target::InputRename => Some(TextField::InputName),
+            Target::GreetingName => Some(TextField::GreetingName),
+            Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
+            Target::GuestWifiPassword => Some(TextField::GuestWifiPassword),
+            Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
+            Target::Search => Some(TextField::Apps),
+            _ => None,
+        }
+    }
+
+    pub fn use_hardware_keyboard(&mut self) -> bool {
+        if self.hardware_editing() {
+            return true;
+        }
+        if !self.text_input_active() {
+            let Some(field) = self.focused_text_field() else {
+                return false;
+            };
+            self.keyboard_field = field;
+            self.input_name = match field {
+                TextField::GuestWifiSsid => self.preferences.guest_wifi_ssid.clone(),
+                TextField::GuestWifiPassword => self.preferences.guest_wifi_password.clone(),
+                TextField::GreetingName => self.preferences.greeting_name.clone(),
+                TextField::InputName => {
+                    if let Some(Subpage::Input(id)) = &self.subpage {
+                        self.preferences
+                            .input_names
+                            .get(id)
+                            .cloned()
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    }
+                }
+                TextField::Market(kind) => crate::markets::settings(&self.preferences, kind)
+                    .symbol
+                    .clone(),
+                _ => String::new(),
+            };
+        }
+        self.overlay = Some(Overlay::HardwareKeyboard);
+        self.panel_started = None;
+        self.pointer = false;
+        self.hover = None;
+        self.text_editor = crate::text_input::Editor::at_end(self.editing_text());
+        self.dirty = true;
+        true
+    }
+
+    fn set_editing_text(&mut self, text: String) {
+        match self.keyboard_field {
+            TextField::Location => self.weather.edit(text),
+            TextField::Apps => {
+                self.query = text;
+                self.scroll = 0.;
+            }
+            _ => self.input_name = text,
+        }
+        self.dirty = true;
+    }
+
+    pub fn edit_key(
+        &mut self,
+        key: sdl2::keyboard::Keycode,
+        modifiers: sdl2::keyboard::Mod,
+    ) -> bool {
+        if !self.hardware_editing() {
+            return false;
+        }
+        let mut text = self.editing_text().to_owned();
+        if !self.text_editor.key(&mut text, key, modifiers) {
+            return false;
+        }
+        // Moving the caret should not restart a weather search/debounce.
+        if text != self.editing_text() {
+            self.set_editing_text(text);
+        }
+        self.dirty = true;
+        true
+    }
+
+    pub fn editing_display(&self) -> String {
+        if self.keyboard_field == TextField::GuestWifiPassword {
+            return format!("{}|", "•".repeat(self.editing_text().chars().count()));
+        }
+        if self.hardware_editing() {
+            self.text_editor.display(self.editing_text())
+        } else {
+            format!("{}|", self.editing_text())
+        }
+    }
+
+    pub fn submit_hardware_text(&mut self) -> Vec<Effect> {
+        let location = self.hardware_editing() && self.keyboard_field == TextField::Location;
+        let mut pending = self.finish_text_input();
+        if location {
+            pending.extend(self.activate());
+        }
+        pending
     }
 
     pub fn finish_text_input(&mut self) -> Vec<Effect> {
@@ -2542,6 +3121,39 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if matches!(
+            self.keyboard_field,
+            TextField::GuestWifiSsid | TextField::GuestWifiPassword
+        ) {
+            let draft = std::mem::take(&mut self.input_name);
+            let limit = if self.keyboard_field == TextField::GuestWifiSsid {
+                32
+            } else {
+                63
+            };
+            if draft.len() > limit
+                || draft.chars().any(char::is_control)
+                || (self.keyboard_field == TextField::GuestWifiPassword
+                    && !draft.is_empty()
+                    && (draft.len() < 8 || !draft.is_ascii()))
+            {
+                self.notify(self.preferences.language.t("guestWifiInvalid"));
+                return vec![];
+            }
+            if draft.is_empty() {
+                return vec![];
+            }
+            let saved = if self.keyboard_field == TextField::GuestWifiSsid {
+                &mut self.preferences.guest_wifi_ssid
+            } else {
+                &mut self.preferences.guest_wifi_password
+            };
+            if *saved != draft {
+                *saved = draft;
+                return vec![Effect::Save];
+            }
+            return vec![];
+        }
         if self.keyboard_field == TextField::GreetingName {
             let name = clean_input_name(&std::mem::take(&mut self.input_name));
             if !name.is_empty() && self.preferences.greeting_name != name {
@@ -2584,6 +3196,322 @@ impl State {
         } else {
             vec![]
         }
+    }
+
+    /// Favorites in order and hidden apps from a paired phone or computer. Ids the launcher does
+    /// not know are dropped; saved entries for apps that are not installed right now are kept.
+    pub fn apply_web_arrangement(
+        &mut self,
+        favorites: Vec<String>,
+        hidden: Vec<String>,
+    ) -> Vec<Effect> {
+        let known = |id: &String| self.inventory.apps.iter().any(|app| &app.id == id);
+        let mut next_favorites: Vec<String> = Vec::new();
+        for id in favorites.into_iter().filter(known) {
+            if !next_favorites.contains(&id) {
+                next_favorites.push(id);
+            }
+        }
+        let current = self.preferences.favorites(&self.inventory.apps);
+        next_favorites.extend(current.iter().filter(|id| !known(id)).cloned());
+        let mut next_hidden: Vec<String> = Vec::new();
+        for id in hidden.into_iter().filter(known) {
+            if !next_hidden.contains(&id) && !next_favorites.contains(&id) {
+                next_hidden.push(id);
+            }
+        }
+        next_hidden.extend(
+            self.preferences
+                .hidden
+                .iter()
+                .filter(|id| !known(id))
+                .cloned(),
+        );
+        if current == next_favorites && self.preferences.hidden == next_hidden {
+            return vec![];
+        }
+        self.preferences.favorites = Some(next_favorites);
+        self.preferences.hidden = next_hidden;
+        if self.filter == 5 && self.hidden_count() == 0 {
+            self.filter = 0;
+        }
+        self.reconcile_focus();
+        self.dirty = true;
+        vec![Effect::Save]
+    }
+
+    /// One input's name, visibility and icon from a paired phone or computer, saved like the same
+    /// choices in Settings › Widgets › Inputs.
+    pub fn apply_web_input(&mut self, change: crate::web_settings::InputChange) -> Vec<Effect> {
+        if !self
+            .inventory
+            .inputs
+            .iter()
+            .any(|input| input.id == change.id)
+        {
+            return vec![];
+        }
+        let mut changed = self.preferences.set_input_name(&change.id, &change.name);
+        changed |= self.preferences.set_input_icon(&change.id, &change.icon);
+        if self
+            .preferences
+            .input_modes
+            .get(&change.id)
+            .copied()
+            .unwrap_or_default()
+            != change.mode
+        {
+            self.preferences.input_modes.insert(change.id, change.mode);
+            changed = true;
+        }
+        if !changed {
+            return vec![];
+        }
+        self.dirty = true;
+        vec![Effect::Save]
+    }
+
+    /// A weather place chosen on a paired phone or computer, or `None` to remove it, with the
+    /// same effects as choosing or removing it in Settings › Widgets › Weather.
+    /// A place chosen on the page for any weather widget, as Settings › Weather › Location sets it.
+    pub fn apply_web_weather_location(
+        &mut self,
+        widget: HomeWidget,
+        place: Option<crate::weather::Location>,
+    ) -> Vec<Effect> {
+        if widget.kind() != HomeWidget::Weather
+            || !self.preferences.widgets().contains(&widget)
+            || self.preferences.weather_settings(widget).location == place
+        {
+            return vec![];
+        }
+        self.dirty = true;
+        let cleared = place.is_none();
+        self.preferences
+            .edit_weather(widget, |config| config.location = place);
+        if cleared {
+            self.widget_weather_mut(widget).remove_location();
+            return vec![
+                Effect::Save,
+                Effect::Weather(match widget {
+                    HomeWidget::ExtraWeather(index) => weather::Command::ClearWidgetCache(index),
+                    _ => weather::Command::ClearCache,
+                }),
+            ];
+        }
+        self.widget_weather_mut(widget).invalidate_forecast();
+        self.weather.cancel_search();
+        vec![Effect::Save]
+    }
+
+    /// A Home widget layout change from a paired phone or computer, with the TV's placement rules:
+    /// nothing overlaps or leaves the 6×4 grid, and removing keeps a widget's configuration.
+    pub fn apply_web_widget(&mut self, change: crate::web_settings::WidgetChange) -> Vec<Effect> {
+        use crate::model::WidgetPosition;
+        use crate::web_settings::WidgetChange;
+        let target = match &change {
+            WidgetChange::Move { widget, .. }
+            | WidgetChange::Add { widget, .. }
+            | WidgetChange::Remove { widget }
+            | WidgetChange::Weather { widget, .. }
+            | WidgetChange::Market { widget, .. } => Some(*widget),
+            WidgetChange::Reset => None,
+        };
+        let changed = match change {
+            WidgetChange::Move {
+                widget,
+                column,
+                row,
+            } => {
+                self.preferences.has_widget(widget)
+                    && self
+                        .preferences
+                        .place_widget(widget, WidgetPosition { column, row })
+            }
+            WidgetChange::Add {
+                widget,
+                column,
+                row,
+            } => {
+                let position = WidgetPosition { column, row };
+                // Only an existing widget or the next extra one of its kind, as the TV offers.
+                let addable = self.preferences.widgets().contains(&widget)
+                    || self.preferences.available_widget(widget.kind()) == Some(widget);
+                if !addable || self.preferences.has_widget(widget) {
+                    false
+                } else {
+                    self.preferences.prepare_widget(widget);
+                    if self.preferences.can_place_widget(widget, position) {
+                        self.preferences.place_widget(widget, position);
+                        self.preferences.set_widget_present(widget, true);
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            WidgetChange::Remove { widget } => {
+                let present = self.preferences.widgets().contains(&widget)
+                    && self.preferences.has_widget(widget);
+                if present {
+                    self.preferences.set_widget_present(widget, false);
+                }
+                present
+            }
+            WidgetChange::Reset => self.preferences.reset_widgets(),
+            WidgetChange::Weather {
+                widget,
+                unit,
+                style,
+                small,
+                show_location,
+                show_icon,
+                icons,
+            } => {
+                if widget.kind() != HomeWidget::Weather
+                    || !self.preferences.widgets().contains(&widget)
+                {
+                    return vec![];
+                }
+                let before = self.preferences.weather_settings(widget);
+                if style != before.style {
+                    self.preferences.set_weather_widget_style(widget, style);
+                }
+                if small != before.small {
+                    self.preferences.toggle_weather_widget_size(widget);
+                }
+                let icons = if crate::model::WeatherIconStyle::ALL.contains(&icons) {
+                    icons
+                } else {
+                    before.icons
+                };
+                self.preferences.edit_weather(widget, |config| {
+                    config.unit = unit;
+                    config.show_location = show_location;
+                    config.show_icon = show_icon;
+                    config.icons = icons;
+                });
+                self.preferences.weather_settings(widget) != before
+            }
+            WidgetChange::Market {
+                widget,
+                symbol,
+                currency,
+            } => {
+                if !matches!(widget.kind(), HomeWidget::Crypto | HomeWidget::Stocks)
+                    || !self.preferences.widgets().contains(&widget)
+                    || !crate::markets::CURRENCIES.contains(&currency.as_str())
+                {
+                    return vec![];
+                }
+                // The page checks it first and explains a refusal there.
+                let Some(symbol) = crate::markets::normalize_symbol(widget, &symbol) else {
+                    return vec![];
+                };
+                let config = crate::markets::settings_mut(&mut self.preferences, widget);
+                let changed = config.symbol != symbol || config.currency != currency;
+                config.symbol = symbol;
+                config.currency = currency;
+                changed
+            }
+        };
+        if !changed {
+            return vec![];
+        }
+        // Weather starts or stops fetching with its widget, as on the TV.
+        let weather: Vec<_> = match target {
+            Some(widget) if widget.kind() == HomeWidget::Weather => vec![widget],
+            Some(_) => vec![],
+            None => self
+                .preferences
+                .widgets()
+                .into_iter()
+                .filter(|widget| widget.kind() == HomeWidget::Weather)
+                .collect(),
+        };
+        for widget in weather {
+            self.widget_weather_mut(widget).invalidate_forecast();
+        }
+        self.dirty = true;
+        vec![Effect::Save]
+    }
+
+    /// Shows `id` as the background, fading from the previous one like a choice in Settings.
+    fn use_background(&mut self, id: String) {
+        if !self.preferences.reduced_motion && self.preferences.background != id {
+            self.previous_background = Some((self.preferences.background.clone(), Instant::now()));
+            self.background_fade = BACKGROUND_FADE;
+        }
+        self.preferences.background = id;
+        self.preferences.wallpaper_changed = unix_now();
+    }
+
+    /// A change made on a paired phone or computer, with the same side effects as on the TV.
+    pub fn apply_web_settings(&mut self, settings: crate::web_settings::Settings) -> Vec<Effect> {
+        if crate::web_settings::Settings::of(&self.preferences) == settings {
+            return vec![];
+        }
+        if settings.background != self.preferences.background
+            && self.deleting_wallpaper.as_deref() != Some(settings.background.as_str())
+            && self
+                .background_ids()
+                .any(|known| known == settings.background)
+        {
+            self.use_background(settings.background.clone());
+        }
+        self.preferences.tv_remote = settings.tv_remote;
+        self.preferences.web_access = settings.web_access;
+        self.preferences.guest_wifi = settings.guest_wifi;
+        if settings.text_rendering != self.preferences.text_rendering {
+            self.preferences.text_rendering = settings.text_rendering;
+            self.notify(self.preferences.language.t("textRenderingRestart"));
+        }
+        if self.preferences.language != settings.language {
+            self.weather.cancel_search();
+        }
+        if self.preferences.wallpaper_cycle != settings.wallpaper_cycle {
+            self.preferences.wallpaper_changed = unix_now();
+        }
+        // Like the TV's gradient row: the subtle gradient needs every upload's subtle variant.
+        let subtle = settings.wallpaper_gradient
+            && settings.subtle_photo_gradient
+            && !(self.preferences.wallpaper_gradient && self.preferences.subtle_photo_gradient);
+        // Style and size change the weather widget's footprint: the TV's own paths move it to a
+        // free spot, or keep the old value when none is left.
+        if settings.weather_style != self.preferences.weather_style {
+            self.preferences
+                .set_weather_widget_style(HomeWidget::Weather, settings.weather_style);
+        }
+        if settings.weather_small != self.preferences.weather_small {
+            self.preferences
+                .toggle_weather_widget_size(HomeWidget::Weather);
+        }
+        let preferences = &mut self.preferences;
+        preferences.clock_hour_24 = settings.hour_24;
+        preferences.show_seconds = settings.show_seconds;
+        preferences.language = settings.language;
+        preferences.app_sorting = settings.app_sorting;
+        preferences.app_drawer_style = settings.app_drawer_style;
+        preferences.show_drawer_app_names = settings.show_drawer_app_names;
+        preferences.recent_apps_behavior = settings.recent_apps_behavior;
+        preferences.reduced_motion = settings.reduced_motion;
+        preferences.ui_sounds = settings.ui_sounds;
+        preferences.show_date = settings.show_date;
+        preferences.date_format = settings.date_format;
+        preferences.greeting_name = settings.greeting_name;
+        preferences.temperature_unit = settings.temperature_unit;
+        preferences.weather_show_location = settings.weather_show_location;
+        preferences.weather_show_icon = settings.weather_show_icon;
+        preferences.weather_icons = settings.weather_icons;
+        preferences.wallpaper_cycle = settings.wallpaper_cycle;
+        preferences.wallpaper_gradient = settings.wallpaper_gradient;
+        preferences.subtle_photo_gradient = settings.subtle_photo_gradient;
+        preferences.smooth_drawer_fade = settings.smooth_drawer_fade;
+        self.dirty = true;
+        if subtle {
+            return vec![Effect::Save, Effect::PrepareSubtleWallpapers];
+        }
+        vec![Effect::Save]
     }
 
     /// Applies the tile list edited on a phone or computer. New tiles join
@@ -2664,7 +3592,11 @@ impl State {
             self.weather.edit(query);
         } else if matches!(
             self.keyboard_field,
-            TextField::InputName | TextField::GreetingName | TextField::Market(_)
+            TextField::InputName
+                | TextField::GreetingName
+                | TextField::Market(_)
+                | TextField::GuestWifiSsid
+                | TextField::GuestWifiPassword
         ) {
             self.input_name = query;
         } else {
@@ -2679,15 +3611,36 @@ impl State {
             TextField::Location => &self.weather.query,
             TextField::InputName => &self.input_name,
             TextField::GreetingName => &self.input_name,
+            TextField::GuestWifiSsid | TextField::GuestWifiPassword => &self.input_name,
             TextField::Market(_) => &self.input_name,
             TextField::Apps => &self.query,
         }
     }
     pub fn open_keyboard(&mut self, field: TextField) {
         self.keyboard_field = field;
+        // Pointer activation explicitly requests the on-screen keyboard, even
+        // with a hardware keyboard connected. Keyboard navigation stays inline.
+        if self.hardware_keyboard_connected && !self.pointer {
+            self.focus = match field {
+                TextField::Location => Target::WeatherQuery,
+                TextField::InputName => Target::InputRename,
+                TextField::GreetingName => Target::GreetingName,
+                TextField::GuestWifiSsid => Target::GuestWifiSsid,
+                TextField::GuestWifiPassword => Target::GuestWifiPassword,
+                TextField::Market(kind) => Target::MarketSymbol(kind),
+                TextField::Apps => Target::Search,
+            };
+            self.overlay = None;
+            self.use_hardware_keyboard();
+            return;
+        }
         if matches!(
             field,
-            TextField::InputName | TextField::GreetingName | TextField::Market(_)
+            TextField::InputName
+                | TextField::GreetingName
+                | TextField::Market(_)
+                | TextField::GuestWifiSsid
+                | TextField::GuestWifiPassword
         ) {
             // The TV keyboard starts empty, so a new name replaces the old one.
             self.input_name.clear();
@@ -2702,6 +3655,8 @@ impl State {
                 TextField::Location => Target::WeatherQuery,
                 TextField::InputName => Target::InputRename,
                 TextField::GreetingName => Target::GreetingName,
+                TextField::GuestWifiSsid => Target::GuestWifiSsid,
+                TextField::GuestWifiPassword => Target::GuestWifiPassword,
                 TextField::Market(kind) => Target::MarketSymbol(kind),
                 TextField::Apps => Target::Search,
             };
@@ -2731,6 +3686,8 @@ impl State {
             TextField::Location => Target::WeatherSearch,
             TextField::InputName => Target::InputRename,
             TextField::GreetingName => Target::GreetingName,
+            TextField::GuestWifiSsid => Target::GuestWifiSsid,
+            TextField::GuestWifiPassword => Target::GuestWifiPassword,
             TextField::Market(kind) => Target::MarketSymbol(kind),
             TextField::Apps => Target::Search,
         }
@@ -2778,6 +3735,41 @@ impl State {
                 self.section = 0;
                 self.focus = Target::Sidebar(0);
             }
+            Target::PairingShortcut => {
+                self.open(2);
+                self.section = CONTROL_CENTER_SECTION;
+                self.subpage = Some(Subpage::WebAccess);
+                self.focus = Target::WebAccessPair;
+            }
+            Target::GuestWifiShortcut => {
+                if let Some(payload) = self.preferences.guest_wifi_payload()
+                    && let Ok(session) = crate::companion::qr(payload)
+                {
+                    self.overlay = Some(Overlay::GuestWifi { session });
+                    self.focus = Target::CloseDialog;
+                    self.pressed = None;
+                } else {
+                    self.focus = Target::GuestWifiSettings;
+                    self.activate();
+                    self.notify(self.preferences.language.t("guestWifiInvalid"));
+                }
+            }
+            Target::GuestWifiSettings => {
+                self.open(2);
+                self.section = CONTROL_CENTER_SECTION;
+                self.subpage = Some(Subpage::GuestWifi);
+                self.focus = Target::GuestWifiToggle;
+            }
+            Target::GuestWifiToggle => {
+                self.preferences.guest_wifi = !self.preferences.guest_wifi;
+                return vec![Effect::Save];
+            }
+            Target::GuestWifiSsid => self.open_keyboard(TextField::GuestWifiSsid),
+            Target::GuestWifiPassword => self.open_keyboard(TextField::GuestWifiPassword),
+            Target::GuestWifiClearPassword => {
+                self.preferences.guest_wifi_password.clear();
+                return vec![Effect::Save];
+            }
             Target::Retry => return vec![Effect::Reload],
             Target::DismissNotice => self.notice = None,
             Target::CloseDialog => return self.back(),
@@ -2793,6 +3785,30 @@ impl State {
                 self.focus = Target::CloseDialog;
                 self.pressed = None;
             }
+            Target::TvRemoteToggle => {
+                self.preferences.tv_remote = !self.preferences.tv_remote;
+                return vec![Effect::Save];
+            }
+            Target::WebAccessToggle => {
+                self.preferences.web_access = !self.preferences.web_access;
+                return vec![Effect::Save];
+            }
+            Target::WebAccessPair => {
+                // Pairing is the way in, so asking to pair turns web access on.
+                let effects = if self.preferences.web_access {
+                    vec![]
+                } else {
+                    self.preferences.web_access = true;
+                    vec![Effect::Save]
+                };
+                self.web_access_pairing = None;
+                self.overlay = Some(Overlay::WebAccessPair);
+                self.focus = Target::CloseDialog;
+                self.pressed = None;
+                return effects;
+            }
+            Target::WebAccessDevice(id) => self.forget_web_devices.push(Some(id)),
+            Target::WebAccessRevokeAll => self.forget_web_devices.push(None),
             Target::TvSettings => {
                 if matches!(self.overlay, Some(Overlay::Settings)) {
                     self.back();
@@ -2943,11 +3959,14 @@ impl State {
                 } else {
                     Subpage::TimeFormat
                 });
-                self.focus = Target::Choice(usize::from(if format {
-                    self.hour_24_clock()
+                self.focus = Target::Choice(if format {
+                    crate::model::CLOCK_FORMATS
+                        .iter()
+                        .position(|(value, _)| *value == self.preferences.clock_hour_24)
+                        .unwrap_or_default()
                 } else {
-                    self.preferences.show_seconds
-                }));
+                    usize::from(self.preferences.show_seconds)
+                });
                 self.scroll = 0.;
                 if !self.preferences.reduced_motion {
                     self.panel_started = Some(Instant::now());
@@ -3200,6 +4219,16 @@ impl State {
             }
             Target::Setting(index) => {
                 match index {
+                    WEB_ACCESS_SETTING => {
+                        self.section = CONTROL_CENTER_SECTION;
+                        self.subpage = Some(Subpage::WebAccess);
+                        self.focus = Target::WebAccessPair;
+                        self.scroll = 0.;
+                        if !self.preferences.reduced_motion {
+                            self.panel_started = Some(Instant::now());
+                        }
+                        return vec![];
+                    }
                     14 => {
                         self.preferences.show_drawer_app_names =
                             !self.preferences.show_drawer_app_names
@@ -3267,16 +4296,26 @@ impl State {
                         return vec![];
                     }
                     5 => return vec![Effect::Quit],
-                    TV_INPUT_ROW => {
-                        let enable = match self.tv_input {
-                            TvInput::Busy => return vec![],
-                            TvInput::Known(registered) => !registered,
-                            TvInput::Unknown | TvInput::Unavailable => true,
-                        };
-                        self.tv_input = TvInput::Busy;
-                        self.dirty = true;
-                        return vec![Effect::TvInput(Some(enable))];
+                    MAPPER_CHECK_ROW => {
+                        self.subpage = Some(Subpage::MapperCheck);
+                        self.focus = Target::Choice(0);
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return self.request_mapper("diagnose");
                     }
+                    REMOTE_SHORTCUT_ROW => {
+                        self.subpage = Some(Subpage::RemoteShortcut);
+                        self.focus = Target::Choice(
+                            crate::web_settings::SHORTCUT_OPTIONS
+                                .iter()
+                                .position(|&(key, _)| key == self.shortcut)
+                                .unwrap_or(0),
+                        );
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return self.request_shortcut("status");
+                    }
+                    TV_INPUT_ROW => return self.toggle_tv_input(),
                     9 => {
                         self.reset_icon_cache = true;
                         return vec![];
@@ -3331,13 +4370,7 @@ impl State {
                 if !self.background_ids().any(|known| known == id) {
                     return self.back();
                 }
-                if !self.preferences.reduced_motion && self.preferences.background != id {
-                    self.previous_background =
-                        Some((self.preferences.background.clone(), Instant::now()));
-                    self.background_fade = BACKGROUND_FADE;
-                }
-                self.preferences.background = id;
-                self.preferences.wallpaper_changed = unix_now();
+                self.use_background(id);
                 self.back();
                 return vec![Effect::Save];
             }
@@ -3418,7 +4451,7 @@ impl State {
                             crate::model::RecentAppsBehavior::ALL[index.min(2)];
                     }
                     Some(Subpage::ClockFormat) => {
-                        self.preferences.clock_hour_24 = Some(index == 1);
+                        self.preferences.clock_hour_24 = crate::model::CLOCK_FORMATS[index].0;
                         self.tv_clock_pending = false;
                     }
                     Some(Subpage::TimeFormat) => self.preferences.show_seconds = index == 1,
@@ -3458,6 +4491,20 @@ impl State {
                             Language::ALL[index.min(Language::ALL.len() - 1)];
                         self.weather.cancel_search();
                     }
+                    Some(Subpage::MapperCheck) => {
+                        return match (index, self.mapper_action()) {
+                            (0, _) => self.request_mapper("diagnose"),
+                            (1, Some((action, _))) => self.request_mapper(action),
+                            _ => vec![],
+                        };
+                    }
+                    Some(Subpage::RemoteShortcut) => {
+                        let Some(&(key, _)) = crate::web_settings::SHORTCUT_OPTIONS.get(index)
+                        else {
+                            return vec![];
+                        };
+                        return self.request_shortcut(key);
+                    }
                     Some(Subpage::TextRendering) => {
                         let mode = TextRendering::ALL[index.min(TextRendering::ALL.len() - 1)];
                         if mode != self.preferences.text_rendering {
@@ -3473,6 +4520,8 @@ impl State {
                         | Subpage::AppDrawer
                         | Subpage::Weather
                         | Subpage::Shortcuts
+                        | Subpage::WebAccess
+                        | Subpage::GuestWifi
                         | Subpage::Attributions,
                     ) => {
                         return vec![];
@@ -3619,6 +4668,9 @@ impl State {
                     TextField::Location => self.weather.edit(String::new()),
                     TextField::InputName => self.input_name.clear(),
                     TextField::GreetingName => self.input_name.clear(),
+                    TextField::GuestWifiSsid | TextField::GuestWifiPassword => {
+                        self.input_name.clear()
+                    }
                     TextField::Market(_) => self.input_name.clear(),
                     TextField::Apps => self.query.clear(),
                 },
@@ -3668,6 +4720,12 @@ impl State {
                 self.pressed = None;
                 return vec![];
             }
+            if matches!(overlay, Overlay::GuestWifi { .. }) {
+                self.overlay = Some(Overlay::Settings);
+                self.focus = Target::GuestWifiShortcut;
+                self.pressed = None;
+                return vec![];
+            }
             if let Overlay::BackgroundDelete { id, restore } = overlay {
                 self.overlay = Some(Overlay::BackgroundOptions { id, restore });
                 self.focus = Target::DeleteBackground;
@@ -3688,6 +4746,12 @@ impl State {
             if matches!(overlay, Overlay::TileEditor) {
                 self.tile_editor = None;
                 self.focus = Target::TileEditor;
+                self.pressed = None;
+                return vec![];
+            }
+            if matches!(overlay, Overlay::WebAccessPair) {
+                self.web_access_pairing = None;
+                self.focus = Target::WebAccessPair;
                 self.pressed = None;
                 return vec![];
             }

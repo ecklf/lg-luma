@@ -238,12 +238,13 @@ pub fn redirect_to_home() -> Result<bool, String> {
 
 pub enum Request {
     Refresh,
-    Clock,
     RefreshInputs,
     Launch(String),
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
+    Mapper(String),
+    Shortcut(String),
     Recent {
         generation: u64,
         command: crate::recents::Command,
@@ -261,6 +262,8 @@ pub enum Response {
         id: String,
         result: Result<(), String>,
     },
+    Mapper(Result<String, String>),
+    Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
@@ -274,6 +277,7 @@ pub enum Response {
 
 pub struct Platform {
     sender: mpsc::Sender<Request>,
+    clock: mpsc::SyncSender<()>,
     pub receiver: mpsc::Receiver<Response>,
     pub webos: bool,
     input_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -283,6 +287,21 @@ impl Platform {
     pub fn new(webos: bool) -> Self {
         let (sender, requests) = mpsc::channel();
         let (responses, receiver) = mpsc::channel();
+        // A slow locale service must not stall SDL, inventory or app launches. Coalesce
+        // foreground events into at most one follow-up read while a request is running.
+        let (clock, refreshes) = mpsc::sync_channel(1);
+        if webos {
+            let replies = responses.clone();
+            thread::spawn(move || {
+                while refreshes.recv().is_ok() {
+                    let format = tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH))
+                        .or_else(tv_clock);
+                    if replies.send(Response::Clock(format)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
         let input_changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         if webos {
@@ -309,6 +328,7 @@ impl Platform {
         }
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
+            let mut desktop_shortcut = String::from("off");
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut desktop_recents = if webos {
@@ -352,7 +372,6 @@ impl Platform {
                     } else {
                         Ok((desktop_inventory.clone(), None))
                     }),
-                    Request::Clock => Response::Clock(if webos { tv_clock() } else { None }),
                     Request::RefreshInputs => Response::Inputs(if webos {
                         input_inventory(&mut storage)
                     } else {
@@ -445,6 +464,19 @@ impl Platform {
                         };
                         Response::Launched { id, result }
                     }
+                    Request::Mapper(action) => Response::Mapper(if webos {
+                        mapper_diagnostic(&action)
+                    } else {
+                        Ok("clear".into())
+                    }),
+                    Request::Shortcut(button) => Response::Shortcut(if webos {
+                        remote_shortcut(&button)
+                    } else {
+                        if button != "status" {
+                            desktop_shortcut = button;
+                        }
+                        Ok(desktop_shortcut.clone())
+                    }),
                     Request::TvInput(request) => Response::TvInput {
                         request,
                         result: if webos {
@@ -465,6 +497,7 @@ impl Platform {
         });
         Self {
             sender,
+            clock,
             receiver,
             webos,
             input_changed,
@@ -473,6 +506,10 @@ impl Platform {
 
     pub fn send(&self, request: Request) {
         let _ = self.sender.send(request);
+    }
+
+    pub fn refresh_clock(&self) {
+        let _ = self.clock.try_send(());
     }
 
     pub fn take_input_changed(&self) -> bool {
@@ -582,6 +619,58 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
         }
         .to_owned()],
     )?;
+    helper_setting(command, "registered")?
+        .as_bool()
+        .ok_or_else(|| "Invalid TV input status".into())
+}
+
+fn mapper_diagnostic(action: &str) -> Result<String, String> {
+    if !matches!(
+        action,
+        "diagnose" | "pause-python" | "pause-inputhook" | "pause-both" | "restore"
+    ) {
+        return Err("Invalid mapper action".into());
+    }
+    let command = helper_command("shortcut-setting", &[action.to_owned()])?;
+    helper_setting(command, "button")?
+        .as_str()
+        .filter(|v| {
+            matches!(
+                *v,
+                "clear"
+                    | "live-python"
+                    | "live-inputhook"
+                    | "live-both"
+                    | "python"
+                    | "inputhook"
+                    | "both"
+                    | "paused"
+                    | "blocked"
+                    | "inuse"
+            )
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid mapper response".into())
+}
+
+fn remote_shortcut(button: &str) -> Result<String, String> {
+    let valid = |value: &str| {
+        crate::web_settings::SHORTCUT_OPTIONS
+            .iter()
+            .any(|&(key, _)| key == value)
+    };
+    if button != "status" && !valid(button) {
+        return Err("Invalid remote shortcut".into());
+    }
+    let command = helper_command("shortcut-setting", &[button.to_owned()])?;
+    helper_setting(command, "button")?
+        .as_str()
+        .filter(|v| matches!(*v, "conflict" | "blocked" | "inactive") || valid(v))
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid shortcut status".into())
+}
+
+fn helper_setting(command: String, field: &str) -> Result<Value, String> {
     let payload = json!({"command": command});
     // Up to three EIM calls of at most 4 s each: longer than the default Luna timeout.
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
@@ -592,9 +681,7 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
     );
     #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
     let envelope = raw_call("luna://org.webosbrew.hbchannel.service/exec", &payload);
-    inventory_payload(&envelope.and_then(checked_response)?, "registered")?
-        .as_bool()
-        .ok_or_else(|| "Invalid TV input status".into())
+    inventory_payload(&envelope.and_then(checked_response)?, field)
 }
 
 /// Protect launcher identities and vendor system namespaces, never titles.
@@ -761,6 +848,71 @@ pub fn read_app_icons(source: &app_artwork::Source) -> Result<Vec<Vec<u8>>, Stri
         .collect()
 }
 
+/// Called only on a paired preview worker, never on SDL. Keep display pixels out of logs.
+pub fn capture_display() -> Result<Vec<u8>, String> {
+    if !cfg!(all(
+        feature = "webos",
+        target_os = "linux",
+        target_arch = "arm"
+    )) {
+        return Err("Display capture requires an ARM webOS build".into());
+    }
+    let reply = if luma_tv_helper::system::System::uid(&luma_tv_helper::system::Tv) == 0 {
+        luma_tv_helper::capture::display(&luma_tv_helper::system::Tv)?
+    } else {
+        let command = helper_command("capture-display", &[])?;
+        // Do not use call(): its generic error logger could print captured pixel data.
+        let envelope = raw_call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            &json!({"command": command}),
+        )?;
+        command_reply(&envelope).map_err(|_| {
+            format!(
+                "Display capture helper failed: {}",
+                output_excerpt(
+                    envelope["stderrString"]
+                        .as_str()
+                        .unwrap_or("No helper diagnostic")
+                )
+            )
+        })?
+    };
+    display_jpeg(&reply)
+}
+
+fn display_jpeg(reply: &Value) -> Result<Vec<u8>, String> {
+    let hex = reply["jpeg"]
+        .as_str()
+        .ok_or("Missing display capture JPEG")?;
+    if hex.len() % 2 != 0 || hex.len() / 2 > luma_tv_helper::capture::MAX_JPEG {
+        return Err("Display capture exceeds its size limit".into());
+    }
+    let bytes: Vec<u8> = hex
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let digit = |b: u8| {
+                (b as char)
+                    .to_digit(16)
+                    .ok_or("Invalid display capture encoding")
+            };
+            Ok((digit(pair[0])? * 16 + digit(pair[1])?) as u8)
+        })
+        .collect::<Result<_, String>>()?;
+    use image::ImageDecoder;
+    let decoder = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes))
+        .map_err(|_| "Invalid display capture JPEG")?;
+    if decoder.dimensions()
+        != (
+            luma_tv_helper::capture::WIDTH,
+            luma_tv_helper::capture::HEIGHT,
+        )
+    {
+        return Err("Unexpected display capture dimensions".into());
+    }
+    Ok(bytes)
+}
+
 fn output_excerpt(output: &str) -> String {
     output
         .chars()
@@ -831,10 +983,10 @@ fn command_reply(envelope: &Value) -> Result<Value, String> {
     checked_response(response)
 }
 
-pub const TV_LOCALE_INFO_PATH: &str = "/var/luna/preferences/localeInfo";
+const TV_LOCALE_INFO_PATH: &str = "/var/luna/preferences/localeInfo";
 const MAX_LOCALE_INFO_BYTES: usize = 64 * 1024;
 
-pub fn tv_clock_from_locale_file_bytes(bytes: &[u8]) -> Option<bool> {
+fn tv_clock_from_locale_file_bytes(bytes: &[u8]) -> Option<bool> {
     if bytes.len() > MAX_LOCALE_INFO_BYTES {
         return None;
     }
@@ -844,7 +996,7 @@ pub fn tv_clock_from_locale_file_bytes(bytes: &[u8]) -> Option<bool> {
 }
 
 /// Synchronously read the TV's world-readable `localeInfo` file with a 64 KiB cap.
-pub fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
+fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
     use std::io::Read;
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
@@ -990,14 +1142,19 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         let Some(id) = entry.get("appId").and_then(Value::as_str) else {
             continue;
         };
+        let (prefix, kind) = if id.starts_with("com.webos.app.hdmi") {
+            ("com.webos.app.hdmi", "HDMI")
+        } else {
+            ("com.webos.app.externalinput.av", "AV")
+        };
         let Some(number) = id
-            .strip_prefix("com.webos.app.hdmi")
+            .strip_prefix(prefix)
             .and_then(|s| s.parse::<u8>().ok())
             .filter(|n| *n > 0 && *n < 100)
         else {
             continue;
         };
-        if id != format!("com.webos.app.hdmi{number}")
+        if id != format!("{prefix}{number}")
             || entries
                 .iter()
                 .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
@@ -1008,7 +1165,7 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         }
         if entry
             .get("id")
-            .is_some_and(|v| v != &format!("HDMI_{number}"))
+            .is_some_and(|v| v != &format!("{kind}_{number}"))
         {
             continue;
         }
@@ -1018,17 +1175,20 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         {
             continue;
         }
-        let port = format!("HDMI {number}");
+        let port = format!("{kind} {number}");
+        let hdmi = kind == "HDMI";
         inputs.push(Input {
             id: id.into(),
             title: title(entry.get("label").and_then(Value::as_str), &port),
             port,
-            signal: entry.get("hdmiSignalExist").and_then(Value::as_bool),
+            signal: hdmi
+                .then(|| entry.get("hdmiSignalExist").and_then(Value::as_bool))
+                .flatten(),
             // Some firmware reports `connected: true` for every existing port;
             // `hdmiPlugIn` is the actual cable state where it is provided.
-            connected: entry
-                .get("hdmiPlugIn")
-                .and_then(Value::as_bool)
+            connected: hdmi
+                .then(|| entry.get("hdmiPlugIn").and_then(Value::as_bool))
+                .flatten()
                 .or_else(|| entry.get("connected").and_then(Value::as_bool)),
         });
     }
@@ -1038,6 +1198,31 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
 #[cfg(test)]
 mod update_argument_tests {
     use super::*;
+
+    #[test]
+    fn display_jpegs_are_bounded_and_require_the_fixed_capture_dimensions() {
+        let jpeg = |width, height| {
+            let image = image::RgbImage::new(width, height);
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+                .encode_image(&image)
+                .unwrap();
+            let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            (bytes, json!({"jpeg": hex}))
+        };
+        let (bytes, reply) = jpeg(1024, 576);
+        assert_eq!(display_jpeg(&reply).unwrap(), bytes);
+        assert!(display_jpeg(&jpeg(1920, 1080).1).is_err());
+        for reply in [
+            json!({}),
+            json!({"jpeg": "f"}),
+            json!({"jpeg": "xx"}),
+            json!({"jpeg": "ffd8ffd9"}),
+            json!({"jpeg": "00".repeat(luma_tv_helper::capture::MAX_JPEG + 1)}),
+        ] {
+            assert!(display_jpeg(&reply).is_err());
+        }
+    }
 
     #[test]
     fn installer_variables_are_escaped_and_printf_formats_are_preserved() {

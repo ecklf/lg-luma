@@ -81,7 +81,7 @@ pub struct Input {
 }
 
 impl Input {
-    /// A storage identity, not an application ID or an HDMI source.
+    /// A storage identity, not an application ID or a TV input source.
     pub fn is_usb_storage(&self) -> bool {
         self.id.starts_with("luma.usb.")
     }
@@ -411,7 +411,7 @@ impl HomeWidget {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct WeatherWidgetSettings {
     pub enabled: bool,
@@ -507,6 +507,8 @@ pub struct Preferences {
     /// The drawer grid turns opaque at 70% of its motion, which keeps the animation at 60 fps
     /// on webOS 5 TVs; off, it fades in over the whole motion.
     pub smooth_drawer_fade: bool,
+    /// Opt-in TV compatibility mode for physical keyboards that never send native text commits.
+    pub keyboard_keycode_text: bool,
     pub app_launch_counts: BTreeMap<String, u64>,
     pub greeting_position: WidgetPosition,
     pub weather_position: WidgetPosition,
@@ -547,6 +549,8 @@ pub struct Preferences {
     /// Applied at launch because MSAA is selected when SDL creates the GL window.
     #[serde(deserialize_with = "crate::text_rendering::deserialize")]
     pub text_rendering: crate::text_rendering::TextRendering,
+    /// Applied at launch. None selects the platform default, false forces full redraw.
+    pub partial_redraw: Option<bool>,
     #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize")]
     pub wallpaper_cycle: bool,
     pub wallpaper_gradient: bool,
@@ -554,6 +558,14 @@ pub struct Preferences {
     pub subtle_photo_gradient: bool,
     /// Unix seconds of the last automatic or chosen wallpaper change, for the timed modes.
     pub wallpaper_changed: u64,
+    /// Settings › Control Center › Device Pairing: paired devices may change settings.
+    pub web_access: bool,
+    /// Local-only guest network credentials; never exposed through companion settings.
+    pub guest_wifi: bool,
+    pub guest_wifi_ssid: String,
+    pub guest_wifi_password: String,
+    /// Device Pairing › Full Control, through the TV's remote-app interface.
+    pub tv_remote: bool,
 }
 
 impl Default for Preferences {
@@ -577,6 +589,7 @@ impl Default for Preferences {
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,
             smooth_drawer_fade: true,
+            keyboard_keycode_text: false,
             app_launch_counts: BTreeMap::new(),
             greeting_position: HomeWidget::Greeting.default_position(),
             weather_position: HomeWidget::Weather.default_position(),
@@ -603,15 +616,55 @@ impl Default for Preferences {
             temperature_unit: Unit::Celsius,
             language: Language::En,
             text_rendering: crate::text_rendering::TextRendering::default(),
+            partial_redraw: None,
             wallpaper_cycle: false,
             wallpaper_gradient: true,
             subtle_photo_gradient: false,
             wallpaper_changed: 0,
+            web_access: false,
+            guest_wifi: false,
+            guest_wifi_ssid: String::new(),
+            guest_wifi_password: String::new(),
+            tv_remote: false,
         }
     }
 }
 
 impl Preferences {
+    /// Standard Wi-Fi QR payload. Escape every delimiter, including quotes and backslashes.
+    pub fn guest_wifi_payload(&self) -> Option<String> {
+        let ssid = &self.guest_wifi_ssid;
+        let password = &self.guest_wifi_password;
+        if !self.guest_wifi
+            || ssid.is_empty()
+            || ssid.len() > 32
+            || ssid.chars().any(char::is_control)
+            || (!password.is_empty()
+                && (password.len() < 8
+                    || password.len() > 63
+                    || !password.is_ascii()
+                    || password.chars().any(char::is_control)))
+        {
+            return None;
+        }
+        let escape = |value: &str| {
+            let mut escaped = String::new();
+            for ch in value.chars() {
+                if matches!(ch, '\\' | ';' | ',' | ':' | '"') {
+                    escaped.push('\\');
+                }
+                escaped.push(ch);
+            }
+            escaped
+        };
+        Some(format!(
+            "WIFI:T:{};S:{};P:{};;",
+            if password.is_empty() { "nopass" } else { "WPA" },
+            escape(ssid),
+            escape(password)
+        ))
+    }
+
     pub fn widgets(&self) -> Vec<HomeWidget> {
         HomeWidget::ALL
             .into_iter()
@@ -938,7 +991,7 @@ impl Preferences {
         self.input_names.get(&input.id).map(String::as_str)
     }
 
-    /// The custom name, otherwise the HDMI port or the storage device's name.
+    /// The custom name, otherwise the TV input port or the storage device's name.
     pub fn input_title<'a>(&'a self, input: &'a Input) -> &'a str {
         self.input_name(input).unwrap_or(if input.is_usb_storage() {
             &input.title
@@ -1307,6 +1360,13 @@ pub fn demo_inventory() -> Inventory {
     inventory
 }
 
+/// Shared picker order for the TV and companion. None follows the TV.
+pub const CLOCK_FORMATS: [(Option<bool>, &str); 3] = [
+    (None, "stateAuto"),
+    (Some(false), "hour12"),
+    (Some(true), "hour24"),
+];
+
 /// Regions whose preferred hour cycle is 12-hour (`_preferred` `h`) in CLDR 49 `timeData`, sorted.
 pub(crate) const TWELVE_HOUR_REGIONS: [&str; 99] = [
     "AE", "AG", "AL", "AS", "AU", "BB", "BD", "BH", "BM", "BN", "BO", "BS", "BT", "CA", "CO", "CR",
@@ -1326,7 +1386,7 @@ fn locale_region(tag: &str) -> Option<&str> {
     }
     subtags
         .take_while(|subtag| subtag.len() != 1)
-        .find(|subtag| subtag.len() == 2 && subtag.bytes().all(|b| b.is_ascii_uppercase()))
+        .find(|subtag| subtag.len() == 2 && subtag.bytes().all(|b| b.is_ascii_alphabetic()))
 }
 
 /// The clock format in the TV's `localeInfo` setting: webOS's own 12/24 choice, else the
@@ -1342,5 +1402,9 @@ pub fn tv_hour_24(locale_info: &serde_json::Value) -> Option<bool> {
     let region = ["FMT", "UI"]
         .iter()
         .find_map(|key| locale_region(locales.get(key)?.as_str()?))?;
-    Some(TWELVE_HOUR_REGIONS.binary_search(&region).is_err())
+    Some(
+        TWELVE_HOUR_REGIONS
+            .binary_search(&region.to_ascii_uppercase().as_str())
+            .is_err(),
+    )
 }

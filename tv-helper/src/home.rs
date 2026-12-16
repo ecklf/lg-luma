@@ -107,7 +107,10 @@ pub fn valid_input(id: &str) -> bool {
 /// The installed key filter launches the selected Home target and carries the input policy.
 pub fn filter_source(source: &str, id: &str, input_override: bool) -> Result<String> {
     target(id)?;
-    if source.matches(FILTER_TARGET).count() != 1 || source.matches(FILTER_OVERRIDE).count() != 1 {
+    if [FILTER_TARGET, FILTER_OVERRIDE]
+        .iter()
+        .any(|line| source.matches(line).count() != 1)
+    {
         return Err("home-filter.js has no Home target or input policy line".into());
     }
     Ok(source
@@ -766,7 +769,7 @@ impl<'a, S: System> Home<'a, S> {
             let bytes = system::read(self.system, app.join(name), 16 * 1024 * 1024)?;
             system::write(self.system, format!("{STATE}/{name}"), &bytes, mode)?;
         }
-        // The compositor key filter (early launch, Back/Exit) and the cold-boot loading screen.
+        // The compositor key filter (early launch, Back/Exit), without a boot overlay.
         let source = String::from_utf8(system::read(
             self.system,
             app.join("home-filter.js"),
@@ -775,8 +778,9 @@ impl<'a, S: System> Home<'a, S> {
         .map_err(|e| e.to_string())?;
         let filter = filter_source(&source, &self.id, self.exists(INPUT_FLAG))?;
         system::write(self.system, FILTER, filter.as_bytes(), 0o644)?;
-        let logo = system::read(self.system, app.join("boot-logo.png"), 1024 * 1024)?;
-        system::write(self.system, format!("{STATE}/boot-logo.png"), &logo, 0o644)?;
+        // Retire files copied by the removed compositor loading screen.
+        system::remove(self.system, format!("{STATE}/boot-logo.png"))?;
+        system::remove(self.system, format!("{STATE}/no-loading-screen"))?;
         // Retire the former interpreter script only after both replacement files are available.
         system::remove(self.system, format!("{STATE}/home.cjs"))?;
         Ok(())
@@ -935,13 +939,20 @@ pub fn home_process(
         .and_then(|arg| serde_json::from_str::<Value>(arg).ok());
     native || flutter || (luma && metadata.is_some_and(|m| m["nid"] == id || m["appId"] == id))
 }
+pub(crate) fn release_major(release: &str) -> Option<u32> {
+    release
+        .split("release")
+        .nth(1)?
+        .trim_start()
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
 pub fn method<'a>(release: &str, stock: &Value, id: &str) -> Result<&'a str> {
     target(id)?;
-    let version = release
-        .split("release")
-        .nth(1)
-        .and_then(|s| s.trim_start().split('.').next())
-        .and_then(|s| s.parse::<u32>().ok());
+    let version = release_major(release);
     if matches!(version, Some(10 | 11)) && id == HOME {
         return Ok("manifest");
     }

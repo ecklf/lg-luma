@@ -109,7 +109,7 @@ fn icon_picker_matches_style_row_height_and_sidebar_keeps_only_the_last_three_le
             .iter()
             .filter_map(|draw| match draw {
                 Draw::Text(label, rect, ..)
-                    if rect.x >= 160. && rect.x < 564. && rect.y > 500. && rect.y < 574. =>
+                    if rect.x >= 160. && rect.x < 564. && rect.y > 584. && rect.y < 658. =>
                 {
                     Some(label.as_str())
                 }

@@ -26,11 +26,20 @@ mod input_icon_tests;
 #[path = "glass-home-tests.rs"]
 mod glass_home_tests;
 
+#[path = "control-center-tests.rs"]
+mod control_center_tests;
+
 #[path = "app-sorting-tests.rs"]
 mod app_sorting_tests;
 
 #[path = "app-drawer-tests.rs"]
 mod app_drawer_tests;
+
+#[path = "scroll-input-tests.rs"]
+mod scroll_input_tests;
+
+#[path = "keyboard-input-tests.rs"]
+mod keyboard_input_tests;
 
 #[path = "markets-ui-tests.rs"]
 mod markets_ui_tests;
@@ -566,20 +575,20 @@ fn favorites_stay_inside_their_card_for_drawing_hits_and_wheel() {
     assert_eq!((card.x, card.x + card.w), (60., 1860.));
     // The seventh tile lies beyond the card, so it is neither drawn there nor a target.
     assert!(state.hit_test(&controls(&state), 1880., 880.).is_none());
-    assert!(!state.wheel_scroll(&controls(&state), Some((1880., 880.)), 0, -1));
+    assert!(!state.wheel_scroll(&controls(&state), Some((1880., 880.)), 0., -1.));
     assert_eq!(state.home_scroll, 0.);
     assert_eq!(
         state.hit_test(&controls(&state), 1800., 880.),
         Some(Target::App(favorites[5].clone()))
     );
-    assert!(state.wheel_scroll(&controls(&state), Some((1800., 880.)), 0, -1));
+    assert!(state.wheel_scroll(&controls(&state), Some((1800., 880.)), 0., -1.));
     assert!((state.home_scroll - crate::state::HOME_TILE_PITCH).abs() < 0.01);
     assert_eq!(state.scroll, 0.);
     // After scrolling, the first tile has left the card at the left.
     assert!(state.hit_test(&controls(&state), 40., 880.).is_none());
     let scene = scene(&state);
     assert!(scene.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Clip(Some(rect)) if rect.x == card.x && rect.w == card.w)));
-    assert!(state.wheel_scroll(&scene.controls, Some((200., 880.)), 0, 1));
+    assert!(state.wheel_scroll(&scene.controls, Some((200., 880.)), 0., 1.));
     assert_eq!(state.home_scroll, 0.);
     assert_eq!(state.scroll, 0.);
 }
@@ -606,7 +615,7 @@ fn widening_favorites_does_not_widen_apps_or_unclip_offscreen_rows() {
         state.hit_test(&controls, 100., 600.),
         Some(Target::App("sample".into()))
     );
-    assert!(!state.wheel_scroll(&controls, Some((1860., 600.)), 0, -1));
+    assert!(!state.wheel_scroll(&controls, Some((1860., 600.)), 0., -1.));
     assert_eq!(state.home_scroll, 0.);
     let viewport = state.content_viewport();
     let scroll_limit = controls[0].rect.y + controls[0].rect.h - (viewport.y + viewport.h - 24.);
@@ -1277,7 +1286,7 @@ fn clock_choices_only_highlight_focus_while_preserving_saved_checkmarks() {
     state.focus = Target::Setting(1);
     state.activate();
     state.activate();
-    for index in 0..2 {
+    for index in 0..crate::model::CLOCK_FORMATS.len() {
         state.pointer_focus(Target::Choice(index));
         let scene = scene(&state);
         let highlighted: Vec<_> = scene
@@ -1324,6 +1333,7 @@ fn clock_format_subpage_saves_and_restores_its_parent_row() {
     );
     assert_eq!(state.subpage, Some(crate::state::Subpage::ClockFormat));
     assert_eq!(state.focus, Target::Choice(0));
+    state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert_eq!(state.preferences.clock_hour_24, Some(true));
@@ -1422,7 +1432,7 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
             .iter()
             .any(|c| c.target == Target::Sidebar(crate::state::SYSTEM_SECTION))
     );
-    state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION - 1);
+    state.focus = Target::Sidebar(crate::state::WIDGETS_SECTION);
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     assert_eq!(state.section, crate::state::SYSTEM_SECTION);
@@ -1444,6 +1454,13 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     );
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(crate::state::TV_INPUT_ROW));
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::REMOTE_SHORTCUT_ROW)
+    );
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::Setting(crate::state::MAPPER_CHECK_ROW));
     state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.focus, Target::Setting(5));
     assert_eq!(state.activate(), vec![Effect::Quit]);
@@ -1505,6 +1522,26 @@ fn text_rendering_preferences_default_to_msaa_and_recover_invalid_values() {
         let preferences: Preferences = serde_json::from_value(value).unwrap();
         assert_eq!(preferences.text_rendering, TextRendering::Msaa);
         assert!(!preferences.show_greeting);
+    }
+}
+
+#[test]
+fn partial_redraw_preferences_default_to_auto_and_preserve_explicit_choices() {
+    let legacy: Preferences = serde_json::from_value(json!({"greeting_name": "Ana"})).unwrap();
+    assert_eq!(legacy.partial_redraw, None);
+    for choice in [None, Some(false), Some(true)] {
+        let preferences: Preferences = serde_json::from_value(json!({
+            "partial_redraw": choice,
+            "greeting_name": "Ana",
+        }))
+        .unwrap();
+        let mut state = State::new(preferences);
+        state.preferences.sanitize();
+        let saved = serde_json::to_value(&state.preferences).unwrap();
+        assert_eq!(saved["partial_redraw"], json!(choice));
+        let restored: Preferences = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.partial_redraw, choice);
+        assert_eq!(restored.greeting_name, "Ana");
     }
 }
 
@@ -2195,8 +2232,8 @@ fn language_picker_round_trip_and_scroll_boundary_after_hungarian() {
     state.open(2);
     state.focus = Target::Setting(4);
     state.activate();
-    assert_eq!(state.focus, Target::Choice(14));
-    for _ in 0..13 {
+    assert_eq!(state.focus, Target::Choice(Language::Zh.index()));
+    for _ in Language::De.index()..Language::Zh.index() {
         state.direction(Direction::Up, &controls(&state));
     }
     assert_eq!(state.focus, Target::Choice(Language::De.index()));
@@ -3046,12 +3083,13 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
     }]);
     let saved = serde_json::to_value(&state.preferences).unwrap();
     state.open(2);
-    assert_eq!(SECTION_COUNT, 6);
+    assert_eq!(SECTION_COUNT, 7);
     assert!(
         !controls(&state)
             .iter()
             .any(|control| control.target == Target::Setting(6))
     );
+    state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
     state.direction(Direction::Down, &controls(&state));
@@ -3133,7 +3171,7 @@ fn widgets_are_localized_without_legacy_sidebar_entries() {
                 .iter()
                 .filter(|c| matches!(c.target, Target::Sidebar(_)))
                 .count(),
-            6
+            crate::state::SECTION_COUNT
         );
         assert_eq!(
             page.controls
@@ -3231,7 +3269,7 @@ fn settings_lists_keep_bottom_padding_for_remote_and_wheel_scrolling() {
             .unwrap()
             .rect;
         assert!(rect.y + rect.h <= bottom + 0.01);
-        state.wheel_scroll(&controls(&state), Some((1000., 600.)), 0, -1000);
+        state.wheel_scroll(&controls(&state), Some((1000., 600.)), 0., -1000.);
         let rect = controls(&state)
             .into_iter()
             .find(|c| c.target == last)
@@ -4157,6 +4195,507 @@ fn hovering_corner_controls_keeps_their_geometry_and_does_not_change_pages() {
 }
 
 #[test]
+fn web_access_remote_respects_tv_only_controls() {
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::CONTROL_CENTER_SECTION;
+    state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
+    let rows = controls(&state);
+    let rect = rows.iter().find(|c| c.target == state.focus).unwrap().rect;
+    let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+    assert_eq!(state.hit_test(&rows, x, y), Some(state.focus.clone()));
+    state.web_tap(&rows, x, y);
+    state.web_key("ok", &rows);
+    assert!(state.subpage.is_none());
+    state.activate();
+    assert!(state.web_private());
+    let rows = controls(&state);
+    state.web_key("ok", &rows);
+    assert!(!state.preferences.web_access);
+    state.web_key("home", &rows);
+    assert!(state.web_private());
+    state.preferences.web_access = true;
+    state.preferences.tv_remote = true;
+    assert!(state.web_private());
+    state.tv_remote = crate::tv_remote::Status::Ready;
+    assert!(!state.web_private());
+    assert_eq!(state.focus, Target::WebAccessPair);
+    state.web_key("ok", &rows);
+    assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
+    assert!(state.web_private());
+    state.back();
+    state.back();
+    assert!(!state.web_private());
+    state.web_key("up", &controls(&state));
+    assert_ne!(
+        state.focus,
+        Target::Setting(crate::state::WEB_ACCESS_SETTING)
+    );
+    state.subpage = Some(crate::state::Subpage::Shortcuts);
+    assert!(state.web_private());
+}
+
+#[test]
+fn web_access_settings_pair_first_without_an_empty_devices_label() {
+    use crate::renderer::Draw;
+    let mut state = ready();
+    state.open(2);
+    state.direction(Direction::Down, &controls(&state));
+    state.direction(Direction::Right, &controls(&state));
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::WEB_ACCESS_SETTING)
+    );
+    assert!(state.activate().is_empty());
+    assert_eq!(state.subpage, Some(crate::state::Subpage::WebAccess));
+    assert_eq!(state.focus, Target::WebAccessPair);
+    let rendered = scene(&state);
+    let rows: Vec<_> = rendered
+        .controls
+        .iter()
+        .filter(|row| row.scrollable)
+        .collect();
+    assert_eq!(
+        rows.iter().map(|row| &row.target).collect::<Vec<_>>(),
+        [
+            &Target::WebAccessPair,
+            &Target::WebAccessToggle,
+            &Target::TvRemoteToggle
+        ]
+    );
+    assert!(
+        rows.windows(2)
+            .all(|pair| pair[0].rect.y + pair[0].rect.h <= pair[1].rect.y)
+    );
+    assert!(!rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(label, ..) if label == "No devices paired yet" || label == "webAccessNoDevices")));
+    state.direction(Direction::Up, &rendered.controls);
+    assert_eq!(state.focus, Target::SettingsMenu);
+    state.direction(Direction::Down, &rendered.controls);
+    assert_eq!(state.focus, Target::WebAccessPair);
+    state.direction(Direction::Down, &rendered.controls);
+    assert_eq!(state.focus, Target::WebAccessToggle);
+    assert!(!state.preferences.web_access, "web access is opt-in");
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.preferences.web_access);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(!state.preferences.web_access);
+
+    // Whole-TV control is a separate opt-in below web access.
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::TvRemoteToggle);
+    assert!(!state.preferences.tv_remote, "whole-TV control is opt-in");
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.preferences.tv_remote);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(!state.preferences.tv_remote);
+
+    // Down stops at the last row rather than jumping into the sidebar.
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::TvRemoteToggle);
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessToggle);
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessPair);
+}
+
+#[test]
+fn web_access_settings_pair_list_and_remove_devices() {
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::CONTROL_CENTER_SECTION;
+    state.focus = Target::Setting(crate::state::WEB_ACCESS_SETTING);
+    state.activate();
+
+    // Asking to pair turns web access on and opens the dialog.
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.preferences.web_access);
+    assert!(matches!(state.overlay, Some(Overlay::WebAccessPair)));
+    assert_eq!(state.focus, Target::CloseDialog);
+    state.back();
+    assert!(state.overlay.is_none());
+    assert_eq!(state.focus, Target::WebAccessPair);
+
+    state.update_web_devices(
+        (0..8)
+            .map(|i| {
+                serde_json::from_value(json!({
+                    "id": i.to_string(), "name": format!("Phone {i}"), "hash": "00", "paired": 0
+                }))
+                .unwrap()
+            })
+            .collect(),
+    );
+    let rendered = scene(&state);
+    for label in [
+        "Phone 0",
+        state.preferences.language.t("webRemove"),
+        state.preferences.language.t("webRevokeAll"),
+    ] {
+        assert!(rendered.draw.iter().any(|draw| matches!(draw,
+            crate::renderer::Draw::Text(text, ..) if text == label)));
+    }
+    for target in [Target::WebAccessToggle, Target::TvRemoteToggle] {
+        state.direction(Direction::Down, &controls(&state));
+        assert_eq!(state.focus, target);
+    }
+    for i in 0..8 {
+        state.direction(Direction::Down, &controls(&state));
+        assert_eq!(state.focus, Target::WebAccessDevice(i.to_string()));
+    }
+    assert!(state.activate().is_empty());
+    assert_eq!(state.forget_web_devices, vec![Some("7".to_owned())]);
+    assert_eq!(state.web_devices.len(), 8, "wait for durable revocation");
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::WebAccessRevokeAll);
+    assert!(state.scroll > 0.);
+    for i in (0..8).rev() {
+        state.direction(Direction::Up, &controls(&state));
+        assert_eq!(state.focus, Target::WebAccessDevice(i.to_string()));
+    }
+    for _ in 0..8 {
+        state.direction(Direction::Down, &controls(&state));
+    }
+    assert_eq!(state.focus, Target::WebAccessRevokeAll);
+    state.activate();
+    assert_eq!(state.forget_web_devices.last(), Some(&None));
+    state.update_web_devices(vec![]);
+    assert_eq!(state.focus, Target::WebAccessPair);
+
+    state.direction(Direction::Left, &controls(&state));
+    assert_eq!(state.subpage, None);
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::WEB_ACCESS_SETTING)
+    );
+}
+
+#[test]
+fn web_control_center_switches_preserve_private_preferences() {
+    let mut state = ready();
+    state.preferences.web_access = true;
+    state.preferences.guest_wifi_ssid = "Private guest network".into();
+    state.preferences.guest_wifi_password = "private-password".into();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    settings.guest_wifi = true;
+    settings.tv_remote = true;
+    assert_eq!(
+        state.apply_web_settings(settings.clone()),
+        vec![Effect::Save]
+    );
+    assert!(state.preferences.guest_wifi_payload().is_some());
+    assert!(state.preferences.tv_remote);
+    let listing = crate::web_settings::listing(&settings, &Default::default());
+    assert_eq!(listing["settings"]["web_access"], true);
+    assert_eq!(listing["settings"]["guest_wifi"], true);
+    assert_eq!(listing["labels"]["controlCenter"], "Control Center");
+    let body = listing.to_string();
+    for private in [
+        "guest_wifi_ssid",
+        "guest_wifi_password",
+        "private-password",
+        "Private guest network",
+    ] {
+        assert!(!body.contains(private));
+    }
+    // Disabling either switch retains credentials and the separate whole-TV opt-in.
+    settings.web_access = false;
+    settings.guest_wifi = false;
+    assert_eq!(state.apply_web_settings(settings), vec![Effect::Save]);
+    assert!(!state.preferences.web_access);
+    assert!(!state.preferences.guest_wifi);
+    assert!(state.preferences.tv_remote);
+    assert_eq!(state.preferences.guest_wifi_ssid, "Private guest network");
+    assert_eq!(state.preferences.guest_wifi_password, "private-password");
+}
+
+#[test]
+fn web_settings_apply_like_the_same_choices_on_the_tv() {
+    let mut state = ready();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    assert!(state.apply_web_settings(settings.clone()).is_empty());
+    settings.hour_24 = Some(true);
+    settings.language = crate::i18n::Language::De;
+    settings.wallpaper_cycle = !state.preferences.wallpaper_cycle;
+    assert_eq!(
+        state.apply_web_settings(settings.clone()),
+        vec![Effect::Save]
+    );
+    assert_eq!(state.preferences.clock_hour_24, Some(true));
+    assert_eq!(state.preferences.language, crate::i18n::Language::De);
+    // Turning rotation on starts its timer, as the TV toggle does.
+    assert!(state.preferences.wallpaper_changed > 0);
+    assert_eq!(
+        crate::web_settings::Settings::of(&state.preferences),
+        settings
+    );
+}
+
+#[test]
+fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
+    use crate::model::{AppDrawerStyle, RecentAppsBehavior, WeatherIconStyle};
+    let mut state = ready();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    settings.app_drawer_style = AppDrawerStyle::Minimal;
+    settings.show_drawer_app_names = !settings.show_drawer_app_names;
+    settings.recent_apps_behavior = RecentAppsBehavior::ShortPress;
+    settings.weather_show_location = !settings.weather_show_location;
+    settings.weather_show_icon = !settings.weather_show_icon;
+    settings.weather_icons = WeatherIconStyle::Lucide;
+    // The same cleaning as the TV keyboard; an unknown icon style falls back to the default.
+    settings.greeting_name = "  Max\n ".into();
+    let settings = settings.cleaned();
+    assert_eq!(settings.greeting_name, "Max");
+    assert_eq!(
+        state.apply_web_settings(settings.clone()),
+        vec![Effect::Save]
+    );
+    let preferences = &state.preferences;
+    assert_eq!(preferences.app_drawer_style, AppDrawerStyle::Minimal);
+    assert_eq!(
+        preferences.recent_apps_behavior,
+        RecentAppsBehavior::ShortPress
+    );
+    assert_eq!(preferences.weather_icons, WeatherIconStyle::Lucide);
+    assert_eq!(preferences.greeting_name, "Max");
+    assert_eq!(
+        crate::web_settings::Settings::of(&state.preferences),
+        settings
+    );
+    let mut hidden = crate::web_settings::Settings::of(&state.preferences);
+    hidden.weather_icons = WeatherIconStyle::None;
+    assert_eq!(hidden.cleaned().weather_icons, WeatherIconStyle::default());
+}
+
+#[test]
+fn web_settings_follow_the_tv_gradient_cycle_and_drawer_fade() {
+    let mut state = ready();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    assert!(settings.wallpaper_gradient && !settings.subtle_photo_gradient);
+    settings.smooth_drawer_fade = !settings.smooth_drawer_fade;
+    settings.subtle_photo_gradient = true;
+    // Subtle needs every upload's subtle variant, as when the TV's row reaches it.
+    assert_eq!(
+        state.apply_web_settings(settings.clone()),
+        vec![Effect::Save, Effect::PrepareSubtleWallpapers]
+    );
+    assert!(state.preferences.subtle_photo_gradient);
+    assert_eq!(
+        crate::web_settings::Settings::of(&state.preferences),
+        settings
+    );
+    settings.wallpaper_gradient = false;
+    assert_eq!(state.apply_web_settings(settings), vec![Effect::Save]);
+    assert!(!state.preferences.wallpaper_gradient);
+}
+
+#[test]
+fn web_tv_input_reads_and_toggles_like_the_system_row() {
+    use crate::state::TvInput;
+    let mut state = ready();
+    assert_eq!(state.tv_input, TvInput::Unknown);
+    assert_eq!(
+        state.web_action("tv_input_status"),
+        vec![Effect::TvInput(None)]
+    );
+    assert_eq!(state.tv_input, TvInput::Busy);
+    // A running read or change is not started twice.
+    assert!(state.web_action("tv_input_status").is_empty());
+    assert!(state.web_action("tv_input").is_empty());
+    state.tv_input_response(None, Ok(false));
+    assert!(state.web_action("tv_input_status").is_empty());
+    assert_eq!(
+        state.web_action("tv_input"),
+        vec![Effect::TvInput(Some(true))]
+    );
+    state.tv_input_response(Some(true), Ok(true));
+    assert_eq!(
+        crate::web_settings::TvInputStatus::of(state.tv_input),
+        crate::web_settings::TvInputStatus::On
+    );
+    assert_eq!(
+        state.web_action("tv_input"),
+        vec![Effect::TvInput(Some(false))]
+    );
+}
+
+#[test]
+fn web_weather_size_and_style_move_the_widget_like_the_tv() {
+    use crate::model::HomeWidget;
+    let mut state = ready();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    assert!(!settings.weather_small);
+    settings.weather_small = true;
+    assert_eq!(
+        state.apply_web_settings(settings.clone()),
+        vec![Effect::Save]
+    );
+    assert!(state.preferences.weather_small);
+    // Growing back goes through the TV's relocation: the 2 × 2 widget always fits somewhere.
+    settings.weather_small = false;
+    state.apply_web_settings(settings);
+    assert!(!state.preferences.weather_small);
+    let position = state.preferences.widget_position(HomeWidget::Weather);
+    assert!(
+        state
+            .preferences
+            .can_place_widget(HomeWidget::Weather, position)
+    );
+}
+
+#[test]
+fn web_widgets_list_add_and_configure_further_widgets_like_the_tv() {
+    use crate::model::{HomeWidget, WeatherStyle};
+    use crate::web_settings::{WebWidget, WidgetChange};
+    let mut state = ready();
+    let listed = WebWidget::all(&state.preferences);
+    // The four widgets, plus the next weather, crypto and stocks widget not yet created.
+    let next = HomeWidget::ExtraWeather(0);
+    let entry = listed.iter().find(|entry| entry.widget == next).unwrap();
+    assert!(!entry.present && entry.weather.is_none() && entry.number == 2);
+    // Only that next one can be added, not an arbitrary index.
+    let far = WidgetChange::Add {
+        widget: HomeWidget::ExtraWeather(5),
+        column: 0,
+        row: 2,
+    };
+    assert!(state.apply_web_widget(far).is_empty());
+    assert!(state.preferences.extra_weather.is_empty());
+    let free = (0..crate::model::HOME_GRID_CELLS)
+        .filter_map(crate::model::WidgetPosition::from_cell)
+        .find(|position| {
+            let mut preferences = state.preferences.clone();
+            preferences.prepare_widget(next);
+            preferences.can_place_widget(next, *position)
+        })
+        .unwrap();
+    let add = WidgetChange::Add {
+        widget: next,
+        column: free.column,
+        row: free.row,
+    };
+    assert_eq!(state.apply_web_widget(add), vec![Effect::Save]);
+    assert!(state.preferences.has_widget(next));
+    // Its own settings, through the TV's size and style rules.
+    let config = WidgetChange::Weather {
+        widget: next,
+        unit: crate::weather::Unit::Fahrenheit,
+        style: WeatherStyle::ALL[0],
+        small: true,
+        show_location: false,
+        show_icon: true,
+        icons: crate::model::WeatherIconStyle::Kickstand,
+    };
+    assert_eq!(state.apply_web_widget(config), vec![Effect::Save]);
+    let saved = state.preferences.weather_settings(next);
+    assert!(saved.small && !saved.show_location);
+    assert_eq!(saved.unit, crate::weather::Unit::Fahrenheit);
+    let entry = WebWidget::all(&state.preferences)
+        .into_iter()
+        .find(|entry| entry.widget == next)
+        .unwrap();
+    assert_eq!(
+        (entry.width, entry.height),
+        (1, 1),
+        "the grid shows the real size"
+    );
+    // A place for that widget leaves the first weather widget's place alone.
+    let first = state.preferences.weather_location.clone();
+    let place = crate::weather::Location {
+        name: "Berlin".into(),
+        region: String::new(),
+        country: "Germany".into(),
+        latitude: 52.5,
+        longitude: 13.4,
+    };
+    assert_eq!(
+        state.apply_web_weather_location(next, Some(place.clone())),
+        vec![Effect::Save]
+    );
+    assert_eq!(
+        state.preferences.weather_settings(next).location,
+        Some(place)
+    );
+    assert_eq!(state.preferences.weather_location, first);
+}
+
+#[test]
+fn web_market_widgets_take_checked_symbols_and_known_currencies() {
+    use crate::model::HomeWidget;
+    use crate::web_settings::WidgetChange;
+    let mut state = ready();
+    let market = |symbol: &str, currency: &str| WidgetChange::Market {
+        widget: HomeWidget::Stocks,
+        symbol: symbol.into(),
+        currency: currency.into(),
+    };
+    assert_eq!(
+        state.apply_web_widget(market(" aapl ", "EUR")),
+        vec![Effect::Save]
+    );
+    assert_eq!(state.preferences.stocks.symbol, "AAPL");
+    assert_eq!(state.preferences.stocks.currency, "EUR");
+    assert!(
+        state
+            .apply_web_widget(market("not a symbol!", "EUR"))
+            .is_empty()
+    );
+    assert!(state.apply_web_widget(market("MSFT", "XYZ")).is_empty());
+    assert_eq!(state.preferences.stocks.symbol, "AAPL");
+}
+
+#[test]
+fn web_widget_layout_follows_the_tv_placement_rules() {
+    use crate::model::HomeWidget;
+    use crate::web_settings::WidgetChange;
+    let mut state = ready();
+    // Weather is a 2×1 line below the greeting by default; the 4×1 greeting cannot move onto it.
+    let blocked = WidgetChange::Move {
+        widget: HomeWidget::Greeting,
+        column: 0,
+        row: 1,
+    };
+    assert!(state.apply_web_widget(blocked).is_empty());
+    let moved = WidgetChange::Move {
+        widget: HomeWidget::Greeting,
+        column: 0,
+        row: 3,
+    };
+    assert_eq!(state.apply_web_widget(moved), vec![Effect::Save]);
+    assert_eq!(state.preferences.greeting_position.row, 3);
+    // Off the grid, then back where it fits; removing keeps configuration.
+    let remove = WidgetChange::Remove {
+        widget: HomeWidget::Weather,
+    };
+    assert_eq!(state.apply_web_widget(remove), vec![Effect::Save]);
+    assert!(!state.preferences.has_widget(HomeWidget::Weather));
+    let outside = WidgetChange::Add {
+        widget: HomeWidget::Weather,
+        column: 5,
+        row: 0,
+    };
+    assert!(
+        state.apply_web_widget(outside).is_empty(),
+        "a 2-wide widget cannot start in column 6"
+    );
+    let add = WidgetChange::Add {
+        widget: HomeWidget::Weather,
+        column: 0,
+        row: 0,
+    };
+    assert_eq!(state.apply_web_widget(add), vec![Effect::Save]);
+    assert!(state.preferences.has_widget(HomeWidget::Weather));
+    assert_eq!(
+        state.apply_web_widget(WidgetChange::Reset),
+        vec![Effect::Save]
+    );
+    assert_eq!(
+        state.preferences.greeting_position,
+        HomeWidget::Greeting.default_position()
+    );
+}
+
+#[test]
 fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
     use crate::renderer::Draw;
     let mut state = ready();
@@ -4282,6 +4821,7 @@ fn the_clock_follows_the_tv_region_before_the_language() {
         |fmt: &str, ui: &str| json!({"clock": "locale", "locales": {"FMT": fmt, "UI": ui}});
     assert_eq!(tv_hour_24(&locales("en-GB", "de-DE")), Some(true));
     assert_eq!(tv_hour_24(&locales("en-US", "en-US")), Some(false));
+    assert_eq!(tv_hour_24(&locales("en-us", "de-DE")), Some(false));
     assert_eq!(
         tv_hour_24(&locales("en-AU", "de-DE")),
         Some(false),
@@ -4423,7 +4963,7 @@ fn the_clock_follows_the_tv_region_before_the_language() {
     assert!(!state.dirty);
     assert!(!state.hour_24_clock(), "last known TV 12h is preserved");
 
-    // Header clock, Clock subpage value, and ClockFormat focus all use the runtime TV value.
+    // The header uses the TV value while the picker distinguishes Auto from an override.
     state.preferences.language = Language::En;
     state.tv_clock_response(Some(true));
     let home = scene(&state);
@@ -4438,20 +4978,27 @@ fn the_clock_follows_the_tv_region_before_the_language() {
     assert_eq!(state.subpage, Some(crate::state::Subpage::Clock));
     assert!(scene(&state).draw.iter().any(|draw| matches!(
         draw,
-        crate::renderer::Draw::Text(text, ..) if text == "24-hour"
+        crate::renderer::Draw::Text(text, ..) if text == "Auto"
     )));
     state.activate();
     assert_eq!(state.subpage, Some(crate::state::Subpage::ClockFormat));
-    assert_eq!(state.focus, Target::Choice(1));
+    assert_eq!(state.focus, Target::Choice(0));
 
     // Choosing 12-hour in Settings stores Some(false) in `clock_hour_24` and beats the TV value.
-    state.direction(Direction::Up, &controls(&state));
+    state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.activate(), vec![Effect::Save]);
     assert_eq!(state.preferences.clock_hour_24, Some(false));
     assert!(!state.hour_24_clock(), "chosen 12h beats TV 24h");
     let saved = serde_json::to_value(&state.preferences).unwrap();
     assert_eq!(saved.get("clock_hour_24"), Some(&json!(false)));
     assert!(saved.get("hour_24").is_none());
+
+    state.activate();
+    assert_eq!(state.focus, Target::Choice(1));
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.preferences.clock_hour_24, None);
+    assert!(state.hour_24_clock());
 
     // A saved choice beats any TV value without marking dirty.
     state.preferences.clock_hour_24 = Some(true);
@@ -4462,84 +5009,30 @@ fn the_clock_follows_the_tv_region_before_the_language() {
 }
 
 #[test]
-fn tv_clock_refresh_prefers_file_and_hides_clock_only_while_startup_ls2_is_pending() {
+fn clock_refresh_only_waits_on_first_automatic_read() {
     use std::time::{Duration, Instant};
-
-    let t0 = Instant::now();
+    let now = Instant::now();
     let mut refresh = crate::TvClockRefresh::default();
-    let mut read_called = false;
-    assert_eq!(
-        refresh.refresh(false, None, None, t0, || {
-            read_called = true;
-            Some(true)
-        }),
-        (None, false, false),
-        "desktop never reads the TV file or requests LS2"
+    assert!(refresh.request(true, false, now));
+    assert!(refresh.pending(now));
+    assert!(!refresh.request(true, false, now));
+    assert!(refresh.request(true, true, now + Duration::from_secs(1)));
+    assert!(
+        !refresh.pending(now + Duration::from_secs(2)),
+        "focus must not extend the deadline"
     );
-    assert!(!read_called);
-    assert_eq!(
-        refresh.refresh(true, Some(false), None, t0, || {
-            read_called = true;
-            Some(true)
-        }),
-        (None, false, false),
-        "saved choice skips TV file and LS2"
+    assert!(!refresh.request(false, true, now));
+    assert!(
+        refresh.request(true, false, now),
+        "returning to Auto refreshes immediately"
     );
-    assert!(!read_called);
-
-    // Synchronous file hit avoids LS2 and never hides the clock; foreground re-read picks up changes.
-    assert_eq!(
-        refresh.refresh(true, None, None, t0, || Some(true)),
-        (Some(true), false, false)
-    );
-    assert_eq!(
-        refresh.refresh(true, None, Some(true), t0, || Some(false)),
-        (Some(false), false, false)
-    );
-
-    // File miss on startup queues one LS2 request and hides the header clock until reply.
-    let mut fallback = crate::TvClockRefresh::default();
-    assert_eq!(
-        fallback.refresh(true, None, None, t0, || None),
-        (None, true, true)
-    );
-    assert_eq!(
-        fallback.refresh(true, None, None, t0 + Duration::from_millis(100), || None),
-        (None, false, true),
-        "at most one LS2 request in flight"
-    );
-    fallback.completed();
-    assert!(!fallback.expired(t0 + Duration::from_secs(5)));
-    assert_eq!(
-        fallback.refresh(true, None, None, t0 + Duration::from_secs(6), || None),
-        (None, true, false),
-        "later foreground return re-requests without blanking an already-shown clock"
-    );
-    fallback.completed();
-    assert_eq!(
-        fallback.refresh(true, Some(true), None, t0 + Duration::from_secs(7), || None),
-        (None, false, false)
-    );
-
-    // If startup LS2 stalls past 2 s, the hide timeout expires once while keeping in_flight.
-    let mut slow = crate::TvClockRefresh::default();
-    assert_eq!(
-        slow.refresh(true, None, None, t0, || None),
-        (None, true, true)
-    );
-    assert!(!slow.expired(t0 + Duration::from_millis(1999)));
-    assert!(slow.expired(t0 + Duration::from_secs(2)));
-    assert!(!slow.expired(t0 + Duration::from_secs(3)));
-    assert_eq!(
-        slow.refresh(true, None, None, t0 + Duration::from_secs(3), || None),
-        (None, false, false),
-        "still in flight after hide timeout until reply completes"
-    );
-    slow.completed();
-    assert_eq!(
-        slow.refresh(true, None, None, t0 + Duration::from_secs(4), || None),
-        (None, true, false)
-    );
+    assert!(!refresh.pending(now));
+    let mut fast = crate::TvClockRefresh::default();
+    assert!(fast.request(true, false, now));
+    fast.completed();
+    assert!(!fast.pending(now));
+    assert!(fast.request(true, true, now));
+    assert!(!fast.pending(now));
 }
 
 #[test]
@@ -4600,4 +5093,98 @@ fn header_hides_clock_text_only_while_startup_tv_clock_fallback_is_pending() {
             .iter()
             .any(|draw| matches!(draw, Draw::Text(text, ..) if text == &label_12))
     );
+}
+
+#[test]
+fn remote_shortcut_uses_the_same_picker_and_worker_for_tv_and_web() {
+    use crate::state::{REMOTE_SHORTCUT_ROW, SYSTEM_SECTION, Subpage};
+    let mut state = ready();
+    assert!(state.shortcut_due().is_none());
+    state.open(2);
+    state.section = SYSTEM_SECTION;
+    let read = Effect::Shortcut("status".into());
+    assert_eq!(
+        state.shortcut_due(),
+        Some(Effect::Shortcut("status".into()))
+    );
+    assert!(state.shortcut_due().is_none());
+    assert!(state.web_action("shortcut_home").is_empty());
+    state.shortcut_response(Ok("red".into()));
+    state.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
+    assert_eq!(state.activate(), vec![read]);
+    assert_eq!(state.subpage, Some(Subpage::RemoteShortcut));
+    assert_eq!(state.focus, Target::Choice(1));
+    assert!(state.activate().is_empty());
+    state.shortcut_response(Ok("red".into()));
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.activate(), vec![Effect::Shortcut("green".into())]);
+    state.shortcut_response(Ok("conflict".into()));
+    assert_eq!(state.shortcut, "conflict");
+    assert!(state.web_action("shortcut_home").is_empty());
+    assert_eq!(
+        state.web_action("shortcut_off"),
+        vec![Effect::Shortcut("off".into())]
+    );
+    state.shortcut_response(Err("offline".into()));
+    assert_eq!(state.shortcut, "unavailable");
+    state.back();
+    assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+}
+
+#[test]
+fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
+    use crate::state::{REMOTE_SHORTCUT_ROW, SYSTEM_SECTION, Subpage};
+    let mut s = ready();
+    s.open(2);
+    s.section = SYSTEM_SECTION;
+    s.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
+    for mouse in [false, true] {
+        s.shortcut_response(Ok("blue".into()));
+        let request = if mouse {
+            s.context_click()
+        } else {
+            s.direction(Direction::Right, &controls(&s))
+        };
+        assert_eq!(request, vec![Effect::Shortcut("status".into())]);
+        assert_eq!(s.subpage, Some(Subpage::RemoteShortcut));
+        assert_eq!(s.focus, Target::Choice(4));
+        s.back();
+        assert_eq!(s.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+    }
+}
+
+#[test]
+fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
+    use crate::state::{MAPPER_CHECK_ROW, SYSTEM_SECTION, Subpage};
+    let mut s = ready();
+    s.open(2);
+    s.section = SYSTEM_SECTION;
+    s.focus = Target::Setting(MAPPER_CHECK_ROW);
+    assert!(s.web_action("mapper_pause-both").is_empty());
+    assert_eq!(
+        s.direction(Direction::Right, &controls(&s)),
+        vec![Effect::Mapper("diagnose".into())]
+    );
+    assert_eq!(s.subpage, Some(Subpage::MapperCheck));
+    assert!(s.web_action("mapper_restore").is_empty());
+    for code in ["clear", "blocked", "inuse", "unavailable"] {
+        s.mapper_response(Ok(code.into()));
+        assert!(s.web_action("mapper_pause-both").is_empty());
+        assert!(!controls(&s).iter().any(|c| c.target == Target::Choice(1)));
+    }
+    s.mapper_response(Ok("both".into()));
+    assert!(s.web_action("mapper_pause-python").is_empty());
+    assert!(s.web_action("mapper_restore").is_empty());
+    s.direction(Direction::Down, &controls(&s));
+    assert_eq!(s.activate(), vec![Effect::Mapper("pause-both".into())]);
+    assert_eq!(s.focus, Target::Choice(0));
+    assert!(s.activate().is_empty());
+    s.mapper_response(Ok("paused".into()));
+    assert_eq!(
+        s.web_action("mapper_restore"),
+        vec![Effect::Mapper("restore".into())]
+    );
+    assert!(s.web_action("mapper_restore").is_empty());
+    s.back();
+    assert_eq!(s.focus, Target::Setting(MAPPER_CHECK_ROW));
 }

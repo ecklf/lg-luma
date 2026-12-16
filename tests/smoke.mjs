@@ -87,10 +87,10 @@ try {
     }
     return state;
   };
-  const manageApps = 'settings,down,enter';
-  const backgroundsPage = 'settings,down,down,down,enter';
-  const widgetsPage = 'settings,down,down,down,down,enter';
-  const systemPage = 'settings,down,down,down,down,down,right';
+  const manageApps = 'settings,down,down,enter';
+  const backgroundsPage = 'settings,down,down,down,down,enter';
+  const widgetsPage = 'settings,down,down,down,down,down,enter';
+  const systemPage = 'settings,down,down,down,down,down,down,right';
   const home = await scenario('home', 'home', ['--time', '2026-10-21T20:41:00+02:00']);
   assert.deepEqual(home.focus, { App: 'netflix' });
   assert.ok(!home.ui_text.includes('Favorites'));
@@ -133,19 +133,19 @@ try {
     [
       'corner-focus-gles',
       'home,up,right,right,enter',
-      { left: 1564, top: 154, width: 252, height: 32 },
+      { left: 1682, top: 142, width: 56, height: 56 },
       { LUMA_GLES: '1' },
     ],
     [
       'corner-focus-analytic-gles',
       'home,up,right,right,enter',
-      { left: 1564, top: 154, width: 252, height: 32 },
+      { left: 1682, top: 142, width: 56, height: 56 },
       { LUMA_GLES: '1', LUMA_MSAA: '0' },
     ],
     [
       'corner-device-focus-fallback',
-      'home,up,right,right,enter,down',
-      { left: 1564, top: 238, width: 252, height: 32 },
+      'home,up,right,right,enter,right',
+      { left: 1778, top: 150, width: 40, height: 40 },
       { LUMA_GLASS: '0' },
     ],
     [
@@ -156,9 +156,13 @@ try {
     ],
   ]) {
     const focused = await scenario(name, script, [], 90, environment);
-    assert.ok(
-      focused.ui_text.includes(name.startsWith('corner-') ? 'Impostazioni launcher' : 'Generale'),
-    );
+    if (name.startsWith('corner-')) {
+      assert.equal(focused.modal, true);
+      assert.ok(!focused.ui_text.includes('Launcher'));
+      assert.ok(!focused.ui_text.includes('Impostazioni'));
+    } else {
+      assert.ok(focused.ui_text.includes('Generale'));
+    }
     const { data } = await sharp(path.join(out, `${name}.png`))
       .extract(label)
       .removeAlpha()
@@ -199,18 +203,18 @@ try {
   assert.ok(!inputMenu.ui_text.some((value) => value.includes('Connected')));
   const clockMenu = await scenario('clock-menu', 'home,up,right,right,enter');
   assert.equal(clockMenu.modal, true);
-  assert.ok(clockMenu.ui_text.includes('Launcher settings'));
-  assert.ok(clockMenu.ui_text.includes('Device settings'));
+  assert.ok(!clockMenu.ui_text.includes('Launcher'));
+  assert.ok(!clockMenu.ui_text.includes('Settings'));
   for (const [name, environment] of [
     ['control-center-gles', { LUMA_GLES: '1' }],
     ['control-center-fallback', { LUMA_GLASS: '0' }],
   ]) {
-    const center = await scenario(name, 'home,up,right,right,enter,down', [], 90, environment);
+    const center = await scenario(name, 'home,up,right,right,enter,right', [], 90, environment);
     assert.equal(center.modal, true);
     assert.equal(center.focus, 'TvSettings');
     assert.equal(center.render.capture.glass_backdrop_sampling, name.endsWith('gles'));
-    assert.ok(center.ui_text.includes('Launcher settings'));
-    assert.ok(center.ui_text.includes('Device settings'));
+    assert.ok(!center.ui_text.includes('Launcher'));
+    assert.ok(!center.ui_text.includes('Settings'));
   }
   const originalPreferences = await fs.readFile(preferences, 'utf8');
   for (const [index, name, fill] of [
@@ -236,10 +240,10 @@ try {
     assert.equal(center.render.capture.glass_backdrop_sampling, true);
     if (name === 'light') {
       // Sample an empty interior area of the unselected TV control. On white,
-      // adaptive absorption must still leave room for readable white labels.
+      // adaptive absorption must still leave room for readable white icons.
       const { data } = await sharp(path.join(out, 'glass-light.png'))
         .resize(1920, 1080)
-        .extract({ left: 1780, top: 264, width: 8, height: 8 })
+        .extract({ left: 1770, top: 166, width: 6, height: 6 })
         .removeAlpha()
         .raw()
         .toBuffer({ resolveWithObject: true });
@@ -392,7 +396,7 @@ try {
   assert.equal(clock.focus, 'ClockFormat');
   assert.ok(clock.ui_text.includes('Clock format'));
   assert.ok(clock.ui_text.includes('Time format'));
-  const inputsPage = 'settings,down,down,enter';
+  const inputsPage = 'settings,down,down,down,enter';
   const inputs = await scenario('inputs-page', inputsPage);
   assert.equal(inputs.subpage, null);
   assert.deepEqual(inputs.focus, { InputMode: 'com.webos.app.hdmi1' });
@@ -470,7 +474,7 @@ try {
   for (const [name, script] of [
     ['home-artwork-only', 'home'],
     ['drawer-artwork-only', 'apps'],
-    ['app-settings-artwork-only', 'settings,down,enter'],
+    ['app-settings-artwork-only', 'settings,down,down,enter'],
   ]) {
     const artwork = await scenario(name, script);
     assert.ok(!artwork.ui_text.includes('Netflix'));
@@ -501,8 +505,16 @@ try {
   assert.equal(withSeconds.preferences.hour_24, undefined);
   const clockFocus = await scenario('clock-format-focus', `${clockEditor},enter,down`);
   assert.equal(clockFocus.subpage, 'ClockFormat');
+  for (const label of ['Auto', '12-hour', '24-hour']) assert.ok(clockFocus.ui_text.includes(label));
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
-  const system = await scenario('system-settings', `${systemPage},down,down,down,down,down`);
+  const remoteButton = `${systemPage},down,down,down,down,down`;
+  const remotePicker = await scenario('remote-button', `${remoteButton},right,down,enter`);
+  assert.equal(remotePicker.subpage, 'RemoteShortcut');
+  assert.deepEqual(remotePicker.focus, { Choice: 1 });
+  assert.ok(remotePicker.ui_text.includes('Netflix'));
+  const mapperCheck = await scenario('mapper-check', `${remoteButton},down,right`);
+  assert.equal(mapperCheck.subpage, 'MapperCheck');
+  const system = await scenario('system-settings', `${remoteButton},down,down`);
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -510,7 +522,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${systemPage},down,down,down,down,down,down,enter`;
+  const attributionPage = `${remoteButton},down,down,down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');
@@ -808,6 +820,35 @@ try {
   );
   assert.equal(clearedGreeting.preferences.greeting_name, '');
   assert.ok(clearedGreeting.ui_text.includes('Good morning.'));
+  await fs.writeFile(
+    preferences,
+    JSON.stringify({
+      web_access: true,
+      guest_wifi: true,
+      guest_wifi_ssid: 'Luma Guest',
+      guest_wifi_password: 'sample-password',
+      reduced_motion: true,
+    }),
+  );
+  const controlCenterPage = 'settings,down,right';
+  const controlCenter = await scenario('control-center', controlCenterPage);
+  assert.deepEqual(controlCenter.focus, { Setting: 17 });
+  assert.ok(controlCenter.ui_text.includes('Device Pairing'));
+  const controlMenu = 'home,up,right,right,enter';
+  const tiles = await scenario('control-center-tiles', controlMenu);
+  assert.ok(!tiles.ui_text.includes('Guest Wi-Fi'));
+  assert.ok(!tiles.ui_text.includes('Device Pairing'));
+  const wifi = await scenario('guest-wifi-dialog', `${controlMenu},down,enter`);
+  assert.equal(wifi.focus, 'CloseDialog');
+  assert.ok(wifi.ui_text.includes('Luma Guest'));
+  assert.ok(!wifi.ui_text.includes('sample-password'));
+  assert.ok(!wifi.ui_text.some((label) => label.startsWith('WIFI:T:')));
+  const wifiBack = await scenario('guest-wifi-back', `${controlMenu},down,enter,back`);
+  assert.equal(wifiBack.focus, 'GuestWifiShortcut');
+  assert.equal(wifiBack.page, 'Home');
+  const wifiSettings = await scenario('guest-wifi-settings', `${controlCenterPage},down,enter`);
+  assert.equal(wifiSettings.subpage, 'GuestWifi');
+  assert.ok(wifiSettings.ui_text.includes('Network name'));
   console.log(
     'Native smoke checks passed: rendering/alpha, navigation, persistence, SDL pointer input, DPI-aware glyphs, 4K capture and presentation profiling.',
   );

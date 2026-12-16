@@ -7,10 +7,10 @@ use crate::{
     },
     renderer::{Color, Draw, TextStyle, WHITE},
     state::{
-        APPS_COLUMNS, APPS_SECTION, Control, DRAWER_NAME_HEIGHT, DRAWER_NAME_TOP,
-        HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH, INPUTS_SECTION, KEYS,
-        Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW, Target, TextField,
-        TvInput, WIDGETS_SECTION,
+        APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
+        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH,
+        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::{self, Unit},
 };
@@ -330,6 +330,7 @@ fn wallpaper_upload(out: &mut Scene, state: &State, assets: &Assets) {
         state,
         assets,
         state.wallpaper_upload.as_ref(),
+        None,
         Companion {
             title: "uploadWallpaper",
             keep_open: "wallpaperUploadKeepOpen",
@@ -340,12 +341,119 @@ fn wallpaper_upload(out: &mut Scene, state: &State, assets: &Assets) {
     );
 }
 
+fn guest_wifi_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let preferences = &state.preferences;
+    let editing = state.text_input_active();
+    let ssid = if editing && state.keyboard_field == TextField::GuestWifiSsid {
+        state.editing_display()
+    } else {
+        preferences.guest_wifi_ssid.clone()
+    };
+    let password = if editing && state.keyboard_field == TextField::GuestWifiPassword {
+        state.editing_display()
+    } else if preferences.guest_wifi_password.is_empty() {
+        language.t("guestWifiOpen").to_owned()
+    } else {
+        "••••••••".to_owned()
+    };
+    for (position, (target, key, icon, value)) in [
+        (
+            Target::GuestWifiToggle,
+            "guestWifi",
+            "wifi",
+            language.t(if preferences.guest_wifi {
+                "stateOn"
+            } else {
+                "stateOff"
+            }),
+        ),
+        (
+            Target::GuestWifiSsid,
+            "guestWifiSsid",
+            "wifi",
+            ssid.as_str(),
+        ),
+        (
+            Target::GuestWifiPassword,
+            "guestWifiPassword",
+            "eye-off",
+            password.as_str(),
+        ),
+        (Target::GuestWifiClearPassword, "guestWifiOpen", "wifi", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target,
+                rect: Rect::new(
+                    640.,
+                    164.8 + position as f32 * 84. - state.scroll,
+                    1120.,
+                    72.,
+                ),
+                title: language.t(key),
+                icon: Some(icon),
+                value: Some(value),
+                description: None,
+                selected: false,
+                chevron: false,
+            },
+        );
+    }
+    out.text(
+        language.t("guestWifiHint"),
+        Rect::new(664., 540. - state.scroll, 1040., 180.),
+        text(21., 450, -0.02).leading(1.5),
+        c(0xffffff, 0.73),
+        false,
+    );
+}
+
+fn web_access_pair(out: &mut Scene, state: &State, assets: &Assets) {
+    let session = state.web_access_pairing.as_ref().map(|result| {
+        result
+            .as_ref()
+            .map(|pairing| pairing.session.clone())
+            .map_err(Clone::clone)
+    });
+    let pin = match &state.web_access_pairing {
+        Some(Ok(pairing)) => Some(format!("{} {}", &pairing.pin[..3], &pairing.pin[3..])),
+        _ => None,
+    };
+    companion(
+        out,
+        state,
+        assets,
+        session.as_ref(),
+        pin.as_deref(),
+        Companion {
+            title: "webAccessPairTitle",
+            keep_open: "webAccessPin",
+            private: "webAccessPrivate",
+            error: if matches!(&state.web_access_pairing, Some(Err(error)) if error == crate::web_access::LOCKED)
+            {
+                "webAccessLocked"
+            } else {
+                "webAccessError"
+            },
+            starting: "webAccessStarting",
+        },
+    );
+}
+
 fn tile_editor(out: &mut Scene, state: &State, assets: &Assets) {
     companion(
         out,
         state,
         assets,
         state.tile_editor.as_ref(),
+        None,
         Companion {
             title: "editTilesElsewhere",
             keep_open: "tileEditorKeepOpen",
@@ -362,9 +470,11 @@ fn companion(
     state: &State,
     assets: &Assets,
     session: Option<&Result<crate::companion::Session, String>>,
+    pin: Option<&str>,
     strings: Companion,
 ) {
     let language = state.preferences.language;
+    let guest_wifi = matches!(state.overlay, Some(Overlay::GuestWifi { .. }));
     let panel = Rect::new(520., 144., 880., 816.);
     out.modal = Some(panel);
     out.shadow(panel, 24., 40., 12., 0.3);
@@ -446,13 +556,27 @@ fn companion(
             );
             out.icon(assets, "luma-mark", mark, WHITE);
             out.text(
-                language.t("wallpaperUploadBrowser"),
+                language.t(if guest_wifi {
+                    "guestWifiSsid"
+                } else {
+                    "wallpaperUploadBrowser"
+                }),
                 Rect::new(604., 670., 712., 32.),
                 text(19., 400, 0.).leading(1.5),
                 c(0xffffff, 0.65),
                 true,
             );
-            let display_url = session.url.trim_end_matches('/');
+            // A fragment (the pairing PIN) is for the QR code only.
+            let display_url = if guest_wifi {
+                state.preferences.guest_wifi_ssid.as_str()
+            } else {
+                session
+                    .url
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches('/')
+            };
             out.text(
                 display_url,
                 Rect::new(568., 716., 784., 36.),
@@ -460,20 +584,33 @@ fn companion(
                 WHITE,
                 true,
             );
-            out.text(
-                language.t(strings.keep_open),
-                Rect::new(604., 766., 712., 52.),
-                text(16., 400, 0.).leading(1.4),
-                c(0xffffff, 0.75),
-                true,
-            );
-            out.text(
-                language.t(strings.private),
-                Rect::new(604., 820., 712., 22.),
-                text(15., 400, 0.),
-                c(0xffffff, 0.5),
-                true,
-            );
+            if let Some(pin) = pin {
+                let line = language.format(strings.keep_open, &[("pin", pin)]);
+                out.text(
+                    &line,
+                    Rect::new(604., 762., 712., 48.),
+                    text(34., 650, 0.08),
+                    WHITE,
+                    true,
+                );
+            } else {
+                out.text(
+                    language.t(strings.keep_open),
+                    Rect::new(604., 766., 712., if guest_wifi { 76. } else { 52. }),
+                    text(16., 400, 0.).leading(1.4),
+                    c(0xffffff, 0.75),
+                    true,
+                );
+            }
+            if !guest_wifi {
+                out.text(
+                    language.t(strings.private),
+                    Rect::new(604., 820., 712., 22.),
+                    text(15., 400, 0.),
+                    c(0xffffff, 0.5),
+                    true,
+                );
+            }
         }
         result => {
             let key = if result.is_some() {
@@ -565,7 +702,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     match state.page {
         Page::Home => home(&mut out, state, assets, now),
         Page::Apps => library(&mut out, state, assets, now),
-        Page::Settings => settings(&mut out, state, assets),
+        Page::Settings => settings(&mut out, state, assets, now),
     }
     if let Some(error) = &state.error
         && !state.inventory.apps.is_empty()
@@ -619,7 +756,9 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         | Overlay::WidgetCatalog { .. }
         | Overlay::Keyboard
         | Overlay::WallpaperUpload
-        | Overlay::TileEditor),
+        | Overlay::TileEditor
+        | Overlay::WebAccessPair
+        | Overlay::GuestWifi { .. }),
     ) = &state.overlay
     {
         let anchor = match overlay {
@@ -660,7 +799,23 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             Overlay::Keyboard => keyboard(&mut out, state, assets),
             Overlay::WallpaperUpload => wallpaper_upload(&mut out, state, assets),
             Overlay::TileEditor => tile_editor(&mut out, state, assets),
+            Overlay::WebAccessPair => web_access_pair(&mut out, state, assets),
+            Overlay::GuestWifi { session } => companion(
+                &mut out,
+                state,
+                assets,
+                Some(&Ok(session.clone())),
+                None,
+                Companion {
+                    title: "guestWifi",
+                    keep_open: "guestWifiShareHint",
+                    private: "",
+                    error: "guestWifiInvalid",
+                    starting: "guestWifiInvalid",
+                },
+            ),
             Overlay::SystemKeyboard
+            | Overlay::HardwareKeyboard
             | Overlay::Recents { .. }
             | Overlay::Inputs
             | Overlay::Settings => {}
@@ -807,42 +962,53 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     if matches!(state.overlay, Some(Overlay::Settings)) {
         // Independent floating controls, not nested glass inside a glass panel.
-        let panel = Rect::new(1496., 132., 340., 156.);
+        let shortcuts = state.control_center_targets();
+        let columns = crate::state::CONTROL_CENTER_COLUMNS;
+        let tile_columns = crate::state::CONTROL_CENTER_TILE_COLUMNS;
+        let cell = crate::state::CONTROL_CENTER_CELL;
+        let gap = crate::state::CONTROL_CENTER_GAP;
+        let pitch = cell + gap;
+        let width = columns as f32 * pitch - gap;
+        let count = shortcuts.len();
+        let rows = count.div_ceil(tile_columns);
+        let panel = Rect::new(1836. - width, 132., width, rows as f32 * pitch - gap);
         out.controls.clear();
         out.modal = Some(panel);
-        for (index, (target, label, icon)) in [
-            (
-                Target::LumaSettings,
-                language.t("launcherSettings"),
-                "luma-mark",
-            ),
-            (Target::TvSettings, language.t("deviceSettings"), "settings"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let rect = Rect::new(panel.x, panel.y + index as f32 * 84., panel.w, 72.);
-            out.shadow(rect, 28., 24., 8., 0.24);
+        for (index, target) in shortcuts.into_iter().enumerate() {
+            let row_items = (count - index / tile_columns * tile_columns).min(tile_columns);
+            let column = columns - row_items + index % tile_columns;
+            let rect = Rect::new(
+                panel.x + column as f32 * pitch,
+                panel.y + (index / tile_columns) as f32 * pitch,
+                cell,
+                cell,
+            );
             let focused = state.focus == target;
+            out.shadow(rect, cell / 2., 24., 8., 0.24);
             out.draw.push(Draw::Glass(
                 rect,
-                28.,
+                cell / 2.,
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
             let foreground = if focused { c(0x242424, 1.) } else { WHITE };
+            let (icon, size) = match target {
+                // The Luma source has more optical padding than the line icons.
+                Target::LumaSettings => ("luma-mark", 56.),
+                Target::TvSettings => ("settings", 40.),
+                Target::PairingShortcut => ("link", 40.),
+                Target::GuestWifiShortcut => ("guest-wifi", 40.),
+                _ => unreachable!(),
+            };
             out.icon(
                 assets,
                 icon,
-                Rect::new(rect.x + 20., rect.y + 22., 28., 28.),
+                Rect::new(
+                    rect.x + (cell - size) / 2.,
+                    rect.y + (cell - size) / 2.,
+                    size,
+                    size,
+                ),
                 foreground,
-            );
-            let (label, style) = assets.fit_line(label, text(22., 550, -0.02), rect.w - 88., 18.);
-            out.text(
-                label,
-                Rect::new(rect.x + 68., rect.y + 22., rect.w - 88., 32.),
-                style,
-                foreground,
-                false,
             );
             out.control(target, rect, false);
         }
@@ -1140,6 +1306,40 @@ fn favorite_badge(out: &mut Scene, assets: &Assets, card: Rect, color: Color) {
 
 /// Shared card artwork for Home, Apps and Recents. Curated vectors always take
 /// precedence over installed artwork, with the same relative logo proportions.
+/// App tiles per companion page sheet, laid out on the authored 1920×1080 surface.
+pub const SHEET_COLUMNS: usize = 5;
+pub const SHEET_TILES: usize = 25;
+pub const SHEET_TILE: (f32, f32) = (360., 202.5);
+const SHEET_ORIGIN: (f32, f32) = (24., 24.);
+const SHEET_PITCH: (f32, f32) = (376., 210.);
+
+pub fn sheet_rect(index: usize) -> Rect {
+    let (column, row) = (index % SHEET_COLUMNS, index / SHEET_COLUMNS);
+    Rect::new(
+        SHEET_ORIGIN.0 + column as f32 * SHEET_PITCH.0,
+        SHEET_ORIGIN.1 + row as f32 * SHEET_PITCH.1,
+        SHEET_TILE.0,
+        SHEET_TILE.1,
+    )
+}
+
+/// App faces exactly as the TV draws them, in one picture the companion page cuts tiles from.
+pub fn app_sheet(state: &State, assets: &Assets, apps: &[&App]) -> Scene {
+    let mut out = Scene::new();
+    out.shape(Rect::new(0., 0., 1920., 1080.), 0., c(0x1c1f22, 1.));
+    for (index, app) in apps.iter().take(SHEET_TILES).enumerate() {
+        app_face(
+            &mut out,
+            assets,
+            app,
+            sheet_rect(index),
+            state.preferences.language,
+            19.2,
+        );
+    }
+    out
+}
+
 fn app_face(
     out: &mut Scene,
     assets: &Assets,
@@ -2239,7 +2439,37 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
 }
 
 /// The existing System status card owns the only update action.
-fn update_value(state: &State) -> String {
+/// The update card's title key in Settings › System.
+pub fn update_title(state: &State) -> &'static str {
+    if matches!(state.update, crate::update::InstallStatus::Failed(_)) {
+        "updateError"
+    } else if state.available_update.is_some() {
+        "updateAvailable"
+    } else {
+        match state.update_status {
+            crate::update::Status::Unchecked => "checkForUpdates",
+            crate::update::Status::Checking => "checkingUpdates",
+            crate::update::Status::Checked => "latestVersionInstalled",
+            crate::update::Status::Failed => "updateCheckFailed",
+        }
+    }
+}
+
+/// The installed version, and the newest one when an update is available.
+pub fn update_detail(state: &State, assets: &Assets) -> String {
+    let language = state.preferences.language;
+    if let Some(latest) = &state.available_update {
+        language.format(
+            "updateVersions",
+            &[("current", assets.version.trim()), ("latest", latest)],
+        )
+    } else {
+        language.format("currentVersion", &[("current", assets.version.trim())])
+    }
+}
+
+/// The update action's label: check again, install, or the running step.
+pub fn update_value(state: &State) -> String {
     use crate::update::{InstallStatus, Status};
     let language = state.preferences.language;
     match &state.update {
@@ -2746,11 +2976,16 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
         Rect::new(664.2, y + 21.2, 21.6, 21.6),
         c(0xeeeeee, 0.73),
     );
+    let query_text = if state.hardware_editing() && state.keyboard_field == TextField::Location {
+        state.editing_display()
+    } else {
+        state.weather.query.clone()
+    };
     out.text(
-        if state.weather.query.is_empty() {
+        if query_text.is_empty() {
             language.t("cityPostcode")
         } else {
-            &state.weather.query
+            &query_text
         },
         Rect::new(699.4, y + 20.9, 950., 24.),
         text(18.4, 400, -0.02),
@@ -2889,8 +3124,8 @@ fn attributions(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
-fn settings(out: &mut Scene, state: &State, assets: &Assets) {
-    settings_content(out, state, assets);
+fn settings(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
+    settings_content(out, state, assets, now);
     settings_sidebar(out, state, assets);
 }
 
@@ -2904,6 +3139,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "system",
             "apps",
             "inputs",
+            "controlCenter",
         ][index];
         let label = language.t(key);
         let rect = Rect::new(160., 164.8 + position as f32 * 84., 403.2, 72.);
@@ -2984,12 +3220,16 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Weather) => language.t("weather"),
                 Some(Subpage::Shortcuts) => language.t("shortcuts"),
                 Some(Subpage::Clock) => language.t("clock"),
+                Some(Subpage::MapperCheck) => language.t("mapperCheck"),
+                Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
                 Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
+                Some(Subpage::WebAccess) => language.t("webAccess"),
+                Some(Subpage::GuestWifi) => language.t("guestWifi"),
                 Some(Subpage::Attributions) => language.t("attributions"),
                 _ => "",
             };
@@ -3059,7 +3299,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
-fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
+fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let language = state.preferences.language;
     let s = state.scroll;
     if let Some(subpage) = &state.subpage {
@@ -3075,6 +3315,8 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 | Subpage::Shortcuts
                 | Subpage::Greeting
                 | Subpage::Clock
+                | Subpage::WebAccess
+                | Subpage::GuestWifi
                 | Subpage::AppDrawer
                 | Subpage::WidgetPosition(_)
         ) {
@@ -3088,6 +3330,8 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 Subpage::Shortcuts => shortcut_settings(out, state, assets),
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
+                Subpage::WebAccess => web_access_settings(out, state, assets, now),
+                Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [
                         (
@@ -3173,10 +3417,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     )
                 })
                 .collect(),
-            Subpage::ClockFormat => vec![
-                (language.t("hour12"), None, !state.hour_24_clock()),
-                (language.t("hour24"), None, state.hour_24_clock()),
-            ],
+            Subpage::ClockFormat => crate::model::CLOCK_FORMATS
+                .into_iter()
+                .map(|(value, key)| {
+                    (
+                        language.t(key),
+                        None,
+                        state.preferences.clock_hour_24 == value,
+                    )
+                })
+                .collect(),
             Subpage::TimeFormat => vec![
                 ("HH:MM", None, !state.preferences.show_seconds),
                 ("HH:MM:SS", None, state.preferences.show_seconds),
@@ -3244,11 +3494,24 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
             | Subpage::Shortcuts
             | Subpage::Greeting
             | Subpage::Clock
+            | Subpage::WebAccess
+            | Subpage::GuestWifi
             | Subpage::AppDrawer
             | Subpage::Market(_) => {
                 unreachable!()
             }
             Subpage::WidgetPosition(_) => unreachable!(),
+            Subpage::MapperCheck => {
+                let mut choices = vec![(language.t("mapperCheck"), None, false)];
+                if let Some((_, key)) = state.mapper_action() {
+                    choices.push((language.t(key), None, false));
+                }
+                choices
+            }
+            Subpage::RemoteShortcut => crate::web_settings::SHORTCUT_OPTIONS
+                .iter()
+                .map(|&(key, label)| (language.t(label), None, state.shortcut == key))
+                .collect(),
             Subpage::Language => Language::ALL
                 .into_iter()
                 .map(|option| (option.name(), None, option == language))
@@ -3294,8 +3557,71 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 })
                 .collect(),
         };
+        let mut top = 164.8;
+        if *subpage == Subpage::MapperCheck {
+            let message = match state.mapper.as_str() {
+                "live-python" => "Magic Mapper (Python)",
+                "live-inputhook" => "LG Input Hook",
+                "live-both" => "Magic Mapper (Python) + LG Input Hook",
+                "clear" => language.t("mapperClear"),
+                "python" => language.t("mapperPython"),
+                "inputhook" => language.t("mapperInputHook"),
+                "both" => language.t("mapperBoth"),
+                "paused" => language.t("mapperPaused"),
+                "blocked" => language.t("mapperBlocked"),
+                "inuse" => language.t("mapperInUse"),
+                "unavailable" => language.t("shortcutUnavailable"),
+                _ => "…",
+            };
+            let style = text(22., 500, -0.02).leading(1.4);
+            for line in [
+                Some(message),
+                state
+                    .mapper
+                    .starts_with("live-")
+                    .then(|| language.t("mapperSession")),
+                state.mapper_action().map(|_| language.t("mapperRestart")),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let height = assets.lines(line, style, 1080.) as f32 * 32.;
+                out.text(
+                    line,
+                    Rect::new(640., top - s, 1080., height),
+                    style,
+                    c(0xeeeeee, 0.9),
+                    false,
+                );
+                top += height + 22.;
+            }
+        }
+        if *subpage == Subpage::RemoteShortcut {
+            let help = match state.shortcut.as_str() {
+                "inactive" => language.t("shortcutInactive"),
+                "blocked" => language.t("shortcutBlocked"),
+                "conflict" => language.t("shortcutConflict"),
+                "unavailable" => language.t("shortcutUnavailable"),
+                "busy" | "unknown" => "…",
+                _ => language.t("remoteShortcutHelp"),
+            };
+            out.text(
+                help,
+                Rect::new(640., top - s, 1120., 60.),
+                text(20.8, 450, -0.02).leading(1.4),
+                c(0xeeeeee, 0.8),
+                false,
+            );
+            top += 68.;
+        }
         for (index, (title, description, selected)) in options.into_iter().enumerate() {
-            let h = if description.is_some() { 90.7 } else { 72. };
+            let h = if *subpage == Subpage::RemoteShortcut {
+                60.
+            } else if description.is_some() {
+                90.7
+            } else {
+                72.
+            };
             let icon = if matches!(subpage, Subpage::InputIcons(_)) && index > 0 {
                 Some(format!("input-{}", crate::model::INPUT_ICONS[index - 1].0))
             } else {
@@ -3307,7 +3633,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 assets,
                 Row {
                     target: Target::Choice(index),
-                    rect: Rect::new(640., 164.8 + index as f32 * (h + 12.) - s, 1120., h),
+                    rect: Rect::new(640., top + index as f32 * (h + 12.) - s, 1120., h),
                     title,
                     icon: icon.as_deref(),
                     value: None,
@@ -3578,21 +3904,45 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 x += width + 20.;
             }
         }
+        CONTROL_CENTER_SECTION => {
+            for (position, (target, key, icon, enabled)) in [
+                (
+                    Target::Setting(crate::state::WEB_ACCESS_SETTING),
+                    "webAccess",
+                    "link",
+                    state.preferences.web_access,
+                ),
+                (
+                    Target::GuestWifiSettings,
+                    "guestWifi",
+                    "wifi",
+                    state.preferences.guest_wifi,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                row(
+                    out,
+                    state,
+                    assets,
+                    Row {
+                        target,
+                        rect: Rect::new(640., 164.8 + position as f32 * 84. - s, 1120., 72.),
+                        title: language.t(key),
+                        icon: Some(icon),
+                        value: Some(language.t(if enabled { "stateOn" } else { "stateOff" })),
+                        description: None,
+                        selected: false,
+                        chevron: true,
+                    },
+                );
+            }
+        }
         SYSTEM_SECTION => {
             let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
-            let title = if matches!(state.update, crate::update::InstallStatus::Failed(_)) {
-                "updateError"
-            } else if state.available_update.is_some() {
-                "updateAvailable"
-            } else {
-                match state.update_status {
-                    crate::update::Status::Unchecked => "checkForUpdates",
-                    crate::update::Status::Checking => "checkingUpdates",
-                    crate::update::Status::Checked => "latestVersionInstalled",
-                    crate::update::Status::Failed => "updateCheckFailed",
-                }
-            };
+            let title = update_title(state);
             settings_surface(out, rect, 20.);
             out.text(
                 language.t(title),
@@ -3602,14 +3952,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                 false,
             );
             out.text(
-                if let Some(latest) = &state.available_update {
-                    language.format(
-                        "updateVersions",
-                        &[("current", assets.version.trim()), ("latest", latest)],
-                    )
-                } else {
-                    language.format("currentVersion", &[("current", assets.version.trim())])
-                },
+                update_detail(state, assets),
                 Rect::new(rect.x + 24.2, rect.y + 74., rect.w - 48.4, 32.),
                 text(20.8, 450, -0.02).leading(1.4),
                 c(0xeeeeee, 0.73),
@@ -3670,6 +4013,26 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                     },
                     false,
                 ),
+                (
+                    crate::state::REMOTE_SHORTCUT_ROW,
+                    language.t("remoteShortcut"),
+                    "tv",
+                    match state.shortcut.as_str() {
+                        "unknown" | "busy" => Some("…"),
+                        key => crate::web_settings::SHORTCUT_OPTIONS
+                            .iter()
+                            .find(|&&(v, _)| v == key)
+                            .map(|&(_, label)| language.t(label)),
+                    },
+                    true,
+                ),
+                (
+                    crate::state::MAPPER_CHECK_ROW,
+                    language.t("mapperCheck"),
+                    "refresh",
+                    None,
+                    true,
+                ),
                 (5, language.t("quitApp"), "power", None, false),
                 (16, language.t("attributions"), "copyright", None, false),
             ]
@@ -3689,12 +4052,12 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                         rect: Rect::new(
                             640.,
                             408.8
-                                + position as f32 * 84.
+                                + position as f32 * 72.
                                 + if position > 0 { 16. } else { 0. }
-                                + if position > 3 { 16. } else { 0. }
+                                + if position > 5 { 16. } else { 0. }
                                 - s,
                             1120.,
-                            72.,
+                            60.,
                         ),
                         title,
                         icon: Some(icon),
@@ -3986,7 +4349,7 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
     let config = crate::markets::settings(&state.preferences, kind);
     let editing = state.text_input_active() && state.keyboard_field == TextField::Market(kind);
     let draft = if editing {
-        format!("{}|", state.editing_text())
+        state.editing_display()
     } else {
         config.symbol.clone()
     };
@@ -4077,7 +4440,7 @@ fn greeting_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let editing = state.text_input_active() && state.keyboard_field == TextField::GreetingName;
     let value = if editing {
-        format!("{}|", state.editing_text())
+        state.editing_display()
     } else {
         state.preferences.greeting_name.clone()
     };
@@ -4129,10 +4492,10 @@ fn clock_settings(out: &mut Scene, state: &State, assets: &Assets) {
         (
             Target::ClockFormat,
             "clockFormat",
-            language.t(if state.hour_24_clock() {
-                "hour24"
-            } else {
-                "hour12"
+            language.t(match state.preferences.clock_hour_24 {
+                None => "stateAuto",
+                Some(true) => "hour24",
+                Some(false) => "hour12",
             }),
         ),
         (
@@ -4171,7 +4534,7 @@ fn input_name_rows(out: &mut Scene, state: &State, assets: &Assets, id: &str, y:
     let custom = state.preferences.input_names.get(id);
     let editing = state.text_input_active() && state.keyboard_field == TextField::InputName;
     let description = if editing {
-        format!("{}|", state.input_name)
+        state.editing_display()
     } else {
         custom
             .cloned()
@@ -4253,6 +4616,129 @@ fn settings_surface(out: &mut Scene, rect: Rect, radius: f32) {
     out.glass(rect, radius);
 }
 
+fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
+    let language = state.preferences.language;
+    let s = state.scroll;
+    row(
+        out,
+        state,
+        assets,
+        Row {
+            target: Target::WebAccessPair,
+            rect: Rect::new(640., 164.8 - s, 1120., 72.),
+            title: language.t("webAccessPair"),
+            icon: Some("arrow"),
+            value: None,
+            description: None,
+            selected: false,
+            chevron: false,
+        },
+    );
+    row(
+        out,
+        state,
+        assets,
+        Row {
+            target: Target::WebAccessToggle,
+            rect: Rect::new(640., 248.8 - s, 1120., 90.7),
+            title: language.t("webAccessToggle"),
+            icon: Some("globe"),
+            value: Some(language.t(if state.preferences.web_access {
+                "stateOn"
+            } else {
+                "stateOff"
+            })),
+            description: Some(language.t("webAccessToggleHint")),
+            selected: false,
+            chevron: false,
+        },
+    );
+    row(
+        out,
+        state,
+        assets,
+        Row {
+            target: Target::TvRemoteToggle,
+            rect: Rect::new(640., 351.5 - s, 1120., 90.7),
+            title: language.t("webTvRemote"),
+            icon: Some("remote-control"),
+            value: Some(language.t(if state.preferences.tv_remote {
+                match state.tv_remote {
+                    crate::tv_remote::Status::Confirm => "webTvRemoteConfirm",
+                    crate::tv_remote::Status::Denied => "webTvRemoteDenied",
+                    crate::tv_remote::Status::Unavailable => "webTvRemoteUnavailable",
+                    _ => "stateOn",
+                }
+            } else {
+                "stateOff"
+            })),
+            description: Some(language.t("webTvRemoteHint")),
+            selected: false,
+            chevron: false,
+        },
+    );
+    let timestamp = |seconds: u64| {
+        let Ok(at) = OffsetDateTime::from_unix_timestamp(seconds as i64) else {
+            return "?".to_owned();
+        };
+        let at = at.to_offset(now.offset());
+        format!("{} {:02}:{:02}", at.date(), at.hour(), at.minute())
+    };
+    for (index, device) in state.web_devices.iter().enumerate() {
+        let seen = device.last_seen.max(device.paired);
+        let details = language.format(
+            "webDeviceDetails",
+            &[
+                ("paired", &timestamp(device.paired)),
+                ("seen", &timestamp(seen)),
+                (
+                    "ip",
+                    &device
+                        .last_ip
+                        .map_or_else(|| "-".to_owned(), |ip| ip.to_string()),
+                ),
+            ],
+        );
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target: Target::WebAccessDevice(device.id.clone()),
+                rect: Rect::new(640., 474.2 + index as f32 * 102.7 - s, 1120., 90.7),
+                title: &device.name,
+                icon: Some("circle-minus"),
+                value: Some(language.t("webRemove")),
+                description: Some(&details),
+                selected: false,
+                chevron: false,
+            },
+        );
+    }
+    if !state.web_devices.is_empty() {
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target: Target::WebAccessRevokeAll,
+                rect: Rect::new(
+                    640.,
+                    486.2 + state.web_devices.len() as f32 * 102.7 - s,
+                    1120.,
+                    72.,
+                ),
+                title: language.t("webRevokeAll"),
+                icon: Some("circle-minus"),
+                value: None,
+                description: None,
+                selected: false,
+                chevron: false,
+            },
+        );
+    }
+}
+
 fn shortcut_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let tiles = &state.preferences.custom_tiles;
@@ -4328,7 +4814,7 @@ fn shorten(text: &str) -> String {
 }
 
 /// A custom name such as "PS5" can choose the icon; otherwise the TV's label.
-fn input_icon(input: &Input, custom: Option<&str>) -> &'static str {
+pub fn input_icon(input: &Input, custom: Option<&str>) -> &'static str {
     if input.is_usb_storage() {
         return "usb";
     }
@@ -4997,6 +5483,8 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::Location => language.t("cityPostcode"),
             TextField::InputName => language.t("inputName"),
             TextField::GreetingName => language.t("name"),
+            TextField::GuestWifiSsid => language.t("guestWifiSsid"),
+            TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
             TextField::Apps => language.t("findApp"),
         },
@@ -5019,7 +5507,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         c(0xeeeeee, 0.73),
     );
     out.text(
-        format!("{}|", state.editing_text()),
+        state.editing_display(),
         Rect::new(446., 406., 1058., 25.),
         text(20.8, 400, -0.02),
         WHITE,
@@ -5385,7 +5873,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::Text(label, rect, style, color, _)
-                            if (rect.y - 524.3).abs() < 0.001 =>
+                            if (rect.y - 608.3).abs() < 0.001 =>
                         {
                             Some((label, rect, style, color))
                         }
@@ -5403,7 +5891,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::TintedImage(_, rect, _, _, color)
-                            if (rect.y - 527.8).abs() < 0.001 =>
+                            if (rect.y - 611.8).abs() < 0.001 =>
                         {
                             assert_eq!(color, parts[0].3);
                             Some(rect)
@@ -5434,7 +5922,7 @@ mod tests {
             let label = language.t("uploadWallpaper");
             let label_width = assets.width(label, text(20.8, 550, -0.02));
             let mut scene = Scene::new();
-            settings(&mut scene, &state, &assets);
+            settings(&mut scene, &state, &assets, OffsetDateTime::UNIX_EPOCH);
             let button = scene
                 .controls
                 .iter()
@@ -5465,7 +5953,7 @@ mod tests {
         for enabled in [false, true] {
             state.preferences.wallpaper_cycle = enabled;
             let mut scene = Scene::new();
-            settings(&mut scene, &state, &assets);
+            settings(&mut scene, &state, &assets, OffsetDateTime::UNIX_EPOCH);
             let button = scene
                 .controls
                 .iter()

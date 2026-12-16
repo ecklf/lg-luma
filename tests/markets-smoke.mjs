@@ -128,7 +128,7 @@ async function scenario(name, script = 'home', mock = true) {
   assert.equal((await sharp(screenshot).stats()).channels[3].min, 255);
   return state;
 }
-const grid = 'settings,down,down,down,down,enter';
+const grid = 'settings,down,down,down,down,down,enter';
 try {
   if (process.env.LUMA_SMOKE_SKIP_BUILD !== '1')
     await run('cargo', ['build', '--locked', '--package', 'luma']);

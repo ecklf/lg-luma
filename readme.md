@@ -2,7 +2,7 @@
 
 A native launcher for rooted LG webOS TVs, inspired by Apple TV.
 
-https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
+https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 <details>
 <summary>Screenshots</summary>
@@ -30,13 +30,17 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 
 ## Features
 
-- Customizable app drawer with optional names beneath selected non-favorite apps (General → App drawer → App names, off by default), input icons and recent app switching.
-- Left/right navigation wraps between the first and last app in favorites and the app drawer.
-- Movable greeting, weather, stock and crypto widgets.
-- Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
-- Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
-- Midnight background and custom uploads, with optional rotation.
-- Webhook shortcuts and 16 interface languages.
+- Keep your favorite apps up front, with a customizable app drawer and recent app switching.
+- Personalize Home with movable greeting, weather, stock and crypto widgets.
+- Use your own photos as backgrounds, with automatic rotation.
+- [Open Luma with a spare remote button](#remote-button-shortcut-experimental).
+- Give TV inputs custom names and icons.
+- [Pair a phone or computer](#device-pairing-web-access) to:
+  - Configure launcher settings remotely.
+  - Take full control of your TV.
+- [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
+
+Available in 18 interface languages, including Ukrainian.
 
 ## Compatibility
 
@@ -178,7 +182,7 @@ No custom repository needs to be added manually.
 On your computer, replace `TV_IP`:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.14.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.17.0_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -270,9 +274,10 @@ On webOS 5/6, Home takeover preserves the TV's input policy. An experimental
 [power-on and Back/Exit policy](#optional-power-on-and-backexit-policy-webos-56) can open Luma
 instead of the last input; tested on webOS 5.6.2 only, not verified on webOS 24.
 
-Until Luma's window opens in a cold boot, the key filter shows a loading screen in LG's compositor:
-Luma's mark on black and, after 2 s, a spinner. It ends as soon as an app is in front, on any key,
-or after 90 s.
+The key filter does not draw a boot logo or spinner. LG controls the boot display until Luma's
+window opens. After updating an existing takeover installation, rerun the updated package's
+`home.sh enable` to replace the copied filter, then reboot to clear its old compositor context.
+The former `loading-screen` command is no longer available.
 
 </details>
 
@@ -324,6 +329,60 @@ last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also r
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
 
+### Remote button shortcut (experimental)
+
+Open **Settings → System → Open Luma with** on the TV or a paired device. Choose a color
+or a spare app button to open Luma with one press. Choose **Off** to restore the usual action
+before uninstalling Luma. This leaves your Home button and Home screen settings alone.
+
+The shortcut requires Homebrew Channel with root access. Luma can run it on its own and
+restore it at boot. If native Magic Mapper is already set up, Luma asks it to manage the
+button alongside your other mappings. Choose another button if one is already in use.
+Turn the shortcut off before setting up Magic Mapper for the first time, then select it again.
+
+If another app controls the remote, select **Check for other mappers** in System.
+The check looks for Python Magic Mapper processes, LG Input Hook’s session marker and
+both apps’ startup scripts. If no startup script is present, fully restart the TV to end
+the current session.
+**Disable at startup** saves those scripts and disables all their mappings at the next
+full TV restart. Standby is insufficient. After restarting, choose your button in Luma.
+
+To switch back, turn off the shortcut. If you also set up native Magic Mapper, stop it
+in its settings. Stopping alone leaves its startup script installed. To keep your saved
+mappings, move its `z-magic-mapper` script from `/var/lib/webosbrew/init.d/` to a safe
+location outside that folder using a root shell. Do this only for the native script.
+Run the check again, choose **Restore at startup**, then fully restart the TV.
+Do not restore the Python app's startup script after replacing the app with its native version.
+
+#### Test other buttons from a root shell
+
+On an LG C3 (webOS 10.3.1), `replace-both red` opened Luma from simulated presses on
+both Bluetooth and infrared input devices, including three rapid relaunches. On webOS 10,
+the helper waits for a new Luma process to reach 3.2 seconds of uptime before requesting
+another launch. If another app takes focus during the wait, the helper drops the request.
+
+Stop any other remapper first. Run one of these commands from Luma's installation directory.
+
+```sh
+cd /media/developer/apps/usr/palm/applications/com.ecklf.luma
+./luma-helper shortcut replace netflix
+```
+
+Wait for `Luma shortcut ready`, then press **Netflix**. Check that Back, volume and navigation
+still work. Press Ctrl+C to restore the button. The command makes no permanent changes.
+
+- `replace netflix` takes exclusive control of the Bluetooth Magic Remote. It sends the other
+  buttons back to the TV. To use the infrared receiver instead, try `replace-ir netflix`.
+- Use `replace-both netflix` for Bluetooth and infrared together. The Bluetooth input is
+  required. The helper also listens to infrared when the receiver is available.
+- Replacement supports all 54 Magic Mapper button names, including `netflix`, `prime`, `disney`,
+  `lg-channels`, `rakuten`, `sling`, `guide`, `home`, `red`, `green`, `yellow` and `blue`.
+  Run `./luma-helper shortcut buttons` for the full list. Button codes vary by remote.
+  Leave Home unmapped if you use Home Chooser or Home takeover.
+- To keep the original action, try `./luma-helper shortcut hold blue`. Hold a color button
+  for at least one second, then release it. This mode listens without taking control.
+  The current app still receives the press.
+
 ### LG Input Hook Method
 
 You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/), configure an Execute action with this one-line command:
@@ -338,13 +397,26 @@ Test on a spare button first. Disable the mapping in Input Hook to restore norma
 
 ### TV Input Method
 
-Turn on **Settings → System → Show as TV input** to open Luma from LG's input picker,
-just like HDMI or Live TV. Select Luma there and, where supported, use the TV's last-input
-startup option to return to Luma when the TV turns on without Home takeover. Startup support
-depends on your TV's firmware.
+1. Turn on **Settings → System → Show as TV input**.
+2. Select **Luma** in LG’s input picker.
+3. To start in Luma, choose **Last Input** in the TV’s startup settings if available.
+4. Switch to HDMI or Live TV before turning this feature off.
 
-This does not automatically change Home Auto Launch, the selected input, or power-on settings.
-Select HDMI or Live TV before turning the feature off.
+## Feature setup
+
+### Device Pairing (web access)
+
+1. On the TV, open **Settings → Control Center → Device Pairing → Pair a device**.
+2. On trusted Wi-Fi, scan the QR code or open the shown address and enter the PIN.
+3. Tap **Remote** to control Luma or **Settings** to customize it.
+4. To control other apps, enable **Full Control** in **Device Pairing** and approve it on the TV.
+
+### Control Center and guest Wi-Fi
+
+1. On the TV, open **Settings → Control Center → Guest Wi-Fi**.
+2. Enter your guest network name and password, then enable sharing.
+3. Select the top-right clock, then **Guest Wi-Fi** to display the QR code.
+4. Have guests scan the code to join your network.
 
 ## Development
 
@@ -366,7 +438,7 @@ checksum-pinned SDL-webOS library; both downloads are cached under `.build/`.
 Output:
 
 ```text
-dist/com.ecklf.luma_3.14.0_arm.ipk
+dist/com.ecklf.luma_3.17.0_arm.ipk
 dist/sha256sums
 dist/repo.json
 dist/app-icon-large.png

@@ -248,6 +248,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
+
+[[package]]
 name = "khronos_api"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -290,18 +296,20 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "luma"
-version = "3.14.0"
+version = "3.17.0"
 dependencies = [
  "getrandom",
  "gl",
  "if-addrs",
  "image",
+ "jpeg-encoder",
  "libc",
  "luma-tv-helper",
  "luma-vector-geometry",
  "owned_ttf_parser",
  "qrcodegen",
  "ring",
+ "rustls",
  "sdl2",
  "serde",
  "serde_json",
@@ -314,6 +322,7 @@ name = "luma-tv-helper"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "magic-mapper-webos",
  "serde",
  "serde_json",
 ]
@@ -366,6 +375,28 @@ dependencies = [
  "float_next_after",
  "lyon_path",
  "num-traits",
+]
+
+[[package]]
+name = "magic-mapper-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e47b810f5e5bc380bfec3ba4f139d466f3323db3280a603e5b90a0e731817aea"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magic-mapper-webos"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1909604bb4e16ca7eb17ac0a6a5a3e02fb2026cae5025527b545bd91bcea5949"
+dependencies = [
+ "libc",
+ "magic-mapper-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

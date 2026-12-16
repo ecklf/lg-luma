@@ -1,6 +1,6 @@
 {
   "name": "lg-luma",
-  "version": "3.14.0",
+  "version": "3.17.0",
   "private": true,
   "description": "A modern, remote-first webOS launcher.",
   "license": "MIT",
@@ -15,7 +15,8 @@
     "build": "sh tools/build-webos.sh",
     "package": "pnpm assets && pnpm build && node tools/package.mjs && node tools/repository.mjs",
     "deploy": "pnpm run package && node tools/deploy.mjs",
-    "test": "pnpm test:release && pnpm test:home && pnpm test:icons && pnpm test:wallpapers && pnpm test:tiles && cargo test --locked --workspace --all-features",
+    "test": "pnpm test:release && pnpm test:home && pnpm test:icons && pnpm test:wallpapers && pnpm test:tiles && pnpm test:web && cargo test --locked --workspace --all-features",
+    "test:web": "node --test tests/web-settings.test.mjs",
     "test:release": "node --test tests/release.test.mjs tests/sdk.test.mjs tests/ci-deps.test.mjs",
     "test:home": "node --test tests/self-update.test.mjs tests/home-wrapper.test.mjs tests/home-filter.test.mjs && cargo test --locked -p luma-tv-helper",
     "test:icons": "node --test tests/brand-assets.test.mjs tests/weather-assets.test.mjs",
