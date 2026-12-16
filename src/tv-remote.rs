@@ -701,11 +701,11 @@ impl Socket {
         let mut socket = Self {
             reader: BufReader::new(stream),
         };
-        // The on-device gateway can reject an absent Origin with 1008 "invalid origin".
-        // Use the opaque origin for this native client; registration still requires consent.
+        // The C5/webOS 26 gateway blocks absent and null local origins but explicitly
+        // allows http://localhost. Registration still requires the owner's consent.
         write!(
             socket.reader.get_mut(),
-            "GET {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: null\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+            "GET {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
             base64(&key)
         )
         .map_err(|e| e.to_string())?;

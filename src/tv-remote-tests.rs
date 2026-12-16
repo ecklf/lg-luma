@@ -89,7 +89,10 @@ fn socket_round_trips_text_with_a_server() {
         }
         assert!(request.starts_with("GET /path HTTP/1.1\r\n"));
         assert!(request.contains("Upgrade: websocket"));
-        assert_eq!(request.matches("\r\nOrigin: null\r\n").count(), 1);
+        assert_eq!(
+            request.matches("\r\nOrigin: http://localhost\r\n").count(),
+            1
+        );
         stream
             .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
             .unwrap();
@@ -208,7 +211,8 @@ fn accept(listener: &TcpListener) -> (std::net::TcpStream, BufReader<std::net::T
     (stream, reader)
 }
 
-/// Reject missing, duplicated or browser-derived origins on control and pointer upgrades.
+/// Require the explicit local origin on control and pointer upgrades, including TLS.
+/// The C5/webOS 26 gateway rejects null origins from local clients.
 fn expect_native_origin(reader: &mut impl BufRead) {
     let mut origins = Vec::new();
     loop {
@@ -221,7 +225,7 @@ fn expect_native_origin(reader: &mut impl BufRead) {
             origins.push(line);
         }
     }
-    assert_eq!(origins, ["Origin: null\r\n"]);
+    assert_eq!(origins, ["Origin: http://localhost\r\n"]);
 }
 
 /// One masked client frame, as text.
