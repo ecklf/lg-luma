@@ -759,6 +759,7 @@ function choiceControl(label, name, choices, value, onChange) {
     const option = create('option', '', choice.label);
     option.value = JSON.stringify(choice.value);
     option.selected = choice === current;
+    option.disabled = choice.disabled === true;
     select.append(option);
   }
   select.addEventListener('change', () => onChange(JSON.parse(select.value)));
@@ -856,6 +857,7 @@ function runAction(action) {
       message(error.message, true);
     }
   });
+  return queue;
 }
 
 /* ---------- Undo ---------- */
@@ -936,6 +938,99 @@ function homeScreenGuide() {
   return card;
 }
 
+let shortcutAsked = false;
+
+function shortcutSection() {
+  const { labels, choices, system } = state;
+  const value = system.shortcut;
+  if (tab === 'system' && system.mapper !== 'busy' && value === 'unknown' && !shortcutAsked) {
+    shortcutAsked = true;
+    // A failed read can be retried on the next settings poll.
+    runAction('shortcut_status').finally(() => {
+      shortcutAsked = false;
+    });
+  }
+  const busy = value === 'unknown' || value === 'busy' || system.mapper === 'busy';
+  const notice = {
+    conflict: labels.shortcutConflict,
+    blocked: labels.shortcutBlocked,
+    inactive: labels.shortcutInactive,
+    unavailable: labels.shortcutUnavailable,
+  }[value];
+  // A denied update does not tell us the previous selection. Keep Off available
+  // as a real change, even when it is the first choice in the list.
+  const options = choices.shortcut.some((option) => option.value === value)
+    ? choices.shortcut
+    : [{ value, label: '…', disabled: true }, ...choices.shortcut];
+  const row = choiceControl(labels.remoteShortcut, 'shortcut', options, value, (button) => {
+    select.disabled = true;
+    runAction(`shortcut_${button}`).finally(() => {
+      select.disabled = false;
+    });
+  });
+  const select = row.querySelector('select');
+  select.disabled = busy;
+  const help = create('p', 'hint', labels.remoteShortcutHelp);
+  help.id = 'shortcut-help';
+  select.setAttribute('aria-describedby', help.id);
+  if (!notice) return group(null, row, help);
+  const warning = create('p', 'hint', notice);
+  warning.id = 'shortcut-notice';
+  warning.setAttribute('role', 'alert');
+  select.setAttribute('aria-describedby', `${warning.id} ${help.id}`);
+  return group(null, row, warning, help);
+}
+
+function mapperSection() {
+  const { labels: l, system } = state;
+  const status = system.mapper;
+  const notice = {
+    'live-python': `Magic Mapper (Python) · ${l.mapperSession}`,
+    'live-inputhook': `LG Input Hook · ${l.mapperSession}`,
+    'live-both': `Magic Mapper (Python) + LG Input Hook · ${l.mapperSession}`,
+    clear: l.mapperClear,
+    python: l.mapperPython,
+    inputhook: l.mapperInputHook,
+    both: l.mapperBoth,
+    paused: l.mapperPaused,
+    blocked: l.mapperBlocked,
+    inuse: l.mapperInUse,
+    unavailable: l.shortcutUnavailable,
+    busy: '…',
+  }[status];
+  const buttons = [];
+  function action(label, command) {
+    const button = create('button', 'row action-row', label);
+    button.type = 'button';
+    button.disabled = status === 'busy' || ['unknown', 'busy'].includes(system.shortcut);
+    button.addEventListener('click', () => {
+      if (command !== 'mapper_diagnose' && !confirm(`${label}?\n\n${l.mapperRestart}`)) return;
+      for (const other of buttons) other.disabled = true;
+      runAction(command).finally(() => {
+        for (const other of buttons) other.disabled = false;
+      });
+    });
+    buttons.push(button);
+    return button;
+  }
+  const rows = [action(l.mapperCheck, 'mapper_diagnose')];
+  if (notice) {
+    const result = create('p', 'hint', notice);
+    result.setAttribute('role', 'status');
+    rows.push(result);
+  }
+  const pause = ['python', 'inputhook', 'both'].includes(status);
+  if (pause || status === 'paused') {
+    rows.push(create('p', 'hint', l.mapperRestart));
+    rows.push(
+      pause
+        ? action(l.mapperPause, `mapper_pause-${status}`)
+        : action(l.mapperRestore, 'mapper_restore'),
+    );
+  }
+  return group(null, ...rows);
+}
+
 function systemSection() {
   const l = state.labels;
   const system = state.system;
@@ -982,6 +1077,8 @@ function systemSection() {
       choiceRow('text_rendering', l.textRendering),
       tvInput,
     ),
+    shortcutSection(),
+    mapperSection(),
   ];
 }
 
@@ -1019,7 +1116,8 @@ setInterval(() => {
   if (tab === 'system' || tab === 'controlCenter') {
     call('api/settings')
       .then((result) => {
-        if (state) apply(result);
+        // Replacing a focused native picker closes its menu mid-selection.
+        if (state && document.activeElement?.name !== 'shortcut') apply(result);
       })
       .catch((error) => {
         if (state && error instanceof PairingNeeded) startPairing(error.message);

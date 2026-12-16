@@ -34,6 +34,8 @@ pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 /// System row registering Luma as a TV input (luma-helper tv-input). Rows up to 16 are taken
 /// (14 drawer app names, 15 drawer style, 16 attributions); 17 is reserved for web access.
+pub const MAPPER_CHECK_ROW: usize = 21;
+pub const REMOTE_SHORTCUT_ROW: usize = 20;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
@@ -239,6 +241,8 @@ pub enum Subpage {
     AppDrawerStyle,
     AppDrawer,
     RecentApps,
+    MapperCheck,
+    RemoteShortcut,
     TextRendering,
     WebAccess,
     GuestWifi,
@@ -286,6 +290,8 @@ pub enum Effect {
     Quit,
     Weather(weather::Command),
     /// Read (`None`) or change Luma's TV input registration.
+    Mapper(String),
+    Shortcut(String),
     TvInput(Option<bool>),
     UpdateDownload(String),
 }
@@ -357,6 +363,8 @@ pub struct State {
     pub text_editor: crate::text_input::Editor,
     pub input_name: String,
     pub recents: crate::recents::Recents,
+    pub mapper: String,
+    pub shortcut: String,
     pub tv_input: TvInput,
 }
 
@@ -429,6 +437,8 @@ impl State {
             text_editor: crate::text_input::Editor::default(),
             input_name: String::new(),
             recents: crate::recents::Recents::default(),
+            mapper: "unknown".into(),
+            shortcut: "unknown".into(),
             tv_input: TvInput::Unknown,
         }
     }
@@ -1493,6 +1503,8 @@ impl State {
                 self.reset_icon_cache = true;
                 vec![]
             }
+            a if a.starts_with("mapper_") => self.request_mapper(&a["mapper_".len()..]),
+            a if a.starts_with("shortcut_") => self.request_shortcut(&a["shortcut_".len()..]),
             "tv_input" => self.toggle_tv_input(),
             // The page's System tab reads the input registration like the TV's System section.
             "tv_input_status" if self.tv_input == TvInput::Unknown => {
@@ -1687,6 +1699,8 @@ impl State {
                 Target::WeatherIcons
             }
             Some(Subpage::Attributions) => Target::Attributions,
+            Some(Subpage::MapperCheck) => Target::Setting(MAPPER_CHECK_ROW),
+            Some(Subpage::RemoteShortcut) => Target::Setting(REMOTE_SHORTCUT_ROW),
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
             Some(Subpage::AppSorting) => {
@@ -2124,6 +2138,8 @@ impl State {
                     Some(Subpage::RecentApps) => crate::model::RecentAppsBehavior::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
+                    Some(Subpage::MapperCheck) => 1 + usize::from(self.mapper_action().is_some()),
+                    Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
                     Some(Subpage::Language) => Language::ALL.len(),
                     Some(Subpage::DateFormat) => crate::model::DateFormat::ALL.len(),
                     _ => 3,
@@ -2240,8 +2256,17 @@ impl State {
             }
             if matches!(
                 self.focus,
-                Target::Setting(0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING)
-                    | Target::Widget(_)
+                Target::Setting(
+                    0 | 1
+                        | 4
+                        | 7
+                        | 10
+                        | 13
+                        | 15
+                        | WEB_ACCESS_SETTING
+                        | REMOTE_SHORTCUT_ROW
+                        | MAPPER_CHECK_ROW
+                ) | Target::Widget(_)
                     | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
@@ -2587,6 +2612,19 @@ impl State {
         vec![]
     }
 
+    pub fn context_click(&mut self) -> Vec<Effect> {
+        if self.overlay.is_none()
+            && matches!(
+                self.focus,
+                Target::Setting(REMOTE_SHORTCUT_ROW | MAPPER_CHECK_ROW)
+            )
+        {
+            return self.activate();
+        }
+        self.options();
+        vec![]
+    }
+
     pub fn options(&mut self) {
         if self.overlay.is_some() || self.moving.is_some() {
             return;
@@ -2625,6 +2663,76 @@ impl State {
             }
             self.dirty = true;
         }
+    }
+
+    pub fn mapper_action(&self) -> Option<(&'static str, &'static str)> {
+        match self.mapper.as_str() {
+            "python" => Some(("pause-python", "mapperPause")),
+            "inputhook" => Some(("pause-inputhook", "mapperPause")),
+            "both" => Some(("pause-both", "mapperPause")),
+            "paused" => Some(("restore", "mapperRestore")),
+            _ => None,
+        }
+    }
+
+    fn request_mapper(&mut self, action: &str) -> Vec<Effect> {
+        if self.mapper == "busy"
+            || (self.shortcut == "busy" && action != "diagnose")
+            || (action != "diagnose" && self.mapper_action().map(|(key, _)| key) != Some(action))
+        {
+            return vec![];
+        }
+        self.mapper = "busy".into();
+        if self.subpage == Some(Subpage::MapperCheck) {
+            self.focus = Target::Choice(0);
+        }
+        self.dirty = true;
+        vec![Effect::Mapper(action.to_owned())]
+    }
+
+    pub fn mapper_response(&mut self, result: Result<String, String>) {
+        self.mapper = result.unwrap_or_else(|_| "unavailable".into());
+        self.dirty = true;
+    }
+
+    fn request_shortcut(&mut self, button: &str) -> Vec<Effect> {
+        if self.mapper == "busy"
+            || self.shortcut == "busy"
+            || (button != "status"
+                && !crate::web_settings::SHORTCUT_OPTIONS
+                    .iter()
+                    .any(|&(key, _)| key == button))
+        {
+            return vec![];
+        }
+        self.shortcut = "busy".into();
+        self.dirty = true;
+        vec![Effect::Shortcut(button.to_owned())]
+    }
+
+    pub fn shortcut_response(&mut self, result: Result<String, String>) {
+        self.shortcut = result.unwrap_or_else(|_| "unavailable".into());
+        self.dirty = true;
+        if let Some(key) = match self.shortcut.as_str() {
+            "inactive" => Some("shortcutInactive"),
+            "blocked" => Some("shortcutBlocked"),
+            "conflict" => Some("shortcutConflict"),
+            "unavailable" => Some("shortcutUnavailable"),
+            _ => None,
+        } && self.subpage == Some(Subpage::RemoteShortcut)
+        {
+            self.notify(self.preferences.language.t(key));
+        }
+    }
+
+    pub fn shortcut_due(&mut self) -> Option<Effect> {
+        if self.page == Page::Settings
+            && self.section == SYSTEM_SECTION
+            && self.shortcut == "unknown"
+        {
+            return self.request_shortcut("status").pop();
+        }
+        None
     }
 
     /// The first time the System section shows, read whether LG lists Luma as an input.
@@ -4140,6 +4248,25 @@ impl State {
                         return vec![];
                     }
                     5 => return vec![Effect::Quit],
+                    MAPPER_CHECK_ROW => {
+                        self.subpage = Some(Subpage::MapperCheck);
+                        self.focus = Target::Choice(0);
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return self.request_mapper("diagnose");
+                    }
+                    REMOTE_SHORTCUT_ROW => {
+                        self.subpage = Some(Subpage::RemoteShortcut);
+                        self.focus = Target::Choice(
+                            crate::web_settings::SHORTCUT_OPTIONS
+                                .iter()
+                                .position(|&(key, _)| key == self.shortcut)
+                                .unwrap_or(0),
+                        );
+                        self.scroll = 0.;
+                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        return self.request_shortcut("status");
+                    }
                     TV_INPUT_ROW => return self.toggle_tv_input(),
                     9 => {
                         self.reset_icon_cache = true;
@@ -4312,6 +4439,20 @@ impl State {
                         self.preferences.language =
                             Language::ALL[index.min(Language::ALL.len() - 1)];
                         self.weather.cancel_search();
+                    }
+                    Some(Subpage::MapperCheck) => {
+                        return match (index, self.mapper_action()) {
+                            (0, _) => self.request_mapper("diagnose"),
+                            (1, Some((action, _))) => self.request_mapper(action),
+                            _ => vec![],
+                        };
+                    }
+                    Some(Subpage::RemoteShortcut) => {
+                        let Some(&(key, _)) = crate::web_settings::SHORTCUT_OPTIONS.get(index)
+                        else {
+                            return vec![];
+                        };
+                        return self.request_shortcut(key);
                     }
                     Some(Subpage::TextRendering) => {
                         let mode = TextRendering::ALL[index.min(TextRendering::ALL.len() - 1)];

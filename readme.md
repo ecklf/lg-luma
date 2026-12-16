@@ -327,6 +327,60 @@ last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also r
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
 
+### Remote button shortcut (experimental)
+
+Open **Settings → System → Open Luma with** on the TV or a paired device. Choose a color
+or a spare app button to open Luma with one press. Choose **Off** to restore the usual action
+before uninstalling Luma. This leaves your Home button and Home screen settings alone.
+
+The shortcut requires Homebrew Channel with root access. Luma can run it on its own and
+restore it at boot. If native Magic Mapper is already set up, Luma asks it to manage the
+button alongside your other mappings. Choose another button if one is already in use.
+Turn the shortcut off before setting up Magic Mapper for the first time, then select it again.
+
+If another app controls the remote, select **Check for other mappers** in System.
+The check looks for Python Magic Mapper processes, LG Input Hook’s session marker and
+both apps’ startup scripts. If no startup script is present, fully restart the TV to end
+the current session.
+**Disable at startup** saves those scripts and disables all their mappings at the next
+full TV restart. Standby is insufficient. After restarting, choose your button in Luma.
+
+To switch back, turn off the shortcut. If you also set up native Magic Mapper, stop it
+in its settings. Stopping alone leaves its startup script installed. To keep your saved
+mappings, move its `z-magic-mapper` script from `/var/lib/webosbrew/init.d/` to a safe
+location outside that folder using a root shell. Do this only for the native script.
+Run the check again, choose **Restore at startup**, then fully restart the TV.
+Do not restore the Python app's startup script after replacing the app with its native version.
+
+#### Test other buttons from a root shell
+
+On an LG C3 (webOS 10.3.1), `replace-both red` opened Luma from simulated presses on
+both Bluetooth and infrared input devices, including three rapid relaunches. On webOS 10,
+the helper waits for a new Luma process to reach 3.2 seconds of uptime before requesting
+another launch. If another app takes focus during the wait, the helper drops the request.
+
+Stop any other remapper first. Run one of these commands from Luma's installation directory.
+
+```sh
+cd /media/developer/apps/usr/palm/applications/com.ecklf.luma
+./luma-helper shortcut replace netflix
+```
+
+Wait for `Luma shortcut ready`, then press **Netflix**. Check that Back, volume and navigation
+still work. Press Ctrl+C to restore the button. The command makes no permanent changes.
+
+- `replace netflix` takes exclusive control of the Bluetooth Magic Remote. It sends the other
+  buttons back to the TV. To use the infrared receiver instead, try `replace-ir netflix`.
+- Use `replace-both netflix` for Bluetooth and infrared together. The Bluetooth input is
+  required. The helper also listens to infrared when the receiver is available.
+- Replacement supports all 54 Magic Mapper button names, including `netflix`, `prime`, `disney`,
+  `lg-channels`, `rakuten`, `sling`, `guide`, `home`, `red`, `green`, `yellow` and `blue`.
+  Run `./luma-helper shortcut buttons` for the full list. Button codes vary by remote.
+  Leave Home unmapped if you use Home Chooser or Home takeover.
+- To keep the original action, try `./luma-helper shortcut hold blue`. Hold a color button
+  for at least one second, then release it. This mode listens without taking control.
+  The current app still receives the press.
+
 ### LG Input Hook Method
 
 You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/), configure an Execute action with this one-line command:

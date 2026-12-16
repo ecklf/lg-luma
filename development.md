@@ -1778,3 +1778,37 @@ synchronization, copied recovery files, protected uninstall rejection, and compl
 new disposable test app through status 31. The previous build, preferences and integration policy
 were restored after testing. Manifest takeover on webOS 10/11 is covered by fixtures, but was not
 tested on hardware in this run; standby and cold boot were not tested.
+
+## Remote button shortcut
+
+The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.
+The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pause-python`, `pause-inputhook`, `pause-both` and
+`restore` to check and manage known legacy startup scripts. Backups stay outside
+`init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
+
+The TV and paired System panels share a button list. Both call
+`luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
+belongs to the TV and stays out of preference imports. With native Magic Mapper set up,
+the helper delegates to `mapperctl luma-shortcut`. Otherwise it manages a single
+`replace-both` worker and the `66-luma-shortcut` boot hook. Select Off before testing
+foreground commands.
+
+The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.
+It discovers devices through sysfs after each disconnect. The button codes and replay choices
+follow [Magic Mapper](https://github.com/andrewfraley/magic_mapper). Launch requests target
+only `com.ecklf.luma` and run on a separate worker so the input loop never waits for Luna.
+
+- `hold` measures kernel timestamps on `LGE M-RCU - Builtin [0]` without grabbing the remote.
+- `replace` grabs that device. `replace-ir` grabs `LGE RCU` instead.
+  `replace-both` uses both sources. All three suppress the selected
+  button's press, repeats and release. A press requests one launch. Other events pass through
+  `LGE M-RCU - Builtin [2]` or, if missing, `[1]`. On internal webOS 10 and newer the helper
+  requires `[1]` because replaying Back through `[2]` can exit apps.
+- The helper opens the output before grabbing input. Input loss, queue overflow or a failed
+  write closes the descriptors and releases the grab before retrying. Stopping the helper
+  releases the grab immediately.
+
+Run `cargo test --locked -p luma-tv-helper shortcut` for fixture coverage. For manual TV
+verification, follow the README foreground instructions. Check a tap, repeats, Back, volume,
+pointer and wheel while another app is open. Verify the original button after Ctrl+C.
+Test cold boot separately if using the hook.

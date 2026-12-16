@@ -162,7 +162,7 @@ pub enum Event {
     },
     /// Removes one of the owner's own photos from the gallery.
     DeletePhoto(String),
-    /// A System action: "refresh", "reset_icons", "update", "tv_input" or "tv_input_status".
+    /// An allowlisted System action from a paired device.
     Action(String),
     /// A remote button pressed on the page (see `known_key`).
     Key(&'static str),
@@ -1767,6 +1767,76 @@ fn send_text(
     json(stream, "200 OK", &serde_json::json!({}))
 }
 
+fn valid_system_action(action: &str, mapper: &str) -> bool {
+    match action {
+        "mapper_diagnose" => return mapper != "busy",
+        "mapper_pause-python" => return mapper == "python",
+        "mapper_pause-inputhook" => return mapper == "inputhook",
+        "mapper_pause-both" => return mapper == "both",
+        "mapper_restore" => return mapper == "paused",
+        _ => {}
+    }
+    matches!(
+        action,
+        "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status" | "shortcut_status"
+    ) || action.strip_prefix("shortcut_").is_some_and(|button| {
+        crate::web_settings::SHORTCUT_OPTIONS
+            .iter()
+            .any(|&(key, _)| key == button)
+    })
+}
+
+#[test]
+fn shortcut_actions_accept_only_status_and_picker_options() {
+    assert!(valid_system_action("shortcut_status", "unknown"));
+    for (key, _) in crate::web_settings::SHORTCUT_OPTIONS {
+        assert!(valid_system_action(&format!("shortcut_{key}"), "unknown"));
+    }
+    for action in [
+        "shortcut_",
+        "shortcut_home",
+        "shortcut_busy",
+        "shortcut_conflict",
+        "shortcut_off extra",
+        "shortcut_red/blue",
+    ] {
+        assert!(!valid_system_action(action, "unknown"));
+    }
+}
+
+#[test]
+fn mapper_actions_require_a_matching_check() {
+    for status in [
+        "unknown",
+        "busy",
+        "unavailable",
+        "clear",
+        "blocked",
+        "inuse",
+        "python",
+        "inputhook",
+        "both",
+        "paused",
+    ] {
+        assert_eq!(
+            valid_system_action("mapper_diagnose", status),
+            status != "busy"
+        );
+        assert!(!valid_system_action("mapper_pause", status));
+        for expected in ["python", "inputhook", "both"] {
+            assert_eq!(
+                valid_system_action(&format!("mapper_pause-{expected}"), status),
+                status == expected
+            );
+        }
+        assert_eq!(
+            valid_system_action("mapper_restore", status),
+            status == "paused"
+        );
+        assert!(!valid_system_action("mapper_delete", status));
+    }
+}
+
 /// Runs a System action on the TV, like pressing the same row in Settings › System.
 fn system_action(
     stream: &mut TcpStream,
@@ -1789,9 +1859,9 @@ fn system_action(
             "Reload the page.",
         );
     };
-    if !matches!(
-        action.as_str(),
-        "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status"
+    if !valid_system_action(
+        &action,
+        &context.shared.lock().unwrap().catalog.system.mapper,
     ) {
         return refuse(
             stream,

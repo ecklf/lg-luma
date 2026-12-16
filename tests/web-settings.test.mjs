@@ -198,6 +198,7 @@ function harness(confirm = () => true) {
     },
     querySelector(selector) {
       if (selector === 'button') return this.children.find((child) => child.type === 'button');
+      if (selector === 'select') return this.children[1].children[0];
       return this.children.find((child) => child.attributes['aria-current'] === 'page');
     },
     querySelectorAll(selector) {
@@ -952,4 +953,203 @@ test('ordinary settings retain their existing route', async () => {
   vm.runInContext("change('hour_24', true)", context);
   await context.queue;
   assert.equal(calls[0].route, 'api/settings');
+});
+
+test('paired System shortcuts load lazily, block busy changes and allow recovery', async () => {
+  const { context } = harness();
+  const calls = [];
+  const labels = {
+    remoteShortcut: 'Open Luma with',
+    remoteShortcutHelp: 'Choose Off to restore the usual action.',
+    shortcutConflict: 'Button in use',
+    shortcutBlocked: 'Turn off the other remote mapper first',
+    shortcutInactive: 'Start Magic Mapper or choose Off',
+    shortcutUnavailable: 'Check Homebrew Channel',
+  };
+  Object.assign(context, {
+    tab: 'general',
+    state: {
+      labels,
+      system: { shortcut: 'unknown' },
+      choices: {
+        shortcut: [
+          { value: 'off', label: 'Off' },
+          { value: 'lg_channels', label: 'LG Channels' },
+        ],
+      },
+    },
+    call: async (route, { action }) => {
+      assert.equal(route, 'api/action');
+      calls.push(action);
+      return context.state;
+    },
+  });
+  vm.runInContext(
+    between('function choiceControl(', "// The TV's gradient row") +
+      between('function runAction(', '/* ---------- Undo') +
+      between('let shortcutAsked', 'function systemSection()'),
+    context,
+  );
+  const section = () => context.shortcutSection().children[0].children;
+  const select = () => section()[0].querySelector('select');
+  assert.equal(select().disabled, true);
+  await context.queue;
+  assert.deepEqual(calls, []);
+  context.tab = 'system';
+  assert.equal(select().disabled, true);
+  assert.equal(select().children[0].disabled, true);
+  await context.queue;
+  assert.deepEqual(calls, ['shortcut_status']);
+  context.state.system.shortcut = 'busy';
+  assert.equal(select().disabled, true);
+  for (const [status, notice, value] of [
+    ['conflict', labels.shortcutConflict, 'lg_channels'],
+    ['blocked', labels.shortcutBlocked, 'lg_channels'],
+    ['inactive', labels.shortcutInactive, 'off'],
+    ['unavailable', labels.shortcutUnavailable, 'off'],
+  ]) {
+    context.state.system.shortcut = status;
+    const [row, warning, help] = section();
+    const picker = row.querySelector('select');
+    assert.equal(picker.disabled, false);
+    assert.equal(picker.attributes['aria-label'], labels.remoteShortcut);
+    assert.equal(warning.textContent, notice);
+    assert.equal(help.textContent, labels.remoteShortcutHelp);
+    picker.value = JSON.stringify(value);
+    picker.listeners.change();
+    assert.equal(picker.disabled, true);
+    await context.queue;
+    assert.equal(calls.at(-1), 'shortcut_' + value);
+  }
+  context.state.system.shortcut = 'lg_channels';
+  assert.equal(select().children[1].selected, true);
+  assert.equal(section().length, 2);
+});
+
+test('remote button labels cover all TV languages', async () => {
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const key of [
+    'remoteShortcut',
+    'remoteShortcutHelp',
+    'mapperCheck',
+    'mapperSession',
+    'mapperClear',
+    'mapperPython',
+    'mapperInputHook',
+    'mapperBoth',
+    'mapperPaused',
+    'mapperBlocked',
+    'mapperInUse',
+    'mapperPause',
+    'mapperRestore',
+    'mapperRestart',
+    'shortcutConflict',
+    'shortcutBlocked',
+    'shortcutInactive',
+    'shortcutUnavailable',
+    'shortcutRed',
+    'shortcutGreen',
+    'shortcutYellow',
+    'shortcutBlue',
+  ]) {
+    for (const [lang, off] of Object.entries(catalog.stateOff)) {
+      assert.ok(catalog[key][lang]?.trim(), key + ' in ' + lang);
+      if (key === 'remoteShortcutHelp' || key === 'shortcutInactive')
+        assert.ok(catalog[key][lang].includes(off));
+    }
+  }
+});
+
+test('a passive settings poll leaves the remote button picker in place until blur', async () => {
+  const { context } = harness();
+  let poll;
+  const updates = [];
+  Object.assign(context, {
+    tab: 'system',
+    document: { visibilityState: 'visible', activeElement: { name: 'shortcut' } },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => ({ system: { shortcut: 'blue' } }),
+    apply: (result) => updates.push(result.system.shortcut),
+  });
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+  poll();
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, []);
+  context.document.activeElement = null;
+  poll();
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, ['blue']);
+});
+
+test('mapper diagnostics require an explicit check and confirmed startup change', async () => {
+  const { context } = harness();
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  const labels = Object.fromEntries(Object.entries(catalog).map(([key, texts]) => [key, texts.en]));
+  const calls = [];
+  let approved = false;
+  Object.assign(context, {
+    state: { labels, system: { mapper: 'unknown' } },
+    confirm: (copy) => {
+      assert.ok(copy.includes(labels.mapperRestart));
+      return approved;
+    },
+    call: async (route, { action }) => {
+      assert.equal(route, 'api/action');
+      calls.push(action);
+      return context.state;
+    },
+  });
+  vm.runInContext(
+    between('function runAction(', '/* ---------- Undo') +
+      between('function mapperSection()', 'function systemSection()'),
+    context,
+  );
+  for (const status of [
+    'unknown',
+    'busy',
+    'clear',
+    'live-python',
+    'live-inputhook',
+    'live-both',
+    'unavailable',
+    'inuse',
+    'blocked',
+    'python',
+    'inputhook',
+    'both',
+    'paused',
+  ]) {
+    context.state.system.mapper = status;
+    const rows = context.mapperSection().children[0].children;
+    await context.queue;
+    assert.deepEqual(calls, []);
+    const [check, , warning, button] = rows;
+    if (status.startsWith('live-')) assert.ok(rows[1].textContent.includes(labels.mapperSession));
+    assert.equal(check.disabled, status === 'busy');
+    if (!check.disabled) {
+      check.listeners.click();
+      await context.queue;
+      assert.equal(calls.pop(), 'mapper_diagnose');
+    }
+    if (!['python', 'inputhook', 'both', 'paused'].includes(status)) {
+      assert.equal(button, undefined);
+      continue;
+    }
+    assert.equal(warning.textContent, labels.mapperRestart);
+    approved = false;
+    button.listeners.click();
+    await context.queue;
+    assert.deepEqual(calls, []);
+    approved = true;
+    button.listeners.click();
+    assert.equal(check.disabled, true);
+    await context.queue;
+    assert.equal(calls.pop(), status === 'paused' ? 'mapper_restore' : `mapper_pause-${status}`);
+  }
 });

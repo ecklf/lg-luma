@@ -939,13 +939,20 @@ pub fn home_process(
         .and_then(|arg| serde_json::from_str::<Value>(arg).ok());
     native || flutter || (luma && metadata.is_some_and(|m| m["nid"] == id || m["appId"] == id))
 }
+pub(crate) fn release_major(release: &str) -> Option<u32> {
+    release
+        .split("release")
+        .nth(1)?
+        .trim_start()
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
 pub fn method<'a>(release: &str, stock: &Value, id: &str) -> Result<&'a str> {
     target(id)?;
-    let version = release
-        .split("release")
-        .nth(1)
-        .and_then(|s| s.trim_start().split('.').next())
-        .and_then(|s| s.parse::<u32>().ok());
+    let version = release_major(release);
     if matches!(version, Some(10 | 11)) && id == HOME {
         return Ok("manifest");
     }
