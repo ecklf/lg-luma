@@ -53,7 +53,7 @@ test('Live TV is a centered display without a stand or a ground shadow', async (
     }
   }
   assert.deepEqual({ left, top, right, bottom }, { left: 14, top: 30, right: 113, bottom: 97 });
-  assert.ok(white > 200, 'Keep the white broadcast waves');
+  assert.ok(white > 200, 'Keep the white play symbol');
   assert.ok(live > 10, 'Keep the live indicator');
 });
 

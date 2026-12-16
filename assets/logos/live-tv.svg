@@ -1,19 +1,18 @@
-<!-- Original Luma Live TV artwork, MIT. -->
+<!-- Original Luma artwork, MIT. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="light" x1="42" y1="30" x2="78" y2="98" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#d7fbff"/>
-      <stop offset=".45" stop-color="#80d9f6"/>
-      <stop offset="1" stop-color="#5d73db"/>
+    <linearGradient id="rim" x1="30" y1="26" x2="95" y2="104" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset=".46" stop-color="#c1e4ff" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#effaff"/>
     </linearGradient>
-    <linearGradient id="fold" x1="19" y1="85" x2="108" y2="103" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#8cf0e6"/>
-      <stop offset=".5" stop-color="#48bce5"/>
-      <stop offset="1" stop-color="#7371ec"/>
+    <linearGradient id="glass" x1="33" y1="23" x2="86" y2="103" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ebfbff" stop-opacity=".62"/>
+      <stop offset=".57" stop-color="#a1d5ff" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#bddaff" stop-opacity=".39"/>
     </linearGradient>
   </defs>
-  <path fill="url(#light)" fill-rule="evenodd" d="M31 30h66a17 17 0 0 1 17 17v34a17 17 0 0 1-17 17H31a17 17 0 0 1-17-17V47a17 17 0 0 1 17-17Zm0 9a8 8 0 0 0-8 8v34a8 8 0 0 0 8 8h66a8 8 0 0 0 8-8V47a8 8 0 0 0-8-8Z"/>
-  <path fill="url(#fold)" d="M23 81a8 8 0 0 0 8 8h66a8 8 0 0 0 8-8l8 6q-4 11-16 11H31q-12 0-16-11Z"/>
-  <circle cx="64" cy="64" r="7" fill="#ff6580"/>
-  <path fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" d="M51 54a16 16 0 0 0 0 20m26-20a16 16 0 0 1 0 20M43 48a26 26 0 0 0 0 32m42-32a26 26 0 0 1 0 32"/>
+  <rect x="15.5" y="31.5" width="97" height="65" rx="17" fill="url(#glass)" stroke="url(#rim)" stroke-width="3"/>
+  <path fill="#fff" d="M53 49q0-5 5-2l25 14q5 3 0 6L58 81q-5 3-5-2Z"/>
+  <circle cx="99" cy="44" r="4" fill="#ff7986"/>
 </svg>
