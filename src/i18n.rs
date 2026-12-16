@@ -34,9 +34,10 @@ pub enum Language {
     Ca,
     Hu,
     Bg,
+    Uk,
 }
 impl Language {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Ca,
         Self::De,
         Self::En,
@@ -52,6 +53,7 @@ impl Language {
         Self::Cs,
         Self::Bg,
         Self::Ru,
+        Self::Uk,
         Self::Zh,
         Self::ZhTw,
     ];
@@ -74,6 +76,7 @@ impl Language {
             Self::Ca => "ca",
             Self::Hu => "hu",
             Self::Bg => "bg",
+            Self::Uk => "uk",
         }
     }
     pub fn name(self) -> &'static str {
@@ -95,6 +98,7 @@ impl Language {
             Self::Ca => "Català",
             Self::Hu => "Magyar",
             Self::Bg => "Български",
+            Self::Uk => "Українська",
         }
     }
     pub fn index(self) -> usize {
@@ -343,6 +347,34 @@ impl Language {
                     "октября",
                     "ноября",
                     "декабря"
+                ][month]
+            )
+            .to_uppercase(),
+            Self::Uk => format!(
+                "{}, {} {}",
+                [
+                    "понеділок",
+                    "вівторок",
+                    "середа",
+                    "четвер",
+                    "п’ятниця",
+                    "субота",
+                    "неділя"
+                ][weekday],
+                now.day(),
+                [
+                    "січня",
+                    "лютого",
+                    "березня",
+                    "квітня",
+                    "травня",
+                    "червня",
+                    "липня",
+                    "серпня",
+                    "вересня",
+                    "жовтня",
+                    "листопада",
+                    "грудня"
                 ][month]
             )
             .to_uppercase(),
@@ -600,6 +632,8 @@ impl Language {
                 (Self::Hu, true) => "du.",
                 (Self::Bg, false) => "пр.об.",
                 (Self::Bg, true) => "сл.об.",
+                (Self::Uk, false) => "дп",
+                (Self::Uk, true) => "пп",
                 (_, false) => "AM",
                 (_, true) => "PM",
             };
@@ -628,6 +662,7 @@ pub fn deserialize_language<'de, D: Deserializer<'de>>(
             Some("ca") => Language::Ca,
             Some("hu") => Language::Hu,
             Some("bg") => Language::Bg,
+            Some("uk") => Language::Uk,
             _ => Language::En,
         },
     )
@@ -707,6 +742,7 @@ mod tests {
                 super::Language::Ca => "Catalan",
                 super::Language::Hu => "Hungarian",
                 super::Language::Bg => "Bulgarian",
+                super::Language::Uk => "Ukrainian",
             };
             assert!(
                 description.contains(name),
@@ -861,6 +897,13 @@ mod tests {
         assert_eq!(Language::Bg.date(now), "СРЯДА, 21 ОКТОМВРИ");
         assert_eq!(Language::Bg.clock(now, true, false), "20:41");
         assert_eq!(Language::Bg.clock(now, false, true), "8:41:00 сл.об.");
+        assert_eq!(Language::Uk.date(now), "СЕРЕДА, 21 ЖОВТНЯ");
+        assert_eq!(Language::Uk.clock(now, true, false), "20:41");
+        assert_eq!(Language::Uk.clock(now, false, true), "8:41:00 пп");
+        assert_eq!(
+            Language::Uk.clock(now.replace_hour(8).unwrap(), false, false),
+            "8:41 дп"
+        );
         assert_eq!(Language::Zh.clock(now, false, false), "下午8:41");
         assert_eq!(Language::Zh.clock(now, false, true), "下午8:41:00");
         assert_eq!(Language::En.clock(now, true, false), "20:41");

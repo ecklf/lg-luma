@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
   - Take full control of your TV.
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 
-Available in 17 interface languages.
+Available in 18 interface languages, including Ukrainian.
 
 ## Compatibility
 
