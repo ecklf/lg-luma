@@ -1631,10 +1631,32 @@ thread after authorization. Pairing codes, shortcut URLs, upload codes and app u
 confirmation stay out of the preview. Device settings are reachable with whole-TV control.
 
 Whole-TV control is a separate opt-in shared by all paired browsers. `src/tv-remote.rs` uses
-the TV's SSAP service on loopback port 3000, saving its client key next to preferences. The
+the TV's SSAP service on secure loopback port 3001 first, with plain port 3000 as a fallback
+for older firmware, saving its client key next to preferences. The pointer socket stays on the
+selected local transport even if the TV returns a LAN host in its URL. The loopback-only TLS
+client accepts LG's private/self-signed certificate but still verifies handshake signatures.
+This private TLS configuration is not used by weather or any other HTTP client. Explicit pairing
+denial or an already-shown Allow prompt stops transport fallback. Failed connection logs identify
+both attempted endpoints instead of implying that the TV permanently lacks the feature. The
 worker checks the original device authorization before sending commands, including after a
 reconnect. The sleep timer belongs to the device that set it and is cancelled on revocation
-or when web access or whole-TV control is disabled. Desktop tests use mock sockets.
+or when web access or whole-TV control is disabled. Desktop tests use mock sockets, including
+self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
+real LG prompt and control in another app manually on the TV. This does not add screen capture
+of other apps or protected video.
+Both control and pointer WebSocket upgrades explicitly send `Origin: http://localhost` for the
+native on-device client. The gateway source supplied from an LG C5 running webOS 26 explicitly
+allows HTTP(S) localhost origins but blocks `Origin: null` from local clients; an absent header
+also produced `1008: invalid origin` on that TV. This does not replace SSAP registration or the
+owner's Allow prompt. Compatibility with the source policy is not proof of successful TV pairing.
+Plain and TLS mock gateways require this header on both sockets.
+The user-facing switches are **Remote Access** and **Full Control** on both native and companion
+settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
+top-right information dialog shows a bounded diagnostic with connection/registration/pointer
+stages and attempted local endpoints, plus WebSocket close codes and reasons when provided by
+the TV. Saved client keys and terminal control codes are removed
+before diagnostics reach the page or logs. Diagnostics clear when disabled or connected, and
+only paired requests can fetch them.
 
 The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
 the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers

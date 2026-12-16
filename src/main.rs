@@ -1588,6 +1588,7 @@ fn run() -> Result<(), String> {
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
                 tv_remote: state.tv_remote,
+                tv_remote_error: tv_remote_service.diagnostic(),
             },
         );
         if let Some((at, owner)) = &sleep_at {

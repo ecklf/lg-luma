@@ -378,10 +378,15 @@ Configuration choices use native select menus, while on/off preferences remain s
 There is no persistent connected/live status label. A small **Not connected · Reconnect**
 action appears in the header only when the connection fails.
 
-For control in other apps, turn on **Control the whole TV** under **Control Center → Device Pairing** on the paired page
+**Remote Access** enables the paired browser interface. For control in other apps, turn on
+**Full Control** under **Control Center → Device Pairing** on the paired page
 or in **Device Pairing** on the TV. Accept the TV’s permission prompt. This gives all paired
 browsers access to navigation, volume, mute, play/pause, text input, screen off, a sleep timer
 and power off. Turning off whole-TV control or web access cancels the timer.
+Luma tries LG's secure local remote interface first, with a legacy connection for older firmware.
+If you see **Connection failed · retrying**, Luma has not connected to that interface yet:
+the launcher preview and launcher-only controls can still work independently. This local TLS
+connection does not change the browser page's HTTP security described below.
 
 The page looks like Luma and covers **General**, **Control Center** (web access, whole-TV control
 and Guest Wi-Fi sharing), **Apps** (favorites, their order, hidden apps),
@@ -407,7 +412,7 @@ The page uses plain HTTP, because the TV has no certificate a browser would trus
 self-signed one would show a warning on every new device. Anyone who can read your home network's
 traffic could copy a device's cookie, so use web access only on a network you trust, such as
 your own Wi-Fi with a password and no shared guests. If a device may have been exposed, remove it
-on the TV; its cookie stops working at once. With **Control the whole TV** on, such a cookie could
+on the TV; its cookie stops working at once. With **Full Control** on, such a cookie could
 also operate the TV itself, so leave that switch off unless you use it.
 
 ## Control Center and guest Wi-Fi

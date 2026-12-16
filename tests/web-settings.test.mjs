@@ -239,6 +239,15 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
+  context.state.settings.tv_remote = true;
+  context.state.tvRemote = 'unavailable';
+  context.state.tvRemoteError = 'wss://127.0.0.1:3001: connect/upgrade: refused';
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('tv-remote-error').hidden, false);
+  assert.match(elements.get('tv-remote-error').textContent, /connect\/upgrade/);
+  context.state.settings.tv_remote = false;
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('tv-remote-error').hidden, true);
   assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'settings-panel');
   vm.runInContext('openPage(false)', context);
   assert.equal(elements.get('stage').hidden, true);

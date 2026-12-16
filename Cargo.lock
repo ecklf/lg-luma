@@ -309,6 +309,7 @@ dependencies = [
  "owned_ttf_parser",
  "qrcodegen",
  "ring",
+ "rustls",
  "sdl2",
  "serde",
  "serde_json",

@@ -142,6 +142,7 @@ fn pairs_once_and_then_changes_settings() {
     }];
     let catalog = Catalog {
         backgrounds,
+        tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
         inputs: vec![crate::web_settings::WebInput {
             id: "com.webos.app.hdmi1".into(),
             port: "HDMI 1".into(),
@@ -177,6 +178,9 @@ fn pairs_once_and_then_changes_settings() {
     let (status, _, body) = get("/api/settings", "");
     assert_eq!(status, 401);
     assert!(body.contains("\"pair\":true"));
+    let (status, _, body) = get("/api/tv-status", "");
+    assert_eq!(status, 401);
+    assert!(!body.contains("test failure"));
 
     // Another site, a rebinding host name, and writes without the custom header are refused.
     let (status, _, _) = http(&format!(
@@ -240,6 +244,10 @@ fn pairs_once_and_then_changes_settings() {
     // Pairing is done; the page now works with the dialog closed.
     service.sync(true, false, &settings, &catalog);
     let (status, _, body) = get("/api/settings", &cookie);
+    assert!(body.contains("test failure"));
+    let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
+    assert_eq!(tv_status, 200);
+    assert!(tv_body.contains("test failure"));
     assert_eq!(status, 200);
     assert!(body.contains("\"device\":\"Test phone\""));
 
