@@ -372,12 +372,13 @@ Options, a tap on the picture or a computer keyboard. Apps and inputs can be ope
 Pairing codes and saved shortcut addresses stay private on the TV.
 The web page uses a plain dark background, independent of the TV wallpaper. Its dedicated
 **Remote** page is laid out like a handheld remote, with a large directional pad, navigation,
-volume, mute and playback controls. The larger, colored center button selects without an OK
+volume, mute and playback controls. Four distinct ring segments use directional chevrons.
+The larger, dark center button selects without an OK
 caption. Back, Home, Options, timer and keyboard use icons, with
 accessible names and desktop tooltips rather than visible captions. The input icon opens a
 dropdown list. Sleep, keyboard and power controls open from their own buttons. Power off still
 needs a second confirmation tap.
-The text-only Apps select lists Netflix, Prime Video, Disney+, Rakuten TV, LG Channels and Alexa
+The Apps button opens a text-only popup listing Netflix, Prime Video, Disney+, Rakuten TV, LG Channels and Alexa
 and launches matching apps from Luma's inventory. Missing or filtered apps have disabled choices,
 not guessed launch targets.
 Alexa opens the TV app only, without phone microphone or hardware remote voice-button support.

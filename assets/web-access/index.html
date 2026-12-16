@@ -114,17 +114,25 @@
             </div>
             <div class="dpad">
               <button type="button" data-key="up" class="dpad-up">
-                <span class="glyph"></span>
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
               </button>
               <button type="button" data-key="left" class="dpad-left">
-                <span class="glyph"></span>
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
               </button>
               <button type="button" data-key="ok" class="dpad-ok"></button>
               <button type="button" data-key="right" class="dpad-right">
-                <span class="glyph"></span>
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
               </button>
               <button type="button" data-key="down" class="dpad-down">
-                <span class="glyph"></span>
+                <svg class="dpad-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
               </button>
             </div>
             <div class="remote-side">
@@ -205,8 +213,30 @@
                 </button>
               </div>
             </div>
-            <div id="remote-apps" class="select-control remote-apps">
-              <select id="app-select"></select>
+            <div id="remote-apps" class="input-dropdown remote-apps">
+              <button
+                id="app-open"
+                type="button"
+                class="remote-tool app-open"
+                aria-haspopup="menu"
+                aria-controls="app-menu"
+                aria-expanded="false"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+                <span id="app-button-label"></span>
+              </button>
+              <div
+                id="app-menu"
+                class="input-menu app-menu"
+                role="menu"
+                aria-labelledby="app-open"
+                hidden
+              ></div>
             </div>
           </div>
           <figure

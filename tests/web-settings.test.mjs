@@ -205,7 +205,7 @@ function harness(confirm = () => true) {
       return this.children.filter((child) => selector === 'button' && child.type === 'button');
     },
     getBoundingClientRect() {
-      return { left: 100, right: 340 };
+      return { left: 100, right: 340, top: 100, bottom: 144, height: 44 };
     },
     contains(target) {
       return this === target || this.children.includes(target);
@@ -229,6 +229,7 @@ function harness(confirm = () => true) {
     },
     window: { addEventListener() {} },
     innerWidth: 390,
+    innerHeight: 844,
     confirm,
     element: (id) => {
       if (!elements.has(id)) elements.set(id, node());
@@ -258,6 +259,7 @@ function harness(confirm = () => true) {
     closeRemoteDialogs() {},
     pip: { sync() {} },
     closeInputs() {},
+    closeApps() {},
     showAppKeys() {},
     startPairing() {
       context.state = undefined;
@@ -639,33 +641,39 @@ test('input button menu supports keyboard navigation, selection and dismissal wi
   assert.equal(calls.length, 0);
 });
 
-test('text-only app select launches resolved IDs on change and stays stable during polling', () => {
+test('Apps button opens a text-only popup, skips missing apps and preserves options during polling', () => {
   const { context, elements } = harness();
   context.state.remoteApps = [
     { key: 'netflix', title: 'Netflix', id: 'netflix' },
     { key: 'alexa', title: 'Alexa', id: null },
+    { key: 'prime-video', title: 'Prime Video', id: 'amazon' },
   ];
   const launches = [];
   context.launch = (id) => launches.push(id);
-  vm.runInContext(between('function showAppKeys()', 'function closeRemoteDialogs()'), context);
+  context.element('app-menu').hidden = true;
+  context.element('input-menu').hidden = true;
+  vm.runInContext(between('function showInputs()', 'function closeRemoteDialogs()'), context);
   vm.runInContext('showAppKeys()', context);
-  const select = elements.get('app-select');
-  const options = select.children;
+  const button = elements.get('app-open');
+  const menu = elements.get('app-menu');
+  const options = menu.children;
   assert.equal(options.length, 3);
-  assert.equal(options[1].textContent, 'Netflix');
-  assert.equal(options[2].disabled, true);
+  assert.equal(options[0].textContent, 'Netflix');
+  assert.equal(options[1].disabled, true);
+  assert.equal(options[1].listeners.click, undefined);
+  assert.ok(options.every((option) => option.children.length === 0));
   assert.deepEqual(launches, []);
-  select.value = 'netflix';
-  select.listeners.change({ target: select });
-  assert.deepEqual(launches, ['netflix']);
-  assert.equal(select.value, '');
-  select.value = 'alexa';
-  select.listeners.change({ target: select });
-  select.value = 'unknown';
-  select.listeners.change({ target: select });
-  assert.deepEqual(launches, ['netflix']);
+  button.listeners.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(context.document.activeElement, options[0]);
   vm.runInContext('showAppKeys()', context);
-  assert.equal(select.children, options);
+  assert.equal(menu.children, options);
+  menu.listeners.keydown({ key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
+  assert.equal(context.document.activeElement, options[2]);
+  options[2].listeners.click();
+  assert.deepEqual(launches, ['amazon']);
+  assert.equal(menu.hidden, true);
+  assert.equal(context.document.activeElement, button);
 });
 
 test('center selection is larger and textless, navigation icons are centered and playback uses matching SVGs', async () => {
@@ -682,9 +690,14 @@ test('center selection is larger and textless, navigation icons are centered and
   );
   assert.equal((html.match(/class="playback-icon"/g) ?? []).length, 2);
   assert.doesNotMatch(html, /▶|❚/);
-  assert.match(html, /<select id="app-select"/);
+  assert.match(html, /id="app-open"/);
+  assert.match(html, /id="app-menu"/);
+  assert.doesNotMatch(html, /id="app-select"/);
   assert.doesNotMatch(source, /remote-logo|app-key-/);
   assert.match(source, /ok:\s*strings.select/);
+  assert.equal((html.match(/class="dpad-chevron"/g) ?? []).length, 4);
+  assert.match(css, /\.dpad \.dpad-ok\s*\{[^}]*background:\s*#161a1f/s);
+  assert.equal((css.match(/clip-path:\s*polygon\(/g) ?? []).length, 4);
 });
 
 test('settings reserve scrollbar space and the category label is not a visible heading', async () => {

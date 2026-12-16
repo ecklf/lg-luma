@@ -401,6 +401,8 @@ select {
   border: 1px solid var(--hairline);
   border-radius: 14px;
   background: #282d33;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
 }
 .input-menu button {
@@ -477,18 +479,30 @@ select {
   margin: 4px 0;
   border: 1px solid var(--hairline);
   border-radius: 50%;
-  background: var(--glass-strong);
+  overflow: hidden;
+  background: #121518;
 }
 .dpad button {
+  position: relative;
   display: grid;
+  grid-area: 1 / 1 / 4 / 4;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 14px;
-  background: transparent;
+  border-radius: 50%;
+  background: #2c3239;
   color: var(--ink);
   cursor: pointer;
-  --icon: url('icon/left.svg');
+}
+.dpad .dpad-chevron {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+}
+.dpad button:focus-visible {
+  outline: none;
+  background: #414b56;
+  box-shadow: inset 0 0 0 2px var(--focus);
 }
 .dpad button:active:not(:disabled),
 .remote-side button:active:not(:disabled),
@@ -497,30 +511,48 @@ select {
   color: var(--focus-ink);
 }
 .dpad-up {
-  grid-area: 1 / 2;
+  clip-path: polygon(2% 0, 98% 0, 50% 48%);
 }
 .dpad-left {
-  grid-area: 2 / 1;
+  clip-path: polygon(0 98%, 0 2%, 48% 50%);
 }
 .dpad .dpad-ok {
   grid-area: 2 / 2;
+  z-index: 1;
   border-radius: 50% !important;
-  background: #526878;
+  border: 1px solid #414851;
+  background: #161a1f;
+  box-shadow: 0 0 0 5px #121518;
+}
+.dpad .dpad-ok:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .dpad-right {
-  grid-area: 2 / 3;
+  clip-path: polygon(100% 2%, 100% 98%, 52% 50%);
 }
 .dpad-down {
-  grid-area: 3 / 2;
+  clip-path: polygon(98% 100%, 2% 100%, 50% 52%);
 }
-.dpad-up .glyph {
-  transform: rotate(90deg);
+.dpad-up .dpad-chevron {
+  top: 14%;
+  left: 50%;
+  transform: translateX(-50%) rotate(90deg);
 }
-.dpad-right .glyph {
-  transform: rotate(180deg);
+.dpad-left .dpad-chevron {
+  top: 50%;
+  left: 14%;
+  transform: translateY(-50%);
 }
-.dpad-down .glyph {
-  transform: rotate(-90deg);
+.dpad-right .dpad-chevron {
+  top: 50%;
+  right: 14%;
+  transform: translateY(-50%) rotate(180deg);
+}
+.dpad-down .dpad-chevron {
+  bottom: 14%;
+  left: 50%;
+  transform: translateX(-50%) rotate(-90deg);
 }
 .dpad button:disabled,
 .remote-side button:disabled {
@@ -615,6 +647,22 @@ select {
 }
 .remote-apps {
   width: 100%;
+}
+.app-open {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.app-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.input-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 @media (max-width: 899px) {
   body.remote-view {
