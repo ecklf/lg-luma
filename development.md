@@ -1624,9 +1624,24 @@ success, closes matching sockets and invalidates queued work. Disabling access i
 current session generation without deleting device records. Wallpaper uploads are serialized
 and recheck authorization before committing. The settings API omits saved webhook URLs.
 
-The live preview renders Luma scenes only, falling back to Home in the background. Paired
-clients share a 1024×576 JPEG cache; the SDL thread checks the scene fingerprint and captures
-changed frames, and a worker encodes them. Remote keys and taps are handled directly on the SDL
+The live preview renders Luma scenes on SDL. While Luma is behind another app, connected
+Full Control selects display capture instead. A paired HTTP worker invokes the native helper's
+fixed `capture-display` operation through Homebrew's root exec, or directly for already-root Luma.
+The helper calls `com.webos.service.capture/executeOneShot` with `DISPLAY`, `JPG`, 1024×576.
+Each capture uses a newly created random 0700 directory under `/tmp`, removed after reading or
+failure, with a 512 KiB JPEG limit and bounded service/process deadlines. Pixel data is not logged.
+The worker validates JPEG dimensions and serves the original JPEG without decoding/re-encoding.
+Paired clients share one serialized cache, at most one display snapshot per second, with no
+capture work when nobody requests the preview. This is not full-motion video or audio streaming.
+The SDL thread rechecks foreground/privacy and Full Control before and after the service call.
+Revocation and disable are checked again before delivering display pixels. Returning to Luma
+discards an in-flight display snapshot. Capture failures produce 503 and a bounded diagnostic
+in the information dialog, not a fake Home picture. Protected video may be black or unavailable.
+Without Full Control, background previews retain the existing Luma Home fallback.
+The reporter's C5/webOS 26 returned a successful 1024×576 capture response manually, but that
+alone does not verify its image contents or the integrated preview.
+Paired clients share a 1024×576 JPEG cache; the SDL thread checks the Luma scene fingerprint and captures
+changed frames, and a worker encodes them. Remote keys and Luma-only taps are handled directly on the SDL
 thread after authorization. Pairing codes, shortcut URLs, upload codes and app uninstall
 confirmation stay out of the preview. Device settings are reachable with whole-TV control.
 
@@ -1642,8 +1657,8 @@ worker checks the original device authorization before sending commands, includi
 reconnect. The sleep timer belongs to the device that set it and is cancelled on revocation
 or when web access or whole-TV control is disabled. Desktop tests use mock sockets, including
 self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
-real LG prompt and control in another app manually on the TV. This does not add screen capture
-of other apps or protected video.
+real LG prompt and control in another app manually on the TV. Display capture is a separate
+privileged helper operation, not an SSAP request, and cannot bypass protected video restrictions.
 Both control and pointer WebSocket upgrades explicitly send `Origin: http://localhost` for the
 native on-device client. The gateway source supplied from an LG C5 running webOS 26 explicitly
 allows HTTP(S) localhost origins but blocks `Origin: null` from local clients; an absent header

@@ -106,12 +106,14 @@ let previewUrl;
 let previewFrame = '';
 let previewRunning = false;
 let previewOnScreen = false;
+let previewError = '';
 
 function clearPreview() {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = undefined;
   previewFrame = '';
   previewOnScreen = false;
+  previewError = '';
   previewImage.classList.remove('ready');
   previewImage.removeAttribute('src');
   showRemote();
@@ -120,6 +122,7 @@ function clearPreview() {
 async function showFrame(response) {
   const frame = response.headers.get('X-Luma-Frame') || '';
   const onScreen = response.headers.get('X-Luma-On-Screen') !== 'false';
+  const display = response.headers.get('X-Luma-Display') === 'true';
   const url = URL.createObjectURL(await response.blob());
   await new Promise((resolve) => {
     previewImage.onload = resolve;
@@ -130,8 +133,9 @@ async function showFrame(response) {
   previewUrl = url;
   previewFrame = frame;
   previewOnScreen = onScreen;
-  previewImage.alt = onScreen ? strings.preview : strings.previewBackground;
-  screen.parentElement.classList.toggle('behind', !onScreen);
+  previewError = '';
+  previewImage.alt = onScreen || display ? strings.preview : strings.previewBackground;
+  screen.parentElement.classList.toggle('behind', !onScreen && !display);
   showRemote();
   previewImage.classList.add('ready');
   element('preview-empty').hidden = true;
@@ -154,7 +158,12 @@ async function refreshPreview() {
         startPairing();
         break;
       }
-      if (response.status === 503) clearPreview();
+      if (response.status === 503) {
+        clearPreview();
+        const failure = await response.json();
+        previewError = String(failure.error ?? strings.previewUnavailable).slice(0, 1024);
+        showRemote();
+      }
       if (response.status === 200) await showFrame(response);
       else if (response.status !== 204) throw new Error();
       screen.classList.remove('stale');
@@ -213,7 +222,9 @@ function showRemote() {
   element('key-menu').textContent = strings.options ?? '';
   // With the TV's remote interface every button works in any app; otherwise inside Luma only.
   const whole = state?.settings.tv_remote && state.tvRemote === 'ready';
-  const diagnostic = state?.settings.tv_remote ? state.tvRemoteError : null;
+  const diagnostic = [state?.settings.tv_remote ? state.tvRemoteError : null, previewError]
+    .filter(Boolean)
+    .join('\n');
   element('tv-remote-error').hidden = !diagnostic;
   element('tv-remote-error').textContent = diagnostic ?? '';
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');

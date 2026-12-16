@@ -1647,14 +1647,16 @@ fn run() -> Result<(), String> {
                     );
                 }
                 web_access::Event::Preview { known, reply } => {
-                    let _ = reply.send(live_preview(
-                        &mut state,
-                        &assets,
-                        &mut renderer,
-                        now,
-                        known,
-                        visible && (focused || !webos),
-                    ));
+                    let on_screen = visible && (focused || !webos);
+                    let result = if state.web_private() {
+                        Err("Private TV screen".into())
+                    } else if webos && !on_screen && state.whole_tv_ready() {
+                        Ok(web_access::Preview::Display)
+                    } else {
+                        live_preview(&mut state, &assets, &mut renderer, now, known, on_screen)
+                            .map(web_access::Preview::Luma)
+                    };
+                    let _ = reply.send(result);
                 }
                 web_access::Event::AppSheet { page, known, reply } => {
                     let _ = reply.send(app_sheet(&state, &assets, &mut renderer, page, known));

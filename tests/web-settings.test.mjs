@@ -222,6 +222,7 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   Object.assign(context, {
     remoteOpen: true,
     previewOnScreen: false,
+    previewError: '',
     tvReading: null,
     powerArmed: false,
     screen: { classList: { toggle() {} } },
@@ -248,6 +249,10 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   context.state.settings.tv_remote = false;
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, true);
+  context.previewError = 'Display capture helper failed: permission denied';
+  vm.runInContext('showRemote()', context);
+  assert.equal(elements.get('tv-remote-error').hidden, false);
+  assert.match(elements.get('tv-remote-error').textContent, /permission denied/);
   assert.equal(elements.get('view-toggle').attributes['aria-controls'], 'settings-panel');
   vm.runInContext('openPage(false)', context);
   assert.equal(elements.get('stage').hidden, true);
@@ -260,6 +265,80 @@ test('Remote and Settings are separate pages and switching restarts the preview'
   assert.equal(elements.get('settings-panel').hidden, true);
   assert.equal(previews, 1);
   assert.match(source, /while \(state && remoteOpen && document\.visibilityState === 'visible'\)/);
+});
+
+test('TV display snapshots are live pictures but never enable Luma tap coordinates', async () => {
+  const image = {
+    classList: { add() {} },
+    set src(value) {
+      this.url = value;
+      this.onload();
+    },
+  };
+  const behind = [];
+  const context = vm.createContext({
+    previewImage: image,
+    previewUrl: '',
+    previewFrame: '',
+    previewOnScreen: false,
+    previewError: 'previous error',
+    screen: { parentElement: { classList: { toggle: (_, value) => behind.push(value) } } },
+    strings: { preview: 'Live on your TV', previewBackground: 'Showing Luma Home' },
+    URL: { createObjectURL: () => 'blob:frame', revokeObjectURL() {} },
+    showRemote() {},
+    element: () => ({}),
+  });
+  vm.runInContext(between('async function showFrame(', 'async function refreshPreview('), context);
+  context.response = {
+    headers: new Map([
+      ['X-Luma-Frame', '123'],
+      ['X-Luma-On-Screen', 'false'],
+      ['X-Luma-Display', 'true'],
+    ]),
+    blob: async () => ({}),
+  };
+  await vm.runInContext('showFrame(response)', context);
+  assert.equal(context.previewOnScreen, false);
+  assert.equal(image.alt, 'Live on your TV');
+  assert.equal(behind.at(-1), false);
+  assert.equal(context.previewError, '');
+  context.response.headers.set('X-Luma-Display', 'false');
+  await vm.runInContext('showFrame(response)', context);
+  assert.equal(image.alt, 'Showing Luma Home');
+  assert.equal(behind.at(-1), true);
+});
+
+test('capture failures keep a bounded diagnostic for the information dialog', async () => {
+  const context = vm.createContext({
+    state: {},
+    remoteOpen: true,
+    previewRunning: false,
+    previewFrame: '',
+    previewUrl: '',
+    previewError: '',
+    document: { visibilityState: 'visible' },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({
+      status: 503,
+      json: async () => ({ error: 'capture denied '.repeat(200) }),
+    }),
+    clearPreview() {},
+    showRemote() {},
+    connectionStatus() {},
+    startPairing() {},
+    screen: { classList: { add() {}, remove() {} } },
+    strings: { previewUnavailable: 'Preview unavailable' },
+    element: () => ({}),
+    sleep: async () => {
+      context.remoteOpen = false;
+    },
+  });
+  vm.runInContext(between('async function refreshPreview(', '// A change made here'), context);
+  await vm.runInContext('refreshPreview()', context);
+  assert.match(context.previewError, /^capture denied/);
+  assert.equal(context.previewError.length, 1024);
 });
 
 test('desktop sidebar and mobile select share categories, selection and persistence', () => {

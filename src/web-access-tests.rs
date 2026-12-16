@@ -349,7 +349,7 @@ fn pairs_once_and_then_changes_settings() {
                 if frame.image.is_none() {
                     assert_eq!(known, Some(frame.key), "the server offers its cached frame");
                 }
-                reply.send(Ok(frame)).unwrap();
+                reply.send(Ok(Preview::Luma(frame))).unwrap();
                 break;
             }
         }
@@ -428,7 +428,7 @@ fn pairs_once_and_then_changes_settings() {
                     image: pixels(),
                 }
             };
-            reply.send(Ok(frame)).unwrap();
+            reply.send(Ok(Preview::Luma(frame))).unwrap();
             if answers == 3 {
                 break;
             }
@@ -456,7 +456,7 @@ fn pairs_once_and_then_changes_settings() {
                 on_screen: true,
                 image: pixels(),
             };
-            reply.send(Ok(frame)).unwrap();
+            reply.send(Ok(Preview::Luma(frame))).unwrap();
             break;
         }
     }
