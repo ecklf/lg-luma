@@ -243,6 +243,8 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
+    Mapper(String),
+    Shortcut(String),
     Recent {
         generation: u64,
         command: crate::recents::Command,
@@ -259,6 +261,8 @@ pub enum Response {
         id: String,
         result: Result<(), String>,
     },
+    Mapper(Result<String, String>),
+    Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
@@ -307,6 +311,7 @@ impl Platform {
         }
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
+            let mut desktop_shortcut = String::from("off");
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut desktop_recents = if webos {
@@ -442,6 +447,19 @@ impl Platform {
                         };
                         Response::Launched { id, result }
                     }
+                    Request::Mapper(action) => Response::Mapper(if webos {
+                        mapper_diagnostic(&action)
+                    } else {
+                        Ok("clear".into())
+                    }),
+                    Request::Shortcut(button) => Response::Shortcut(if webos {
+                        remote_shortcut(&button)
+                    } else {
+                        if button != "status" {
+                            desktop_shortcut = button;
+                        }
+                        Ok(desktop_shortcut.clone())
+                    }),
                     Request::TvInput(request) => Response::TvInput {
                         request,
                         result: if webos {
@@ -579,6 +597,58 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
         }
         .to_owned()],
     )?;
+    helper_setting(command, "registered")?
+        .as_bool()
+        .ok_or_else(|| "Invalid TV input status".into())
+}
+
+fn mapper_diagnostic(action: &str) -> Result<String, String> {
+    if !matches!(
+        action,
+        "diagnose" | "pause-python" | "pause-inputhook" | "pause-both" | "restore"
+    ) {
+        return Err("Invalid mapper action".into());
+    }
+    let command = helper_command("shortcut-setting", &[action.to_owned()])?;
+    helper_setting(command, "button")?
+        .as_str()
+        .filter(|v| {
+            matches!(
+                *v,
+                "clear"
+                    | "live-python"
+                    | "live-inputhook"
+                    | "live-both"
+                    | "python"
+                    | "inputhook"
+                    | "both"
+                    | "paused"
+                    | "blocked"
+                    | "inuse"
+            )
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid mapper response".into())
+}
+
+fn remote_shortcut(button: &str) -> Result<String, String> {
+    let valid = |value: &str| {
+        crate::web_settings::SHORTCUT_OPTIONS
+            .iter()
+            .any(|&(key, _)| key == value)
+    };
+    if button != "status" && !valid(button) {
+        return Err("Invalid remote shortcut".into());
+    }
+    let command = helper_command("shortcut-setting", &[button.to_owned()])?;
+    helper_setting(command, "button")?
+        .as_str()
+        .filter(|v| matches!(*v, "conflict" | "blocked" | "inactive") || valid(v))
+        .map(str::to_owned)
+        .ok_or_else(|| "Invalid shortcut status".into())
+}
+
+fn helper_setting(command: String, field: &str) -> Result<Value, String> {
     let payload = json!({"command": command});
     // Up to three EIM calls of at most 4 s each: longer than the default Luna timeout.
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
@@ -589,9 +659,7 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
     );
     #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
     let envelope = raw_call("luna://org.webosbrew.hbchannel.service/exec", &payload);
-    inventory_payload(&envelope.and_then(checked_response)?, "registered")?
-        .as_bool()
-        .ok_or_else(|| "Invalid TV input status".into())
+    inventory_payload(&envelope.and_then(checked_response)?, field)
 }
 
 /// Protect launcher identities and vendor system namespaces, never titles.

@@ -453,6 +453,8 @@ fn effects(
                 });
             }
             Effect::Weather(command) => weather.send(command),
+            Effect::Mapper(action) => platform.send(Request::Mapper(action)),
+            Effect::Shortcut(button) => platform.send(Request::Shortcut(button)),
             Effect::TvInput(request) => platform.send(Request::TvInput(request)),
         }
     }
@@ -1455,7 +1457,7 @@ fn run() -> Result<(), String> {
             state.dirty = true;
         }
         state.tick();
-        if let Some(effect) = state.tv_input_due() {
+        if let Some(effect) = state.tv_input_due().or_else(|| state.shortcut_due()) {
             running &= effects(
                 vec![effect],
                 &mut state,
@@ -1584,6 +1586,8 @@ fn run() -> Result<(), String> {
                     update_action: view::update_value(&state),
                     update_busy: state.update_busy(),
                     refreshing: state.loading,
+                    mapper: state.mapper.clone(),
+                    shortcut: state.shortcut.clone(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
@@ -2031,6 +2035,8 @@ fn run() -> Result<(), String> {
                         }
                     }
                 }
+                Response::Mapper(result) => state.mapper_response(result),
+                Response::Shortcut(result) => state.shortcut_response(result),
                 Response::TvInput { request, result } => {
                     let pending = state.tv_input_response(request, result);
                     running &= effects(
@@ -2577,7 +2583,7 @@ fn run() -> Result<(), String> {
                         // Pointer-down must not normalize scroll and move the clicked control.
                         state.pointer_focus(target);
                         if mouse_btn == MouseButton::Right {
-                            state.options();
+                            pending = state.context_click();
                             cue = Some(Cue::Select);
                             press = None;
                         } else if mouse_btn == MouseButton::Left {
@@ -3266,6 +3272,8 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
     .map(|subpage| (0, subpage))
     .collect();
     list.push((SYSTEM_SECTION, TextRendering));
+    list.push((SYSTEM_SECTION, RemoteShortcut));
+    list.push((SYSTEM_SECTION, MapperCheck));
     list.extend(
         [
             Greeting,
