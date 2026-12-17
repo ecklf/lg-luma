@@ -3406,10 +3406,10 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         return;
     }
     if let Some(k) = &m.keyboard {
-        line(out, &m.error, 253., 19.);
+        line(out, &label(language, &m.error), 253., 19.);
         line(
             out,
-            k.field["label"].as_str().unwrap_or_default(),
+            &label(language, k.field["label"].as_str().unwrap_or_default()),
             310.,
             22.,
         );
@@ -3493,9 +3493,9 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         }
         let title = crate::button_mapper::row_title(language, &state.inventory, item);
         let detail = match item.op {
-            _ if listening => &item.detail,
+            _ if listening => item.detail.clone(),
             magic_mapper_runtime::editor::Op::AddRule(_)
-            | magic_mapper_runtime::editor::Op::App(_) => "",
+            | magic_mapper_runtime::editor::Op::App(_) => String::new(),
             _ => state.buttons.detail(m, index, language),
         };
         if crate::button_mapper::disabled(m, index) {
@@ -3518,7 +3518,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             Target::Choice(index),
             y,
             &title,
-            detail,
+            &detail,
             chevron(item),
         );
         y += pitch;

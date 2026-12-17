@@ -5518,6 +5518,46 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert_eq!(rect(4).y - rect(3).y, 88.);
     assert_eq!(rect(5).y - rect(4).y, 72.);
     assert!(tv["title"].as_str().unwrap().contains("398"));
+    let cs = s.buttons.snapshot(crate::i18n::Language::Cs, &s.inventory);
+    assert_eq!(
+        cs["title"],
+        "TLAČÍTKO 398 · BLUETOOTH · Co má tlačítko dělat?"
+    );
+    assert_eq!(
+        cs["hint"],
+        "Obvyklé označení: Červené. Popisky se liší podle ovladače a regionu."
+    );
+    assert_eq!(cs["rows"][1]["title"], "Obraz a obrazovka");
+    assert_eq!(cs["rows"][2]["title"], "Zařízení a automatizace");
+    assert_eq!(cs["rows"][3]["title"], "Experimentální");
+    for language in crate::i18n::Language::ALL {
+        let menu = s.buttons.snapshot(language, &s.inventory);
+        let title = menu["title"].as_str().unwrap();
+        assert!(title.contains("398") && title.contains(" · BLUETOOTH · "));
+        assert!(title.ends_with(language.t("mapperActionQuestion")));
+        assert_eq!(
+            menu["hint"],
+            language.format(
+                "mapperDetectedLabel",
+                &[("button", language.t("shortcutRed"))]
+            )
+        );
+        for (index, key) in [
+            "mapperBasic",
+            "mapperPicture",
+            "mapperAutomation",
+            "mapperExperimental",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(
+                menu["rows"][index]["title"],
+                language.t(key),
+                "{language:?}"
+            );
+        }
+    }
     assert_eq!(
         s.web_action("buttons_open"),
         vec![Effect::ButtonMapper(true)]
@@ -5717,6 +5757,35 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
         );
     };
     check(s.buttons.snapshot(s.preferences.language, &s.inventory));
+    let cs = s.buttons.snapshot(crate::i18n::Language::Cs, &s.inventory);
+    assert_eq!(cs["rows"][0]["title"], "Ukazatel ovladače Magic Remote");
+    assert_eq!(cs["rows"][1]["title"], "Infračervené ovládání");
+    assert_eq!(cs["rows"][2]["title"], "Zastavit mapování");
+    assert_eq!(cs["rows"][3]["title"], "Zobrazit poslední záznamy");
+    assert_eq!(cs["rows"][4]["title"], "Vybrat tlačítko podle názvu");
+    assert_eq!(cs["rows"][5]["title"], "Záloha a obnovení");
+    for language in crate::i18n::Language::ALL {
+        let menu = s.buttons.snapshot(language, &s.inventory);
+        for (index, key) in [
+            "mapperPointer",
+            "mapperIR",
+            "mapperStop",
+            "mapperLogs",
+            "mapperByName",
+            "mapperBackup",
+            "resetWidgets",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(
+                menu["rows"][index]["title"],
+                language.t(key),
+                "{language:?}"
+            );
+        }
+        assert_eq!(menu["rows"][1]["detail"], language.t("mapperIROff"));
+    }
     for blocked in [true, false] {
         assert!(s.direction(Direction::Right, &controls(&s)).is_empty());
         assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
