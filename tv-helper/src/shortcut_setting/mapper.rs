@@ -294,12 +294,14 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
         if !matches!(command, Request::Status) {
             return Err(BLOCKED.into());
         }
-        let conflict = match owner {
-            Owner::Standalone => "native",
-            _ => match legacy::dispatch(sys, "diagnose")? {
-                "clear" => "blocked",
-                code => code,
-            },
+        // An installed app shares the store even with startup disabled.
+        // Resolve that first, including when legacy scripts also exist.
+        if matches!(owner, Owner::Standalone) || super::standalone_installed(sys) {
+            return Ok(json!({"status":{"conflict":"native","lumaStartup":ours}}));
+        }
+        let conflict = match legacy::dispatch(sys, "diagnose")? {
+            "clear" => "blocked",
+            code => code,
         };
         let action = legacy::startup_action(sys);
         return Ok(json!({"status":{"conflict":conflict,"lumaStartup":ours,"startup":action}}));
@@ -492,6 +494,9 @@ pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
             Command::Reset { reset } => reset.apply(sys),
             Command::Startup { startup } => {
                 let _guard = guard(sys)?;
+                if super::standalone_installed(sys) {
+                    return Err(BLOCKED.into());
+                }
                 legacy::change_startup(sys, &startup)?;
                 Ok(json!({}))
             }

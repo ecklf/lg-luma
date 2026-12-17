@@ -493,20 +493,26 @@ try {
   const conflict = await scenario('remote-conflict', remoteButton, [], 90, {
     LUMA_TEST_MAPPER: 'native',
   });
-  const conflictRows = [
-    'Magic Mapper detected',
-    'Please uninstall, then come back and disable below',
-    'Disable mapper',
-    'Check again',
-  ];
-  assert.deepEqual(
-    conflict.ui_text.filter((line) => conflictRows.includes(line)),
-    conflictRows,
+  assert.ok(conflict.ui_text.includes('Magic Mapper is installed'));
+  assert.ok(
+    conflict.ui_text.includes("Uninstall Magic Mapper to use Luma's built-in button mapping."),
   );
+  assert.ok(conflict.ui_text.includes('Check again'));
+  assert.ok(!conflict.ui_text.includes('Disable mapper'));
+  assert.ok(!conflict.ui_text.includes('Disable at startup'));
+  const leftover = await scenario('remote-startup', remoteButton, [], 90, {
+    LUMA_TEST_MAPPER: 'blocked',
+  });
+  assert.ok(leftover.ui_text.includes('Previous mapper startup detected'));
+  assert.ok(leftover.ui_text.includes('Disable at startup'));
+  assert.ok(!leftover.ui_text.includes('Check again'));
   const paused = await scenario('remote-paused', `${remoteButton},enter,down,enter`, [], 110, {
     LUMA_TEST_MAPPER: 'inputhook',
   });
+  assert.ok(paused.ui_text.includes('Restart your TV'));
+  assert.ok(paused.ui_text.includes('Check again'));
   assert.ok(paused.ui_text.includes('Restore at startup'));
+  assert.deepEqual(paused.focus, { Choice: 1 });
   assert.ok(paused.ui_text.some((line) => line.includes('Fully restart')));
   const inactive = await scenario('remote-inactive', remoteButton, [], 90, {
     LUMA_TEST_MAPPER: 'inactive',

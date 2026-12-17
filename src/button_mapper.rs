@@ -625,7 +625,7 @@ fn adapt_root(m: &mut Model) {
         let title = if action["restore"] == true {
             "Restore at startup"
         } else {
-            "Disable mapper"
+            "Disable at startup"
         };
         m.main = vec![
             row(title, Op::Info),
@@ -682,7 +682,8 @@ fn confirming(m: &Model) -> bool {
 }
 
 fn disabled(m: &Model, index: usize) -> bool {
-    startup_row(m, index) && !m.status["startup"]["digest"].is_string()
+    startup_row(m, index)
+        && (m.status["conflict"] == "native" || !m.status["startup"]["digest"].is_string())
 }
 
 // A separate menu revision and explicit OK are required on both devices.
@@ -737,8 +738,23 @@ pub fn saved_rows(m: &Model) -> Option<std::ops::Range<usize>> {
 pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
     let mut controls = None;
     let mut footer = None;
-    let rows = if !m.panels.is_empty() || !m.status["conflict"].is_null() {
-        usize::from(disabled(m, 0))..m.rows().len()
+    let mut primary = None;
+    let rows = if startup_row(m, 0) {
+        // Keep the runtime's two pinned slots. Only show the next recovery
+        // step, keeping restore and releasing Luma's own hook secondary.
+        if disabled(m, 0) {
+            1..m.main.len()
+        } else if m.status["startup"]["restore"] == true {
+            footer = Some(0);
+            1..m.main.len()
+        } else {
+            primary = Some(0);
+            // After a failed confirmation the user can refresh stale state.
+            let start = if m.error.is_empty() { 2 } else { 1 };
+            start..m.main.len()
+        }
+    } else if !m.panels.is_empty() || confirming(m) {
+        0..m.rows().len()
     } else if let Some(saved) = saved_rows(m) {
         let start = saved.end;
         controls = Some([start, start + 1, 1, start + 2]);
@@ -749,7 +765,11 @@ pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
     } else {
         1..2
     };
-    controls.into_iter().flatten().chain(rows).chain(footer)
+    primary
+        .into_iter()
+        .chain(controls.into_iter().flatten())
+        .chain(rows)
+        .chain(footer)
 }
 
 pub fn first_row(m: &Model) -> usize {
@@ -757,40 +777,26 @@ pub fn first_row(m: &Model) -> usize {
 }
 
 fn conflict_heading(status: &str, language: Language, can_disable: bool) -> (String, String) {
-    let app = match status {
-        "native" => "Magic Mapper",
-        "python" | "live-python" => "Magic Mapper (Python)",
-        "inputhook" | "live-inputhook" => "LG Input Hook",
-        "both" | "live-both" => "Magic Mapper (Python) + LG Input Hook",
-        "paused" => {
+    let keys = match status {
+        "native" => ("mapperInstalled", "mapperUninstall"),
+        _ if can_disable => ("mapperStartupDetected", "mapperStartupHint"),
+        "paused" | "live-python" | "live-inputhook" | "live-both" => {
+            ("mapperRestartRequired", "mapperSession")
+        }
+        "python" | "inputhook" | "both" => {
+            let app = match status {
+                "python" => "Magic Mapper (Python)",
+                "inputhook" => "LG Input Hook",
+                _ => "Magic Mapper (Python) + LG Input Hook",
+            };
             return (
-                language.t("mapperRestartRequired").into(),
-                language.t("mapperPausedRestart").into(),
+                language.format("mapperDetected", &[("app", app)]),
+                language.t("mapperUninstallCheck").into(),
             );
         }
-        _ => {
-            return (
-                language.t("mapperBlocked").into(),
-                language.t("mapperUnchanged").into(),
-            );
-        }
+        _ => ("mapperBlocked", "mapperUnchanged"),
     };
-    if status.starts_with("live-") {
-        return (
-            format!("{app} · {}", language.t("mapperRestartRequired")),
-            language.t("mapperSession").into(),
-        );
-    }
-    (
-        language.format("mapperDetected", &[("app", app)]),
-        language
-            .t(if can_disable {
-                "mapperUninstall"
-            } else {
-                "mapperUninstallCheck"
-            })
-            .into(),
-    )
+    (language.t(keys.0).into(), language.t(keys.1).into())
 }
 
 fn picker_detail(language: Language, row: &Row) -> &str {
@@ -813,7 +819,7 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let title = l.t(if action["restore"] == true {
             "mapperRestore"
         } else {
-            "mapperDisable"
+            "mapperDisableStartup"
         });
         let files = action["files"].as_str().unwrap_or_default();
         return (format!("{title} · {files}"), l.t("mapperRestart").into());
@@ -851,9 +857,6 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let can_disable = !disabled(m, 0) && m.status["startup"]["restore"] != true;
         return conflict_heading(code, l, can_disable);
     }
-    if !m.status.is_null() && !m.installed() {
-        return (String::new(), l.t("mapperSetupHint").into());
-    }
     Default::default()
 }
 
@@ -880,6 +883,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Check again" => "checkAgain",
         "Retry" => "retry",
         "Disable mapper" => "mapperDisable",
+        "Disable at startup" => "mapperDisableStartup",
         "App rules" => "mapperRules",
         "Long press" => "mapperLong",
         "Double press" => "mapperDouble",

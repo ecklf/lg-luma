@@ -414,14 +414,14 @@ Use Back to return to Advanced.
 **Open Luma with**. It turns the Magic Remote pointer on and IR input off. The mapper
 stays enabled and your exported backup is kept.
 
-If Luma finds Magic Mapper or LG Input Hook, back up any mappings you want to keep,
-uninstall the listed app, then return to **Remote**. If a startup script remains,
-choose **Disable mapper**, review the filenames and confirm. Luma backs up the scripts
-without uninstalling apps. **Restore at startup** is available for eligible legacy backups.
+If Magic Mapper is installed, back up your mappings, uninstall it, then return to
+**Remote** and select **Check again**. If a previous mapper still starts at boot,
+choose **Disable at startup**, review the filenames and confirm. Luma backs up
+the scripts without uninstalling apps. **Restore at startup** is available for
+eligible legacy backups.
 
-If there’s no script to disable, choose **Check again**. If Luma asks for a restart,
-fully restart the TV to end the current session. Standby is not enough. Once the other
-mapper is gone, choose **Set up mapper**.
+If Luma asks for a restart, fully restart the TV to end the current session.
+Standby is not enough. Once the other mapper is gone, choose **Set up mapper**.
 
 Before removing Luma, choose **Remote → Advanced → Disable mapper**.
 If it failed to start, select **Disable mapper** directly under **Remote**. Both actions remove Luma’s

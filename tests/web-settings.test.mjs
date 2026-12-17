@@ -1283,7 +1283,6 @@ test('remote button labels cover all TV languages', async () => {
     'mapperResetHint',
     'mapperResetChanged',
     'mapperSetup',
-    'mapperSetupHint',
     'mapperManual',
     'mapperAdvanced',
     'mapperParameters',
@@ -1301,7 +1300,10 @@ test('remote button labels cover all TV languages', async () => {
     'mapperPressButton',
     'mapperRestore',
     'mapperRestart',
-    'mapperPausedRestart',
+    'mapperInstalled',
+    'mapperStartupDetected',
+    'mapperStartupHint',
+    'mapperDisableStartup',
     'tvInput',
     'checkAgain',
     'mapperDetected',
@@ -1414,27 +1416,35 @@ test('Remote only shows controls for the current setup state and groups gestures
   system.button_mapper = { ...root, rows: [{ title: 'Set up mapper' }] };
   assert.equal(rows().length, 1);
   assert.equal(rows()[0].children[0].children[0].textContent, 'Set up mapper');
-  const hint = 'Please uninstall, then come back and disable below';
+  const hint = "Uninstall Magic Mapper to use Luma's built-in button mapping.";
   system.button_mapper = {
     ...root,
-    title: 'Magic Mapper detected',
+    title: 'Magic Mapper is installed',
     hint,
-    rows: [{ title: 'Disable mapper' }, { title: 'Check again' }],
+    rows: [{ title: 'Check again' }],
   };
   const conflict = rows();
-  assert.equal(conflict.length, 4);
-  assert.equal(conflict[0].children[0].textContent, 'Magic Mapper detected');
+  assert.equal(conflict.length, 3);
+  assert.equal(conflict[0].children[0].textContent, 'Magic Mapper is installed');
   assert.equal(conflict[1].textContent, hint);
-  assert.equal(conflict[2].children[0].children[0].textContent, 'Disable mapper');
-  assert.equal(conflict[3].children[0].children[0].textContent, 'Check again');
+  assert.equal(conflict[2].children[0].children[0].textContent, 'Check again');
   assert.deepEqual(calls, []);
   conflict[2].children[0].listeners.click();
   await context.queue;
   assert.equal(calls[0].body.action, 'buttons_12_pick_0');
   system.button_mapper = {
     ...root,
-    title: 'LG Input Hook · Restart required',
-    hint: 'Fully restart the TV to clear this session.',
+    title: 'Previous mapper startup detected',
+    hint: 'Disable it to let Luma manage your remote.',
+    rows: [{ title: 'Disable at startup' }],
+  };
+  const startup = rows();
+  assert.equal(startup.length, 3);
+  assert.equal(startup[2].children[0].children[0].textContent, 'Disable at startup');
+  system.button_mapper = {
+    ...root,
+    title: 'Restart your TV',
+    hint: 'Fully restart the TV to finish switching to Luma.',
     rows: [{ title: 'Check again' }],
   };
   const restart = rows();

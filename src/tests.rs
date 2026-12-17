@@ -4954,10 +4954,7 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
         .buttons
         .snapshot(state.preferences.language, &state.inventory);
     assert_eq!(setup["title"], "");
-    assert_eq!(
-        setup["hint"],
-        state.preferences.language.t("mapperSetupHint")
-    );
+    assert_eq!(setup["hint"], "");
     assert_eq!(setup["rows"].as_array().unwrap().len(), 1);
     assert_eq!(setup["rows"][0]["title"], "Set up mapper");
     assert_eq!(setup["shortcut"], false);
@@ -5085,23 +5082,24 @@ fn select_mapper_action(s: &mut State) {
 fn mapper_conflict_without_a_script_skips_the_disabled_action() {
     use magic_mapper_runtime::editor::Request;
     for (code, expected) in [
-        ("native", "Magic Mapper detected"),
+        ("native", "Magic Mapper is installed"),
         ("python", "Magic Mapper (Python) detected"),
         ("inputhook", "LG Input Hook detected"),
         ("both", "Magic Mapper (Python) + LG Input Hook detected"),
-        ("live-inputhook", "LG Input Hook · Restart required"),
-        ("live-python", "Magic Mapper (Python) · Restart required"),
-        (
-            "live-both",
-            "Magic Mapper (Python) + LG Input Hook · Restart required",
-        ),
-        ("paused", "Restart required"),
+        ("live-inputhook", "Restart your TV"),
+        ("live-python", "Restart your TV"),
+        ("live-both", "Restart your TV"),
+        ("paused", "Restart your TV"),
         ("blocked", "Unknown startup script"),
     ] {
         let mut s = ready();
         enter_remote(&mut s);
         s.web_action("buttons_open");
-        let reply = json!({"status":{"conflict":code}});
+        let mut reply = json!({"status":{"conflict":code}});
+        if code == "native" {
+            // Older helpers reported the script alongside an installed app.
+            reply["status"]["startup"] = json!({"files":"z-magic-mapper","digest":"test-marker"});
+        }
         let job = s.buttons.take(false).unwrap();
         s.button_reply(job, Ok(reply.clone()));
         let job = s.web_buttons.take(true).unwrap();
@@ -5123,7 +5121,11 @@ fn mapper_conflict_without_a_script_skips_the_disabled_action() {
         };
         assert_eq!(title, expected);
         match code {
-            "native" | "python" | "inputhook" | "both" => {
+            "native" => assert_eq!(
+                hint,
+                "Uninstall Magic Mapper to use Luma's built-in button mapping."
+            ),
+            "python" | "inputhook" | "both" => {
                 assert_eq!(hint, "Please uninstall, then come back and check again");
             }
             "blocked" => assert_eq!(hint, "Nothing changed."),
@@ -5153,7 +5155,7 @@ fn mapper_conflict_without_a_script_skips_the_disabled_action() {
             assert!(matches!(job.request, Request::Status));
             session.complete(job, Ok(json!({"status":{"installed":false}})));
             let menu = session.snapshot(s.preferences.language, &s.inventory);
-            assert_eq!(menu["hint"], s.preferences.language.t("mapperSetupHint"));
+            assert_eq!(menu["hint"], "");
             assert_eq!(menu["rows"][0]["title"], "Set up mapper");
             assert!(!session.command(&format!("buttons_{revision}_pick_0")));
         }
@@ -5162,15 +5164,7 @@ fn mapper_conflict_without_a_script_skips_the_disabled_action() {
 
 #[test]
 fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
-    for code in [
-        "native",
-        "blocked",
-        "python",
-        "inputhook",
-        "both",
-        "live-inputhook",
-        "paused",
-    ] {
+    for code in ["blocked", "python", "inputhook", "both", "paused"] {
         let mut s = ready();
         enter_remote(&mut s);
         s.web_action("buttons_open");
@@ -5181,27 +5175,25 @@ fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
         ] {
             s.button_reply(job, Ok(status.clone()));
         }
-        assert_eq!(s.focus, Target::Choice(0));
         let snapshot = |s: &State| s.web_buttons.snapshot(s.preferences.language, &s.inventory);
         let menu = snapshot(&s);
-        assert_eq!(
-            menu["rows"][0]["title"],
-            if code == "paused" {
-                "Restore at startup"
-            } else {
-                "Disable mapper"
-            }
-        );
-        if matches!(code, "native" | "python" | "inputhook" | "both") {
-            assert!(menu["title"].as_str().unwrap().ends_with(" detected"));
-            assert_eq!(
-                menu["hint"],
-                "Please uninstall, then come back and disable below"
-            );
-            let tv = s.buttons.snapshot(s.preferences.language, &s.inventory);
-            assert_eq!(tv["title"], menu["title"]);
-            assert_eq!(tv["hint"], menu["hint"]);
+        let action = usize::from(code == "paused");
+        if code == "paused" {
+            assert_eq!(menu["rows"][0]["title"], "Check again");
+            assert_eq!(menu["rows"][1]["title"], "Restore at startup");
+            assert_eq!(s.focus, Target::Choice(1));
+            s.navigate(Direction::Down);
+        } else {
+            assert_eq!(menu["rows"].as_array().unwrap().len(), 1);
+            assert_eq!(menu["rows"][0]["title"], "Disable at startup");
+            assert_eq!(menu["title"], "Previous mapper startup detected");
+            assert_eq!(menu["hint"], "Disable it to let Luma manage your remote.");
         }
+        assert_eq!(s.focus, Target::Choice(0));
+        assert_eq!(
+            s.buttons.snapshot(s.preferences.language, &s.inventory)["rows"],
+            menu["rows"]
+        );
         assert!(!menu.to_string().contains("z-magic-mapper"));
         assert!(!menu.to_string().contains("test-marker"));
         s.navigate(Direction::Right);
@@ -5212,7 +5204,7 @@ fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
         s.back();
         assert!(!s.buttons.nested());
         s.activate();
-        let pick = format!("buttons_{}_pick_0", menu["revision"]);
+        let pick = format!("buttons_{}_pick_{action}", menu["revision"]);
         s.web_action(&pick);
         assert!(s.web_action(&pick).is_empty());
         let confirm = snapshot(&s);
@@ -5220,7 +5212,7 @@ fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
             confirm["title"],
             format!(
                 "{} · z-magic-mapper",
-                menu["rows"][0]["title"].as_str().unwrap()
+                menu["rows"][action]["title"].as_str().unwrap()
             )
         );
         assert!(
