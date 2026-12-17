@@ -950,14 +950,14 @@ let shortcutAsked = false;
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
-  if (tab === 'remote' && system.mapper !== 'busy' && value === 'unknown' && !shortcutAsked) {
+  if (tab === 'remote' && value === 'unknown' && !shortcutAsked) {
     shortcutAsked = true;
     // A failed read can be retried on the next settings poll.
     runAction('shortcut_status').finally(() => {
       shortcutAsked = false;
     });
   }
-  const busy = value === 'unknown' || value === 'busy' || system.mapper === 'busy';
+  const busy = value === 'unknown' || value === 'busy' || system.button_mapper?.busy === true;
   const notice = {
     conflict: labels.shortcutConflict,
     blocked: labels.shortcutBlocked,
@@ -989,58 +989,6 @@ function shortcutSection() {
   return group(null, row, warning, help);
 }
 
-function mapperSection() {
-  const { labels: l, system } = state;
-  const status = system.mapper;
-  const notice = {
-    'live-python': `Magic Mapper (Python) · ${l.mapperSession}`,
-    'live-inputhook': `LG Input Hook · ${l.mapperSession}`,
-    'live-both': `Magic Mapper (Python) + LG Input Hook · ${l.mapperSession}`,
-    clear: l.mapperClear,
-    python: l.mapperPython,
-    inputhook: l.mapperInputHook,
-    both: l.mapperBoth,
-    paused: l.mapperPaused,
-    blocked: l.mapperBlocked,
-    inuse: l.mapperInUse,
-    unavailable: l.shortcutUnavailable,
-  }[status];
-  const buttons = [];
-  function action(label, command) {
-    const button = create('button', 'row action-row', label);
-    button.type = 'button';
-    button.disabled =
-      Boolean(system.button_mapper?.busy) ||
-      status === 'busy' ||
-      ['unknown', 'busy'].includes(system.shortcut);
-    button.addEventListener('click', () => {
-      if (command !== 'mapper_diagnose' && !confirm(`${label}?\n\n${l.mapperRestart}`)) return;
-      for (const other of buttons) other.disabled = true;
-      runAction(command).finally(() => {
-        for (const other of buttons) other.disabled = false;
-      });
-    });
-    buttons.push(button);
-    return button;
-  }
-  const rows = [action(l.mapperCheck, 'mapper_diagnose')];
-  if (notice) {
-    const result = create('span', 'muted', notice);
-    result.setAttribute('role', 'status');
-    rows[0].append(result);
-  }
-  const pause = ['python', 'inputhook', 'both'].includes(status);
-  if (pause || status === 'paused') {
-    rows.push(create('p', 'hint', pause ? l.mapperUninstall : l.mapperRestart));
-    rows.push(
-      pause
-        ? action(l.mapperPause, `mapper_pause-${status}`)
-        : action(l.mapperRestore, 'mapper_restore'),
-    );
-  }
-  return group(null, ...rows);
-}
-
 // Commands refer to the displayed revision. Never replay a tap against a
 // newer set of rows, even when the TV is still handling the last command.
 function buttonMapperSection() {
@@ -1053,7 +1001,7 @@ function buttonMapperSection() {
         mapperPending = false;
       });
     }
-    return group(labels.buttonMapper, create('p', 'hint', '…'));
+    return group(null, create('p', 'hint', '…'));
   }
   const controls = [];
   const send = (operation) => {
@@ -1072,7 +1020,7 @@ function buttonMapperSection() {
       for (const control of controls) control.disabled = false;
       if (state && tab === 'remote' && document.activeElement === document.body) {
         const adjust = /^(prev|next)_/.test(operation) ? element('mapper-' + operation) : null;
-        const focus = adjust ?? element('mapper-heading');
+        const focus = adjust ?? element('mapper-heading') ?? element('button-mapper');
         focus?.focus();
       }
     });
@@ -1086,15 +1034,18 @@ function buttonMapperSection() {
     controls.push(node);
     return node;
   }
-  const header = create('div', panel.root ? 'mapper-root' : 'mapper-header');
-  const heading = create('h3', '', panel.title);
-  heading.tabIndex = -1;
-  heading.id = 'mapper-heading';
-  if (panel.root) header.append(heading);
-  else header.append(button(strings.back, 'back'), heading, button(labels.close, 'close'));
-  const rows = [header];
+  const rows = [];
+  if (!panel.root) {
+    const header = create('div', 'mapper-header');
+    const heading = create('h3', '', panel.title);
+    heading.tabIndex = -1;
+    heading.id = 'mapper-heading';
+    header.append(button(strings.back, 'back'), heading, button(labels.close, 'close'));
+    rows.push(header);
+  }
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
-  if (panel.root) rows.push(shortcutSection());
+  if (panel.root && panel.shortcut) rows.push(shortcutSection());
+  if (panel.root && panel.busy && !panel.rows.length) rows.push(create('p', 'hint', '…'));
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
     status.setAttribute('role', 'status');
@@ -1163,8 +1114,8 @@ function buttonMapperSection() {
       rows.push(line);
     });
   }
-  if (panel.root) rows.push(mapperSection());
-  const section = group(panel.root ? null : labels.buttonMapper, ...rows);
+  const section = group(null, ...rows);
+  section.tabIndex = -1;
   section.id = 'button-mapper';
   section.setAttribute('aria-busy', String(panel.busy));
   return section;
@@ -1261,16 +1212,12 @@ setInterval(() => {
         // Replacing a focused native picker closes its menu mid-selection.
         if (document.activeElement?.name === 'shortcut') return;
         const panel = state.system?.button_mapper;
-        // Startup checks complete independently of the editor revision.
-        const diagnosticsChanged =
-          panel?.root &&
-          (state.system.mapper !== result.system.mapper ||
-            state.system.shortcut !== result.system.shortcut);
+        const shortcutChanged = panel?.root && state.system.shortcut !== result.system.shortcut;
         if (
           panel &&
           panel.revision === result.system?.button_mapper?.revision &&
           !panel.busy &&
-          !diagnosticsChanged &&
+          !shortcutChanged &&
           (document.activeElement?.closest?.('#button-mapper') || element('mapper-field')?.value)
         )
           return;

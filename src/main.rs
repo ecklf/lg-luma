@@ -473,15 +473,6 @@ impl EffectServices<'_> {
                     });
                 }
                 Effect::Weather(command) => self.weather.send(command),
-                Effect::Mapper(action) => {
-                    if self
-                        .platform
-                        .send_buttons(ButtonJob::Mapper(action))
-                        .is_err()
-                    {
-                        state.mapper_response(Err("Mapper unavailable".into()));
-                    }
-                }
                 Effect::ButtonMapper(paired) => dispatch_buttons(state, self.platform, paired),
                 Effect::Shortcut(button) => {
                     if self
@@ -1536,7 +1527,6 @@ fn run() -> Result<(), String> {
         if let Some(effect) = state
             .tv_input_due()
             .or_else(|| state.button_mapper_due())
-            .or_else(|| state.mapper_check_due())
             .or_else(|| state.shortcut_due())
         {
             running &= services.apply([effect], &mut state);
@@ -1651,7 +1641,6 @@ fn run() -> Result<(), String> {
                     update_action: view::update_value(&state),
                     update_busy: state.update_busy(),
                     refreshing: state.loading,
-                    mapper: state.mapper.clone(),
                     button_mapper: state
                         .web_buttons
                         .snapshot(state.preferences.language, &state.inventory),
@@ -2014,7 +2003,6 @@ fn run() -> Result<(), String> {
                         }
                     }
                 }
-                Response::Mapper(result) => state.mapper_response(result),
                 Response::ButtonMapper(job, reply) => {
                     let paired = job.paired;
                     state.button_reply(job, reply);

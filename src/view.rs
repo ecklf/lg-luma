@@ -3245,32 +3245,10 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     use magic_mapper_runtime::editor::{HOME_ROWS, PANEL_ROWS};
     let language = state.preferences.language;
     let root = !state.buttons.nested();
-    if root {
-        let shortcut = match state.shortcut.as_str() {
-            "unknown" | "busy" => Some("…"),
-            key => crate::web_settings::SHORTCUT_OPTIONS
-                .iter()
-                .find(|&&(v, _)| v == key)
-                .map(|&(_, label)| language.t(label)),
-        };
-        Row::new(
-            Target::Setting(crate::state::REMOTE_SHORTCUT_ROW),
-            Rect::new(640., 237., 1120., 60.),
-            language.t("remoteShortcut"),
-        )
-        .icon(Some("remote-control"))
-        .value(shortcut)
-        .chevron(true)
-        .draw(out, state, assets);
-    }
     let Some(m) = &state.buttons.model else {
         return;
     };
-    let (title, mut hint) = heading(m, language);
-    if root && let Some(instruction) = crate::button_mapper::uninstall_hint(&state.mapper, language)
-    {
-        hint = instruction;
-    }
+    let (title, hint) = heading(m, language);
     let line = |out: &mut Scene, value: &str, y: f32, size: f32| {
         let value: String = value.chars().take(200).collect();
         let (value, style) = assets.fit_line(
@@ -3281,18 +3259,16 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         );
         out.text(value, Rect::new(640., y, 1120., 40.), style, WHITE, false);
     };
-    line(out, &title, 164., 26.);
-    let hint = if state.focus == Target::Setting(crate::state::MAPPER_CHECK_ROW)
-        && state.mapper.starts_with("live-")
-    {
-        language.t("mapperSession")
-    } else {
-        &hint
-    };
+    if !title.is_empty() {
+        line(out, &title, 164., 26.);
+    }
     if !hint.is_empty() {
-        line(out, hint, 201., 20.);
+        line(out, &hint, if root { 164. } else { 201. }, 20.);
     }
     if !show_rows(m) {
+        if root {
+            line(out, "…", 164., 20.);
+        }
         return;
     }
     if let Some(k) = &m.keyboard {
@@ -3337,18 +3313,36 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .panels
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
-    // Leave room for the shortcut and optional startup action above six mappings.
-    let pitch = if root { 70. } else { 72. };
+    let pitch = if root { 80. } else { 72. };
     let mut y = if root {
-        237. + pitch
+        if hint.is_empty() { 164.8 } else { 220. }
     } else if hint.is_empty() {
         230.
     } else {
         270.
     };
-    for index in (0..pinned).chain((pinned + start..m.rows().len()).take(count)) {
+    if state.buttons.shortcut_visible() {
+        let shortcut = match state.shortcut.as_str() {
+            "unknown" | "busy" => Some("…"),
+            key => crate::web_settings::SHORTCUT_OPTIONS
+                .iter()
+                .find(|&&(v, _)| v == key)
+                .map(|&(_, label)| language.t(label)),
+        };
+        Row::new(
+            Target::Setting(crate::state::REMOTE_SHORTCUT_ROW),
+            Rect::new(640., y, 1120., 60.),
+            language.t("remoteShortcut"),
+        )
+        .value(shortcut)
+        .chevron(true)
+        .draw(out, state, assets);
+        y += pitch;
+    }
+    let rows = crate::button_mapper::visible_rows(m);
+    for index in (rows.start..pinned).chain((pinned + start..rows.end).take(count)) {
         let item = &m.rows()[index];
-        if pinned > 0 && (index == 1 || index == pinned + start)
+        if pinned > 0 && index == pinned + start
             || (index > start && crate::button_mapper::group_start(m, index))
         {
             y += 16.;
@@ -3370,50 +3364,6 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             chevron(item),
         );
         y += pitch;
-        if pinned > 0 && index == 0 {
-            mapper_row(
-                out,
-                state,
-                assets,
-                Target::Setting(crate::state::MAPPER_CHECK_ROW),
-                y,
-                language.t("mapperCheck"),
-                mapper_status(state),
-                false,
-            );
-            y += pitch;
-            if let Some((_, label)) = state.mapper_action() {
-                mapper_row(
-                    out,
-                    state,
-                    assets,
-                    Target::Setting(crate::state::MAPPER_STARTUP_ROW),
-                    y,
-                    language.t(label),
-                    language.t("mapperRestart"),
-                    false,
-                );
-                y += pitch;
-            }
-        }
-    }
-}
-
-fn mapper_status(state: &State) -> &str {
-    let language = state.preferences.language;
-    match state.mapper.as_str() {
-        "live-python" => "Magic Mapper (Python)",
-        "live-inputhook" => "LG Input Hook",
-        "live-both" => "Magic Mapper (Python) + LG Input Hook",
-        "clear" => language.t("mapperClear"),
-        "python" => language.t("mapperPython"),
-        "inputhook" => language.t("mapperInputHook"),
-        "both" => language.t("mapperBoth"),
-        "paused" => language.t("mapperPaused"),
-        "blocked" => language.t("mapperBlocked"),
-        "inuse" => language.t("mapperInUse"),
-        "unavailable" => language.t("shortcutUnavailable"),
-        _ => "",
     }
 }
 

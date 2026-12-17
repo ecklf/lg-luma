@@ -1800,10 +1800,14 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
-The helper connects to the installed native controller when it owns the remote.
-Otherwise Luma uses its own startup hook and runs the embedded daemon. Keep legacy
-shortcut migration tests in sync with the hook format. The existing diagnostic controls
-remain separate so users can resolve a conflict before taking over the remote.
+`Status` checks remote ownership under the helper lock. An existing native or legacy
+mapper returns a conflict instead of opening its controller. **Check again** requests a
+fresh status after the user uninstalls the other mapper. A session-only conflict requires
+a full TV restart. An unknown hook blocks setup. Luma can release its own verified hook
+during a conflict but never removes another app’s hook from this screen.
+
+`pnpm screenshots --remote` captures setup, existing-mapper, running, inactive,
+restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` fixtures.
 
 ## Remote button shortcut
 
@@ -1812,13 +1816,12 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `restore` to check and manage known legacy startup scripts. Backups stay outside
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
 
-The TV and paired **Settings → Remote** panels open the mapper directly, with **Open Luma with**
-as the first row. Both use the same button list and call
+The TV and paired **Settings → Remote** panels show **Open Luma with** only while the
+built-in mapper is running. Both use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
-belongs to the TV and stays out of preference imports. With native Magic Mapper set up,
-the helper uses the shared runtime to update its shortcut. Otherwise the built-in mapper owns
-the shortcut and the `66-luma-shortcut` boot hook. Select Off before testing
-foreground commands.
+belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
+the mapper’s `66-luma-shortcut` boot hook. Stop the mapper in **Remote → Settings** before
+testing foreground commands. Keep legacy shortcut migration tests in sync with the hook format.
 
 The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.
 It discovers devices through sysfs after each disconnect. The button codes and replay choices

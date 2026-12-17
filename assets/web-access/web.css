@@ -1455,15 +1455,11 @@ select {
   align-items: center;
   gap: 8px;
 }
-.mapper-root h3,
 .mapper-header h3 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
   text-align: center;
-}
-.mapper-root h3 {
-  text-align: left;
 }
 #button-mapper .pill-button {
   min-height: 44px;

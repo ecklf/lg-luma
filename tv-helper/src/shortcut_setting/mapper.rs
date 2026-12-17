@@ -1,8 +1,8 @@
 //! Serialize launcher ownership changes with the previous shortcut worker.
 //! The runtime takes its own transaction lock for each mapper operation.
 use super::{
-    APP, BUTTON, HOOK, Owner, ROOTS, WORKER, apply, busy, button, guard, helper, hook, owner,
-    reply, saved, stop, text,
+    APP, BUTTON, HOOK, Owner, ROOTS, WORKER, apply, busy, button, guard, helper, hook, legacy,
+    owner, reply, saved, stop, text,
 };
 use crate::{
     Result,
@@ -80,24 +80,16 @@ fn stop_during_conflict(sys: &impl System, runtime: &Runtime) -> Result<Value> {
     Ok(response)
 }
 
-fn connect(sys: &impl System, standalone: bool) -> Result<Runtime> {
+fn connect(sys: &impl System) -> Result<Runtime> {
     system::mkdir(sys, STATE)?;
     #[cfg(test)]
     let runtime = {
         let store = super::path(sys, STATE);
         let host = super::path(sys, "/test-helper");
-        if standalone {
-            Runtime::preview(store, host)
-        } else {
-            Runtime::embedded_preview(store, host)
-        }
+        Runtime::embedded_preview(store, host)
     };
     #[cfg(not(test))]
-    let runtime = if standalone {
-        Runtime::installed()
-    } else {
-        Runtime::embedded()
-    };
+    let runtime = Runtime::embedded();
     runtime.map_err(|_| FAILED.to_owned())
 }
 
@@ -116,7 +108,7 @@ pub fn boot(sys: &impl System) -> Result<Value> {
     if !owns_hook(sys)? || !matches!(owner(sys)?, Owner::Local) {
         return Err(BLOCKED.into());
     }
-    let runtime = connect(sys, false)?;
+    let runtime = connect(sys)?;
     let old = saved(sys)?;
     // A reboot may interrupt migration between replacing the startup hook
     // and committing the saved shortcut to the mapper.
@@ -207,19 +199,11 @@ pub(super) fn shortcut(sys: &impl System, value: &str) -> Result<Value> {
         return Ok(reply("off"));
     }
     match owner(sys)? {
-        Owner::Managed if hook == Hook::Missing && !legacy => {
-            // Older standalone controllers can run Home bindings but do not
-            // recognize Home in their shortcut command or ownership checks.
-            let response = connect(sys, true)?
-                .luma_shortcut(value)
-                .map_err(|_| FAILED)?;
-            return shortcut_reply(value, &response);
-        }
-        Owner::Managed | Owner::Conflict if value == "off" && owns_mapper(sys)? => {
-            stop_during_conflict(sys, &connect(sys, false)?)?;
+        Owner::Standalone | Owner::Conflict if value == "off" && owns_mapper(sys)? => {
+            stop_during_conflict(sys, &connect(sys)?)?;
             return Ok(reply("off"));
         }
-        Owner::Managed | Owner::Conflict => return Ok(reply("blocked")),
+        Owner::Standalone | Owner::Conflict => return Ok(reply("blocked")),
         Owner::Local => (),
     }
     if hook != Hook::Mapper && old == "off" && matches!(value, "off" | "status") {
@@ -229,19 +213,14 @@ pub(super) fn shortcut(sys: &impl System, value: &str) -> Result<Value> {
     if value == "status" && hook == Hook::Missing && !busy(sys, WORKER)? {
         return Ok(reply("off"));
     }
-    let runtime = connect(sys, false)?;
+    let runtime = connect(sys)?;
     if value == "off" {
         if old != "off" || busy(sys, WORKER)? {
             stop(sys)?;
             system::remove(sys, BUTTON)?;
         }
         let response = runtime.luma_shortcut("off").map_err(|_| FAILED)?;
-        if response["button"] == "off"
-            && runtime.status().map_err(|_| FAILED)?["config"] == json!({})
-        {
-            runtime.stop().map_err(|_| FAILED)?;
-            release(sys)?;
-        }
+        // The shortcut is one binding, not the switch for the configured mapper.
         return shortcut_reply(value, &response);
     }
     if value == "status" && hook == Hook::Mapper && old == "off" {
@@ -299,22 +278,31 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
     let guard = guard(sys)?;
     let hook = startup(sys)?;
     let legacy = hook == Hook::Legacy || saved(sys)? != "off" || busy(sys, WORKER)?;
-    if hook == Hook::Foreign {
-        return Err(BLOCKED.into());
-    }
-    let standalone = match owner(sys)? {
-        Owner::Managed if hook == Hook::Missing && !legacy => true,
-        Owner::Local => false,
-        _ if matches!(command, Request::Status | Request::Stop) && owns_mapper(sys)? => {
-            let runtime = connect(sys, false)?;
-            if matches!(command, Request::Stop) {
-                return stop_during_conflict(sys, &runtime);
-            }
-            return Ok(status(&runtime, runtime.status().map_err(|_| FAILED)?));
-        }
-        _ => return Err(BLOCKED.into()),
+    // Report ownership in the same transaction as status. Never open a
+    // standalone controller or expose its configuration to the editor.
+    let owner = if hook == Hook::Foreign {
+        Owner::Conflict
+    } else {
+        owner(sys)?
     };
-    let runtime = connect(sys, standalone)?;
+    if !matches!(owner, Owner::Local) {
+        let ours = owns_mapper(sys)?;
+        if matches!(command, Request::Stop) && ours {
+            return stop_during_conflict(sys, &connect(sys)?);
+        }
+        if !matches!(command, Request::Status) {
+            return Err(BLOCKED.into());
+        }
+        let conflict = match owner {
+            Owner::Standalone => "native",
+            _ => match legacy::dispatch(sys, "diagnose")? {
+                "clear" => "blocked",
+                code => code,
+            },
+        };
+        return Ok(json!({"status":{"conflict":conflict,"lumaStartup":ours}}));
+    }
+    let runtime = connect(sys)?;
     if legacy && matches!(command, Request::Stop) {
         if hook != Hook::Mapper {
             apply(sys, "off")?;
@@ -345,8 +333,7 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
             enable(sys, &runtime, Some(&key))?;
         }
     }
-    if !standalone
-        && !owns_hook(sys)?
+    if !owns_hook(sys)?
         && !matches!(
             command,
             Request::Status | Request::Install | Request::Start | Request::Logs | Request::Apps
@@ -356,17 +343,12 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
     }
     match command {
         Request::Status => Ok(status(&runtime, runtime.status().map_err(|_| FAILED)?)),
-        Request::Start | Request::Install if standalone => {
-            runtime.start().map_err(|_| FAILED.into())
-        }
         Request::Start | Request::Install => enable(sys, &runtime, None),
         Request::Stop => {
             let mut response = runtime.stop().map_err(|_| FAILED)?;
-            if !standalone {
-                runtime.luma_shortcut("off").map_err(|_| FAILED)?;
-                release(sys)?;
-                response["status"] = runtime.status().map_err(|_| FAILED)?;
-            }
+            runtime.luma_shortcut("off").map_err(|_| FAILED)?;
+            release(sys)?;
+            response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
         }
         Request::Configure(v) => {

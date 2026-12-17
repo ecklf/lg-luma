@@ -241,7 +241,6 @@ pub fn redirect_to_home() -> Result<bool, String> {
 // them on one FIFO so an automatic check cannot race the next edit.
 pub enum ButtonJob {
     Editor(button_mapper::Job),
-    Mapper(String),
     Shortcut(String),
 }
 
@@ -269,7 +268,6 @@ pub enum Response {
         id: String,
         result: Result<(), String>,
     },
-    Mapper(Result<String, String>),
     ButtonMapper(button_mapper::Job, MapperReply),
     Shortcut(Result<String, String>),
     TvInput {
@@ -317,22 +315,20 @@ impl Platform {
         let button_replies = responses.clone();
         thread::spawn(move || {
             let mut desktop_shortcut = String::from("off");
-            let mut preview = button_mapper::Preview::default();
+            let mut preview = button_mapper::Preview::desktop();
             while let Ok(job) = jobs.recv() {
                 let response = match job {
                     ButtonJob::Editor(job) => {
                         let result = if webos {
                             button_mapper_call(&job.request)
                         } else {
+                            if matches!(job.request, MapperRequest::Stop) {
+                                desktop_shortcut = "off".into();
+                            }
                             preview.handle(&job.request)
                         };
                         Response::ButtonMapper(job, result)
                     }
-                    ButtonJob::Mapper(action) => Response::Mapper(if webos {
-                        mapper_diagnostic(&action)
-                    } else {
-                        Ok("clear".into())
-                    }),
                     ButtonJob::Shortcut(button) => Response::Shortcut(if webos {
                         remote_shortcut(&button)
                     } else {
@@ -708,8 +704,8 @@ fn button_mapper_response(response: MapperReply) -> MapperReply {
         }
     })?;
     let result = command_reply(&envelope).map_err(|error| match error.as_str() {
-        "Another remote mapper is active. Check the remote shortcut settings."
-        | "Set up the mapper first."
+        button_mapper::MAPPER_BLOCKED
+        | button_mapper::SETUP_REQUIRED
         | "The action failed."
         | "The button is already mapped."
         | "Start the mapper before discovering a button."
@@ -722,35 +718,6 @@ fn button_mapper_response(response: MapperReply) -> MapperReply {
         return Err("Invalid button mapper response.".into());
     }
     Ok(result)
-}
-
-fn mapper_diagnostic(action: &str) -> Result<String, String> {
-    if !matches!(
-        action,
-        "diagnose" | "pause-python" | "pause-inputhook" | "pause-both" | "restore"
-    ) {
-        return Err("Invalid mapper action".into());
-    }
-    let command = helper_command("shortcut-setting", &[action.to_owned()])?;
-    helper_setting(command, "button")?
-        .as_str()
-        .filter(|v| {
-            matches!(
-                *v,
-                "clear"
-                    | "live-python"
-                    | "live-inputhook"
-                    | "live-both"
-                    | "python"
-                    | "inputhook"
-                    | "both"
-                    | "paused"
-                    | "blocked"
-                    | "inuse"
-            )
-        })
-        .map(str::to_owned)
-        .ok_or_else(|| "Invalid mapper response".into())
 }
 
 fn remote_shortcut(button: &str) -> Result<String, String> {
@@ -1337,13 +1304,13 @@ mod button_mapper_tests {
     }
 
     #[test]
-    fn mapper_diagnosis_editor_and_shortcut_share_one_queue() {
+    fn mapper_status_editor_and_shortcut_share_one_queue() {
         let mut platform = Platform::new(false);
         let (sender, receiver) = mpsc::sync_channel(3);
         platform.buttons = sender;
         assert!(
             platform
-                .send_buttons(ButtonJob::Mapper("diagnose".into()))
+                .send_buttons(ButtonJob::Editor(job(MapperRequest::Status, false)))
                 .is_ok()
         );
         assert!(
@@ -1356,7 +1323,7 @@ mod button_mapper_tests {
                 .send_buttons(ButtonJob::Shortcut("status".into()))
                 .is_ok()
         );
-        assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Mapper(_))));
+        assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Editor(_))));
         assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Editor(_))));
         assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Shortcut(_))));
     }

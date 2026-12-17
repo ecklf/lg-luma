@@ -312,8 +312,6 @@ pub struct SystemStatus {
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
     pub button_mapper: serde_json::Value,
-    /// Result of the last automatic or manual check for other startup mappers.
-    pub mapper: String,
 }
 
 /// Shared by the TV picker, paired page and System action allowlist.
@@ -551,21 +549,8 @@ const LABELS: &[(&str, &str)] = &[
     ("smoothDrawerFade", "smoothDrawerFade"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
-    ("mapperCheck", "mapperCheck"),
-    ("buttonMapper", "buttonMapper"),
     ("close", "close"),
     ("mapperTextTooLong", "mapperTextTooLong"),
-    ("mapperSession", "mapperSession"),
-    ("mapperClear", "mapperClear"),
-    ("mapperPython", "mapperPython"),
-    ("mapperInputHook", "mapperInputHook"),
-    ("mapperBoth", "mapperBoth"),
-    ("mapperPaused", "mapperPaused"),
-    ("mapperBlocked", "mapperBlocked"),
-    ("mapperInUse", "mapperInUse"),
-    ("mapperPause", "mapperPause"),
-    ("mapperRestore", "mapperRestore"),
-    ("mapperRestart", "mapperRestart"),
     ("remoteShortcutHelp", "remoteShortcutHelp"),
     ("shortcutConflict", "shortcutConflict"),
     ("shortcutBlocked", "shortcutBlocked"),
@@ -589,13 +574,10 @@ const LABELS: &[(&str, &str)] = &[
 pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
     let language = settings.language;
     let t = |key| language.t(key);
-    let mut labels: serde_json::Map<_, _> = LABELS
+    let labels: serde_json::Map<_, _> = LABELS
         .iter()
         .map(|(name, key)| ((*name).to_owned(), serde_json::json!(t(key))))
         .collect();
-    if let Some(hint) = crate::button_mapper::uninstall_hint(&catalog.system.mapper, language) {
-        labels.insert("mapperUninstall".into(), hint.into());
-    }
     let choices = serde_json::json!({
         "hour_24": crate::model::CLOCK_FORMATS.map(|(value, key)| choice(value, t(key))),
         "show_seconds": [choice(false, "HH:MM"), choice(true, "HH:MM:SS")],
@@ -708,7 +690,6 @@ fn paired_widget_actions_use_the_selected_language() {
 fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
     let mut catalog = Catalog::default();
     catalog.system.shortcut = "lg_channels".into();
-    catalog.system.mapper = "inputhook".into();
     for language in Language::ALL {
         let listing = listing(
             &Settings {
@@ -719,11 +700,8 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
         );
         assert_eq!(listing["system"]["shortcut"], "lg_channels");
         assert!(listing["settings"].get("shortcut").is_none());
-        assert_eq!(listing["system"]["mapper"], "inputhook");
-        let hint = listing["labels"]["mapperUninstall"].as_str().unwrap();
-        assert!(hint.contains("LG Input Hook") && hint.contains(language.t("mapperPause")));
         assert!(listing["system"]["button_mapper"].is_null());
-        for key in ["buttonMapper", "close", "mapperTextTooLong", "done"] {
+        for key in ["close", "mapperTextTooLong", "done"] {
             assert_eq!(listing["labels"][key], language.t(key));
         }
         assert!(listing["settings"].get("mapper").is_none());

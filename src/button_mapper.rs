@@ -5,6 +5,10 @@ use crate::i18n::Language;
 use magic_mapper_runtime::editor::{Model, Op, Reply, Request, Row};
 use serde_json::{Value, json};
 
+pub const MAPPER_BLOCKED: &str =
+    "Another remote mapper is active. Check the remote shortcut settings.";
+pub const SETUP_REQUIRED: &str = "Set up the mapper first.";
+
 #[derive(Default)]
 pub struct Session {
     pub model: Option<Model>,
@@ -23,6 +27,14 @@ impl Session {
         self.model
             .as_ref()
             .is_some_and(|m| !m.panels.is_empty() || m.keyboard.is_some() || m.discovery.is_some())
+    }
+
+    pub fn shortcut_visible(&self) -> bool {
+        !self.nested()
+            && self
+                .model
+                .as_ref()
+                .is_some_and(|m| m.installed() && m.running() && m.status["conflict"].is_null())
     }
 
     pub fn open(&mut self) {
@@ -76,7 +88,38 @@ impl Session {
         } else {
             None
         };
+        let stopped = matches!(job.request, Request::Stop) && reply.is_ok();
+        // Ownership can change between showing a row and activating it. A
+        // rejected edit must refresh the gate, never retry the edit itself.
+        let recheck = (stopped && !model.status["conflict"].is_null())
+            || (!matches!(job.request, Request::Status)
+                && matches!(
+                    reply.as_ref().err().map(String::as_str),
+                    Some(MAPPER_BLOCKED | SETUP_REQUIRED)
+                ));
         model.complete(job.request, reply);
+        if stopped {
+            model.panels.clear();
+            model.select(1);
+        }
+        if recheck {
+            self.open();
+            return true;
+        }
+        if !model.status["conflict"].is_null() {
+            model.main[1] = Row {
+                title: "Check again".into(),
+                detail: String::new(),
+                op: Op::Request(Request::Status),
+            };
+            if model.status["lumaStartup"] == true {
+                model.main[0] = Row {
+                    title: "Disable at startup".into(),
+                    detail: String::new(),
+                    op: Op::Request(Request::Stop),
+                };
+            }
+        }
         if let Some(panels) = panels {
             model.panels = panels;
             if imported
@@ -142,7 +185,8 @@ impl Session {
         });
         let mut rows = Vec::new();
         if field.is_none() && show_rows(m) {
-            for (i, row) in m.rows().iter().enumerate() {
+            for i in visible_rows(m) {
+                let row = &m.rows()[i];
                 let adjust = adjustable(row);
                 // Text values can contain webhook IDs, headers or request bodies.
                 let detail = if matches!(row.op, Op::AddRule(_))
@@ -162,7 +206,7 @@ impl Session {
         }
         json!({
             "title": title, "hint": hint, "message": if field.is_some() { m.error.as_str() } else { "" },
-            "root":m.panels.is_empty() && m.discovery.is_none(), "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
+            "root":!self.nested(), "shortcut": self.shortcut_visible(), "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
         })
     }
 
@@ -203,7 +247,10 @@ impl Session {
                 let Ok(index) = index.parse::<usize>() else {
                     return false;
                 };
-                if m.keyboard.is_some() || index >= m.rows().len() {
+                let Some(index) = visible_rows(m).nth(index) else {
+                    return false;
+                };
+                if m.keyboard.is_some() || (kind != "pick" && !adjustable(&m.rows()[index])) {
                     return false;
                 }
                 m.select(index);
@@ -360,23 +407,41 @@ pub fn valid(action: &str) -> bool {
     action == "buttons_open" || parse(action).is_some()
 }
 
-pub fn uninstall_hint(status: &str, language: Language) -> Option<String> {
+// The runtime pins Settings and the primary action at indices 0 and 1.
+// Keep those indices for navigation, but only expose usable rows on either device.
+pub fn visible_rows(m: &Model) -> std::ops::Range<usize> {
+    if !m.panels.is_empty() {
+        0..m.rows().len()
+    } else if !m.status["conflict"].is_null() {
+        usize::from(m.status["lumaStartup"] != true)..2
+    } else if !m.installed() {
+        1..2
+    } else if !m.running() {
+        0..2
+    } else {
+        0..m.rows().len()
+    }
+}
+
+fn conflict_hint(status: &str, language: Language) -> String {
     let app = match status {
-        "python" => "Magic Mapper (Python)",
-        "inputhook" => "LG Input Hook",
-        "both" => "Magic Mapper (Python) + LG Input Hook",
-        _ => return None,
+        "native" => "Magic Mapper",
+        "python" | "live-python" => "Magic Mapper (Python)",
+        "inputhook" | "live-inputhook" => "LG Input Hook",
+        "both" | "live-both" => "Magic Mapper (Python) + LG Input Hook",
+        "paused" => return language.t("mapperSession").into(),
+        _ => return language.t("mapperBlocked").into(),
     };
-    Some(language.format(
+    if status.starts_with("live-") {
+        return format!("{app} · {}", language.t("mapperSession"));
+    }
+    language.format(
         "mapperUninstall",
-        &[("app", app), ("action", language.t("mapperPause"))],
-    ))
+        &[("app", app), ("action", language.t("mapperSetup"))],
+    )
 }
 
 pub fn heading(m: &Model, l: Language) -> (String, String) {
-    if m.busy && m.status.is_null() {
-        return (l.t("buttonMapper").into(), String::new());
-    }
     if let Some(d) = &m.discovery {
         let (title, hint) = d.copy();
         return (title.into(), hint.into());
@@ -390,15 +455,11 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         };
         return (title, p.hint.clone());
     }
-    (
-        l.t("buttonMapper").into(),
-        l.t(if !m.installed() {
-            "mapperSetupHelp"
-        } else {
-            "mapperEditHelp"
-        })
-        .into(),
-    )
+    let hint = m.status["conflict"]
+        .as_str()
+        .map(|code| conflict_hint(code, l))
+        .unwrap_or_default();
+    (String::new(), hint)
 }
 
 pub fn label(l: Language, s: &str) -> String {
@@ -410,6 +471,9 @@ pub fn label(l: Language, s: &str) -> String {
         "Cancel" => "cancel",
         "Add button" => "mapperAdd",
         "Set up mapper" => "mapperSetup",
+        "Start mapper" => "mapperStart",
+        "Check again" => "checkAgain",
+        "Retry" => "retry",
         "Disable at startup" => "mapperPause",
         "App rules" => "mapperRules",
         "Long press" => "mapperLong",
@@ -514,6 +578,8 @@ pub fn navigate(model: &mut Model, direction: crate::state::Direction) {
     let row = model.rows().get(model.selection());
     let editing = model.keyboard.is_some() || row.is_some_and(adjustable);
     match direction {
+        Direction::Up if !editing && model.selection() == visible_rows(model).start => {}
+        Direction::Down if !editing && model.selection() + 1 == visible_rows(model).end => {}
         Direction::Up => model.move_focus(0, -1),
         Direction::Down => model.move_focus(0, 1),
         Direction::Left if editing => model.move_focus(-1, 0),
@@ -540,6 +606,24 @@ impl Default for Preview {
 }
 
 impl Preview {
+    // Desktop-only fixtures for native screenshots. The TV always queries its helper.
+    pub fn desktop() -> Self {
+        let mut preview = Self::default();
+        match std::env::var("LUMA_TEST_MAPPER").as_deref() {
+            Ok("inactive") => {
+                preview.state["installed"] = json!(true);
+                preview.state["lumaStartup"] = json!(true);
+            }
+            Ok(
+                code @ ("native" | "python" | "inputhook" | "both" | "live-inputhook" | "blocked"),
+            ) => {
+                preview.state["conflict"] = json!(code);
+            }
+            _ => (),
+        }
+        preview
+    }
+
     pub fn handle(&mut self, req: &Request) -> Reply {
         let s = &mut self.state;
         let mut reply = json!({"preview":true,"piccap":true});

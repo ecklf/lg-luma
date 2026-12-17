@@ -95,7 +95,7 @@ fn helper(sys: &impl System) -> Result<String> {
 
 enum Owner {
     Local,
-    Managed,
+    Standalone,
     Conflict,
 }
 fn python_running(sys: &impl System) -> Result<bool> {
@@ -140,18 +140,15 @@ fn owner(sys: &impl System) -> Result<Owner> {
     if python_running(sys)? {
         return Ok(Owner::Conflict);
     }
-    if let Some(script) = text(sys, MAPPER_HOOK)? {
-        // Match the fixed controller location used by Runtime::installed().
-        let root = ROOTS[0];
-        let dir = format!("{root}/{MAPPER}");
-        if script.lines().any(|line| line == format!("APP_DIR={dir}"))
-            && script.lines().any(|line| {
-                line == r#"exec /bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1"#
-            })
-            && installed(sys, root, MAPPER, "runtime/mapperctl")
-        {
-            return Ok(Owner::Managed);
-        }
+    // A standalone installation shares the mapping store even when its
+    // startup hook is off. Never rely on a script alone to identify the app.
+    if ROOTS.into_iter().any(|root| {
+        installed(sys, root, MAPPER, "runtime/mapperctl")
+            || installed(sys, root, MAPPER, "runtime/mapperctl.py")
+    }) {
+        return Ok(Owner::Standalone);
+    }
+    if text(sys, MAPPER_HOOK)?.is_some() {
         return Ok(Owner::Conflict);
     }
     let lock = "/var/lib/webosbrew/magic-mapper/daemon.lock";
@@ -687,7 +684,9 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
             // Luma and the runtime each map the TV's /tmp/inputhook into their fixture directory.
             host.put("/tmp/inputhook", "LG");
             host.put(&marker, "LG");
-            assert_eq!(ok(&host, json!("Status"))["status"]["active"], true);
+            let status = ok(&host, json!("Status"));
+            assert_eq!(status["status"]["conflict"], "live-inputhook");
+            assert_eq!(status["status"]["lumaStartup"], true);
             assert_eq!(request(&host, json!("Start"))["returnValue"], false);
             if command == "Stop" {
                 let response = ok(&host, json!("Stop"));
@@ -731,63 +730,41 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
-    fn shortcut_home_uses_the_same_ownership_rules_in_both_runtimes() {
-        for standalone in [false, true] {
-            let host = preview(if standalone {
-                "home-managed"
-            } else {
-                "home-local"
-            });
-            let runtime = if standalone {
-                host.app(MAPPER, "runtime/mapperctl");
-                let runtime = magic_mapper_runtime::Runtime::preview(
-                    path(&host, STATE),
-                    host.root.join("test-helper"),
-                )
-                .unwrap();
-                runtime.install().unwrap();
-                runtime
-            } else {
-                magic_mapper_runtime::Runtime::embedded_preview(
-                    path(&host, STATE),
-                    host.root.join("test-helper"),
-                )
-                .unwrap()
-            };
-            let select = |value| setting(&host, value).unwrap();
-            let config = || runtime.status().unwrap()["config"].clone();
-            assert_eq!(select("home"), reply("home"));
-            assert_eq!(select("status"), reply("home"));
-            let tagged = config()["home"].clone();
-            assert_eq!(tagged["inputs"]["app_id"], APP);
-            assert_eq!(system::exists(&host, HOOK), !standalone);
-            assert_eq!(system::exists(&host, MAPPER_HOOK), standalone);
-            assert_eq!(select("red"), reply("red"));
-            assert_eq!(config(), json!({"red":tagged}));
-            runtime
-                .edit("home", &Value::Null, &json!("disabled"))
-                .unwrap();
-            assert_eq!(select("home"), reply("conflict"));
-            assert_eq!(select("status"), reply("red"));
-            assert_eq!(config(), json!({"home":"disabled","red":tagged}));
-            let hold = json!({"long":{"function":"screen_off"}});
-            runtime.edit("home", &json!("disabled"), &hold).unwrap();
-            assert_eq!(select("home"), reply("home"));
-            assert_eq!(select("home"), reply("home"));
-            assert_eq!(
-                config(),
-                json!({"home":{"short":tagged,"long":hold["long"]}})
-            );
-            if standalone {
-                runtime.stop().unwrap();
-                assert_eq!(select("status"), reply("inactive"));
-                assert_eq!(select("green"), reply("inactive"));
-            }
-            assert_eq!(select("off"), reply("off"));
-            assert_eq!(config(), json!({"home":hold}));
-            assert_eq!(runtime.status().unwrap()["active"], !standalone);
-            runtime.stop().unwrap();
-        }
+    fn shortcut_home_preserves_other_actions() {
+        let host = preview("home-local");
+        let runtime = magic_mapper_runtime::Runtime::embedded_preview(
+            path(&host, STATE),
+            host.root.join("test-helper"),
+        )
+        .unwrap();
+        let select = |value| setting(&host, value).unwrap();
+        let config = || runtime.status().unwrap()["config"].clone();
+        assert_eq!(select("home"), reply("home"));
+        assert_eq!(select("status"), reply("home"));
+        let tagged = config()["home"].clone();
+        assert_eq!(tagged["inputs"]["app_id"], APP);
+        assert!(system::exists(&host, HOOK));
+        assert!(!system::exists(&host, MAPPER_HOOK));
+        assert_eq!(select("red"), reply("red"));
+        assert_eq!(config(), json!({"red":tagged}));
+        runtime
+            .edit("home", &Value::Null, &json!("disabled"))
+            .unwrap();
+        assert_eq!(select("home"), reply("conflict"));
+        assert_eq!(select("status"), reply("red"));
+        assert_eq!(config(), json!({"home":"disabled","red":tagged}));
+        let hold = json!({"long":{"function":"screen_off"}});
+        runtime.edit("home", &json!("disabled"), &hold).unwrap();
+        assert_eq!(select("home"), reply("home"));
+        assert_eq!(select("home"), reply("home"));
+        assert_eq!(
+            config(),
+            json!({"home":{"short":tagged,"long":hold["long"]}})
+        );
+        assert_eq!(select("off"), reply("off"));
+        assert_eq!(config(), json!({"home":hold}));
+        assert_eq!(runtime.status().unwrap()["active"], true);
+        runtime.stop().unwrap();
     }
 
     #[test]
@@ -811,7 +788,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
-    fn mapper_standalone_preserves_installed_hook_and_pause() {
+    fn mapper_standalone_requires_removal_and_never_edits_another_controller() {
         let host = preview("managed");
         host.app(MAPPER, "runtime/mapperctl");
         let mapper = magic_mapper_runtime::Runtime::preview(
@@ -821,19 +798,35 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         .unwrap();
         mapper.install().unwrap();
         let startup = text(&host, MAPPER_HOOK).unwrap();
-        let run = |cmd| ok(&host, cmd);
-        assert_eq!(run(json!("Status"))["status"]["embedded"], false);
-        assert_eq!(run(json!("Stop"))["status"]["installed"], true);
-        assert_ne!(run(json!("Status"))["status"]["lumaStartup"], true);
-        assert_eq!(run(json!("Status"))["status"]["active"], false);
-        assert_eq!(run(json!("Start"))["status"]["active"], true);
-        let edit = json!({"Configure":{"key":"green","previous":null,"binding":"disabled"}});
-        assert_eq!(run(edit)["status"]["config"]["green"], "disabled");
-        assert_eq!(mapper.status().unwrap()["config"]["green"], "disabled");
-        assert_eq!(request(&host, json!("Uninstall"))["returnValue"], false);
-        assert_eq!(text(&host, MAPPER_HOOK).unwrap(), startup);
-        assert!(!system::exists(&host, HOOK));
-        run(json!("Stop"));
+        for active in [true, false] {
+            let status = ok(&host, json!("Status"));
+            assert_eq!(status["status"]["conflict"], "native");
+            assert_eq!(status["status"]["lumaStartup"], false);
+            assert!(status["status"].get("config").is_none());
+            for command in [
+                json!("Install"),
+                json!("Stop"),
+                json!("Start"),
+                json!("Uninstall"),
+                json!({"Configure":{"key":"green","previous":null,"binding":"disabled"}}),
+            ] {
+                assert_eq!(request(&host, command)["returnValue"], false);
+            }
+            assert_eq!(setting(&host, "red").unwrap(), reply("blocked"));
+            assert_eq!(mapper.status().unwrap()["active"], active);
+            assert_eq!(text(&host, MAPPER_HOOK).unwrap(), startup);
+            assert!(!system::exists(&host, HOOK));
+            if active {
+                mapper.stop().unwrap();
+            }
+        }
+        system::remove(&host, MAPPER_HOOK).unwrap();
+        assert_eq!(ok(&host, json!("Status"))["status"]["conflict"], "native");
+        assert_eq!(request(&host, json!("Install"))["returnValue"], false);
+        system::remove(&host, format!("{}/{MAPPER}/runtime/mapperctl", ROOTS[0])).unwrap();
+        let status = ok(&host, json!("Status"));
+        assert!(status["status"]["conflict"].is_null());
+        assert_eq!(status["status"]["installed"], false);
     }
 
     #[test]
@@ -852,10 +845,15 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
             assert_eq!(request(&host, bad)["returnValue"], false);
         }
         host.put(HOOK, "foreign");
+        assert_eq!(ok(&host, json!("Status"))["status"]["conflict"], "blocked");
         assert_eq!(request(&host, json!("Install"))["returnValue"], false);
         assert_eq!(text(&host, HOOK).unwrap().as_deref(), Some("foreign"));
         system::remove(&host, HOOK).unwrap();
         host.put("/tmp/inputhook", "");
+        assert_eq!(
+            ok(&host, json!("Status"))["status"]["conflict"],
+            "live-inputhook"
+        );
         assert_eq!(request(&host, json!("Install"))["returnValue"], false);
         assert!(!system::exists(&host, HOOK));
         system::remove(&host, "/tmp/inputhook").unwrap();
@@ -967,6 +965,8 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         mapper::boot(&host).unwrap();
         assert_eq!(select("status").unwrap(), reply("blue"));
         assert_eq!(select("off").unwrap(), reply("off"));
+        assert!(mapper::owns_hook(&host).unwrap());
+        ok(&host, json!("Stop"));
         assert!(!system::exists(&host, HOOK));
         assert!(!system::exists(&host, BUTTON));
         host.app(MAPPER, "runtime/mapperctl");
