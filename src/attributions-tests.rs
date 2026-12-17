@@ -9,7 +9,7 @@ fn opened() -> State {
     state.open(2);
     state.section = SYSTEM_SECTION;
     state.focus = Target::Setting(5);
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Attributions);
     assert!(state.activate().is_empty());
     assert_eq!(state.subpage, Some(Subpage::Attributions));
@@ -23,12 +23,7 @@ fn attribution_action_has_a_copyright_icon_and_no_chevron() {
     state.open(2);
     state.section = SYSTEM_SECTION;
     let rendered = scene(&state);
-    let rect = rendered
-        .controls
-        .iter()
-        .find(|control| control.target == Target::Attributions)
-        .unwrap()
-        .rect;
+    let rect = rendered.require_control(&Target::Attributions).rect;
     let icons: Vec<_> = rendered
         .draw
         .iter()
@@ -58,11 +53,7 @@ fn attributions_is_read_only_and_restores_system_parent_for_remote_and_pointer()
     assert_eq!(state.section, SYSTEM_SECTION);
     assert_eq!(state.focus, Target::Attributions);
     let rendered = scene(&state);
-    let row = rendered
-        .controls
-        .iter()
-        .find(|c| c.target == Target::Attributions)
-        .unwrap();
+    let row = rendered.require_control(&Target::Attributions);
     let (x, y) = row.rect.center();
     assert_eq!(
         state.hit_test(&rendered.controls, x, y),
@@ -70,7 +61,7 @@ fn attributions_is_read_only_and_restores_system_parent_for_remote_and_pointer()
     );
     state.pointer_focus(Target::Attributions);
     state.activate();
-    state.direction(Direction::Left, &controls(&state));
+    state.navigate(Direction::Left);
     assert_eq!(state.focus, Target::Attributions);
     assert_eq!(serde_json::to_value(&state.preferences).unwrap(), prefs);
 }
@@ -82,7 +73,7 @@ fn credits_scroll_with_remote_and_wheel_are_clipped_and_reach_both_ends() {
     assert!(scene(&state).draw.iter().any(|draw| matches!(draw,
         Draw::Text(label, ..) if label.starts_with("Luma — acknowledgements"))));
     for _ in 0..100 {
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
     }
     let end = state.scroll;
     assert!(end > field.h);
@@ -105,7 +96,7 @@ fn credits_scroll_with_remote_and_wheel_are_clipped_and_reach_both_ends() {
     state.direction(Direction::Down, &rendered.controls);
     assert_eq!(state.scroll, end);
     for _ in 0..100 {
-        state.direction(Direction::Up, &controls(&state));
+        state.navigate(Direction::Up);
     }
     assert_eq!(state.scroll, 0.);
     state.wheel_scroll(&controls(&state), Some(field.center()), 0., -1000.);

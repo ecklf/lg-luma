@@ -159,8 +159,8 @@ fn recent_apps_setting_opens_a_nested_picker_and_saves_only_selection() {
         assert!(state.activate().is_empty());
         assert_eq!(state.subpage, Some(crate::state::Subpage::RecentApps));
         state.focus = Target::Choice(0);
-        state.direction(Direction::Down, &controls(&state));
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
+        state.navigate(Direction::Down);
         assert_eq!(state.focus, Target::Choice(2));
         assert_eq!(state.preferences.recent_apps_behavior, saved);
         state.back();
@@ -516,9 +516,9 @@ fn recents_is_modal_and_restores_the_exact_settings_parent() {
     accept(&mut state, recents::demo());
     assert!(state.recents_open());
     assert_eq!(state.focus, Target::Recent("netflix".into()));
-    state.direction(Direction::Right, &controls(&state));
+    state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::Recent("youtube.leanback.v4".into()));
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Recent("youtube.leanback.v4".into()));
     assert!(state.back().is_empty());
     assert_eq!(state.focus, Target::ClockFormat);
@@ -532,14 +532,14 @@ fn closing_is_serialized_refreshes_on_success_and_keeps_a_neighbor_focused() {
     state.open_recents();
     accept(&mut state, recents::demo());
     assert_eq!(
-        state.direction(Direction::Up, &controls(&state)),
+        state.navigate(Direction::Up),
         vec![Effect::Recent {
             generation: 2,
             command: Command::Close("netflix".into())
         }]
     );
     assert!(state.activate().is_empty());
-    assert!(state.direction(Direction::Up, &controls(&state)).is_empty());
+    assert!(state.navigate(Direction::Up).is_empty());
     assert!(state.recents.entries.iter().any(|e| e.app.id == "netflix"));
     let next = state.recent_response(2, Command::Close("netflix".into()), Ok(None));
     assert_eq!(
@@ -555,7 +555,7 @@ fn closing_is_serialized_refreshes_on_success_and_keeps_a_neighbor_focused() {
     assert_eq!(state.focus, Target::Recent("youtube.leanback.v4".into()));
     state.recents.entries.truncate(1);
     assert_eq!(
-        state.direction(Direction::Up, &controls(&state)),
+        state.navigate(Direction::Up),
         vec![Effect::Recent {
             generation: 4,
             command: Command::Close("youtube.leanback.v4".into())
@@ -580,15 +580,11 @@ fn failed_actions_keep_history_and_stale_replies_cannot_reopen_or_replace_a_sess
     let mut state = ready();
     state.open_recents();
     accept(&mut state, recents::demo());
-    state.direction(Direction::Up, &controls(&state));
+    state.navigate(Direction::Up);
     state.recent_response(2, Command::Close("netflix".into()), Err("denied".into()));
     assert_eq!(state.recents.entries[0].app.id, "netflix");
     assert!(state.recents.error.is_some());
-    assert!(
-        controls(&state)
-            .iter()
-            .any(|c| c.target == Target::RecentRetry)
-    );
+    assert!(state.has_control(&Target::RecentRetry));
     state.back();
     state.open_recents();
     assert!(
@@ -779,7 +775,7 @@ fn closing_recent_cards_keeps_the_close_and_follow_up_refresh_quiet() {
                 recents::demo().into_iter().take(count).collect(),
             );
             state.recents.visibility = 1.;
-            state.direction(Direction::Up, &controls(&state));
+            state.navigate(Direction::Up);
             assert!(!shows_recent_message(&state, "recentLoading"));
             state.recent_response(2, Command::Close("netflix".into()), Ok(None));
             assert_eq!(state.recents.pending, Some(Command::List));
@@ -883,7 +879,7 @@ fn closing_lifts_the_card_and_fills_its_slot_without_a_refresh_jump() {
     state.recents.visibility = 1.;
     let before_logo = netflix_logo(&state);
     let before_next = recent_bounds(&state, "youtube.leanback.v4");
-    state.direction(Direction::Up, &controls(&state));
+    state.navigate(Direction::Up);
     assert!(state.animating());
     assert!(
         controls(&state)
@@ -926,7 +922,7 @@ fn a_failed_close_returns_the_same_card_and_restores_its_hit_target() {
     accept(&mut state, recents::demo());
     state.recents.visibility = 1.;
     let original = netflix_logo(&state);
-    state.direction(Direction::Up, &controls(&state));
+    state.navigate(Direction::Up);
     for _ in 0..3 {
         advance_recents(&mut state, 80);
     }
@@ -958,7 +954,7 @@ fn closing_the_last_slot_brings_the_previous_card_forward_and_reduced_motion_sna
         state.recents.position = 1.;
         state.focus = Target::Recent("youtube.leanback.v4".into());
         let before = recent_bounds(&state, "netflix");
-        state.direction(Direction::Up, &controls(&state));
+        state.navigate(Direction::Up);
         state.recent_response(2, Command::Close("youtube.leanback.v4".into()), Ok(None));
         let remaining = state.recents.entries.clone();
         accept(&mut state, remaining);
@@ -986,7 +982,7 @@ fn close_selects_the_hovered_cards_neighbor_and_preserves_browsing_during_the_re
     accept(&mut state, recents::demo());
     let neighbor = state.recents.entries[3].app.id.clone();
     state.pointer_focus(Target::Recent("com.apple.appletv".into()));
-    state.direction(Direction::Up, &controls(&state));
+    state.navigate(Direction::Up);
     state.recent_response(2, Command::Close("com.apple.appletv".into()), Ok(None));
     assert_eq!(state.focus, Target::Recent(neighbor));
     let remaining = state.recents.entries.clone();
@@ -994,8 +990,8 @@ fn close_selects_the_hovered_cards_neighbor_and_preserves_browsing_during_the_re
 
     state.focus = Target::Recent("netflix".into());
     state.recents.selected = 0;
-    state.direction(Direction::Up, &controls(&state));
-    state.direction(Direction::Right, &controls(&state));
+    state.navigate(Direction::Up);
+    state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::Recent("youtube.leanback.v4".into()));
     state.recent_response(4, Command::Close("netflix".into()), Ok(None));
     assert_eq!(state.focus, Target::Recent("youtube.leanback.v4".into()));
@@ -1011,7 +1007,7 @@ fn the_last_card_exits_before_the_empty_state_and_reduced_motion_skips_the_exit(
         state.open_recents();
         accept(&mut state, recents::demo().into_iter().take(1).collect());
         state.recents.visibility = 1.;
-        state.direction(Direction::Up, &controls(&state));
+        state.navigate(Direction::Up);
         state.recent_response(2, Command::Close("netflix".into()), Ok(None));
         accept(&mut state, vec![]);
         assert!(controls(&state).is_empty());

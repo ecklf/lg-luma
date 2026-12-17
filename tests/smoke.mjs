@@ -335,9 +335,6 @@ try {
   const restored = await scenario('restored', `${manageApps},enter,down,down,enter`);
   assert.deepEqual(restored.preferences.hidden, []);
   const allApps = await scenario('unfiltered-drawer', 'home,down');
-  assert.equal(allApps.query, '');
-  assert.ok(!allApps.ui_text.includes('Find an app'));
-  assert.ok(!allApps.ui_text.includes('Streaming'));
   for (const id of [
     'coupangplay',
     'com.frograms.watchaplay.webos',
@@ -406,54 +403,24 @@ try {
   const closed = await scenario('dialog-closed', `${manageApps},enter,click:100:900`);
   assert.equal(closed.modal, false);
   assert.deepEqual(closed.focus, { App: 'youtube.leanback.v4' });
-  const one = await scenario('density-1x', 'home', fixedTime);
-  const two = await scenario('density-2x', 'home', [...fixedTime, '--capture-scale', '2']);
-  assert.deepEqual(two.render.capture.target, { width: 3840, height: 2160 });
-  assert.equal(two.render.capture.viewport.scale, 2);
-  assert.equal(one.render.capture.viewport.scale, 1);
+  const { render: density } = await scenario('density', 'home', fixedTime);
+  const { capture, last_presented: presented } = density;
+  assert.deepEqual(capture.target, { width: 1920, height: 1080 });
+  assert.equal(capture.viewport.scale, 1);
+  assert.deepEqual(presented.target, density.drawable);
   assert.ok(
-    Math.abs(two.render.capture.max_logical_font_px - one.render.capture.max_logical_font_px) < 1,
+    Math.abs(presented.max_logical_font_px - capture.max_logical_font_px) < 1,
     'Physical size quantization may change the effective logical em by less than one pixel',
   );
-  for (const capture of [one.render.capture, two.render.capture]) {
-    assert.ok(
-      Math.abs(
-        capture.max_physical_font_px - capture.max_logical_font_px * capture.viewport.scale,
-      ) <= 0.126,
-    );
+  for (const frame of [capture, presented]) {
+    const scale = Math.min(frame.target.width / 1920, frame.target.height / 1080);
+    assert.ok(Math.abs(frame.viewport.scale - scale) < 0.001);
+    assert.ok(Math.abs(frame.max_physical_font_px - frame.max_logical_font_px * scale) <= 0.126);
+    assert.ok(frame.cached_glyphs > 0);
+    assert.ok(frame.cached_text_runs > 0);
+    assert.ok(frame.text_geometry_bytes > 0);
+    assert.ok(frame.text_triangles > 0);
   }
-  assert.ok(
-    two.render.capture.max_physical_font_px > one.render.capture.max_physical_font_px * 1.9,
-  );
-  assert.ok(two.render.capture.cached_glyphs > 0);
-  assert.ok(two.render.capture.cached_text_runs > 0);
-  assert.ok(two.render.capture.text_geometry_bytes > 0);
-  assert.ok(two.render.capture.text_triangles > 0);
-  assert.equal(
-    two.render.drawable_is_4k,
-    two.render.drawable.width >= 3840 && two.render.drawable.height >= 2160,
-  );
-  const uhd = await sharp(path.join(out, 'density-2x.png')).metadata();
-  assert.equal(uhd.width, 3840);
-  assert.equal(uhd.height, 2160);
-  const low = await sharp(path.join(out, 'density-1x.png'))
-    .extract({ left: 84, top: 236, width: 400, height: 40 })
-    .resize(800, 80, { kernel: 'cubic' })
-    .raw()
-    .toBuffer();
-  const high = await sharp(path.join(out, 'density-2x.png'))
-    .extract({ left: 168, top: 472, width: 800, height: 80 })
-    .raw()
-    .toBuffer();
-  assert.notDeepEqual(high, low, '4K vector text must use the drawable pixel scale');
-  const hasWallpaper = await fs.access(path.join(out, 'assets/wallpapers/midnight@2x.jpg')).then(
-    () => true,
-    () => false,
-  );
-  assert.equal(
-    two.render.capture.high_resolution_wallpaper,
-    hasWallpaper && two.render.graphics.max_texture_size >= 3840,
-  );
   const profiled = await scenario('profile', 'home', ['--profile-frames', '24', ...fixedTime]);
   assert.equal(profiled.render.profile.presented, 24);
   assert.ok(profiled.render.profile.pacing.samples > 0);
@@ -850,7 +817,7 @@ try {
   assert.equal(wifiSettings.subpage, 'GuestWifi');
   assert.ok(wifiSettings.ui_text.includes('Network name'));
   console.log(
-    'Native smoke checks passed: rendering/alpha, navigation, persistence, SDL pointer input, DPI-aware glyphs, 4K capture and presentation profiling.',
+    'Native smoke checks passed: rendering/alpha, navigation, persistence, SDL pointer input, DPI-aware glyphs, 1080p capture and presentation profiling.',
   );
 } finally {
   await fs.rm(temporary, { recursive: true, force: true });

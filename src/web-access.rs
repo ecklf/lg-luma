@@ -1453,12 +1453,7 @@ fn arrange(
     };
     let Ok(mut next) = serde_json::from_slice::<Arrangement>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     // Show the page what the launcher will keep: known apps, favorites never hidden.
     let known = |id: &String| shared.catalog.library.apps.iter().any(|app| &app.id == id);
@@ -1492,12 +1487,7 @@ fn change_input(
     };
     let Ok(mut change) = serde_json::from_slice::<InputChange>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     change.name = crate::model::clean_input_name(&change.name);
     let known_icon = change.icon.is_empty()
@@ -1512,12 +1502,7 @@ fn change_input(
         .filter(|_| known_icon)
     else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     input.name = change.name.clone();
     input.mode = change.mode;
@@ -1555,6 +1540,15 @@ fn translate(language: crate::i18n::Language, message: &str) -> String {
         _ => return message.to_owned(),
     };
     language.t(key).to_owned()
+}
+
+fn reload_required(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
+    refuse(
+        stream,
+        context,
+        "422 Unprocessable Content",
+        "Reload the page.",
+    )
 }
 
 /// An error response in the TV's language where the page can show it to a person.
@@ -1615,12 +1609,7 @@ fn remote(
         return unpaired(stream, context);
     }
     let Ok(remote) = serde_json::from_slice::<Remote>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     let event = match route {
         "/api/key" => remote.key.and_then(|key| known_key(&key)).map(Event::Key),
@@ -1641,12 +1630,7 @@ fn remote(
         _ => None,
     };
     let Some(event) = event else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     context.send(event)?;
     json(stream, "200 OK", &serde_json::json!({}))
@@ -1669,12 +1653,7 @@ fn change_widgets(
         shared.catalog.widgets.clone()
     };
     let Ok(change) = serde_json::from_slice::<WidgetChange>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     if let WidgetChange::Market { widget, symbol, .. } = &change
         && crate::markets::normalize_symbol(*widget, symbol).is_none()
@@ -1713,12 +1692,7 @@ fn tv_state(
             change
         }
         _ => {
-            return refuse(
-                stream,
-                context,
-                "422 Unprocessable Content",
-                "Reload the page.",
-            );
+            return reload_required(stream, context);
         }
     };
     let (reply, answer) = mpsc::channel();
@@ -1755,12 +1729,7 @@ fn send_text(
         return unpaired(stream, context);
     }
     let Ok(Text { text, enter }) = serde_json::from_slice::<Text>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     let text: String = text.chars().filter(|c| !c.is_control()).take(500).collect();
     context.send(Event::Text(text, enter))?;
@@ -1852,23 +1821,13 @@ fn system_action(
         return unpaired(stream, context);
     }
     let Ok(Action { action }) = serde_json::from_slice::<Action>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     if !valid_system_action(
         &action,
         &context.shared.lock().unwrap().catalog.system.mapper,
     ) {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     }
     context.send(Event::Action(action))?;
     // Give the launcher a moment so the reply already shows the started action.
@@ -1932,12 +1891,7 @@ fn delete_photo(
         id: String,
     }
     let Ok(Delete { id }) = serde_json::from_slice::<Delete>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     {
         let shared = context.shared.lock().unwrap();
@@ -1949,12 +1903,7 @@ fn delete_photo(
         let known = shared.catalog.backgrounds.iter().any(|item| item.id == id);
         if !crate::wallpapers::valid_id(&id) || !known || shared.settings.background == id {
             drop(shared);
-            return refuse(
-                stream,
-                context,
-                "422 Unprocessable Content",
-                "Reload the page.",
-            );
+            return reload_required(stream, context);
         }
     }
     context.send(Event::DeletePhoto(id.clone()))?;
@@ -1979,12 +1928,7 @@ fn edit_tile(
     };
     let Ok(mut edit) = serde_json::from_slice::<crate::tile_editor::Edit>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     // Blank means keep the existing secret. Never round-trip the stored URL to the browser.
     if edit.url.is_empty()
@@ -2054,12 +1998,7 @@ fn search_places(
         (device.id.clone(), shared.settings.language)
     };
     let Ok(search) = serde_json::from_slice::<Search>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     if search.query.trim().chars().count() < 2 {
         return refuse(
@@ -2122,12 +2061,7 @@ fn choose_place(
     };
     let Ok(choice) = serde_json::from_slice::<Choice>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     let place = match choice.index {
         Some(index) => match shared.places.get(&id).and_then(|places| places.get(index)) {

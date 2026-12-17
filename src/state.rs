@@ -107,8 +107,6 @@ pub enum Target {
     App(String),
     DockApp(String),
     Input(String),
-    Filter(usize),
-    Search,
     Sidebar(usize),
     Setting(usize),
     Widget(usize),
@@ -256,9 +254,21 @@ pub enum TextField {
     GuestWifiPassword,
     GreetingName,
     Market(HomeWidget),
-    Apps,
     Location,
     InputName,
+}
+
+impl TextField {
+    fn target(self) -> Target {
+        match self {
+            TextField::Location => Target::WeatherQuery,
+            TextField::InputName => Target::InputRename,
+            TextField::GreetingName => Target::GreetingName,
+            TextField::GuestWifiSsid => Target::GuestWifiSsid,
+            TextField::GuestWifiPassword => Target::GuestWifiPassword,
+            TextField::Market(kind) => Target::MarketSymbol(kind),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -267,6 +277,20 @@ pub enum Direction {
     Down,
     Left,
     Right,
+}
+
+impl Direction {
+    fn widget_cell(self, index: usize) -> usize {
+        match self {
+            Direction::Left if !index.is_multiple_of(HOME_GRID_COLUMNS) => index - 1,
+            Direction::Right if index % HOME_GRID_COLUMNS + 1 < HOME_GRID_COLUMNS => index + 1,
+            Direction::Up if index >= HOME_GRID_COLUMNS => index - HOME_GRID_COLUMNS,
+            Direction::Down if index + HOME_GRID_COLUMNS < HOME_GRID_CELLS => {
+                index + HOME_GRID_COLUMNS
+            }
+            _ => index,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -311,8 +335,6 @@ pub struct State {
     pub focus: Target,
     pub inventory: Inventory,
     pub preferences: Preferences,
-    pub query: String,
-    pub filter: usize,
     pub section: usize,
     pub subpage: Option<Subpage>,
     pub scroll: f32,
@@ -391,8 +413,6 @@ impl State {
             focus: Target::Nav(0),
             inventory: Inventory::default(),
             preferences,
-            query: String::new(),
-            filter: 0,
             section: 0,
             subpage: None,
             scroll: 0.,
@@ -436,7 +456,7 @@ impl State {
             extra_weather: (0..HOME_GRID_CELLS)
                 .map(|_| weather::Weather::default())
                 .collect(),
-            keyboard_field: TextField::Apps,
+            keyboard_field: TextField::Location,
             hardware_keyboard_connected: false,
             text_editor: crate::text_input::Editor::default(),
             input_name: String::new(),
@@ -742,8 +762,6 @@ impl State {
         if self.page == Page::Home {
             self.home_scroll = 0.;
         }
-        self.query.clear();
-        self.filter = 0;
         self.overlay = None;
         self.moving = None;
         self.subpage = None;
@@ -1273,8 +1291,6 @@ impl State {
                     | Target::Input(_)
                     | Target::SettingsMenu
                     | Target::LumaSettings
-                    | Target::Filter(_)
-                    | Target::Search
                     | Target::Sidebar(_)
             ) {
                 self.scroll = 0.;
@@ -1336,14 +1352,6 @@ impl State {
         }
         self.focus = target;
         self.dirty = true;
-    }
-
-    pub fn hidden_count(&self) -> usize {
-        self.inventory
-            .apps
-            .iter()
-            .filter(|app| self.preferences.hidden.contains(&app.id))
-            .count()
     }
 
     pub fn background_count(&self) -> usize {
@@ -1682,6 +1690,12 @@ impl State {
         targets
     }
 
+    fn animate_panel(&mut self) {
+        if !self.preferences.reduced_motion {
+            self.panel_started = Some(Instant::now());
+        }
+    }
+
     fn close_subpage(&mut self) {
         if self.subpage == Some(Subpage::WeatherLocation) {
             self.weather.cancel_search();
@@ -1689,10 +1703,7 @@ impl State {
         self.panel_started = None;
         self.pointer = false;
         self.focus = match self.subpage.take() {
-            Some(Subpage::Market(kind)) => {
-                Target::WidgetCell(self.preferences.widget_position(kind).cell())
-            }
-            Some(Subpage::WidgetPosition(widget)) => {
+            Some(Subpage::Market(widget) | Subpage::WidgetPosition(widget)) => {
                 Target::WidgetCell(self.preferences.widget_position(widget).cell())
             }
             Some(Subpage::Greeting) => {
@@ -1809,14 +1820,7 @@ impl State {
                 Direction::Left if index % HOME_GRID_COLUMNS == 0 => {
                     Target::Sidebar(WIDGETS_SECTION)
                 }
-                Direction::Left => Target::WidgetCell(index - 1),
-                Direction::Right if index % HOME_GRID_COLUMNS + 1 < HOME_GRID_COLUMNS => {
-                    Target::WidgetCell(index + 1)
-                }
-                Direction::Up if index >= HOME_GRID_COLUMNS => {
-                    Target::WidgetCell(index - HOME_GRID_COLUMNS)
-                }
-                Direction::Up => {
+                Direction::Up if index < HOME_GRID_COLUMNS => {
                     if index % HOME_GRID_COLUMNS == 0 {
                         Target::Widget(2)
                     } else if index % HOME_GRID_COLUMNS == 1 {
@@ -1825,10 +1829,7 @@ impl State {
                         Target::WidgetAdd
                     }
                 }
-                Direction::Down if index + HOME_GRID_COLUMNS < HOME_GRID_CELLS => {
-                    Target::WidgetCell(index + HOME_GRID_COLUMNS)
-                }
-                _ => self.focus.clone(),
+                _ => Target::WidgetCell(direction.widget_cell(index)),
             };
             self.focus(target, controls);
             return vec![];
@@ -1858,15 +1859,7 @@ impl State {
             && matches!(self.subpage, Some(Subpage::WidgetPosition(_)))
             && let Target::Choice(index) = self.focus
         {
-            let next = match direction {
-                Direction::Left if index % HOME_GRID_COLUMNS > 0 => index - 1,
-                Direction::Right if index % HOME_GRID_COLUMNS + 1 < HOME_GRID_COLUMNS => index + 1,
-                Direction::Up if index >= HOME_GRID_COLUMNS => index - HOME_GRID_COLUMNS,
-                Direction::Down if index + HOME_GRID_COLUMNS < HOME_GRID_CELLS => {
-                    index + HOME_GRID_COLUMNS
-                }
-                _ => index,
-            };
+            let next = direction.widget_cell(index);
             self.focus(Target::Choice(next), controls);
             self.widget_position_cell = next;
             return vec![];
@@ -2420,38 +2413,6 @@ impl State {
                 }
                 return vec![];
             }
-            if self.focus == Target::Search {
-                match direction {
-                    Direction::Left => {
-                        self.focus(Target::Filter(4), controls);
-                        return vec![];
-                    }
-                    Direction::Up => {
-                        let target = self
-                            .dock_apps()
-                            .last()
-                            .map_or(Target::SettingsMenu, |app| Target::DockApp(app.id.clone()));
-                        self.focus(target, controls);
-                        return vec![];
-                    }
-                    _ => {}
-                }
-            }
-            if let Target::Filter(index) = self.focus {
-                let target = match direction {
-                    Direction::Left if index > 1 => Target::Filter(index - 1),
-                    Direction::Left => Target::InputsMenu,
-                    Direction::Right if index < 4 => Target::Filter(index + 1),
-                    Direction::Right => Target::Search,
-                    Direction::Down => self.first_content(),
-                    Direction::Up => self
-                        .dock_apps()
-                        .first()
-                        .map_or(Target::InputsMenu, |app| Target::DockApp(app.id.clone())),
-                };
-                self.focus(target, controls);
-                return vec![];
-            }
             if self.page == Page::Apps
                 && let Target::App(id) = &self.focus
             {
@@ -2681,9 +2642,7 @@ impl State {
                     restore: self.focus.clone(),
                 });
                 self.focus = Target::UseBackground;
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
                 self.dirty = true;
             }
         } else if let Target::Tile(id) = &self.focus {
@@ -2703,9 +2662,7 @@ impl State {
                 restore: self.focus.clone(),
             });
             self.focus = Target::OpenApp;
-            if !self.preferences.reduced_motion {
-                self.panel_started = Some(Instant::now());
-            }
+            self.animate_panel();
             self.dirty = true;
         }
     }
@@ -2861,9 +2818,6 @@ impl State {
         self.preferences.favorites = Some(favorites);
         self.preferences.hidden.retain(|item| item != &id);
         self.inventory.apps.retain(|app| app.id != id);
-        if self.filter == 5 && self.hidden_count() == 0 {
-            self.filter = 0;
-        }
         if matches!(&self.overlay, Some(Overlay::Delete { id: current, .. } | Overlay::Options { id: current, .. }) if current == &id)
         {
             self.overlay = None;
@@ -2908,7 +2862,7 @@ impl State {
         }
         if self.hardware_editing() {
             let mut draft = self.editing_text().to_owned();
-            let limit = if matches!(self.keyboard_field, TextField::Location | TextField::Apps) {
+            let limit = if self.keyboard_field == TextField::Location {
                 120
             } else {
                 INPUT_NAME_LIMIT
@@ -2926,17 +2880,7 @@ impl State {
                         .take(120usize.saturating_sub(query.chars().count())),
                 );
                 self.weather.edit(query);
-                self.dirty = true;
-                return;
-            }
-            if matches!(
-                self.keyboard_field,
-                TextField::InputName
-                    | TextField::GreetingName
-                    | TextField::Market(_)
-                    | TextField::GuestWifiSsid
-                    | TextField::GuestWifiPassword
-            ) {
+            } else {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
                     text.chars().filter(|c| !c.is_control()).take(
@@ -2948,15 +2892,7 @@ impl State {
                         .saturating_sub(length),
                     ),
                 );
-                self.dirty = true;
-                return;
             }
-            self.query.extend(
-                text.chars()
-                    .filter(|c| !c.is_control())
-                    .take(120usize.saturating_sub(self.query.chars().count())),
-            );
-            self.scroll = 0.;
             self.dirty = true;
         }
     }
@@ -2974,17 +2910,8 @@ impl State {
                 let mut query = self.weather.query.clone();
                 query.pop();
                 self.weather.edit(query);
-            } else if matches!(
-                self.keyboard_field,
-                TextField::InputName
-                    | TextField::GreetingName
-                    | TextField::Market(_)
-                    | TextField::GuestWifiSsid
-                    | TextField::GuestWifiPassword
-            ) {
-                self.input_name.pop();
             } else {
-                self.query.pop();
+                self.input_name.pop();
             }
             self.dirty = true;
         }
@@ -3012,7 +2939,6 @@ impl State {
             Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
             Target::GuestWifiPassword => Some(TextField::GuestWifiPassword),
             Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
-            Target::Search => Some(TextField::Apps),
             _ => None,
         }
     }
@@ -3059,10 +2985,6 @@ impl State {
     fn set_editing_text(&mut self, text: String) {
         match self.keyboard_field {
             TextField::Location => self.weather.edit(text),
-            TextField::Apps => {
-                self.query = text;
-                self.scroll = 0.;
-            }
             _ => self.input_name = text,
         }
         self.dirty = true;
@@ -3232,9 +3154,6 @@ impl State {
         }
         self.preferences.favorites = Some(next_favorites);
         self.preferences.hidden = next_hidden;
-        if self.filter == 5 && self.hidden_count() == 0 {
-            self.filter = 0;
-        }
         self.reconcile_focus();
         self.dirty = true;
         vec![Effect::Save]
@@ -3588,32 +3507,13 @@ impl State {
             end += 1;
         }
         query.replace_range(start..end, "");
-        if self.keyboard_field == TextField::Location {
-            self.weather.edit(query);
-        } else if matches!(
-            self.keyboard_field,
-            TextField::InputName
-                | TextField::GreetingName
-                | TextField::Market(_)
-                | TextField::GuestWifiSsid
-                | TextField::GuestWifiPassword
-        ) {
-            self.input_name = query;
-        } else {
-            self.query = query;
-            self.scroll = 0.;
-        }
-        self.dirty = true;
+        self.set_editing_text(query);
     }
 
     pub fn editing_text(&self) -> &str {
         match self.keyboard_field {
             TextField::Location => &self.weather.query,
-            TextField::InputName => &self.input_name,
-            TextField::GreetingName => &self.input_name,
-            TextField::GuestWifiSsid | TextField::GuestWifiPassword => &self.input_name,
-            TextField::Market(_) => &self.input_name,
-            TextField::Apps => &self.query,
+            _ => &self.input_name,
         }
     }
     pub fn open_keyboard(&mut self, field: TextField) {
@@ -3621,27 +3521,12 @@ impl State {
         // Pointer activation explicitly requests the on-screen keyboard, even
         // with a hardware keyboard connected. Keyboard navigation stays inline.
         if self.hardware_keyboard_connected && !self.pointer {
-            self.focus = match field {
-                TextField::Location => Target::WeatherQuery,
-                TextField::InputName => Target::InputRename,
-                TextField::GreetingName => Target::GreetingName,
-                TextField::GuestWifiSsid => Target::GuestWifiSsid,
-                TextField::GuestWifiPassword => Target::GuestWifiPassword,
-                TextField::Market(kind) => Target::MarketSymbol(kind),
-                TextField::Apps => Target::Search,
-            };
+            self.focus = field.target();
             self.overlay = None;
             self.use_hardware_keyboard();
             return;
         }
-        if matches!(
-            field,
-            TextField::InputName
-                | TextField::GreetingName
-                | TextField::Market(_)
-                | TextField::GuestWifiSsid
-                | TextField::GuestWifiPassword
-        ) {
+        if field != TextField::Location {
             // The TV keyboard starts empty, so a new name replaces the old one.
             self.input_name.clear();
         }
@@ -3651,24 +3536,14 @@ impl State {
             target_arch = "arm"
         )) {
             self.overlay = Some(Overlay::SystemKeyboard);
-            self.focus = match field {
-                TextField::Location => Target::WeatherQuery,
-                TextField::InputName => Target::InputRename,
-                TextField::GreetingName => Target::GreetingName,
-                TextField::GuestWifiSsid => Target::GuestWifiSsid,
-                TextField::GuestWifiPassword => Target::GuestWifiPassword,
-                TextField::Market(kind) => Target::MarketSymbol(kind),
-                TextField::Apps => Target::Search,
-            };
+            self.focus = field.target();
             self.panel_started = None;
             self.dirty = true;
             return;
         }
         self.overlay = Some(Overlay::Keyboard);
         self.focus = Target::Key(0);
-        if !self.preferences.reduced_motion {
-            self.panel_started = Some(Instant::now());
-        }
+        self.animate_panel();
         self.dirty = true;
     }
     fn open_location(&mut self) {
@@ -3676,20 +3551,13 @@ impl State {
         self.subpage = Some(Subpage::WeatherLocation);
         self.focus = Target::WeatherQuery;
         self.scroll = 0.;
-        if !self.preferences.reduced_motion {
-            self.panel_started = Some(Instant::now());
-        }
+        self.animate_panel();
         self.dirty = true;
     }
     fn keyboard_return(&self) -> Target {
         match self.keyboard_field {
             TextField::Location => Target::WeatherSearch,
-            TextField::InputName => Target::InputRename,
-            TextField::GreetingName => Target::GreetingName,
-            TextField::GuestWifiSsid => Target::GuestWifiSsid,
-            TextField::GuestWifiPassword => Target::GuestWifiPassword,
-            TextField::Market(kind) => Target::MarketSymbol(kind),
-            TextField::Apps => Target::Search,
+            field => field.target(),
         }
     }
 
@@ -3834,13 +3702,6 @@ impl State {
                     return vec![Effect::Launch(id)];
                 }
             }
-            Target::Filter(index) => {
-                self.filter = if self.filter == index { 0 } else { index };
-                self.scroll = 0.;
-            }
-            Target::Search => {
-                self.open_keyboard(TextField::Apps);
-            }
             Target::MarketSymbol(kind) => self.open_keyboard(TextField::Market(kind)),
             Target::MarketCurrency => {
                 let kind = if let Some(Subpage::Market(kind)) = self.subpage {
@@ -3872,9 +3733,7 @@ impl State {
                 self.focus = Target::Choice(usize::from(
                     self.preferences.weather_settings(self.active_weather).unit == Unit::Fahrenheit,
                 ));
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
             }
             Target::WeatherSize => {
                 if let Some(Overlay::WidgetOptions { cell }) = self.overlay
@@ -3903,9 +3762,7 @@ impl State {
                         .index(),
                 );
                 self.scroll = 0.;
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
             }
             Target::WeatherShowLocation => {
                 self.preferences
@@ -3948,9 +3805,7 @@ impl State {
                 self.subpage = Some(Subpage::DateFormat);
                 self.focus = Target::Choice(self.preferences.date_format.index());
                 self.scroll = 0.;
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
             }
             Target::ClockFormat | Target::ClockTimeFormat => {
                 let format = self.focus == Target::ClockFormat;
@@ -3968,9 +3823,7 @@ impl State {
                     usize::from(self.preferences.show_seconds)
                 });
                 self.scroll = 0.;
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
             }
             Target::InputIcon => {
                 if let Some(Subpage::Input(id)) = self.subpage.clone() {
@@ -3986,9 +3839,7 @@ impl State {
                     self.subpage = Some(Subpage::InputIcons(id));
                     self.focus = Target::Choice(selected);
                     self.scroll = 0.;
-                    if !self.preferences.reduced_motion {
-                        self.panel_started = Some(Instant::now());
-                    }
+                    self.animate_panel();
                 }
             }
             Target::InputRename => self.open_keyboard(TextField::InputName),
@@ -4089,9 +3940,7 @@ impl State {
                 self.subpage = Some(subpage);
                 self.focus = focus;
                 self.scroll = 0.;
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
             }
             Target::MoveWidget(widget) => {
                 self.overlay = None;
@@ -4224,9 +4073,7 @@ impl State {
                         self.subpage = Some(Subpage::WebAccess);
                         self.focus = Target::WebAccessPair;
                         self.scroll = 0.;
-                        if !self.preferences.reduced_motion {
-                            self.panel_started = Some(Instant::now());
-                        }
+                        self.animate_panel();
                         return vec![];
                     }
                     14 => {
@@ -4259,17 +4106,13 @@ impl State {
                             self.preferences.app_sorting == crate::model::AppSorting::Usage,
                         ));
                         self.scroll = 0.;
-                        if !self.preferences.reduced_motion {
-                            self.panel_started = Some(Instant::now());
-                        }
+                        self.animate_panel();
                         return vec![];
                     }
                     1 => {
                         self.subpage = Some(Subpage::Clock);
                         self.scroll = 0.;
-                        if !self.preferences.reduced_motion {
-                            self.panel_started = Some(Instant::now());
-                        }
+                        self.animate_panel();
                         self.focus = Target::ClockFormat;
                         return vec![];
                     }
@@ -4290,9 +4133,7 @@ impl State {
                     4 => {
                         self.subpage = Some(Subpage::Language);
                         self.focus = Target::Choice(self.preferences.language.index());
-                        if !self.preferences.reduced_motion {
-                            self.panel_started = Some(Instant::now());
-                        }
+                        self.animate_panel();
                         return vec![];
                     }
                     5 => return vec![Effect::Quit],
@@ -4324,9 +4165,7 @@ impl State {
                         self.subpage = Some(Subpage::TextRendering);
                         self.focus = Target::Choice(self.preferences.text_rendering.index());
                         self.scroll = 0.;
-                        if !self.preferences.reduced_motion {
-                            self.panel_started = Some(Instant::now());
-                        }
+                        self.animate_panel();
                         return vec![];
                     }
                     _ => return vec![Effect::Reload],
@@ -4394,9 +4233,7 @@ impl State {
                     .copied()
                     .unwrap_or_default();
                 self.subpage = Some(Subpage::Input(id));
-                if !self.preferences.reduced_motion {
-                    self.panel_started = Some(Instant::now());
-                }
+                self.animate_panel();
                 self.focus = Target::Choice(match mode {
                     InputMode::On => 0,
                     InputMode::Off => 1,
@@ -4615,9 +4452,6 @@ impl State {
                         );
                     }
                 }
-                if self.filter == 5 && self.hidden_count() == 0 {
-                    self.filter = 0;
-                }
                 self.focus = restore;
                 self.pointer = false;
                 if let Target::App(id) = &self.focus {
@@ -4664,16 +4498,7 @@ impl State {
             Target::Key(index) => match KEYS[index] {
                 "Space" => self.text(" "),
                 "Delete" => self.delete(),
-                "Clear" => match self.keyboard_field {
-                    TextField::Location => self.weather.edit(String::new()),
-                    TextField::InputName => self.input_name.clear(),
-                    TextField::GreetingName => self.input_name.clear(),
-                    TextField::GuestWifiSsid | TextField::GuestWifiPassword => {
-                        self.input_name.clear()
-                    }
-                    TextField::Market(_) => self.input_name.clear(),
-                    TextField::Apps => self.query.clear(),
-                },
+                "Clear" => self.set_editing_text(String::new()),
                 "Done" => {
                     self.overlay = None;
                     self.panel_started = None;

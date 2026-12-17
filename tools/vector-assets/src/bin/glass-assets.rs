@@ -9,11 +9,7 @@ fn main() -> Result<(), String> {
     let mut count = 0;
     for entry in std::fs::read_dir(directory).map_err(|error| error.to_string())? {
         let path = entry.map_err(|error| error.to_string())?.path();
-        if path.extension().is_none_or(|extension| extension != "jpg")
-            || path
-                .file_stem()
-                .is_some_and(|stem| stem.to_string_lossy().ends_with("@2x"))
-        {
+        if path.extension().is_none_or(|extension| extension != "jpg") {
             continue;
         }
         let atlas = glass_backdrop::prepare(image::open(&path).map_err(|error| error.to_string())?);

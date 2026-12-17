@@ -91,8 +91,6 @@ struct Options {
     script: VecDeque<String>,
     fullscreen: bool,
     time: Option<OffsetDateTime>,
-    resolution: Option<Size>,
-    capture_size: Option<Size>,
     diagnostics: Option<PathBuf>,
     profile_frames: Option<usize>,
     weather_test_server: Option<String>,
@@ -143,7 +141,7 @@ impl Options {
         while let Some(arg) = args.next() {
             if arg == "--help" {
                 println!(
-                    "Luma native\n\n  --assets PATH       Generated artwork directory\n  --preferences PATH  Isolated preferences file\n  --fullscreen        Fullscreen desktop preview\n  --resolution SIZE   Request 1080p, 4k, or WIDTHxHEIGHT; verify actual drawable\n  --frames N          Exit after N event-loop frames\n  --profile-frames N  Force N presentations (20+) and report pacing after warmup\n  --script ACTIONS    Comma-separated home/apps/settings/up/down/left/right/enter/back/menu/hold/type:TEXT/click:X:Y/wait\n  --time RFC3339      Fix the preview's clock and date\n  --screenshot PATH   Save an offscreen PNG\n  --capture-scale N   Capture at 1x/1080p (default) or 2x/4k\n  --diagnostics PATH  Save actual drawable, GPU, font-cache and timing information\n  --dump-state PATH   Save final UI state as JSON\n\nCompile with --features webos for the TV backend. Desktop builds never call TV services."
+                    "Luma native\n\n  --assets PATH       Generated artwork directory\n  --preferences PATH  Isolated preferences file\n  --fullscreen        Fullscreen desktop preview\n  --frames N          Exit after N event-loop frames\n  --profile-frames N  Force N presentations (20+) and report pacing after warmup\n  --script ACTIONS    Comma-separated home/apps/settings/up/down/left/right/enter/back/menu/hold/type:TEXT/click:X:Y/wait\n  --time RFC3339      Fix the preview's clock and date\n  --screenshot PATH   Save a 1920x1080 PNG\n  --diagnostics PATH  Save actual drawable, GPU, font-cache and timing information\n  --dump-state PATH   Save final UI state as JSON\n\nCompile with --features webos for the TV backend. Desktop builds never call TV services."
                 );
                 println!(
                     "\n  --test-extra-apps N  Explicit scroll preview with up to 300 non-launchable extra cards; separate preferences"
@@ -168,14 +166,6 @@ impl Options {
                 "--preferences" => result.preferences = Some(value.into()),
                 "--screenshot" => result.screenshot = Some(value.into()),
                 "--dump-state" => result.dump = Some(value.into()),
-                "--resolution" => result.resolution = Some(value.parse()?),
-                "--capture-scale" => {
-                    result.capture_size = Some(match value.as_str() {
-                        "1" => Size::HD,
-                        "2" => Size::UHD,
-                        _ => return Err("--capture-scale must be 1 or 2".into()),
-                    })
-                }
                 "--diagnostics" => result.diagnostics = Some(value.into()),
                 "--weather-test-server" => result.weather_test_server = Some(value),
                 "--market-test-server" => result.market_test_server = Some(value),
@@ -405,60 +395,65 @@ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Requ
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn effects(
-    effects: Vec<Effect>,
-    state: &mut State,
-    platform: &Platform,
-    preferences: &std::path::Path,
-    weather: &weather_service::Service,
-    wallpapers: &wallpapers::Service,
-    webhook: &webhook::Service,
-    updates: &update::Worker,
-) -> bool {
-    for effect in effects {
-        match effect {
-            Effect::Save => {
-                if let Err(error) = storage::save(preferences, &state.preferences) {
-                    eprintln!("{error}");
-                    state.notify(state.preferences.language.t("savedError"));
+struct EffectServices<'a> {
+    platform: &'a Platform,
+    preferences: &'a std::path::Path,
+    weather: &'a weather_service::Service,
+    wallpapers: &'a mut wallpapers::Service,
+    webhook: &'a webhook::Service,
+    updates: &'a update::Worker,
+}
+
+impl EffectServices<'_> {
+    fn apply(&self, effects: impl IntoIterator<Item = Effect>, state: &mut State) -> bool {
+        for effect in effects {
+            match effect {
+                Effect::Save => {
+                    if let Err(error) = storage::save(self.preferences, &state.preferences) {
+                        eprintln!("{error}");
+                        state.notify(state.preferences.language.t("savedError"));
+                    }
                 }
-            }
-            effect @ (Effect::Refresh | Effect::Reload) => {
-                state.reload_artwork |= effect == Effect::Reload;
-                if !state.loading {
-                    state.loading = true;
-                    state.dirty = true;
-                    platform.send(Request::Refresh);
+                effect @ (Effect::Refresh | Effect::Reload) => {
+                    state.reload_artwork |= effect == Effect::Reload;
+                    if !state.loading {
+                        state.loading = true;
+                        state.dirty = true;
+                        self.platform.send(Request::Refresh);
+                    }
                 }
-            }
-            Effect::Launch(id) => {
-                launch_app(state, platform.webos, id, |request| platform.send(request));
-            }
-            Effect::FireWebhook(tile) => webhook.send(tile),
-            Effect::UpdateDownload(release) => updates.request(update::Request::Download(release)),
-            Effect::Quit => return false,
-            Effect::Uninstall(id) => platform.send(Request::Uninstall(id)),
-            Effect::DeleteWallpaper(id) => {
-                wallpapers.delete(id, state.preferences.background.clone())
-            }
-            Effect::PrepareSubtleWallpapers => wallpapers.prepare_subtle(),
-            Effect::Recent {
-                generation,
-                command,
-            } => {
-                platform.send(Request::Recent {
+                Effect::Launch(id) => {
+                    launch_app(state, self.platform.webos, id, |request| {
+                        self.platform.send(request)
+                    });
+                }
+                Effect::FireWebhook(tile) => self.webhook.send(tile),
+                Effect::UpdateDownload(release) => {
+                    self.updates.request(update::Request::Download(release))
+                }
+                Effect::Quit => return false,
+                Effect::Uninstall(id) => self.platform.send(Request::Uninstall(id)),
+                Effect::DeleteWallpaper(id) => self
+                    .wallpapers
+                    .delete(id, state.preferences.background.clone()),
+                Effect::PrepareSubtleWallpapers => self.wallpapers.prepare_subtle(),
+                Effect::Recent {
                     generation,
                     command,
-                });
+                } => {
+                    self.platform.send(Request::Recent {
+                        generation,
+                        command,
+                    });
+                }
+                Effect::Weather(command) => self.weather.send(command),
+                Effect::Mapper(action) => self.platform.send(Request::Mapper(action)),
+                Effect::Shortcut(button) => self.platform.send(Request::Shortcut(button)),
+                Effect::TvInput(request) => self.platform.send(Request::TvInput(request)),
             }
-            Effect::Weather(command) => weather.send(command),
-            Effect::Mapper(action) => platform.send(Request::Mapper(action)),
-            Effect::Shortcut(button) => platform.send(Request::Shortcut(button)),
-            Effect::TvInput(request) => platform.send(Request::TvInput(request)),
         }
+        true
     }
-    true
 }
 
 fn script(
@@ -496,17 +491,15 @@ fn script(
         }
         "wait" => vec![],
         action if action.starts_with("type:") => {
-            let field = if state.text_input_active() {
-                state.keyboard_field
-            } else {
-                match state.subpage {
+            if !state.text_input_active() {
+                let field = match state.subpage {
                     Some(state::Subpage::WeatherLocation) => state::TextField::Location,
                     Some(state::Subpage::Input(_)) => state::TextField::InputName,
                     Some(state::Subpage::Greeting) => state::TextField::GreetingName,
-                    _ => state::TextField::Apps,
-                }
-            };
-            if !state.text_input_active() {
+                    _ => state
+                        .focused_text_field()
+                        .ok_or("type: needs a text field")?,
+                };
                 state.open_keyboard(field);
             }
             state.text(&action[5..]);
@@ -1115,16 +1108,15 @@ fn run() -> Result<(), String> {
     let platform = Platform::new(webos);
     let webhook_service = webhook::Service::new();
     let update_service = update::Service::new(public_update_checks);
-    effects(
-        vec![Effect::Refresh],
-        &mut state,
-        &platform,
-        &preferences_path,
-        &weather_service,
-        &wallpaper_service,
-        &webhook_service,
-        &updates,
-    );
+    let services = EffectServices {
+        platform: &platform,
+        preferences: &preferences_path,
+        weather: &weather_service,
+        wallpapers: &mut wallpaper_service,
+        webhook: &webhook_service,
+        updates: &updates,
+    };
+    services.apply([Effect::Refresh], &mut state);
     let mut tv_clock_refresh = TvClockRefresh::default();
     if tv_clock_refresh.request(
         webos && state.preferences.clock_hour_24.is_none(),
@@ -1204,11 +1196,11 @@ fn run() -> Result<(), String> {
     attributes.set_alpha_size(8);
     attributes.set_depth_size(0);
     attributes.set_stencil_size(0);
-    let requested = options.resolution.unwrap_or(if webos {
+    let requested = if webos {
         Size::HD
     } else {
         Size::new(1280, 720)
-    });
+    };
     let start_hidden = options.start_hidden();
     if let Some(mode) = &options.preload {
         eprintln!("Luma launch: preload={mode}; starting hidden until Home is launched");
@@ -1219,10 +1211,8 @@ fn run() -> Result<(), String> {
         if start_hidden {
             builder.hidden();
         }
-        if options.fullscreen || (webos && options.resolution.is_none()) {
+        if options.fullscreen || webos {
             builder.fullscreen_desktop();
-        } else if webos {
-            builder.borderless();
         } else {
             builder.resizable();
         }
@@ -1501,19 +1491,12 @@ fn run() -> Result<(), String> {
         }
         state.tick();
         if let Some(effect) = state.tv_input_due().or_else(|| state.shortcut_due()) {
-            running &= effects(
-                vec![effect],
-                &mut state,
-                &platform,
-                &preferences_path,
-                &weather_service,
-                &wallpaper_service,
-                &webhook_service,
-                &updates,
-            );
+            running &= services.apply([effect], &mut state);
         }
-        wallpaper_service.set_active(wallpaper_upload_active(&state, webos, focused, visible));
-        while let Ok(event) = wallpaper_service.receiver.try_recv() {
+        services
+            .wallpapers
+            .set_active(wallpaper_upload_active(&state, webos, focused, visible));
+        while let Ok(event) = services.wallpapers.receiver.try_recv() {
             match event {
                 wallpapers::Event::Catalog(items) => {
                     wallpapers_scanned = true;
@@ -1521,7 +1504,7 @@ fn run() -> Result<(), String> {
                 }
                 wallpapers::Event::Deleted(id, result) => state.wallpaper_deleted(id, result),
                 wallpapers::Event::Session(generation, result)
-                    if generation == wallpaper_service.generation()
+                    if generation == services.wallpapers.generation()
                         && matches!(state.overlay, Some(Overlay::WallpaperUpload)) =>
                 {
                     if let Err(error) = &result {
@@ -1531,7 +1514,7 @@ fn run() -> Result<(), String> {
                     state.dirty = true;
                 }
                 wallpapers::Event::Ended(generation)
-                    if generation == wallpaper_service.generation()
+                    if generation == services.wallpapers.generation()
                         && matches!(state.overlay, Some(Overlay::WallpaperUpload)) =>
                 {
                     state.back();
@@ -1550,16 +1533,7 @@ fn run() -> Result<(), String> {
                 tile_editor::Event::Tiles(revision, tiles) => {
                     let pending = state.replace_tiles(tiles);
                     tile_editor_service.acknowledge(revision);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 tile_editor::Event::Session(generation, result)
                     if generation == tile_editor_service.generation()
@@ -1661,16 +1635,7 @@ fn run() -> Result<(), String> {
                 web_access::Event::Settings(revision, settings) => {
                     let pending = state.apply_web_settings(settings);
                     web_access_service.acknowledge(revision);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Pairing(generation, result)
                     if generation == web_access_service.generation()
@@ -1712,89 +1677,35 @@ fn run() -> Result<(), String> {
                     let pending =
                         state.apply_web_arrangement(arrangement.favorites, arrangement.hidden);
                     web_access_service.arranged();
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Input(change) => {
                     let pending = state.apply_web_input(change);
                     web_access_service.inputs_applied();
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::WeatherLocation(widget, place) => {
                     let pending = state.apply_web_weather_location(widget, place);
                     web_access_service.location_applied();
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Tiles(tiles) => {
                     let pending = state.replace_tiles(tiles);
                     web_access_service.tiles_applied();
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Photo {
                     bytes,
                     valid,
                     reply,
-                } => wallpaper_service.store(bytes, valid, reply),
+                } => services.wallpapers.store(bytes, valid, reply),
                 web_access::Event::DeletePhoto(id) => {
                     let pending = state.delete_web_photo(&id);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Action(action) => {
                     let pending = state.web_action(&action);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 // The whole TV when its remote interface is ready; otherwise Luma only.
                 web_access::Event::Key(key) if whole => match tv_remote::button(key) {
@@ -1832,29 +1743,11 @@ fn run() -> Result<(), String> {
                     {
                         feedback.play(&sdl, cue);
                     }
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Launch(id) => {
                     let pending = state.web_launch(&id);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Text(text, enter) => {
                     if whole {
@@ -1867,16 +1760,7 @@ fn run() -> Result<(), String> {
                         state.text(&text);
                         if enter {
                             let pending = state.finish_text_input();
-                            running &= effects(
-                                pending,
-                                &mut state,
-                                &platform,
-                                &preferences_path,
-                                &weather_service,
-                                &wallpaper_service,
-                                &webhook_service,
-                                &updates,
-                            );
+                            running &= services.apply(pending, &mut state);
                         }
                     }
                 }
@@ -1913,16 +1797,7 @@ fn run() -> Result<(), String> {
                 }
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Pairing(..) => {}
             }
@@ -2070,16 +1945,7 @@ fn run() -> Result<(), String> {
                             state.notice = None;
                             state.dirty = true;
                             let pending = state.record_app_launch(&id);
-                            running &= effects(
-                                pending,
-                                &mut state,
-                                &platform,
-                                &preferences_path,
-                                &weather_service,
-                                &wallpaper_service,
-                                &webhook_service,
-                                &updates,
-                            );
+                            running &= services.apply(pending, &mut state);
                         }
                     }
                 }
@@ -2087,29 +1953,11 @@ fn run() -> Result<(), String> {
                 Response::Shortcut(result) => state.shortcut_response(result),
                 Response::TvInput { request, result } => {
                     let pending = state.tv_input_response(request, result);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 Response::Uninstalled { id, result } => {
                     let pending = state.uninstall_response(id, result);
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
                 Response::Recent {
                     generation,
@@ -2121,16 +1969,7 @@ fn run() -> Result<(), String> {
                         && let recents::Command::Launch(id) = &command
                     {
                         let pending = state.record_app_launch(id);
-                        running &= effects(
-                            pending,
-                            &mut state,
-                            &platform,
-                            &preferences_path,
-                            &weather_service,
-                            &wallpaper_service,
-                            &webhook_service,
-                            &updates,
-                        );
+                        running &= services.apply(pending, &mut state);
                     }
                     let preview = !webos
                         && state.recents_open()
@@ -2141,16 +1980,7 @@ fn run() -> Result<(), String> {
                     if preview {
                         state.notify(state.preferences.language.t("recentDesktop"));
                     }
-                    running &= effects(
-                        pending,
-                        &mut state,
-                        &platform,
-                        &preferences_path,
-                        &weather_service,
-                        &wallpaper_service,
-                        &webhook_service,
-                        &updates,
-                    );
+                    running &= services.apply(pending, &mut state);
                 }
             }
         }
@@ -2360,7 +2190,7 @@ fn run() -> Result<(), String> {
                         ) {
                             state.back();
                         }
-                        wallpaper_service.set_active(false);
+                        services.wallpapers.set_active(false);
                         tile_editor_service.set_active(false, &[]);
                         visible = false;
                         focused = false;
@@ -2392,7 +2222,7 @@ fn run() -> Result<(), String> {
                             ) {
                                 state.back();
                             }
-                            wallpaper_service.set_active(false);
+                            services.wallpapers.set_active(false);
                             tile_editor_service.set_active(false, &[]);
                         }
                         focused = false;
@@ -2732,17 +2562,9 @@ fn run() -> Result<(), String> {
             {
                 feedback.play(&sdl, cue);
             }
-            running &= effects(
-                pending,
-                &mut state,
-                &platform,
-                &preferences_path,
-                &weather_service,
-                &wallpaper_service,
-                &webhook_service,
-                &updates,
-            );
-            wallpaper_service
+            running &= services.apply(pending, &mut state);
+            services
+                .wallpapers
                 .set_active(running && wallpaper_upload_active(&state, webos, focused, visible));
             tile_editor_service.set_active(
                 running && focused && visible && matches!(state.overlay, Some(Overlay::TileEditor)),
@@ -2770,16 +2592,7 @@ fn run() -> Result<(), String> {
             if state.preferences.ui_sounds && focused && visible && !scripted_input {
                 feedback.play(&sdl, Cue::Select);
             }
-            running &= effects(
-                pending,
-                &mut state,
-                &platform,
-                &preferences_path,
-                &weather_service,
-                &wallpaper_service,
-                &webhook_service,
-                &updates,
-            );
+            running &= services.apply(pending, &mut state);
         }
         let press_now = Instant::now();
         if press.as_ref().is_some_and(|p| p.gap_expired(press_now)) {
@@ -2831,19 +2644,11 @@ fn run() -> Result<(), String> {
                 prewarm = vec![state::Page::Settings, state::Page::Apps];
             } else {
                 let pending = script(&action, &mut state, &scene.controls)?;
-                running &= effects(
-                    pending,
-                    &mut state,
-                    &platform,
-                    &preferences_path,
-                    &weather_service,
-                    &wallpaper_service,
-                    &webhook_service,
-                    &updates,
-                );
+                running &= services.apply(pending, &mut state);
             }
         }
-        wallpaper_service
+        services
+            .wallpapers
             .set_active(running && wallpaper_upload_active(&state, webos, focused, visible));
         tile_editor_service.set_active(
             running && focused && visible && matches!(state.overlay, Some(Overlay::TileEditor)),
@@ -2916,11 +2721,7 @@ fn run() -> Result<(), String> {
             let (width, height) = window.drawable_size();
             if width > 0 && height > 0 {
                 if final_frame && let Some(path) = &options.screenshot {
-                    captured = Some(renderer.capture(
-                        &scene.draw,
-                        path,
-                        options.capture_size.unwrap_or(Size::HD),
-                    )?);
+                    captured = Some(renderer.capture(&scene.draw, path)?);
                 }
                 let damage = partial.as_ref().and_then(|partial| {
                     if last_drawable != Some(Size::new(width, height)) {
@@ -3033,13 +2834,12 @@ fn run() -> Result<(), String> {
                 }
                 let drawable = Size::new(width, height);
                 if last_drawable != Some(drawable) {
-                    if options.diagnostics.is_some() || options.resolution.is_some() {
+                    if options.diagnostics.is_some() {
                         eprintln!(
-                            "Luma drawable: {}x{}, density {:.3}x, 4K buffer: {}",
+                            "Luma drawable: {}x{}, density {:.3}x",
                             width,
                             height,
-                            drawable.scale(),
-                            drawable.is_4k()
+                            drawable.scale()
                         );
                     }
                     last_drawable = Some(drawable);
@@ -3248,8 +3048,8 @@ fn run() -> Result<(), String> {
         return Err("Frame budget ended before the input script completed".into());
     }
     if let Some(path) = options.dump {
-        let state = serde_json::json!({ "page": state.page, "focus": state.focus, "query": state.query,
-            "filter": state.filter, "preferences": state.preferences, "apps": state.apps().iter().map(|a| &a.id).collect::<Vec<_>>(),
+        let state = serde_json::json!({ "page": state.page, "focus": state.focus,
+            "preferences": state.preferences, "apps": state.apps().iter().map(|a| &a.id).collect::<Vec<_>>(),
             "update_status": state.update_status, "available_update": state.available_update,
             "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
             "inventory": state.inventory.apps,
@@ -3270,7 +3070,7 @@ fn run() -> Result<(), String> {
             "logical_layout": Size::HD, "requested_window": requested,
             "window": Size::new(width, height), "drawable": Size::new(dw, dh),
             "display_mode": display_mode,
-            "drawable_is_4k": Size::new(dw, dh).is_4k(), "presented_frames": presented,
+            "presented_frames": presented,
             "graphics": renderer.info, "last_presented": renderer.stats(), "capture": captured,
             "text_rendering": text_config,
             "startup": { "stages_ms": startup_stages, "first_frame": first_frame_stats,

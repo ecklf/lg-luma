@@ -21,21 +21,17 @@ fn control_center_groups_pairing_and_wifi_and_restores_the_parent() {
     assert_eq!(state.focus, Target::WebAccessPair);
     state.back();
     assert_eq!(state.focus, Target::Setting(WEB_ACCESS_SETTING));
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::GuestWifiSettings);
-    state.direction(Direction::Right, &controls(&state));
+    state.navigate(Direction::Right);
     assert_eq!(state.subpage, Some(Subpage::GuestWifi));
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::GuestWifiSsid);
-    state.direction(Direction::Left, &controls(&state));
+    state.navigate(Direction::Left);
     assert_eq!(state.subpage, None);
     assert_eq!(state.focus, Target::GuestWifiSettings);
     state.section = crate::state::SYSTEM_SECTION;
-    assert!(
-        !controls(&state)
-            .iter()
-            .any(|c| c.target == Target::Setting(WEB_ACCESS_SETTING))
-    );
+    assert!(!state.has_control(&Target::Setting(WEB_ACCESS_SETTING)));
 }
 
 #[test]
@@ -125,14 +121,7 @@ fn control_center_has_a_right_aligned_two_column_block_of_circular_controls() {
         state.focus = Target::SettingsMenu;
         state.activate();
         let rendered = scene(&state);
-        let rect = |target: Target| {
-            rendered
-                .controls
-                .iter()
-                .find(|c| c.target == target)
-                .unwrap()
-                .rect
-        };
+        let rect = |target: Target| rendered.require_control(&target).rect;
         let launcher = rect(Target::LumaSettings);
         let device = rect(Target::TvSettings);
         let cell = CONTROL_CENTER_CELL;
