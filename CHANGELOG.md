@@ -1,5 +1,38 @@
 # lg-luma
 
+## 3.18.0
+
+### Minor Changes
+
+- 2a8c72f: Show AV inputs reported by the TV alongside HDMI, with the same custom names, icons and visibility settings.
+- 2a8c72f: Open Settings → Remote on your TV or a paired device to set up Luma’s built-in button mapper. Disable leftover startup scripts and press a remote button to add or edit its override. Assign actions to single, double and long presses, set app-specific rules and test webhooks.
+- 2a8c72f: Add Control Center settings for TV pairing and guest Wi-Fi QR sharing, with enabled-feature shortcuts in the top-right menu.
+- 2a8c72f: After setting up Luma’s mapper in Settings → Remote on your TV or paired device, choose a button to open Luma with one press. Home stays unchanged unless you select it.
+- 2a8c72f: Redesign the paired browser remote with a segmented directional pad and a larger dark center button within thumb reach. Move playback and volume above navigation, add an input dropdown and put keyboard, sleep and power actions behind buttons. Add an optional movable, resizable picture-in-picture preview with a compact toolbar and experimental system PiP on supported iOS browsers. Keep the header stable when switching between Settings and Remote, remove the redundant Settings heading and use status toasts to prevent layout shifts.
+- 2a8c72f: Default the clock to the TV's time format or region. Choose Auto, 12-hour or 24-hour in Clock settings on the TV or a paired device. Existing 24-hour choices are preserved. Older versions saved 12-hour even when no choice was made, so select 12-hour again if you prefer it over the TV default.
+- 2a8c72f: Remove the experimental `--resolution` and `--capture-scale` options and the `--4k` wallpaper build path. Omit these flags from scripts. Screenshots now always use 1920×1080. Use the `drawable` dimensions in diagnostics instead of `drawable_is_4k`.
+
+  The desktop state dump no longer includes the retired drawer `query`, `filter` or inventory `category` fields. Scripted `type:` actions now require a text field.
+
+- 2a8c72f: Search by name or symbol in a Stocks widget on the TV or a paired device. Luma now recognizes `BRK.A`, `BRK.B`, and `SXXP` and keeps exchange suffixes such as `SAP.DE`.
+- 2a8c72f: Preview other apps through the TV's display capture service while Full Control is connected. Share bounded, rate-limited JPEG snapshots across paired browsers, keep capture work off the UI thread, and show capture failures in the information dialog. Protected video may remain unavailable, and this does not add full-motion video or audio streaming.
+- 2a8c72f: Web access shows a live picture of the TV above the settings, and a remote under it controls Luma: arrows, OK, Back, Home, Options, a tap on the picture, the TV's inputs and the computer keyboard.
+- 2a8c72f: Web access can control the whole TV: turn on **Control the whole TV** in Settings → System → Phone & computer and allow Luma once on the TV. The page's remote then works in every app and adds volume, mute, play/pause, typing into the focused field, screen off, a sleep timer and power off, through the TV's own remote-app interface.
+- 2a8c72f: Show the live preview beside a taller remote by default on wide screens. Keep the movable preview optional on phones and align desktop Settings with the header.
+
+### Patch Changes
+
+- 2a8c72f: Simplify widget selection on paired devices, confirm widget layout resets, and keep background selection indicators aligned while thumbnails load. Put Pair a device first on the TV and hide the empty device list.
+- 2a8c72f: Open Control Center with Luma settings focused in the top right. The Luma icon is black when focused and white otherwise.
+- 2a8c72f: Refresh the Live TV and Web Browser icons with a frosted glass finish.
+- 2a8c72f: Keep a paused mapper protected when its backup cannot be verified or another controller is changing the startup files.
+- 2a8c72f: Simplify the paired-device web UI with a plain dark background, a top-right Remote/Settings toggle and native selects for configuration choices. Give all controls and the preview a dedicated remote view, with a TV-style settings sidebar on large screens and a category select on mobile. Move pairing information and the unpair action into a top-right information dialog. Replace positive live/connected labels with a reconnect action shown only on connection failure. Pause preview polling while Settings is open and keep keyboard shortcuts without an instructional label.
+- 2a8c72f: Support LG's secure local remote-control interface on port 3001, with port 3000 fallback for older TVs. Send the explicitly allowed localhost origin on control and pointer connections to address invalid-origin rejection on LG C5/webOS 26. Keep pointer input on the selected loopback transport, respect pairing refusal and expose bounded, credential-redacted failure diagnostics, including TV-provided WebSocket close codes and reasons, in the paired page's information dialog. Rename the switches to Remote Access and Full Control without changing stored preferences.
+- 2a8c72f: Check ownership and permissions before disabling a Python Magic Mapper or LG Input Hook startup script from Settings → Remote. Luma uses the shared runtime to protect the backup and checks the file again when you confirm.
+- 2a8c72f: Distinguish Show as TV input from Live TV with an input icon and a note about older webOS versions.
+- 2a8c72f: Add Ukrainian to the TV launcher and paired browser interface, including localized dates, times and weather labels.
+- 2a8c72f: Add the missing Control Center tab to the paired-device web UI, with web access, whole-TV control and Guest Wi-Fi sharing switches. Keep credentials and device management private to the TV, protect switches from stale saves and confirm before disconnecting web access.
+
 ## 3.17.0
 
 ### Minor Changes
