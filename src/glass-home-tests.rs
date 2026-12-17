@@ -916,7 +916,7 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
         Draw::Glass(rect, ..) if (rect.x, rect.y, rect.w, rect.h) == (panel.x, panel.y, panel.w, panel.h)
     )));
     assert_eq!(state.focus, Target::LumaSettings);
-    state.direction(Direction::Right, &rendered.controls);
+    state.direction(Direction::Left, &rendered.controls);
     assert_eq!(state.focus, Target::TvSettings);
     state.back();
     assert!(state.overlay.is_none());
@@ -969,7 +969,7 @@ fn corners_and_weather_setup_are_remote_accessible() {
     state.activate();
     assert!(matches!(state.overlay, Some(Overlay::Settings)));
     assert_eq!(controls(&state).len(), 2);
-    state.navigate(Direction::Right);
+    state.navigate(Direction::Left);
     assert_eq!(state.focus, Target::TvSettings);
     assert_eq!(
         state.activate(),
@@ -1179,7 +1179,7 @@ fn clock_is_time_only_and_corner_actions_use_luma_and_settings_icons() {
     state.activate();
     let menu = scene(&state);
     for (target, icon) in [
-        (Target::LumaSettings, "luma-mark.lvec"),
+        (Target::LumaSettings, "luma-mono.lvec"),
         (Target::TvSettings, "settings.lvec"),
     ] {
         let action = menu.require_control(&target);

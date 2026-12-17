@@ -145,9 +145,9 @@ and `target/release/`. Desktop results do not establish TV size or performance.
 Settings → Control Center, directly below General, groups Device Pairing and Guest Wi-Fi.
 The top-right menu retains launcher/TV settings and shows icon-only link/person-with-Wi-Fi tiles only for enabled
 features. Its four-column grid uses the rightmost two columns for circular, icon-only 1×1
-controls: Launcher/Settings above Guest Wi-Fi/Device Pairing. A partial bottom row aligns right.
-Launcher uses an optically enlarged logo to match
-the other icons. Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
+controls: TV settings/Luma settings above Guest Wi-Fi/Device Pairing. A partial bottom row aligns right.
+Luma settings opens focused in the top right. Its logo is black when focused and white otherwise.
+Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
 through empty cells. Guest Wi-Fi shares a manually configured network, not a hotspot or TV network change.
 `guest_wifi`, `guest_wifi_ssid` and `guest_wifi_password` persist locally; SSIDs are limited to
 32 UTF-8 bytes and WPA/WPA2 passwords to 8–63 printable ASCII characters. Empty passwords

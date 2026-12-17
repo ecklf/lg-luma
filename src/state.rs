@@ -1719,7 +1719,7 @@ impl State {
     }
 
     pub fn control_center_targets(&self) -> Vec<Target> {
-        let mut targets = vec![Target::LumaSettings, Target::TvSettings];
+        let mut targets = vec![Target::TvSettings, Target::LumaSettings];
         if self.preferences.guest_wifi {
             targets.push(Target::GuestWifiShortcut);
         }
