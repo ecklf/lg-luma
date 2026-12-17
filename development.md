@@ -1816,7 +1816,10 @@ the runtime's confirmed startup actions. The runtime keeps the file in
 `/var/lib/webosbrew/magic-mapper/paused-startup`. Luma records the filename and boot ID
 in `/var/lib/webosbrew/luma-shortcut/shared-pause.json` so it can require a full restart
 before taking over. Both the TV and paired device use the same helper. A rejected
-runtime check leaves the script in place.
+runtime check leaves the script in place. If a different controller restores the
+script and its installer removes it, Luma can retire the pause record after a reboot.
+It keeps the runtime's inspection guard until the record is removed. An occupied
+path, a remaining backup or a failed inspection prevents cleanup.
 
 Luma retains grouped transfers and backups from previous versions. Unrecognized
 versions at reserved mapper paths stay backed up for manual review and cannot be

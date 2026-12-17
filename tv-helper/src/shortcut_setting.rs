@@ -895,6 +895,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         runtime
             .change_startup(action()["digest"].as_str().unwrap())
             .unwrap();
+        assert_eq!(action()["files"], "start_magic_mapper");
         system::remove(&host, hook).unwrap();
         host.put(
             "/var/lib/webosbrew/init.d/inputhook",
@@ -907,6 +908,12 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let lock = runtime
+            .inspect_startup_backup("start_magic_mapper")
+            .unwrap();
+        assert!(action().is_null());
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
+        drop(lock);
         assert_eq!(action()["files"], "inputhook");
         assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("paused"));
         assert_eq!(setting(&host, "restore").unwrap(), reply("inputhook"));

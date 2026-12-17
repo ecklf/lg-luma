@@ -13,7 +13,7 @@ use magic_mapper_runtime::{Runtime, editor::Request};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-pub(super) const STATE: &str = "/var/lib/webosbrew/magic-mapper";
+const STATE: &str = "/var/lib/webosbrew/magic-mapper";
 const BLOCKED: &str = "Another remote mapper is active. Check the remote shortcut settings.";
 const FAILED: &str = "Magic Mapper could not complete the request.";
 const INVALID: &str = "Invalid button mapper request.";
