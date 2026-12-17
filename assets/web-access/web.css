@@ -1629,6 +1629,14 @@ select {
   gap: 6px;
   padding: 0 8px 0 0;
 }
+.mapper-skeleton::before {
+  content: '';
+  width: 120px;
+  height: 12px;
+  margin-inline-start: 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
 .mapper-row .pill-button {
   width: 44px;
   font-size: 24px;
@@ -1827,14 +1835,14 @@ select {
 }
 .widget-actions .select-control select,
 .widget-actions .pill-button,
-.widget-reset .pill-button {
+.reset-dialog .pill-button {
   min-height: 44px;
   font-size: 14px;
   line-height: 1.4;
 }
 .widget-actions .select-control select:hover,
 .widget-actions .pill-button:not(.danger):hover,
-.widget-reset .pill-button:not(.strong):hover {
+.reset-dialog .pill-button:not(.strong):hover {
   background: #40454b;
 }
 @media (max-width: 380px) {
@@ -1848,10 +1856,10 @@ select {
     right: 12px;
   }
 }
-.widget-reset {
+.reset-dialog {
   overscroll-behavior: contain;
 }
-.widget-reset h2 {
+.reset-dialog h2 {
   color: var(--ink);
 }
 
@@ -2029,7 +2037,7 @@ select {
   }
 }
 .pairing-info p,
-.widget-reset p {
+.reset-dialog p {
   margin: 20px 0 0;
   font-size: 14px;
   line-height: 1.5;

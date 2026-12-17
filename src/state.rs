@@ -202,6 +202,7 @@ pub struct Control {
 #[derive(Clone, Debug)]
 pub enum Overlay {
     UpdateConfirmation { version: String },
+    MapperReset { index: usize },
     Inputs,
     Settings,
     Options { id: String, restore: Target },
@@ -1841,23 +1842,28 @@ impl State {
         };
         use magic_mapper_runtime::editor::Request as MapperRequest;
         let status = matches!(job.request, MapperRequest::Status);
-        let lifecycle = (job.startup.is_some()
-            || matches!(
-                job.request,
-                MapperRequest::Stop | MapperRequest::Start | MapperRequest::Install
-            ))
-            && reply.is_ok();
+        let reset = job.reset.is_some();
+        let reset_applied = reset && reply.as_ref().is_ok_and(|r| r["stale"] != true);
+        let lifecycle = reset_applied
+            || (reply.is_ok()
+                && (job.startup.is_some()
+                    || matches!(
+                        job.request,
+                        MapperRequest::Stop | MapperRequest::Start | MapperRequest::Install
+                    )));
         let refresh = lifecycle
+            || reset
             || matches!(
                 job.request,
                 MapperRequest::Import(_) | MapperRequest::Configure(_)
             );
-        if !session.complete(job, reply) {
+        // Leaving the originating menu cannot undo a completed reset. Invalidate
+        // the other editor and shortcut even if this session has since closed.
+        let current = session.complete(job, reply);
+        if !current && !reset_applied {
             return;
         }
         self.dirty = true;
-        // Installation is shared, but navigation is not. Invalidate an open
-        // editor on the other device when its root controls have changed.
         if lifecycle {
             if paired {
                 self.reset_tv_mapper();
@@ -1882,6 +1888,9 @@ impl State {
     }
 
     fn reset_tv_mapper(&mut self) {
+        if matches!(self.overlay, Some(Overlay::MapperReset { .. })) {
+            self.back();
+        }
         self.buttons.model = None;
         if self.subpage == Some(Subpage::RemoteShortcut) {
             self.close_subpage();
@@ -4571,6 +4580,17 @@ impl State {
                         self.weather.cancel_search();
                     }
                     None if self.remote_page() => {
+                        if self
+                            .buttons
+                            .model
+                            .as_ref()
+                            .is_some_and(|m| !m.busy && crate::button_mapper::reset_row(m, index))
+                        {
+                            self.overlay = Some(Overlay::MapperReset { index });
+                            self.focus = Target::CancelDelete;
+                            self.animate_panel();
+                            return vec![];
+                        }
                         return self.button_input(crate::button_mapper::activate);
                     }
                     Some(Subpage::RemoteShortcut) => {
@@ -4713,6 +4733,13 @@ impl State {
             }
             Target::CancelDelete => return self.back(),
             Target::ConfirmDelete => {
+                if let Some(Overlay::MapperReset { index }) = self.overlay {
+                    self.back();
+                    if self.buttons.confirm_reset(index) {
+                        return vec![Effect::ButtonMapper(false)];
+                    }
+                    return vec![];
+                }
                 if let Some(Overlay::BackgroundDelete { id, .. }) = self.overlay.clone() {
                     if self.can_delete_background(&id) && self.deleting_wallpaper.is_none() {
                         if crate::wallpapers::valid_id(&id) {
@@ -4756,6 +4783,11 @@ impl State {
         }
         if let Some(overlay) = self.overlay.take() {
             self.panel_started = None;
+            if let Overlay::MapperReset { index } = overlay {
+                self.focus = Target::Choice(index);
+                self.pressed = None;
+                return vec![];
+            }
             if matches!(overlay, Overlay::UpdateConfirmation { .. }) {
                 self.focus = Target::InstallUpdate;
                 self.pressed = None;

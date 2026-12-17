@@ -727,6 +727,34 @@ function title(text) {
   return create('span', 'title', text);
 }
 
+function resetDialog(trigger, id, headingText, hintText, onReset) {
+  const { labels } = state;
+  const dialog = create('dialog', 'remote-dialog reset-dialog');
+  dialog.id = id;
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.addEventListener('click', () => dialog.showModal());
+  const heading = create('h2', '', headingText);
+  heading.id = id + '-title';
+  const hint = create('p', 'muted', hintText);
+  hint.id = id + '-hint';
+  dialog.setAttribute('aria-labelledby', heading.id);
+  dialog.setAttribute('aria-describedby', hint.id);
+  const actions = create('div', 'pairing-info-actions');
+  const cancel = create('button', 'pill-button', labels.cancel);
+  cancel.type = 'button';
+  cancel.autofocus = true;
+  cancel.addEventListener('click', () => dialog.close());
+  const confirm = create('button', 'pill-button strong', labels.reset);
+  confirm.type = 'button';
+  confirm.addEventListener('click', () => {
+    dialog.close();
+    onReset();
+  });
+  actions.append(cancel, confirm);
+  dialog.append(heading, hint, actions);
+  return dialog;
+}
+
 function toggleRow(key, label) {
   const row = create('label', 'row inline');
   const holder = create('span', 'switch');
@@ -992,7 +1020,7 @@ function shortcutSection() {
       shortcutAsked = false;
     });
   }
-  const busy = value === 'unknown' || value === 'busy' || system.button_mapper?.busy === true;
+  const loading = value === 'unknown' || value === 'busy';
   const notice = {
     conflict: labels.shortcutConflict,
     blocked: labels.shortcutBlocked,
@@ -1003,7 +1031,10 @@ function shortcutSection() {
   // as a real change, even when it is the first choice in the list.
   const options = choices.shortcut.some((option) => option.value === value)
     ? choices.shortcut
-    : [{ value, label: '…', disabled: true }, ...choices.shortcut];
+    : [
+        { value, label: loading ? labels.pleaseWait : strings.select, disabled: true },
+        ...choices.shortcut,
+      ];
   const row = choiceControl(labels.remoteShortcut, 'shortcut', options, value, (button) => {
     select.disabled = true;
     runAction(`shortcut_${button}`).finally(() => {
@@ -1011,7 +1042,7 @@ function shortcutSection() {
     });
   });
   const select = row.querySelector('select');
-  select.disabled = busy;
+  select.disabled = loading || system.button_mapper?.busy === true;
   const help = create('p', 'hint', labels.remoteShortcutHelp);
   row.id = 'remote-shortcut';
   help.id = 'shortcut-help';
@@ -1029,14 +1060,17 @@ function shortcutSection() {
 function buttonMapperSection() {
   const { labels, system } = state;
   const panel = system.button_mapper;
-  if (!panel) {
-    if (!remoteOpen && !mapperPending) {
+  if (!panel || (panel.root && panel.busy && !panel.rows.length)) {
+    if (!panel && !remoteOpen && !mapperPending) {
       mapperPending = true;
       runAction('buttons_open').finally(() => {
         mapperPending = false;
       });
     }
-    return group(null, create('p', 'hint', '…'));
+    const loading = create('div', 'row mapper-row mapper-skeleton');
+    loading.setAttribute('role', 'status');
+    loading.append(create('span', 'sr-only', labels.pleaseWait));
+    return group(null, loading);
   }
   const controls = [];
   const send = (operation) => {
@@ -1064,9 +1098,11 @@ function buttonMapperSection() {
   function button(label, operation, style = 'pill-button') {
     const node = create('button', style, label);
     node.type = 'button';
-    node.id = 'mapper-' + operation;
-    node.disabled = Boolean(panel?.busy);
-    node.addEventListener('click', () => send(operation));
+    node.disabled = Boolean(panel.busy);
+    if (operation) {
+      node.id = 'mapper-' + operation;
+      node.addEventListener('click', () => send(operation));
+    }
     controls.push(node);
     return node;
   }
@@ -1085,7 +1121,6 @@ function buttonMapperSection() {
   }
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
   if (panel.root && panel.shortcut) rows.push(shortcutSection());
-  if (panel.root && panel.busy && !panel.rows.length) rows.push(create('p', 'hint', '…'));
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
     status.setAttribute('role', 'status');
@@ -1132,9 +1167,10 @@ function buttonMapperSection() {
     rows.push(form);
   } else {
     panel.rows.forEach((row, index) => {
+      const reset = row.reset === true;
       const pick = button(
         '',
-        'pick_' + index,
+        reset ? null : 'pick_' + index,
         row.press ? 'mapper-pick mapper-press' : 'mapper-pick',
       );
       if (row.disabled) pick.disabled = true;
@@ -1153,6 +1189,13 @@ function buttonMapperSection() {
         line.append(previous, next);
       }
       rows.push(line);
+      if (reset) {
+        rows.push(
+          resetDialog(pick, 'mapper-reset', row.title, labels.mapperResetHint, () => {
+            send('reset_' + index);
+          }),
+        );
+      }
     });
   }
   const section = group(null, ...rows);
@@ -1272,7 +1315,9 @@ setInterval(() => {
           panel.revision === result.system?.button_mapper?.revision &&
           !panel.busy &&
           !shortcutChanged &&
-          (document.activeElement?.closest?.('#button-mapper') || element('mapper-field')?.value)
+          (element('mapper-reset')?.open ||
+            document.activeElement?.closest?.('#button-mapper') ||
+            element('mapper-field')?.value)
         )
           return;
         apply(result);
@@ -2381,39 +2426,15 @@ function widgetGrid() {
     );
     actions.append(picker);
   }
-  const dialog = widgetResetDialog(l);
   const reset = create('button', 'pill-button', l.reset);
   reset.type = 'button';
-  reset.setAttribute('aria-haspopup', 'dialog');
-  reset.addEventListener('click', () => dialog.showModal());
-  actions.append(reset);
-  wrap.append(board, create('p', 'hint', selected ? l.widgetPlace : l.widgetPick), actions, dialog);
-  return wrap;
-}
-
-function widgetResetDialog(l) {
-  const dialog = create('dialog', 'remote-dialog widget-reset');
-  const heading = create('h2', '', l.resetWidgets);
-  heading.id = 'widget-reset-title';
-  const hint = create('p', 'muted', l.resetWidgetsHint);
-  hint.id = 'widget-reset-hint';
-  dialog.setAttribute('aria-labelledby', heading.id);
-  dialog.setAttribute('aria-describedby', hint.id);
-  const actions = create('div', 'pairing-info-actions');
-  const cancel = create('button', 'pill-button', l.cancel);
-  cancel.type = 'button';
-  cancel.autofocus = true;
-  cancel.addEventListener('click', () => dialog.close());
-  const confirm = create('button', 'pill-button strong', l.reset);
-  confirm.type = 'button';
-  confirm.addEventListener('click', () => {
-    dialog.close();
+  const dialog = resetDialog(reset, 'widget-reset', l.resetWidgets, l.resetWidgetsHint, () => {
     selectedWidget = null;
     changeWidgets({ action: 'reset' });
   });
-  actions.append(cancel, confirm);
-  dialog.append(heading, hint, actions);
-  return dialog;
+  actions.append(reset);
+  wrap.append(board, create('p', 'hint', selected ? l.widgetPlace : l.widgetPick), actions, dialog);
+  return wrap;
 }
 
 /* ---------- Inputs ---------- */

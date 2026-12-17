@@ -323,6 +323,12 @@ impl Platform {
                             button_mapper_call(&job)
                         } else if let Some(digest) = &job.startup {
                             preview.change_startup(digest)
+                        } else if let Some(reset) = &job.reset {
+                            let reply = preview.reset(reset);
+                            if reply.as_ref().is_ok_and(|r| r["stale"] != true) {
+                                desktop_shortcut = "off".into();
+                            }
+                            reply
                         } else {
                             if matches!(job.request, MapperRequest::Stop) {
                                 desktop_shortcut = "off".into();
@@ -678,6 +684,8 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     let request = &job.request;
     let argument = if let Some(digest) = &job.startup {
         STANDARD.encode(json!({"startup":digest}).to_string())
+    } else if let Some(reset) = &job.reset {
+        STANDARD.encode(json!({"reset":reset}).to_string())
     } else {
         button_mapper_argument(request)?
     };

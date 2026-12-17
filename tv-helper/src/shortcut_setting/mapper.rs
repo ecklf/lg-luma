@@ -10,6 +10,7 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use magic_mapper_runtime::{Runtime, editor::Request};
+use magic_mapper_webos::core::Settings;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -363,9 +364,7 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
         Request::Settings(v) => runtime.configure_settings(&v).map_err(|_| FAILED.into()),
         Request::Export => runtime.export().map_err(|_| FAILED.into()),
         Request::Import(digest) => {
-            if digest.len() != 12 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
-                return Err(INVALID.into());
-            }
+            check_digest(&digest)?;
             runtime.import(&digest).map_err(|_| FAILED.into())
         }
         Request::Discover { .. } => {
@@ -384,11 +383,79 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
     }
 }
 
+fn check_digest(digest: &str) -> Result<()> {
+    if digest.len() != 12 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(INVALID.into());
+    }
+    Ok(())
+}
+
+/// Snapshot confirmed by the user, never a patch supplied by the caller.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reset {
+    digest: String,
+    block_mouse: bool,
+    ir_input_enabled: bool,
+}
+
+impl Reset {
+    pub fn from_status(status: &Value) -> Option<Self> {
+        Some(Self {
+            digest: status["configDigest"].as_str()?.to_owned(),
+            block_mouse: status["settings"]["block_mouse"] == true,
+            ir_input_enabled: status["settings"]["ir_input_enabled"] == true,
+        })
+    }
+
+    fn apply(self, sys: &impl System) -> Result<Value> {
+        check_digest(&self.digest)?;
+        let _guard = guard(sys)?;
+        if !owns_mapper(sys)?
+            || !matches!(owner(sys)?, Owner::Local)
+            || saved(sys)? != "off"
+            || busy(sys, WORKER)?
+        {
+            return Err(BLOCKED.into());
+        }
+        let runtime = connect(sys)?;
+        let state = runtime.status().map_err(|_| FAILED)?;
+        if state["installed"] != true || state["active"] != true || state["embedded"] != true {
+            return Err("Set up the mapper first.".into());
+        }
+        if Self::from_status(&state).as_ref() != Some(&self) {
+            return Ok(json!({"stale":true,"status":state}));
+        }
+
+        // The runtime rolls back one file per call. Clear mappings last and
+        // undo the settings change if that restart fails, without using Export.
+        let defaults = Settings::default();
+        let changed = self.block_mouse != defaults.block_mouse
+            || self.ir_input_enabled != defaults.ir_input_enabled;
+        if changed {
+            runtime
+                .configure_settings(&json!({
+                    "block_mouse":defaults.block_mouse,
+                    "ir_input_enabled":defaults.ir_input_enabled
+                }))
+                .map_err(|_| FAILED)?;
+        }
+        let result = runtime.configure(&json!({}));
+        if result.is_err() && changed {
+            runtime
+                .configure_settings(&state["settings"])
+                .map_err(|_| FAILED)?;
+        }
+        result.map_err(|_| FAILED.into())
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Command {
     Editor(Request),
     Startup { startup: String },
+    Reset { reset: Reset },
 }
 
 fn decode(encoded: &str) -> Result<Command> {
@@ -396,7 +463,15 @@ fn decode(encoded: &str) -> Result<Command> {
         return Err(INVALID.into());
     }
     let raw = STANDARD.decode(encoded).map_err(|_| INVALID)?;
-    serde_json::from_slice(&raw).map_err(|_| INVALID.into())
+    let command = serde_json::from_slice(&raw).map_err(|_| INVALID)?;
+    // Serde also accepts positional arrays for named structs. Require the
+    // explicit field names for a destructive confirmation.
+    if matches!(command, Command::Reset { .. })
+        && !serde_json::from_slice::<Value>(&raw).is_ok_and(|v| v["reset"].is_object())
+    {
+        return Err(INVALID.into());
+    }
+    Ok(command)
 }
 
 pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
@@ -405,6 +480,7 @@ pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
         .and_then(|_| decode(encoded))
         .and_then(|cmd| match cmd {
             Command::Editor(requested) => request(sys, requested),
+            Command::Reset { reset } => reset.apply(sys),
             Command::Startup { startup } => {
                 let _guard = guard(sys)?;
                 legacy::change_startup(sys, &startup)?;

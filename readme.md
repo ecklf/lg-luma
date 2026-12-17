@@ -406,6 +406,10 @@ To keep a copy elsewhere, transfer `/var/lib/webosbrew/magic-mapper/mappings.jso
 over SSH. Keep the file private because it can contain webhook URLs and headers.
 Use Back to return to Settings.
 
+**Reset to defaults** asks for confirmation before removing all button mappings, including
+**Open Luma with**. It turns the Magic Remote pointer on and IR input off. The mapper
+stays enabled and your exported backup is kept.
+
 If Luma finds Magic Mapper or LG Input Hook, back up any mappings you want to keep,
 uninstall the listed app, then return to **Remote**. If a startup script remains,
 choose **Disable mapper**, review the filenames and confirm. Luma backs up the scripts
