@@ -134,19 +134,19 @@ try {
     [
       'corner-focus-gles',
       'home,up,right,right,enter',
-      { left: 1682, top: 142, width: 56, height: 56 },
+      { left: 1770, top: 142, width: 56, height: 56 },
       { LUMA_GLES: '1' },
     ],
     [
       'corner-focus-analytic-gles',
       'home,up,right,right,enter',
-      { left: 1682, top: 142, width: 56, height: 56 },
+      { left: 1770, top: 142, width: 56, height: 56 },
       { LUMA_GLES: '1', LUMA_MSAA: '0' },
     ],
     [
       'corner-device-focus-fallback',
-      'home,up,right,right,enter,right',
-      { left: 1778, top: 150, width: 40, height: 40 },
+      'home,up,right,right,enter,left',
+      { left: 1690, top: 150, width: 40, height: 40 },
       { LUMA_GLASS: '0' },
     ],
     [
@@ -203,6 +203,7 @@ try {
   assert.ok(inputMenu.ui_text.includes('HDMI 1'));
   assert.ok(!inputMenu.ui_text.some((value) => value.includes('Connected')));
   const clockMenu = await scenario('clock-menu', 'home,up,right,right,enter');
+  assert.equal(clockMenu.focus, 'LumaSettings');
   assert.equal(clockMenu.modal, true);
   assert.ok(!clockMenu.ui_text.includes('Launcher'));
   assert.ok(!clockMenu.ui_text.includes('Settings'));
@@ -210,9 +211,19 @@ try {
     ['control-center-gles', { LUMA_GLES: '1' }],
     ['control-center-fallback', { LUMA_GLASS: '0' }],
   ]) {
-    const center = await scenario(name, 'home,up,right,right,enter,right', [], 90, environment);
+    const center = await scenario(name, 'home,up,right,right,enter,left', [], 90, environment);
     assert.equal(center.modal, true);
     assert.equal(center.focus, 'TvSettings');
+    const mark = await sharp(path.join(out, `${name}.png`))
+      .extract({ left: 1770, top: 142, width: 56, height: 56 })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    let white = 0;
+    for (let i = 0; i < mark.length; i += 3) {
+      if (mark[i] >= 240 && mark[i + 1] >= 240 && mark[i + 2] >= 240) white++;
+    }
+    assert.ok(white > 100, `${name}: unfocused Luma mark must be white`);
     assert.equal(center.render.capture.glass_backdrop_sampling, name.endsWith('gles'));
     assert.ok(!center.ui_text.includes('Launcher'));
     assert.ok(!center.ui_text.includes('Settings'));
@@ -905,12 +916,12 @@ try {
   const tiles = await scenario('control-center-tiles', controlMenu);
   assert.ok(!tiles.ui_text.includes('Guest Wi-Fi'));
   assert.ok(!tiles.ui_text.includes('Device Pairing'));
-  const wifi = await scenario('guest-wifi-dialog', `${controlMenu},down,enter`);
+  const wifi = await scenario('guest-wifi-dialog', `${controlMenu},down,left,enter`);
   assert.equal(wifi.focus, 'CloseDialog');
   assert.ok(wifi.ui_text.includes('Luma Guest'));
   assert.ok(!wifi.ui_text.includes('sample-password'));
   assert.ok(!wifi.ui_text.some((label) => label.startsWith('WIFI:T:')));
-  const wifiBack = await scenario('guest-wifi-back', `${controlMenu},down,enter,back`);
+  const wifiBack = await scenario('guest-wifi-back', `${controlMenu},down,left,enter,back`);
   assert.equal(wifiBack.focus, 'GuestWifiShortcut');
   assert.equal(wifiBack.page, 'Home');
   const wifiSettings = await scenario('guest-wifi-settings', `${controlCenterPage},down,enter`);

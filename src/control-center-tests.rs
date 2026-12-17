@@ -44,6 +44,7 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
         state.preferences.guest_wifi_password = "sample-password".into();
         state.focus = Target::SettingsMenu;
         state.activate();
+        assert_eq!(state.focus, Target::LumaSettings);
         let targets = state.control_center_targets();
         let original = controls(&state);
         assert!(!scene(&state).draw.iter().any(|draw| matches!(draw,
@@ -66,21 +67,17 @@ fn enabled_control_center_tiles_support_remote_pointer_and_stable_geometry() {
             );
         }
         state.focus = Target::LumaSettings;
-        for (index, expected) in state
-            .control_center_targets()
-            .into_iter()
-            .enumerate()
-            .skip(1)
-        {
-            let direction = if index == 2 {
-                state.focus = Target::LumaSettings;
-                Direction::Down
+        state.direction(Direction::Down, &original);
+        assert_eq!(
+            state.focus,
+            if pairing {
+                Target::PairingShortcut
+            } else if wifi {
+                Target::GuestWifiShortcut
             } else {
-                Direction::Right
-            };
-            state.direction(direction, &controls(&state));
-            assert_eq!(state.focus, expected);
-        }
+                Target::LumaSettings
+            }
+        );
         if pairing {
             state.focus = Target::PairingShortcut;
             state.activate();
@@ -132,7 +129,7 @@ fn control_center_has_a_right_aligned_two_column_block_of_circular_controls() {
         assert_eq!(device.w, launcher.w);
         assert_eq!(device.h, cell);
         assert_eq!(device.y, launcher.y);
-        assert_eq!(device.x, launcher.x + launcher.w + gap);
+        assert_eq!(launcher.x, device.x + device.w + gap);
         for pill in [launcher, device] {
             assert!(rendered.draw.iter().any(|draw| matches!(draw,
                 crate::renderer::Draw::Glass(bounds, radius, _)
@@ -173,16 +170,16 @@ fn control_center_has_a_right_aligned_two_column_block_of_circular_controls() {
         let last = rendered.controls.last().unwrap().rect;
         assert_eq!(last.x + last.w, panel.x + panel.w);
         state.focus = Target::LumaSettings;
-        state.direction(Direction::Right, &rendered.controls);
-        assert_eq!(state.focus, Target::TvSettings);
         state.direction(Direction::Left, &rendered.controls);
+        assert_eq!(state.focus, Target::TvSettings);
+        state.direction(Direction::Right, &rendered.controls);
         assert_eq!(state.focus, Target::LumaSettings);
         if pairing && wifi {
             assert_eq!(
                 state.control_center_targets(),
                 vec![
-                    Target::LumaSettings,
                     Target::TvSettings,
+                    Target::LumaSettings,
                     Target::GuestWifiShortcut,
                     Target::PairingShortcut
                 ]

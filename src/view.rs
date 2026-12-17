@@ -976,10 +976,10 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 cell / 2.,
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
-            let foreground = if focused { c(0x242424, 1.) } else { WHITE };
+            let foreground = if focused { c(0x000000, 1.) } else { WHITE };
             let (icon, size) = match target {
                 // The Luma source has more optical padding than the line icons.
-                Target::LumaSettings => ("luma-mark", 56.),
+                Target::LumaSettings => ("luma-mono", 56.),
                 Target::TvSettings => ("settings", 40.),
                 Target::PairingShortcut => ("link", 40.),
                 Target::GuestWifiShortcut => ("guest-wifi", 40.),
