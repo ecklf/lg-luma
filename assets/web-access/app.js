@@ -2174,6 +2174,52 @@ function widgetName(entry) {
   return entry.number > 1 || (more && entry.number === 1) ? `${name} ${entry.number}` : name;
 }
 
+function forecastEndpoint(entry) {
+  const l = state.labels;
+  const widget = entry?.widget ?? 'weather';
+  const defaultUrl = state.defaultWeatherEndpoint;
+  const current = entry?.weather?.endpoint ?? defaultUrl;
+  const form = create('form', 'row stacked');
+  const label = create('label', 'title', l.weatherEndpoint);
+  const field = create('input', 'text-field');
+  field.id = `forecast-${widgetKey(widget)}`;
+  label.htmlFor = field.id;
+  field.type = 'url';
+  field.dir = 'ltr';
+  field.required = true;
+  field.autocomplete = 'off';
+  field.spellcheck = false;
+  field.maxLength = 256;
+  field.placeholder = defaultUrl;
+  field.value = current;
+  const save = create('button', 'pill-button strong', l.save);
+  save.type = 'submit';
+  const reset = create('button', 'pill-button', l.weatherEndpointReset);
+  reset.type = 'button';
+  const update = () => {
+    save.disabled = field.value.trim() === current;
+    reset.disabled = current === defaultUrl && save.disabled;
+  };
+  field.addEventListener('input', update);
+  update();
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    changeWidgets({ action: 'weather_endpoint', widget, url: field.value.trim() });
+  });
+  reset.addEventListener('click', () => {
+    if (current !== defaultUrl) {
+      changeWidgets({ action: 'weather_endpoint', widget, url: '' });
+    } else {
+      field.value = defaultUrl;
+      update();
+    }
+  });
+  const actions = create('div', 'pairing-info-actions');
+  actions.append(reset, save);
+  form.append(label, field, actions);
+  return form;
+}
+
 // A further weather widget: the same settings as the first one, kept per widget.
 function weatherRows(entry) {
   const l = state.labels;
@@ -2221,6 +2267,7 @@ function weatherRows(entry) {
           ),
         ]
       : []),
+    forecastEndpoint(entry),
   ];
 }
 
@@ -2569,6 +2616,7 @@ function sections() {
         ...(state.settings.weather_show_icon
           ? [choiceRow('weather_icons', l.weatherIconStyle)]
           : []),
+        forecastEndpoint(state.widgets.find((entry) => entry.widget === 'weather')),
       ),
       ...widgetCards(),
       group(l.shortcuts, ...tileRows()),

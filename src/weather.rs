@@ -6,6 +6,115 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
+pub const DEFAULT_FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
+pub const ENDPOINT_LIMIT: usize = 256;
+
+/// Empty means the built-in provider. Custom URLs always address the
+/// Open-Meteo forecast route, optionally under a reverse proxy prefix.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Endpoint(String);
+
+impl TryFrom<String> for Endpoint {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value).ok_or("Invalid weather forecast URL")
+    }
+}
+
+impl Endpoint {
+    pub fn parse(value: &str) -> Option<Self> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Some(Self::default());
+        }
+        if value.len() > ENDPOINT_LIMIT || value.contains(['@', '?', '#', '\\', '%']) {
+            return None;
+        }
+        let uri = value.parse::<ureq::http::Uri>().ok()?;
+        let authority = uri.authority()?;
+        let host = uri.host()?.to_ascii_lowercase();
+        let port = authority.as_str().strip_prefix(uri.host()?)?;
+        if uri.scheme_str() != Some("https")
+            || (!port.is_empty() && !matches!(uri.port_u16(), Some(1..)))
+            || host == "localhost"
+            || host.ends_with(".localhost")
+        {
+            return None;
+        }
+        if let Ok(ip) = host.trim_matches(['[', ']']).parse() {
+            if !allowed_address(ip) {
+                return None;
+            }
+        } else if host.len() > 253
+            || !host.contains('.')
+            || host.split('.').any(|label| {
+                label.is_empty()
+                    || label.len() > 63
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+            || !host
+                .rsplit('.')
+                .next()?
+                .bytes()
+                .any(|c| c.is_ascii_alphabetic())
+        {
+            return None;
+        }
+        let path = uri.path().trim_end_matches('/');
+        if path.split('/').any(|part| matches!(part, "." | ".."))
+            || !path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/-._~".contains(&b))
+        {
+            return None;
+        }
+        let base = path.strip_suffix("/v1/forecast").unwrap_or(path);
+        let url = format!("https://{host}{port}{base}/v1/forecast");
+        (url.len() <= ENDPOINT_LIMIT).then(|| {
+            if url == DEFAULT_FORECAST {
+                Self::default()
+            } else {
+                Self(url)
+            }
+        })
+    }
+
+    pub fn url(&self) -> &str {
+        if self.0.is_empty() {
+            DEFAULT_FORECAST
+        } else {
+            &self.0
+        }
+    }
+
+    pub fn key(&self, location: &Location) -> String {
+        let mut key = location.key();
+        if !self.0.is_empty() {
+            key.push('@');
+            key.push_str(&self.0);
+        }
+        key
+    }
+}
+
+pub fn allowed_address(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    let ip = ip.to_canonical();
+    !ip.is_loopback()
+        && !ip.is_unspecified()
+        && !ip.is_multicast()
+        && match ip {
+            IpAddr::V4(v4) => !v4.is_link_local() && !v4.is_broadcast() && v4.octets()[0] != 0,
+            IpAddr::V6(v6) => !v6.is_unicast_link_local(),
+        }
+}
+
 pub const REFRESH_SECONDS: i64 = 15 * 60;
 pub const MAX_CACHE_AGE: i64 = 6 * 60 * 60;
 const RETRY_SECONDS: i64 = 5 * 60;
@@ -218,6 +327,7 @@ pub enum Command {
     Forecast {
         id: u64,
         location: Location,
+        endpoint: Endpoint,
     },
     Persist(Cache),
     ClearCache,
@@ -316,10 +426,10 @@ impl Weather {
         self.invalidate_forecast();
         self.cache = None;
     }
-    pub fn reading(&self, location: &Location) -> Option<Reading> {
+    pub fn reading(&self, location: &Location, endpoint: &Endpoint) -> Option<Reading> {
         self.cache
             .as_ref()
-            .filter(|cache| cache.key == location.key())
+            .filter(|cache| cache.key == endpoint.key(location))
             .map(|cache| cache.reading)
     }
     pub fn sync(
@@ -353,7 +463,10 @@ impl Weather {
         {
             self.cache = None;
         }
-        let key = config.location.as_ref().map(Location::key);
+        let key = config
+            .location
+            .as_ref()
+            .map(|location| config.endpoint.key(location));
         if self.active_key != key {
             self.invalidate_forecast();
             self.active_key = key.clone();
@@ -385,6 +498,7 @@ impl Weather {
             command = config.location.clone().map(|location| Command::Forecast {
                 id: self.forecast_id,
                 location,
+                endpoint: config.endpoint.clone(),
             });
         }
         if active && self.pending.is_some() {

@@ -1458,6 +1458,15 @@ Weather Location searches cities/postcodes only on explicit Search. Forecasts ru
 visible, the widget enabled and a city configured. ureq/rustls uses embedded certificate roots,
 an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/forecast/cache writes
 have separate workers and generation IDs, avoiding stale responses overwriting current state.
+The first widget stores `weather_endpoint` and each extra weather widget stores `endpoint`.
+Empty means `https://api.open-meteo.com/v1/forecast`. TV and paired `weather_endpoint`
+widget edits accept HTTPS base URLs with an optional port and path prefix. The normalized
+forecast URL is limited to 256 bytes. Credentials, query strings, fragments and dot segments
+are rejected. The resolver also checks connection addresses after DNS to exclude loopback,
+link-local, unspecified and multicast addresses. LAN mirrors require a trusted certificate.
+Only forecast requests use the custom URL. Geocoding stays on `geocoding-api.open-meteo.com`.
+Custom forecast cache keys include the URL, leaving existing default cache keys valid.
+The desktop `--weather-test-server` overrides both routes, including custom forecasts.
 Fresh Celsius readings are reused for 15 minutes; valid saved data lasts up to six hours and
 failures with a usable saved reading retry after five minutes. Without a reading, retries happen
 after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or

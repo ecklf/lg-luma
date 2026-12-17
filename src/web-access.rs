@@ -1669,6 +1669,22 @@ fn change_widgets(
     let Ok(change) = serde_json::from_slice::<WidgetChange>(body) else {
         return reload_required(stream, context);
     };
+    if let WidgetChange::WeatherEndpoint { widget, url } = &change {
+        if !before
+            .iter()
+            .any(|entry| entry.widget == *widget && entry.weather.is_some())
+        {
+            return reload_required(stream, context);
+        }
+        if crate::weather::Endpoint::parse(url).is_none() {
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                context.language().t("weatherEndpointInvalid"),
+            );
+        }
+    }
     if let WidgetChange::Market { widget, symbol, .. } = &change
         && crate::markets::normalize_symbol(*widget, symbol).is_none()
     {

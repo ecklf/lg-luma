@@ -355,6 +355,25 @@ try {
   assert.equal(JSON.parse(await fs.readFile(cache, 'utf8')).key, '48.2085,16.3721');
   await scenario('multiple-restart', 'home,await-weather');
   assert.equal(forecastCount(), beforeMultiple + 1, 'Each weather instance reuses its own cache');
+  await writePreferences({ weather_location: vienna });
+  const endpointRow = `${weatherPage},down,down,down,down`;
+  const custom = await scenario(
+    'forecast-url',
+    `${endpointRow},type:https://mirror.example/weather,back`,
+  );
+  assert.equal(custom.focus, 'WeatherEndpoint');
+  assert.equal(custom.preferences.weather_endpoint, 'https://mirror.example/weather/v1/forecast');
+  assert.ok(custom.ui_text.includes('Reset to default'));
+  const refreshed = await scenario('forecast-mirror', 'home,await-weather');
+  assert.equal(
+    refreshed.weather.cache.key,
+    '48.2085,16.3721@https://mirror.example/weather/v1/forecast',
+  );
+  assert.equal(forecastCount(), beforeMultiple + 2, 'The mock intercepts custom forecasts too');
+  const reset = await scenario('forecast-reset', `${endpointRow},down,enter`);
+  assert.equal(reset.preferences.weather_endpoint, '');
+  assert.equal(reset.preferences.weather_location.name, 'Vienna');
+  assert.ok(reset.ui_text.includes('https://api.open-meteo.com/v1/forecast'));
   console.log(
     'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits and stale-search suppression.',
   );

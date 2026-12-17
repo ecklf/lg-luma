@@ -180,6 +180,7 @@ pub struct WebWidget {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct WebWeather {
+    pub endpoint: String,
     pub location: Option<crate::weather::Location>,
     pub unit: Unit,
     pub style: WeatherStyle,
@@ -230,6 +231,7 @@ impl WebWidget {
         let weather = (exists && widget.kind() == HomeWidget::Weather).then(|| {
             let config = preferences.weather_settings(widget);
             WebWeather {
+                endpoint: config.endpoint.url().to_owned(),
                 location: config.location,
                 unit: config.unit,
                 style: config.style,
@@ -279,6 +281,10 @@ pub enum WidgetChange {
         widget: HomeWidget,
     },
     Reset,
+    WeatherEndpoint {
+        widget: HomeWidget,
+        url: String,
+    },
     /// Any weather widget's own settings (the place has its own request).
     Weather {
         widget: HomeWidget,
@@ -540,6 +546,8 @@ const LABELS: &[(&str, &str)] = &[
     ("weather", "weather"),
     ("temperature", "temperature"),
     ("weatherStyle", "weatherStyle"),
+    ("weatherEndpoint", "weatherEndpoint"),
+    ("weatherEndpointReset", "weatherEndpointReset"),
     ("wallpaperCycle", "wallpaperCycle"),
     ("wallpaperGradient", "wallpaperGradient"),
     ("textRendering", "textRendering"),
@@ -652,6 +660,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "library": catalog.library,
         "inputs": catalog.inputs,
         "weatherLocation": catalog.weather_location,
+        "defaultWeatherEndpoint": crate::weather::DEFAULT_FORECAST,
         "tiles": catalog.tiles.iter().map(|tile| serde_json::json!({
             "id": tile.id, "title": tile.title, "method": tile.method, "icon": tile.icon,
         })).collect::<Vec<_>>(),

@@ -4509,6 +4509,36 @@ fn web_widgets_list_add_and_configure_further_widgets_like_the_tv() {
         Some(place)
     );
     assert_eq!(state.preferences.weather_location, first);
+    let endpoint = |url: &str| WidgetChange::WeatherEndpoint {
+        widget: next,
+        url: url.into(),
+    };
+    assert_eq!(
+        state.apply_web_widget(endpoint("https://second.example")),
+        [
+            Effect::Save,
+            Effect::Weather(crate::weather::Command::ClearWidgetCache(0))
+        ]
+    );
+    assert_eq!(
+        state.preferences.weather_endpoint.url(),
+        crate::weather::DEFAULT_FORECAST
+    );
+    assert_eq!(
+        WebWidget::all(&state.preferences)
+            .into_iter()
+            .find(|e| e.widget == next)
+            .unwrap()
+            .weather
+            .unwrap()
+            .endpoint,
+        "https://second.example/v1/forecast"
+    );
+    state.apply_web_widget(endpoint(""));
+    assert_eq!(
+        state.preferences.weather_settings(next).endpoint.url(),
+        crate::weather::DEFAULT_FORECAST
+    );
 }
 
 #[test]

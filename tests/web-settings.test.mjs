@@ -383,6 +383,32 @@ function widgetHarness() {
   return { context, calls, grid: () => vm.runInContext('widgetGrid()', context).children };
 }
 
+test('forecast edits and resets target only the selected weather widget', async () => {
+  const { context, calls } = widgetHarness();
+  context.state.defaultWeatherEndpoint = 'https://api.open-meteo.com/v1/forecast';
+  const widget = { extra_weather: 0 };
+  const form = context.forecastEndpoint({
+    widget,
+    weather: { endpoint: 'https://old.example/v1/forecast' },
+  });
+  const [, field, actions] = form.children;
+  assert.equal(field.value, 'https://old.example/v1/forecast');
+  field.value = 'https://new.example';
+  field.listeners.input();
+  assert.equal(calls.length, 0);
+  form.listeners.submit({ preventDefault() {} });
+  await context.queue;
+  actions.children[0].listeners.click();
+  await context.queue;
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    {
+      route: 'api/widgets',
+      settings: { action: 'weather_endpoint', widget, url: 'https://new.example' },
+    },
+    { route: 'api/widgets', settings: { action: 'weather_endpoint', widget, url: '' } },
+  ]);
+});
+
 test('one Add picker lists missing widgets and commits the typed widget only on placement', async () => {
   const { context, calls, grid } = widgetHarness();
   const [, , actions] = grid();

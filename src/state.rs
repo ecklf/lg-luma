@@ -150,6 +150,8 @@ pub enum Target {
     WeatherTemperature,
     WeatherStyle,
     WeatherSize,
+    WeatherEndpoint,
+    WeatherEndpointReset,
     WeatherShowLocation,
     WeatherShowIcon,
     WeatherIcons,
@@ -255,6 +257,7 @@ pub enum Subpage {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
+    WeatherEndpoint,
     GuestWifiSsid,
     GuestWifiPassword,
     GreetingName,
@@ -265,8 +268,31 @@ pub enum TextField {
 }
 
 impl TextField {
+    pub fn keys(self) -> &'static [&'static str] {
+        if self == Self::WeatherEndpoint {
+            &[
+                "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p",
+                "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5",
+                "6", "7", "8", "9", ".", "-", ":", "/", "https://", "www.", "_", "~", ".com",
+                ".org", ".net", "Delete", "Clear", "Done",
+            ]
+        } else {
+            &KEYS
+        }
+    }
+
+    fn limit(self) -> usize {
+        match self {
+            Self::WeatherEndpoint => weather::ENDPOINT_LIMIT,
+            Self::Location => 120,
+            Self::GuestWifiPassword => 63,
+            _ => INPUT_NAME_LIMIT,
+        }
+    }
+
     fn target(self) -> Target {
         match self {
+            TextField::WeatherEndpoint => Target::WeatherEndpoint,
             TextField::Location => Target::WeatherQuery,
             TextField::InputName => Target::InputRename,
             TextField::GreetingName => Target::GreetingName,
@@ -2345,6 +2371,8 @@ impl State {
                     Target::WeatherTemperature,
                     Target::WeatherStyle,
                     Target::WeatherSize,
+                    Target::WeatherEndpoint,
+                    Target::WeatherEndpointReset,
                 ]),
                 Some(Subpage::WeatherStyle) => Some(&[
                     Target::WeatherShowLocation,
@@ -2380,6 +2408,7 @@ impl State {
                                 | Target::ClockTimeFormat
                                 | Target::DateFormat
                                 | Target::GreetingName
+                                | Target::WeatherEndpoint
                                 | Target::WeatherLocation
                                 | Target::WeatherTemperature
                                 | Target::WeatherStyle
@@ -3104,11 +3133,7 @@ impl State {
         }
         if self.hardware_editing() {
             let mut draft = self.editing_text().to_owned();
-            let limit = if self.keyboard_field == TextField::Location {
-                120
-            } else {
-                INPUT_NAME_LIMIT
-            };
+            let limit = self.keyboard_field.limit();
             self.text_editor.insert(&mut draft, text, limit);
             self.set_editing_text(draft);
             return;
@@ -3125,14 +3150,9 @@ impl State {
             } else {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
-                    text.chars().filter(|c| !c.is_control()).take(
-                        (if matches!(self.keyboard_field, TextField::GuestWifiPassword) {
-                            63usize
-                        } else {
-                            INPUT_NAME_LIMIT
-                        })
-                        .saturating_sub(length),
-                    ),
+                    text.chars()
+                        .filter(|c| !c.is_control())
+                        .take(self.keyboard_field.limit().saturating_sub(length)),
                 );
             }
             self.dirty = true;
@@ -3176,6 +3196,7 @@ impl State {
         }
         match self.focus {
             Target::WeatherQuery => Some(TextField::Location),
+            Target::WeatherEndpoint => Some(TextField::WeatherEndpoint),
             Target::InputRename => Some(TextField::InputName),
             Target::GreetingName => Some(TextField::GreetingName),
             Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
@@ -3196,6 +3217,12 @@ impl State {
             };
             self.keyboard_field = field;
             self.input_name = match field {
+                TextField::WeatherEndpoint => self
+                    .preferences
+                    .weather_settings(self.active_weather)
+                    .endpoint
+                    .url()
+                    .to_owned(),
                 TextField::GuestWifiSsid => self.preferences.guest_wifi_ssid.clone(),
                 TextField::GuestWifiPassword => self.preferences.guest_wifi_password.clone(),
                 TextField::GreetingName => self.preferences.greeting_name.clone(),
@@ -3296,6 +3323,13 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if self.keyboard_field == TextField::WeatherEndpoint {
+            let value = std::mem::take(&mut self.input_name);
+            if value.trim().is_empty() {
+                return vec![];
+            }
+            return self.set_weather_endpoint(self.active_weather, &value);
+        }
         if matches!(
             self.keyboard_field,
             TextField::GuestWifiSsid | TextField::GuestWifiPassword
@@ -3448,8 +3482,33 @@ impl State {
         vec![Effect::Save]
     }
 
-    /// A weather place chosen on a paired phone or computer, or `None` to remove it, with the
-    /// same effects as choosing or removing it in Settings › Widgets › Weather.
+    /// Changing providers invalidates this widget's forecast but keeps its location and search.
+    fn set_weather_endpoint(&mut self, widget: HomeWidget, value: &str) -> Vec<Effect> {
+        if widget.kind() != HomeWidget::Weather || !self.preferences.widgets().contains(&widget) {
+            return vec![];
+        }
+        let Some(endpoint) = weather::Endpoint::parse(value) else {
+            self.notify(self.preferences.language.t("weatherEndpointInvalid"));
+            return vec![];
+        };
+        if self.preferences.weather_settings(widget).endpoint == endpoint {
+            return vec![];
+        }
+        self.preferences
+            .edit_weather(widget, |config| config.endpoint = endpoint);
+        let weather = self.widget_weather_mut(widget);
+        weather.invalidate_forecast();
+        weather.cache = None;
+        self.dirty = true;
+        vec![
+            Effect::Save,
+            Effect::Weather(match widget {
+                HomeWidget::ExtraWeather(index) => weather::Command::ClearWidgetCache(index),
+                _ => weather::Command::ClearCache,
+            }),
+        ]
+    }
+
     /// A place chosen on the page for any weather widget, as Settings › Weather › Location sets it.
     pub fn apply_web_weather_location(
         &mut self,
@@ -3487,7 +3546,8 @@ impl State {
         use crate::model::WidgetPosition;
         use crate::web_settings::WidgetChange;
         let target = match &change {
-            WidgetChange::Move { widget, .. }
+            WidgetChange::WeatherEndpoint { widget, .. }
+            | WidgetChange::Move { widget, .. }
             | WidgetChange::Add { widget, .. }
             | WidgetChange::Remove { widget }
             | WidgetChange::Weather { widget, .. }
@@ -3495,6 +3555,9 @@ impl State {
             WidgetChange::Reset => None,
         };
         let changed = match change {
+            WidgetChange::WeatherEndpoint { widget, url } => {
+                return self.set_weather_endpoint(widget, &url);
+            }
             WidgetChange::Move {
                 widget,
                 column,
@@ -4005,6 +4068,10 @@ impl State {
                 self.open_keyboard(TextField::Location);
             }
             Target::WeatherLocation => self.open_location(),
+            Target::WeatherEndpoint => self.open_keyboard(TextField::WeatherEndpoint),
+            Target::WeatherEndpointReset => {
+                return self.set_weather_endpoint(self.active_weather, "");
+            }
             Target::WeatherTemperature => {
                 self.subpage = Some(Subpage::Temperature);
                 self.focus = Target::Choice(usize::from(
@@ -4785,7 +4852,7 @@ impl State {
                     return vec![Effect::Uninstall(id.clone())];
                 }
             }
-            Target::Key(index) => match KEYS[index] {
+            Target::Key(index) => match self.keyboard_field.keys()[index] {
                 "Space" => self.text(" "),
                 "Delete" => self.delete(),
                 "Clear" => self.set_editing_text(String::new()),

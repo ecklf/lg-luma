@@ -1,7 +1,9 @@
 //! Dedicated latest-job HTTP workers and an ordered cache writer. No request,
 //! DNS/TLS work or cache write blocks the SDL thread.
 use crate::i18n::Language;
-use crate::weather::{Cache, Command, Location, Reading, parse_locations, parse_reading};
+use crate::weather::{
+    Cache, Command, Endpoint, Location, Reading, allowed_address, parse_locations, parse_reading,
+};
 use serde_json::Value;
 use std::{
     fs,
@@ -16,18 +18,42 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+use ureq::unversioned::{
+    resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
+    transport::{DefaultConnector, NextTimeout},
+};
 
 const LIMIT: usize = 256 * 1024;
+
+/// Filter the actual connection addresses, not a separate DNS preflight.
+/// HTTPS mirrors on a LAN still need a valid server certificate.
+#[derive(Debug)]
+struct WeatherResolver;
+
+impl Resolver for WeatherResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
+        if addresses.iter().any(|a| !allowed_address(a.ip())) {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(addresses)
+    }
+}
 
 #[derive(Clone)]
 pub struct Client {
     agent: ureq::Agent,
     geocoding: String,
-    forecast: String,
+    test_forecast: Option<String>,
 }
 impl Client {
     pub fn new(test_server: Option<&str>) -> Result<Self, String> {
-        let (geocoding, forecast) = if let Some(server) = test_server {
+        let (geocoding, test_forecast) = if let Some(server) = test_server {
             let uri: ureq::http::Uri = server
                 .parse()
                 .map_err(|e| format!("Invalid weather test server: {e}"))?;
@@ -47,24 +73,29 @@ impl Client {
             }
             (
                 format!("http://{address}/v1/search"),
-                format!("http://{address}/v1/forecast"),
+                Some(format!("http://{address}/v1/forecast")),
             )
         } else {
             (
                 "https://geocoding-api.open-meteo.com/v1/search".into(),
-                "https://api.open-meteo.com/v1/forecast".into(),
+                None,
             )
         };
-        let agent = ureq::Agent::config_builder()
+        let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(8)))
             .max_redirects(0)
             .proxy(None)
-            .build()
-            .new_agent();
+            .https_only(test_server.is_none())
+            .build();
+        let agent = if test_server.is_some() {
+            config.new_agent()
+        } else {
+            ureq::Agent::with_parts(config, DefaultConnector::default(), WeatherResolver)
+        };
         Ok(Self {
             agent,
             geocoding,
-            forecast,
+            test_forecast,
         })
     }
     fn request(&self, endpoint: &str, query: &[(&str, &str)]) -> Result<Value, String> {
@@ -110,19 +141,23 @@ impl Client {
             ],
         )?)
     }
-    pub fn forecast(&self, location: &Location) -> Result<Reading, String> {
+    fn forecast(&self, location: &Location, endpoint: &Endpoint) -> Result<Reading, String> {
         let latitude = location.latitude.to_string();
         let longitude = location.longitude.to_string();
-        parse_reading(&self.request(
-            &self.forecast,
-            &[
-                ("latitude", &latitude),
-                ("longitude", &longitude),
-                ("current", "temperature_2m,is_day,weather_code"),
-                ("temperature_unit", "celsius"),
-                ("timezone", "auto"),
-            ],
-        )?)
+        parse_reading(
+            &self.request(
+                self.test_forecast
+                    .as_deref()
+                    .unwrap_or_else(|| endpoint.url()),
+                &[
+                    ("latitude", &latitude),
+                    ("longitude", &longitude),
+                    ("current", "temperature_2m,is_day,weather_code"),
+                    ("temperature_unit", "celsius"),
+                    ("timezone", "auto"),
+                ],
+            )?,
+        )
     }
 }
 
@@ -207,10 +242,14 @@ impl Service {
                             id,
                             result: client.search(&query, language),
                         },
-                        Command::Forecast { id, location } => Response::Forecast {
+                        Command::Forecast {
                             id,
-                            key: location.key(),
-                            result: client.forecast(&location),
+                            location,
+                            endpoint,
+                        } => Response::Forecast {
+                            id,
+                            key: endpoint.key(&location),
+                            result: client.forecast(&location, &endpoint),
                         },
                         _ => continue,
                     };

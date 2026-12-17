@@ -31,6 +31,45 @@ fn configured() -> State {
     state
 }
 
+#[test]
+fn forecast_url_edit_and_reset_keep_the_city_and_other_widget_settings() {
+    let mut state = configured();
+    state.open(2);
+    state.section = WIDGETS_SECTION;
+    state.subpage = Some(Subpage::Weather);
+    state.focus = Target::WeatherSize;
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WeatherEndpoint);
+    let original = state.preferences.weather_settings(state.active_weather);
+    state.activate();
+    state.text("https://mirror.example/weather");
+    assert_eq!(
+        state.submit_text_input(),
+        [Effect::Save, Effect::Weather(weather::Command::ClearCache)]
+    );
+    assert!(state.weather.cache.is_none());
+    let saved: crate::model::Preferences =
+        serde_json::from_slice(&serde_json::to_vec(&state.preferences).unwrap()).unwrap();
+    assert_eq!(
+        saved.weather_endpoint.url(),
+        "https://mirror.example/weather/v1/forecast"
+    );
+    state.activate();
+    state.text("http://bad.example");
+    assert!(state.submit_text_input().is_empty());
+    assert_eq!(state.preferences.weather_endpoint, saved.weather_endpoint);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WeatherEndpointReset);
+    assert_eq!(
+        state.activate(),
+        [Effect::Save, Effect::Weather(weather::Command::ClearCache)]
+    );
+    assert_eq!(
+        state.preferences.weather_settings(state.active_weather),
+        original
+    );
+}
+
 fn weather_icons(state: &State) -> Vec<Rect> {
     scene(state)
         .draw

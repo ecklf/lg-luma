@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 - Update Luma from Settings.
 
-Available in 19 languages, including Hebrew with a right-to-left layout.
+Available in 19 languages.
 
 ## Compatibility
 
@@ -425,6 +425,18 @@ startup script and normally clear the Open Luma shortcut. During a conflict Luma
 the shortcut intact. Other mappings stay saved in either case.
 
 </details>
+
+### Weather forecast URL
+
+If city search works but forecasts time out, open **Settings → Widgets**, select your
+weather widget and edit **Forecast URL** on the TV or a paired device. Enter an HTTPS
+Open-Meteo-compatible base URL such as `https://weather.example.org` or
+`https://example.org/weather`. Luma adds `/v1/forecast` unless it’s already present.
+
+The server receives the selected city’s coordinates. Use a trusted mirror with a valid
+certificate, without credentials or query parameters in the URL. City search still uses
+Open-Meteo. **Reset to default** restores the original forecast URL for that widget
+without changing its city, units or appearance.
 
 ### Device Pairing (web access)
 

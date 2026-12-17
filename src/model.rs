@@ -411,6 +411,7 @@ impl HomeWidget {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct WeatherWidgetSettings {
+    pub endpoint: crate::weather::Endpoint,
     pub enabled: bool,
     pub position: WidgetPosition,
     #[serde(deserialize_with = "crate::weather::deserialize_location")]
@@ -427,6 +428,7 @@ pub struct WeatherWidgetSettings {
 impl Default for WeatherWidgetSettings {
     fn default() -> Self {
         Self {
+            endpoint: Default::default(),
             enabled: false,
             position: HomeWidget::Weather.default_position(),
             location: None,
@@ -539,6 +541,7 @@ pub struct Preferences {
     pub show_weather: bool,
     #[serde(deserialize_with = "crate::weather::deserialize_location")]
     pub weather_location: Option<Location>,
+    pub weather_endpoint: crate::weather::Endpoint,
     #[serde(deserialize_with = "crate::weather::deserialize_unit")]
     pub temperature_unit: Unit,
     #[serde(deserialize_with = "crate::i18n::deserialize_language")]
@@ -610,6 +613,7 @@ impl Default for Preferences {
             input_icons: BTreeMap::new(),
             show_weather: true,
             weather_location: None,
+            weather_endpoint: Default::default(),
             temperature_unit: Unit::Celsius,
             language: Language::En,
             text_rendering: crate::text_rendering::TextRendering::default(),
@@ -679,6 +683,7 @@ impl Preferences {
             enabled: self.show_weather,
             position: self.weather_position,
             location: self.weather_location.clone(),
+            endpoint: self.weather_endpoint.clone(),
             unit: self.temperature_unit,
             small: self.weather_small,
             style: self.weather_style,
@@ -701,6 +706,7 @@ impl Preferences {
             self.show_weather = config.enabled;
             self.weather_position = config.position;
             self.weather_location = config.location;
+            self.weather_endpoint = config.endpoint;
             self.temperature_unit = config.unit;
             self.weather_small = config.small;
             self.weather_style = config.style;

@@ -9,8 +9,8 @@ use crate::{
     state::{
         APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
         DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH,
-        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
-        Target, TextField, TvInput, WIDGETS_SECTION,
+        INPUTS_SECTION, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW, Target,
+        TextField, TvInput, WIDGETS_SECTION,
     },
     weather::{self, Unit},
 };
@@ -1660,7 +1660,11 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
                     && config
                         .location
                         .as_ref()
-                        .and_then(|place| state.widget_weather(widget).reading(place))
+                        .and_then(|place| {
+                            state
+                                .widget_weather(widget)
+                                .reading(place, &config.endpoint)
+                        })
                         .is_none())
             {
                 small_weather(out, state, assets, cell, widget);
@@ -1674,7 +1678,11 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
                     .weather_settings(widget)
                     .location
                     .as_ref()
-                    .and_then(|place| state.widget_weather(widget).reading(place))
+                    .and_then(|place| {
+                        state
+                            .widget_weather(widget)
+                            .reading(place, &config.endpoint)
+                    })
                     .is_some()
             {
                 summary.icon_rect.x += cell.x - 84.;
@@ -1957,7 +1965,11 @@ fn small_weather(out: &mut Scene, state: &State, assets: &Assets, cell: Rect, wi
         && config
             .location
             .as_ref()
-            .and_then(|place| state.widget_weather(widget).reading(place))
+            .and_then(|place| {
+                state
+                    .widget_weather(widget)
+                    .reading(place, &config.endpoint)
+            })
             .is_some()
     {
         let mut summary = weather_summary_layout(state, assets, widget);
@@ -1972,7 +1984,7 @@ fn small_weather(out: &mut Scene, state: &State, assets: &Assets, cell: Rect, wi
     let config = state.preferences.weather_settings(widget);
     let weather = state.widget_weather(widget);
     let place = config.location.as_ref();
-    let reading = place.and_then(|place| weather.reading(place));
+    let reading = place.and_then(|place| weather.reading(place, &config.endpoint));
     let label = reading.map_or_else(
         || {
             language
@@ -2116,7 +2128,7 @@ fn weather_summary_layout_for(
             is_day: true,
         })
     } else {
-        place.and_then(|place| weather.reading(place))
+        place.and_then(|place| weather.reading(place, &config.endpoint))
     };
     let mut parts = Vec::new();
     let mut add = |label: String, style: TextStyle, x: f32, y: f32, width: f32, opacity: f32| {
@@ -2837,6 +2849,26 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
         .icon(Some("grid"))
         .value(Some(if config.small { "1 × 1" } else { "2 × 2" }))
         .draw(out, state, assets);
+    let draft = (state.text_input_active() && state.keyboard_field == TextField::WeatherEndpoint)
+        .then(|| state.editing_display());
+    let url = draft.as_deref().unwrap_or_else(|| config.endpoint.url());
+    let height = 68. + assets.lines(url, text(15.2, 400, 0.), 1020.).max(1) as f32 * 22.8;
+    Row::new(
+        Target::WeatherEndpoint,
+        Rect::new(640., y + 268., 1120., height),
+        language.t("weatherEndpoint"),
+    )
+    .icon(Some("link"))
+    .description(Some(url))
+    .chevron(true)
+    .draw(out, state, assets);
+    Row::setting(
+        Target::WeatherEndpointReset,
+        y + 280. + height,
+        language.t("weatherEndpointReset"),
+    )
+    .icon(Some("refresh"))
+    .draw(out, state, assets);
 }
 
 fn weather_preview_checkmark(out: &mut Scene, assets: &Assets, row: Rect) {
@@ -5556,6 +5588,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
     out.border(panel, 27.2, 1., c(0xffffff, 0.12));
     out.text(
         match state.keyboard_field {
+            TextField::WeatherEndpoint => language.t("weatherEndpoint"),
             TextField::Location => language.t("cityPostcode"),
             TextField::InputName => language.t("inputName"),
             TextField::GreetingName => language.t("name"),
@@ -5591,7 +5624,9 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         WHITE,
         false,
     );
-    for (index, key) in KEYS.iter().enumerate() {
+    let keys = state.keyboard_field.keys();
+    let pitch = if keys.len() > 40 { 66. } else { 74. };
+    for (index, key) in keys.iter().enumerate() {
         let label = match *key {
             "Space" => language.t("space"),
             "Delete" => language.t("delete"),
@@ -5601,7 +5636,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         };
         let rect = Rect::new(
             389. + (index % 10) as f32 * 115.6,
-            474. + (index / 10) as f32 * 74.,
+            474. + (index / 10) as f32 * pitch,
             101.6,
             60.,
         );

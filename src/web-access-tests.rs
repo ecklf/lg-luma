@@ -142,6 +142,7 @@ fn pairs_once_and_then_changes_settings() {
     }];
     let catalog = Catalog {
         backgrounds,
+        widgets: crate::web_settings::WebWidget::all(&Default::default()),
         tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
         inputs: vec![crate::web_settings::WebInput {
             id: "com.webos.app.hdmi1".into(),
@@ -681,6 +682,11 @@ fn pairs_once_and_then_changes_settings() {
                 .replace('"', "\\\"")
         )
     );
+    let invalid =
+        r#"{"action":"weather_endpoint","widget":"weather","url":"http://127.0.0.1:8080"}"#;
+    let (status, _, body) = post("/api/widgets", &cookie, invalid);
+    assert_eq!(status, 422);
+    assert!(body.contains("HTTPS"));
     // Further widgets are named like { "extra_weather": 0 }, and an unknown field is refused.
     let extra = r#"{"action":"remove","widget":{"extra_weather":0},"x":1}"#;
     assert_eq!(post("/api/widgets", &cookie, extra).0, 422);

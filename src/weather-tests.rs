@@ -32,6 +32,67 @@ fn cache(updated_at: i64) -> Cache {
 }
 
 #[test]
+fn forecast_endpoints_normalize_mirrors_and_reject_unsafe_destinations() {
+    assert_eq!(Endpoint::parse(DEFAULT_FORECAST), Some(Endpoint::default()));
+    assert_eq!(
+        Endpoint::parse("https://Mirror.example:8443/weather/")
+            .unwrap()
+            .url(),
+        "https://mirror.example:8443/weather/v1/forecast"
+    );
+    for invalid in [
+        "http://mirror.example",
+        "https://user:secret@mirror.example",
+        "https://mirror.example/?key=s",
+        "https://mirror.example/#x",
+        "https://mirror.example/../x",
+        "https://mirror.example/%2f",
+        "https://mirror.example:0",
+        "https://mirror.example:99999",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://[::ffff:127.0.0.1]",
+        "https://169.254.169.254",
+        "https://localhost",
+        "https://0.0.0.0",
+        "https://mirror.example/\npath",
+    ] {
+        assert!(Endpoint::parse(invalid).is_none(), "{invalid}");
+    }
+    assert!(Endpoint::parse(&format!("https://example.org/{}", "a".repeat(240))).is_none());
+}
+
+#[test]
+fn switching_provider_rejects_cached_and_in_flight_forecasts_for_the_same_city() {
+    let mut prefs = preferences();
+    let mut weather = Weather {
+        cache: Some(cache(999)),
+        ..Weather::default()
+    };
+    prefs.weather_endpoint = Endpoint::parse("https://mirror.example").unwrap();
+    let Some(Command::Forecast {
+        id,
+        location,
+        endpoint,
+    }) = weather.sync(&prefs, true, 1000).0
+    else {
+        panic!()
+    };
+    assert_eq!(endpoint.url(), "https://mirror.example/v1/forecast");
+    assert_eq!(weather.reading(&location, &endpoint), None);
+    prefs.weather_endpoint = Endpoint::default();
+    assert!(weather.sync(&prefs, true, 1001).0.is_none());
+    assert_eq!(
+        weather.accept_forecast(id, &endpoint.key(&location), Ok(reading()), 1002),
+        (false, None)
+    );
+    assert_eq!(
+        weather.reading(&location, &prefs.weather_endpoint),
+        Some(reading())
+    );
+}
+
+#[test]
 fn search_results_are_validated_normalized_and_deduplicated() {
     let result = parse_locations(&json!({"results":[
         {"name":"  Vienna\n", "admin1":"Vienna", "country":"Austria", "latitude":48.2085,"longitude":16.3721},
@@ -99,7 +160,13 @@ fn cache_reuse_and_units_do_not_trigger_another_request() {
     assert!(weather.sync(&preferences, true, 1100).0.is_none());
     preferences.temperature_unit = Unit::Fahrenheit;
     assert!(weather.sync(&preferences, true, 1200).0.is_none());
-    assert_eq!(weather.reading(&place()).unwrap().temperature, 14.2);
+    assert_eq!(
+        weather
+            .reading(&place(), &Endpoint::default())
+            .unwrap()
+            .temperature,
+        14.2
+    );
     assert!(matches!(
         weather.sync(&preferences, true, 1900).0,
         Some(Command::Forecast { .. })
@@ -138,12 +205,14 @@ fn hidden_weather_widgets_do_not_request_forecasts() {
 fn cold_boot_retries_without_leaving_home_and_recovers_when_network_is_ready() {
     let preferences = preferences();
     let mut weather = Weather::default();
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, 1000).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, 1000).0
+    else {
         panic!()
     };
     weather.accept_forecast(id, &location.key(), Err("network not ready".into()), 1000);
     assert!(weather.sync(&preferences, true, 1009).0.is_none());
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, 1010).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, 1010).0
+    else {
         panic!()
     };
     assert!(
@@ -153,7 +222,10 @@ fn cold_boot_retries_without_leaving_home_and_recovers_when_network_is_ready() {
     let (changed, persist) = weather.accept_forecast(id, &location.key(), Ok(reading()), 1012);
     assert!(changed);
     assert!(matches!(persist, Some(Command::Persist(_))));
-    assert_eq!(weather.reading(&place()), Some(reading()));
+    assert_eq!(
+        weather.reading(&place(), &Endpoint::default()),
+        Some(reading())
+    );
     assert!(!weather.failed);
     assert_eq!(weather.initial_failures, 0);
     assert!(
@@ -176,7 +248,7 @@ fn initial_retry_backoff_is_bounded_and_resets_for_a_new_location() {
     let mut weather = Weather::default();
     let mut now = 1000;
     for delay in [10, 20, 30, 60, 120, RETRY_SECONDS, RETRY_SECONDS] {
-        let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, now).0
+        let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, now).0
         else {
             panic!()
         };
@@ -191,7 +263,8 @@ fn initial_retry_backoff_is_bounded_and_resets_for_a_new_location() {
     }
     assert!(weather.sync(&preferences, false, now).0.is_none());
     preferences.weather_location.as_mut().unwrap().latitude += 1.;
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, now).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, now).0
+    else {
         panic!()
     };
     weather.accept_forecast(id, &location.key(), Err("offline".into()), now);
@@ -205,12 +278,13 @@ fn weather_failure_keeps_valid_cache_labels_it_saved_and_retries_later() {
         ..Weather::default()
     };
     let preferences = preferences();
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, 2000).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, 2000).0
+    else {
         panic!("Expected stale-cache refresh");
     };
     weather.accept_forecast(id, &location.key(), Err("offline".into()), 2000);
     assert!(weather.failed);
-    assert!(weather.reading(&place()).is_some());
+    assert!(weather.reading(&place(), &Endpoint::default()).is_some());
     assert!(weather.sync(&preferences, true, 2299).0.is_none());
     assert!(weather.sync(&preferences, true, 2300).0.is_some());
     assert!(cache(1000).age(999).is_none());
@@ -223,7 +297,8 @@ fn weather_failure_keeps_valid_cache_labels_it_saved_and_retries_later() {
 fn removed_disabled_or_changed_locations_reject_in_flight_results() {
     let mut weather = Weather::default();
     let mut preferences = preferences();
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, 1000).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, 1000).0
+    else {
         panic!();
     };
     weather.remove_location();
@@ -234,7 +309,8 @@ fn removed_disabled_or_changed_locations_reject_in_flight_results() {
     );
     assert!(weather.cache.is_none());
     preferences.weather_location = Some(place());
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, 1002).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, 1002).0
+    else {
         panic!();
     };
     preferences.show_weather = false;
@@ -247,6 +323,7 @@ fn removed_disabled_or_changed_locations_reject_in_flight_results() {
     let Some(Command::Forecast {
         id: old,
         location: old_location,
+        ..
     }) = weather.sync(&preferences, true, 1005).0
     else {
         panic!();
@@ -255,6 +332,7 @@ fn removed_disabled_or_changed_locations_reject_in_flight_results() {
     let Some(Command::Forecast {
         id: new,
         location: new_location,
+        ..
     }) = weather.sync(&preferences, true, 1006).0
     else {
         panic!();
@@ -278,7 +356,8 @@ fn returning_home_retries_stale_weather_without_waiting_for_the_old_retry_timer(
         ..Weather::default()
     };
     let preferences = preferences();
-    let Some(Command::Forecast { id, location }) = weather.sync(&preferences, true, 2000).0 else {
+    let Some(Command::Forecast { id, location, .. }) = weather.sync(&preferences, true, 2000).0
+    else {
         panic!();
     };
     weather.accept_forecast(id, &location.key(), Err("offline".into()), 2000);
