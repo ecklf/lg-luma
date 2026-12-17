@@ -1160,6 +1160,14 @@ test('remote button labels cover all TV languages', async () => {
     'remoteShortcutHelp',
     'mapperSetup',
     'mapperStart',
+    'mapperAdd',
+    'mapperPressButton',
+    'mapperRestore',
+    'mapperPaused',
+    'mapperRestart',
+    'mapperNoScript',
+    'mapperPausedRestart',
+    'tvInput',
     'checkAgain',
     'mapperUninstall',
     'mapperSession',
@@ -1266,15 +1274,59 @@ test('Remote only shows controls for the current setup state and groups gestures
   assert.equal(rows().length, 1);
   assert.equal(rows()[0].children[0].children[0].textContent, 'Set up mapper');
   const hint = 'Uninstall Magic Mapper, then return to Luma and select “Set up mapper”.';
-  system.button_mapper = { ...root, hint, rows: [{ title: 'Check again' }] };
+  system.button_mapper = {
+    ...root,
+    startupFirst: true,
+    hint,
+    rows: [{ title: 'Disable at startup', detail: 'z-magic-mapper' }, { title: 'Check again' }],
+  };
   const conflict = rows();
-  assert.equal(conflict.length, 2);
-  assert.equal(conflict[0].textContent, hint);
-  assert.equal(conflict[1].children[0].children[0].textContent, 'Check again');
+  assert.equal(conflict.length, 3);
+  assert.equal(conflict[0].children[0].children[0].textContent, 'Disable at startup');
+  assert.equal(conflict[1].textContent, hint);
+  assert.equal(conflict[2].children[0].children[0].textContent, 'Check again');
   assert.deepEqual(calls, []);
-  conflict[1].children[0].listeners.click();
+  conflict[0].children[0].listeners.click();
   await context.queue;
   assert.equal(calls[0].body.action, 'buttons_12_pick_0');
+  system.button_mapper.rows[0].disabled = true;
+  const restart = rows();
+  assert.equal(restart[0].children[0].disabled, true);
+  restart[2].children[0].listeners.click();
+  await context.queue;
+  assert.equal(restart[0].children[0].disabled, true);
+  assert.equal(calls[1].body.action, 'buttons_12_pick_1');
+  system.button_mapper = {
+    ...root,
+    root: false,
+    rows: [],
+    busy: true,
+    listening: true,
+    title: 'Press a button to continue',
+  };
+  const dialog = context.element('mapper-listening');
+  let opens = 0;
+  dialog.showModal = () => {
+    dialog.open = true;
+    opens++;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  assert.equal(context.showMapperPrompt(), true);
+  assert.equal(context.showMapperPrompt(), true);
+  assert.equal(opens, 1);
+  assert.equal(context.element('mapper-listening-title').textContent, 'Press a button to continue');
+  const html = await fs.readFile(
+    new URL('../assets/web-access/index.html', import.meta.url),
+    'utf8',
+  );
+  assert.doesNotMatch(html.split('id="mapper-listening"')[1].split('</dialog>')[0], /<button/);
+  system.button_mapper = { ...root, root: false, rows: [{ title: 'Magic Remote pointer' }] };
+  assert.equal(context.showMapperPrompt(), false);
+  assert.equal(dialog.open, false);
+  assert.equal(rows()[0].children.length, 2);
+  assert.equal(rows()[1].children[0].children[0].textContent, 'Magic Remote pointer');
   system.button_mapper = { ...root, shortcut: true };
   assert.equal(rows()[0], shortcut);
   context.document.activeElement = { closest: () => true };

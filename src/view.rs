@@ -816,6 +816,10 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             out.fade(start, (opened.elapsed().as_secs_f32() / 0.12).min(1.), 1.);
         }
     }
+    // Discovery owns input until the helper reports a key, cancellation or timeout.
+    if state.overlay.is_none() && state.remote_page() && state.buttons.listening() {
+        mapper_prompt(&mut out, state, assets);
+    }
     if state.recents_open() || state.recents.visibility > 0. {
         // Crossfade the actual parent interface as well as the dimmed stage.
         // Retain outgoing visuals after dismissal, while input immediately
@@ -3240,11 +3244,36 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
+fn mapper_prompt(out: &mut Scene, state: &State, assets: &Assets) {
+    let panel = Rect::new(650., 420., 620., 240.);
+    out.controls.clear();
+    out.modal = Some(panel);
+    out.shape(Rect::new(0., 0., 1920., 1080.), 0., c(0x080b12, 0.70));
+    out.shadow(panel, 28., 100., 24., 0.47);
+    out.modal_surface(panel, 28.);
+    out.border(panel, 28., 1., c(0xffffff, 0.12));
+    let badge = Rect::new(916., panel.y + 40., 88., 88.);
+    out.shape(badge, 44., c(0xffffff, 0.08));
+    out.border(badge, 44., 1., c(0xffffff, 0.10));
+    out.icon(assets, "remote-control", badge.inset(18.), WHITE);
+    let prompt = state.preferences.language.t("mapperPressButton");
+    let style = assets.fit_text(prompt, text(32., 550, -0.02), panel.w - 72.);
+    out.text(
+        prompt,
+        Rect::new(panel.x, panel.y + 154., panel.w, 48.),
+        style,
+        WHITE,
+        true,
+    );
+}
+
 fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     use crate::button_mapper::{chevron, heading, label, show_rows};
     use magic_mapper_runtime::editor::{HOME_ROWS, PANEL_ROWS};
     let language = state.preferences.language;
-    let root = !state.buttons.nested();
+    // Leave the Remote rows in place behind the capture modal.
+    let listening = state.buttons.listening();
+    let root = listening || !state.buttons.nested();
     let Some(m) = &state.buttons.model else {
         return;
     };
@@ -3259,13 +3288,14 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         );
         out.text(value, Rect::new(640., y, 1120., 40.), style, WHITE, false);
     };
-    if !title.is_empty() {
+    if !listening && !title.is_empty() {
         line(out, &title, 164., 26.);
     }
+    let startup_first = crate::button_mapper::startup_first(m);
     if !hint.is_empty() {
-        line(out, &hint, if root { 164. } else { 201. }, 20.);
+        line(out, &hint, if startup_first { 244.8 } else { 201. }, 20.);
     }
-    if !show_rows(m) {
+    if !listening && !show_rows(m) {
         if root {
             line(out, "…", 164., 20.);
         }
@@ -3314,14 +3344,14 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
     let pitch = if root { 80. } else { 72. };
-    let mut y = if root {
-        if hint.is_empty() { 164.8 } else { 220. }
+    let mut y = if root || (title.is_empty() && hint.is_empty()) {
+        164.8
     } else if hint.is_empty() {
         230.
     } else {
         270.
     };
-    if state.buttons.shortcut_visible() {
+    if listening || state.buttons.shortcut_visible() {
         let shortcut = match state.shortcut.as_str() {
             "unknown" | "busy" => Some("…"),
             key => crate::web_settings::SHORTCUT_OPTIONS
@@ -3342,6 +3372,9 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     let rows = crate::button_mapper::visible_rows(m);
     for index in (rows.start..pinned).chain((pinned + start..rows.end).take(count)) {
         let item = &m.rows()[index];
+        if startup_first && index == 1 {
+            y += 56.;
+        }
         if pinned > 0 && index == pinned + start
             || (index > start && crate::button_mapper::group_start(m, index))
         {
@@ -3349,10 +3382,24 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         }
         let title = crate::button_mapper::row_title(language, &state.inventory, item);
         let detail = match item.op {
+            _ if listening => &item.detail,
             magic_mapper_runtime::editor::Op::AddRule(_)
             | magic_mapper_runtime::editor::Op::App(_) => "",
             _ => state.buttons.detail(m, index, language),
         };
+        if crate::button_mapper::disabled(m, index) {
+            let rect = Rect::new(640., y, 1120., 60.);
+            settings_surface(out, rect, 48.);
+            out.text(
+                format!("{title} · {detail}"),
+                Rect::new(664.2, y + 15.44, 1070., 29.12),
+                text(20.8, 550, -0.02),
+                c(0xeeeeee, 0.48),
+                false,
+            );
+            y += pitch;
+            continue;
+        }
         mapper_row(
             out,
             state,
@@ -3992,7 +4039,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 (
                     TV_INPUT_ROW,
                     language.t("tvInput"),
-                    "tv",
+                    "tv-input",
                     match state.tv_input {
                         TvInput::Known(true) => Some(language.t("stateOn")),
                         TvInput::Known(false) => Some(language.t("stateOff")),

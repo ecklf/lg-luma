@@ -21,6 +21,7 @@ fast-preview = ["dep:jpeg-encoder"]
 
 [dependencies]
 magic-mapper-runtime = "1"
+magic-mapper-core = "1"
 base64 = "0.22"
 luma-tv-helper = { path = "tv-helper" }
 getrandom = "0.2"

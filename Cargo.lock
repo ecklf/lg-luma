@@ -355,6 +355,7 @@ dependencies = [
  "libc",
  "luma-tv-helper",
  "luma-vector-geometry",
+ "magic-mapper-core",
  "magic-mapper-runtime",
  "owned_ttf_parser",
  "qrcodegen",
@@ -377,6 +378,7 @@ dependencies = [
  "magic-mapper-webos",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

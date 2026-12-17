@@ -1750,7 +1750,7 @@ from the former scripts keep their method, installation and original stock manif
 and `fullhome` executable targets are supported; the latter requires matching native lifecycle
 support from #142. Manifest takeover remains limited to webOS
 10/11. The optional `tv-input` subcommand registers Luma in LG's input picker, verifies the
-registration and rolls back an unlisted add. **Settings → System → Show as TV input** runs it
+registration and rolls back an unlisted add. **Settings → System → Show as TV input (older webOS versions)** runs it
 on the platform worker through Homebrew Channel's root service. Registration is explicit and
 requires the packaged `supportGIP` manifest flag; firmware-specific last-input startup remains
 experimental.
@@ -1803,11 +1803,17 @@ in-memory store and never run mapped actions.
 `Status` checks remote ownership under the helper lock. An existing native or legacy
 mapper returns a conflict instead of opening its controller. **Check again** requests a
 fresh status after the user uninstalls the other mapper. A session-only conflict requires
-a full TV restart. An unknown hook blocks setup. Luma can release its own verified hook
-during a conflict but never removes another app’s hook from this screen.
+a full TV restart. **Disable at startup** shows the affected mapper filenames before
+confirmation. The helper checks their SHA-256 fingerprint under the lock and moves the
+scripts to the private backup directory. It never runs them. Unrecognized versions at
+reserved mapper paths stay backed up for manual review and cannot be re-enabled by Luma.
+If Luma’s mapper failed to start, its recovery controls are on the Remote page itself.
 
-`pnpm screenshots --remote` captures setup, existing-mapper, running, inactive,
+`pnpm screenshots --remote` captures setup, existing-mapper, running, inactive, discovery,
 restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` fixtures.
+**Map Button** waits for a key. Desktop previews accept arrows, Return, digits,
+R/G/Y/B or F1–F4 for color keys, Escape to cancel, or a scripted `button:blue` press.
+TV captures use the helper, not the desktop key mapping.
 
 ## Remote button shortcut
 

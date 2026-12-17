@@ -1013,11 +1013,12 @@ function buttonMapperSection() {
     )
       return;
     mapperPending = true;
-    for (const control of controls) control.disabled = true;
+    const enabled = controls.filter((control) => !control.disabled);
+    for (const control of enabled) control.disabled = true;
     const command = 'buttons_' + panel.revision + '_' + operation;
     runAction(command).finally(() => {
       mapperPending = false;
-      for (const control of controls) control.disabled = false;
+      for (const control of enabled) control.disabled = false;
       if (state && tab === 'remote' && document.activeElement === document.body) {
         const adjust = /^(prev|next)_/.test(operation) ? element('mapper-' + operation) : null;
         const focus = adjust ?? element('mapper-heading') ?? element('button-mapper');
@@ -1037,13 +1038,17 @@ function buttonMapperSection() {
   const rows = [];
   if (!panel.root) {
     const header = create('div', 'mapper-header');
-    const heading = create('h3', '', panel.title);
-    heading.tabIndex = -1;
-    heading.id = 'mapper-heading';
-    header.append(button(strings.back, 'back'), heading, button(labels.close, 'close'));
+    header.append(button(strings.back, 'back'));
+    if (panel.title) {
+      const heading = create('h3', '', panel.title);
+      heading.tabIndex = -1;
+      heading.id = 'mapper-heading';
+      header.append(heading);
+    }
+    header.append(button(labels.close, 'close'));
     rows.push(header);
   }
-  if (panel.hint) rows.push(create('p', 'hint', panel.hint));
+  if (panel.hint && !panel.startupFirst) rows.push(create('p', 'hint', panel.hint));
   if (panel.root && panel.shortcut) rows.push(shortcutSection());
   if (panel.root && panel.busy && !panel.rows.length) rows.push(create('p', 'hint', '…'));
   if (panel.message) {
@@ -1097,6 +1102,7 @@ function buttonMapperSection() {
         'pick_' + index,
         row.press ? 'mapper-pick mapper-press' : 'mapper-pick',
       );
+      if (row.disabled) pick.disabled = true;
       pick.append(title(row.title));
       if (row.detail) pick.append(create('span', 'muted', row.detail));
       const line = create(
@@ -1112,6 +1118,8 @@ function buttonMapperSection() {
         line.append(previous, next);
       }
       rows.push(line);
+      if (index === 0 && panel.startupFirst && panel.hint)
+        rows.push(create('p', 'hint', panel.hint));
     });
   }
   const section = group(null, ...rows);
@@ -1119,6 +1127,19 @@ function buttonMapperSection() {
   section.id = 'button-mapper';
   section.setAttribute('aria-busy', String(panel.busy));
   return section;
+}
+
+// Keep the current settings page inert behind one dialog across status polls.
+function showMapperPrompt() {
+  const dialog = element('mapper-listening');
+  const panel = state.system?.button_mapper;
+  if (remoteOpen || tab !== 'remote' || !panel?.listening) {
+    if (dialog.open) dialog.close();
+    return false;
+  }
+  element('mapper-listening-title').textContent = panel.title;
+  if (!dialog.open) dialog.showModal();
+  return true;
 }
 
 function systemSection() {
@@ -2483,6 +2504,7 @@ function renderCategories(all) {
 }
 
 function render() {
+  if (showMapperPrompt()) return;
   const all = sections();
   if (!Object.hasOwn(all, tab)) tab = 'general';
   renderCategories(all);

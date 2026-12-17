@@ -337,11 +337,15 @@ to start Luma’s mapper now and at boot. Homebrew Channel needs root access.
 If Luma finds Magic Mapper or LG Input Hook, back up any mappings you want to keep,
 uninstall the listed mapper, then return to **Remote**. Choose **Check again** if the
 prompt is still there. Once the other mapper is gone, choose **Set up mapper**.
-If only a running session remains, fully restart the TV. Standby is not enough.
-Luma does not uninstall other apps or change their startup scripts.
 
-Choose **Add button** and press the button on your remote. Check the key code before
-saving, since printed labels vary by region. Choose an app, copy another button or assign
+If a mapper startup script remains, select **Disable at startup**, check the filenames,
+then confirm. Luma backs up the scripts without uninstalling apps. Fully restart the TV
+to end the current session. Standby is not enough. If there is no startup script, only
+the restart is needed. **Restore at startup** is available for eligible legacy backups.
+
+Choose **Map Button**. When the **Press a button to continue** dialog appears,
+press and release the button you want to change. Luma opens its actions or any existing override.
+Check the key code before saving, since printed labels vary by region. Choose an app, copy another button or assign
 an action to a long or double press. **App rules** let you change what a button does in
 specific apps. Without a matching rule, a saved default action runs if present. Otherwise
 the button keeps its usual behavior. Keep another way to navigate before changing navigation buttons.
@@ -351,7 +355,7 @@ webhook URL. A test runs the action immediately after confirmation. Only pair de
 you trust to edit mappings and run actions on your network.
 
 Before removing Luma, open **Remote → Settings** and stop the built-in mapper.
-If it failed to start, select **Disable at startup** there. Both actions remove Luma’s
+If it failed to start, select **Disable at startup** directly under **Remote**. Both actions remove Luma’s
 startup script and normally clear the Open Luma shortcut. During a conflict Luma leaves
 the shortcut intact. Other mappings stay saved in either case.
 
@@ -415,7 +419,7 @@ Test on a spare button first. Disable the mapping in Input Hook to restore norma
 
 ### TV Input Method
 
-1. Turn on **Settings → System → Show as TV input**.
+1. Turn on **Settings → System → Show as TV input (older webOS versions)**.
 2. Select **Luma** in LG’s input picker.
 3. To start in Luma, choose **Last Input** in the TV’s startup settings if available.
 4. Switch to HDMI or Live TV before turning this feature off.

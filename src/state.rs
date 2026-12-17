@@ -1711,7 +1711,7 @@ impl State {
                 self.buttons
                     .model
                     .as_ref()
-                    .map_or(1, |m| crate::button_mapper::visible_rows(m).start),
+                    .map_or(1, crate::button_mapper::first_row),
             ),
             CONTROL_CENTER_SECTION => Target::Setting(WEB_ACCESS_SETTING),
             _ => Target::Setting(1),
@@ -1824,10 +1824,12 @@ impl State {
         };
         use magic_mapper_runtime::editor::Request as MapperRequest;
         let status = matches!(job.request, MapperRequest::Status);
-        let lifecycle = matches!(
-            job.request,
-            MapperRequest::Stop | MapperRequest::Start | MapperRequest::Install
-        ) && reply.is_ok();
+        let lifecycle = (job.startup.is_some()
+            || matches!(
+                job.request,
+                MapperRequest::Stop | MapperRequest::Start | MapperRequest::Install
+            ))
+            && reply.is_ok();
         let refresh = lifecycle
             || matches!(
                 job.request,
@@ -1895,7 +1897,9 @@ impl State {
         if let Target::Choice(i) = self.focus {
             if let Some(k) = &mut m.keyboard {
                 k.focus = i.min(k.keys().len() - 1);
-            } else if crate::button_mapper::visible_rows(m).contains(&i) {
+            } else if crate::button_mapper::visible_rows(m).contains(&i)
+                && !crate::button_mapper::disabled(m, i)
+            {
                 m.select(i);
             } else {
                 return vec![];
@@ -4480,7 +4484,9 @@ impl State {
                             Language::ALL[index.min(Language::ALL.len() - 1)];
                         self.weather.cancel_search();
                     }
-                    None if self.remote_page() => return self.button_input(|m| m.activate()),
+                    None if self.remote_page() => {
+                        return self.button_input(crate::button_mapper::activate);
+                    }
                     Some(Subpage::RemoteShortcut) => {
                         if !self.buttons.shortcut_visible() {
                             return vec![];
@@ -4759,7 +4765,7 @@ impl State {
         }
         if self.editing_mapper() && self.buttons.nested() {
             if self.buttons.model.as_ref().is_some_and(|m| !m.busy) {
-                return self.button_input(|m| m.back());
+                return self.button_input(crate::button_mapper::back);
             }
             self.buttons.model = None;
         }

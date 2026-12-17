@@ -5,6 +5,8 @@ use crate::{
     system::{self, System},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     fs, io,
     os::unix::fs::{DirBuilderExt, MetadataExt},
@@ -76,6 +78,12 @@ struct Record {
 }
 
 fn scan(sys: &impl System, dir: &str) -> Result<Vec<Script>> {
+    // Backups are checked against the full record, including the original
+    // inode and bytes. Legacy CLI commands still require known active scripts.
+    scan_hooks(sys, dir, dir == PAUSED)
+}
+
+fn scan_hooks(sys: &impl System, dir: &str, include_unknown: bool) -> Result<Vec<Script>> {
     let mut scripts = vec![];
     for name in NAMES {
         let file = format!("{dir}/{name}");
@@ -85,14 +93,15 @@ fn scan(sys: &impl System, dir: &str) -> Result<Vec<Script>> {
         let m = fs::symlink_metadata(path(sys, &file)).map_err(|e| e.to_string())?;
         // The native mapper reuses this filename. Only the Python-specific
         // removal guard and invocation identify the managed legacy version.
-        if name == CURRENT && dir == INIT && !owned(name, &body) {
+        if !include_unknown && name == CURRENT && !owned(name, &body) {
             continue;
         }
         let other = if dir == INIT { PAUSED } else { INIT };
         let twin = format!("{other}/{name}");
         let linked =
             m.nlink() == 2 && super::regular(sys, &twin) && system::same_file(sys, &file, &twin);
-        if !owned(name, &body) || !m.is_file() || (m.nlink() != 1 && !linked) {
+        if (!include_unknown && !owned(name, &body)) || !m.is_file() || (m.nlink() != 1 && !linked)
+        {
             return Err("Unrecognized startup script".into());
         }
         scripts.push(Script {
@@ -254,22 +263,30 @@ fn change_subset(
     result
 }
 
+// A managed Python hook can delete mapper state if its runtime is missing.
+// Do not offer to restore it after an uninstall or a switch to native.
+fn hold_python_hook(sys: &impl System, script: &Script) -> bool {
+    if script.name != CURRENT
+        && !script
+            .body
+            .contains(r#"[ ! -f "$APP_DIR/runtime/mapperctl.py" ]"#)
+    {
+        return false;
+    }
+    let runtime = format!("/media/developer/apps/usr/palm/applications/{MAPPER}/runtime");
+    !super::regular(sys, &format!("{runtime}/mapperctl.py"))
+        || system::exists(sys, format!("{runtime}/mapperctl"))
+}
+
 pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
     let (Ok(active), Ok(backup)) = (scan(sys, INIT), record(sys)) else {
         return Ok("blocked");
     };
     if let Some(mut record) = backup {
-        // A managed Python hook can delete mapper state if its runtime is
-        // missing. Keep its backup while allowing independent hooks to work.
-        let runtime = format!("/media/developer/apps/usr/palm/applications/{MAPPER}/runtime");
-        let missing = !super::regular(sys, &format!("{runtime}/mapperctl.py"))
-            || system::exists(sys, format!("{runtime}/mapperctl"));
-        let (held, restorable): (Vec<_>, Vec<_>) = record.scripts.iter().partition(|s| {
-            missing
-                && (s.name == CURRENT
-                    || s.body
-                        .contains(r#"[ ! -f "$APP_DIR/runtime/mapperctl.py" ]"#))
-        });
+        let (held, restorable): (Vec<_>, Vec<_>) = record
+            .scripts
+            .iter()
+            .partition(|s| hold_python_hook(sys, s));
         if !held.is_empty() && !restorable.is_empty() {
             if held.iter().any(|s| active.contains(s)) {
                 return Ok("blocked");
@@ -294,6 +311,10 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
         }
         if cmd != "restore" {
             return Ok("paused");
+        }
+        // Never enable an unrecognized boot script from a backup.
+        if record.scripts.iter().any(|s| !owned(&s.name, &s.body)) {
+            return Ok("blocked");
         }
         if restorable.is_empty() {
             return Ok("blocked");
@@ -327,6 +348,11 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
     if cmd.strip_prefix("pause-") != Some(code(&active)) {
         return Ok(code(&active));
     }
+    pause(sys, active)?;
+    Ok("paused")
+}
+
+fn pause(sys: &impl System, active: Vec<Script>) -> Result<()> {
     if !system::exists(sys, PAUSED) {
         fs::DirBuilder::new()
             .mode(0o700)
@@ -339,8 +365,89 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
     };
     let bytes = serde_json::to_vec(&saved).map_err(|e| e.to_string())?;
     system::write(sys, RECORD, &bytes, 0o600)?;
-    change(sys, &saved.scripts, true)?;
-    Ok("paused")
+    change(sys, &saved.scripts, true)
+}
+
+// Interactive recovery can also move an unfamiliar version of a mapper
+// hook out of init.d. Only inspect the five reserved filenames. No path,
+// script contents or command from a client is ever used for a transfer.
+struct StartupChange {
+    scripts: Vec<Script>,
+    restore: bool,
+}
+
+impl StartupChange {
+    fn inspect(sys: &impl System) -> Result<Option<Self>> {
+        let active = scan_hooks(sys, INIT, true)?;
+        if let Some(saved) = record(sys)? {
+            // Reuse the existing restore checks. Unknown scripts remain in
+            // the private backup directory for manual review, never executed.
+            if !active.is_empty()
+                || saved
+                    .scripts
+                    .iter()
+                    .any(|s| !owned(&s.name, &s.body) || hold_python_hook(sys, s))
+                || [HOOK, BUTTON].iter().any(|file| system::exists(sys, file))
+                || busy(sys, WORKER)?
+                || busy(sys, "/var/lib/webosbrew/magic-mapper/daemon.lock")?
+            {
+                return Ok(None);
+            }
+            return Ok(Some(Self {
+                scripts: saved.scripts,
+                restore: true,
+            }));
+        }
+        if active.is_empty()
+            || active.iter().any(|s| {
+                !s.body.trim().starts_with("#!")
+                    && !owned(&s.name, &s.body)
+                    && !s.body.contains(&format!("/applications/{MAPPER}"))
+            })
+        {
+            return Ok(None);
+        }
+        // No restart acknowledgement is possible without the TV boot ID.
+        boot(sys)?;
+        Ok(Some(Self {
+            scripts: active,
+            restore: false,
+        }))
+    }
+
+    fn digest(&self) -> Result<String> {
+        let bytes =
+            serde_json::to_vec(&(self.restore, &self.scripts)).map_err(|e| e.to_string())?;
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    }
+}
+
+pub(super) fn startup_action(sys: &impl System) -> Option<Value> {
+    let change = StartupChange::inspect(sys).ok()??;
+    let files = change
+        .scripts
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(json!({"digest":change.digest().ok()?, "files":files, "restore":change.restore}))
+}
+
+// Called under the same guard as Status. A second device, a reinstall or
+// a changed script invalidates the confirmation instead of changing its target.
+pub(super) fn change_startup(sys: &impl System, expected: &str) -> Result<()> {
+    let change = StartupChange::inspect(sys)?.ok_or("No mapper startup script")?;
+    if change.digest()? != expected {
+        return Err("Startup script changed".into());
+    }
+    if change.restore {
+        if !matches!(dispatch(sys, "restore")?, "python" | "inputhook" | "both") {
+            return Err("Cannot restore mapper startup".into());
+        }
+        Ok(())
+    } else {
+        pause(sys, change.scripts)
+    }
 }
 
 #[test]

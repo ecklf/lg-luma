@@ -830,6 +830,73 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn mapper_startup_confirmation_binds_files_and_preserves_unknown_backups() {
+        let host = preview("startup");
+        let boot = "/proc/sys/kernel/random/boot_id";
+        host.put(boot, "boot-1");
+        let script = "#!/bin/sh\n# unfamiliar Magic Mapper version\n";
+        host.put(MAPPER_HOOK, script);
+        let status = || ok(&host, json!("Status"))["status"].clone();
+        let action = status()["startup"].clone();
+        assert_eq!(action["files"], "z-magic-mapper");
+        assert!(!action.to_string().contains("unfamiliar"));
+        let command = json!({"startup":action["digest"]});
+        host.put(MAPPER_HOOK, "#!/bin/sh\n# changed");
+        assert_eq!(request(&host, command.clone())["ok"], false);
+        assert!(system::exists(&host, MAPPER_HOOK));
+        host.put(MAPPER_HOOK, script);
+        ok(&host, command.clone());
+        assert_eq!(request(&host, command)["ok"], false);
+        assert_eq!(status()["conflict"], "paused");
+        assert!(status()["startup"].is_null());
+        assert_eq!(setting(&host, "restore").unwrap(), reply("blocked"));
+        assert!(!system::exists(&host, MAPPER_HOOK));
+        assert_eq!(
+            text(
+                &host,
+                "/var/lib/webosbrew/luma-shortcut/paused/z-magic-mapper"
+            )
+            .unwrap()
+            .as_deref(),
+            Some(script)
+        );
+        host.put(boot, "boot-2");
+        assert_eq!(status()["installed"], false);
+    }
+
+    #[test]
+    fn mapper_startup_restores_known_hooks_and_rejects_missing_or_linked_files() {
+        let host = preview("startup-known");
+        host.put("/proc/sys/kernel/random/boot_id", "boot-1");
+        let script = "/usr/bin/python3 -u /home/root/magic_mapper.py";
+        let hook = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        host.put(hook, script);
+        let action = || ok(&host, json!("Status"))["status"]["startup"].clone();
+        let pause = action();
+        assert_eq!(pause["restore"], false);
+        ok(&host, json!({"startup":pause["digest"]}));
+        assert!(!system::exists(&host, hook));
+        let restore = action();
+        assert_eq!(restore["restore"], true);
+        assert_ne!(pause["digest"], restore["digest"]);
+        ok(&host, json!({"startup":restore["digest"]}));
+        assert_eq!(text(&host, hook).unwrap().as_deref(), Some(script));
+        system::remove(&host, hook).unwrap();
+        host.put("/tmp/inputhook", "session");
+        assert!(action().is_null());
+        std::os::unix::fs::symlink(path(&host, "/tmp/inputhook"), path(&host, hook)).unwrap();
+        assert!(action().is_null());
+        assert_eq!(
+            request(&host, json!({"startup":pause["digest"]}))["ok"],
+            false
+        );
+        assert_eq!(
+            text(&host, "/tmp/inputhook").unwrap().as_deref(),
+            Some("session")
+        );
+    }
+
+    #[test]
     fn mapper_rejects_malformed_requests_foreign_hooks_and_legacy_conflicts() {
         let host = preview("blocked");
         for bad in ["%%%", "AAAA", "Zg==;", &"x".repeat(96 * 1024 + 1)] {

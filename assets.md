@@ -10,8 +10,8 @@
   `assets/fonts/noto-ofl.txt`). Pinned the same way. Google Fonts ships Hangul only in this family,
   not in Noto Sans SC; generated Hangul-only regular/medium subsets are renamed Luma KR.
 - Lucide interface icons: exported standalone SVG sources in `assets/ui-icons/`, ISC license
-  bundled at `assets/licenses/lucide.txt`. The Luma upload icon and the small `luma-mark.svg` reuse
-  original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
+  bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg` and the small
+  `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
   the brand marks belong to Sony/Apple. The Shield and Xbox input icons are the NVIDIA eye and Xbox logo from Simple
   Icons (CC0); the marks belong to NVIDIA and Microsoft. The Steam input icon is from
   [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/steam.svg)

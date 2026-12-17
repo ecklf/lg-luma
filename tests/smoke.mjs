@@ -483,13 +483,24 @@ try {
     LUMA_TEST_MAPPER: 'native',
   });
   assert.ok(conflict.ui_text.some((line) => line.startsWith('Uninstall Magic Mapper,')));
+  assert.ok(conflict.ui_text.includes('Disable at startup'));
   assert.ok(conflict.ui_text.includes('Check again'));
+  const paused = await scenario('remote-paused', `${remoteButton},enter,down,enter`, [], 110, {
+    LUMA_TEST_MAPPER: 'inputhook',
+  });
+  assert.ok(paused.ui_text.includes('Restore at startup'));
+  assert.ok(paused.ui_text.some((line) => line.includes('Fully restart')));
+  const inactive = await scenario('remote-inactive', remoteButton, [], 90, {
+    LUMA_TEST_MAPPER: 'inactive',
+  });
+  assert.ok(inactive.ui_text.includes('Start mapper'));
+  assert.ok(!inactive.ui_text.includes('Settings'));
   assert.ok(!conflict.ui_text.includes('Set up mapper'));
   assert.ok(!conflict.ui_text.includes('Open Luma with'));
   const running = `${remoteButton},enter`;
   const mapper = await scenario('button-mapper', running);
   assert.ok(mapper.ui_text.includes('Open Luma with'));
-  assert.ok(mapper.ui_text.includes('Add button'));
+  assert.ok(mapper.ui_text.includes('Map Button'));
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
   assert.equal(remotePicker.subpage, 'RemoteShortcut');
@@ -502,12 +513,14 @@ try {
   const nested = await scenario('button-mapper-navigation', `${buttonMapper},up,right,left`);
   assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
-  assert.ok(nested.ui_text.includes('Add button'));
+  assert.ok(nested.ui_text.includes('Map Button'));
   const mapperSettings = buttonMapper + ',up,right';
   const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));
   assert.ok(!pointer.ui_text.includes('Mapper running'));
+  assert.ok(!pointer.ui_text.includes('The mapper runs locally on this TV.'));
+  assert.ok(!pointer.ui_text.includes('Settings'));
   const backup = await scenario(
     'mapper-backup',
     mapperSettings + ',down,down,down,down,down,right,enter,down,enter',
@@ -517,9 +530,16 @@ try {
   assert.ok(backup.ui_text.includes('Mappings imported'));
   assert.ok(!backup.ui_text.includes('Cancel'));
   assert.deepEqual(backup.focus, { Choice: 1 });
+  const waiting = await scenario('button-mapper-listening', `${buttonMapper},enter`);
+  assert.ok(waiting.ui_text.includes('Press a button to continue'));
+  assert.ok(!waiting.ui_text.includes('Close'));
+  assert.ok(!waiting.ui_text.includes('Red'));
+  const blue = await scenario('button-mapper-blue', `${buttonMapper},enter,button:blue`);
+  assert.ok(blue.ui_text.some((line) => line.includes('401')));
+  assert.ok(blue.ui_text.some((line) => line.includes('Blue')));
   const copy = await scenario(
     'button-mapper-copy',
-    `${buttonMapper},enter,right,right,down,down,right,enter`,
+    `${buttonMapper},enter,button:red,right,right,down,down,right,enter,button:green`,
     [],
     150,
   );
@@ -527,7 +547,7 @@ try {
   assert.ok(copy.ui_text.includes('Acts like Green'));
   const mapped = await scenario(
     'button-mapper-existing',
-    `${buttonMapper},enter,right,right,down,down,right,enter,right`,
+    `${buttonMapper},enter,button:red,right,right,down,down,right,enter,button:green,right`,
     [],
     160,
   );
@@ -576,7 +596,7 @@ try {
   const resetIcons = await scenario('reset-icon-cache', `${systemPage},down,down,down,enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
-  assert.ok(system.ui_text.includes('Show as TV input'));
+  assert.ok(system.ui_text.includes('Show as TV input (older webOS versions)'));
   assert.ok(!system.ui_text.includes('On'));
   // Desktop previews keep the registration in memory, so the row can be toggled safely.
   const tvInput = await scenario('tv-input', `${systemPage},down,down,down,down,enter`);

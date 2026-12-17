@@ -320,7 +320,9 @@ impl Platform {
                 let response = match job {
                     ButtonJob::Editor(job) => {
                         let result = if webos {
-                            button_mapper_call(&job.request)
+                            button_mapper_call(&job)
+                        } else if let Some(digest) = &job.startup {
+                            preview.change_startup(digest)
                         } else {
                             if matches!(job.request, MapperRequest::Stop) {
                                 desktop_shortcut = "off".into();
@@ -671,8 +673,14 @@ fn button_mapper_argument(request: &MapperRequest) -> Result<String, String> {
     Ok(STANDARD.encode(bytes))
 }
 
-fn button_mapper_call(request: &MapperRequest) -> MapperReply {
-    let argument = button_mapper_argument(request)?;
+fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let request = &job.request;
+    let argument = if let Some(digest) = &job.startup {
+        STANDARD.encode(json!({"startup":digest}).to_string())
+    } else {
+        button_mapper_argument(request)?
+    };
     let command =
         helper_command("button-mapper", &[argument]).map_err(|_| "Cannot find the Luma helper.")?;
     let payload = json!({"command":command});

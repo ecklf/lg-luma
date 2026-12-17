@@ -1455,6 +1455,9 @@ select {
   align-items: center;
   gap: 8px;
 }
+.mapper-header > :last-child {
+  grid-column: -2;
+}
 .mapper-header h3 {
   margin: 0;
   font-size: 17px;
@@ -1555,15 +1558,26 @@ select {
 .update-card .muted {
   font-size: 14px;
 }
-#remote-shortcut > .title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+#mapper-listening {
+  padding: 32px 24px;
+  text-align: center;
+  background: linear-gradient(#34383b, #24282d);
+  box-shadow: 0 16px 56px rgb(0 0 0 / 40%);
 }
-#remote-shortcut > .title::before {
+#mapper-listening span {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 20px;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+}
+#mapper-listening span::before {
   content: '';
-  flex: 0 0 22px;
-  height: 22px;
+  width: 38px;
+  height: 38px;
   background: currentColor;
   -webkit-mask: url('icon/remote-control.svg') center / contain no-repeat;
   mask: url('icon/remote-control.svg') center / contain no-repeat;

@@ -300,7 +300,8 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
                 code => code,
             },
         };
-        return Ok(json!({"status":{"conflict":conflict,"lumaStartup":ours}}));
+        let action = legacy::startup_action(sys);
+        return Ok(json!({"status":{"conflict":conflict,"lumaStartup":ours,"startup":action}}));
     }
     let runtime = connect(sys)?;
     if legacy && matches!(command, Request::Stop) {
@@ -383,7 +384,14 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
     }
 }
 
-fn decode(encoded: &str) -> Result<Request> {
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Command {
+    Editor(Request),
+    Startup { startup: String },
+}
+
+fn decode(encoded: &str) -> Result<Command> {
     if encoded.len() > 96 * 1024 {
         return Err(INVALID.into());
     }
@@ -395,8 +403,14 @@ pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
     // Never echo raw requests, serde errors or service replies on failure.
     match system::root(sys)
         .and_then(|_| decode(encoded))
-        .and_then(|cmd| request(sys, cmd))
-    {
+        .and_then(|cmd| match cmd {
+            Command::Editor(requested) => request(sys, requested),
+            Command::Startup { startup } => {
+                let _guard = guard(sys)?;
+                legacy::change_startup(sys, &startup)?;
+                Ok(json!({}))
+            }
+        }) {
         Ok(mut v) => {
             // An inactive daemon cannot report its host. Check the script
             // itself before offering to remove Luma's startup hook.

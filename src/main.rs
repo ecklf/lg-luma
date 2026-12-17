@@ -402,6 +402,11 @@ fn dispatch_buttons(state: &mut State, platform: &Platform, paired: bool) {
     } else {
         &mut state.buttons
     };
+    // Desktop has no TV helper reading the remote. Leave discovery pending
+    // until an SDL key or an explicit scripted button supplies the input.
+    if !platform.webos && session.awaiting_preview_button() {
+        return;
+    }
     let Some(job) = session.take(paired) else {
         return;
     };
@@ -418,6 +423,43 @@ fn dispatch_buttons(state: &mut State, platform: &Platform, paired: bool) {
         state.button_reply(job, Ok(state.rule_apps()));
     } else if let Err(ButtonJob::Editor(job)) = platform.send_buttons(ButtonJob::Editor(job)) {
         state.button_reply(job, Err("Mapper unavailable".into()));
+    }
+}
+
+fn preview_button(state: &mut State, platform: &Platform, button: &str) -> bool {
+    if platform.webos {
+        return false;
+    }
+    let (session, paired) = if state.buttons.awaiting_preview_button() {
+        (&mut state.buttons, false)
+    } else if state.web_buttons.awaiting_preview_button() {
+        (&mut state.web_buttons, true)
+    } else {
+        return false;
+    };
+    let Some(code) = magic_mapper_core::code(button) else {
+        return false;
+    };
+    let reply = if button == "back" {
+        Err("cancelled".into())
+    } else {
+        Ok(serde_json::json!({"button":button,"code":code,"source":"bluetooth"}))
+    };
+    let job = session.take(paired).unwrap();
+    state.button_reply(job, reply);
+    dispatch_buttons(state, platform, paired);
+    true
+}
+
+fn preview_key(key: Keycode) -> String {
+    match key {
+        Keycode::R | Keycode::F1 => "red".into(),
+        Keycode::G | Keycode::F2 => "green".into(),
+        Keycode::Y | Keycode::F3 => "yellow".into(),
+        Keycode::B | Keycode::F4 => "blue".into(),
+        Keycode::Return | Keycode::KpEnter => "ok".into(),
+        key if is_back(key, false) => "back".into(),
+        _ => key.name().to_ascii_lowercase(),
     }
 }
 
@@ -2332,6 +2374,16 @@ fn run() -> Result<(), String> {
                     repeat,
                     ..
                 } => {
+                    if !webos
+                        && !repeat
+                        && (state.buttons.awaiting_preview_button()
+                            || state.web_buttons.awaiting_preview_button())
+                        && preview_button(&mut state, &platform, &preview_key(key))
+                    {
+                        press = None;
+                        back_button.cancel();
+                        continue;
+                    }
                     let native_hold = webos && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE;
                     if !is_back(key, webos) && !native_hold {
                         back_button.cancel();
@@ -2699,6 +2751,10 @@ fn run() -> Result<(), String> {
         {
             if let Some(position) = action.strip_prefix("click:") {
                 scripted_click(&sdl, &window, position)?;
+            } else if let Some(button) = action.strip_prefix("button:") {
+                if !preview_button(&mut state, &platform, button) {
+                    return Err(format!("No pending desktop discovery for {button}"));
+                }
             } else if action == "prewarm" {
                 prewarm = vec![state::Page::Settings, state::Page::Apps];
             } else {
