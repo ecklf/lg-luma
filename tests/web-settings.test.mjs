@@ -500,6 +500,7 @@ test('reconnect action avoids duplicate retries and clears its busy state', asyn
 test('Remote navigation works without video and page changes only restart an opted-in preview', () => {
   const { context, elements } = harness();
   Object.assign(context, {
+    tab: 'general',
     remoteOpen: true,
     previewOnScreen: false,
     previewEnabled: false,
@@ -1158,6 +1159,7 @@ test('remote button labels cover all TV languages', async () => {
     'remoteShortcut',
     'remoteShortcutHelp',
     'mapperCheck',
+    'mapperUninstall',
     'mapperSession',
     'mapperClear',
     'mapperPython',
@@ -1266,7 +1268,10 @@ test('mapper diagnostics allow manual rechecks and require confirmed startup cha
       assert.equal(button, undefined);
       continue;
     }
-    assert.equal(warning.textContent, labels.mapperRestart);
+    assert.equal(
+      warning.textContent,
+      status === 'paused' ? labels.mapperRestart : labels.mapperUninstall,
+    );
     approved = false;
     button.listeners.click();
     await context.queue;
@@ -1307,6 +1312,7 @@ function mapperHarness() {
     },
     strings: { back: 'Back', left: 'Left', right: 'Right' },
     tab: 'remote',
+    remoteOpen: false,
     TextEncoder,
     PairingNeeded: class extends Error {},
     setInterval(callback) {
@@ -1339,6 +1345,7 @@ test('Button Mapper groups gestures and limits startup checks to its home page',
     node.textContent === labels.mapperCheck || Boolean(node.children?.some(hasCheck));
   assert.equal(context.systemSection().some(hasCheck), false);
   assert.equal(rows().length, 1);
+  await context.queue;
   panel.rows[1].group = true;
   system.button_mapper = { ...panel, root: false };
   const editor = rows();
@@ -1348,7 +1355,8 @@ test('Button Mapper groups gestures and limits startup checks to its home page',
   system.button_mapper = { ...panel, root: true, title: labels.buttonMapper };
   system.button_mapper.busy = true;
   system.button_mapper.message = '';
-  assert.equal(rows()[2].className.includes('mapper-row'), true);
+  assert.equal(rows()[0].children.length, 1);
+  assert.equal(rows()[3].className.includes('mapper-row'), true);
   assert.equal(rows().at(-1).children[0].children.length, 1);
   system.button_mapper.busy = false;
   const check = () => rows().at(-1).children[0].children[0];
@@ -1363,11 +1371,12 @@ test('Button Mapper groups gestures and limits startup checks to its home page',
 
 test('Button Mapper uses the displayed revision, prevents duplicate taps and blocks stale controls', async () => {
   const { context, calls, panel, rows } = mapperHarness();
-  const open = rows()[0];
-  assert.equal(open.textContent, 'Button Mapper');
+  context.remoteOpen = true;
+  rows();
   assert.equal(calls.length, 0);
-  open.listeners.click();
-  open.listeners.click();
+  context.remoteOpen = false;
+  assert.equal(rows()[0].textContent, '…');
+  rows();
   await context.queue;
   assert.equal(calls.length, 1);
   assert.equal(calls[0].route, 'api/action');

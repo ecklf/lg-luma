@@ -8539,6 +8539,26 @@
     "hu": "Más gombkezelők keresése",
     "bg": "Проверка за други приложения за бутони"
   },
+  "mapperUninstall": {
+    "en": "Uninstall {app}, then return to Luma and select “{action}”.",
+    "de": "Deinstalliere {app}, kehre zu Luma zurück und wähle „{action}“.",
+    "es": "Desinstala {app}, vuelve a Luma y selecciona «{action}».",
+    "zh": "卸载 {app}，然后返回 Luma 并选择“{action}”。",
+    "zh-tw": "解除安裝 {app}，然後返回 Luma 並選擇「{action}」。",
+    "pt": "Desinstale {app}, volte ao Luma e selecione “{action}”.",
+    "it": "Disinstalla {app}, torna a Luma e seleziona «{action}».",
+    "ru": "Удалите {app}, вернитесь в Luma и выберите «{action}».",
+    "uk": "Видаліть {app}, поверніться до Luma й виберіть «{action}».",
+    "pl": "Odinstaluj {app}, wróć do Luma i wybierz „{action}”.",
+    "fr": "Désinstallez {app}, revenez dans Luma et choisissez « {action} ».",
+    "vi": "Gỡ {app}, quay lại Luma và chọn “{action}”.",
+    "nl": "Verwijder {app}, ga terug naar Luma en kies ‘{action}’.",
+    "sv": "Avinstallera {app}, gå tillbaka till Luma och välj ”{action}”.",
+    "cs": "Odinstalujte {app}, vraťte se do Luma a vyberte „{action}“.",
+    "ca": "Desinstal·la {app}, torna a Luma i selecciona «{action}».",
+    "hu": "Távolítsd el: {app}. Térj vissza a Lumába, és válaszd ezt: „{action}”.",
+    "bg": "Деинсталирайте {app}, върнете се в Luma и изберете „{action}“."
+  },
   "mapperSession": {
     "en": "Detected without a startup script. Fully restart the TV to clear this session.",
     "de": "Ohne Autostartskript erkannt. Starte den Fernseher vollständig neu.",

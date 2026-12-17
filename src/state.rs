@@ -36,7 +36,6 @@ pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 /// System row registering Luma as a TV input (luma-helper tv-input). Rows up to 16 are taken
 /// (14 drawer app names, 15 drawer style, 16 attributions); 17 is reserved for web access.
-pub const BUTTON_MAPPER_ROW: usize = 22;
 pub const MAPPER_CHECK_ROW: usize = 21;
 pub const MAPPER_STARTUP_ROW: usize = 23;
 pub const REMOTE_SHORTCUT_ROW: usize = 20;
@@ -243,7 +242,6 @@ pub enum Subpage {
     AppDrawerStyle,
     AppDrawer,
     RecentApps,
-    ButtonMapper,
     RemoteShortcut,
     TextRendering,
     WebAccess,
@@ -762,6 +760,7 @@ impl State {
     }
 
     pub fn open(&mut self, index: usize) {
+        self.buttons.model = None;
         self.weather.cancel_search();
         self.page = match index {
             1 => Page::Apps,
@@ -1274,6 +1273,9 @@ impl State {
             if self.subpage == Some(Subpage::WeatherLocation) {
                 self.weather.cancel_search();
             }
+            if self.section == REMOTE_SECTION && section != REMOTE_SECTION {
+                self.buttons.model = None;
+            }
             self.section = section;
             self.subpage = None;
         }
@@ -1357,6 +1359,11 @@ impl State {
             }
             if self.section != section || self.subpage.is_some() {
                 self.scroll = 0.;
+            }
+            if self.section == REMOTE_SECTION
+                && (section != REMOTE_SECTION || self.buttons.nested())
+            {
+                self.buttons.model = None;
             }
             self.section = section;
             self.subpage = None;
@@ -1448,12 +1455,18 @@ impl State {
         vec![Effect::DeleteWallpaper(id.to_owned())]
     }
 
+    pub fn remote_page(&self) -> bool {
+        self.page == Page::Settings && self.section == REMOTE_SECTION && self.subpage.is_none()
+    }
+
+    pub fn editing_mapper(&self) -> bool {
+        self.remote_page() && !matches!(self.focus, Target::Sidebar(_))
+    }
+
     pub fn web_private(&self) -> bool {
         (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
-            || matches!(
-                self.subpage,
-                Some(Subpage::GuestWifi | Subpage::Shortcuts | Subpage::ButtonMapper)
-            )
+            || self.editing_mapper()
+            || matches!(self.subpage, Some(Subpage::GuestWifi | Subpage::Shortcuts))
             || matches!(
                 self.overlay,
                 Some(
@@ -1473,6 +1486,13 @@ impl State {
     }
 
     fn web_selectable(&self, target: &Target) -> bool {
+        // The paired remote can pass through this sidebar entry, but edits use
+        // the paired page's independent mapper session.
+        if *target == Target::Sidebar(REMOTE_SECTION)
+            || (self.remote_page() && !matches!(target, Target::Sidebar(_)))
+        {
+            return false;
+        }
         if self.whole_tv_ready()
             && matches!(
                 target,
@@ -1488,7 +1508,7 @@ impl State {
         }
         !matches!(
             target,
-            Target::Setting(WEB_ACCESS_SETTING | BUTTON_MAPPER_ROW)
+            Target::Setting(WEB_ACCESS_SETTING)
                 | Target::GuestWifiSettings
                 | Target::GuestWifiShortcut
                 | Target::GuestWifiToggle
@@ -1517,9 +1537,7 @@ impl State {
             "up" => self.direction(Direction::Up, controls),
             "down" => self.direction(Direction::Down, controls),
             "left" => self.direction(Direction::Left, controls),
-            "right" if self.focus != Target::Setting(BUTTON_MAPPER_ROW) => {
-                self.direction(Direction::Right, controls)
-            }
+            "right" if !self.remote_page() => self.direction(Direction::Right, controls),
             "ok" if self.web_selectable(&self.focus) => self.activate(),
             "back" => self.back(),
             "home" => self.return_home(),
@@ -1771,7 +1789,6 @@ impl State {
                 Target::WeatherIcons
             }
             Some(Subpage::Attributions) => Target::Attributions,
-            Some(Subpage::ButtonMapper) => Target::Setting(BUTTON_MAPPER_ROW),
             Some(Subpage::RemoteShortcut) => Target::Setting(REMOTE_SHORTCUT_ROW),
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
@@ -1823,7 +1840,7 @@ impl State {
             self.shortcut = "unknown".into();
         }
         if !paired
-            && self.subpage == Some(Subpage::ButtonMapper)
+            && self.remote_page()
             && self.overlay.is_none()
             && matches!(self.focus, Target::Choice(_))
         {
@@ -1860,8 +1877,8 @@ impl State {
         action(m);
         crate::button_mapper::adapt_panel(m, &mut self.buttons.feedback, None);
         if m.exit {
-            self.buttons.model = None;
-            self.close_subpage();
+            m.exit = false;
+            self.focus = Target::Sidebar(REMOTE_SECTION);
             return vec![];
         }
         let pending = m.next.is_some();
@@ -2271,7 +2288,19 @@ impl State {
                 }
                 return vec![];
             }
-            if self.subpage == Some(Subpage::ButtonMapper) {
+            if self.editing_mapper() {
+                if self.focus == Target::Setting(REMOTE_SHORTCUT_ROW) {
+                    match direction {
+                        Direction::Left => return self.back(),
+                        Direction::Right => return self.activate(),
+                        Direction::Down if self.buttons.model.as_ref().is_some_and(|m| !m.busy) => {
+                            self.focus = Target::Choice(0);
+                            self.dirty = true;
+                        }
+                        _ => {}
+                    }
+                    return vec![];
+                }
                 if self
                     .buttons
                     .model
@@ -2279,6 +2308,9 @@ impl State {
                     .is_some_and(|m| m.panels.is_empty() && !m.busy)
                 {
                     match (&self.focus, direction) {
+                        (Target::Choice(0), Direction::Up) => {
+                            self.focus = Target::Setting(REMOTE_SHORTCUT_ROW)
+                        }
                         (Target::Choice(0), Direction::Down) => {
                             self.focus = Target::Setting(MAPPER_CHECK_ROW)
                         }
@@ -2455,7 +2487,6 @@ impl State {
                         | WEB_ACCESS_SETTING
                         | REMOTE_SHORTCUT_ROW
                         | MAPPER_CHECK_ROW
-                        | BUTTON_MAPPER_ROW
                 ) | Target::Widget(_)
                     | Target::MoveWidget(_)
                     | Target::InputMode(_)
@@ -2770,7 +2801,7 @@ impl State {
         if self.overlay.is_none()
             && matches!(
                 self.focus,
-                Target::Setting(REMOTE_SHORTCUT_ROW | MAPPER_CHECK_ROW | BUTTON_MAPPER_ROW)
+                Target::Setting(REMOTE_SHORTCUT_ROW | MAPPER_CHECK_ROW)
             )
         {
             return self.activate();
@@ -2813,6 +2844,15 @@ impl State {
             self.animate_panel();
             self.dirty = true;
         }
+    }
+
+    pub fn button_mapper_due(&mut self) -> Option<Effect> {
+        if !self.remote_page() || self.buttons.model.is_some() {
+            return None;
+        }
+        self.buttons.open();
+        self.dirty = true;
+        Some(Effect::ButtonMapper(false))
     }
 
     pub fn mapper_check_due(&mut self) -> Option<Effect> {
@@ -4316,14 +4356,6 @@ impl State {
                         return vec![];
                     }
                     5 => return vec![Effect::Quit],
-                    BUTTON_MAPPER_ROW => {
-                        self.subpage = Some(Subpage::ButtonMapper);
-                        self.buttons.open();
-                        self.button_focus();
-                        self.scroll = 0.;
-                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
-                        return vec![Effect::ButtonMapper(false)];
-                    }
                     MAPPER_CHECK_ROW => return self.request_mapper("diagnose"),
                     MAPPER_STARTUP_ROW => {
                         if let Some((action, _)) = self.mapper_action() {
@@ -4514,7 +4546,7 @@ impl State {
                             Language::ALL[index.min(Language::ALL.len() - 1)];
                         self.weather.cancel_search();
                     }
-                    Some(Subpage::ButtonMapper) => return self.button_input(|m| m.activate()),
+                    None if self.remote_page() => return self.button_input(|m| m.activate()),
                     Some(Subpage::RemoteShortcut) => {
                         let Some(&(key, _)) = crate::web_settings::SHORTCUT_OPTIONS.get(index)
                         else {
@@ -4788,11 +4820,11 @@ impl State {
             self.open(0);
             return vec![];
         }
-        if self.page == Page::Settings
-            && self.subpage == Some(Subpage::ButtonMapper)
-            && self.buttons.model.as_ref().is_some_and(|m| !m.busy)
-        {
-            return self.button_input(|m| m.back());
+        if self.editing_mapper() && self.buttons.nested() {
+            if self.buttons.model.as_ref().is_some_and(|m| !m.busy) {
+                return self.button_input(|m| m.back());
+            }
+            self.buttons.model = None;
         }
         if self.page == Page::Settings && self.subpage.is_some() {
             self.close_subpage();

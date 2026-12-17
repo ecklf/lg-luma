@@ -1455,11 +1455,15 @@ select {
   align-items: center;
   gap: 8px;
 }
+.mapper-root h3,
 .mapper-header h3 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
   text-align: center;
+}
+.mapper-root h3 {
+  text-align: left;
 }
 #button-mapper .pill-button {
   min-height: 44px;
@@ -1555,14 +1559,12 @@ select {
 .update-card .muted {
   font-size: 14px;
 }
-#remote-shortcut > .title,
-#mapper-open {
+#remote-shortcut > .title {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-#remote-shortcut > .title::before,
-#mapper-open::before {
+#remote-shortcut > .title::before {
   content: '';
   flex: 0 0 22px;
   height: 22px;

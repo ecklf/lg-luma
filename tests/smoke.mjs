@@ -485,21 +485,18 @@ try {
   const homePicker = await scenario('remote-home', remoteButton + ',right' + ',down'.repeat(11));
   assert.deepEqual(homePicker.focus, { Choice: 11 });
   assert.ok(homePicker.ui_text.includes('Home'));
-  const buttonMapper = `${remoteButton},down`;
-  const mapperCheck = await scenario('mapper-check', `${buttonMapper},right,up,right`);
-  assert.equal(mapperCheck.subpage, 'ButtonMapper');
+  const buttonMapper = `${remoteButton},down,down,down`;
+  const mapperCheck = await scenario('mapper-check', `${buttonMapper},up,right`);
+  assert.equal(mapperCheck.subpage, null);
   assert.ok(mapperCheck.ui_text.includes('Check for other mappers'));
-  const mapper = await scenario('button-mapper', `${buttonMapper},right`);
-  assert.equal(mapper.subpage, 'ButtonMapper');
+  const mapper = await scenario('button-mapper', buttonMapper);
+  assert.equal(mapper.subpage, null);
   assert.ok(mapper.ui_text.includes('Set up mapper'));
-  const nested = await scenario(
-    'button-mapper-navigation',
-    `${buttonMapper},right,up,up,right,left`,
-  );
-  assert.equal(nested.subpage, 'ButtonMapper');
+  const nested = await scenario('button-mapper-navigation', `${buttonMapper},up,up,right,left`);
+  assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
   assert.ok(nested.ui_text.includes('Set up mapper'));
-  const mapperSettings = buttonMapper + ',right,up,up,right,enter';
+  const mapperSettings = buttonMapper + ',up,up,right,enter';
   const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));
@@ -515,7 +512,7 @@ try {
   assert.deepEqual(backup.focus, { Choice: 1 });
   const copy = await scenario(
     'button-mapper-copy',
-    `${buttonMapper},right,enter,right,right,down,down,right,enter`,
+    `${buttonMapper},enter,right,right,down,down,right,enter`,
     [],
     150,
   );
@@ -523,7 +520,7 @@ try {
   assert.ok(copy.ui_text.includes('Acts like Green'));
   const mapped = await scenario(
     'button-mapper-existing',
-    `${buttonMapper},right,enter,right,right,down,down,right,enter,right`,
+    `${buttonMapper},enter,right,right,down,down,right,enter,right`,
     [],
     160,
   );

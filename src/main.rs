@@ -1535,6 +1535,7 @@ fn run() -> Result<(), String> {
         state.tick();
         if let Some(effect) = state
             .tv_input_due()
+            .or_else(|| state.button_mapper_due())
             .or_else(|| state.mapper_check_due())
             .or_else(|| state.shortcut_due())
         {
@@ -1675,7 +1676,7 @@ fn run() -> Result<(), String> {
             // private screens. Keep the TV mapper keyboard local in either mode.
             if focused
                 && visible
-                && state.subpage == Some(state::Subpage::ButtonMapper)
+                && state.editing_mapper()
                 && matches!(
                     &event,
                     web_access::Event::Key(_)

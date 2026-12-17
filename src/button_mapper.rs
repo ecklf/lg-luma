@@ -19,6 +19,12 @@ pub struct Job {
 }
 
 impl Session {
+    pub fn nested(&self) -> bool {
+        self.model
+            .as_ref()
+            .is_some_and(|m| !m.panels.is_empty() || m.keyboard.is_some() || m.discovery.is_some())
+    }
+
     pub fn open(&mut self) {
         if self.model.as_ref().is_some_and(|m| m.busy) {
             return;
@@ -352,6 +358,19 @@ fn parse(action: &str) -> Option<(u64, &str)> {
 
 pub fn valid(action: &str) -> bool {
     action == "buttons_open" || parse(action).is_some()
+}
+
+pub fn uninstall_hint(status: &str, language: Language) -> Option<String> {
+    let app = match status {
+        "python" => "Magic Mapper (Python)",
+        "inputhook" => "LG Input Hook",
+        "both" => "Magic Mapper (Python) + LG Input Hook",
+        _ => return None,
+    };
+    Some(language.format(
+        "mapperUninstall",
+        &[("app", app), ("action", language.t("mapperPause"))],
+    ))
 }
 
 pub fn heading(m: &Model, l: Language) -> (String, String) {

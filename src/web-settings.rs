@@ -589,10 +589,13 @@ const LABELS: &[(&str, &str)] = &[
 pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
     let language = settings.language;
     let t = |key| language.t(key);
-    let labels: serde_json::Map<_, _> = LABELS
+    let mut labels: serde_json::Map<_, _> = LABELS
         .iter()
         .map(|(name, key)| ((*name).to_owned(), serde_json::json!(t(key))))
         .collect();
+    if let Some(hint) = crate::button_mapper::uninstall_hint(&catalog.system.mapper, language) {
+        labels.insert("mapperUninstall".into(), hint.into());
+    }
     let choices = serde_json::json!({
         "hour_24": crate::model::CLOCK_FORMATS.map(|(value, key)| choice(value, t(key))),
         "show_seconds": [choice(false, "HH:MM"), choice(true, "HH:MM:SS")],
@@ -717,6 +720,8 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
         assert_eq!(listing["system"]["shortcut"], "lg_channels");
         assert!(listing["settings"].get("shortcut").is_none());
         assert_eq!(listing["system"]["mapper"], "inputhook");
+        let hint = listing["labels"]["mapperUninstall"].as_str().unwrap();
+        assert!(hint.contains("LG Input Hook") && hint.contains(language.t("mapperPause")));
         assert!(listing["system"]["button_mapper"].is_null());
         for key in ["buttonMapper", "close", "mapperTextTooLong", "done"] {
             assert_eq!(listing["labels"][key], language.t(key));

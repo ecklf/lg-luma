@@ -4914,25 +4914,38 @@ fn header_hides_clock_text_only_while_startup_tv_clock_fallback_is_pending() {
 }
 
 #[test]
-fn remote_category_groups_the_shortcut_and_mapper_with_remote_icons() {
-    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION, REMOTE_SHORTCUT_ROW};
+fn remote_category_loads_mapper_once_and_keeps_shortcut_first() {
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW};
     let mut state = ready();
     state.open(2);
+    assert_eq!(state.button_mapper_due(), None);
     state.pointer_focus(Target::Sidebar(REMOTE_SECTION));
-    state.navigate(Direction::Right);
-    let page = scene(&state);
-    for index in [REMOTE_SHORTCUT_ROW, BUTTON_MAPPER_ROW] {
-        if index == BUTTON_MAPPER_ROW {
-            state.navigate(Direction::Down);
-        }
-        assert_eq!(state.focus, Target::Setting(index));
-        let rect = page.require_control(&state.focus).rect;
-        assert!(page.draw.iter().any(|draw| matches!(draw,
-            crate::renderer::Draw::TintedImage(path, icon, ..)
-                if path.ends_with("ui-icons/remote-control.lvec")
-                    && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
-        )));
+    assert_eq!(state.button_mapper_due(), Some(Effect::ButtonMapper(false)));
+    assert_eq!(state.button_mapper_due(), None);
+    let job = state.buttons.take(false).unwrap();
+    state.button_reply(job, Ok(json!({"status":{"installed":false}})));
+    assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+    for key in ["ok", "right"] {
+        state.web_key(key, &controls(&state));
+        assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
     }
+    state.navigate(Direction::Right);
+    assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+    let page = scene(&state);
+    let rect = page.require_control(&state.focus).rect;
+    assert!(page.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::TintedImage(path, icon, ..)
+            if path.ends_with("ui-icons/remote-control.lvec")
+                && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
+    )));
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::Choice(0));
+    state.navigate(Direction::Up);
+    assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+    state.activate();
+    state.back();
+    assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+    assert_eq!(state.button_mapper_due(), None);
     state.back();
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
 }
@@ -4999,19 +5012,25 @@ fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
     }
 }
 
+fn enter_remote(s: &mut State) {
+    s.open(2);
+    s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
+    s.navigate(Direction::Right);
+    assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
+}
+
+fn select_mapper_action(s: &mut State) {
+    for _ in 0..3 {
+        s.navigate(Direction::Down);
+    }
+    assert_eq!(s.focus, Target::Choice(1));
+}
+
 #[test]
 fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
-    use crate::state::{MAPPER_CHECK_ROW, MAPPER_STARTUP_ROW, REMOTE_SECTION, Subpage};
+    use crate::state::{MAPPER_CHECK_ROW, MAPPER_STARTUP_ROW};
     let mut s = ready();
-    s.open(2);
-    s.section = REMOTE_SECTION;
-    s.focus = Target::Setting(crate::state::BUTTON_MAPPER_ROW);
-    assert!(
-        !controls(&s)
-            .iter()
-            .any(|c| c.target == Target::Setting(MAPPER_CHECK_ROW))
-    );
-    s.activate();
+    enter_remote(&mut s);
     let job = s.buttons.take(false).unwrap();
     s.button_reply(
         job,
@@ -5023,6 +5042,7 @@ fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
     );
     assert!(s.mapper_check_due().is_none());
     s.mapper_response(Ok("clear".into()));
+    select_mapper_action(&mut s);
     s.direction(Direction::Up, &controls(&s));
     assert_eq!(s.focus, Target::Setting(MAPPER_CHECK_ROW));
     assert!(s.web_action("mapper_pause-both").is_empty());
@@ -5030,7 +5050,7 @@ fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
         s.direction(Direction::Right, &controls(&s)),
         vec![Effect::Mapper("diagnose".into())]
     );
-    assert_eq!(s.subpage, Some(Subpage::ButtonMapper));
+    assert!(s.remote_page());
     assert!(s.web_action("mapper_restore").is_empty());
     for code in ["clear", "blocked", "inuse", "unavailable"] {
         s.mapper_response(Ok(code.into()));
@@ -5050,7 +5070,17 @@ fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
         );
         assert!(s.mapper_action().is_none());
     }
-    s.mapper_response(Ok("both".into()));
+    for (status, app) in [
+        ("python", "Magic Mapper (Python)"),
+        ("inputhook", "LG Input Hook"),
+        ("both", "Magic Mapper (Python) + LG Input Hook"),
+    ] {
+        s.mapper_response(Ok(status.into()));
+        assert!(scene(&s).draw.iter().any(|d| matches!(d,
+            crate::renderer::Draw::Text(t,..) if t.contains(&format!("Uninstall {app},"))
+                && t.contains("Disable at startup")
+        )));
+    }
     assert!(s.web_action("mapper_pause-python").is_empty());
     assert!(s.web_action("mapper_restore").is_empty());
     s.direction(Direction::Down, &controls(&s));
@@ -5065,7 +5095,7 @@ fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
         vec![Effect::Mapper("restore".into())]
     );
     assert!(s.web_action("mapper_restore").is_empty());
-    assert_eq!(s.subpage, Some(Subpage::ButtonMapper));
+    assert!(s.remote_page());
     assert_eq!(s.focus, Target::Setting(MAPPER_CHECK_ROW));
     s.shortcut_response(Ok("blocked".into()));
     assert!(
@@ -5147,23 +5177,17 @@ fn rule_picker_only_lists_visible_apps_in_title_order() {
 #[test]
 fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     use crate::button_mapper::Preview;
-    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION, Subpage};
     let mut s = ready();
-    s.open(2);
-    s.section = REMOTE_SECTION;
-    s.focus = Target::Setting(BUTTON_MAPPER_ROW);
-    for command in ["ok", "right"] {
-        assert!(s.web_key(command, &controls(&s)).is_empty());
-        assert_eq!(s.subpage, None);
-    }
+    enter_remote(&mut s);
     let mut preview = Preview::default();
-    assert_eq!(s.context_click(), vec![Effect::ButtonMapper(false)]);
-    assert_eq!(s.subpage, Some(Subpage::ButtonMapper));
     for _ in 0..3 {
         let job = s.buttons.take(false).unwrap();
         let reply = preview.handle(&job.request);
         s.button_reply(job, reply);
         if s.buttons.model.as_ref().unwrap().panels.is_empty() {
+            if matches!(s.focus, Target::Setting(_)) {
+                select_mapper_action(&mut s);
+            }
             assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
         }
     }
@@ -5203,9 +5227,9 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert!(s.web_action(&command).is_empty());
     assert_eq!(s.buttons.snapshot(s.preferences.language, &s.inventory), tv);
     s.back();
-    assert_eq!(s.subpage, Some(Subpage::ButtonMapper));
+    assert!(s.remote_page());
     s.back();
-    assert_eq!(s.focus, Target::Setting(BUTTON_MAPPER_ROW));
+    assert_eq!(s.focus, Target::Sidebar(crate::state::REMOTE_SECTION));
 }
 
 #[test]
@@ -5273,15 +5297,11 @@ fn button_mapper_bounds_text_and_hides_webhook_fields() {
 
 #[test]
 fn inactive_mapper_only_offers_to_disable_lumas_own_startup() {
-    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION};
     use magic_mapper_runtime::editor::Request;
     for owned in [false, true] {
         let mut s = ready();
         let status = json!({"status":{"installed":true,"active":false,"lumaStartup":owned,"config":{"blue":"disabled"}}});
-        s.open(2);
-        s.section = REMOTE_SECTION;
-        s.focus = Target::Setting(BUTTON_MAPPER_ROW);
-        s.activate();
+        enter_remote(&mut s);
         let job = s.buttons.take(false).unwrap();
         s.button_reply(job, Ok(status.clone()));
         s.focus = Target::Choice(0);
@@ -5316,17 +5336,14 @@ fn inactive_mapper_only_offers_to_disable_lumas_own_startup() {
 
 #[test]
 fn button_mapper_settings_use_luma_navigation_on_both_devices() {
-    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION};
     let mut s = ready();
-    s.open(2);
-    s.section = REMOTE_SECTION;
-    s.focus = Target::Setting(BUTTON_MAPPER_ROW);
-    s.activate();
+    enter_remote(&mut s);
     let job = s.buttons.take(false).unwrap();
     s.button_reply(
         job,
         Ok(json!({"status":{"installed":true,"active":true,"config":{}}})),
     );
+    select_mapper_action(&mut s);
     for d in [Direction::Up, Direction::Up, Direction::Right] {
         s.direction(d, &controls(&s));
     }
@@ -5545,18 +5562,15 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
 
 #[test]
 fn button_mapper_right_opens_and_left_returns_to_the_same_row() {
-    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION};
     use magic_mapper_runtime::editor::Request;
     let mut s = ready();
-    s.open(2);
-    s.section = REMOTE_SECTION;
-    s.focus = Target::Setting(BUTTON_MAPPER_ROW);
-    s.direction(Direction::Right, &controls(&s));
+    enter_remote(&mut s);
     let job = s.buttons.take(false).unwrap();
     s.button_reply(
         job,
         Ok(json!({"status":{"installed":true,"active":true,"config":{"red":"disabled"}}})),
     );
+    select_mapper_action(&mut s);
     let step = |s: &mut State, d| s.direction(d, &controls(s));
     step(&mut s, Direction::Down);
     assert_eq!(s.focus, Target::Choice(2));
@@ -5578,7 +5592,7 @@ fn button_mapper_right_opens_and_left_returns_to_the_same_row() {
     s.button_reply(job, Err("cancelled".into()));
     step(&mut s, Direction::Left);
     assert_eq!(s.subpage, None);
-    assert_eq!(s.focus, Target::Setting(BUTTON_MAPPER_ROW));
+    assert_eq!(s.focus, Target::Sidebar(crate::state::REMOTE_SECTION));
 }
 
 #[test]

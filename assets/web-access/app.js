@@ -371,6 +371,7 @@ function openPage(remote) {
     // Remembering the remote is only a convenience.
   }
   showRemote();
+  if (!remote && state && tab === 'remote') render();
   if (remote && previewEnabled) refreshPreview();
 }
 
@@ -1030,7 +1031,7 @@ function mapperSection() {
   }
   const pause = ['python', 'inputhook', 'both'].includes(status);
   if (pause || status === 'paused') {
-    rows.push(create('p', 'hint', l.mapperRestart));
+    rows.push(create('p', 'hint', pause ? l.mapperUninstall : l.mapperRestart));
     rows.push(
       pause
         ? action(l.mapperPause, `mapper_pause-${status}`)
@@ -1045,6 +1046,15 @@ function mapperSection() {
 function buttonMapperSection() {
   const { labels, system } = state;
   const panel = system.button_mapper;
+  if (!panel) {
+    if (!remoteOpen && !mapperPending) {
+      mapperPending = true;
+      runAction('buttons_open').finally(() => {
+        mapperPending = false;
+      });
+    }
+    return group(labels.buttonMapper, create('p', 'hint', '…'));
+  }
   const controls = [];
   const send = (operation) => {
     if (
@@ -1056,13 +1066,13 @@ function buttonMapperSection() {
       return;
     mapperPending = true;
     for (const control of controls) control.disabled = true;
-    const command = panel ? 'buttons_' + panel.revision + '_' + operation : 'buttons_open';
+    const command = 'buttons_' + panel.revision + '_' + operation;
     runAction(command).finally(() => {
       mapperPending = false;
       for (const control of controls) control.disabled = false;
       if (state && tab === 'remote' && document.activeElement === document.body) {
         const adjust = /^(prev|next)_/.test(operation) ? element('mapper-' + operation) : null;
-        const focus = adjust ?? element('mapper-heading') ?? element('mapper-open');
+        const focus = adjust ?? element('mapper-heading');
         focus?.focus();
       }
     });
@@ -1076,15 +1086,15 @@ function buttonMapperSection() {
     controls.push(node);
     return node;
   }
-  if (!panel) return group(null, button(labels.buttonMapper, 'open', 'row action-row'));
-
-  const header = create('div', 'mapper-header');
+  const header = create('div', panel.root ? 'mapper-root' : 'mapper-header');
   const heading = create('h3', '', panel.title);
   heading.tabIndex = -1;
   heading.id = 'mapper-heading';
-  header.append(button(strings.back, 'back'), heading, button(labels.close, 'close'));
+  if (panel.root) header.append(heading);
+  else header.append(button(strings.back, 'back'), heading, button(labels.close, 'close'));
   const rows = [header];
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
+  if (panel.root) rows.push(shortcutSection());
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
     status.setAttribute('role', 'status');
@@ -2478,7 +2488,7 @@ function sections() {
       ...widgetCards(),
       group(l.shortcuts, ...tileRows()),
     ],
-    remote: () => [shortcutSection(), buttonMapperSection()],
+    remote: () => [buttonMapperSection()],
     system: systemSection,
   };
 }

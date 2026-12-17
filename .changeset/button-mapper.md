@@ -2,4 +2,4 @@
 "lg-luma": minor
 ---
 
-Find Button Mapper and Open Luma with under Settings → Remote on your TV or a paired device. Assign actions to single, double and long presses, set app-specific rules and test webhooks.
+Open Settings → Remote on your TV or a paired device to choose a Luma shortcut and map buttons directly. Assign actions to single, double and long presses, set app-specific rules and test webhooks.
