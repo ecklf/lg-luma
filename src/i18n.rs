@@ -644,28 +644,12 @@ impl Language {
 pub fn deserialize_language<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Language, D::Error> {
-    Ok(
-        match serde_json::Value::deserialize(deserializer)?.as_str() {
-            Some("de") => Language::De,
-            Some("zh") => Language::Zh,
-            Some("zh-tw" | "zh-TW" | "zh-Hant") => Language::ZhTw,
-            Some("es") => Language::Es,
-            Some("pt") => Language::Pt,
-            Some("it") => Language::It,
-            Some("ru") => Language::Ru,
-            Some("pl") => Language::Pl,
-            Some("fr") => Language::Fr,
-            Some("vi") => Language::Vi,
-            Some("nl") => Language::Nl,
-            Some("sv") => Language::Sv,
-            Some("cs") => Language::Cs,
-            Some("ca") => Language::Ca,
-            Some("hu") => Language::Hu,
-            Some("bg") => Language::Bg,
-            Some("uk") => Language::Uk,
-            _ => Language::En,
-        },
-    )
+    let value = serde_json::Value::deserialize(deserializer)?;
+    // Only string preferences are language codes; tolerate old or malformed values.
+    Ok(match value {
+        serde_json::Value::String(_) => Language::deserialize(value).unwrap_or_default(),
+        _ => Language::default(),
+    })
 }
 
 #[cfg(test)]
@@ -831,26 +815,26 @@ mod tests {
             "Netflix toegevoegd aan favorieten."
         );
         assert_eq!(Language::Nl.greeting(2, "Ana"), "Nog wakker, Ana?");
-        assert_eq!(Language::Nl.t("categoryGaming"), "Games");
+        assert_eq!(Language::Nl.t("apps"), "Apps");
         assert_eq!(
             Language::Sv.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix har lagts till bland favoriterna."
         );
         assert_eq!(Language::Sv.greeting(2, "Ana"), "Fortfarande uppe, Ana?");
-        assert_eq!(Language::Sv.t("categoryGaming"), "Spel");
+        assert_eq!(Language::Sv.t("apps"), "Appar");
         assert_eq!(
             Language::Cs.format("favoriteAdded", &[("app", "Netflix")]),
             "Přidáno do oblíbených: Netflix."
         );
         assert_eq!(Language::Cs.greeting(2, "Ana"), "Ještě vzhůru, Ana?");
-        assert_eq!(Language::Cs.t("categoryGaming"), "Hry");
+        assert_eq!(Language::Cs.t("apps"), "Aplikace");
         assert_eq!(
             Language::Bg.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix вече е в любими."
         );
         assert_eq!(Language::Bg.greeting(2, "Ана"), "Още не спите, Ана?");
-        assert_eq!(Language::Bg.t("categoryGaming"), "Игри");
-        assert_eq!(Language::De.t("categoryGaming"), "Spiele");
+        assert_eq!(Language::Bg.t("apps"), "Приложения");
+        assert_eq!(Language::De.t("apps"), "Apps");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
         assert_eq!(Language::Es.greeting(2, "Ana"), "¿Aún despiertos, Ana?");

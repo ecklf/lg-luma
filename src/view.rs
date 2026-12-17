@@ -385,26 +385,14 @@ fn guest_wifi_settings(out: &mut Scene, state: &State, assets: &Assets) {
     .into_iter()
     .enumerate()
     {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target,
-                rect: Rect::new(
-                    640.,
-                    164.8 + position as f32 * 84. - state.scroll,
-                    1120.,
-                    72.,
-                ),
-                title: language.t(key),
-                icon: Some(icon),
-                value: Some(value),
-                description: None,
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::setting(
+            target,
+            164.8 + position as f32 * 84. - state.scroll,
+            language.t(key),
+        )
+        .icon(Some(icon))
+        .value(Some(value))
+        .draw(out, state, assets);
     }
     out.text(
         language.t("guestWifiHint"),
@@ -884,13 +872,7 @@ fn header(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) 
     for input in inputs {
         let target = Target::Input(input.id.clone());
         let title = state.preferences.input_title(input);
-        let icon = format!(
-            "input-{}",
-            state
-                .preferences
-                .input_icon(&input.id)
-                .unwrap_or_else(|| input_icon(input, state.preferences.input_name(input)))
-        );
+        let icon = input_icon_asset(state, input);
         let icon_width = input_icon_width(&icon, 24.);
         let progress = state.input_status_progress(&input.id);
         // Keep label fitting independent of the animated status slot.
@@ -1023,13 +1005,7 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
             (
                 Target::Input(input.id.clone()),
                 state.preferences.input_title(input).to_owned(),
-                format!(
-                    "input-{}",
-                    state
-                        .preferences
-                        .input_icon(&input.id)
-                        .unwrap_or_else(|| input_icon(input, state.preferences.input_name(input)))
-                ),
+                input_icon_asset(state, input),
                 input_status_color(input),
             )
         })
@@ -2532,139 +2508,180 @@ fn rotation_value_width(assets: &Assets, language: Language) -> f32 {
         .ceil()
 }
 
-fn row(out: &mut Scene, state: &State, assets: &Assets, row: Row<'_>) {
-    let focused = state.focus == row.target;
-    let radius = if row.description.is_some() { 20. } else { 48. };
-    if focused {
-        out.draw
-            .push(Draw::Glass(row.rect, radius, c(0xe5ebf0, 1.)));
-        out.border(row.rect, radius, 1.5, c(0xffffff, 0.7));
-    } else {
-        settings_surface(out, row.rect, radius);
+impl<'a> Row<'a> {
+    fn setting(target: Target, y: f32, title: &'a str) -> Self {
+        Self::new(target, Rect::new(640., y, 1120., 72.), title)
     }
-    let color = if focused {
-        c(0x2c2c2c, 1.)
-    } else {
-        c(0xeeeeee, 0.73)
-    };
-    let mut x = row.rect.x + 24.2;
-    if let Some(icon) = row.icon {
-        out.icon(
-            assets,
-            icon,
-            Rect::new(x, row.rect.y + (row.rect.h - 23.2) / 2., 23.2, 23.2),
-            if focused {
-                c(0x444444, 1.)
-            } else {
-                c(0xe4e4e4, 0.61)
-            },
-        );
-        x += 39.2;
+
+    fn new(target: Target, rect: Rect, title: &'a str) -> Self {
+        Self {
+            target,
+            rect,
+            title,
+            icon: None,
+            value: None,
+            description: None,
+            selected: false,
+            chevron: false,
+        }
     }
-    let title_y = row.rect.y
-        + if row.description.is_some() {
-            17.
-        } else {
-            (row.rect.h - 29.12) / 2.
-        };
-    let compact_value_width = matches!(
-        row.target,
-        Target::WallpaperCycle | Target::WallpaperGradient
-    )
-    .then(|| rotation_value_width(assets, state.preferences.language));
-    let right_inset = if let Some(width) = compact_value_width {
-        width + 24.2 + 24.
-    } else if row.value.is_some() {
-        210.
-    } else if matches!(
-        row.target,
-        Target::UploadWallpaper
-            | Target::WallpaperCycle
-            | Target::WidgetAdd
-            | Target::WidgetReset
-            | Target::Widget(2)
-    ) {
-        24.2
-    } else {
-        64.
-    };
-    let title_width = row.rect.w - (x - row.rect.x) - right_inset;
-    let title_height = if row.description.is_some() {
-        assets.lines(row.title, text(20.8, 550, -0.02), title_width) as f32 * 29.12
-    } else {
-        29.12
-    };
-    out.text(
-        row.title,
-        Rect::new(x, title_y, title_width, title_height),
-        text(20.8, 550, -0.02).leading(1.4),
-        color,
-        false,
-    );
-    if let Some(description) = row.description {
-        out.text(
+
+    fn icon(self, icon: Option<&'a str>) -> Self {
+        Self { icon, ..self }
+    }
+    fn value(self, value: Option<&'a str>) -> Self {
+        Self { value, ..self }
+    }
+    fn description(self, description: Option<&'a str>) -> Self {
+        Self {
             description,
-            Rect::new(
-                x,
-                title_y + title_height + 4.8,
-                row.rect.w - 100.,
-                (row.rect.h - 34. - title_height - 4.8).max(22.8),
-            ),
-            text(15.2, 400, 0.).leading(1.5),
-            if focused {
-                c(0x555555, 1.)
-            } else {
-                c(0xf5f5f5, 0.56)
-            },
-            false,
-        );
+            ..self
+        }
     }
-    if let Some(value) = row.value {
-        let value_width = compact_value_width.unwrap_or(170.);
+    fn selected(self, selected: bool) -> Self {
+        Self { selected, ..self }
+    }
+    fn chevron(self, chevron: bool) -> Self {
+        Self { chevron, ..self }
+    }
+
+    fn draw(self, out: &mut Scene, state: &State, assets: &Assets) {
+        let focused = state.focus == self.target;
+        let radius = if self.description.is_some() { 20. } else { 48. };
+        if focused {
+            out.draw
+                .push(Draw::Glass(self.rect, radius, c(0xe5ebf0, 1.)));
+            out.border(self.rect, radius, 1.5, c(0xffffff, 0.7));
+        } else {
+            settings_surface(out, self.rect, radius);
+        }
+        let color = if focused {
+            c(0x2c2c2c, 1.)
+        } else {
+            c(0xeeeeee, 0.73)
+        };
+        let mut x = self.rect.x + 24.2;
+        if let Some(icon) = self.icon {
+            out.icon(
+                assets,
+                icon,
+                Rect::new(x, self.rect.y + (self.rect.h - 23.2) / 2., 23.2, 23.2),
+                if focused {
+                    c(0x444444, 1.)
+                } else {
+                    c(0xe4e4e4, 0.61)
+                },
+            );
+            x += 39.2;
+        }
+        let title_y = self.rect.y
+            + if self.description.is_some() {
+                17.
+            } else {
+                (self.rect.h - 29.12) / 2.
+            };
+        let compact_value_width = matches!(
+            self.target,
+            Target::WallpaperCycle | Target::WallpaperGradient
+        )
+        .then(|| rotation_value_width(assets, state.preferences.language));
+        let right_inset = if let Some(width) = compact_value_width {
+            width + 24.2 + 24.
+        } else if self.value.is_some() {
+            210.
+        } else if matches!(
+            self.target,
+            Target::UploadWallpaper
+                | Target::WallpaperCycle
+                | Target::WidgetAdd
+                | Target::WidgetReset
+                | Target::Widget(2)
+        ) {
+            24.2
+        } else {
+            64.
+        };
+        let title_width = self.rect.w - (x - self.rect.x) - right_inset;
+        let title_height = if self.description.is_some() {
+            assets.lines(self.title, text(20.8, 550, -0.02), title_width) as f32 * 29.12
+        } else {
+            29.12
+        };
         out.text(
-            value,
-            Rect::new(
-                row.rect.x + row.rect.w - value_width - 24.2 - if row.chevron { 34.4 } else { 0. },
-                row.rect.y + (row.rect.h - 23.) / 2.,
-                value_width,
-                24.,
-            ),
-            text(18.4, 450, 0.).right(),
-            if focused {
-                c(0x444444, 1.)
-            } else {
-                c(0xeeeeee, 0.73)
-            },
+            self.title,
+            Rect::new(x, title_y, title_width, title_height),
+            text(20.8, 550, -0.02).leading(1.4),
+            color,
             false,
         );
-    }
-    if row.chevron || row.selected {
-        out.icon(
-            assets,
-            if row.selected { "check" } else { "right" },
-            Rect::new(
-                row.rect.x + row.rect.w - 42.6,
-                row.rect.y + (row.rect.h - 18.4) / 2.,
-                18.4,
-                18.4,
-            ),
-            if focused {
-                c(0x444444, 1.)
-            } else {
-                c(0xe4e4e4, 0.61)
-            },
+        if let Some(description) = self.description {
+            out.text(
+                description,
+                Rect::new(
+                    x,
+                    title_y + title_height + 4.8,
+                    self.rect.w - 100.,
+                    (self.rect.h - 34. - title_height - 4.8).max(22.8),
+                ),
+                text(15.2, 400, 0.).leading(1.5),
+                if focused {
+                    c(0x555555, 1.)
+                } else {
+                    c(0xf5f5f5, 0.56)
+                },
+                false,
+            );
+        }
+        if let Some(value) = self.value {
+            let value_width = compact_value_width.unwrap_or(170.);
+            out.text(
+                value,
+                Rect::new(
+                    self.rect.x + self.rect.w
+                        - value_width
+                        - 24.2
+                        - if self.chevron { 34.4 } else { 0. },
+                    self.rect.y + (self.rect.h - 23.) / 2.,
+                    value_width,
+                    24.,
+                ),
+                text(18.4, 450, 0.).right(),
+                if focused {
+                    c(0x444444, 1.)
+                } else {
+                    c(0xeeeeee, 0.73)
+                },
+                false,
+            );
+        }
+        if self.chevron || self.selected {
+            out.icon(
+                assets,
+                if self.selected { "check" } else { "right" },
+                Rect::new(
+                    self.rect.x + self.rect.w - 42.6,
+                    self.rect.y + (self.rect.h - 18.4) / 2.,
+                    18.4,
+                    18.4,
+                ),
+                if focused {
+                    c(0x444444, 1.)
+                } else {
+                    c(0xe4e4e4, 0.61)
+                },
+            );
+        }
+        let scrollable = !matches!(
+            self.target,
+            Target::UploadWallpaper
+                | Target::WallpaperCycle
+                | Target::WallpaperGradient
+                | Target::WidgetAdd
+                | Target::WidgetReset
+                | Target::Widget(2)
         );
+        out.control(self.target, self.rect, scrollable);
     }
-    let scrollable = !matches!(
-        row.target,
-        Target::UploadWallpaper
-            | Target::WallpaperCycle
-            | Target::WallpaperGradient
-            | Target::WidgetAdd
-            | Target::WidgetReset
-            | Target::Widget(2)
-    );
-    out.control(row.target, row.rect, scrollable);
 }
 
 fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -2676,21 +2693,10 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let city_lines = city.map_or(1, |city| assets.lines(city, style, 450.));
     let height = (34. + city_lines as f32 * 25.76).max(72.);
     let rect = Rect::new(640., 164.8 - s, 1120., height);
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WeatherLocation,
-            rect,
-            title: language.t("location"),
-            icon: Some("location"),
-            value: None,
-            description: None,
-            selected: false,
-            chevron: true,
-        },
-    );
+    Row::new(Target::WeatherLocation, rect, language.t("location"))
+        .icon(Some("location"))
+        .chevron(true)
+        .draw(out, state, assets);
     if let Some(city) = city {
         out.text(
             city,
@@ -2710,51 +2716,20 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
         );
     }
     let y = rect.y + height + 12.;
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WeatherTemperature,
-            rect: Rect::new(640., y, 1120., 72.),
-            title: language.t("temperature"),
-            icon: Some("thermometer"),
-            value: Some(config.unit.symbol()),
-            description: None,
-            selected: false,
-            chevron: true,
-        },
-    );
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WeatherStyle,
-            rect: Rect::new(640., y + 84., 1120., 72.),
-            title: language.t("weatherStyle"),
-            icon: Some("grid"),
-            value: Some(language.t(config.style.label_key())),
-            description: None,
-            selected: false,
-            chevron: true,
-        },
-    );
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WeatherSize,
-            rect: Rect::new(640., y + 168., 1120., 72.),
-            title: language.t("widgetSize"),
-            icon: Some("grid"),
-            value: Some(if config.small { "1 × 1" } else { "2 × 2" }),
-            description: None,
-            selected: false,
-            chevron: false,
-        },
-    );
+    Row::setting(Target::WeatherTemperature, y, language.t("temperature"))
+        .icon(Some("thermometer"))
+        .value(Some(config.unit.symbol()))
+        .chevron(true)
+        .draw(out, state, assets);
+    Row::setting(Target::WeatherStyle, y + 84., language.t("weatherStyle"))
+        .icon(Some("grid"))
+        .value(Some(language.t(config.style.label_key())))
+        .chevron(true)
+        .draw(out, state, assets);
+    Row::setting(Target::WeatherSize, y + 168., language.t("widgetSize"))
+        .icon(Some("grid"))
+        .value(Some(if config.small { "1 × 1" } else { "2 × 2" }))
+        .draw(out, state, assets);
 }
 
 fn weather_preview_checkmark(out: &mut Scene, assets: &Assets, row: Rect) {
@@ -2774,25 +2749,16 @@ fn weather_icon_settings(out: &mut Scene, state: &State, assets: &Assets) {
             1120.,
             200.,
         );
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::Choice(index),
-                rect,
-                title: if style == WeatherIconStyle::None {
-                    state.preferences.language.t("weatherStyleNoIcon")
-                } else {
-                    style.label()
-                },
-                icon: None,
-                value: None,
-                description: None,
-                selected: false,
-                chevron: false,
+        Row::new(
+            Target::Choice(index),
+            rect,
+            if style == WeatherIconStyle::None {
+                state.preferences.language.t("weatherStyleNoIcon")
+            } else {
+                style.label()
             },
-        );
+        )
+        .draw(out, state, assets);
         out.shape(
             Rect::new(1040., rect.y + 20., 700., rect.h - 40.),
             28.,
@@ -2857,21 +2823,15 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
     .into_iter()
     .enumerate()
     {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target,
-                rect: Rect::new(640., 164.8 + index as f32 * 84. - state.scroll, 1120., 72.),
-                title: language.t(title),
-                icon: Some(icon),
-                value: Some(value),
-                description: None,
-                selected: false,
-                chevron,
-            },
-        );
+        Row::setting(
+            target,
+            164.8 + index as f32 * 84. - state.scroll,
+            language.t(title),
+        )
+        .icon(Some(icon))
+        .value(Some(value))
+        .chevron(chevron)
+        .draw(out, state, assets);
     }
     for (index, style) in crate::model::WeatherStyle::ALL.into_iter().enumerate() {
         let rect = Rect::new(
@@ -2880,21 +2840,8 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
             1120.,
             200.,
         );
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::Choice(index),
-                rect,
-                title: language.t(style.label_key()),
-                icon: None,
-                value: None,
-                description: None,
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::new(Target::Choice(index), rect, language.t(style.label_key()))
+            .draw(out, state, assets);
         // A dark inset keeps the weather preview separate from the row's focus treatment.
         // Match the outer 48px corners with a 20px inset: 48 - 20 = 28.
         let preview = Rect::new(1040., rect.y + 20., 700., rect.h - 40.);
@@ -3032,21 +2979,10 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
             + assets.lines(&detail, text(15.2, 400, 0.), 1020.) as f32 * 22.8)
             .max(90.7);
         let rect = Rect::new(640., y, 1120., height);
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::WeatherResult(index),
-                rect,
-                title: &place.name,
-                icon: Some("location"),
-                value: None,
-                description: Some(&detail),
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::new(Target::WeatherResult(index), rect, &place.name)
+            .icon(Some("location"))
+            .description(Some(&detail))
+            .draw(out, state, assets);
         if state
             .preferences
             .weather_location
@@ -3374,26 +3310,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .into_iter()
                     .enumerate()
                     {
-                        row(
-                            out,
-                            state,
-                            assets,
-                            Row {
-                                target: Target::Setting(index),
-                                rect: Rect::new(
-                                    640.,
-                                    164.8 + position as f32 * 84. - s,
-                                    1120.,
-                                    72.,
-                                ),
-                                title: language.t(key),
-                                icon: Some(icon),
-                                value: Some(value),
-                                description: None,
-                                selected: false,
-                                chevron,
-                            },
-                        );
+                        Row::setting(
+                            Target::Setting(index),
+                            164.8 + position as f32 * 84. - s,
+                            language.t(key),
+                        )
+                        .icon(Some(icon))
+                        .value(Some(value))
+                        .chevron(chevron)
+                        .draw(out, state, assets);
                     }
                 }
                 Subpage::WidgetPosition(widget) => {
@@ -3627,21 +3552,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             } else {
                 None
             };
-            row(
-                out,
-                state,
-                assets,
-                Row {
-                    target: Target::Choice(index),
-                    rect: Rect::new(640., top + index as f32 * (h + 12.) - s, 1120., h),
-                    title,
-                    icon: icon.as_deref(),
-                    value: None,
-                    description,
-                    selected,
-                    chevron: false,
-                },
-            );
+            Row::new(
+                Target::Choice(index),
+                Rect::new(640., top + index as f32 * (h + 12.) - s, 1120., h),
+                title,
+            )
+            .icon(icon.as_deref())
+            .description(description)
+            .selected(selected)
+            .draw(out, state, assets);
         }
         if let Subpage::Input(id) = subpage {
             input_name_rows(out, state, assets, id, 164.8 + 3. * 102.7 + 16. - s);
@@ -3714,21 +3633,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             .into_iter()
             .enumerate()
             {
-                row(
-                    out,
-                    state,
-                    assets,
-                    Row {
-                        target: Target::Setting(index),
-                        rect: Rect::new(640., 164.8 + position as f32 * 84. - s, 1120., 72.),
-                        title: language.t(key),
-                        icon: Some(icon),
-                        value,
-                        description: None,
-                        selected: false,
-                        chevron,
-                    },
-                );
+                Row::setting(
+                    Target::Setting(index),
+                    164.8 + position as f32 * 84. - s,
+                    language.t(key),
+                )
+                .icon(Some(icon))
+                .value(value)
+                .chevron(chevron)
+                .draw(out, state, assets);
             }
         }
         1 => {
@@ -3749,73 +3662,51 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 + 111.6)
                 .ceil()
                 .min(520.);
-            row(
-                out,
-                state,
-                assets,
-                Row {
-                    target: Target::WallpaperCycle,
-                    rect: Rect::new(1760. - cycle_width, 164.8, cycle_width, 64.),
-                    title: cycle_label,
-                    icon: Some(if state.preferences.wallpaper_cycle {
-                        "refresh"
-                    } else {
-                        "refresh-off"
-                    }),
-                    value: Some(language.t(if state.preferences.wallpaper_cycle {
-                        "stateOn"
-                    } else {
-                        "stateOff"
-                    })),
-                    description: None,
-                    selected: false,
-                    chevron: false,
-                },
-            );
-            row(
-                out,
-                state,
-                assets,
-                Row {
-                    target: Target::WallpaperGradient,
-                    rect: Rect::new(
-                        1760. - cycle_width - 20. - gradient_width,
-                        164.8,
-                        gradient_width,
-                        64.,
-                    ),
-                    title: gradient_label,
-                    icon: Some(if state.preferences.wallpaper_gradient {
-                        "eye"
-                    } else {
-                        "eye-off"
-                    }),
-                    value: Some(language.t(gradient_value(&state.preferences))),
-                    description: None,
-                    selected: false,
-                    chevron: false,
-                },
-            );
-            row(
-                out,
-                state,
-                assets,
-                Row {
-                    target: Target::UploadWallpaper,
-                    rect: Rect::new(
-                        1760. - cycle_width - 40. - gradient_width - upload_width,
-                        164.8,
-                        upload_width,
-                        64.,
-                    ),
-                    title: upload_label,
-                    icon: Some("upload"),
-                    value: None,
-                    description: None,
-                    selected: false,
-                    chevron: false,
-                },
-            );
+            Row::new(
+                Target::WallpaperCycle,
+                Rect::new(1760. - cycle_width, 164.8, cycle_width, 64.),
+                cycle_label,
+            )
+            .icon(Some(if state.preferences.wallpaper_cycle {
+                "refresh"
+            } else {
+                "refresh-off"
+            }))
+            .value(Some(language.t(if state.preferences.wallpaper_cycle {
+                "stateOn"
+            } else {
+                "stateOff"
+            })))
+            .draw(out, state, assets);
+            Row::new(
+                Target::WallpaperGradient,
+                Rect::new(
+                    1760. - cycle_width - 20. - gradient_width,
+                    164.8,
+                    gradient_width,
+                    64.,
+                ),
+                gradient_label,
+            )
+            .icon(Some(if state.preferences.wallpaper_gradient {
+                "eye"
+            } else {
+                "eye-off"
+            }))
+            .value(Some(language.t(gradient_value(&state.preferences))))
+            .draw(out, state, assets);
+            Row::new(
+                Target::UploadWallpaper,
+                Rect::new(
+                    1760. - cycle_width - 40. - gradient_width - upload_width,
+                    164.8,
+                    upload_width,
+                    64.,
+                ),
+                upload_label,
+            )
+            .icon(Some("upload"))
+            .draw(out, state, assets);
             // Fixed actions sit above the gallery, without cutting off scrolling cards.
             let actions = out.draw.split_off(actions_start);
             for index in 0..state.background_count() {
@@ -3859,21 +3750,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 + 88.)
                 .ceil()
                 .min(320.);
-            row(
-                out,
-                state,
-                assets,
-                Row {
-                    target: Target::Widget(2),
-                    rect: Rect::new(640., 164.8, shortcuts_width, 64.),
-                    title: language.t("shortcuts"),
-                    icon: Some("sparkles"),
-                    value: None,
-                    description: None,
-                    selected: false,
-                    chevron: false,
-                },
-            );
+            Row::new(
+                Target::Widget(2),
+                Rect::new(640., 164.8, shortcuts_width, 64.),
+                language.t("shortcuts"),
+            )
+            .icon(Some("sparkles"))
+            .draw(out, state, assets);
             let actions = [
                 (Target::WidgetReset, "resetWidgets", "refresh"),
                 (Target::WidgetAdd, "addWidget", "grid"),
@@ -3886,21 +3769,9 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             });
             let mut x = 1760. - actions.iter().map(|(_, _, _, width)| width).sum::<f32>() - 20.;
             for (target, key, icon, width) in actions {
-                row(
-                    out,
-                    state,
-                    assets,
-                    Row {
-                        target,
-                        rect: Rect::new(x, 164.8, width, 64.),
-                        title: language.t(key),
-                        icon: Some(icon),
-                        value: None,
-                        description: None,
-                        selected: false,
-                        chevron: false,
-                    },
-                );
+                Row::new(target, Rect::new(x, 164.8, width, 64.), language.t(key))
+                    .icon(Some(icon))
+                    .draw(out, state, assets);
                 x += width + 20.;
             }
         }
@@ -3922,21 +3793,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             .into_iter()
             .enumerate()
             {
-                row(
-                    out,
-                    state,
-                    assets,
-                    Row {
-                        target,
-                        rect: Rect::new(640., 164.8 + position as f32 * 84. - s, 1120., 72.),
-                        title: language.t(key),
-                        icon: Some(icon),
-                        value: Some(language.t(if enabled { "stateOn" } else { "stateOff" })),
-                        description: None,
-                        selected: false,
-                        chevron: true,
-                    },
-                );
+                Row::setting(target, 164.8 + position as f32 * 84. - s, language.t(key))
+                    .icon(Some(icon))
+                    .value(Some(language.t(if enabled {
+                        "stateOn"
+                    } else {
+                        "stateOff"
+                    })))
+                    .chevron(true)
+                    .draw(out, state, assets);
             }
         }
         SYSTEM_SECTION => {
@@ -3958,29 +3823,21 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 c(0xeeeeee, 0.73),
                 false,
             );
-            row(
-                out,
-                state,
-                assets,
-                Row {
-                    target: if state.available_update.is_some() {
-                        Target::InstallUpdate
-                    } else {
-                        Target::CheckUpdates
-                    },
-                    rect: Rect::new(rect.x + 24., rect.y + 132., rect.w - 48., 64.),
-                    title: &update_value(state),
-                    icon: Some(if state.available_update.is_some() {
-                        "arrow"
-                    } else {
-                        "refresh"
-                    }),
-                    value: None,
-                    description: None,
-                    selected: false,
-                    chevron: false,
+            Row::new(
+                if state.available_update.is_some() {
+                    Target::InstallUpdate
+                } else {
+                    Target::CheckUpdates
                 },
-            );
+                Rect::new(rect.x + 24., rect.y + 132., rect.w - 48., 64.),
+                &update_value(state),
+            )
+            .icon(Some(if state.available_update.is_some() {
+                "arrow"
+            } else {
+                "refresh"
+            }))
+            .draw(out, state, assets);
             for (position, (index, title, icon, value, chevron)) in [
                 (
                     7,
@@ -4039,34 +3896,28 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             .into_iter()
             .enumerate()
             {
-                row(
-                    out,
-                    state,
-                    assets,
-                    Row {
-                        target: if index == 16 {
-                            Target::Attributions
-                        } else {
-                            Target::Setting(index)
-                        },
-                        rect: Rect::new(
-                            640.,
-                            408.8
-                                + position as f32 * 72.
-                                + if position > 0 { 16. } else { 0. }
-                                + if position > 5 { 16. } else { 0. }
-                                - s,
-                            1120.,
-                            60.,
-                        ),
-                        title,
-                        icon: Some(icon),
-                        value,
-                        description: None,
-                        selected: false,
-                        chevron,
+                Row::new(
+                    if index == 16 {
+                        Target::Attributions
+                    } else {
+                        Target::Setting(index)
                     },
-                );
+                    Rect::new(
+                        640.,
+                        408.8
+                            + position as f32 * 72.
+                            + if position > 0 { 16. } else { 0. }
+                            + if position > 5 { 16. } else { 0. }
+                            - s,
+                        1120.,
+                        60.,
+                    ),
+                    title,
+                )
+                .icon(Some(icon))
+                .value(value)
+                .chevron(chevron)
+                .draw(out, state, assets);
             }
             group_row_surfaces(&mut out.draw[start..]);
         }
@@ -4103,35 +3954,24 @@ fn inputs_settings(out: &mut Scene, state: &State, assets: &Assets) {
             .get(&input.id)
             .copied()
             .unwrap_or_default();
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::InputMode(input.id.clone()),
-                rect: Rect::new(640., 164.8 + index as f32 * 102.7 - s, 1120., 90.7),
-                title: state.preferences.input_title(input),
-                icon: Some(&format!(
-                    "input-{}",
-                    state
-                        .preferences
-                        .input_icon(&input.id)
-                        .unwrap_or_else(|| input_icon(input, state.preferences.input_name(input)))
-                )),
-                value: Some(language.t(match mode {
-                    InputMode::On => "stateOn",
-                    InputMode::Off => "stateOff",
-                    InputMode::Auto => "stateAuto",
-                })),
-                description: Some(&input_status(
-                    input,
-                    state.preferences.input_name(input).is_some(),
-                    language,
-                )),
-                selected: false,
-                chevron: true,
-            },
-        );
+        Row::new(
+            Target::InputMode(input.id.clone()),
+            Rect::new(640., 164.8 + index as f32 * 102.7 - s, 1120., 90.7),
+            state.preferences.input_title(input),
+        )
+        .icon(Some(&input_icon_asset(state, input)))
+        .value(Some(language.t(match mode {
+            InputMode::On => "stateOn",
+            InputMode::Off => "stateOff",
+            InputMode::Auto => "stateAuto",
+        })))
+        .description(Some(&input_status(
+            input,
+            state.preferences.input_name(input).is_some(),
+            language,
+        )))
+        .chevron(true)
+        .draw(out, state, assets);
     }
     let mut y = 164.8 + state.inventory.inputs.len() as f32 * 102.7 + 16. - s;
     if state.inventory.inputs.is_empty() {
@@ -4144,25 +3984,17 @@ fn inputs_settings(out: &mut Scene, state: &State, assets: &Assets) {
         );
         y += 36.;
     }
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::Setting(3),
-            rect: Rect::new(640., y, 1120., 72.),
-            title: if state.loading {
-                language.t("refreshNotice")
-            } else {
-                language.t("refreshInputs")
-            },
-            icon: Some("refresh"),
-            value: None,
-            description: None,
-            selected: false,
-            chevron: false,
+    Row::setting(
+        Target::Setting(3),
+        y,
+        if state.loading {
+            language.t("refreshNotice")
+        } else {
+            language.t("refreshInputs")
         },
-    );
+    )
+    .icon(Some("refresh"))
+    .draw(out, state, assets);
 }
 
 fn widget_position_settings(out: &mut Scene, state: &State, assets: &Assets, widget: HomeWidget) {
@@ -4354,37 +4186,24 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
         config.symbol.clone()
     };
     let (symbol, _) = assets.fit_line(&draft, text(18.4, 450, 0.), 170., 18.4);
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::MarketSymbol(kind),
-            rect: Rect::new(640., 164.8 - state.scroll, 1120., 72.),
-            title: language.t("marketSymbol"),
-            icon: Some("type"),
-            value: Some(&symbol),
-            description: None,
-            selected: false,
-            chevron: true,
-        },
-    );
+    Row::setting(
+        Target::MarketSymbol(kind),
+        164.8 - state.scroll,
+        language.t("marketSymbol"),
+    )
+    .icon(Some("type"))
+    .value(Some(&symbol))
+    .chevron(true)
+    .draw(out, state, assets);
     if kind.kind() == HomeWidget::Crypto {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::MarketCurrency,
-                rect: Rect::new(640., 248.8 - state.scroll, 1120., 72.),
-                title: language.t("marketCurrency"),
-                icon: Some("grid"),
-                value: Some(&config.currency),
-                description: None,
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::setting(
+            Target::MarketCurrency,
+            248.8 - state.scroll,
+            language.t("marketCurrency"),
+        )
+        .icon(Some("grid"))
+        .value(Some(&config.currency))
+        .draw(out, state, assets);
     }
     let crypto = kind.kind() == HomeWidget::Crypto;
     let top = if crypto { 352.8 } else { 268.8 } - state.scroll;
@@ -4468,21 +4287,14 @@ fn greeting_settings(out: &mut Scene, state: &State, assets: &Assets) {
     .into_iter()
     .enumerate()
     {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target,
-                rect: Rect::new(640., 164.8 + index as f32 * 84. - state.scroll, 1120., 72.),
-                title: language.t(title),
-                icon: None,
-                value: Some(value),
-                description: None,
-                selected: false,
-                chevron,
-            },
-        );
+        Row::setting(
+            target,
+            164.8 + index as f32 * 84. - state.scroll,
+            language.t(title),
+        )
+        .value(Some(value))
+        .chevron(chevron)
+        .draw(out, state, assets);
     }
 }
 
@@ -4511,21 +4323,14 @@ fn clock_settings(out: &mut Scene, state: &State, assets: &Assets) {
     .into_iter()
     .enumerate()
     {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target,
-                rect: Rect::new(640., 164.8 + index as f32 * 84. - state.scroll, 1120., 72.),
-                title: language.t(key),
-                icon: None,
-                value: Some(value),
-                description: None,
-                selected: false,
-                chevron: true,
-            },
-        );
+        Row::setting(
+            target,
+            164.8 + index as f32 * 84. - state.scroll,
+            language.t(key),
+        )
+        .value(Some(value))
+        .chevron(true)
+        .draw(out, state, assets);
     }
 }
 
@@ -4540,37 +4345,18 @@ fn input_name_rows(out: &mut Scene, state: &State, assets: &Assets, id: &str, y:
             .cloned()
             .unwrap_or_else(|| language.t("inputNameHint").into())
     };
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::InputRename,
-            rect: Rect::new(640., y, 1120., 90.7),
-            title: language.t("renameInput"),
-            icon: Some("type"),
-            value: None,
-            description: Some(&description),
-            selected: false,
-            chevron: false,
-        },
-    );
+    Row::new(
+        Target::InputRename,
+        Rect::new(640., y, 1120., 90.7),
+        language.t("renameInput"),
+    )
+    .icon(Some("type"))
+    .description(Some(&description))
+    .draw(out, state, assets);
     if custom.is_some() {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::InputNameReset,
-                rect: Rect::new(640., y + 102.7, 1120., 72.),
-                title: language.t("clearName"),
-                icon: Some("refresh"),
-                value: None,
-                description: None,
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::setting(Target::InputNameReset, y + 102.7, language.t("clearName"))
+            .icon(Some("refresh"))
+            .draw(out, state, assets);
     }
     let icon = state.preferences.input_icon(id);
     let label = icon
@@ -4590,26 +4376,15 @@ fn input_name_rows(out: &mut Scene, state: &State, assets: &Assets, id: &str, y:
                 .map(|input| input_icon(input, state.preferences.input_name(input)))
         })
         .unwrap_or("hdmi");
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::InputIcon,
-            rect: Rect::new(
-                640.,
-                y + if custom.is_some() { 186.7 } else { 102.7 },
-                1120.,
-                72.,
-            ),
-            title: language.t("inputIcon"),
-            icon: Some(&format!("input-{preview}")),
-            value: Some(language.t(label)),
-            description: None,
-            selected: false,
-            chevron: true,
-        },
-    );
+    Row::setting(
+        Target::InputIcon,
+        y + if custom.is_some() { 186.7 } else { 102.7 },
+        language.t("inputIcon"),
+    )
+    .icon(Some(&format!("input-{preview}")))
+    .value(Some(language.t(label)))
+    .chevron(true)
+    .draw(out, state, assets);
 }
 
 fn settings_surface(out: &mut Scene, rect: Rect, radius: f32) {
@@ -4619,64 +4394,44 @@ fn settings_surface(out: &mut Scene, rect: Rect, radius: f32) {
 fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let language = state.preferences.language;
     let s = state.scroll;
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WebAccessPair,
-            rect: Rect::new(640., 164.8 - s, 1120., 72.),
-            title: language.t("webAccessPair"),
-            icon: Some("arrow"),
-            value: None,
-            description: None,
-            selected: false,
-            chevron: false,
-        },
-    );
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::WebAccessToggle,
-            rect: Rect::new(640., 248.8 - s, 1120., 90.7),
-            title: language.t("webAccessToggle"),
-            icon: Some("globe"),
-            value: Some(language.t(if state.preferences.web_access {
-                "stateOn"
-            } else {
-                "stateOff"
-            })),
-            description: Some(language.t("webAccessToggleHint")),
-            selected: false,
-            chevron: false,
-        },
-    );
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::TvRemoteToggle,
-            rect: Rect::new(640., 351.5 - s, 1120., 90.7),
-            title: language.t("webTvRemote"),
-            icon: Some("remote-control"),
-            value: Some(language.t(if state.preferences.tv_remote {
-                match state.tv_remote {
-                    crate::tv_remote::Status::Confirm => "webTvRemoteConfirm",
-                    crate::tv_remote::Status::Denied => "webTvRemoteDenied",
-                    crate::tv_remote::Status::Unavailable => "webTvRemoteUnavailable",
-                    _ => "stateOn",
-                }
-            } else {
-                "stateOff"
-            })),
-            description: Some(language.t("webTvRemoteHint")),
-            selected: false,
-            chevron: false,
-        },
-    );
+    Row::setting(
+        Target::WebAccessPair,
+        164.8 - s,
+        language.t("webAccessPair"),
+    )
+    .icon(Some("arrow"))
+    .draw(out, state, assets);
+    Row::new(
+        Target::WebAccessToggle,
+        Rect::new(640., 248.8 - s, 1120., 90.7),
+        language.t("webAccessToggle"),
+    )
+    .icon(Some("globe"))
+    .value(Some(language.t(if state.preferences.web_access {
+        "stateOn"
+    } else {
+        "stateOff"
+    })))
+    .description(Some(language.t("webAccessToggleHint")))
+    .draw(out, state, assets);
+    Row::new(
+        Target::TvRemoteToggle,
+        Rect::new(640., 351.5 - s, 1120., 90.7),
+        language.t("webTvRemote"),
+    )
+    .icon(Some("remote-control"))
+    .value(Some(language.t(if state.preferences.tv_remote {
+        match state.tv_remote {
+            crate::tv_remote::Status::Confirm => "webTvRemoteConfirm",
+            crate::tv_remote::Status::Denied => "webTvRemoteDenied",
+            crate::tv_remote::Status::Unavailable => "webTvRemoteUnavailable",
+            _ => "stateOn",
+        }
+    } else {
+        "stateOff"
+    })))
+    .description(Some(language.t("webTvRemoteHint")))
+    .draw(out, state, assets);
     let timestamp = |seconds: u64| {
         let Ok(at) = OffsetDateTime::from_unix_timestamp(seconds as i64) else {
             return "?".to_owned();
@@ -4699,43 +4454,24 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
                 ),
             ],
         );
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::WebAccessDevice(device.id.clone()),
-                rect: Rect::new(640., 474.2 + index as f32 * 102.7 - s, 1120., 90.7),
-                title: &device.name,
-                icon: Some("circle-minus"),
-                value: Some(language.t("webRemove")),
-                description: Some(&details),
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::new(
+            Target::WebAccessDevice(device.id.clone()),
+            Rect::new(640., 474.2 + index as f32 * 102.7 - s, 1120., 90.7),
+            &device.name,
+        )
+        .icon(Some("circle-minus"))
+        .value(Some(language.t("webRemove")))
+        .description(Some(&details))
+        .draw(out, state, assets);
     }
     if !state.web_devices.is_empty() {
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::WebAccessRevokeAll,
-                rect: Rect::new(
-                    640.,
-                    486.2 + state.web_devices.len() as f32 * 102.7 - s,
-                    1120.,
-                    72.,
-                ),
-                title: language.t("webRevokeAll"),
-                icon: Some("circle-minus"),
-                value: None,
-                description: None,
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::setting(
+            Target::WebAccessRevokeAll,
+            486.2 + state.web_devices.len() as f32 * 102.7 - s,
+            language.t("webRevokeAll"),
+        )
+        .icon(Some("circle-minus"))
+        .draw(out, state, assets);
     }
 }
 
@@ -4745,21 +4481,14 @@ fn shortcut_settings(out: &mut Scene, state: &State, assets: &Assets) {
     for (index, tile) in tiles.iter().enumerate() {
         let description = format!("{} · {}", tile.method.label(), shorten(&tile.url));
         let y = 248.8 + index as f32 * 102.7 - state.scroll;
-        row(
-            out,
-            state,
-            assets,
-            Row {
-                target: Target::Tile(tile.id.clone()),
-                rect: Rect::new(640., y, 1120., 90.7),
-                title: &tile.title,
-                icon: Some(tile.icon()),
-                value: None,
-                description: Some(&description),
-                selected: false,
-                chevron: false,
-            },
-        );
+        Row::new(
+            Target::Tile(tile.id.clone()),
+            Rect::new(640., y, 1120., 90.7),
+            &tile.title,
+        )
+        .icon(Some(tile.icon()))
+        .description(Some(&description))
+        .draw(out, state, assets);
     }
     if tiles.is_empty() {
         let rect = Rect::new(640., 248.8 - state.scroll, 1120., 220.);
@@ -4785,21 +4514,13 @@ fn shortcut_settings(out: &mut Scene, state: &State, assets: &Assets) {
             true,
         );
     }
-    row(
-        out,
-        state,
-        assets,
-        Row {
-            target: Target::TileEditor,
-            rect: Rect::new(640., 164.8 - state.scroll, 1120., 72.),
-            title: language.t("configure"),
-            icon: Some("settings"),
-            value: None,
-            description: None,
-            selected: false,
-            chevron: false,
-        },
-    );
+    Row::setting(
+        Target::TileEditor,
+        164.8 - state.scroll,
+        language.t("configure"),
+    )
+    .icon(Some("settings"))
+    .draw(out, state, assets);
 }
 
 /// URLs have no break opportunities, so long ones are cut to a single line.
@@ -4811,6 +4532,14 @@ fn shorten(text: &str) -> String {
     } else {
         format!("{}…", text.chars().take(MAX - 1).collect::<String>())
     }
+}
+
+fn input_icon_asset(state: &State, input: &Input) -> String {
+    let prefs = &state.preferences;
+    let icon = prefs
+        .input_icon(&input.id)
+        .unwrap_or_else(|| input_icon(input, prefs.input_name(input)));
+    format!("input-{icon}")
 }
 
 /// A custom name such as "PS5" can choose the icon; otherwise the TV's label.
@@ -5486,7 +5215,6 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
-            TextField::Apps => language.t("findApp"),
         },
         Rect::new(389., 324., 1000., 44.),
         text(37.6, 500, -0.055).leading(1.1),

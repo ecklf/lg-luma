@@ -93,7 +93,7 @@ including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation i
 | Command                   | Purpose                                                    |
 | ------------------------- | ---------------------------------------------------------- |
 | `pnpm dev [--options]`    | Run the desktop preview                                    |
-| `pnpm assets [--4k]`      | Prepare fonts, vector artwork and raster backgrounds       |
+| `pnpm assets`             | Prepare fonts, vector artwork and raster backgrounds       |
 | `pnpm screenshots`        | Capture native Home, Apps, General and Inputs into `docs/` |
 | `pnpm assets:vector`      | Recompile bundled SVG icon/logo meshes                     |
 | `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed         |
@@ -975,7 +975,7 @@ and the [UK streaming catalogue](https://github.com/tjeffree/webOS-Streaming-Agg
 These sources do not establish that every alias is available on every region/firmware combination.
 
 Every curated logo has an app in `demo_inventory()`, including all 27 expanded streaming/music
-brands. Open them with `pnpm dev --script apps`, then scroll or search the Apps grid. A unit check
+brands. Open them with `pnpm dev --script apps`, then scroll the Apps grid. A unit check
 keeps the SVG directory, curated catalogue and demo inventory aligned. `pnpm test:brands` renders
 every card through the actual desktop renderer and writes `.build/brands-gallery.png` for visual
 review. Like the other smoke scripts, it uses isolated preferences and no TV or real weather API.
@@ -1020,22 +1020,14 @@ calls and missing/failed artwork/glyphs. Idle screens draw on demand; VSync pace
 
 ### Rendering requests and captures
 
-The shipping default requests 1920×1080 and retains a 1920×1080 logical layout. Drawable-aware
-vector coverage follows the actual SDL framebuffer. `--resolution 4k` is an **experimental**
-native surface request, not a guaranteed panel-output mode. The TV compositor can constrain or
-rescale it. A 4K screenshot or drawable alone does not prove 1:1 panel presentation.
+The TV uses SDL desktop fullscreen with a 1920×1080 logical layout. The resizable desktop
+preview starts at 1280×720. Vector coverage and glyph snapping follow the actual drawable
+pixel density. `--screenshot` renders a separate 1920×1080 PNG regardless of window size.
 
 ```sh
-pnpm dev --resolution 4k --profile-frames 180 --diagnostics .build/profile.json
-pnpm dev --script 'home,down' --frames 90 --capture-scale 2 --screenshot .build/home-4k.png
+pnpm dev --profile-frames 180 --diagnostics .build/profile.json
+pnpm dev --script 'home,down' --frames 90 --screenshot .build/home.png
 ```
-
-`--resolution` also accepts `1080p` or `WIDTHxHEIGHT`. Explicit TV requests use a borderless
-window, avoiding SDL desktop-fullscreen overriding the dimensions. `--capture-scale 2` uses a
-separate 3840×2160 offscreen target and leaves the actual window unchanged. Font/vector geometry
-uses that target's physical coverage rather than enlarging a 1080p image. Optional `@2x` wallpaper
-images need both `pnpm assets --4k` and `node tools/package.mjs --4k`; default packages exclude
-them even if they remain in an old cache. Source photographic detail still limits sharpness.
 
 ### 4K TV investigation
 
@@ -1101,7 +1093,7 @@ for Luma; bypassing the browser does not by itself reconfigure LG's graphics out
 `--profile-frames N` forces redraws and measures swap-to-swap intervals after ten warmup
 presentations. Hidden windows pause profiling. Capture stalls are excluded. CPU submission is
 not a GPU timestamp, and `--frames` counts event-loop iterations, not presentation rate.
-Inspect `window`, `drawable`, `drawable_is_4k`, `last_presented`, `capture` and `profile` in JSON.
+Inspect `window`, `drawable`, `last_presented`, `capture` and `profile` in JSON.
 Do not infer 60 fps from a successful VSync request; measure actual TV pacing and transitions.
 `LUMA_PROFILE_SKIP=wallpaper,image,app,shape,gradient,shadow,text` (or `all`) leaves those draws
 out, to find which part of a scene costs GPU time. On an LG webOS 5 TV (Mali-TDVX) the cost
@@ -1419,7 +1411,7 @@ pnpm dev --test-extra-apps 120
 
 On the TV, add `--test-extra-apps 120` after the JSON argument in the jailed command above.
 This explicitly appends up to 300 labeled non-launchable cards to a successful real inventory,
-using its apps as artwork/category templates. It uses `scroll-preview-preferences.json`,
+using its apps as artwork templates. It uses `scroll-preview-preferences.json`,
 initialized from normal choices once. Favoriting test cards exercises long Home strips without
 changing normal favorites. Ctrl+C then a normal launch restores real inventory/preferences.
 The placeholder cards are never a fallback for an inventory failure.

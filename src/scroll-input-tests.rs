@@ -186,7 +186,7 @@ fn remote_navigation_recovers_missing_symbols_and_preserves_existing_keymaps() {
                 ..
             }
         ));
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
     }
     assert_eq!(
         state.focus,

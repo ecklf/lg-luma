@@ -192,7 +192,6 @@ pub struct RenderStats {
     pub vector_meshes: usize,
     pub vector_bytes: usize,
     pub vector_triangles: usize,
-    pub high_resolution_wallpaper: bool,
     pub draw_calls: usize,
     pub cpu_submission_ms: f64,
     /// Share of the drawable redrawn in the last frame (1 without partial redraw).
@@ -229,7 +228,6 @@ impl RenderStats {
             vector_meshes: 0,
             vector_bytes: 0,
             vector_triangles: 0,
-            high_resolution_wallpaper: false,
             draw_calls: 0,
             cpu_submission_ms: 0.,
             redrawn_fraction: 1.,
@@ -320,6 +318,25 @@ unsafe fn uniform_location(program: GLuint, name: *const std::ffi::c_char) -> GL
             .entry((program, name as usize))
             .or_insert_with(|| unsafe { gl::GetUniformLocation(program, name) })
     })
+}
+
+// The paint vertex layout is shared by the VAO, startup pass and GLES fallback.
+unsafe fn bind_paint_attributes() {
+    unsafe {
+        let mut offset = 0;
+        for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
+            gl::EnableVertexAttribArray(index as u32);
+            gl::VertexAttribPointer(
+                index as u32,
+                size,
+                gl::FLOAT,
+                gl::FALSE,
+                56,
+                (offset * size_of::<f32>()) as *const _,
+            );
+            offset += size as usize;
+        }
+    }
 }
 
 fn full_screen(rect: &Rect) -> bool {
@@ -562,7 +579,6 @@ pub struct Renderer {
     pending_shadows: Vec<(Rect, f32, f32)>,
     preparing_shadow: bool,
     vectors: HashMap<String, Option<vector::Mesh>>,
-    artwork_variants: HashMap<String, String>,
     vertices: Vec<f32>,
     batches: Vec<Batch>,
     clip: Option<Rect>,
@@ -726,19 +742,7 @@ impl Renderer {
                 gl::GenVertexArrays(1, &mut paint_array);
                 gl::BindVertexArray(paint_array);
                 gl::BindBuffer(gl::ARRAY_BUFFER, buffer);
-                let mut offset = 0;
-                for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
-                    gl::EnableVertexAttribArray(index as u32);
-                    gl::VertexAttribPointer(
-                        index as u32,
-                        size,
-                        gl::FLOAT,
-                        gl::FALSE,
-                        56,
-                        (offset * size_of::<f32>()) as *const _,
-                    );
-                    offset += size as usize;
-                }
+                bind_paint_attributes();
                 gl::BindVertexArray(vao);
             }
             gl::Enable(gl::BLEND);
@@ -781,7 +785,6 @@ impl Renderer {
             pending_shadows: Vec::new(),
             preparing_shadow: false,
             vectors: HashMap::new(),
-            artwork_variants: HashMap::new(),
             vertices: Vec::with_capacity(65536),
             batches: Vec::new(),
             clip: None,
@@ -1235,19 +1238,7 @@ impl Renderer {
                     quad.as_ptr().cast(),
                     gl::STATIC_DRAW,
                 );
-                let mut offset = 0;
-                for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
-                    gl::EnableVertexAttribArray(index as u32);
-                    gl::VertexAttribPointer(
-                        index as u32,
-                        size,
-                        gl::FLOAT,
-                        gl::FALSE,
-                        56,
-                        (offset * size_of::<f32>()) as *const _,
-                    );
-                    offset += size as usize;
-                }
+                bind_paint_attributes();
                 gl::DrawArrays(gl::TRIANGLES, 0, 6);
                 gl::DeleteBuffers(1, &buffer);
                 gl::Enable(gl::BLEND);
@@ -1848,54 +1839,24 @@ impl Renderer {
             self.vector_image(path, rect, contain, tint);
             return;
         }
-        let path = if self.stats.viewport.scale > 1.
-            && self.info.max_texture_size >= 3840
-            && Path::new(path)
-                .parent()
-                .and_then(Path::file_name)
-                .is_some_and(|p| p == "wallpapers")
-        {
-            self.artwork_variants
-                .entry(path.into())
-                .or_insert_with(|| {
-                    let original = Path::new(path);
-                    let variant = original.with_file_name(format!(
-                        "{}@2x.jpg",
-                        original.file_stem().unwrap_or_default().to_string_lossy()
-                    ));
-                    if variant.is_file() {
-                        variant.to_string_lossy().into_owned()
-                    } else {
-                        path.into()
-                    }
-                })
-                .clone()
-        } else {
-            path.into()
-        };
-        if path.ends_with("@2x.jpg") {
-            self.stats.high_resolution_wallpaper = true;
-        }
         let frame = self.frame;
-        let started = Instant::now();
-        let loaded = !self.textures.contains_key(&path);
-        let entry = self.textures.entry(path.clone()).or_insert_with(|| {
-            let decoded = match crate::preload::take(&path) {
+        if !self.textures.contains_key(path) {
+            let started = Instant::now();
+            let decoded = match crate::preload::take(path) {
                 Some(Some(image)) => Ok(image),
-                Some(None) | None => image::open(&path).map(image::DynamicImage::into_rgba8),
+                Some(None) | None => image::open(path).map(image::DynamicImage::into_rgba8),
             };
-            match decoded {
+            let image = match decoded {
                 Ok(image) => Some(texture(image.width(), image.height(), image.as_raw())),
                 Err(error) => {
                     eprintln!("Artwork {path}: {error}");
                     None
                 }
-            }
-        });
-        if loaded {
+            };
+            self.textures.insert(path.to_owned(), image);
             self.stats.image_load_ms += started.elapsed().as_secs_f64() * 1000.;
         }
-        let Some(texture) = entry else {
+        let Some(Some(texture)) = self.textures.get_mut(path) else {
             self.stats.missing_images += 1;
             return;
         };
@@ -2548,19 +2509,7 @@ impl Renderer {
                         if !paint_bound {
                             mesh_state.program = 0;
                             gl::BindBuffer(gl::ARRAY_BUFFER, self.buffer);
-                            let mut offset = 0;
-                            for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
-                                gl::EnableVertexAttribArray(index as u32);
-                                gl::VertexAttribPointer(
-                                    index as u32,
-                                    size,
-                                    gl::FLOAT,
-                                    gl::FALSE,
-                                    56,
-                                    (offset * size_of::<f32>()) as *const _,
-                                );
-                                offset += size as usize;
-                            }
+                            bind_paint_attributes();
                             paint_bound = true;
                         }
                         if bound_texture != *texture {
@@ -2795,12 +2744,8 @@ impl Renderer {
     }
 
     /// Capture the authored TV surface, independent of desktop HiDPI/window limits.
-    pub fn capture(
-        &mut self,
-        commands: &[Draw],
-        path: &Path,
-        size: Size,
-    ) -> Result<RenderStats, String> {
+    pub fn capture(&mut self, commands: &[Draw], path: &Path) -> Result<RenderStats, String> {
+        let size = Size::HD;
         self.offscreen(commands, size, |renderer| {
             renderer.screenshot(path, size.width, size.height)
         })

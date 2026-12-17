@@ -29,11 +29,7 @@ fn usb_storage_has_native_controls_icons_and_launches_without_counting_app_usage
             .iter()
             .any(|draw| matches!(draw, Draw::Text(value, ..) if value == "Movies"))
     );
-    assert!(
-        controls(&state)
-            .iter()
-            .any(|control| control.target == Target::Input(id.clone()))
-    );
+    assert!(state.has_control(&Target::Input(id.clone())));
     state.focus = Target::Input(id.clone());
     assert_eq!(state.activate(), vec![Effect::Launch(id.clone())]);
     assert!(state.record_app_launch(&id).is_empty());
@@ -109,12 +105,12 @@ fn remote_input_icon_picker_saves_resets_and_restores_its_parent() {
         state.activate();
         state.focus = Target::InputMode(id.clone());
         state.activate();
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         assert_eq!(state.focus, Target::InputRename);
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         if renamed {
             assert_eq!(state.focus, Target::InputNameReset);
-            state.direction(Direction::Down, &controls(&state));
+            state.navigate(Direction::Down);
         }
         assert_eq!(state.focus, Target::InputIcon);
         state.activate();
@@ -128,7 +124,7 @@ fn remote_input_icon_picker_saves_resets_and_restores_its_parent() {
             INPUT_ICONS.len() + 1
         );
         for index in 1..=INPUT_ICONS.len() {
-            state.direction(Direction::Down, &controls(&state));
+            state.navigate(Direction::Down);
             assert_eq!(state.focus, Target::Choice(index));
         }
         state.reveal_focus(&controls(&state));
@@ -322,12 +318,7 @@ fn input_icon_optical_sizes_preserve_centering_label_gap_and_pill_padding() {
     for (icon, _) in INPUT_ICONS {
         state.preferences.set_input_icon(&id, icon);
         let rendered = scene(&state);
-        let pill = rendered
-            .controls
-            .iter()
-            .find(|control| control.target == Target::Input(id.clone()))
-            .unwrap()
-            .rect;
+        let pill = rendered.require_control(&Target::Input(id.clone())).rect;
         let artwork = rendered
             .draw
             .iter()

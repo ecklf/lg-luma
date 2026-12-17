@@ -24,7 +24,6 @@ const configuration = {
   language: 'en',
   background: 'midnight',
   clock_hour_24: false,
-  show_home_names: false,
   show_weather: true,
   weather_location: {
     name: 'Vienna',
@@ -225,8 +224,6 @@ try {
       ...(name === 'update-card' ? ['--test-update-version', '99.0.0'] : []),
       '--frames',
       '90',
-      '--capture-scale',
-      '1',
       '--screenshot',
       path.join(docs, `${name}.png`),
     ]);

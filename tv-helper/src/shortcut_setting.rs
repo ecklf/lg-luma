@@ -577,6 +577,7 @@ mod tests {
 
     #[test]
     fn shortcut_setting_changes_rolls_back_restarts_and_delegates() {
+        let _no_spawn = crate::tests::PROCESS_SPAWN.read().unwrap();
         let host = Host {
             root: PathBuf::from(format!("/tmp/luma-test-{}", std::process::id())),
             starts: RefCell::new(vec![]),

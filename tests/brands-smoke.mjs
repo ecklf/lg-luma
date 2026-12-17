@@ -49,7 +49,6 @@ try {
       JSON.stringify({
         reduced_motion: true,
         show_weather: false,
-        show_app_names: true,
         favorites: [app.id],
       }),
     );
@@ -62,8 +61,6 @@ try {
       '18',
       '--screenshot',
       screenshot,
-      '--capture-scale',
-      '1',
       '--dump-state',
       dump,
       '--diagnostics',
