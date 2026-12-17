@@ -1,0 +1,145 @@
+name: PR Comments
+
+on:
+  workflow_run:
+    workflows: [PR Test IPK, Changeset PR Status]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: pr-comments-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      # Default-branch code only. Never check out the PR, download its artifacts
+      # or insert PR-controlled Markdown into a bot comment.
+      - name: Create or update the PR comment
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const ipk = run.path === '.github/workflows/pr-test-ipk.yml';
+            if (!ipk && run.path !== '.github/workflows/changeset-status.yml') return;
+            const { head_repository: repo, head_branch: branch, head_sha: sha } = run;
+            if (!repo || !branch) return;
+            // Fork workflow runs often have an empty pull_requests array. Resolve
+            // them by the actual head repository, branch and commit, not a PR input.
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', head: `${repo.owner.login}:${branch}`,
+            });
+            const matches = pulls.filter(pr =>
+              pr.head.repo?.id === repo.id && pr.head.ref === branch && pr.head.sha === sha &&
+              (!run.pull_requests?.length || run.pull_requests.some(p => p.number === pr.number))
+            );
+            if (matches.length !== 1) return core.info('No unique current PR for this run.');
+            const pull_number = matches[0].number;
+            if (!ipk && (run.conclusion !== 'success' ||
+                (branch === 'changeset-release/main' && repo.id === context.payload.repository.id))) return;
+            const marker = ipk ? '<!-- luma-pr-test-ipk -->' : '<!-- changesets-action-pr-comment:luma-changeset-status -->';
+            const repositoryUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`;
+            const runUrl = `${repositoryUrl}/actions/runs/${run.id}`;
+            const artifactName = `luma-pr-${pull_number}-${sha}`;
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              ...context.repo, run_id: run.id, per_page: 100,
+            });
+            let status;
+
+            if (!ipk) {
+              const types = ['major', 'minor', 'patch', 'none', 'unknown'].filter(type =>
+                artifacts.some(item => item.name === `changeset-${sha}-${type}` && !item.expired)
+              );
+              if (types.length !== 1) return core.info('Missing or ambiguous changeset status.');
+              const [type] = types;
+              status = [
+                type === 'none' ? '**No release changeset found.** This PR does not request a version bump.' :
+                  type === 'unknown' ? 'Check the Changesets report for the requested release.' :
+                  `Requested release for **lg-luma**: **${type}**.`,
+                '',
+                'For code or behavior changes, run `pnpm changeset`, select `lg-luma` and commit the generated `.changeset/*.md` file.',
+                '',
+                '- **patch** for backward-compatible fixes.',
+                '- **minor** for backward-compatible features.',
+                '- **major** for breaking changes.',
+                '',
+                'This comment is informational. Documentation and maintenance changes can omit a changeset. Releases are queued in the Version Packages PR and publish only after it merges and CI passes.',
+              ].join('\n');
+            } else if (run.conclusion === 'success') {
+              const artifact = artifacts.find(item => item.name === artifactName && !item.expired);
+              if (!artifact) {
+                throw new Error(`Successful build did not upload ${artifactName}.`);
+              }
+              const downloadUrl = `${runUrl}/artifacts/${artifact.id}`;
+              status = [
+                `**[Download test IPK + SHA-256 checksum](${downloadUrl})**`,
+                '',
+                'This package is built from PR code, including contributions from forks. Install it only if you trust the changes.',
+                'Sign in to GitHub to download the ZIP, then extract the `.ipk` and `sha256sums`.',
+                'Artifacts are retained for 14 days. This test package uses the normal `com.ecklf.luma` app ID and replaces an existing Luma installation.',
+                '',
+                '### Manual installation over SSH',
+                '',
+                'On your computer, open a terminal in the extracted folder and replace `TV_IP` with your TV’s IP address:',
+                '',
+                '```sh',
+                'scp -O com.ecklf.luma_*_arm.ipk root@TV_IP:/tmp/luma.ipk',
+                'ssh root@TV_IP',
+                '```',
+                '',
+                'Then run in the TV’s root shell:',
+                '',
+                '```sh',
+                'luna-send -i luna://com.webos.appInstallService/dev/install \\',
+                '  \'{"id":"com.ecklf.luma","ipkUrl":"/tmp/luma.ipk","subscribe":true}\'',
+                '```',
+                '',
+                'Once installation reports success, press **Ctrl+C** to exit the subscription.',
+              ].join('\n');
+            } else {
+              status = `Test IPK build **${run.conclusion}**. See the [workflow run](${runUrl}) for details. No test download is available for this run.`;
+            }
+
+            const body = [
+              marker,
+              ipk ? '## Luma test IPK' : '## Changeset status',
+              '',
+              `**Commit:** [\`${sha}\`](${repositoryUrl}/commit/${sha})`,
+              `**Run:** [#${run.run_number}](${runUrl}) (attempt ${run.run_attempt})`,
+              '',
+              status,
+            ].join('\n');
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: pull_number,
+              per_page: 100,
+            });
+            const existing = comments.find(comment =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker)
+            );
+
+            // A superseded run must never replace the download for a newer commit.
+            const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number });
+            if (pull.state !== 'open' || pull.head.sha !== sha || pull.head.repo?.id !== repo.id || pull.head.ref !== branch) {
+              core.info('PR closed or head changed; leaving the comment untouched.');
+              return;
+            }
+            if (existing) {
+              await github.rest.issues.updateComment({
+                ...context.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: pull_number,
+                body,
+              });
+            }

@@ -112,7 +112,9 @@ mocked desktop rendering, SDK setup, ARM cross-build, actual IPK verification/ch
 artifacts and guarded publication. Keep existing published-version/draft/tag-commit checks.
 `.github/workflows/changeset-status.yml` maintains an informational changeset status comment on
 PRs, including forks, with semantic-version guidance for code changes. It skips the generated
-version PR. Its `pull_request_target` jobs must not install dependencies or run code from the PR.
+version PR. Keep `changeset-status.yml` and `pr-test-ipk.yml` read-only. Only the default-branch
+`pr-comments.yml` workflow writes comments. Its `workflow_run` job must never check out PR code,
+download artifacts or post PR-supplied Markdown.
 `.github/workflows/release-pr.yml` maintains the Changesets version PR and dispatches its CI
 checks with the built-in token. Only a merged `changeset-release/main` PR with a version increase
 can publish after the main-branch CI build passes. Ordinary PRs, other merges and manual CI runs
