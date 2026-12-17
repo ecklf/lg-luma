@@ -203,7 +203,7 @@ fn readings_understand_nested_and_flat_volume_answers() {
 fn accept(listener: &TcpListener) -> (std::net::TcpStream, BufReader<std::net::TcpStream>) {
     let (stream, _) = listener.accept().unwrap();
     let mut reader = BufReader::new(stream.try_clone().unwrap());
-    expect_native_origin(&mut reader, "http://localhost");
+    expect_native_origin(&mut reader, Some("http://localhost"));
     let mut writer = stream.try_clone().unwrap();
     writer
         .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
@@ -211,9 +211,8 @@ fn accept(listener: &TcpListener) -> (std::net::TcpStream, BufReader<std::net::T
     (stream, reader)
 }
 
-/// Require the explicit local origin on control and pointer upgrades, including TLS.
-/// The C5/webOS 26 gateway rejects null origins from local clients.
-fn expect_native_origin(reader: &mut impl BufRead, expected: &str) {
+/// Check the exact header count too: omission is different from an empty origin.
+fn expect_native_origin(reader: &mut impl BufRead, expected: Option<&str>) {
     let mut origins = Vec::new();
     loop {
         let mut line = String::new();
@@ -225,7 +224,13 @@ fn expect_native_origin(reader: &mut impl BufRead, expected: &str) {
             origins.push(line);
         }
     }
-    assert_eq!(origins, [format!("Origin: {expected}\r\n")]);
+    assert_eq!(
+        origins,
+        expected
+            .into_iter()
+            .map(|value| format!("Origin: {value}\r\n"))
+            .collect::<Vec<_>>()
+    );
 }
 
 /// One masked client frame, as text.
@@ -289,7 +294,7 @@ fn tls_config(protocol: &'static rustls::SupportedProtocolVersion) -> Arc<rustls
 fn accept_tls(
     listener: &TcpListener,
     config: Arc<rustls::ServerConfig>,
-    origin: &str,
+    origin: Option<&str>,
 ) -> BufReader<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>> {
     let (stream, _) = listener.accept().unwrap();
     stream.set_read_timeout(Some(TIMEOUT)).unwrap();
@@ -309,9 +314,10 @@ fn accept_tls(
 #[test]
 fn secure_remote_prompts_registers_and_controls_over_both_tls_versions() {
     for (protocol, origin) in [
-        (&rustls::version::TLS13, "http://localhost"),
-        (&rustls::version::TLS12, "http://localhost"),
-        (&rustls::version::TLS12, "file://"),
+        (&rustls::version::TLS13, Some("http://localhost")),
+        (&rustls::version::TLS12, Some("http://localhost")),
+        (&rustls::version::TLS12, Some("file://")),
+        (&rustls::version::TLS13, None),
     ] {
         let (listener, address, key) = fake_tv();
         let endpoints = Box::leak(Box::new([Endpoint {
@@ -320,8 +326,11 @@ fn secure_remote_prompts_registers_and_controls_over_both_tls_versions() {
         }]));
         let config = tls_config(protocol);
         let tv = thread::spawn(move || {
-            if origin == "file://" {
-                let mut rejected = accept_tls(&listener, config.clone(), "http://localhost");
+            for attempt in [Some("http://localhost"), Some("file://")] {
+                if attempt == origin {
+                    break;
+                }
+                let mut rejected = accept_tls(&listener, config.clone(), attempt);
                 assert_eq!(receive(&mut rejected)["type"], "register");
                 rejected
                     .get_mut()
@@ -454,7 +463,7 @@ fn denied_secure_pairing_never_retries_on_the_plain_port() {
         let mut control = accept_tls(
             &listener,
             tls_config(&rustls::version::TLS13),
-            "http://localhost",
+            Some("http://localhost"),
         );
         assert_eq!(receive(&mut control)["type"], "register");
         reply(
@@ -498,6 +507,41 @@ fn next_status(service: &Service) -> Status {
         .receiver
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("status")
+}
+
+#[test]
+fn repeated_origin_rejection_is_bounded_and_reports_the_actual_attempts() {
+    let (listener, address, key) = fake_tv();
+    std::fs::write(&key, "saved-key").unwrap();
+    let tv = thread::spawn(move || {
+        for expected in [Some("http://localhost"), Some("file://"), None] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            expect_native_origin(&mut reader, expected);
+            stream
+                .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+                .unwrap();
+            assert_eq!(receive(&mut reader)["payload"]["client-key"], "saved-key");
+            stream.write_all(b"\x88\x10\x03\xf0invalid origin").unwrap();
+        }
+        listener
+    });
+    let mut service = Service::at(address, key.clone(), true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Unavailable);
+    let detail = service.diagnostic().unwrap();
+    assert!(detail.contains(&format!("ws://{address}: registration read")));
+    assert!(detail.contains("1008: invalid origin"));
+    assert!(detail.contains("Origin tried: http://localhost, file://, omitted"));
+    assert!(!detail.contains("saved-key"));
+    assert_eq!(std::fs::read_to_string(&key).unwrap(), "saved-key");
+    let _ = std::fs::remove_file(key);
+    let listener = tv.join().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 
 #[test]

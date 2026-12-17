@@ -1793,10 +1793,12 @@ native on-device client. The gateway source supplied from an LG C5 running webOS
 allows HTTP(S) localhost origins but blocks `Origin: null` from local clients; an absent header
 also produced `1008: invalid origin` on that TV. This does not replace SSAP registration or the
 owner's Allow prompt. Compatibility with the source policy is not proof of successful TV pairing.
-If the gateway closes with `1008: invalid origin` before any registration reply, retry once
-with `Origin: file://` on the same loopback transport. Use the accepted origin for the pointer
-socket too. A prompt or denial stops fallback. Test both paths with mock gateways and verify
-the Allow prompt on affected firmware.
+If the gateway closes with `1008: invalid origin` before any registration reply, retry with
+`Origin: file://`, then omit the header as a native WebSocket client if the same rejection
+recurs. Each mode is tried once per loopback transport per connection attempt. Use the accepted
+mode for the pointer socket too. A prompt or denial stops fallback. Registration read errors
+list the modes attempted. When testing a manually installed update with executable Home takeover,
+cold boot the TV so the bind mount picks up the new executable before checking the Allow prompt.
 The user-facing switches are **Remote Access** and **Full Control** on both native and companion
 settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
 top-right information dialog shows a bounded diagnostic with connection/registration/pointer

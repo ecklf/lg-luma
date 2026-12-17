@@ -470,6 +470,27 @@ struct Session {
 enum LocalOrigin {
     Localhost,
     File,
+    Native,
+}
+
+impl LocalOrigin {
+    fn header(self) -> &'static str {
+        match self {
+            Self::Localhost => "Origin: http://localhost\r\n",
+            Self::File => "Origin: file://\r\n",
+            // Native WebSocket clients have no browser origin. An absent
+            // header is distinct from an empty header or `Origin: null`.
+            Self::Native => "",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Localhost => "http://localhost",
+            Self::File => "file://",
+            Self::Native => "omitted",
+        }
+    }
 }
 
 impl Session {
@@ -513,23 +534,33 @@ impl Session {
                 .map_err(|e| e.to_string())?;
             Ok(socket)
         };
+        // webOS 26 can require localhost. Other gateways reject browser
+        // origins. Only retry an exact origin close before any SSAP reply.
         let mut origin = LocalOrigin::Localhost;
+        let mut fallbacks = [LocalOrigin::File, LocalOrigin::Native].into_iter();
+        let mut attempted = vec![origin.label()];
         let mut control = start(origin)?;
         let mut first_reply = true;
         loop {
             let text = match control.read_text() {
                 Ok(text) => text,
-                // Retry only an explicit origin rejection before any SSAP reply.
-                // Never repeat a prompt or switch transports for this retry.
-                Err(ReadError::InvalidOrigin)
-                    if first_reply && matches!(origin, LocalOrigin::Localhost) =>
-                {
-                    drop(control);
-                    origin = LocalOrigin::File;
-                    control = start(origin)?;
-                    continue;
+                Err(error) => {
+                    if first_reply
+                        && matches!(error, ReadError::InvalidOrigin)
+                        && let Some(next) = fallbacks.next()
+                    {
+                        drop(control);
+                        origin = next;
+                        attempted.push(origin.label());
+                        control = start(origin)?;
+                        continue;
+                    }
+                    return Err(format!(
+                        "registration read: {error} (Origin tried: {})",
+                        attempted.join(", ")
+                    )
+                    .into());
                 }
-                Err(error) => return Err(format!("registration read: {error}").into()),
             };
             first_reply = false;
             let message: serde_json::Value = serde_json::from_str(&text)
@@ -754,15 +785,10 @@ impl Socket {
         let mut socket = Self {
             reader: BufReader::new(stream),
         };
-        // The C5/webOS 26 gateway blocks absent and null local origins but explicitly
-        // allows http://localhost. Registration still requires the owner's consent.
-        let origin = match origin {
-            LocalOrigin::Localhost => "http://localhost",
-            LocalOrigin::File => "file://",
-        };
         write!(
             socket.reader.get_mut(),
-            "GET {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+            "GET {path} HTTP/1.1\r\nHost: {address}\r\n{}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+            origin.header(),
             base64(&key)
         )
         .map_err(|e| e.to_string())?;
