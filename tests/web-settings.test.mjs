@@ -1161,6 +1161,7 @@ test('remote button labels cover all TV languages', async () => {
     'mapperSetup',
     'mapperStart',
     'mapperAdd',
+    'mapperBasic',
     'mapperPressButton',
     'mapperRestore',
     'mapperPaused',

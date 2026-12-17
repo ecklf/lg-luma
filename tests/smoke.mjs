@@ -537,6 +537,7 @@ try {
   const blue = await scenario('button-mapper-blue', `${buttonMapper},enter,button:blue`);
   assert.ok(blue.ui_text.some((line) => line.includes('401')));
   assert.ok(blue.ui_text.some((line) => line.includes('Blue')));
+  assert.ok(blue.ui_text.includes('Basic'));
   const copy = await scenario(
     'button-mapper-copy',
     `${buttonMapper},enter,button:red,right,right,down,down,right,enter,button:green`,

@@ -5803,7 +5803,17 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
         req,
         Ok(json!({"button":"red","code":398,"source":"bluetooth"})),
     );
+    let language = ready().preferences.language;
+    assert_eq!(
+        crate::button_mapper::row_title(language, &demo_inventory(), &m.rows()[0]),
+        "Basic"
+    );
     navigate(&mut m, Direction::Right);
+    assert!(
+        crate::button_mapper::heading(&m, language)
+            .0
+            .ends_with("Basic")
+    );
     assert!(matches!(&m.rows()[0].op,Op::Choose(id) if id=="disabled"));
     navigate(&mut m, Direction::Right);
     assert!(m.next.is_none());

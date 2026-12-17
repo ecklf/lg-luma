@@ -8339,6 +8339,26 @@
     "hu": "Gomb hozzárendelése",
     "bg": "Задаване на бутон"
   },
+  "mapperBasic": {
+    "en": "Basic",
+    "uk": "Основні",
+    "de": "Grundfunktionen",
+    "es": "Básicas",
+    "zh": "基础",
+    "zh-tw": "基本",
+    "pt": "Básicas",
+    "it": "Di base",
+    "ru": "Основные",
+    "pl": "Podstawowe",
+    "fr": "De base",
+    "vi": "Cơ bản",
+    "nl": "Basis",
+    "sv": "Grundläggande",
+    "cs": "Základní",
+    "ca": "Bàsiques",
+    "hu": "Alapműveletek",
+    "bg": "Основни"
+  },
   "mapperPressButton": {
     "en": "Press a button to continue",
     "uk": "Натисніть кнопку, щоб продовжити",

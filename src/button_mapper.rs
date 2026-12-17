@@ -577,6 +577,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Restore at startup" => "mapperRestore",
         "Disable Luma at startup" => return format!("Luma · {}", l.t("mapperPause")),
         "Add button" => "mapperAdd",
+        "Everyday actions" => "mapperBasic",
         "Set up mapper" => "mapperSetup",
         "Start mapper" => "mapperStart",
         "Check again" => "checkAgain",
