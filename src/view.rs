@@ -2580,11 +2580,16 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = matches!(
-            self.target,
-            Target::WallpaperCycle | Target::WallpaperGradient
-        )
-        .then(|| rotation_value_width(assets, state.preferences.language));
+        let compact_value_width =
+            if state.subpage == Some(Subpage::ButtonMapper) && self.value.is_some() {
+                Some(mapper_detail_width(assets, self.title))
+            } else {
+                matches!(
+                    self.target,
+                    Target::WallpaperCycle | Target::WallpaperGradient
+                )
+                .then(|| rotation_value_width(assets, state.preferences.language))
+            };
         let right_inset = if let Some(width) = compact_value_width {
             width + 24.2 + 24.
         } else if self.value.is_some() {
@@ -3156,7 +3161,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Weather) => language.t("weather"),
                 Some(Subpage::Shortcuts) => language.t("shortcuts"),
                 Some(Subpage::Clock) => language.t("clock"),
-                Some(Subpage::MapperCheck) => language.t("mapperCheck"),
+                Some(Subpage::ButtonMapper) => language.t("buttonMapper"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
@@ -3235,10 +3240,202 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
+fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
+    use crate::button_mapper::{chevron, heading, label, show_rows};
+    use magic_mapper_runtime::editor::{HOME_ROWS, PANEL_ROWS};
+    let Some(m) = &state.buttons.model else {
+        return;
+    };
+    let language = state.preferences.language;
+    let (title, hint) = heading(m, language);
+    let line = |out: &mut Scene, value: &str, y: f32, size: f32| {
+        let value: String = value.chars().take(200).collect();
+        let (value, style) = assets.fit_line(
+            &value.replace(['\n', '\r'], " "),
+            text(size, 500, 0.),
+            1120.,
+            17.,
+        );
+        out.text(value, Rect::new(640., y, 1120., 40.), style, WHITE, false);
+    };
+    line(out, &title, 171., 26.);
+    let hint = if state.focus == Target::Setting(crate::state::MAPPER_CHECK_ROW)
+        && state.mapper.starts_with("live-")
+    {
+        language.t("mapperSession")
+    } else {
+        &hint
+    };
+    if !hint.is_empty() {
+        line(out, hint, 214., 20.);
+    }
+    if !show_rows(m) {
+        return;
+    }
+    if let Some(k) = &m.keyboard {
+        line(out, &m.error, 253., 19.);
+        line(
+            out,
+            k.field["label"].as_str().unwrap_or_default(),
+            310.,
+            22.,
+        );
+        let offset = k.value.chars().count().saturating_sub(84);
+        line(
+            out,
+            &format!("{}▏", k.value.chars().skip(offset).collect::<String>()),
+            362.,
+            22.,
+        );
+        for (index, key) in k.keys().iter().enumerate() {
+            let rect = Rect::new(
+                640. + (index % 10) as f32 * 113.,
+                435. + (index / 10) as f32 * 76.,
+                103.,
+                62.,
+            );
+            let target = Target::Choice(index);
+            let focused = state.focus == target;
+            out.pill(rect, focused, false);
+            let key = label(language, key);
+            let style = assets.fit_text(&key, text(20., 550, 0.), 91.);
+            out.text(
+                key,
+                Rect::new(rect.x, rect.y + 18., rect.w, 28.),
+                style,
+                if focused { c(0x2c2c2c, 1.) } else { WHITE },
+                true,
+            );
+            out.control(target, rect, false);
+        }
+        return;
+    }
+    let (pinned, start, count) = m
+        .panels
+        .last()
+        .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
+    let mut y = if hint.is_empty() { 230. } else { 270. };
+    for index in (0..pinned).chain((pinned + start..m.rows().len()).take(count)) {
+        let item = &m.rows()[index];
+        if pinned > 0 && (index == 1 || index == pinned + start)
+            || (index > start && crate::button_mapper::group_start(m, index))
+        {
+            y += 16.;
+        }
+        let title = crate::button_mapper::row_title(language, &state.inventory, item);
+        let detail = match item.op {
+            magic_mapper_runtime::editor::Op::AddRule(_)
+            | magic_mapper_runtime::editor::Op::App(_) => "",
+            _ => state.buttons.detail(m, index, language),
+        };
+        mapper_row(
+            out,
+            state,
+            assets,
+            Target::Choice(index),
+            y,
+            &title,
+            detail,
+            chevron(item),
+        );
+        y += 72.;
+        if pinned > 0 && index == 0 {
+            mapper_row(
+                out,
+                state,
+                assets,
+                Target::Setting(crate::state::MAPPER_CHECK_ROW),
+                y,
+                language.t("mapperCheck"),
+                mapper_status(state),
+                false,
+            );
+            y += 72.;
+            if let Some((_, label)) = state.mapper_action() {
+                mapper_row(
+                    out,
+                    state,
+                    assets,
+                    Target::Setting(crate::state::MAPPER_STARTUP_ROW),
+                    y,
+                    language.t(label),
+                    language.t("mapperRestart"),
+                    false,
+                );
+                y += 72.;
+            }
+        }
+    }
+}
+
+fn mapper_status(state: &State) -> &str {
+    let language = state.preferences.language;
+    match state.mapper.as_str() {
+        "live-python" => "Magic Mapper (Python)",
+        "live-inputhook" => "LG Input Hook",
+        "live-both" => "Magic Mapper (Python) + LG Input Hook",
+        "clear" => language.t("mapperClear"),
+        "python" => language.t("mapperPython"),
+        "inputhook" => language.t("mapperInputHook"),
+        "both" => language.t("mapperBoth"),
+        "paused" => language.t("mapperPaused"),
+        "blocked" => language.t("mapperBlocked"),
+        "inuse" => language.t("mapperInUse"),
+        "unavailable" => language.t("shortcutUnavailable"),
+        _ => "",
+    }
+}
+
+fn mapper_detail_width(assets: &Assets, title: &str) -> f32 {
+    1010. - assets.width(title, text(20.8, 550, -0.02)).ceil()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mapper_row(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    target: Target,
+    y: f32,
+    title: &str,
+    detail: &str,
+    chevron: bool,
+) {
+    let title = title
+        .chars()
+        .take(140)
+        .collect::<String>()
+        .replace(['\n', '\r'], " ");
+    let detail = detail
+        .chars()
+        .take(160)
+        .collect::<String>()
+        .replace(['\n', '\r'], " ");
+    let (title, _) = assets.fit_line(
+        &title,
+        text(20.8, 550, -0.02),
+        if detail.is_empty() { 1010. } else { 490. },
+        20.8,
+    );
+    let (detail, _) = assets.fit_line(
+        &detail,
+        text(18.4, 450, 0.),
+        mapper_detail_width(assets, &title) - 2.,
+        18.4,
+    );
+    Row::new(target, Rect::new(640., y, 1120., 60.), &title)
+        .value((!detail.is_empty()).then_some(detail.as_str()))
+        .chevron(chevron)
+        .draw(out, state, assets);
+}
+
 fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let language = state.preferences.language;
     let s = state.scroll;
     if let Some(subpage) = &state.subpage {
+        if *subpage == Subpage::ButtonMapper {
+            return button_mapper(out, state, assets);
+        }
         let start = out.draw.len();
         if matches!(
             subpage,
@@ -3425,14 +3622,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::Market(_) => {
                 unreachable!()
             }
-            Subpage::WidgetPosition(_) => unreachable!(),
-            Subpage::MapperCheck => {
-                let mut choices = vec![(language.t("mapperCheck"), None, false)];
-                if let Some((_, key)) = state.mapper_action() {
-                    choices.push((language.t(key), None, false));
-                }
-                choices
-            }
+            Subpage::ButtonMapper | Subpage::WidgetPosition(_) => unreachable!(),
             Subpage::RemoteShortcut => crate::web_settings::SHORTCUT_OPTIONS
                 .iter()
                 .map(|&(key, label)| (language.t(label), None, state.shortcut == key))
@@ -3483,44 +3673,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 .collect(),
         };
         let mut top = 164.8;
-        if *subpage == Subpage::MapperCheck {
-            let message = match state.mapper.as_str() {
-                "live-python" => "Magic Mapper (Python)",
-                "live-inputhook" => "LG Input Hook",
-                "live-both" => "Magic Mapper (Python) + LG Input Hook",
-                "clear" => language.t("mapperClear"),
-                "python" => language.t("mapperPython"),
-                "inputhook" => language.t("mapperInputHook"),
-                "both" => language.t("mapperBoth"),
-                "paused" => language.t("mapperPaused"),
-                "blocked" => language.t("mapperBlocked"),
-                "inuse" => language.t("mapperInUse"),
-                "unavailable" => language.t("shortcutUnavailable"),
-                _ => "…",
-            };
-            let style = text(22., 500, -0.02).leading(1.4);
-            for line in [
-                Some(message),
-                state
-                    .mapper
-                    .starts_with("live-")
-                    .then(|| language.t("mapperSession")),
-                state.mapper_action().map(|_| language.t("mapperRestart")),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                let height = assets.lines(line, style, 1080.) as f32 * 32.;
-                out.text(
-                    line,
-                    Rect::new(640., top - s, 1080., height),
-                    style,
-                    c(0xeeeeee, 0.9),
-                    false,
-                );
-                top += height + 22.;
-            }
-        }
         if *subpage == Subpage::RemoteShortcut {
             let help = match state.shortcut.as_str() {
                 "inactive" => language.t("shortcutInactive"),
@@ -3884,9 +4036,9 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     true,
                 ),
                 (
-                    crate::state::MAPPER_CHECK_ROW,
-                    language.t("mapperCheck"),
-                    "refresh",
+                    crate::state::BUTTON_MAPPER_ROW,
+                    language.t("buttonMapper"),
+                    "tv",
                     None,
                     true,
                 ),
@@ -3907,6 +4059,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         408.8
                             + position as f32 * 72.
                             + if position > 0 { 16. } else { 0. }
+                            + if position > 3 { 16. } else { 0. }
                             + if position > 5 { 16. } else { 0. }
                             - s,
                         1120.,

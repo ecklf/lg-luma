@@ -1,10 +1,11 @@
-//! Blocking platform work runs on one worker, never in the SDL/UI thread.
+//! Platform workers keep blocking calls off the SDL thread.
 //! TV calls originate from this native executable's LS2 connection, not a CLI
 //! process trying to impersonate its application identity.
 use crate::{
-    app_artwork,
+    app_artwork, button_mapper,
     model::{App, Input, Inventory, demo_inventory, valid_app_id},
 };
+use magic_mapper_runtime::editor::{Reply as MapperReply, Request as MapperRequest};
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::mpsc, thread};
 
@@ -236,6 +237,14 @@ pub fn redirect_to_home() -> Result<bool, String> {
     Ok(false)
 }
 
+// These operations share the TV helper's nonblocking shortcut lock. Keep
+// them on one FIFO so an automatic check cannot race the next edit.
+pub enum ButtonJob {
+    Editor(button_mapper::Job),
+    Mapper(String),
+    Shortcut(String),
+}
+
 pub enum Request {
     Refresh,
     RefreshInputs,
@@ -243,8 +252,6 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
-    Mapper(String),
-    Shortcut(String),
     Recent {
         generation: u64,
         command: crate::recents::Command,
@@ -263,6 +270,7 @@ pub enum Response {
         result: Result<(), String>,
     },
     Mapper(Result<String, String>),
+    ButtonMapper(button_mapper::Job, MapperReply),
     Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
@@ -278,6 +286,7 @@ pub enum Response {
 pub struct Platform {
     sender: mpsc::Sender<Request>,
     clock: mpsc::SyncSender<()>,
+    buttons: mpsc::SyncSender<ButtonJob>,
     pub receiver: mpsc::Receiver<Response>,
     pub webos: bool,
     input_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -302,6 +311,42 @@ impl Platform {
                 }
             });
         }
+        // Discovery and test actions can wait for a remote press or a network
+        // reply. Keep the app launcher responsive while the mapper waits.
+        let (buttons, jobs) = mpsc::sync_channel::<ButtonJob>(4);
+        let button_replies = responses.clone();
+        thread::spawn(move || {
+            let mut desktop_shortcut = String::from("off");
+            let mut preview = button_mapper::Preview::default();
+            while let Ok(job) = jobs.recv() {
+                let response = match job {
+                    ButtonJob::Editor(job) => {
+                        let result = if webos {
+                            button_mapper_call(&job.request)
+                        } else {
+                            preview.handle(&job.request)
+                        };
+                        Response::ButtonMapper(job, result)
+                    }
+                    ButtonJob::Mapper(action) => Response::Mapper(if webos {
+                        mapper_diagnostic(&action)
+                    } else {
+                        Ok("clear".into())
+                    }),
+                    ButtonJob::Shortcut(button) => Response::Shortcut(if webos {
+                        remote_shortcut(&button)
+                    } else {
+                        if button != "status" {
+                            desktop_shortcut = button;
+                        }
+                        Ok(desktop_shortcut.clone())
+                    }),
+                };
+                if button_replies.send(response).is_err() {
+                    break;
+                }
+            }
+        });
         let input_changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         if webos {
@@ -328,7 +373,6 @@ impl Platform {
         }
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
-            let mut desktop_shortcut = String::from("off");
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut desktop_recents = if webos {
@@ -464,19 +508,6 @@ impl Platform {
                         };
                         Response::Launched { id, result }
                     }
-                    Request::Mapper(action) => Response::Mapper(if webos {
-                        mapper_diagnostic(&action)
-                    } else {
-                        Ok("clear".into())
-                    }),
-                    Request::Shortcut(button) => Response::Shortcut(if webos {
-                        remote_shortcut(&button)
-                    } else {
-                        if button != "status" {
-                            desktop_shortcut = button;
-                        }
-                        Ok(desktop_shortcut.clone())
-                    }),
                     Request::TvInput(request) => Response::TvInput {
                         request,
                         result: if webos {
@@ -498,6 +529,7 @@ impl Platform {
         Self {
             sender,
             clock,
+            buttons,
             receiver,
             webos,
             input_changed,
@@ -510,6 +542,12 @@ impl Platform {
 
     pub fn refresh_clock(&self) {
         let _ = self.clock.try_send(());
+    }
+
+    pub fn send_buttons(&self, job: ButtonJob) -> Result<(), ButtonJob> {
+        self.buttons.try_send(job).map_err(|error| match error {
+            mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job) => job,
+        })
     }
 
     pub fn take_input_changed(&self) -> bool {
@@ -622,6 +660,68 @@ fn tv_input(request: Option<bool>) -> Result<bool, String> {
     helper_setting(command, "registered")?
         .as_bool()
         .ok_or_else(|| "Invalid TV input status".into())
+}
+
+fn button_mapper_argument(request: &MapperRequest) -> Result<String, String> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    if matches!(request, MapperRequest::Uninstall) {
+        return Err("Uninstall is unavailable in Luma.".into());
+    }
+    let bytes = serde_json::to_vec(request).map_err(|_| "Invalid button mapper request.")?;
+    // The helper caps its single base64 argument at 96 KiB.
+    if bytes.len() > 72 * 1024 {
+        return Err("The mapping is too large.".into());
+    }
+    Ok(STANDARD.encode(bytes))
+}
+
+fn button_mapper_call(request: &MapperRequest) -> MapperReply {
+    let argument = button_mapper_argument(request)?;
+    let command =
+        helper_command("button-mapper", &[argument]).map_err(|_| "Cannot find the Luma helper.")?;
+    let payload = json!({"command":command});
+    let uri = "luna://org.webosbrew.hbchannel.service/exec";
+    // A timeout may follow a committed change. Never replay a mutation.
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    let response = crate::luna::call_with_timeout(
+        uri,
+        &payload,
+        std::time::Duration::from_secs(if matches!(request, MapperRequest::Test(_)) {
+            45
+        } else {
+            30
+        }),
+    );
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let response = raw_call(uri, &payload);
+    button_mapper_response(response)
+}
+
+fn button_mapper_response(response: MapperReply) -> MapperReply {
+    // Exec errors may echo a private URL or a complete configuration. Only
+    // display known helper messages, even when the TV refuses the call.
+    let envelope = response.and_then(checked_response).map_err(|error| {
+        if error == "The TV service timed out" {
+            "The TV service timed out"
+        } else {
+            "Check that Homebrew Channel has root access."
+        }
+    })?;
+    let result = command_reply(&envelope).map_err(|error| match error.as_str() {
+        "Another remote mapper is active. Check the remote shortcut settings."
+        | "Set up the mapper first."
+        | "The action failed."
+        | "The button is already mapped."
+        | "Start the mapper before discovering a button."
+        | "Another shortcut change is in progress"
+        | "cancelled"
+        | "timeout" => error,
+        _ => "Magic Mapper could not complete the request.".to_owned(),
+    })?;
+    if result["ok"] != true {
+        return Err("Invalid button mapper response.".into());
+    }
+    Ok(result)
 }
 
 fn mapper_diagnostic(action: &str) -> Result<String, String> {
@@ -1193,6 +1293,138 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         });
     }
     Ok(inputs)
+}
+
+#[cfg(test)]
+mod button_mapper_tests {
+    use super::*;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    fn job(request: MapperRequest, paired: bool) -> button_mapper::Job {
+        let mut session = button_mapper::Session::default();
+        session.open();
+        let mut job = session.take(paired).unwrap();
+        job.request = request;
+        job
+    }
+
+    #[test]
+    fn mapper_worker_retains_preview_edits_across_tv_and_paired_requests() {
+        let platform = Platform::new(false);
+        let run = |request, paired| {
+            assert!(
+                platform
+                    .send_buttons(ButtonJob::Editor(job(request, paired)))
+                    .is_ok()
+            );
+            let response = platform
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            let Response::ButtonMapper(job, result) = response else {
+                panic!("Unexpected platform reply")
+            };
+            assert_eq!(job.paired, paired);
+            result.unwrap()
+        };
+        run(MapperRequest::Install, false);
+        run(
+            MapperRequest::Configure(json!({"key":"green","previous":null,"binding":"disabled"})),
+            true,
+        );
+        let status = run(MapperRequest::Status, false);
+        assert_eq!(status["status"]["config"]["green"], "disabled");
+    }
+
+    #[test]
+    fn mapper_diagnosis_editor_and_shortcut_share_one_queue() {
+        let mut platform = Platform::new(false);
+        let (sender, receiver) = mpsc::sync_channel(3);
+        platform.buttons = sender;
+        assert!(
+            platform
+                .send_buttons(ButtonJob::Mapper("diagnose".into()))
+                .is_ok()
+        );
+        assert!(
+            platform
+                .send_buttons(ButtonJob::Editor(job(MapperRequest::Install, false)))
+                .is_ok()
+        );
+        assert!(
+            platform
+                .send_buttons(ButtonJob::Shortcut("status".into()))
+                .is_ok()
+        );
+        assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Mapper(_))));
+        assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Editor(_))));
+        assert!(matches!(receiver.try_recv(), Ok(ButtonJob::Shortcut(_))));
+    }
+
+    #[test]
+    fn mapper_worker_returns_unsent_jobs_instead_of_waiting() {
+        let mut platform = Platform::new(false);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        platform.buttons = sender;
+        assert!(
+            platform
+                .send_buttons(ButtonJob::Editor(job(MapperRequest::Status, false)))
+                .is_ok()
+        );
+        let rejected = platform
+            .send_buttons(ButtonJob::Editor(job(MapperRequest::Stop, true)))
+            .unwrap_err();
+        let ButtonJob::Editor(rejected) = rejected else {
+            panic!("wrong job")
+        };
+        assert!(rejected.paired);
+        assert!(matches!(rejected.request, MapperRequest::Stop));
+        drop(receiver);
+        assert!(
+            platform
+                .send_buttons(ButtonJob::Editor(job(MapperRequest::Status, true)))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn mapper_wire_format_is_bounded_and_errors_never_echo_private_data() {
+        let request = MapperRequest::Test(json!({"url":"a'b $(echo bad)"}));
+        let arg = button_mapper_argument(&request).unwrap();
+        assert!(
+            arg.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c))
+        );
+        assert_eq!(
+            STANDARD.decode(arg).unwrap(),
+            serde_json::to_vec(&request).unwrap()
+        );
+        assert!(button_mapper_argument(&MapperRequest::Uninstall).is_err());
+        assert!(
+            button_mapper_argument(&MapperRequest::Test(json!("x".repeat(72 * 1024)))).is_err()
+        );
+        let envelope = |reply: Value| {
+            Ok(json!({"returnValue":true,"stdoutString":reply.to_string(),"exitCode":0}))
+        };
+        let success = json!({"returnValue":true,"ok":true,"status":{"active":false}});
+        assert_eq!(
+            button_mapper_response(envelope(success.clone())).unwrap(),
+            success
+        );
+        for bad in [
+            Err("private".to_owned()),
+            Ok(json!({"returnValue":false,"errorText":"private"})),
+            Ok(json!({"returnValue":true,"stdoutString":"private","stderrString":"private"})),
+            envelope(json!({"returnValue":false,"errorText":"private"})),
+            envelope(json!({"returnValue":true,"ok":false,"error":"private"})),
+        ] {
+            assert!(!button_mapper_response(bad).unwrap_err().contains("private"));
+        }
+        for reason in ["cancelled", "timeout"] {
+            let failure = envelope(json!({"returnValue":false,"errorText":reason}));
+            assert_eq!(button_mapper_response(failure).unwrap_err(), reason);
+        }
+    }
 }
 
 #[cfg(test)]

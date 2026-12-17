@@ -1,5 +1,6 @@
 //! Luma and Magic Mapper must never compete for the exclusive input grab.
 mod legacy;
+pub mod mapper;
 use crate::{
     APP, ROOTS, Result, shortcut,
     system::{self, System},
@@ -8,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io,
-    os::{fd::AsRawFd, unix::net::UnixDatagram},
+    os::unix::net::UnixDatagram,
     path::Path,
     sync::atomic::Ordering,
     thread,
@@ -27,7 +28,8 @@ const MAPPER_HOOK: &str = "/var/lib/webosbrew/init.d/z-magic-mapper";
 fn button(value: &str) -> bool {
     matches!(
         value,
-        "red"
+        "home"
+            | "red"
             | "green"
             | "yellow"
             | "blue"
@@ -93,7 +95,7 @@ fn helper(sys: &impl System) -> Result<String> {
 
 enum Owner {
     Local,
-    Managed(String),
+    Managed,
     Conflict,
 }
 fn python_running(sys: &impl System) -> Result<bool> {
@@ -139,64 +141,34 @@ fn owner(sys: &impl System) -> Result<Owner> {
         return Ok(Owner::Conflict);
     }
     if let Some(script) = text(sys, MAPPER_HOOK)? {
-        for root in ROOTS {
-            let dir = format!("{root}/{MAPPER}");
-            if script.lines().any(|line| line == format!("APP_DIR={dir}"))
-                && script.lines().any(|line| {
-                    line == r#"exec /bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1"#
-                })
-                && installed(sys, root, MAPPER, "runtime/mapperctl")
-            {
-                return Ok(Owner::Managed(format!("{dir}/runtime/mapperctl")));
-            }
+        // Match the fixed controller location used by Runtime::installed().
+        let root = ROOTS[0];
+        let dir = format!("{root}/{MAPPER}");
+        if script.lines().any(|line| line == format!("APP_DIR={dir}"))
+            && script.lines().any(|line| {
+                line == r#"exec /bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1"#
+            })
+            && installed(sys, root, MAPPER, "runtime/mapperctl")
+        {
+            return Ok(Owner::Managed);
         }
         return Ok(Owner::Conflict);
     }
     let lock = "/var/lib/webosbrew/magic-mapper/daemon.lock";
-    if regular(sys, lock) && busy(sys, lock)? {
+    if regular(sys, lock)
+        && busy(sys, lock)?
+        && !(text(sys, lock)?.as_deref() == Some("66-luma-shortcut") && mapper::owns_hook(sys)?)
+    {
         return Ok(Owner::Conflict);
     }
     Ok(Owner::Local)
 }
 
-fn delegate(sys: &impl System, exe: &str, value: &str) -> Result<Value> {
-    let out = sys.run(
-        exe,
-        &["luma-shortcut".into(), value.into()],
-        Duration::from_secs(14),
-        4096,
-    )?;
-    let result: Value =
-        serde_json::from_slice(&out.stdout).map_err(|_| "Invalid Magic Mapper response")?;
-    let key = result["button"]
-        .as_str()
-        .ok_or("Missing shortcut response")?;
-    let allowed = match key {
-        "conflict" => true,
-        "inactive" => value != "off",
-        _ => (button(key) || key == "off") && (value == "status" || key == value),
-    };
-    if !out.success || result["ok"] != true || !allowed {
-        return Err("Magic Mapper refused the shortcut".into());
-    }
-    Ok(reply(key))
-}
-
-// flock is shared with mapperctl. Rust's File::try_lock requires Rust 1.89,
-// one release newer than the launcher's minimum toolchain.
 fn lock(file: &File) -> io::Result<bool> {
-    unsafe extern "C" {
-        fn flock(fd: i32, operation: i32) -> i32;
-    }
-    // SAFETY: the live descriptor is borrowed. LOCK_EX | LOCK_NB is 2 | 4 on Linux and macOS.
-    if unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0 {
-        return Ok(true);
-    }
-    let e = io::Error::last_os_error();
-    if e.kind() == io::ErrorKind::WouldBlock {
-        Ok(false)
-    } else {
-        Err(e)
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(fs::TryLockError::WouldBlock) => Ok(false),
+        Err(fs::TryLockError::Error(e)) => Err(e),
     }
 }
 
@@ -214,8 +186,17 @@ fn open_lock(sys: &impl System, name: &str) -> Result<File> {
 }
 
 fn busy(sys: &impl System, name: &str) -> Result<bool> {
+    if system::exists(sys, name) && !regular(sys, name) {
+        return Err("Invalid shortcut lock".into());
+    }
     match File::open(path(sys, name)) {
-        Ok(file) => lock(&file).map(|free| !free).map_err(|e| e.to_string()),
+        Ok(file) => {
+            if !lock(&file).map_err(|e| e.to_string())? {
+                return Ok(true);
+            }
+            file.unlock().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e.to_string()),
     }
@@ -333,6 +314,23 @@ pub fn setting(sys: &impl System, value: &str) -> Result<Value> {
             return legacy::dispatch(sys, value).map(reply);
         }
     }
+    let _guard = guard(sys)?;
+    if diagnostic {
+        return legacy::dispatch(sys, value).map(reply);
+    }
+    mapper::shortcut(sys, value)
+}
+
+// Another thread can fork during an operation. Closing the parent descriptor
+// alone leaves the child holding this flock until exec.
+struct Guard(File);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn guard(sys: &impl System) -> Result<Guard> {
     system::mkdir(sys, "/var/lib/webosbrew")?;
     system::mkdir(sys, "/var/lib/webosbrew/init.d")?;
     system::mkdir(sys, DIR)?;
@@ -340,44 +338,7 @@ pub fn setting(sys: &impl System, value: &str) -> Result<Value> {
     if !lock(&guard).map_err(|e| e.to_string())? {
         return Err("Another shortcut change is in progress".into());
     }
-    if diagnostic {
-        return legacy::dispatch(sys, value).map(reply);
-    }
-    let existing = text(sys, HOOK)?;
-    if let Some(script) = &existing
-        && !ROOTS
-            .iter()
-            .any(|r| *script == hook(&format!("{r}/{APP}/luma-helper")))
-    {
-        return Ok(reply("blocked"));
-    }
-    let old = saved(sys)?;
-    let local = existing.is_some() || old != "off" || busy(sys, WORKER)?;
-    if !(local && value == "off") {
-        match owner(sys)? {
-            Owner::Managed(exe) if !local => return delegate(sys, &exe, value),
-            Owner::Managed(_) | Owner::Conflict => return Ok(reply("blocked")),
-            Owner::Local => (),
-        }
-    }
-    let key = if value == "status" {
-        old.as_str()
-    } else {
-        value
-    };
-    if key == old && (!local || (key != "off" && existing.is_some() && busy(sys, READY)?)) {
-        return Ok(reply(key));
-    }
-    if let Err(e) = apply(sys, key) {
-        if old == key || (saved(sys)? == old && busy(sys, READY)?) {
-            return Err(e);
-        }
-        if let Err(rollback) = apply(sys, &old) {
-            return Err(format!("{e}. Cannot restore previous shortcut: {rollback}"));
-        }
-        return Err(e);
-    }
-    Ok(reply(key))
+    Ok(Guard(guard))
 }
 
 // Wait on the control socket outside the input loop. An upgrade temporarily
@@ -514,49 +475,33 @@ mod tests {
             panic!("must not signal another process")
         }
         fn run(&self, exe: &str, args: &[String], _: Duration, _: usize) -> Result<system::Output> {
-            let mut out = system::Output {
+            assert_eq!(exe, "/usr/bin/systemd-run");
+            assert_eq!(&args[..3], ["--collect", &helper(self)?, "shortcut-worker"]);
+            let key = &args[3];
+            self.starts.borrow_mut().push(key.clone());
+            if key == "green" {
+                return Err("refused".into());
+            }
+            assert_eq!(saved(self)?, *key);
+            let worker = open_lock(self, WORKER)?;
+            let ready = open_lock(self, READY)?;
+            assert!(lock(&worker).unwrap());
+            assert!(lock(&ready).unwrap());
+            let socket = UnixDatagram::bind(path(self, SOCKET)).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            thread::spawn(move || {
+                let mut msg = [0; 4];
+                socket.recv(&mut msg).unwrap();
+                assert_eq!(&msg, b"stop");
+                drop((ready, worker));
+            });
+            Ok(system::Output {
                 success: true,
                 stdout: vec![],
                 stderr: vec![],
-            };
-            if exe == "/usr/bin/systemd-run" {
-                assert_eq!(&args[..3], ["--collect", &helper(self)?, "shortcut-worker"]);
-                let key = &args[3];
-                self.starts.borrow_mut().push(key.clone());
-                if key == "green" {
-                    return Err("refused".into());
-                }
-                assert_eq!(saved(self)?, *key);
-                let worker = open_lock(self, WORKER)?;
-                let ready = open_lock(self, READY)?;
-                assert!(lock(&worker).unwrap());
-                assert!(lock(&ready).unwrap());
-                let socket = UnixDatagram::bind(path(self, SOCKET)).unwrap();
-                socket
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                thread::spawn(move || {
-                    let mut msg = [0; 4];
-                    socket.recv(&mut msg).unwrap();
-                    assert_eq!(&msg, b"stop");
-                    drop((ready, worker));
-                });
-            } else {
-                assert_eq!(exe, format!("{}/{MAPPER}/runtime/mapperctl", ROOTS[0]));
-                assert_eq!(args[0], "luma-shortcut");
-                let key = match args[1].as_str() {
-                    "status" if self.root.join("stopped").is_file() => "inactive",
-                    "status" => "blue",
-                    "green" => "inactive",
-                    "red" => "conflict",
-                    "alexa" => "wrong",
-                    key => key,
-                };
-                out.stdout = json!({"ok":true,"button":key,"config":{"ignored":true}})
-                    .to_string()
-                    .into_bytes();
-            }
-            Ok(out)
+            })
         }
     }
 
@@ -575,11 +520,12 @@ mod tests {
         assert!(!monitor(&worker, 3, || panic!("stop must be immediate")));
     }
 
-    #[test]
-    fn shortcut_setting_changes_rolls_back_restarts_and_delegates() {
-        let _no_spawn = crate::tests::PROCESS_SPAWN.read().unwrap();
+    const STATE: &str = "/var/lib/webosbrew/magic-mapper";
+
+    fn preview(name: &str) -> Host {
+        use std::os::unix::fs::{PermissionsExt, symlink};
         let host = Host {
-            root: PathBuf::from(format!("/tmp/luma-test-{}", std::process::id())),
+            root: PathBuf::from(format!("/tmp/lm-{}-{name}", std::process::id())),
             starts: RefCell::new(vec![]),
         };
         fs::create_dir(&host.root).unwrap();
@@ -587,38 +533,446 @@ mod tests {
         host.put("/var/lib/test", "");
         host.put("/usr/bin/systemd-run", "");
         host.app(APP, "luma-helper");
+        fs::create_dir_all(path(&host, STATE)).unwrap();
+        fs::create_dir_all(path(&host, "/var/lib/webosbrew/init.d")).unwrap();
+        symlink("../init.d", path(&host, STATE).join("init.d")).unwrap();
+        fs::copy(std::env::current_exe().unwrap(), host.root.join("test-bin")).unwrap();
+        host.put(
+            "/test-helper",
+            r#"#!/bin/sh
+set -eu
+[ "$1" = --preview ]
+export LUMA_FIXTURE_MODE="$3"
+cd "$2"
+exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
+"#,
+        );
+        fs::set_permissions(
+            host.root.join("test-helper"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        host
+    }
+
+    #[test]
+    fn preview_child() {
+        let Ok(cmd) = std::env::var("LUMA_FIXTURE_MODE") else {
+            return;
+        };
+        assert!(matches!(cmd.as_str(), "daemon" | "mapper-daemon"));
+        magic_mapper_runtime::run_controller(Some(std::env::current_dir().unwrap()), &cmd, None)
+            .unwrap();
+    }
+
+    fn request(host: &Host, value: Value) -> Value {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        mapper::reply_to(host, &STANDARD.encode(value.to_string()))
+    }
+
+    fn ok(host: &Host, value: Value) -> Value {
+        let v = request(host, value);
+        assert_eq!(v["returnValue"], true, "{}", v["error"]);
+        assert_eq!(v["ok"], true);
+        v
+    }
+
+    #[test]
+    fn shortcut_guard_releases_with_an_inherited_descriptor() {
+        let host = preview("guard");
+        let operation = guard(&host).unwrap();
+        let inherited = operation.0.try_clone().unwrap();
+        assert!(guard(&host).is_err());
+        drop(operation);
+        let _next = guard(&host).unwrap();
+        drop(inherited);
+    }
+
+    #[test]
+    fn mapper_embedded_editor_and_discovery_round_trip() {
+        let host = preview("editor");
+        let run = |cmd| ok(&host, cmd);
+        let status = run(json!("Status"));
+        assert_eq!(status["status"]["installed"], false);
+        assert_eq!(status["status"]["active"], false);
+        assert_eq!(status["piccap"], true);
+        assert!(!system::exists(&host, HOOK));
+        assert_eq!(run(json!("Install"))["status"]["embedded"], true);
+        let settings = run(json!({"Settings":{"ir_input_enabled":true,"block_mouse":true}}));
+        assert_eq!(settings["status"]["irInputDevice"], "preview");
+        assert_eq!(settings["settings"]["block_mouse"], true);
+        assert_eq!(run(json!("Apps"))["apps"][0]["id"], APP);
+        let action = json!({"function":"screen_off"});
+        assert_eq!(run(json!({"Test":action}))["preview"], true);
+        let edit = json!({"Configure":{"key":"blue","previous":null,"binding":{"long":action}}});
+        assert_eq!(
+            run(edit.clone())["status"]["config"]["blue"]["long"],
+            action
+        );
+        assert_eq!(run(edit)["stale"], true);
+        assert_eq!(run(json!("Export"))["count"], 1);
+        let digest = run(json!("Status"))["status"]["configDigest"].clone();
+        assert_eq!(run(json!({"Import":"000000000000"}))["stale"], true);
+        assert_eq!(
+            run(json!({"Import":digest}))["status"]["config"]["blue"]["long"],
+            action
+        );
+        assert!(
+            run(json!("Logs"))["log"]
+                .as_str()
+                .unwrap()
+                .contains("Starting Magic Mapper")
+        );
+        let discover = |code| {
+            let state = path(&host, STATE);
+            let discovery = || {
+                let v: Value =
+                    serde_json::from_slice(&fs::read(state.join("status.json")).unwrap()).unwrap();
+                v["discovery"].clone()
+            };
+            let previous = discovery()["requestId"].clone();
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    let deadline = Instant::now() + Duration::from_secs(3);
+                    loop {
+                        let current = discovery();
+                        if current["phase"] == "armed" && current["requestId"] != previous {
+                            break;
+                        }
+                        assert!(Instant::now() < deadline);
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    let socket = UnixDatagram::unbound().unwrap();
+                    for value in [1, 0] {
+                        let msg = format!("key {code} {value}");
+                        socket
+                            .send_to(msg.as_bytes(), state.join("control.sock"))
+                            .unwrap();
+                    }
+                });
+                request(&host, json!({"Discover":{"target":false}}))
+            })
+        };
+        assert_eq!(discover(1037)["button"], "netflix");
+        let cancelled = discover(412);
+        assert_eq!(cancelled["returnValue"], false);
+        assert_eq!(cancelled["ok"], false);
+        assert_eq!(cancelled["errorText"], "cancelled");
+        assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+        assert_eq!(setting(&host, "off").unwrap(), reply("off"));
+        assert!(mapper::owns_hook(&host).unwrap());
+        assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+        let stopped = run(json!("Stop"));
+        assert_eq!(stopped["status"]["active"], false);
+        assert_eq!(stopped["status"]["installed"], false);
+        assert_eq!(stopped["status"]["config"], json!({"blue":{"long":action}}));
+        assert!(!system::exists(&host, HOOK));
+        assert_eq!(setting(&host, "status").unwrap(), reply("off"));
+        assert_eq!(run(json!("Status"))["status"]["active"], false);
+        assert!(mapper::boot(&host).is_err());
+        assert_eq!(
+            run(json!("Start"))["status"]["settings"]["block_mouse"],
+            true
+        );
+        run(json!("Stop"));
+        assert!(!system::exists(&host, MAPPER_HOOK));
+    }
+
+    #[test]
+    fn mapper_can_release_its_grab_when_input_hook_appears_after_start() {
+        for command in ["Stop", "off"] {
+            let host = preview(command);
+            assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+            let marker = format!("{STATE}/inputhook");
+            // Luma and the runtime each map the TV's /tmp/inputhook into their fixture directory.
+            host.put("/tmp/inputhook", "LG");
+            host.put(&marker, "LG");
+            assert_eq!(ok(&host, json!("Status"))["status"]["active"], true);
+            assert_eq!(request(&host, json!("Start"))["returnValue"], false);
+            if command == "Stop" {
+                let response = ok(&host, json!("Stop"));
+                assert_eq!(response["status"]["active"], false);
+                assert_eq!(response["status"]["installed"], false);
+            } else {
+                assert_eq!(setting(&host, "off").unwrap(), reply("off"));
+            }
+            assert!(!busy(&host, &format!("{STATE}/daemon.lock")).unwrap());
+            assert!(!system::exists(&host, HOOK));
+            assert_eq!(
+                text(&host, "/tmp/inputhook").unwrap().as_deref(),
+                Some("LG")
+            );
+            assert_eq!(text(&host, &marker).unwrap().as_deref(), Some("LG"));
+            assert!(mapper::boot(&host).is_err());
+        }
+    }
+
+    #[test]
+    fn mapper_conflict_does_not_stop_a_foreign_daemon_or_remove_its_hook() {
+        let host = preview("foreign");
+        ok(&host, json!("Install"));
+        let script = text(&host, HOOK).unwrap().unwrap();
+        ok(&host, json!("Stop"));
+        let standalone = magic_mapper_runtime::Runtime::preview(
+            path(&host, STATE),
+            host.root.join("test-helper"),
+        )
+        .unwrap();
+        let pid = standalone.install().unwrap()["pid"].clone();
+        let standalone_hook = text(&host, MAPPER_HOOK).unwrap();
+        host.put(HOOK, &script);
+        host.put("/tmp/inputhook", "LG");
+        assert_eq!(request(&host, json!("Stop"))["returnValue"], false);
+        assert_eq!(setting(&host, "off").unwrap(), reply("blocked"));
+        assert_eq!(standalone.status().unwrap()["pid"], pid);
+        assert_eq!(text(&host, MAPPER_HOOK).unwrap(), standalone_hook);
+        assert_eq!(text(&host, HOOK).unwrap(), Some(script));
+        standalone.stop().unwrap();
+    }
+
+    #[test]
+    fn shortcut_home_uses_the_same_ownership_rules_in_both_runtimes() {
+        for standalone in [false, true] {
+            let host = preview(if standalone {
+                "home-managed"
+            } else {
+                "home-local"
+            });
+            let runtime = if standalone {
+                host.app(MAPPER, "runtime/mapperctl");
+                let runtime = magic_mapper_runtime::Runtime::preview(
+                    path(&host, STATE),
+                    host.root.join("test-helper"),
+                )
+                .unwrap();
+                runtime.install().unwrap();
+                runtime
+            } else {
+                magic_mapper_runtime::Runtime::embedded_preview(
+                    path(&host, STATE),
+                    host.root.join("test-helper"),
+                )
+                .unwrap()
+            };
+            let select = |value| setting(&host, value).unwrap();
+            let config = || runtime.status().unwrap()["config"].clone();
+            assert_eq!(select("home"), reply("home"));
+            assert_eq!(select("status"), reply("home"));
+            let tagged = config()["home"].clone();
+            assert_eq!(tagged["inputs"]["app_id"], APP);
+            assert_eq!(system::exists(&host, HOOK), !standalone);
+            assert_eq!(system::exists(&host, MAPPER_HOOK), standalone);
+            assert_eq!(select("red"), reply("red"));
+            assert_eq!(config(), json!({"red":tagged}));
+            runtime
+                .edit("home", &Value::Null, &json!("disabled"))
+                .unwrap();
+            assert_eq!(select("home"), reply("conflict"));
+            assert_eq!(select("status"), reply("red"));
+            assert_eq!(config(), json!({"home":"disabled","red":tagged}));
+            let hold = json!({"long":{"function":"screen_off"}});
+            runtime.edit("home", &json!("disabled"), &hold).unwrap();
+            assert_eq!(select("home"), reply("home"));
+            assert_eq!(select("home"), reply("home"));
+            assert_eq!(
+                config(),
+                json!({"home":{"short":tagged,"long":hold["long"]}})
+            );
+            if standalone {
+                runtime.stop().unwrap();
+                assert_eq!(select("status"), reply("inactive"));
+                assert_eq!(select("green"), reply("inactive"));
+            }
+            assert_eq!(select("off"), reply("off"));
+            assert_eq!(config(), json!({"home":hold}));
+            assert_eq!(runtime.status().unwrap()["active"], !standalone);
+            runtime.stop().unwrap();
+        }
+    }
+
+    #[test]
+    fn inactive_mapper_can_release_startup_and_keep_mappings() {
+        let host = preview("inactive");
+        let run = |cmd| ok(&host, cmd);
+        run(json!("Install"));
+        run(json!({"Configure":{"key":"blue","previous":null,"binding":"disabled"}}));
+        UnixDatagram::unbound()
+            .unwrap()
+            .send_to(b"stop", path(&host, STATE).join("control.sock"))
+            .unwrap();
+        wait_for(|| Ok(!busy(&host, &format!("{STATE}/daemon.lock"))?), 2).unwrap();
+        let status = run(json!("Status"));
+        assert_eq!(status["status"]["active"], false);
+        assert_eq!(status["status"]["lumaStartup"], true);
+        let stopped = run(json!("Stop"));
+        assert_eq!(stopped["status"]["config"]["blue"], "disabled");
+        assert_eq!(stopped["status"]["installed"], false);
+        assert!(!system::exists(&host, HOOK));
+    }
+
+    #[test]
+    fn mapper_standalone_preserves_installed_hook_and_pause() {
+        let host = preview("managed");
+        host.app(MAPPER, "runtime/mapperctl");
+        let mapper = magic_mapper_runtime::Runtime::preview(
+            path(&host, STATE),
+            host.root.join("test-helper"),
+        )
+        .unwrap();
+        mapper.install().unwrap();
+        let startup = text(&host, MAPPER_HOOK).unwrap();
+        let run = |cmd| ok(&host, cmd);
+        assert_eq!(run(json!("Status"))["status"]["embedded"], false);
+        assert_eq!(run(json!("Stop"))["status"]["installed"], true);
+        assert_ne!(run(json!("Status"))["status"]["lumaStartup"], true);
+        assert_eq!(run(json!("Status"))["status"]["active"], false);
+        assert_eq!(run(json!("Start"))["status"]["active"], true);
+        let edit = json!({"Configure":{"key":"green","previous":null,"binding":"disabled"}});
+        assert_eq!(run(edit)["status"]["config"]["green"], "disabled");
+        assert_eq!(mapper.status().unwrap()["config"]["green"], "disabled");
+        assert_eq!(request(&host, json!("Uninstall"))["returnValue"], false);
+        assert_eq!(text(&host, MAPPER_HOOK).unwrap(), startup);
+        assert!(!system::exists(&host, HOOK));
+        run(json!("Stop"));
+    }
+
+    #[test]
+    fn mapper_rejects_malformed_requests_foreign_hooks_and_legacy_conflicts() {
+        let host = preview("blocked");
+        for bad in ["%%%", "AAAA", "Zg==;", &"x".repeat(96 * 1024 + 1)] {
+            let response = mapper::reply_to(&host, bad);
+            assert_eq!(response["returnValue"], false);
+            assert!(!response.to_string().contains(bad));
+        }
+        for bad in [
+            json!("Uninstall"),
+            json!({"Configure":{"key":"../bad"}}),
+            json!({"Import":"../config.json"}),
+        ] {
+            assert_eq!(request(&host, bad)["returnValue"], false);
+        }
+        host.put(HOOK, "foreign");
+        assert_eq!(request(&host, json!("Install"))["returnValue"], false);
+        assert_eq!(text(&host, HOOK).unwrap().as_deref(), Some("foreign"));
+        system::remove(&host, HOOK).unwrap();
+        host.put("/tmp/inputhook", "");
+        assert_eq!(request(&host, json!("Install"))["returnValue"], false);
+        assert!(!system::exists(&host, HOOK));
+        system::remove(&host, "/tmp/inputhook").unwrap();
+        host.put(&format!("{STATE}/config.json"), r#"{"blue":"disabled"}"#);
+        assert_eq!(setting(&host, "red").unwrap(), reply("conflict"));
+        assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
+        assert!(!system::exists(&host, HOOK));
+    }
+
+    #[test]
+    fn mapper_recovers_interrupted_upgrade_and_ignores_orphaned_preferences() {
+        let host = preview("recover");
+        host.put(BUTTON, "red");
+        assert_eq!(setting(&host, "status").unwrap(), reply("off"));
+        assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
+        assert!(!system::exists(&host, HOOK));
+        host.put(HOOK, &hook(&helper(&host).unwrap()));
+        let report = ok(&host, json!("Status"));
+        assert_eq!(report["status"]["active"], true);
+        assert_eq!(report["status"]["settings"]["ir_input_enabled"], true);
+        assert!(!system::exists(&host, BUTTON));
+        // Recreate an interrupted migration just after the hook was updated.
+        let state = path(&host, STATE);
+        UnixDatagram::unbound()
+            .unwrap()
+            .send_to(b"stop", state.join("control.sock"))
+            .unwrap();
+        wait_for(|| Ok(!busy(&host, &format!("{STATE}/daemon.lock"))?), 2).unwrap();
+        host.put(BUTTON, "red");
+        host.put(&format!("{STATE}/config.json"), "{}");
+        mapper::boot(&host).unwrap();
+        assert_eq!(setting(&host, "status").unwrap(), reply("red"));
+        assert!(!system::exists(&host, BUTTON));
+        ok(&host, json!("Stop"));
+    }
+
+    #[test]
+    fn mapper_failed_install_never_arms_an_orphaned_shortcut() {
+        let host = preview("orphan");
+        host.put(BUTTON, "red");
+        host.put(&format!("{STATE}/config.json"), r#"{"red":"disabled"}"#);
+        assert_eq!(request(&host, json!("Install"))["returnValue"], false);
+        assert!(!system::exists(&host, HOOK));
+        assert!(host.starts.borrow().is_empty());
+        assert!(!busy(&host, WORKER).unwrap());
+        assert!(!busy(&host, &format!("{STATE}/daemon.lock")).unwrap());
+        assert_eq!(saved(&host).unwrap(), "red");
+        assert_eq!(
+            system::json(&host, format!("{STATE}/config.json")).unwrap(),
+            json!({"red":"disabled"})
+        );
+    }
+
+    #[test]
+    fn mapper_failed_upgrade_restores_a_paused_legacy_hook_without_starting_it() {
+        let host = preview("paused");
+        let original = hook(&helper(&host).unwrap());
+        host.put(HOOK, &original);
+        host.put(BUTTON, "red");
+        host.put("/test-helper", "#!/bin/sh\nexit 1\n");
+        assert_eq!(request(&host, json!("Install"))["returnValue"], false);
+        assert!(host.starts.borrow().is_empty());
+        assert_eq!(text(&host, HOOK).unwrap(), Some(original));
+        assert_eq!(saved(&host).unwrap(), "red");
+        assert!(!busy(&host, WORKER).unwrap());
+    }
+
+    #[test]
+    fn mapper_failed_upgrade_restores_previous_shortcut_worker() {
+        let host = preview("failed");
+        setting(&host, "status").unwrap();
+        apply(&host, "red").unwrap();
+        let original = text(&host, HOOK).unwrap();
+        host.put("/test-helper", "#!/bin/sh\nexit 1\n");
+        assert!(setting(&host, "status").is_err());
+        assert_eq!(text(&host, HOOK).unwrap(), original);
+        assert_eq!(saved(&host).unwrap(), "red");
+        assert!(busy(&host, READY).unwrap());
+        assert_eq!(*host.starts.borrow(), ["red", "red"]);
+        assert_eq!(setting(&host, "off").unwrap(), reply("off"));
+    }
+
+    #[test]
+    fn shortcut_setting_migrates_restarts_and_rejects_foreign_hooks() {
+        let host = preview("old");
         let select = |s| setting(&host, s);
         assert_eq!(select("status").unwrap(), reply("off"));
-        assert_eq!(select("red").unwrap(), reply("red"));
+        // Simulate upgrading while the old worker owns the remote.
+        apply(&host, "red").unwrap();
+        assert!(busy(&host, READY).unwrap());
+        assert_eq!(select("status").unwrap(), reply("red"));
+        assert!(!busy(&host, WORKER).unwrap());
         assert_eq!(select("red").unwrap(), reply("red"));
         assert_eq!(select("blue").unwrap(), reply("blue"));
-        assert!(select("green").is_err());
         assert_eq!(select("status").unwrap(), reply("blue"));
-        assert_eq!(*host.starts.borrow(), ["red", "blue", "green", "blue"]);
+        assert_eq!(*host.starts.borrow(), ["red"]);
+        let state = |key| path(&host, STATE).join(key);
+        assert!(
+            system::json(&host, format!("{STATE}/settings.json")).unwrap()["ir_input_enabled"]
+                == true
+        );
         // Simulate process loss with the persisted boot hook still in place.
         UnixDatagram::unbound()
             .unwrap()
-            .send_to(b"stop", path(&host, SOCKET))
+            .send_to(b"stop", state("control.sock"))
             .unwrap();
-        wait_for(|| Ok(!busy(&host, WORKER)?), 2).unwrap();
+        wait_for(|| Ok(!busy(&host, &format!("{STATE}/daemon.lock"))?), 2).unwrap();
+        assert_eq!(select("status").unwrap(), reply("inactive"));
+        mapper::boot(&host).unwrap();
         assert_eq!(select("status").unwrap(), reply("blue"));
-        assert_eq!(host.starts.borrow().len(), 5);
         assert_eq!(select("off").unwrap(), reply("off"));
         assert!(!system::exists(&host, HOOK));
         assert!(!system::exists(&host, BUTTON));
         host.app(MAPPER, "runtime/mapperctl");
         host.put(MAPPER_HOOK, "unrelated");
         assert_eq!(select("blue").unwrap(), reply("blocked"));
-        host.put(MAPPER_HOOK,&format!("APP_DIR={}/{MAPPER}\nexec /bin/sh \"$APP_DIR/runtime/mapperctl.sh\" start >/dev/null 2>&1\n",ROOTS[0]));
-        assert_eq!(select("status").unwrap(), reply("blue"));
-        assert_eq!(select("red").unwrap(), reply("conflict"));
-        assert_eq!(select("prime").unwrap(), reply("prime"));
-        assert!(select("alexa").is_err());
-        host.put("/stopped", "");
-        assert_eq!(select("status").unwrap(), reply("inactive"));
-        assert_eq!(select("green").unwrap(), reply("inactive"));
-        assert_eq!(select("off").unwrap(), reply("off"));
-        assert_eq!(host.starts.borrow().len(), 5);
+        assert_eq!(host.starts.borrow().len(), 1);
         assert!(!system::exists(&host, HOOK));
     }
 }

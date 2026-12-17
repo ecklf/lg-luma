@@ -311,7 +311,8 @@ pub struct SystemStatus {
     pub tv_input: TvInputStatus,
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
-    /// Result of the last explicit check for other startup mappers.
+    pub button_mapper: serde_json::Value,
+    /// Result of the last automatic or manual check for other startup mappers.
     pub mapper: String,
 }
 
@@ -329,6 +330,7 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("lg_channels", "LG Channels"),
     ("rakuten", "Rakuten TV"),
     ("alexa", "Alexa"),
+    ("home", "webHomeKey"),
 ];
 
 /// Settings › System › Show as TV input, as the page shows it.
@@ -549,6 +551,9 @@ const LABELS: &[(&str, &str)] = &[
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("mapperCheck", "mapperCheck"),
+    ("buttonMapper", "buttonMapper"),
+    ("close", "close"),
+    ("mapperTextTooLong", "mapperTextTooLong"),
     ("mapperSession", "mapperSession"),
     ("mapperClear", "mapperClear"),
     ("mapperPython", "mapperPython"),
@@ -711,9 +716,14 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
         assert_eq!(listing["system"]["shortcut"], "lg_channels");
         assert!(listing["settings"].get("shortcut").is_none());
         assert_eq!(listing["system"]["mapper"], "inputhook");
+        assert!(listing["system"]["button_mapper"].is_null());
+        for key in ["buttonMapper", "close", "mapperTextTooLong", "done"] {
+            assert_eq!(listing["labels"][key], language.t(key));
+        }
         assert!(listing["settings"].get("mapper").is_none());
         let choices = listing["choices"]["shortcut"].as_array().unwrap();
-        assert_eq!(choices.len(), 11);
+        assert_eq!(choices.len(), 12);
+        assert_eq!(choices[11], choice("home", language.t("webHomeKey")));
         assert_eq!(choices[0], choice("off", language.t("stateOff")));
         assert_eq!(choices[1], choice("red", language.t("shortcutRed")));
         assert_eq!(choices[8], choice("lg_channels", "LG Channels"));

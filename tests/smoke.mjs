@@ -479,9 +479,66 @@ try {
   assert.equal(remotePicker.subpage, 'RemoteShortcut');
   assert.deepEqual(remotePicker.focus, { Choice: 1 });
   assert.ok(remotePicker.ui_text.includes('Netflix'));
-  const mapperCheck = await scenario('mapper-check', `${remoteButton},down,right`);
-  assert.equal(mapperCheck.subpage, 'MapperCheck');
-  const system = await scenario('system-settings', `${remoteButton},down,down`);
+  const homePicker = await scenario('remote-home', remoteButton + ',right' + ',down'.repeat(11));
+  assert.deepEqual(homePicker.focus, { Choice: 11 });
+  assert.ok(homePicker.ui_text.includes('Home'));
+  const buttonMapper = `${remoteButton},down`;
+  const mapperCheck = await scenario('mapper-check', `${buttonMapper},right,up,right`);
+  assert.equal(mapperCheck.subpage, 'ButtonMapper');
+  assert.ok(mapperCheck.ui_text.includes('Check for other mappers'));
+  const mapper = await scenario('button-mapper', `${buttonMapper},right`);
+  assert.equal(mapper.subpage, 'ButtonMapper');
+  assert.ok(mapper.ui_text.includes('Set up mapper'));
+  const nested = await scenario(
+    'button-mapper-navigation',
+    `${buttonMapper},right,up,up,right,left`,
+  );
+  assert.equal(nested.subpage, 'ButtonMapper');
+  assert.deepEqual(nested.focus, { Choice: 0 });
+  assert.ok(nested.ui_text.includes('Set up mapper'));
+  const mapperSettings = buttonMapper + ',right,up,up,right,enter';
+  const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
+  assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
+  assert.ok(pointer.ui_text.includes('Off'));
+  assert.ok(!pointer.ui_text.includes('Mapper running'));
+  const backup = await scenario(
+    'mapper-backup',
+    mapperSettings + ',down,down,down,down,down,right,enter,down,enter',
+    [],
+    180,
+  );
+  assert.ok(backup.ui_text.includes('Mappings imported'));
+  assert.ok(!backup.ui_text.includes('Cancel'));
+  assert.deepEqual(backup.focus, { Choice: 1 });
+  const copy = await scenario(
+    'button-mapper-copy',
+    `${buttonMapper},right,enter,right,right,down,down,right`,
+    [],
+    150,
+  );
+  assert.ok(copy.ui_text.includes('Red'));
+  assert.ok(copy.ui_text.includes('Acts like Green'));
+  const mapped = await scenario(
+    'button-mapper-existing',
+    `${buttonMapper},right,enter,right,right,down,down,right,right`,
+    [],
+    160,
+  );
+  assert.deepEqual(mapped.focus, { Choice: 0 });
+  assert.deepEqual(
+    mapped.ui_text.filter((line) =>
+      [
+        'Single press',
+        'Long press',
+        'Double press',
+        'App rules',
+        'Restore default action',
+      ].includes(line),
+    ),
+    ['Single press', 'Long press', 'Double press', 'App rules', 'Restore default action'],
+  );
+  assert.equal(mapped.ui_text.filter((line) => line === 'Acts like Green').length, 1);
+  const system = await scenario('system-settings', `${buttonMapper},down`);
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -489,7 +546,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${remoteButton},down,down,down,enter`;
+  const attributionPage = `${buttonMapper},down,down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');

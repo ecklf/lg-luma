@@ -1209,7 +1209,7 @@ test('a passive settings poll leaves the remote button picker in place until blu
   assert.deepEqual(updates, ['blue']);
 });
 
-test('mapper diagnostics require an explicit check and confirmed startup change', async () => {
+test('mapper diagnostics allow manual rechecks and require confirmed startup changes', async () => {
   const { context } = harness();
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
@@ -1253,8 +1253,9 @@ test('mapper diagnostics require an explicit check and confirmed startup change'
     const rows = context.mapperSection().children[0].children;
     await context.queue;
     assert.deepEqual(calls, []);
-    const [check, , warning, button] = rows;
-    if (status.startsWith('live-')) assert.ok(rows[1].textContent.includes(labels.mapperSession));
+    const [check, warning, button] = rows;
+    if (status.startsWith('live-'))
+      assert.ok(check.children[0].textContent.includes(labels.mapperSession));
     assert.equal(check.disabled, status === 'busy');
     if (!check.disabled) {
       check.listeners.click();
@@ -1276,4 +1277,193 @@ test('mapper diagnostics require an explicit check and confirmed startup change'
     await context.queue;
     assert.equal(calls.pop(), status === 'paused' ? 'mapper_restore' : `mapper_pause-${status}`);
   }
+});
+
+function mapperHarness() {
+  const { context, calls } = harness();
+  let poll;
+  const panel = {
+    revision: 12,
+    title: 'Red',
+    hint: 'Pick a gesture',
+    message: '',
+    field: null,
+    busy: false,
+    rows: [
+      { title: 'Single press', detail: 'Opens Luma', adjust: false, press: true },
+      { title: 'Brightness', detail: '40%', adjust: true },
+    ],
+  };
+  context.document.visibilityState = 'visible';
+  Object.assign(context, {
+    state: {
+      system: { button_mapper: null },
+      labels: {
+        buttonMapper: 'Button Mapper',
+        close: 'Close',
+        done: 'Done',
+        mapperTextTooLong: 'Too long',
+      },
+    },
+    strings: { back: 'Back', left: 'Left', right: 'Right' },
+    tab: 'system',
+    TextEncoder,
+    PairingNeeded: class extends Error {},
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async (route, body) => {
+      calls.push({ route, body });
+      return context.state;
+    },
+  });
+  vm.runInContext(
+    between('function runAction(', '/* ---------- Undo') +
+      between('function mapperSection()', 'function controlCenterSection()') +
+      between('// Follow system tasks', '/* ---------- Own photos'),
+    context,
+  );
+  const rows = () => context.buttonMapperSection().children.at(-1).children;
+  return { context, calls, panel, rows, poll };
+}
+
+test('Button Mapper groups gestures and limits startup checks to its home page', async () => {
+  const { context, panel, rows, poll } = mapperHarness();
+  const { system, labels } = context.state;
+  labels.mapperCheck = 'Check for other mappers';
+  system.mapper = 'busy';
+  system.shortcut = 'off';
+  context.shortcutSection = context.choiceRow = () => ({});
+  context.switchControl = () => ({ querySelector: () => ({}) });
+  const hasCheck = (node) =>
+    node.textContent === labels.mapperCheck || Boolean(node.children?.some(hasCheck));
+  assert.equal(context.systemSection().some(hasCheck), false);
+  assert.equal(rows().length, 1);
+  panel.rows[1].group = true;
+  system.button_mapper = { ...panel, root: false };
+  const editor = rows();
+  assert.equal(editor.some(hasCheck), false);
+  assert.doesNotMatch(editor[2].className, /mapper-group-start/);
+  assert.match(editor[3].className, /mapper-group-start/);
+  system.button_mapper = { ...panel, root: true, title: labels.buttonMapper };
+  system.button_mapper.busy = true;
+  system.button_mapper.message = '';
+  assert.equal(rows()[2].className.includes('mapper-row'), true);
+  assert.equal(rows().at(-1).children[0].children.length, 1);
+  system.button_mapper.busy = false;
+  const check = () => rows().at(-1).children[0].children[0];
+  assert.equal(check().textContent, labels.mapperCheck);
+  assert.equal(check().disabled, true);
+  context.document.activeElement = { closest: () => true };
+  context.call = async () => ({ ...context.state, system: { ...system, mapper: 'clear' } });
+  poll();
+  await new Promise(setImmediate);
+  assert.equal(check().disabled, false);
+});
+
+test('Button Mapper uses the displayed revision, prevents duplicate taps and blocks stale controls', async () => {
+  const { context, calls, panel, rows } = mapperHarness();
+  const open = rows()[0];
+  assert.equal(open.textContent, 'Button Mapper');
+  assert.equal(calls.length, 0);
+  open.listeners.click();
+  open.listeners.click();
+  await context.queue;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].route, 'api/action');
+  assert.equal(calls[0].body.action, 'buttons_open');
+  context.state.system.button_mapper = panel;
+  const [header, hint, simple, adjustable] = rows();
+  assert.equal(header.children[1].textContent, panel.title);
+  assert.equal(hint.textContent, panel.hint);
+  assert.equal(simple.children.length, 1);
+  assert.match(simple.children[0].className, /mapper-press/);
+  assert.equal(simple.children[0].children[1].textContent, 'Opens Luma');
+  const [pick, previous, next] = adjustable.children;
+  assert.equal(previous.attributes['aria-label'], 'Left · Brightness');
+  assert.equal(next.attributes['aria-label'], 'Right · Brightness');
+  for (const [control, operation] of [
+    [pick, 'pick_1'],
+    [previous, 'prev_1'],
+    [next, 'next_1'],
+    [header.children[0], 'back'],
+    [header.children[2], 'close'],
+  ]) {
+    control.listeners.click();
+    assert.equal(pick.disabled, true);
+    assert.equal(header.children[0].disabled, true);
+    await context.queue;
+    assert.equal(calls.at(-1).body.action, 'buttons_12_' + operation);
+    assert.equal(pick.disabled, false);
+  }
+  context.state.system.button_mapper = { ...panel, revision: 13, busy: true, message: 'Waiting' };
+  pick.listeners.click();
+  const [busyHeader, , status, busy] = rows();
+  assert.equal(busyHeader.children[0].disabled, true);
+  assert.equal(status.textContent, 'Waiting');
+  assert.equal(busy.children[0].disabled, true);
+  busy.children[0].listeners.click();
+  await context.queue;
+  assert.equal(calls.length, 6);
+});
+
+test('Button Mapper uses a blank replacement field with a byte limit and retries failed requests', async () => {
+  const { context, panel, rows } = mapperHarness();
+  const calls = [];
+  context.state.system.button_mapper = {
+    ...panel,
+    revision: 33,
+    field: { label: 'Body', multiline: true, placeholder: 'Example' },
+  };
+  const form = rows().at(-1);
+  const [label, input, error, done] = form.children;
+  assert.equal(label.textContent, 'Body');
+  assert.equal(input.placeholder, 'Example');
+  assert.ok(!input.value);
+  const submit = () => form.listeners.submit({ preventDefault() {} });
+  input.value = 'é'.repeat(2049);
+  submit();
+  assert.equal(error.textContent, 'Too long');
+  assert.equal(context.document.activeElement, input);
+  assert.equal(done.disabled, false);
+  const text = 'a_\nb ' + 'é'.repeat(2045) + 'x';
+  assert.equal(Buffer.byteLength(text), 4096);
+  input.value = text;
+  input.listeners.input();
+  assert.equal(error.textContent, '');
+  context.call = async (route, { action }) => {
+    calls.push(action);
+    if (calls.length === 1) throw new Error('offline');
+    return context.state;
+  };
+  submit();
+  await context.queue;
+  assert.equal(input.value, text);
+  assert.equal(input.disabled, false);
+  submit();
+  await context.queue;
+  assert.deepEqual(calls, ['buttons_33_text_' + text, 'buttons_33_text_' + text]);
+});
+
+test('the System poll refreshes a busy mapper and discards a late listing after an action', async () => {
+  const { context, panel, poll, rows } = mapperHarness();
+  context.state.system.button_mapper = { ...panel, busy: true };
+  const updated = { ...context.state, system: { button_mapper: { ...panel, revision: 13 } } };
+  let finish;
+  context.call = async (route) =>
+    route === 'api/settings'
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : { ...updated, system: { button_mapper: { ...panel, revision: 14 } } };
+  poll();
+  finish(updated);
+  await new Promise(setImmediate);
+  assert.equal(context.state.system.button_mapper.busy, false);
+  poll();
+  rows()[0].children[0].listeners.click();
+  await context.queue;
+  finish({ ...updated, system: { button_mapper: null } });
+  await new Promise(setImmediate);
+  assert.equal(context.state.system.button_mapper.revision, 14);
 });

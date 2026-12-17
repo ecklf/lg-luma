@@ -1189,7 +1189,13 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         context.shared.lock().unwrap().uploading = false;
         return result;
     }
-    if request.length > MAX_BODY {
+    // A 4 KiB text edit may expand sixfold through JSON escaping.
+    let limit = if route == "/api/action" {
+        6 * 4096 + 128
+    } else {
+        MAX_BODY
+    };
+    if request.length > limit {
         drop(reader);
         return refuse(
             stream,
@@ -1738,6 +1744,7 @@ fn send_text(
 
 fn valid_system_action(action: &str, mapper: &str) -> bool {
     match action {
+        a if crate::button_mapper::valid(a) => return true,
         "mapper_diagnose" => return mapper != "busy",
         "mapper_pause-python" => return mapper == "python",
         "mapper_pause-inputhook" => return mapper == "inputhook",
@@ -1763,7 +1770,7 @@ fn shortcut_actions_accept_only_status_and_picker_options() {
     }
     for action in [
         "shortcut_",
-        "shortcut_home",
+        "shortcut_back",
         "shortcut_busy",
         "shortcut_conflict",
         "shortcut_off extra",

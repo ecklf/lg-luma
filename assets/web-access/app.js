@@ -1002,13 +1002,15 @@ function mapperSection() {
     blocked: l.mapperBlocked,
     inuse: l.mapperInUse,
     unavailable: l.shortcutUnavailable,
-    busy: '…',
   }[status];
   const buttons = [];
   function action(label, command) {
     const button = create('button', 'row action-row', label);
     button.type = 'button';
-    button.disabled = status === 'busy' || ['unknown', 'busy'].includes(system.shortcut);
+    button.disabled =
+      Boolean(system.button_mapper?.busy) ||
+      status === 'busy' ||
+      ['unknown', 'busy'].includes(system.shortcut);
     button.addEventListener('click', () => {
       if (command !== 'mapper_diagnose' && !confirm(`${label}?\n\n${l.mapperRestart}`)) return;
       for (const other of buttons) other.disabled = true;
@@ -1021,9 +1023,9 @@ function mapperSection() {
   }
   const rows = [action(l.mapperCheck, 'mapper_diagnose')];
   if (notice) {
-    const result = create('p', 'hint', notice);
+    const result = create('span', 'muted', notice);
     result.setAttribute('role', 'status');
-    rows.push(result);
+    rows[0].append(result);
   }
   const pause = ['python', 'inputhook', 'both'].includes(status);
   if (pause || status === 'paused') {
@@ -1035,6 +1037,126 @@ function mapperSection() {
     );
   }
   return group(null, ...rows);
+}
+
+// Commands refer to the displayed revision. Never replay a tap against a
+// newer set of rows, even when the TV is still handling the last command.
+function buttonMapperSection() {
+  const { labels, system } = state;
+  const panel = system.button_mapper;
+  const controls = [];
+  const send = (operation) => {
+    if (
+      !state ||
+      mapperPending ||
+      panel?.busy ||
+      state.system.button_mapper?.revision !== panel?.revision
+    )
+      return;
+    mapperPending = true;
+    for (const control of controls) control.disabled = true;
+    const command = panel ? 'buttons_' + panel.revision + '_' + operation : 'buttons_open';
+    runAction(command).finally(() => {
+      mapperPending = false;
+      for (const control of controls) control.disabled = false;
+      if (state && tab === 'system' && document.activeElement === document.body) {
+        const adjust = /^(prev|next)_/.test(operation) ? element('mapper-' + operation) : null;
+        const focus = adjust ?? element('mapper-heading') ?? element('mapper-open');
+        focus?.focus();
+      }
+    });
+  };
+  function button(label, operation, style = 'pill-button') {
+    const node = create('button', style, label);
+    node.type = 'button';
+    node.id = 'mapper-' + operation;
+    node.disabled = Boolean(panel?.busy);
+    node.addEventListener('click', () => send(operation));
+    controls.push(node);
+    return node;
+  }
+  if (!panel) return group(null, button(labels.buttonMapper, 'open', 'row action-row'));
+
+  const header = create('div', 'mapper-header');
+  const heading = create('h3', '', panel.title);
+  heading.tabIndex = -1;
+  heading.id = 'mapper-heading';
+  header.append(button(strings.back, 'back'), heading, button(labels.close, 'close'));
+  const rows = [header];
+  if (panel.hint) rows.push(create('p', 'hint', panel.hint));
+  if (panel.message) {
+    const status = create('p', 'hint', panel.message);
+    status.setAttribute('role', 'status');
+    rows.push(status);
+  }
+
+  if (panel.field) {
+    const field = panel.field;
+    const form = create('form', 'row stacked');
+    const label = create('label', 'title', field.label);
+    label.htmlFor = 'mapper-field';
+    // The editor never reads previous field contents into the companion.
+    const input = create(field.multiline ? 'textarea' : 'input', 'text-field');
+    input.id = 'mapper-field';
+    input.name = 'mapper-field';
+    input.autocomplete = 'off';
+    input.autocapitalize = 'off';
+    input.spellcheck = false;
+    input.placeholder = field.placeholder;
+    input.disabled = panel.busy;
+    const error = create('p', 'hint mapper-error');
+    error.id = 'mapper-error';
+    error.setAttribute('role', 'alert');
+    input.setAttribute('aria-describedby', error.id);
+    input.addEventListener('input', () => {
+      error.textContent = '';
+      input.setAttribute('aria-invalid', 'false');
+    });
+    const done = create('button', 'pill-button strong', labels.done);
+    done.type = 'submit';
+    done.disabled = panel.busy;
+    controls.push(input, done);
+    form.append(label, input, error, done);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (new TextEncoder().encode(input.value).length > 4096) {
+        input.setAttribute('aria-invalid', 'true');
+        error.textContent = labels.mapperTextTooLong;
+        input.focus();
+        return;
+      }
+      send('text_' + input.value);
+    });
+    rows.push(form);
+  } else {
+    panel.rows.forEach((row, index) => {
+      const pick = button(
+        '',
+        'pick_' + index,
+        row.press ? 'mapper-pick mapper-press' : 'mapper-pick',
+      );
+      pick.append(title(row.title));
+      if (row.detail) pick.append(create('span', 'muted', row.detail));
+      const line = create(
+        'div',
+        row.group ? 'row mapper-row mapper-group-start' : 'row mapper-row',
+      );
+      line.append(pick);
+      if (row.adjust) {
+        const previous = button('‹', 'prev_' + index);
+        const next = button('›', 'next_' + index);
+        previous.setAttribute('aria-label', strings.left + ' · ' + row.title);
+        next.setAttribute('aria-label', strings.right + ' · ' + row.title);
+        line.append(previous, next);
+      }
+      rows.push(line);
+    });
+  }
+  if (panel.root) rows.push(mapperSection());
+  const section = group(panel.root ? null : labels.buttonMapper, ...rows);
+  section.id = 'button-mapper';
+  section.setAttribute('aria-busy', String(panel.busy));
+  return section;
 }
 
 function systemSection() {
@@ -1084,7 +1206,7 @@ function systemSection() {
       tvInput,
     ),
     shortcutSection(),
-    mapperSection(),
+    buttonMapperSection(),
   ];
 }
 
@@ -1117,13 +1239,33 @@ function controlCenterSection() {
 let tvInputAsked = false;
 
 // Follow system tasks and Control Center switches changed on the TV or another device.
+let mapperPending = false;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
   if (tab === 'system' || tab === 'controlCenter') {
+    if (mapperPending) return;
+    const before = state;
     call('api/settings')
       .then((result) => {
+        // A poll can finish after a mapper action or another settings request.
+        if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (state && document.activeElement?.name !== 'shortcut') apply(result);
+        if (document.activeElement?.name === 'shortcut') return;
+        const panel = state.system?.button_mapper;
+        // Startup checks complete independently of the editor revision.
+        const diagnosticsChanged =
+          panel?.root &&
+          (state.system.mapper !== result.system.mapper ||
+            state.system.shortcut !== result.system.shortcut);
+        if (
+          panel &&
+          panel.revision === result.system?.button_mapper?.revision &&
+          !panel.busy &&
+          !diagnosticsChanged &&
+          (document.activeElement?.closest?.('#button-mapper') || element('mapper-field')?.value)
+        )
+          return;
+        apply(result);
       })
       .catch((error) => {
         if (state && error instanceof PairingNeeded) startPairing(error.message);
@@ -2416,11 +2558,16 @@ function show(view) {
 }
 
 function apply(result) {
+  const previousRevision = state?.system?.button_mapper?.revision;
   state = result;
   strings = result.strings;
   const focused = document.activeElement;
   // Rebuilding while someone types would drop their cursor.
-  if (focused?.classList.contains('text-field')) return;
+  if (
+    focused?.classList.contains('text-field') &&
+    (focused.name !== 'mapper-field' || previousRevision === result.system?.button_mapper?.revision)
+  )
+    return;
   // Nor may it pull the piece out from under a finger mid-drag; the drop renders.
   if (dragging) return;
   render();
@@ -2466,6 +2613,8 @@ function changeMany(values) {
 /* ---------- Pairing ---------- */
 
 function startPairing(note = '') {
+  const mapperField = element('mapper-field');
+  if (mapperField) mapperField.value = '';
   state = undefined;
   powerArmed = false;
   tvReading = null;

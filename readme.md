@@ -329,30 +329,64 @@ last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also r
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
 
-### Remote button shortcut (experimental)
+### Button Mapper
 
-Open **Settings → System → Open Luma with** on the TV or a paired device. Choose a color
-or a spare app button to open Luma with one press. Choose **Off** to restore the usual action
-before uninstalling Luma. This leaves your Home button and Home screen settings alone.
+Open **Settings → System → Button Mapper** on the TV or **System → Button Mapper** on
+a paired device. Choose **Set up mapper** to start it now and at boot. Homebrew Channel
+needs root access. If native Magic Mapper already manages your remote, Luma uses the same
+mappings. You can also use Luma on its own.
 
-The shortcut requires Homebrew Channel with root access. Luma can run it on its own and
-restore it at boot. If native Magic Mapper is already set up, Luma asks it to manage the
-button alongside your other mappings. Choose another button if one is already in use.
-Turn the shortcut off before setting up Magic Mapper for the first time, then select it again.
+Choose **Add button** and press the button on your remote. Check the key code before
+saving, since printed labels vary by region. Choose an app, copy another button or assign
+an action to a long or double press. **App rules** let you change what a button does in
+specific apps. Without a matching rule, a saved default action runs if present. Otherwise
+the button keeps its usual behavior. Keep another way to navigate before changing navigation buttons.
 
-If another app controls the remote, select **Check for other mappers** in System.
+For Home Assistant, choose **Devices & automation → Home Assistant** and enter the
+webhook URL. A test runs the action immediately after confirmation. Only pair devices
+you trust to edit mappings and run actions on your network.
+
+Before removing Luma, open **Button Mapper → Settings** and stop the built-in mapper.
+If it failed to start, select **Disable at startup** there. Both actions remove Luma’s
+startup script and normally clear the Open Luma shortcut. During a conflict Luma leaves
+the shortcut intact. Other mappings stay saved in either case.
+
+Under **Button Mapper → Settings**, select **Magic Remote pointer** to turn it on
+or off across the TV. **Backup and restore** saves and loads mappings on the TV.
+To keep a copy elsewhere, transfer `/var/lib/webosbrew/magic-mapper/mappings.json`
+over SSH. Keep the file private because it can contain webhook URLs and headers.
+Use Back to return to Settings.
+
+Luma checks for competing mappers when you open **Button Mapper**. Select
+**Check for other mappers** to refresh the result on that row. If Luma can disable
+or restore a startup script, the action appears directly below the result.
+Checking alone leaves other mappers running.
+
 The check looks for Python Magic Mapper processes, LG Input Hook’s session marker and
 both apps’ startup scripts. If no startup script is present, fully restart the TV to end
 the current session.
 **Disable at startup** saves those scripts and disables all their mappings at the next
 full TV restart. Standby is insufficient. After restarting, choose your button in Luma.
 
-To switch back, turn off the shortcut. If you also set up native Magic Mapper, stop it
+To switch back, turn off the shortcut. If other mappings are saved, also stop the
+built-in mapper in **Button Mapper → Settings** to remove its startup script.
+If you also set up native Magic Mapper, stop it
 in its settings. Stopping alone leaves its startup script installed. To keep your saved
 mappings, move its `z-magic-mapper` script from `/var/lib/webosbrew/init.d/` to a safe
 location outside that folder using a root shell. Do this only for the native script.
 Run the check again, choose **Restore at startup**, then fully restart the TV.
 Do not restore the Python app's startup script after replacing the app with its native version.
+
+### Remote button shortcut (experimental)
+
+Open **Settings → System → Open Luma with** on the TV or a paired device. Choose Home, a color
+button or a spare app button to open Luma with one press. Choose **Off** to restore the usual action
+before uninstalling Luma. Home keeps its usual action unless you explicitly select it.
+
+The shortcut requires Homebrew Channel with root access. Luma can run it on its own and
+restore it at boot. If native Magic Mapper is already set up, Luma asks it to manage the
+button alongside your other mappings. Choose another button if one is already in use.
+Stop the built-in mapper before setting up the standalone Magic Mapper app.
 
 #### Test other buttons from a root shell
 
