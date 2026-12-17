@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - Keep your favorite apps up front, with a customizable app drawer and recent app switching.
 - Personalize Home with movable greeting, weather, stock and crypto widgets.
 - Use your own photos as backgrounds, with automatic rotation.
-- [Open Luma with a spare remote button](#remote-button-shortcut-experimental).
+- [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
 - Give TV inputs custom names and icons.
 - [Pair a phone or computer](#device-pairing-web-access) to:
   - Configure launcher settings remotely.
@@ -329,45 +329,9 @@ last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also r
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
 
-### Button Mapper
-
-Open **Settings → Remote** on the TV or a paired device. Choose **Set up mapper**
-to start Luma’s mapper now and at boot. Homebrew Channel needs root access.
-
-If Luma finds Magic Mapper or LG Input Hook, back up any mappings you want to keep,
-uninstall the listed app, then return to **Remote**. If a startup script remains,
-choose **Disable mapper**, review the filenames and confirm. Luma backs up the scripts
-without uninstalling apps. **Restore at startup** is available for eligible legacy backups.
-
-If there’s no script to disable, choose **Check again**. If Luma asks for a restart,
-fully restart the TV to end the current session. Standby is not enough. Once the other
-mapper is gone, choose **Set up mapper**.
-
-Choose **Map Button**. When the **Press a button to continue** dialog appears,
-press and release the button you want to change. Luma opens its actions or any existing override.
-Check the key code before saving, since printed labels vary by region. Choose an app, copy another button or assign
-an action to a long or double press. **App rules** let you change what a button does in
-specific apps. Without a matching rule, a saved default action runs if present. Otherwise
-the button keeps its usual behavior. Keep another way to navigate before changing navigation buttons.
-
-For Home Assistant, choose **Devices & automation → Home Assistant** and enter the
-webhook URL. A test runs the action immediately after confirmation. Only pair devices
-you trust to edit mappings and run actions on your network.
-
-Before removing Luma, open **Remote → Settings** and stop the built-in mapper.
-If it failed to start, select **Disable mapper** directly under **Remote**. Both actions remove Luma’s
-startup script and normally clear the Open Luma shortcut. During a conflict Luma leaves
-the shortcut intact. Other mappings stay saved in either case.
-
-Under **Remote → Settings**, select **Magic Remote pointer** to turn it on
-or off across the TV. **Backup and restore** saves and loads mappings on the TV.
-To keep a copy elsewhere, transfer `/var/lib/webosbrew/magic-mapper/mappings.json`
-over SSH. Keep the file private because it can contain webhook URLs and headers.
-Use Back to return to Settings.
-
 ### Remote button shortcut (experimental)
 
-Once Luma’s mapper is running, open **Settings → Remote → Open Luma with** on the TV
+Once you [set up the mapper](#remap-buttons), open **Settings → Remote → Open Luma with** on the TV
 or a paired device. Choose Home, a color button or a spare app button to open Luma
 with one press. Home keeps its usual action unless you explicitly select it. Choose
 another button if one is already in use.
@@ -405,16 +369,6 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
   for at least one second, then release it. This mode listens without taking control.
   The current app still receives the press.
 
-### LG Input Hook Method
-
-You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/), configure an Execute action with this one-line command:
-
-```sh
-/usr/bin/luna-send -n 1 -w 5000 luna://com.webos.service.applicationmanager/launch '{"id":"com.ecklf.luma"}'
-```
-
-Test on a spare button first. Disable the mapping in Input Hook to restore normal Home behavior.
-
 </details>
 
 ### TV Input Method
@@ -425,6 +379,47 @@ Test on a spare button first. Disable the mapping in Input Hook to restore norma
 4. Switch to HDMI or Live TV before turning this feature off.
 
 ## Feature setup
+
+### Remap buttons
+
+1. On the TV or a paired device, open **Settings → Remote**.
+2. Select **Set up mapper** to start the mapper now and at boot. Homebrew Channel needs root access.
+3. Select **Map Button**, then press and release the remote button you want to change.
+4. Choose an app to launch, copy another button’s action or assign an action to a long or double press.
+
+<details>
+<summary>App rules, Home Assistant, backups and troubleshooting</summary>
+
+Check the key code before saving, since printed labels vary by region. Keep another way
+to navigate before changing navigation buttons. **App rules** let you change what a button
+does in specific apps. Without a matching rule, a saved default action runs if present.
+Otherwise the button keeps its usual behavior.
+
+For Home Assistant, choose **Devices & automation → Home Assistant** and enter the
+webhook URL. A test runs the action immediately after confirmation. Only pair devices
+you trust to edit mappings and run actions on your network.
+
+Under **Remote → Settings**, select **Magic Remote pointer** to turn it on
+or off across the TV. **Backup and restore** saves and loads mappings on the TV.
+To keep a copy elsewhere, transfer `/var/lib/webosbrew/magic-mapper/mappings.json`
+over SSH. Keep the file private because it can contain webhook URLs and headers.
+Use Back to return to Settings.
+
+If Luma finds Magic Mapper or LG Input Hook, back up any mappings you want to keep,
+uninstall the listed app, then return to **Remote**. If a startup script remains,
+choose **Disable mapper**, review the filenames and confirm. Luma backs up the scripts
+without uninstalling apps. **Restore at startup** is available for eligible legacy backups.
+
+If there’s no script to disable, choose **Check again**. If Luma asks for a restart,
+fully restart the TV to end the current session. Standby is not enough. Once the other
+mapper is gone, choose **Set up mapper**.
+
+Before removing Luma, open **Remote → Settings** and stop the built-in mapper.
+If it failed to start, select **Disable mapper** directly under **Remote**. Both actions remove Luma’s
+startup script and normally clear the Open Luma shortcut. During a conflict Luma leaves
+the shortcut intact. Other mappings stay saved in either case.
+
+</details>
 
 ### Device Pairing (web access)
 
