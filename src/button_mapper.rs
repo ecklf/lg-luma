@@ -148,16 +148,23 @@ impl Session {
             }
             _ => None,
         };
-        let undo = match &job.request {
-            Request::Configure(edit)
-                if silent && editing_app(model) && edit["previous"] != edit["binding"] =>
+        let mut undo = None;
+        let mut undo_result = None;
+        if let Request::Configure(edit) = &job.request
+            && let Ok(result) = &reply
+        {
+            if edit.get("undoDigest").is_some() {
+                undo_result = Some((edit["key"].clone(), result["stale"] == true));
+            } else if silent
+                && editing_app(model)
+                && edit["previous"] != edit["binding"]
+                && let Some(digest) = result["status"]["configDigest"].as_str()
             {
-                Some(
-                    json!({"key":edit["key"],"binding":edit["previous"],"previous":edit["binding"]}),
-                )
+                undo = Some(
+                    json!({"key":edit["key"],"binding":edit["previous"],"previous":edit["binding"],"undoDigest":digest}),
+                );
             }
-            _ => None,
-        };
+        }
         model.complete(job.request, reply);
         if stopped {
             model.panels.clear();
@@ -180,6 +187,18 @@ impl Session {
         }
         if manual {
             choose_by_name(model);
+        }
+        if let Some((key, stale)) = undo_result {
+            // Browsing another button changes the runtime's current source.
+            let index = model
+                .main
+                .iter()
+                .position(|row| matches!(&row.op, Op::Edit(id) if key == *id))
+                .unwrap_or(1);
+            model.select(index);
+            if stale {
+                model.toast = "mapperUndoChanged".into();
+            }
         }
         if let Some(edit) = undo
             && matches!(model.main[model.focus].op, Op::Edit(_))
@@ -226,7 +245,7 @@ impl Session {
                 return &m.error;
             }
             if !m.toast.is_empty() {
-                return if reset_row(m, index) {
+                return if reset_row(m, index) || m.toast == "mapperUndoChanged" {
                     language.t(&m.toast)
                 } else {
                     &m.toast
@@ -463,6 +482,7 @@ fn flatten_actions(model: &mut Model) {
             row("Copy another button", Op::Choose("press_button".into())),
             row("Disable button", Op::Choose("disabled".into())),
             row("Copy a button by name", Op::ListButtons(true)),
+            row("Open an app with parameters", Op::Request(Request::Apps)),
         ],
     );
     if let Some(i) = panel
@@ -683,7 +703,10 @@ pub fn activate(m: &mut Model) {
         m.main = vec![row("Cancel", Op::Back), row("Confirm", Op::Info)];
         m.select(0);
     } else {
-        let app = m.keyboard.is_none()
+        // Only the quick picker skips the launch parameters and test screen.
+        let app = m.panels.iter().rev().nth(1).is_some_and(
+            |parent| matches!(&parent.rows[parent.focus].op, Op::Choose(id) if id == "launch_app"),
+        ) && m.keyboard.is_none()
             && matches!(m.rows().get(m.selection()).map(|r| &r.op), Some(Op::App(_)));
         m.activate();
         // Let the editor populate and validate the app fields in the current
@@ -849,6 +872,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Advanced" => "mapperAdvanced",
         "Choose by name" => "mapperManual",
         "Open an app" => "mapperOpen",
+        "Open an app with parameters" => "mapperParameters",
         "Copy another button" => "mapperCopy",
         "Disable button" => "mapperDisableButton",
         "Set up mapper" => "mapperSetup",
@@ -1098,7 +1122,11 @@ impl Preview {
             }
             Request::Configure(edit) => {
                 let key = edit["key"].as_str().ok_or("Missing button")?;
-                if s["config"][key] != edit["previous"] {
+                if s["config"][key] != edit["previous"]
+                    || edit
+                        .get("undoDigest")
+                        .is_some_and(|digest| digest != &s["configDigest"])
+                {
                     reply["stale"] = json!(true);
                 } else if edit["binding"].is_null() {
                     s["config"].as_object_mut().unwrap().remove(key);

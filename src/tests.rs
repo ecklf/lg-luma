@@ -5538,6 +5538,24 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     ));
     assert!(session.take(true).is_none());
     pick(&mut session, "Blue");
+    pick(&mut session, "Single press");
+    pick(&mut session, "Open an app with parameters");
+    complete(&mut session, &mut preview);
+    pick(&mut session, "Browser");
+    assert!(session.take(true).is_none());
+    let editor = snapshot(&session);
+    for title in ["Launch parameters (JSON)", "Save action", "Test action"] {
+        assert!(
+            editor["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["title"] == title)
+        );
+    }
+    for _ in 0..3 {
+        assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
+    }
     pick(&mut session, "Double press");
     pick(&mut session, "Disable button");
     complete(&mut session, &mut preview);
@@ -5564,20 +5582,27 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
                 ))
                 .unwrap();
         }
+        pick(&mut session, "Choose by name");
+        pick(&mut session, "Red");
+        for _ in 0..2 {
+            assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
+        }
         pick(&mut session, "Undo · Blue");
         complete(&mut session, &mut preview);
-        let actual = &session.model.as_ref().unwrap().status["config"]["blue"];
+        let model = session.model.as_ref().unwrap();
+        assert_eq!(model.rows()[model.selection()].title, "Blue");
+        let actual = &model.status["config"]["blue"];
         if stale {
             assert_eq!(actual, "disabled");
             assert!(
                 snapshot(&session)
                     .to_string()
-                    .contains("This button changed")
+                    .contains("Undo is no longer available")
             );
         } else {
             assert_eq!(actual, &previous);
         }
-        assert!(!snapshot(&session).to_string().contains("Undo"));
+        assert!(!snapshot(&session).to_string().contains("Undo · Blue"));
     }
 }
 

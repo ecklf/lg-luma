@@ -1817,8 +1817,8 @@ in-memory store and never run mapped actions.
 
 During source discovery, OK finishes capture and opens **Choose by name** with OK selected.
 Back still cancels. Selecting an app saves through the editor’s current gesture and app rule.
-Undo keeps the previous binding local and uses the same conditional write to avoid
-overwriting a later edit. Configurable actions retain separate save and test controls.
+Undo keeps the previous binding local. The helper checks the full mapping digest under
+the shortcut lock so Undo cannot restore a second shortcut after reassignment. Configurable actions retain separate save and test controls.
 
 **Reset to defaults** in Remote → Advanced requires a separate confirmation on either device.
 The paired command identifies only the current menu revision and reset row. Under the helper

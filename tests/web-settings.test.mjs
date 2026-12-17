@@ -1286,6 +1286,8 @@ test('remote button labels cover all TV languages', async () => {
     'mapperSetupHint',
     'mapperManual',
     'mapperAdvanced',
+    'mapperParameters',
+    'mapperUndoChanged',
     'mapperRegion',
     'mapperOpen',
     'mapperCopy',

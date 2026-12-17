@@ -579,6 +579,14 @@ try {
   const picker = await scenario('mapper-actions', `${buttonMapper},enter,button:blue,right`);
   assert.ok(!picker.ui_text.includes('Basic'));
   assert.ok(picker.ui_text.includes('Open an app'));
+  const launchEditor = await scenario(
+    'mapper-launch-parameters',
+    `${buttonMapper},enter,button:blue,right,down,down,down,down,right,enter`,
+    [],
+    160,
+  );
+  for (const label of ['Launch parameters (JSON)', 'Save action', 'Test action'])
+    assert.ok(launchEditor.ui_text.includes(label));
   const save = `${buttonMapper},enter,button:blue,right,right,enter`;
   const mapperSaved = await scenario('mapper-app', save, [], 150);
   assert.ok(mapperSaved.ui_text.includes('Undo · Blue'));

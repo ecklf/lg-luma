@@ -649,6 +649,29 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn mapper_undo_cannot_restore_a_second_luma_shortcut() {
+        let host = preview("undo");
+        assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+        let shortcut = ok(&host, json!("Status"))["status"]["config"]["red"].clone();
+        let app = json!({"function":"launch_app","inputs":{"app_id":"browser"}});
+        let saved = ok(
+            &host,
+            json!({"Configure":{"key":"red","previous":shortcut,"binding":app}}),
+        );
+        let undo = json!({"Configure":{"key":"red","previous":app,"binding":shortcut,"undoDigest":saved["status"]["configDigest"]}});
+        assert_eq!(setting(&host, "green").unwrap(), reply("green"));
+        let result = ok(&host, undo.clone());
+        assert_eq!(result["stale"], true);
+        assert_eq!(result["status"]["config"]["red"], app);
+        assert_eq!(setting(&host, "status").unwrap(), reply("green"));
+        assert_eq!(setting(&host, "off").unwrap(), reply("off"));
+        let restored = ok(&host, undo);
+        assert_eq!(restored["status"]["config"]["red"], shortcut);
+        assert_eq!(setting(&host, "status").unwrap(), reply("red"));
+        ok(&host, json!("Stop"));
+    }
+
+    #[test]
     fn mapper_reset_rejects_malformed_confirmations() {
         let host = preview("reset-bad");
         let digest = "012345abcdef";

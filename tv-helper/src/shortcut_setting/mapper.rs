@@ -357,6 +357,15 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
             let key = v["key"].as_str().ok_or(INVALID)?;
             let previous = v.get("previous").ok_or(INVALID)?;
             let binding = v.get("binding").ok_or(INVALID)?;
+            // Undo can restore a tagged shortcut after it moved to another
+            // key. Check the whole config under the shortcut writer lock.
+            if let Some(expected) = v.get("undoDigest") {
+                check_digest(expected.as_str().ok_or(INVALID)?)?;
+                let state = runtime.status().map_err(|_| FAILED)?;
+                if state["configDigest"] != *expected {
+                    return Ok(json!({"stale":true,"status":state}));
+                }
+            }
             runtime
                 .edit(key, previous, binding)
                 .map_err(|_| FAILED.into())

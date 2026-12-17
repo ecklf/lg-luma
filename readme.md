@@ -389,7 +389,8 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
    You can also select **Choose by name** or press OK while Luma listens to open the list.
 4. Choose **Single press**, **Long press** or **Double press**. Each shows its current action.
 5. Select **Open an app** and pick an app to save immediately. Select **Undo** beside the button
-   name to revert that change. You can also copy another button, disable it or configure an action.
+   name to revert it before any other mapping changes. To edit launch parameters or test the
+   action first, choose **Open an app with parameters**.
 
 <details>
 <summary>App rules, Home Assistant, backups and troubleshooting</summary>
