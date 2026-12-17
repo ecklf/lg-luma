@@ -3081,6 +3081,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "apps",
             "inputs",
             "controlCenter",
+            "webRemote",
         ][index];
         let label = language.t(key);
         let rect = Rect::new(160., 164.8 + position as f32 * 84., 403.2, 72.);
@@ -3956,6 +3957,36 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .draw(out, state, assets);
             }
         }
+        crate::state::REMOTE_SECTION => {
+            let shortcut = match state.shortcut.as_str() {
+                "unknown" | "busy" => Some("…"),
+                key => crate::web_settings::SHORTCUT_OPTIONS
+                    .iter()
+                    .find(|&&(v, _)| v == key)
+                    .map(|&(_, label)| language.t(label)),
+            };
+            for (position, (index, label, value)) in [
+                (
+                    crate::state::REMOTE_SHORTCUT_ROW,
+                    "remoteShortcut",
+                    shortcut,
+                ),
+                (crate::state::BUTTON_MAPPER_ROW, "buttonMapper", None),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                Row::new(
+                    Target::Setting(index),
+                    Rect::new(640., 164.8 + position as f32 * 72. - s, 1120., 60.),
+                    language.t(label),
+                )
+                .icon(Some("remote-control"))
+                .value(value)
+                .chevron(true)
+                .draw(out, state, assets);
+            }
+        }
         SYSTEM_SECTION => {
             let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
@@ -4022,26 +4053,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     },
                     false,
                 ),
-                (
-                    crate::state::REMOTE_SHORTCUT_ROW,
-                    language.t("remoteShortcut"),
-                    "tv",
-                    match state.shortcut.as_str() {
-                        "unknown" | "busy" => Some("…"),
-                        key => crate::web_settings::SHORTCUT_OPTIONS
-                            .iter()
-                            .find(|&&(v, _)| v == key)
-                            .map(|&(_, label)| language.t(label)),
-                    },
-                    true,
-                ),
-                (
-                    crate::state::BUTTON_MAPPER_ROW,
-                    language.t("buttonMapper"),
-                    "tv",
-                    None,
-                    true,
-                ),
                 (5, language.t("quitApp"), "power", None, false),
                 (16, language.t("attributions"), "copyright", None, false),
             ]
@@ -4060,7 +4071,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                             + position as f32 * 72.
                             + if position > 0 { 16. } else { 0. }
                             + if position > 3 { 16. } else { 0. }
-                            + if position > 5 { 16. } else { 0. }
                             - s,
                         1120.,
                         60.,

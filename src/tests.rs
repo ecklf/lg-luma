@@ -1397,6 +1397,8 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     assert!(state.has_control(&Target::Sidebar(crate::state::SYSTEM_SECTION)));
     state.focus = Target::Sidebar(crate::state::WIDGETS_SECTION);
     state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::Sidebar(crate::state::REMOTE_SECTION));
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     assert_eq!(state.section, crate::state::SYSTEM_SECTION);
     state.navigate(Direction::Right);
@@ -1417,16 +1419,6 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     );
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Setting(crate::state::TV_INPUT_ROW));
-    state.navigate(Direction::Down);
-    assert_eq!(
-        state.focus,
-        Target::Setting(crate::state::REMOTE_SHORTCUT_ROW)
-    );
-    state.navigate(Direction::Down);
-    assert_eq!(
-        state.focus,
-        Target::Setting(crate::state::BUTTON_MAPPER_ROW)
-    );
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Setting(5));
     assert_eq!(state.activate(), vec![Effect::Quit]);
@@ -3006,7 +2998,7 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
     }]);
     let saved = serde_json::to_value(&state.preferences).unwrap();
     state.open(2);
-    assert_eq!(SECTION_COUNT, 7);
+    assert_eq!(SECTION_COUNT, 8);
     assert!(!state.has_control(&Target::Setting(6)));
     state.navigate(Direction::Down);
     state.navigate(Direction::Down);
@@ -4214,6 +4206,7 @@ fn web_control_center_switches_preserve_private_preferences() {
     assert_eq!(listing["settings"]["web_access"], true);
     assert_eq!(listing["settings"]["guest_wifi"], true);
     assert_eq!(listing["labels"]["controlCenter"], "Control Center");
+    assert_eq!(listing["labels"]["remote"], "Remote");
     let body = listing.to_string();
     for private in [
         "guest_wifi_ssid",
@@ -4921,12 +4914,36 @@ fn header_hides_clock_text_only_while_startup_tv_clock_fallback_is_pending() {
 }
 
 #[test]
+fn remote_category_groups_the_shortcut_and_mapper_with_remote_icons() {
+    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION, REMOTE_SHORTCUT_ROW};
+    let mut state = ready();
+    state.open(2);
+    state.pointer_focus(Target::Sidebar(REMOTE_SECTION));
+    state.navigate(Direction::Right);
+    let page = scene(&state);
+    for index in [REMOTE_SHORTCUT_ROW, BUTTON_MAPPER_ROW] {
+        if index == BUTTON_MAPPER_ROW {
+            state.navigate(Direction::Down);
+        }
+        assert_eq!(state.focus, Target::Setting(index));
+        let rect = page.require_control(&state.focus).rect;
+        assert!(page.draw.iter().any(|draw| matches!(draw,
+            crate::renderer::Draw::TintedImage(path, icon, ..)
+                if path.ends_with("ui-icons/remote-control.lvec")
+                    && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
+        )));
+    }
+    state.back();
+    assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+}
+
+#[test]
 fn remote_shortcut_uses_the_same_picker_and_worker_for_tv_and_web() {
-    use crate::state::{REMOTE_SHORTCUT_ROW, SYSTEM_SECTION, Subpage};
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW, Subpage};
     let mut state = ready();
     assert!(state.shortcut_due().is_none());
     state.open(2);
-    state.section = SYSTEM_SECTION;
+    state.section = REMOTE_SECTION;
     let read = Effect::Shortcut("status".into());
     assert_eq!(
         state.shortcut_due(),
@@ -4962,10 +4979,10 @@ fn remote_shortcut_uses_the_same_picker_and_worker_for_tv_and_web() {
 
 #[test]
 fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
-    use crate::state::{REMOTE_SHORTCUT_ROW, SYSTEM_SECTION, Subpage};
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW, Subpage};
     let mut s = ready();
     s.open(2);
-    s.section = SYSTEM_SECTION;
+    s.section = REMOTE_SECTION;
     s.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
     for mouse in [false, true] {
         s.shortcut_response(Ok("blue".into()));
@@ -4984,10 +5001,10 @@ fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
 
 #[test]
 fn mapper_check_requires_a_diagnosis_before_a_separate_change() {
-    use crate::state::{MAPPER_CHECK_ROW, MAPPER_STARTUP_ROW, SYSTEM_SECTION, Subpage};
+    use crate::state::{MAPPER_CHECK_ROW, MAPPER_STARTUP_ROW, REMOTE_SECTION, Subpage};
     let mut s = ready();
     s.open(2);
-    s.section = SYSTEM_SECTION;
+    s.section = REMOTE_SECTION;
     s.focus = Target::Setting(crate::state::BUTTON_MAPPER_ROW);
     assert!(
         !controls(&s)
@@ -5130,10 +5147,10 @@ fn rule_picker_only_lists_visible_apps_in_title_order() {
 #[test]
 fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     use crate::button_mapper::Preview;
-    use crate::state::{BUTTON_MAPPER_ROW, SYSTEM_SECTION, Subpage};
+    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION, Subpage};
     let mut s = ready();
     s.open(2);
-    s.section = SYSTEM_SECTION;
+    s.section = REMOTE_SECTION;
     s.focus = Target::Setting(BUTTON_MAPPER_ROW);
     for command in ["ok", "right"] {
         assert!(s.web_key(command, &controls(&s)).is_empty());
@@ -5256,13 +5273,13 @@ fn button_mapper_bounds_text_and_hides_webhook_fields() {
 
 #[test]
 fn inactive_mapper_only_offers_to_disable_lumas_own_startup() {
-    use crate::state::{BUTTON_MAPPER_ROW, SYSTEM_SECTION};
+    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION};
     use magic_mapper_runtime::editor::Request;
     for owned in [false, true] {
         let mut s = ready();
         let status = json!({"status":{"installed":true,"active":false,"lumaStartup":owned,"config":{"blue":"disabled"}}});
         s.open(2);
-        s.section = SYSTEM_SECTION;
+        s.section = REMOTE_SECTION;
         s.focus = Target::Setting(BUTTON_MAPPER_ROW);
         s.activate();
         let job = s.buttons.take(false).unwrap();
@@ -5299,10 +5316,10 @@ fn inactive_mapper_only_offers_to_disable_lumas_own_startup() {
 
 #[test]
 fn button_mapper_settings_use_luma_navigation_on_both_devices() {
-    use crate::state::{BUTTON_MAPPER_ROW, SYSTEM_SECTION};
+    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION};
     let mut s = ready();
     s.open(2);
-    s.section = SYSTEM_SECTION;
+    s.section = REMOTE_SECTION;
     s.focus = Target::Setting(BUTTON_MAPPER_ROW);
     s.activate();
     let job = s.buttons.take(false).unwrap();
@@ -5528,11 +5545,11 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
 
 #[test]
 fn button_mapper_right_opens_and_left_returns_to_the_same_row() {
-    use crate::state::{BUTTON_MAPPER_ROW, SYSTEM_SECTION};
+    use crate::state::{BUTTON_MAPPER_ROW, REMOTE_SECTION};
     use magic_mapper_runtime::editor::Request;
     let mut s = ready();
     s.open(2);
-    s.section = SYSTEM_SECTION;
+    s.section = REMOTE_SECTION;
     s.focus = Target::Setting(BUTTON_MAPPER_ROW);
     s.direction(Direction::Right, &controls(&s));
     let job = s.buttons.take(false).unwrap();

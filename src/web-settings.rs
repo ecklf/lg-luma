@@ -297,7 +297,7 @@ pub enum WidgetChange {
     },
 }
 
-/// Settings › System as the TV shows it right now.
+/// Live status for Settings › System and Settings › Remote.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SystemStatus {
     pub update_title: String,
@@ -516,6 +516,7 @@ const LABELS: &[(&str, &str)] = &[
     ("background", "background"),
     ("widgets", "widgets"),
     ("system", "system"),
+    ("remote", "webRemote"),
     ("clock", "clock"),
     ("clockFormat", "clockFormat"),
     ("timeFormat", "timeFormat"),

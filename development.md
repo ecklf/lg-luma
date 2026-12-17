@@ -1812,7 +1812,8 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `restore` to check and manage known legacy startup scripts. Backups stay outside
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
 
-The TV and paired System panels share a button list. Both call
+The TV and paired **Settings → Remote** panels group **Open Luma with** and **Button Mapper**
+and share a button list. Both call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. With native Magic Mapper set up,
 the helper uses the shared runtime to update its shortcut. Otherwise the built-in mapper owns

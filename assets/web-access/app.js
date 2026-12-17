@@ -949,7 +949,7 @@ let shortcutAsked = false;
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
-  if (tab === 'system' && system.mapper !== 'busy' && value === 'unknown' && !shortcutAsked) {
+  if (tab === 'remote' && system.mapper !== 'busy' && value === 'unknown' && !shortcutAsked) {
     shortcutAsked = true;
     // A failed read can be retried on the next settings poll.
     runAction('shortcut_status').finally(() => {
@@ -977,6 +977,7 @@ function shortcutSection() {
   const select = row.querySelector('select');
   select.disabled = busy;
   const help = create('p', 'hint', labels.remoteShortcutHelp);
+  row.id = 'remote-shortcut';
   help.id = 'shortcut-help';
   select.setAttribute('aria-describedby', help.id);
   if (!notice) return group(null, row, help);
@@ -1059,7 +1060,7 @@ function buttonMapperSection() {
     runAction(command).finally(() => {
       mapperPending = false;
       for (const control of controls) control.disabled = false;
-      if (state && tab === 'system' && document.activeElement === document.body) {
+      if (state && tab === 'remote' && document.activeElement === document.body) {
         const adjust = /^(prev|next)_/.test(operation) ? element('mapper-' + operation) : null;
         const focus = adjust ?? element('mapper-heading') ?? element('mapper-open');
         focus?.focus();
@@ -1205,8 +1206,6 @@ function systemSection() {
       choiceRow('text_rendering', l.textRendering),
       tvInput,
     ),
-    shortcutSection(),
-    buttonMapperSection(),
   ];
 }
 
@@ -1242,7 +1241,7 @@ let tvInputAsked = false;
 let mapperPending = false;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'controlCenter') {
+  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter') {
     if (mapperPending) return;
     const before = state;
     call('api/settings')
@@ -2479,6 +2478,7 @@ function sections() {
       ...widgetCards(),
       group(l.shortcuts, ...tileRows()),
     ],
+    remote: () => [shortcutSection(), buttonMapperSection()],
     system: systemSection,
   };
 }

@@ -1127,6 +1127,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/eye-off.svg"),
             ),
+            "/icon/remote-control.svg" => (
+                "image/svg+xml",
+                include_bytes!("../assets/ui-icons/remote-control.svg"),
+            ),
             "/icon/house.svg" => (
                 "image/svg+xml",
                 include_bytes!("../assets/web-access/house.svg"),

@@ -1079,7 +1079,7 @@ test('ordinary settings retain their existing route', async () => {
   assert.equal(calls[0].route, 'api/settings');
 });
 
-test('paired System shortcuts load lazily, block busy changes and allow recovery', async () => {
+test('paired Remote shortcuts load lazily, block busy changes and allow recovery', async () => {
   const { context } = harness();
   const calls = [];
   const labels = {
@@ -1091,7 +1091,7 @@ test('paired System shortcuts load lazily, block busy changes and allow recovery
     shortcutUnavailable: 'Check Homebrew Channel',
   };
   Object.assign(context, {
-    tab: 'general',
+    tab: 'system',
     state: {
       labels,
       system: { shortcut: 'unknown' },
@@ -1119,7 +1119,7 @@ test('paired System shortcuts load lazily, block busy changes and allow recovery
   assert.equal(select().disabled, true);
   await context.queue;
   assert.deepEqual(calls, []);
-  context.tab = 'system';
+  context.tab = 'remote';
   assert.equal(select().disabled, true);
   assert.equal(select().children[0].disabled, true);
   await context.queue;
@@ -1191,7 +1191,7 @@ test('a passive settings poll leaves the remote button picker in place until blu
   let poll;
   const updates = [];
   Object.assign(context, {
-    tab: 'system',
+    tab: 'remote',
     document: { visibilityState: 'visible', activeElement: { name: 'shortcut' } },
     setInterval(callback) {
       poll = callback;
@@ -1306,7 +1306,7 @@ function mapperHarness() {
       },
     },
     strings: { back: 'Back', left: 'Left', right: 'Right' },
-    tab: 'system',
+    tab: 'remote',
     TextEncoder,
     PairingNeeded: class extends Error {},
     setInterval(callback) {
@@ -1445,7 +1445,7 @@ test('Button Mapper uses a blank replacement field with a byte limit and retries
   assert.deepEqual(calls, ['buttons_33_text_' + text, 'buttons_33_text_' + text]);
 });
 
-test('the System poll refreshes a busy mapper and discards a late listing after an action', async () => {
+test('the Remote poll refreshes a busy mapper and discards a late listing after an action', async () => {
   const { context, panel, poll, rows } = mapperHarness();
   context.state.system.button_mapper = { ...panel, busy: true };
   const updated = { ...context.state, system: { button_mapper: { ...panel, revision: 13 } } };

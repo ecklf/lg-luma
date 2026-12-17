@@ -3205,7 +3205,7 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
     .map(|subpage| (0, subpage))
     .collect();
     list.push((SYSTEM_SECTION, TextRendering));
-    list.push((SYSTEM_SECTION, RemoteShortcut));
+    list.push((state::REMOTE_SECTION, RemoteShortcut));
     list.extend(
         [
             Greeting,

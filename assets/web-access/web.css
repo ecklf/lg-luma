@@ -1555,6 +1555,21 @@ select {
 .update-card .muted {
   font-size: 14px;
 }
+#remote-shortcut > .title,
+#mapper-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#remote-shortcut > .title::before,
+#mapper-open::before {
+  content: '';
+  flex: 0 0 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: url('icon/remote-control.svg') center / contain no-repeat;
+  mask: url('icon/remote-control.svg') center / contain no-repeat;
+}
 .action-row {
   justify-items: start;
   color: var(--ink);

@@ -90,7 +90,8 @@ try {
   const manageApps = 'settings,down,down,enter';
   const backgroundsPage = 'settings,down,down,down,down,enter';
   const widgetsPage = 'settings,down,down,down,down,down,enter';
-  const systemPage = 'settings,down,down,down,down,down,down,right';
+  const remoteButton = 'settings,down,down,down,down,down,down,right';
+  const systemPage = 'settings,down,down,down,down,down,down,down,right';
   const home = await scenario('home', 'home', ['--time', '2026-10-21T20:41:00+02:00']);
   assert.deepEqual(home.focus, { App: 'netflix' });
   assert.ok(!home.ui_text.includes('Favorites'));
@@ -474,7 +475,9 @@ try {
   assert.equal(clockFocus.subpage, 'ClockFormat');
   for (const label of ['Auto', '12-hour', '24-hour']) assert.ok(clockFocus.ui_text.includes(label));
   assert.deepEqual(clockFocus.focus, { Choice: 1 });
-  const remoteButton = `${systemPage},down,down,down,down,down`;
+  const remote = await scenario('remote-settings', remoteButton);
+  assert.ok(remote.ui_text.includes('Open Luma with'));
+  assert.ok(remote.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${remoteButton},right,down,enter`);
   assert.equal(remotePicker.subpage, 'RemoteShortcut');
   assert.deepEqual(remotePicker.focus, { Choice: 1 });
@@ -538,7 +541,10 @@ try {
     ['Single press', 'Long press', 'Double press', 'App rules', 'Restore default action'],
   );
   assert.equal(mapped.ui_text.filter((line) => line === 'Acts like Green').length, 1);
-  const system = await scenario('system-settings', `${buttonMapper},down`);
+  const quitRow = `${systemPage},down,down,down,down,down`;
+  const system = await scenario('system-settings', quitRow);
+  assert.ok(!system.ui_text.includes('Open Luma with'));
+  assert.ok(!system.ui_text.includes('Button Mapper'));
   assert.deepEqual(system.focus, { Setting: 5 });
   assert.ok(system.ui_text.includes('Refresh apps & inputs'));
   assert.ok(!system.ui_text.includes('Luma update'));
@@ -546,7 +552,7 @@ try {
   assert.ok(system.ui_text.includes('Text rendering'));
   assert.ok(system.ui_text.includes('Reset icon cache'));
   assert.ok(system.ui_text.includes('Attributions'));
-  const attributionPage = `${buttonMapper},down,down,enter`;
+  const attributionPage = `${quitRow},down,enter`;
   const credits = await scenario('attributions', attributionPage);
   assert.equal(credits.subpage, 'Attributions');
   assert.equal(credits.focus, 'AttributionText');

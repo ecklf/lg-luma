@@ -16,11 +16,12 @@ pub const WEB_ACCESS_SETTING: usize = 17;
 pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
 pub const CONTROL_CENTER_SECTION: usize = 6;
+pub const REMOTE_SECTION: usize = 7;
 pub const CONTROL_CENTER_COLUMNS: usize = 4;
 pub const CONTROL_CENTER_TILE_COLUMNS: usize = 2;
 pub const CONTROL_CENTER_CELL: f32 = 76.;
 pub const CONTROL_CENTER_GAP: f32 = 12.;
-pub const SECTION_COUNT: usize = 7;
+pub const SECTION_COUNT: usize = 8;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
     CONTROL_CENTER_SECTION,
@@ -28,6 +29,7 @@ pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     INPUTS_SECTION,
     1,
     WIDGETS_SECTION,
+    REMOTE_SECTION,
     SYSTEM_SECTION,
 ];
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
@@ -1557,7 +1559,7 @@ impl State {
         vec![]
     }
 
-    /// A Settings › System action from a paired phone or computer, as pressing its row does.
+    /// A System or Remote action from a paired device, as pressing its row does.
     pub fn web_action(&mut self, action: &str) -> Vec<Effect> {
         match action {
             "refresh" => vec![Effect::Reload],
@@ -1691,6 +1693,7 @@ impl State {
                 }),
             SYSTEM_SECTION if self.available_update.is_some() => Target::InstallUpdate,
             SYSTEM_SECTION => Target::CheckUpdates,
+            REMOTE_SECTION => Target::Setting(REMOTE_SHORTCUT_ROW),
             CONTROL_CENTER_SECTION => Target::Setting(WEB_ACCESS_SETTING),
             _ => Target::Setting(1),
         }
@@ -2905,7 +2908,7 @@ impl State {
 
     pub fn shortcut_due(&mut self) -> Option<Effect> {
         if self.page == Page::Settings
-            && self.section == SYSTEM_SECTION
+            && self.section == REMOTE_SECTION
             && self.shortcut == "unknown"
         {
             return self.request_shortcut("status").pop();

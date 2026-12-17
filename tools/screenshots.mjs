@@ -59,6 +59,7 @@ const weatherConfiguration = (name) => ({
     : {}),
 });
 const widgetsPage = 'settings,down,down,down,down,down,right';
+const systemPage = 'settings,down,down,down,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
 const webPage = 'settings,down,right,enter';
 const webPreviews = process.argv.includes('--web');
@@ -89,10 +90,7 @@ const captures = weatherIconPreviews
       ['weather-style-no-icon', 'home'],
       ['weather-style-picker', `${weatherPage},down,down,enter`],
       ['weather-setup', 'home,up,down'],
-      [
-        'attributions',
-        'settings,down,down,down,down,down,down,right,down,down,down,down,down,down,enter',
-      ],
+      ['attributions', `${systemPage},down,down,down,down,down,down,enter`],
     ]
   : widgetPreviews
     ? [
@@ -117,8 +115,8 @@ const captures = weatherIconPreviews
         ]
       : sortingPreviews
         ? [
-            ['app-sorting-general', 'settings,right,down,down'],
-            ['app-sorting-picker', 'settings,right,down,down,enter'],
+            ['app-sorting-general', 'settings,right,down,down,down,enter,down'],
+            ['app-sorting-picker', 'settings,right,down,down,down,enter,down,enter'],
             ['app-sorting-az', 'apps,down'],
             ['app-sorting-usage', 'apps,down'],
             ['disc-input', 'home'],
@@ -128,7 +126,7 @@ const captures = weatherIconPreviews
             ['weather-setup', 'home,up,down'],
             ['apps', 'apps,down'],
             ['settings', 'settings'],
-            ['update-card', 'settings,down,down,down,down,down,down,right'],
+            ['update-card', systemPage],
             ['inputs', 'home,up'],
             ['clock-menu', 'home,up,right,right,enter'],
             ['manage-apps', 'settings,down,down,enter'],

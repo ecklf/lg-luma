@@ -331,7 +331,7 @@ EIM's `appId` as their migration fallback.
 
 ### Button Mapper
 
-Open **Settings → System → Button Mapper** on the TV or **System → Button Mapper** on
+Open **Settings → Remote → Button Mapper** on the TV or **Remote → Button Mapper** on
 a paired device. Choose **Set up mapper** to start it now and at boot. Homebrew Channel
 needs root access. If native Magic Mapper already manages your remote, Luma uses the same
 mappings. You can also use Luma on its own.
@@ -379,7 +379,7 @@ Do not restore the Python app's startup script after replacing the app with its 
 
 ### Remote button shortcut (experimental)
 
-Open **Settings → System → Open Luma with** on the TV or a paired device. Choose Home, a color
+Open **Settings → Remote → Open Luma with** on the TV or a paired device. Choose Home, a color
 button or a spare app button to open Luma with one press. Choose **Off** to restore the usual action
 before uninstalling Luma. Home keeps its usual action unless you explicitly select it.
 
