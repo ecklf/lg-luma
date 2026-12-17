@@ -737,6 +737,7 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     if let Some(
         overlay @ (Overlay::Options { .. }
         | Overlay::UpdateConfirmation { .. }
+        | Overlay::MapperReset { .. }
         | Overlay::Delete { .. }
         | Overlay::BackgroundOptions { .. }
         | Overlay::BackgroundDelete { .. }
@@ -774,6 +775,15 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         }
         match overlay {
             Overlay::UpdateConfirmation { .. } => update_confirmation(&mut out, state, assets),
+            Overlay::MapperReset { .. } => destructive_confirmation(
+                &mut out,
+                state,
+                assets,
+                state.preferences.language.t("mapperResetHint"),
+                "",
+                "webWidgetReset",
+                false,
+            ),
             Overlay::WidgetOptions { cell } => widget_menu(&mut out, state, assets, *cell, false),
             Overlay::WidgetCatalog { cell, .. } => {
                 widget_menu(&mut out, state, assets, *cell, true)
@@ -3296,7 +3306,14 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     }
     if !listening && !show_rows(m) {
         if root {
-            line(out, "…", 164., 20.);
+            // Reserve the first row without making a pending action focusable.
+            let rect = Rect::new(640., 164.8, 1120., 60.);
+            settings_surface(out, rect, 48.);
+            out.shape(
+                Rect::new(rect.x + 24., rect.y + 22., 156., 16.),
+                8.,
+                c(0xeeeeee, 0.16),
+            );
         }
         return;
     }
@@ -3352,7 +3369,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     };
     if listening || state.buttons.shortcut_visible() {
         let shortcut = match state.shortcut.as_str() {
-            "unknown" | "busy" => Some("…"),
+            "unknown" | "busy" => Some(language.t("pleaseWait")),
             key => crate::web_settings::SHORTCUT_OPTIONS
                 .iter()
                 .find(|&&(v, _)| v == key)
@@ -3383,9 +3400,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         crate::button_mapper::visible_rows(m).filter(|&i| i < pinned || window.contains(&i))
     {
         let item = &m.rows()[index];
-        if pinned > 0 && index == pinned + start
-            || (index > start && crate::button_mapper::group_start(m, index))
-        {
+        if (root || index > start) && crate::button_mapper::group_start(m, index) {
             y += 16.;
         }
         let title = crate::button_mapper::row_title(language, &state.inventory, item);
@@ -3712,7 +3727,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 "blocked" => language.t("shortcutBlocked"),
                 "conflict" => language.t("shortcutConflict"),
                 "unavailable" => language.t("shortcutUnavailable"),
-                "busy" | "unknown" => "…",
                 _ => language.t("remoteShortcutHelp"),
             };
             out.text(
@@ -5346,16 +5360,33 @@ fn delete_confirmation(out: &mut Scene, state: &State, assets: &Assets, id: &str
         .iter()
         .find(|app| app.id == id)
         .map_or(id, |app| app.title.as_str());
-    let body_style = text(20.8, 600, -0.02).leading(1.5);
-    let body = language.format(
-        if deleting { deleting_key } else { warning_key },
-        &[("app", title)],
-    );
-    // Status changes must not move the confirmation buttons under the pointer.
     let warning = language.format(warning_key, &[("app", title)]);
+    destructive_confirmation(
+        out,
+        state,
+        assets,
+        &warning,
+        language.t(deleting_key),
+        delete_key,
+        deleting,
+    );
+}
+
+fn destructive_confirmation(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    warning: &str,
+    progress: &str,
+    confirm_key: &str,
+    busy: bool,
+) {
+    let language = state.preferences.language;
+    let body_style = text(20.8, 600, -0.02).leading(1.5);
+    // Status changes must not move the confirmation buttons under the pointer.
     let body_height = assets
-        .lines(&warning, body_style, 568.)
-        .max(assets.lines(language.t(deleting_key), body_style, 568.))
+        .lines(warning, body_style, 568.)
+        .max(assets.lines(progress, body_style, 568.))
         .max(1) as f32
         * 31.2;
     let height = 244. + body_height;
@@ -5365,14 +5396,14 @@ fn delete_confirmation(out: &mut Scene, state: &State, assets: &Assets, id: &str
     out.modal_surface(panel, 28.);
     out.border(panel, 28., 1., c(0xffffff, 0.12));
     out.text(
-        body,
+        if busy { progress } else { warning },
         Rect::new(panel.x + 36., panel.y + 36., 568., body_height),
         body_style,
         c(0xf5f5f5, 0.75),
         true,
     );
     for (index, (target, label)) in [
-        (Target::ConfirmDelete, delete_key),
+        (Target::ConfirmDelete, confirm_key),
         (Target::CancelDelete, "cancel"),
     ]
     .into_iter()
@@ -5385,7 +5416,7 @@ fn delete_confirmation(out: &mut Scene, state: &State, assets: &Assets, id: &str
             68.,
         );
         let focused = state.focus == target;
-        let disabled = target == Target::ConfirmDelete && deleting;
+        let disabled = target == Target::ConfirmDelete && busy;
         let label_style = text(20.8, 600, -0.02);
         let label_height = label_style.size * label_style.line_height;
         out.shape(

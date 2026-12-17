@@ -2,6 +2,7 @@
 //! Only the focused menu crosses the companion connection. Never serialize
 //! the mapping store, editor requests, keyboard contents or private URL fields.
 use crate::i18n::Language;
+use luma_tv_helper::shortcut_setting::mapper::Reset;
 use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row};
 use serde_json::{Value, json};
 
@@ -12,6 +13,7 @@ pub const SETUP_REQUIRED: &str = "Set up the mapper first.";
 #[derive(Default)]
 pub struct Session {
     pub model: Option<Model>,
+    pending_reset: Option<Reset>,
     pub(crate) feedback: Option<(usize, usize)>,
     revision: u64,
 }
@@ -22,6 +24,7 @@ pub struct Job {
     pub request: Request,
     /// Confirmed startup file fingerprint. Never sent to the paired device.
     pub startup: Option<String>,
+    pub reset: Option<Reset>,
 }
 
 impl Session {
@@ -56,6 +59,7 @@ impl Session {
             return;
         }
         self.feedback = None;
+        self.pending_reset = None;
         self.model = Some(Model::launcher());
         self.bump();
     }
@@ -66,7 +70,14 @@ impl Session {
 
     pub fn take(&mut self, paired: bool) -> Option<Job> {
         let m = self.model.as_mut()?;
-        let request = m.next.take()?;
+        let reset = self.pending_reset.take();
+        // The editor rebuilds Settings and restores its selected row on completion.
+        // Only the separate, confirmed reset command goes to the helper.
+        let request = if reset.is_some() {
+            Request::Settings(Value::Null)
+        } else {
+            m.next.take()?
+        };
         let startup = if confirming(m) {
             Some(m.status["startup"]["digest"].as_str()?.to_owned())
         } else {
@@ -77,6 +88,7 @@ impl Session {
             paired,
             revision: self.revision,
             startup,
+            reset,
             request,
         })
     }
@@ -119,6 +131,13 @@ impl Session {
                     reply.as_ref().err().map(String::as_str),
                     Some(MAPPER_BLOCKED | SETUP_REQUIRED)
                 ));
+        let reset_feedback = job.reset.is_some().then(|| {
+            if reply.as_ref().is_ok_and(|r| r["stale"] == true) {
+                "mapperResetChanged"
+            } else {
+                "done"
+            }
+        });
         model.complete(job.request, reply);
         if stopped {
             model.panels.clear();
@@ -145,7 +164,9 @@ impl Session {
                 }
             }
         }
-        if silent {
+        if let Some(key) = reset_feedback.filter(|_| model.error.is_empty()) {
+            model.toast = key.into();
+        } else if silent {
             model.toast.clear();
         }
         self.feedback = None;
@@ -164,7 +185,7 @@ impl Session {
             });
         }
         if m.busy && m.selection() == index {
-            return "…";
+            return language.t("pleaseWait");
         }
         // Keep feedback on the initiating row when focus moves elsewhere.
         if self.feedback == Some((m.panels.len(), index)) {
@@ -172,7 +193,11 @@ impl Session {
                 return &m.error;
             }
             if !m.toast.is_empty() {
-                return &m.toast;
+                return if reset_row(m, index) {
+                    language.t(&m.toast)
+                } else {
+                    &m.toast
+                };
             }
         }
         // Only the action picker uses timing hints. The same gesture operations
@@ -224,7 +249,7 @@ impl Session {
                     "title": row_title(language, inventory, row),
                     "detail": detail,
                     "disabled": disabled(m, i), "adjust": adjust, "group": group_start(m,i),
-                    "press": press_row(m, i)
+                    "press": press_row(m, i), "reset": reset_row(m, i)
                 }));
             }
         }
@@ -234,6 +259,25 @@ impl Session {
             "root": !self.nested(), "shortcut": self.shortcut_visible(),
             "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
         })
+    }
+
+    pub fn confirm_reset(&mut self, index: usize) -> bool {
+        let Some(m) = self.model.as_mut() else {
+            return false;
+        };
+        if m.busy || !reset_row(m, index) || !m.running() || !m.installed() {
+            return false;
+        }
+        let Some(reset) = Reset::from_status(&m.status) else {
+            return false;
+        };
+        m.select(index);
+        m.error.clear();
+        m.toast.clear();
+        m.busy = true;
+        self.pending_reset = Some(reset);
+        self.bump();
+        true
     }
 
     pub fn command(&mut self, command: &str) -> bool {
@@ -276,7 +320,11 @@ impl Session {
                 let Some(index) = visible_rows(m).nth(index) else {
                     return false;
                 };
+                if kind == "reset" {
+                    return self.confirm_reset(index);
+                }
                 if disabled(m, index)
+                    || reset_row(m, index)
                     || m.keyboard.is_some()
                     || (kind != "pick" && !adjustable(&m.rows()[index]))
                 {
@@ -330,10 +378,19 @@ pub fn adapt_panel(
             panel.hint.clear();
             panel.rows.retain(|row| !matches!(row.op, Op::Close));
             for row in &mut panel.rows {
+                if matches!(row.op, Op::ListButtons(false) | Op::Backup) {
+                    row.detail.clear();
+                }
                 if matches!(row.op, Op::Pointer) {
                     let blocked = model.status["settings"]["block_mouse"] == true;
                     row.op = Op::Request(Request::Settings(json!({"block_mouse": !blocked})));
                 }
+            }
+            if let Some(backup) = panel.rows.iter().position(|r| matches!(r.op, Op::Backup)) {
+                // Inert to the runtime: only explicit confirmation can enqueue a reset.
+                panel
+                    .rows
+                    .insert(backup + 1, row("Reset to defaults", Op::Info));
             }
             let focus = panel.focus;
             model.select(focus);
@@ -414,7 +471,7 @@ fn parse(action: &str) -> Option<(u64, &str)> {
             .strip_prefix("text_")
             .is_some_and(|s| s.len() <= 4096 && !s.contains('\0'))
         || op.split_once('_').is_some_and(|(verb, i)| {
-            matches!(verb, "pick" | "next" | "prev") && i.parse::<u16>().is_ok()
+            matches!(verb, "pick" | "next" | "prev" | "reset") && i.parse::<u16>().is_ok()
         });
     valid.then_some((revision, op))
 }
@@ -618,6 +675,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Space" => "space",
         "Delete" => "delete",
         "Settings" => "settings",
+        "Reset to defaults" => "resetWidgets",
         "Done" => "done",
         "Cancel" => "cancel",
         "Confirm" => "confirm",
@@ -672,15 +730,23 @@ pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &
     }
 }
 
+pub fn reset_row(model: &Model, index: usize) -> bool {
+    index > 0
+        && model.keyboard.is_none()
+        && matches!(model.rows().get(index).map(|row| &row.op), Some(Op::Info))
+        && matches!(model.rows()[index - 1].op, Op::Backup)
+}
+
 fn press_row(model: &Model, index: usize) -> bool {
     index < 3 && matches!(model.rows().get(1).map(|row| &row.op), Some(Op::Gesture(1)))
 }
 
 pub fn group_start(model: &Model, index: usize) -> bool {
-    if index == 0 {
-        return false;
-    }
     let rows = model.rows();
+    if index == 0 {
+        // Settings has runtime index zero but is displayed after the mapped buttons.
+        return matches!(rows[0].op, Op::Settings);
+    }
     match &rows[index].op {
         Op::Gesture(_) => matches!(rows[index - 1].op, Op::Category(_)),
         Op::Rules | Op::Save | Op::Backup | Op::PickApp => true,
@@ -688,7 +754,6 @@ pub fn group_start(model: &Model, index: usize) -> bool {
             rows[index - 1].op,
             Op::Request(Request::Start | Request::Stop)
         ),
-        Op::Edit(_) => index == 2,
         _ => false,
     }
 }
@@ -796,6 +861,20 @@ impl Preview {
             _ => (),
         }
         preview
+    }
+
+    pub fn reset(&mut self, expected: &Reset) -> Reply {
+        if self.state["active"] != true || self.state["installed"] != true {
+            return Err(SETUP_REQUIRED.into());
+        }
+        if Reset::from_status(&self.state).as_ref() != Some(expected) {
+            return Ok(json!({"stale":true,"status":self.state}));
+        }
+        self.state["config"] = json!({});
+        self.state["configDigest"] = json!("{}");
+        self.state["settings"]["block_mouse"] = json!(false);
+        self.state["settings"]["ir_input_enabled"] = json!(false);
+        self.handle(&Request::Status)
     }
 
     pub fn change_startup(&mut self, digest: &str) -> Reply {
