@@ -85,6 +85,8 @@ pub enum Page {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Target {
     MarketSymbol(HomeWidget),
+    StockSearch,
+    StockResult(String),
     MarketCurrency,
     Nav(usize),
     InputsMenu,
@@ -256,6 +258,7 @@ pub enum TextField {
     GuestWifiPassword,
     GreetingName,
     Market(HomeWidget),
+    StockSearch,
     Apps,
     Location,
     InputName,
@@ -306,6 +309,7 @@ pub struct State {
     pub widget_position_cell: usize,
     pub active_weather: HomeWidget,
     pub extra_weather: Vec<weather::Weather>,
+    pub stock_search: crate::markets::StockSearch,
     pub markets: crate::markets::Markets,
     pub page: Page,
     pub focus: Target,
@@ -431,6 +435,7 @@ impl State {
             panel_started: None,
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
+            stock_search: Default::default(),
             active_weather: HomeWidget::Weather,
             widget_position_cell: 0,
             extra_weather: (0..HOME_GRID_CELLS)
@@ -731,6 +736,7 @@ impl State {
     }
 
     pub fn open(&mut self, index: usize) {
+        self.stock_search = Default::default();
         self.weather.cancel_search();
         self.page = match index {
             1 => Page::Apps,
@@ -1113,6 +1119,7 @@ impl State {
                 || matches!(&self.focus, Target::InputMode(id) if missing(id)))
         {
             self.section = INPUTS_SECTION;
+            self.stock_search = Default::default();
             self.subpage = None;
             self.scroll = 0.;
             self.focus = self
@@ -1246,6 +1253,7 @@ impl State {
                 self.weather.cancel_search();
             }
             self.section = section;
+            self.stock_search = Default::default();
             self.subpage = None;
         }
         self.dirty = true;
@@ -1332,6 +1340,7 @@ impl State {
                 self.scroll = 0.;
             }
             self.section = section;
+            self.stock_search = Default::default();
             self.subpage = None;
         }
         self.focus = target;
@@ -1683,6 +1692,7 @@ impl State {
     }
 
     fn close_subpage(&mut self) {
+        self.stock_search = Default::default();
         if self.subpage == Some(Subpage::WeatherLocation) {
             self.weather.cancel_search();
         }
@@ -2105,6 +2115,7 @@ impl State {
                 }
             }
             let pairing_rows;
+            let stock_rows;
             let setting_rows: Option<&[Target]> = match self.subpage {
                 Some(Subpage::WebAccess) => {
                     // Follow the rendered device list, including rows scrolled above the header.
@@ -2118,7 +2129,18 @@ impl State {
                 Some(Subpage::Market(kind)) if kind.kind() == HomeWidget::Crypto => {
                     Some(&[Target::MarketSymbol(kind), Target::MarketCurrency])
                 }
-                Some(Subpage::Market(kind)) => Some(&[Target::MarketSymbol(kind)]),
+                Some(Subpage::Market(kind)) => {
+                    stock_rows = std::iter::once(Target::MarketSymbol(kind))
+                        .chain([Target::StockSearch])
+                        .chain(
+                            self.stock_search
+                                .results
+                                .iter()
+                                .map(|listing| Target::StockResult(listing.symbol.clone())),
+                        )
+                        .collect::<Vec<_>>();
+                    Some(&stock_rows)
+                }
                 Some(Subpage::Greeting) => Some(&[
                     Target::DateToggle,
                     Target::DateFormat,
@@ -2170,6 +2192,7 @@ impl State {
                                 | Target::WeatherStyle
                                 | Target::WeatherIcons
                                 | Target::MarketSymbol(_)
+                                | Target::StockSearch
                                 | Target::MoveWidget(_)
                         ) =>
                     {
@@ -2573,6 +2596,7 @@ impl State {
             }
             if matches!(self.focus, Target::Nav(_)) && matches!(direction, Direction::Down) {
                 if self.page == Page::Settings {
+                    self.stock_search = Default::default();
                     self.subpage = None;
                     self.section = 0;
                 }
@@ -2934,6 +2958,7 @@ impl State {
                 TextField::InputName
                     | TextField::GreetingName
                     | TextField::Market(_)
+                    | TextField::StockSearch
                     | TextField::GuestWifiSsid
                     | TextField::GuestWifiPassword
             ) {
@@ -2979,6 +3004,7 @@ impl State {
                 TextField::InputName
                     | TextField::GreetingName
                     | TextField::Market(_)
+                    | TextField::StockSearch
                     | TextField::GuestWifiSsid
                     | TextField::GuestWifiPassword
             ) {
@@ -3012,6 +3038,7 @@ impl State {
             Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
             Target::GuestWifiPassword => Some(TextField::GuestWifiPassword),
             Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
+            Target::StockSearch => Some(TextField::StockSearch),
             Target::Search => Some(TextField::Apps),
             _ => None,
         }
@@ -3041,6 +3068,7 @@ impl State {
                         String::new()
                     }
                 }
+                TextField::StockSearch => self.stock_search.query.clone(),
                 TextField::Market(kind) => crate::markets::settings(&self.preferences, kind)
                     .symbol
                     .clone(),
@@ -3101,11 +3129,20 @@ impl State {
 
     pub fn submit_hardware_text(&mut self) -> Vec<Effect> {
         let location = self.hardware_editing() && self.keyboard_field == TextField::Location;
-        let mut pending = self.finish_text_input();
+        let mut pending = self.submit_text_input();
         if location {
             pending.extend(self.activate());
         }
         pending
+    }
+
+    // Only Enter or Done authorizes sending a query to the provider.
+    pub fn submit_text_input(&mut self) -> Vec<Effect> {
+        if self.text_input_active() && self.keyboard_field == TextField::StockSearch {
+            self.stock_search
+                .submit(std::mem::take(&mut self.input_name));
+        }
+        self.finish_text_input()
     }
 
     pub fn finish_text_input(&mut self) -> Vec<Effect> {
@@ -3162,7 +3199,12 @@ impl State {
             }
             return vec![];
         }
+        if self.keyboard_field == TextField::StockSearch {
+            self.input_name.clear();
+            return vec![];
+        }
         if let TextField::Market(kind) = self.keyboard_field {
+            self.stock_search = Default::default();
             let draft = std::mem::take(&mut self.input_name);
             if draft.trim().is_empty() {
                 return vec![];
@@ -3595,6 +3637,7 @@ impl State {
             TextField::InputName
                 | TextField::GreetingName
                 | TextField::Market(_)
+                | TextField::StockSearch
                 | TextField::GuestWifiSsid
                 | TextField::GuestWifiPassword
         ) {
@@ -3612,7 +3655,7 @@ impl State {
             TextField::InputName => &self.input_name,
             TextField::GreetingName => &self.input_name,
             TextField::GuestWifiSsid | TextField::GuestWifiPassword => &self.input_name,
-            TextField::Market(_) => &self.input_name,
+            TextField::Market(_) | TextField::StockSearch => &self.input_name,
             TextField::Apps => &self.query,
         }
     }
@@ -3628,6 +3671,7 @@ impl State {
                 TextField::GuestWifiSsid => Target::GuestWifiSsid,
                 TextField::GuestWifiPassword => Target::GuestWifiPassword,
                 TextField::Market(kind) => Target::MarketSymbol(kind),
+                TextField::StockSearch => Target::StockSearch,
                 TextField::Apps => Target::Search,
             };
             self.overlay = None;
@@ -3639,6 +3683,7 @@ impl State {
             TextField::InputName
                 | TextField::GreetingName
                 | TextField::Market(_)
+                | TextField::StockSearch
                 | TextField::GuestWifiSsid
                 | TextField::GuestWifiPassword
         ) {
@@ -3658,6 +3703,7 @@ impl State {
                 TextField::GuestWifiSsid => Target::GuestWifiSsid,
                 TextField::GuestWifiPassword => Target::GuestWifiPassword,
                 TextField::Market(kind) => Target::MarketSymbol(kind),
+                TextField::StockSearch => Target::StockSearch,
                 TextField::Apps => Target::Search,
             };
             self.panel_started = None;
@@ -3689,6 +3735,7 @@ impl State {
             TextField::GuestWifiSsid => Target::GuestWifiSsid,
             TextField::GuestWifiPassword => Target::GuestWifiPassword,
             TextField::Market(kind) => Target::MarketSymbol(kind),
+            TextField::StockSearch => Target::StockSearch,
             TextField::Apps => Target::Search,
         }
     }
@@ -3842,6 +3889,25 @@ impl State {
                 self.open_keyboard(TextField::Apps);
             }
             Target::MarketSymbol(kind) => self.open_keyboard(TextField::Market(kind)),
+            Target::StockSearch => self.open_keyboard(TextField::StockSearch),
+            Target::StockResult(symbol) => {
+                if let Some(Subpage::Market(kind)) = self.subpage
+                    && kind.kind() == HomeWidget::Stocks
+                    && self
+                        .stock_search
+                        .results
+                        .iter()
+                        .any(|listing| listing.symbol == symbol)
+                {
+                    self.stock_search = Default::default();
+                    self.focus = Target::MarketSymbol(kind);
+                    let config = crate::markets::settings_mut(&mut self.preferences, kind);
+                    if config.symbol != symbol {
+                        config.symbol = symbol;
+                        return vec![Effect::Save];
+                    }
+                }
+            }
             Target::MarketCurrency => {
                 let kind = if let Some(Subpage::Market(kind)) = self.subpage {
                     kind
@@ -4054,6 +4120,7 @@ impl State {
                 }
             }
             Target::ConfigureWidget(widget) => {
+                self.stock_search = Default::default();
                 if self.page != Page::Settings {
                     self.open(2);
                 }
@@ -4214,6 +4281,7 @@ impl State {
             Target::Sidebar(index) => {
                 self.section = index;
                 self.scroll = 0.;
+                self.stock_search = Default::default();
                 self.subpage = None;
                 self.focus = self.section_entry();
             }
@@ -4671,15 +4739,10 @@ impl State {
                     TextField::GuestWifiSsid | TextField::GuestWifiPassword => {
                         self.input_name.clear()
                     }
-                    TextField::Market(_) => self.input_name.clear(),
+                    TextField::Market(_) | TextField::StockSearch => self.input_name.clear(),
                     TextField::Apps => self.query.clear(),
                 },
-                "Done" => {
-                    self.overlay = None;
-                    self.panel_started = None;
-                    self.focus = self.keyboard_return();
-                    return self.commit_text_input();
-                }
+                "Done" => return self.submit_text_input(),
                 key => self.text(key),
             },
             _ => {}

@@ -4387,7 +4387,88 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
         );
     }
     let crypto = kind.kind() == HomeWidget::Crypto;
-    let top = if crypto { 352.8 } else { 268.8 } - state.scroll;
+    let top = 352.8 - state.scroll;
+    if !crypto {
+        let search = &state.stock_search;
+        let editing = state.text_input_active() && state.keyboard_field == TextField::StockSearch;
+        let query = if editing {
+            state.editing_display()
+        } else {
+            search.query.clone()
+        };
+        let title = if query.is_empty() {
+            language.t("stockSearch").to_owned()
+        } else {
+            format!("{} · {query}", language.t("stockSearch"))
+        };
+        let (title, _) = assets.fit_line(&title, text(20.8, 550, -0.02), 980., 20.8);
+        row(
+            out,
+            state,
+            assets,
+            Row {
+                target: Target::StockSearch,
+                rect: Rect::new(640., 248.8 - state.scroll, 1120., 72.),
+                title: &title,
+                icon: Some("search"),
+                value: None,
+                description: None,
+                selected: false,
+                chevron: true,
+            },
+        );
+        if !search.query.is_empty() && !editing {
+            if search.results.is_empty() {
+                let key = if search.searching {
+                    "searching"
+                } else if search.failed {
+                    "stockSearchFailed"
+                } else {
+                    "stockNoResults"
+                };
+                out.text(
+                    language.t(key),
+                    Rect::new(664., top, 1072., 110.),
+                    text(20., 450, 0.),
+                    WHITE,
+                    false,
+                );
+            }
+            for (i, item) in search.results.iter().enumerate() {
+                let style = text(20.8, 550, -0.02);
+                let free =
+                    1020. - assets.width(&item.symbol, style) - 2. * assets.width(" · ", style);
+                let (exchange, _) = assets.fit_line(&item.exchange, style, free.min(350.), 20.8);
+                let (name, _) = assets.fit_line(
+                    &item.name,
+                    style,
+                    free - assets.width(&exchange, style),
+                    20.8,
+                );
+                let title = [item.symbol.as_str(), &name, &exchange]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                row(
+                    out,
+                    state,
+                    assets,
+                    Row {
+                        target: Target::StockResult(item.symbol.clone()),
+                        rect: Rect::new(640., top + i as f32 * 84., 1120., 72.),
+                        title: &title,
+                        icon: None,
+                        value: None,
+                        description: None,
+                        selected: config.symbol == item.symbol,
+                        chevron: false,
+                    },
+                );
+            }
+            return;
+        }
+    }
     let style = text(18., 400, 0.).leading(1.45);
     let notes = [
         ("refresh", language.t("marketRefreshHelp")),
@@ -5486,6 +5567,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
+            TextField::StockSearch => language.t("stockSearch"),
             TextField::Apps => language.t("findApp"),
         },
         Rect::new(389., 324., 1000., 44.),

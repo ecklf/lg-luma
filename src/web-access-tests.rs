@@ -115,7 +115,7 @@ fn one_address_cannot_take_every_connection() {
 fn an_older_settings_revision_never_replaces_a_newer_one() {
     let weather = crate::weather_service::Client::new(None).unwrap();
     let path = std::env::temp_dir().join(format!("luma-web-order-{}.json", std::process::id()));
-    let mut service = Service::new(path, true, weather).unwrap();
+    let mut service = Service::new(path, true, weather, None).unwrap();
     assert!(service.newer(2));
     assert!(!service.newer(1));
     assert!(!service.newer(2));
@@ -128,7 +128,7 @@ fn pairs_once_and_then_changes_settings() {
     let path = std::env::temp_dir().join(format!("luma-web-devices-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let weather = crate::weather_service::Client::new(None).unwrap();
-    let mut service = Service::new(path.clone(), true, weather).unwrap();
+    let mut service = Service::new(path.clone(), true, weather, None).unwrap();
     let settings = Settings::of(&crate::model::Preferences {
         web_access: true,
         ..Default::default()
@@ -627,6 +627,47 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(post("/api/inputs", &cookie, unknown).0, 422);
     assert_eq!(get("/icon/input-playstation.svg", "").0, 200);
     assert_eq!(get("/icon/input-..%2Fx.svg", "").0, 404);
+
+    // A stock lookup is paired and read-only. Never pass an unchecked query
+    // through to the provider, even if a companion does not enforce limits.
+    let lookup = r#"{"query":"brk.b"}"#;
+    assert_eq!(post("/api/stocks", "", lookup).0, 401);
+    for invalid in [
+        r#"{"query":" "}"#,
+        r#"{"query":"A","url":"https://example.test"}"#,
+    ] {
+        assert_eq!(post("/api/stocks", &cookie, invalid).0, 422);
+    }
+    assert_eq!(post("/api/stocks", &cookie, lookup).0, 502);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    service.shared.lock().unwrap().stock_search =
+        crate::markets::Service::new(Some(&origin), false)
+            .unwrap()
+            .search;
+    let mock = thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut request = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(&client), &mut request).unwrap();
+        assert!(
+            request.starts_with("GET /v1/finance/search?q=BRK-B&"),
+            "{request}"
+        );
+        let reply = r#"{"quotes":[{"symbol":"BRK-B","quoteType":"EQUITY","shortname":"Berkshire","exchange":"NYSE"}]}"#;
+        write!(
+            client,
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",
+            reply.len()
+        )
+        .unwrap();
+    });
+    let (status, _, body) = post("/api/stocks", &cookie, lookup);
+    assert_eq!(status, 200, "{body}");
+    mock.join().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"results":[{"symbol":"BRK-B","name":"Berkshire","exchange":"NYSE"}]})
+    );
 
     // A market symbol the TV would not accept is refused with the TV's own explanation.
     let symbol =

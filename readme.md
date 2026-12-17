@@ -42,6 +42,17 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 Available in 18 interface languages, including Ukrainian.
 
+### Find a stock
+
+In **Settings → Widgets**, configure a **Stocks** widget on the TV or a paired device.
+Choose **Search by name or symbol**, enter a company name, fund, index, or symbol, and submit
+the search. Luma sends the query to Yahoo Finance. Check the exchange before choosing a result.
+Only the selected widget changes.
+
+You can also enter a **Symbol** directly, even when search is unavailable. Luma maps
+`BRK.B` to `BRK-B`, `BRK.A` to `BRK-A`, and `SXXP` to `^STOXX`. Exchange suffixes such as
+`SAP.DE` stay intact. Quotes may be delayed.
+
 ## Compatibility
 
 > [!NOTE]

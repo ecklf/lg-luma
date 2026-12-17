@@ -228,6 +228,16 @@ discarding configured symbols. Crypto quote currency is selectable; Stocks uses 
 provider's listing currency, preserving minor-unit currency codes such as `GBp`.
 Stocks also accepts Yahoo Finance index symbols such as `^GSPC` (S&P 500).
 Symbol fields show the live draft while the TV keyboard is open.
+Stock settings normalize known aliases (`BRK.A`, `BRK.B`, and `SXXP`) on load and edit.
+Other listings retain their exchange suffixes.
+
+The TV and paired page submit a name or symbol to a separate Yahoo Finance search worker.
+The paired page posts `{"query":"Berkshire"}` to `/api/stocks` and saves a selection through
+`/api/widgets`. The worker accepts up to 40 characters and requests the fixed
+`/v1/finance/search` endpoint with the same network limits as quotes. The eight-second
+deadline includes queue time. It returns up to six unique equity, ETF, or index listings
+with validated symbols. A new search or leaving the editor discards old results. A request
+already sent to Yahoo Finance can finish. Search text stays out of preferences.
 
 Additional instances persist in `extra_crypto`, `extra_stocks`, and `extra_weather`,
 with stable per-type indices and independent settings, positions and request generations.
