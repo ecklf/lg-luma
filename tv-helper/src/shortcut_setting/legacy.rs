@@ -4,6 +4,7 @@ use crate::{
     Result,
     system::{self, System},
 };
+use magic_mapper_runtime::diagnostics::startup_mapper;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,45 +25,6 @@ const NAMES: [&str; 5] = [
     "start_magic_mapper",
     "inputhook",
 ];
-
-fn owned(name: &str, script: &str) -> bool {
-    let has = |line: &str| script.lines().any(|s| s.trim() == line);
-    match name {
-        "inputhook" => {
-            has(r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#)
-        }
-        "start_magic_mapper" => {
-            (has("SCRIPT=/home/root/magic_mapper.py")
-                && has(r#""$PYTHON" -u "$SCRIPT" &"#)
-                && has(r#"nohup "$0" run >> "$LOG" 2>&1 &"#))
-                || script.lines().map(str::trim).any(|line| {
-                    let mut args = line
-                        .strip_prefix("nohup ")
-                        .unwrap_or(line)
-                        .split_whitespace();
-                    matches!(args.next(), Some("/usr/bin/python" | "/usr/bin/python3"))
-                        && args.find(|s| *s != "-u") == Some("/home/root/magic_mapper.py")
-                })
-        }
-        CURRENT => {
-            has(&format!(
-                "APP_DIR=/media/developer/apps/usr/palm/applications/{MAPPER}"
-            )) && has("STATE_DIR=/var/lib/webosbrew/magic-mapper")
-                && has(r#"if [ ! -f "$APP_DIR/runtime/mapperctl.py" ]; then"#)
-                && has(r#"/bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1"#)
-        }
-        "50-magic-mapper" | "70-magic-mapper" => {
-            has(&format!(
-                "APP_DIR=/media/developer/apps/usr/palm/applications/{MAPPER}"
-            )) && script.lines().any(|line| {
-                !line.trim_start().starts_with('#')
-                    && (line.contains(r#""$APP_DIR/runtime/mapperctl.py" start"#)
-                        || line.contains(r#""$APP_DIR/runtime/mapperctl.sh" start"#))
-            })
-        }
-        _ => false,
-    }
-}
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Script {
@@ -93,15 +55,15 @@ fn scan_hooks(sys: &impl System, dir: &str, include_unknown: bool) -> Result<Vec
         let m = fs::symlink_metadata(path(sys, &file)).map_err(|e| e.to_string())?;
         // The native mapper reuses this filename. Only the Python-specific
         // removal guard and invocation identify the managed legacy version.
-        if !include_unknown && name == CURRENT && !owned(name, &body) {
+        let recognized = startup_mapper(name, &body).is_some();
+        if !include_unknown && name == CURRENT && !recognized {
             continue;
         }
         let other = if dir == INIT { PAUSED } else { INIT };
         let twin = format!("{other}/{name}");
         let linked =
             m.nlink() == 2 && super::regular(sys, &twin) && system::same_file(sys, &file, &twin);
-        if (!include_unknown && !owned(name, &body)) || !m.is_file() || (m.nlink() != 1 && !linked)
-        {
+        if (!include_unknown && !recognized) || !m.is_file() || (m.nlink() != 1 && !linked) {
             return Err("Unrecognized startup script".into());
         }
         scripts.push(Script {
@@ -313,7 +275,11 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
             return Ok("paused");
         }
         // Never enable an unrecognized boot script from a backup.
-        if record.scripts.iter().any(|s| !owned(&s.name, &s.body)) {
+        if record
+            .scripts
+            .iter()
+            .any(|s| startup_mapper(&s.name, &s.body).is_none())
+        {
             return Ok("blocked");
         }
         if restorable.is_empty() {
@@ -386,7 +352,7 @@ impl StartupChange {
                 || saved
                     .scripts
                     .iter()
-                    .any(|s| !owned(&s.name, &s.body) || hold_python_hook(sys, s))
+                    .any(|s| startup_mapper(&s.name, &s.body).is_none() || hold_python_hook(sys, s))
                 || [HOOK, BUTTON].iter().any(|file| system::exists(sys, file))
                 || busy(sys, WORKER)?
                 || busy(sys, "/var/lib/webosbrew/magic-mapper/daemon.lock")?
@@ -401,7 +367,7 @@ impl StartupChange {
         if active.is_empty()
             || active.iter().any(|s| {
                 !s.body.trim().starts_with("#!")
-                    && !owned(&s.name, &s.body)
+                    && startup_mapper(&s.name, &s.body).is_none()
                     && !s.body.contains(&format!("/applications/{MAPPER}"))
             })
         {

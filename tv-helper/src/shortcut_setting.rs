@@ -99,38 +99,8 @@ enum Owner {
     Conflict,
 }
 fn python_running(sys: &impl System) -> Result<bool> {
-    // A manually started legacy mapper need not have an init.d hook.
-    for entry in fs::read_dir(path(sys, "/proc"))
-        .map_err(|e| e.to_string())?
-        .flatten()
-    {
-        if entry.file_name().to_string_lossy().parse::<u32>().is_err() {
-            continue;
-        }
-        let Ok(cmd) = fs::read(entry.path().join("cmdline")) else {
-            continue;
-        };
-        // A text editor or a copy command may also name a mapper script.
-        // Match only the interpreter and its script argument.
-        let mut args = cmd.split(|b| *b == 0);
-        let Some(interpreter) = args.next().and_then(|a| a.rsplit(|b| *b == b'/').next()) else {
-            continue;
-        };
-        let Some(version) = interpreter.strip_prefix(b"python") else {
-            continue;
-        };
-        if !version.iter().all(|b| b.is_ascii_digit() || *b == b'.') {
-            continue;
-        }
-        let script = args.find(|arg| !matches!(*arg, b"-u" | b"-B" | b"--"));
-        if matches!(
-            script.and_then(|s| s.rsplit(|b| *b == b'/').next()),
-            Some(b"managed_mapper.py" | b"magic_mapper.py")
-        ) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    magic_mapper_runtime::diagnostics::python_running(&path(sys, "/proc"))
+        .map_err(|e| e.to_string())
 }
 
 fn owner(sys: &impl System) -> Result<Owner> {
@@ -894,6 +864,29 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
             text(&host, "/tmp/inputhook").unwrap().as_deref(),
             Some("session")
         );
+    }
+
+    #[test]
+    fn mapper_diagnostics_distinguish_processes_from_startup_hooks() {
+        let host = preview("shared-diagnostics");
+        let status = || ok(&host, json!("Status"))["status"]["conflict"].clone();
+        let process = "/proc/123/cmdline";
+        let startup = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        host.put(process, "vim\0/home/root/magic_mapper.py\0");
+        assert!(status().is_null());
+        host.put(
+            process,
+            "/usr/bin/python3\0-B\0/home/root/magic_mapper.py\0",
+        );
+        assert_eq!(status(), "live-python");
+        host.put(startup, "/usr/bin/python3 -u /home/root/magic_mapper.py");
+        assert_eq!(status(), "python");
+        assert_eq!(request(&host, json!("Install"))["returnValue"], false);
+        assert!(system::exists(&host, startup));
+        system::remove(&host, startup).unwrap();
+        assert_eq!(status(), "live-python");
+        system::remove(&host, process).unwrap();
+        assert!(status().is_null());
     }
 
     #[test]
