@@ -17,7 +17,8 @@
     "cs": "Viditelnost",
     "ca": "Visibilitat",
     "hu": "Láthatóság",
-    "bg": "Видимост"
+    "bg": "Видимост",
+    "he": "נראות"
   },
   "webNotConnected": {
     "en": "Not connected",
@@ -37,7 +38,8 @@
     "cs": "Nepřipojeno",
     "ca": "Sense connexió",
     "hu": "Nincs kapcsolat",
-    "bg": "Няма връзка"
+    "bg": "Няма връзка",
+    "he": "לא מחובר"
   },
   "webReconnect": {
     "en": "Reconnect",
@@ -57,7 +59,8 @@
     "cs": "Znovu připojit",
     "ca": "Torna a connectar",
     "hu": "Újracsatlakozás",
-    "bg": "Свържи отново"
+    "bg": "Свържи отново",
+    "he": "התחברות מחדש"
   },
   "webMoreControls": {
     "en": "More controls",
@@ -77,7 +80,8 @@
     "cs": "Další ovládání",
     "ca": "Més controls",
     "hu": "További vezérlők",
-    "bg": "Още контроли"
+    "bg": "Още контроли",
+    "he": "פקדים נוספים"
   },
   "webControlCenterPrivate": {
     "en": "Pair new devices, manage trusted devices and edit Guest Wi-Fi credentials on the TV. Only the sharing switch is available here.",
@@ -97,7 +101,8 @@
     "cs": "Nová zařízení párujte, důvěryhodná spravujte a údaje hostovské Wi-Fi upravujte na TV. Zde je dostupný jen přepínač sdílení.",
     "ca": "Vincula dispositius nous, gestiona els de confiança i edita les credencials de la Wi-Fi de convidats al TV. Aquí només pots activar o desactivar la compartició.",
     "hu": "Új eszközök párosítását, a megbízható eszközök kezelését és a vendég Wi-Fi adatainak szerkesztését a TV-n végezze. Itt csak a megosztás kapcsolható.",
-    "bg": "Сдвоявайте нови устройства, управлявайте доверени устройства и редактирайте данните за Wi-Fi за гости на ТВ. Тук е достъпен само превключвателят за споделяне."
+    "bg": "Сдвоявайте нови устройства, управлявайте доверени устройства и редактирайте данните за Wi-Fi за гости на ТВ. Тук е достъпен само превключвателят за споделяне.",
+    "he": "ניתן לצמד מכשירים חדשים, לנהל מכשירים מהימנים ולערוך את פרטי הרשת לאורחים בטלוויזיה. כאן אפשר רק להפעיל או לכבות את השיתוף."
   },
   "webDisableAccess": {
     "en": "Turn off web access? All browsers will disconnect. Turn it back on using the TV.",
@@ -117,7 +122,8 @@
     "cs": "Vypnout webový přístup? Všechny prohlížeče budou odpojeny. Znovu jej zapněte na TV.",
     "ca": "Vols desactivar l’accés web? Tots els navegadors es desconnectaran. Torna’l a activar des del TV.",
     "hu": "Kikapcsolja a webes hozzáférést? Minden böngésző kapcsolata megszakad. A TV-n kapcsolhatja vissza.",
-    "bg": "Да се изключи ли уеб достъпът? Всички браузъри ще бъдат разкачени. Включете го отново от ТВ."
+    "bg": "Да се изключи ли уеб достъпът? Всички браузъри ще бъдат разкачени. Включете го отново от ТВ.",
+    "he": "לכבות את הגישה מהדפדפן? כל הדפדפנים ינותקו. ניתן להפעיל אותה שוב בטלוויזיה."
   },
   "webAccessDisabled": {
     "en": "Web access is off. Turn it back on in Settings → Control Center → Device Pairing on the TV, then reload this page. Your pairing is saved.",
@@ -137,7 +143,8 @@
     "cs": "Webový přístup je vypnutý. Zapněte jej v Nastavení → Ovládací centrum → Párování zařízení na TV a znovu načtěte stránku. Spárování zůstává uložené.",
     "ca": "L’accés web està desactivat. Activa’l a Configuració → Centre de control → Vinculació de dispositius al TV i torna a carregar la pàgina. La vinculació es conserva.",
     "hu": "A webes hozzáférés ki van kapcsolva. A TV-n a Beállítások → Vezérlőközpont → Eszközök párosítása alatt kapcsolja vissza, majd töltse újra az oldalt. A párosítás megmarad.",
-    "bg": "Уеб достъпът е изключен. Включете го от Настройки → Център за управление → Сдвояване на устройства на ТВ, после презаредете страницата. Сдвояването е запазено."
+    "bg": "Уеб достъпът е изключен. Включете го от Настройки → Център за управление → Сдвояване на устройства на ТВ, после презаредете страницата. Сдвояването е запазено.",
+    "he": "הגישה מהדפדפן כבויה. הפעילו אותה בטלוויזיה דרך הגדרות ← מרכז הבקרה ← צימוד מכשירים, ואז טענו מחדש את הדף. הצימוד שלכם נשמר."
   },
   "controlCenter": {
     "en": "Control Center",
@@ -157,7 +164,8 @@
     "cs": "Ovládací centrum",
     "ca": "Centre de control",
     "hu": "Vezérlőközpont",
-    "bg": "Център за управление"
+    "bg": "Център за управление",
+    "he": "מרכז הבקרה"
   },
   "guestWifi": {
     "en": "Guest Wi-Fi",
@@ -177,7 +185,8 @@
     "cs": "Wi-Fi pro hosty",
     "ca": "Wi-Fi per a convidats",
     "hu": "Vendég Wi-Fi",
-    "bg": "Wi-Fi за гости"
+    "bg": "Wi-Fi за гости",
+    "he": "רשת אלחוטית לאורחים"
   },
   "guestWifiSsid": {
     "en": "Network name",
@@ -197,7 +206,8 @@
     "cs": "Název sítě",
     "ca": "Nom de la xarxa",
     "hu": "Hálózat neve",
-    "bg": "Име на мрежата"
+    "bg": "Име на мрежата",
+    "he": "שם הרשת"
   },
   "guestWifiPassword": {
     "en": "Password",
@@ -217,7 +227,8 @@
     "cs": "Heslo",
     "ca": "Contrasenya",
     "hu": "Jelszó",
-    "bg": "Парола"
+    "bg": "Парола",
+    "he": "סיסמה"
   },
   "guestWifiOpen": {
     "en": "No password (open network)",
@@ -237,7 +248,8 @@
     "cs": "Bez hesla (otevřená síť)",
     "ca": "Sense contrasenya (xarxa oberta)",
     "hu": "Jelszó nélkül (nyílt hálózat)",
-    "bg": "Без парола (отворена мрежа)"
+    "bg": "Без парола (отворена мрежа)",
+    "he": "ללא סיסמה (רשת פתוחה)"
   },
   "guestWifiHint": {
     "en": "Save your guest network name and password, then open the person-with-Wi-Fi tile in the top-right Control Center to show the QR code. This does not create a hotspot or change the TV network. Credentials are saved locally on the TV.",
@@ -257,7 +269,8 @@
     "cs": "Uložte název a heslo sítě. Otevřete ikonu osoby s Wi-Fi v Ovládacím centru vpravo nahoře a zobrazte QR kód. Nevytváří hotspot ani nemění síť TV. Údaje se ukládají do TV.",
     "ca": "Desa el nom i la contrasenya. Obre la icona de persona amb Wi-Fi del Centre de control, a dalt a la dreta, per mostrar el QR. No crea cap punt d’accés ni canvia la xarxa del TV. Les dades es desen al TV.",
     "hu": "Mentse a hálózat nevét és jelszavát. A QR-kódhoz nyissa meg a személy Wi-Fi-vel ikont a jobb felső Vezérlőközpontban. Nem hoz létre hotspotot és nem módosítja a TV hálózatát. Az adatok a TV-n tárolódnak.",
-    "bg": "Запазете името и паролата. Отворете иконата на човек с Wi-Fi в Центъра за управление горе вдясно, за да покажете QR кода. Не създава точка за достъп и не променя мрежата на ТВ. Данните се пазят на ТВ."
+    "bg": "Запазете името и паролата. Отворете иконата на човек с Wi-Fi в Центъра за управление горе вдясно, за да покажете QR кода. Не създава точка за достъп и не променя мрежата на ТВ. Данните се пазят на ТВ.",
+    "he": "שמרו את שם הרשת לאורחים ואת הסיסמה, ואז פתחו את האריח עם סמל האדם והרשת האלחוטית במרכז הבקרה שבפינה העליונה כדי להציג את קוד ה־QR. פעולה זו אינה יוצרת נקודה חמה ואינה משנה את הרשת של הטלוויזיה. הפרטים נשמרים מקומית בטלוויזיה."
   },
   "guestWifiShareHint": {
     "en": "Anyone who can see this code can join your guest network.",
@@ -277,7 +290,8 @@
     "cs": "Každý, kdo vidí tento kód, se může připojit k síti pro hosty.",
     "ca": "Qualsevol persona que vegi aquest codi pot unir-se a la xarxa de convidats.",
     "hu": "Bárki csatlakozhat a vendéghálózathoz, aki látja ezt a kódot.",
-    "bg": "Всеки, който вижда този код, може да се свърже с мрежата за гости."
+    "bg": "Всеки, който вижда този код, може да се свърже с мрежата за гости.",
+    "he": "כל מי שרואה את הקוד יכול להתחבר לרשת האורחים שלכם."
   },
   "guestWifiInvalid": {
     "en": "Use a network name up to 32 bytes and a password of 8–63 ASCII characters.",
@@ -297,7 +311,8 @@
     "cs": "Název sítě: nejvýše 32 bajtů. Heslo: 8–63 znaků ASCII.",
     "ca": "Nom de xarxa: fins a 32 bytes. Contrasenya: 8–63 caràcters ASCII.",
     "hu": "Hálózatnév: legfeljebb 32 bájt. Jelszó: 8–63 ASCII-karakter.",
-    "bg": "Име на мрежа: до 32 байта. Парола: 8–63 ASCII знака."
+    "bg": "Име на мрежа: до 32 байта. Парола: 8–63 ASCII знака.",
+    "he": "השתמשו בשם רשת באורך של עד 32 בתים ובסיסמה של 8–63 תווי ASCII."
   },
   "homeChooserUpgradeTitle": {
     "en": "Before upgrading to Luma v4",
@@ -317,7 +332,8 @@
     "cs": "Před aktualizací na Luma v4",
     "ca": "Abans d'actualitzar a Luma v4",
     "hu": "A Luma v4 frissítése előtt",
-    "bg": "Преди актуализиране до Luma v4"
+    "bg": "Преди актуализиране до Luma v4",
+    "he": "לפני השדרוג ל-Luma v4"
   },
   "homeChooserUpgradeDefault": {
     "en": "Home Chooser will be the default way to set Luma as your Home screen in v4. Complete these steps in order:",
@@ -337,7 +353,8 @@
     "cs": "Ve v4 bude Home Chooser výchozí metodou nastavení Lumy jako domovské obrazovky. Postupujte v tomto pořadí:",
     "ca": "A la v4, Home Chooser serà el mètode predeterminat per establir Luma com a pantalla d'inici. Seguiu aquests passos en ordre:",
     "hu": "A v4-ben a Home Chooser lesz az alapértelmezett mód a Luma kezdőképernyőként való beállítására. Kövesd sorban ezeket a lépéseket:",
-    "bg": "Във v4 Home Chooser става стандартният начин да зададете Luma като начален екран. Изпълнете стъпките по ред:"
+    "bg": "Във v4 Home Chooser става стандартният начин да зададете Luma като начален екран. Изпълнете стъпките по ред:",
+    "he": "ב-v4, Home Chooser יהיה הדרך המוגדרת כברירת מחדל להגדיר את Luma כמסך הבית. בצעו את השלבים האלה לפי הסדר:"
   },
   "homeChooserUpgradeDisable": {
     "en": "1. Disable any previous takeover, autostart or Home-key mapping first. See README → Replacing LG Home → Old methods.",
@@ -357,7 +374,8 @@
     "cs": "1. Nejprve vypněte předchozí převzetí Home, automatické spouštění nebo mapování tlačítka Home. Viz README → Replacing LG Home → Old methods.",
     "ca": "1. Desactiveu primer qualsevol substitució, inici automàtic o assignació anterior del botó Home. Vegeu README → Replacing LG Home → Old methods.",
     "hu": "1. Először kapcsold ki a korábbi Home-átvételt, automatikus indítást vagy Home-gomb-átkötést. Lásd README → Replacing LG Home → Old methods.",
-    "bg": "1. Първо изключете предишна подмяна на Home, автостарт или пренасочване на бутона Home. Вижте README → Replacing LG Home → Old methods."
+    "bg": "1. Първо изключете предишна подмяна на Home, автостарт или пренасочване на бутона Home. Вижте README → Replacing LG Home → Old methods.",
+    "he": "1. קודם כול השביתו כל השתלטות קודמת, הפעלה אוטומטית או מיפוי של מקש Home. ראו README ← Replacing LG Home ← Old methods."
   },
   "homeChooserUpgradeInstall": {
     "en": "2. Install Home Chooser from Homebrew Channel and open it once to finish its root setup before updating Luma.",
@@ -377,7 +395,8 @@
     "cs": "2. Nainstalujte Home Chooser z Homebrew Channel a před aktualizací Lumy jej jednou otevřete pro dokončení nastavení root.",
     "ca": "2. Instal·leu Home Chooser des de Homebrew Channel i obriu-lo un cop per completar la configuració root abans d'actualitzar Luma.",
     "hu": "2. Telepítsd a Home Choosert a Homebrew Channelből, és a Luma frissítése előtt nyisd meg egyszer a root-beállítás befejezéséhez.",
-    "bg": "2. Инсталирайте Home Chooser от Homebrew Channel и го отворете веднъж за root настройката, преди да актуализирате Luma."
+    "bg": "2. Инсталирайте Home Chooser от Homebrew Channel и го отворете веднъж за root настройката, преди да актуализирате Luma.",
+    "he": "2. התקינו את Home Chooser מ-Homebrew Channel ופתחו אותו פעם אחת כדי להשלים את הגדרת ה-root לפני עדכון Luma."
   },
   "homeChooserUpgradeSelect": {
     "en": "3. Update Luma, then open Home Chooser, select Luma and confirm. Press Home to try it.",
@@ -397,7 +416,8 @@
     "cs": "3. Aktualizujte Lumu, poté otevřete Home Chooser, vyberte Luma a potvrďte. Vyzkoušejte tlačítko Home.",
     "ca": "3. Actualitzeu Luma, obriu Home Chooser, seleccioneu Luma i confirmeu. Premeu Home per provar-ho.",
     "hu": "3. Frissítsd a Lumát, majd nyisd meg a Home Choosert, válaszd a Lumát, és erősítsd meg. Próbáld ki a Home gombbal.",
-    "bg": "3. Актуализирайте Luma, после отворете Home Chooser, изберете Luma и потвърдете. Пробвайте с бутона Home."
+    "bg": "3. Актуализирайте Luma, после отворете Home Chooser, изберете Luma и потвърдете. Пробвайте с бутона Home.",
+    "he": "3. עדכנו את Luma, ואז פתחו את Home Chooser, בחרו ב-Luma ואשרו. לחצו על Home כדי לנסות."
   },
   "homeChooserUpgradeConfirm": {
     "en": "I understand",
@@ -417,7 +437,8 @@
     "cs": "Rozumím",
     "ca": "Entès",
     "hu": "Értem",
-    "bg": "Разбрах"
+    "bg": "Разбрах",
+    "he": "הבנתי"
   },
   "showAppNames": {
     "en": "App names",
@@ -437,7 +458,8 @@
     "cs": "Názvy aplikací",
     "ca": "Noms de les apps",
     "hu": "Alkalmazásnevek",
-    "bg": "Имена на приложения"
+    "bg": "Имена на приложения",
+    "he": "שמות תוכנות"
   },
   "smoothDrawerFade": {
     "en": "Smoother animation",
@@ -457,7 +479,8 @@
     "cs": "Plynulejší animace",
     "ca": "Animació més fluida",
     "hu": "Simább animáció",
-    "bg": "По-плавна анимация"
+    "bg": "По-плавна анимация",
+    "he": "אנימציה חלקה יותר"
   },
   "marketRefreshHelp": {
     "en": "Updates every 5 minutes on Home. Quotes may be delayed.",
@@ -477,7 +500,8 @@
     "cs": "Aktualizace každých 5 minut na hlavní obrazovce. Kurzy mohou být zpožděné.",
     "ca": "S’actualitza cada 5 minuts a Inici. Les cotitzacions poden arribar amb retard.",
     "hu": "Frissítés 5 percenként a kezdőlapon. Az árfolyamok késhetnek.",
-    "bg": "Обновява се през 5 минути на началния екран. Котировките може да закъсняват."
+    "bg": "Обновява се през 5 минути на началния екран. Котировките може да закъсняват.",
+    "he": "מתעדכן כל 5 דקות במסך הבית. ייתכן עיכוב בציטוטים."
   },
   "notSet": {
     "en": "Not set",
@@ -497,7 +521,8 @@
     "cs": "Nenastaveno",
     "ca": "Sense configurar",
     "hu": "Nincs beállítva",
-    "bg": "Не е зададено"
+    "bg": "Не е зададено",
+    "he": "לא מוגדר"
   },
   "configureInSettings": {
     "en": "Configure in Settings",
@@ -517,7 +542,8 @@
     "cs": "Konfigurujte v Nastavení",
     "ca": "Configura als paràmetres",
     "hu": "Konfigurálás a Beállításokban",
-    "bg": "Задайте в Настройки"
+    "bg": "Задайте в Настройки",
+    "he": "הגדרה"
   },
   "marketJustNow": {
     "en": "Just now",
@@ -537,7 +563,8 @@
     "cs": "Právě teď",
     "ca": "Ara mateix",
     "hu": "Éppen most",
-    "bg": "Току-що"
+    "bg": "Току-що",
+    "he": "הרגע"
   },
   "marketMinutesAgo": {
     "en": "{count}m ago",
@@ -557,7 +584,8 @@
     "cs": "před {count} min",
     "ca": "fa {count} min",
     "hu": "{count} perce",
-    "bg": "Преди {count} мин"
+    "bg": "Преди {count} мин",
+    "he": "לפני {count} ד׳"
   },
   "marketHoursAgo": {
     "en": "{count}h ago",
@@ -577,7 +605,8 @@
     "cs": "před {count} h",
     "ca": "fa {count} h",
     "hu": "{count} órája",
-    "bg": "Преди {count} ч"
+    "bg": "Преди {count} ч",
+    "he": "לפני {count} ש׳"
   },
   "marketDaysAgo": {
     "en": "{count}d ago",
@@ -597,7 +626,8 @@
     "cs": "před {count} d",
     "ca": "fa {count} d",
     "hu": "{count} napja",
-    "bg": "Преди {count} д"
+    "bg": "Преди {count} д",
+    "he": "לפני {count} י׳"
   },
   "marketChangeUnavailable": {
     "en": "Change unavailable",
@@ -617,7 +647,8 @@
     "cs": "Změna není dostupná",
     "ca": "Variació no disponible",
     "hu": "Változás nem érhető el",
-    "bg": "Няма данни за промяната"
+    "bg": "Няма данни за промяната",
+    "he": "השינוי לא זמין"
   },
   "cryptoDailyBasis": {
     "en": "Daily change: previous UTC day. Age: last price check.",
@@ -637,7 +668,8 @@
     "cs": "Denní změna oproti předchozímu dni UTC. Stáří od kontroly ceny.",
     "ca": "Variació respecte al dia UTC anterior. Antiguitat des de la consulta del preu.",
     "hu": "Napi változás az előző UTC-naphoz képest. Az ár ellenőrzése óta eltelt idő.",
-    "bg": "Дневна промяна: спрямо предходния ден по UTC. Давност: от проверката на цената."
+    "bg": "Дневна промяна: спрямо предходния ден по UTC. Давност: от проверката на цената.",
+    "he": "שינוי יומי: יום UTC הקודם. גיל: בדיקת המחיר האחרונה."
   },
   "stocksDailyBasis": {
     "en": "Daily change: previous close. Age: quote time, not refresh time. Currency follows the listing.",
@@ -657,7 +689,8 @@
     "cs": "Denní změna oproti předchozímu závěru. Stáří kotace poskytovatele, nikoli poslední aktualizace.",
     "ca": "Variació respecte al tancament anterior. Antiguitat de la cotització, no de l'última actualització.",
     "hu": "Napi változás az előző záróárhoz képest. A szolgáltatói jegyzés óta eltelt idő, nem a frissítésé.",
-    "bg": "Дневна промяна: спрямо предишното затваряне. Давност: от котировката, не от обновяването. Валута: според борсата."
+    "bg": "Дневна промяна: спрямо предишното затваряне. Давност: от котировката, не от обновяването. Валута: според борсата.",
+    "he": "שינוי יומי: סגירה קודמת. גיל: זמן הציטוט, לא זמן הרענון. המטבע לפי הרישום."
   },
   "crypto": {
     "en": "Crypto",
@@ -677,7 +710,8 @@
     "cs": "Kryptoměny",
     "ca": "Criptomonedes",
     "hu": "Kriptovaluta",
-    "bg": "Крипто"
+    "bg": "Крипто",
+    "he": "קריפטו"
   },
   "stocks": {
     "en": "Stocks",
@@ -697,7 +731,8 @@
     "cs": "Akcie",
     "ca": "Accions",
     "hu": "Részvények",
-    "bg": "Акции"
+    "bg": "Акции",
+    "he": "מניות"
   },
   "marketSymbol": {
     "en": "Symbol",
@@ -717,7 +752,8 @@
     "cs": "Symbol",
     "ca": "Símbol",
     "hu": "Szimbólum",
-    "bg": "Символ"
+    "bg": "Символ",
+    "he": "סימול"
   },
   "stockSearch": {
     "en": "Search by name or symbol",
@@ -737,7 +773,8 @@
     "cs": "Hledat podle názvu nebo symbolu",
     "ca": "Cerca per nom o símbol",
     "hu": "Keresés név vagy szimbólum alapján",
-    "bg": "Търсене по име или символ"
+    "bg": "Търсене по име или символ",
+    "he": "חיפוש לפי שם או סימול"
   },
   "stockSearchFailed": {
     "en": "Search unavailable. Try again or enter a symbol.",
@@ -757,7 +794,8 @@
     "cs": "Vyhledávání není dostupné. Zkuste to znovu nebo zadejte symbol.",
     "ca": "Cerca no disponible. Torna-ho a provar o escriu un símbol.",
     "hu": "A keresés nem érhető el. Próbálja újra, vagy adjon meg egy szimbólumot.",
-    "bg": "Търсенето не е достъпно. Опитайте отново или въведете символ."
+    "bg": "Търсенето не е достъпно. Опитайте отново или въведете символ.",
+    "he": "החיפוש אינו זמין. נסו שוב או הזינו סימול."
   },
   "stockNoResults": {
     "en": "No matches. Try another name or symbol.",
@@ -777,7 +815,8 @@
     "cs": "Žádné výsledky. Zkuste jiný název nebo symbol.",
     "ca": "Cap resultat. Prova un altre nom o símbol.",
     "hu": "Nincs találat. Próbáljon másik nevet vagy szimbólumot.",
-    "bg": "Няма резултати. Опитайте с друго име или символ."
+    "bg": "Няма резултати. Опитайте с друго име или символ.",
+    "he": "לא נמצאו התאמות. נסו שם או סימול אחר."
   },
   "marketCurrency": {
     "en": "Currency",
@@ -797,7 +836,8 @@
     "cs": "Měna",
     "ca": "Moneda",
     "hu": "Pénznem",
-    "bg": "Валута"
+    "bg": "Валута",
+    "he": "מטבע"
   },
   "marketUnavailable": {
     "en": "Quote unavailable",
@@ -817,7 +857,8 @@
     "cs": "Kurz není dostupný",
     "ca": "Cotització no disponible",
     "hu": "Az árfolyam nem érhető el",
-    "bg": "Няма котировка"
+    "bg": "Няма котировка",
+    "he": "הציטוט לא זמין"
   },
   "marketLoading": {
     "en": "Loading quote",
@@ -837,7 +878,8 @@
     "cs": "Načítání kurzu",
     "ca": "Carregant cotització",
     "hu": "Árfolyam betöltése",
-    "bg": "Зареждане на котировка"
+    "bg": "Зареждане на котировка",
+    "he": "טוען ציטוט"
   },
   "marketDelayed": {
     "en": "Delayed quote",
@@ -857,7 +899,8 @@
     "cs": "Zpožděný kurz",
     "ca": "Cotització diferida",
     "hu": "Késleltetett árfolyam",
-    "bg": "Забавена котировка"
+    "bg": "Забавена котировка",
+    "he": "ציטוט מושהה"
   },
   "invalidMarketSymbol": {
     "en": "Enter a valid symbol, such as BTC or AAPL.",
@@ -877,7 +920,8 @@
     "cs": "Zadejte platný symbol, například BTC nebo AAPL.",
     "ca": "Introdueix un símbol vàlid, com BTC o AAPL.",
     "hu": "Adjon meg érvényes szimbólumot, például BTC vagy AAPL.",
-    "bg": "Въведете валиден символ, напр. BTC или AAPL."
+    "bg": "Въведете валиден символ, напр. BTC или AAPL.",
+    "he": "הזינו סימול תקין, למשל BTC או AAPL."
   },
   "cryptoHelp": {
     "en": "Coin symbol, e.g. BTC or ETH. Refreshes every 5 minutes while Home is visible. Timestamp shows when the price was checked.",
@@ -897,7 +941,8 @@
     "cs": "Symbol, např. BTC nebo ETH. Aktualizace každých 5 minut při viditelné hlavní obrazovce. Čas označuje okamžik kontroly ceny.",
     "ca": "Símbol, p. ex. BTC o ETH. S'actualitza cada 5 minuts amb l'inici visible. L'hora indica quan s'ha consultat el preu.",
     "hu": "Szimbólum, pl. BTC vagy ETH. Ötpercenként frissül a látható kezdőképernyőn. Az időpont az ár ellenőrzését jelzi.",
-    "bg": "Символ, напр. BTC или ETH. Обновява се през 5 минути при видим начален екран. Часът показва кога е проверена цената."
+    "bg": "Символ, напр. BTC или ETH. Обновява се през 5 минути при видим начален екран. Часът показва кога е проверена цената.",
+    "he": "סימול המטבע, למשל BTC או ETH. מתרענן כל 5 דקות כשמסך הבית מוצג. חותמת הזמן מראה מתי נבדק המחיר."
   },
   "stocksHelp": {
     "en": "Ticker, e.g. AAPL or SAP.DE. Quotes may be delayed. Currency follows the listing. Refreshes every 5 minutes while Home is visible. Timestamp is the provider's quote time.",
@@ -917,7 +962,8 @@
     "cs": "Symbol, např. AAPL nebo SAP.DE. Kurzy mohou být zpožděné. Měna podle kotace. Aktualizace každých 5 minut na viditelné hlavní obrazovce. Čas kotace poskytovatele.",
     "ca": "Símbol, p. ex. AAPL o SAP.DE. Les cotitzacions poden tenir retard. Moneda segons la cotització. Actualització cada 5 minuts amb l'inici visible. Hora del proveïdor.",
     "hu": "Szimbólum, pl. AAPL vagy SAP.DE. Az árfolyam késleltetett lehet. Pénznem a jegyzés szerint. Ötpercenként frissül a látható kezdőképernyőn. A szolgáltató jegyzési ideje.",
-    "bg": "Тикер, напр. AAPL или SAP.DE. Котировките може да закъсняват. Валутата е според борсата. Обновява се през 5 минути при видим начален екран. Часът е от доставчика."
+    "bg": "Тикер, напр. AAPL или SAP.DE. Котировките може да закъсняват. Валутата е според борсата. Обновява се през 5 минути при видим начален екран. Часът е от доставчика.",
+    "he": "סימול מניה, למשל AAPL או SAP.DE. ייתכן עיכוב בציטוטים. המטבע לפי הרישום. מתרענן כל 5 דקות כשמסך הבית מוצג. חותמת הזמן היא זמן הציטוט של הספק."
   },
   "widgetSize": {
     "en": "Size",
@@ -937,7 +983,8 @@
     "cs": "Velikost",
     "ca": "Mida",
     "hu": "Méret",
-    "bg": "Размер"
+    "bg": "Размер",
+    "he": "גודל"
   },
   "recentApps": {
     "en": "Recent apps",
@@ -957,7 +1004,8 @@
     "cs": "Nedávné aplikace",
     "ca": "Aplicacions recents",
     "hu": "Legutóbbi alkalmazások",
-    "bg": "Скорошни приложения"
+    "bg": "Скорошни приложения",
+    "he": "אפליקציות אחרונות"
   },
   "shortPress": {
     "en": "Short press",
@@ -977,7 +1025,8 @@
     "cs": "Krátký stisk",
     "ca": "Pulsació curta",
     "hu": "Rövid megnyomás",
-    "bg": "Кратко натискане"
+    "bg": "Кратко натискане",
+    "he": "לחיצה קצרה"
   },
   "longPress": {
     "en": "Long press",
@@ -997,7 +1046,8 @@
     "cs": "Dlouhý stisk",
     "ca": "Pulsació llarga",
     "hu": "Hosszú megnyomás",
-    "bg": "Дълго натискане"
+    "bg": "Дълго натискане",
+    "he": "לחיצה ארוכה"
   },
   "resetWidgets": {
     "en": "Reset to defaults",
@@ -1017,7 +1067,8 @@
     "cs": "Obnovit výchozí",
     "ca": "Restableix els valors per defecte",
     "hu": "Alapértelmezések visszaállítása",
-    "bg": "Възстанови стандартните"
+    "bg": "Възстанови стандартните",
+    "he": "איפוס לברירת המחדל"
   },
   "addWidget": {
     "en": "Add widget",
@@ -1037,7 +1088,8 @@
     "cs": "Přidat widget",
     "ca": "Afegeix un giny",
     "hu": "Widget hozzáadása",
-    "bg": "Добави уиджет"
+    "bg": "Добави уиджет",
+    "he": "הוספת ווידג׳ט"
   },
   "removeWidget": {
     "en": "Remove widget",
@@ -1057,7 +1109,8 @@
     "cs": "Odebrat widget",
     "ca": "Elimina el giny",
     "hu": "Widget eltávolítása",
-    "bg": "Премахни уиджета"
+    "bg": "Премахни уиджета",
+    "he": "הסרת ווידג׳ט"
   },
   "allWidgetsAdded": {
     "en": "All widgets are already added",
@@ -1077,7 +1130,8 @@
     "cs": "Všechny widgety jsou již přidány",
     "ca": "Ja s’han afegit tots els ginys",
     "hu": "Már minden widget hozzá van adva",
-    "bg": "Всички уиджети вече са добавени"
+    "bg": "Всички уиджети вече са добавени",
+    "he": "כל הווידג׳טים כבר נוספו"
   },
   "widgetPosition": {
     "en": "Position",
@@ -1097,7 +1151,8 @@
     "cs": "Poloha",
     "ca": "Posició",
     "hu": "Elhelyezés",
-    "bg": "Позиция"
+    "bg": "Позиция",
+    "he": "מיקום"
   },
   "widgetPlacementHelp": {
     "en": "Arrows: move · OK: save · Back: cancel. Red positions overlap another widget or leave the grid. Widget sizes are fixed.",
@@ -1117,7 +1172,8 @@
     "cs": "Šipky: přesun · OK: uložit · Zpět: zrušit. Červené pozice překrývají widget nebo opouštějí mřížku. Velikosti jsou pevné.",
     "ca": "Fletxes: moure · OK: desar · Enrere: cancel·lar. Les posicions vermelles se superposen o surten de la graella. Les mides són fixes.",
     "hu": "Nyilak: mozgatás · OK: mentés · Vissza: mégse. A piros helyek másik widgettel fedik egymást, vagy kilógnak a rácsból. A widgetek mérete rögzített.",
-    "bg": "Стрелки: преместване · OK: запис · Назад: отказ. Червените позиции застъпват друг уиджет или излизат от мрежата. Размерите са фиксирани."
+    "bg": "Стрелки: преместване · OK: запис · Назад: отказ. Червените позиции застъпват друг уиджет или излизат от мрежата. Размерите са фиксирани.",
+    "he": "חצים: הזזה · OK: שמירה · חזרה: ביטול. מיקומים באדום חופפים לווידג׳ט אחר או יוצאים מהרשת. גודלי הווידג׳טים קבועים."
   },
   "uiSounds": {
     "en": "UI sounds",
@@ -1137,7 +1193,8 @@
     "cs": "Zvuky rozhraní",
     "ca": "Sons de la interfície",
     "hu": "Felületi hangok",
-    "bg": "Звуци на интерфейса"
+    "bg": "Звуци на интерфейса",
+    "he": "צלילי ממשק"
   },
   "weatherStyle": {
     "en": "Widget style",
@@ -1157,7 +1214,8 @@
     "cs": "Styl widgetu",
     "ca": "Estil del giny",
     "hu": "Widgetstílus",
-    "bg": "Стил на уиджета"
+    "bg": "Стил на уиджета",
+    "he": "סגנון הווידג׳ט"
   },
   "weatherStyleStandard": {
     "en": "Standard",
@@ -1177,7 +1235,8 @@
     "cs": "Standardní",
     "ca": "Estàndard",
     "hu": "Normál",
-    "bg": "Стандартен"
+    "bg": "Стандартен",
+    "he": "רגיל"
   },
   "weatherStyleNoIcon": {
     "en": "No icon",
@@ -1197,7 +1256,8 @@
     "cs": "Bez ikony",
     "ca": "Sense icona",
     "hu": "Ikon nélkül",
-    "bg": "Без икона"
+    "bg": "Без икона",
+    "he": "ללא סמל"
   },
   "attributions": {
     "en": "Attributions",
@@ -1217,7 +1277,8 @@
     "cs": "Poděkování",
     "ca": "Crèdits",
     "hu": "Köszönetnyilvánítás",
-    "bg": "Благодарности"
+    "bg": "Благодарности",
+    "he": "קרדיטים"
   },
   "weatherIconStyle": {
     "en": "Icon style",
@@ -1237,7 +1298,8 @@
     "cs": "Styl ikon",
     "ca": "Estil de les icones",
     "hu": "Ikonstílus",
-    "bg": "Стил на иконите"
+    "bg": "Стил на иконите",
+    "he": "סגנון סמל"
   },
   "weatherShowIcon": {
     "en": "Show icon",
@@ -1257,7 +1319,8 @@
     "cs": "Zobrazit ikonu",
     "ca": "Mostra la icona",
     "hu": "Ikon megjelenítése",
-    "bg": "Показване на икона"
+    "bg": "Показване на икона",
+    "he": "הצגת סמל"
   },
   "weatherShowLocation": {
     "en": "Show location name",
@@ -1277,7 +1340,8 @@
     "cs": "Zobrazit název místa",
     "ca": "Mostra el nom de la ubicació",
     "hu": "Helynév megjelenítése",
-    "bg": "Показване на местоположението"
+    "bg": "Показване на местоположението",
+    "he": "הצגת שם המיקום"
   },
   "weatherStyleOneLine": {
     "en": "One line",
@@ -1297,7 +1361,8 @@
     "cs": "Jeden řádek",
     "ca": "Una línia",
     "hu": "Egy sor",
-    "bg": "Един ред"
+    "bg": "Един ред",
+    "he": "שורה אחת"
   },
   "weatherStyleCompact": {
     "en": "Compact",
@@ -1317,7 +1382,8 @@
     "cs": "Kompaktní",
     "ca": "Compacte",
     "hu": "Kompakt",
-    "bg": "Компактен"
+    "bg": "Компактен",
+    "he": "מצומצם"
   },
   "style": {
     "en": "Style",
@@ -1337,7 +1403,8 @@
     "cs": "Styl",
     "ca": "Estil",
     "hu": "Stílus",
-    "bg": "Стил"
+    "bg": "Стил",
+    "he": "סגנון"
   },
   "sorting": {
     "en": "Sorting",
@@ -1357,7 +1424,8 @@
     "cs": "Řazení",
     "ca": "Ordre",
     "hu": "Rendezés",
-    "bg": "Сортиране"
+    "bg": "Сортиране",
+    "he": "מיון"
   },
   "appSorting": {
     "en": "App sorting",
@@ -1377,7 +1445,8 @@
     "cs": "Řazení aplikací",
     "ca": "Ordre de les aplicacions",
     "hu": "Alkalmazások rendezése",
-    "bg": "Сортиране на приложения"
+    "bg": "Сортиране на приложения",
+    "he": "מיון אפליקציות"
   },
   "appSortingAlphabetical": {
     "en": "Alphabetically",
@@ -1397,7 +1466,8 @@
     "cs": "Abecedně",
     "ca": "Alfabèticament",
     "hu": "Betűrendben",
-    "bg": "По азбучен ред"
+    "bg": "По азбучен ред",
+    "he": "לפי א״ב"
   },
   "appSortingUsage": {
     "en": "Usage count",
@@ -1417,7 +1487,8 @@
     "cs": "Počet použití",
     "ca": "Nombre d’usos",
     "hu": "Használat szerint",
-    "bg": "По използване"
+    "bg": "По използване",
+    "he": "לפי מספר שימושים"
   },
   "wallpaperGradient": {
     "en": "Gradient",
@@ -1437,7 +1508,8 @@
     "cs": "Přechod",
     "ca": "Degradat",
     "hu": "Színátmenet",
-    "bg": "Градиент"
+    "bg": "Градиент",
+    "he": "מעבר צבע"
   },
   "gradientSubtle": {
     "en": "Subtle",
@@ -1457,7 +1529,8 @@
     "cs": "Jemný",
     "ca": "Suau",
     "hu": "Finom",
-    "bg": "Мек"
+    "bg": "Мек",
+    "he": "עדין"
   },
   "date": {
     "en": "Date",
@@ -1477,7 +1550,8 @@
     "cs": "Datum",
     "ca": "Data",
     "hu": "Dátum",
-    "bg": "Дата"
+    "bg": "Дата",
+    "he": "תאריך"
   },
   "dateFormat": {
     "en": "Date format",
@@ -1497,7 +1571,8 @@
     "cs": "Formát data",
     "ca": "Format de la data",
     "hu": "Dátumformátum",
-    "bg": "Формат на датата"
+    "bg": "Формат на датата",
+    "he": "תבנית תאריך"
   },
   "dateLocalized": {
     "en": "Localized (weekday, month and day)",
@@ -1517,7 +1592,8 @@
     "cs": "Místní (den v týdnu, den a měsíc)",
     "ca": "Format local (dia de la setmana, mes i dia)",
     "hu": "Helyi formátum (hét napja, hónap és nap)",
-    "bg": "Локален (ден от седмицата, дата и месец)"
+    "bg": "Локален (ден от седмицата, дата и месец)",
+    "he": "מקומית (יום בשבוע, חודש ויום)"
   },
   "latestVersionInstalled": {
     "zh-tw": "未發現更新版本",
@@ -1537,7 +1613,8 @@
     "cs": "Nebyla nalezena novější verze",
     "ca": "No hi ha cap versió més nova",
     "hu": "Nincs újabb verzió",
-    "bg": "Няма по-нова версия"
+    "bg": "Няма по-нова версия",
+    "he": "לא נמצאה גרסה חדשה יותר"
   },
   "checkAgain": {
     "zh-tw": "重新檢查",
@@ -1557,7 +1634,8 @@
     "cs": "Zkontrolovat znovu",
     "ca": "Torna-ho a comprovar",
     "hu": "Újraellenőrzés",
-    "bg": "Провери отново"
+    "bg": "Провери отново",
+    "he": "בדיקה חוזרת"
   },
   "checkingUpdates": {
     "zh-tw": "正在檢查更新…",
@@ -1577,7 +1655,8 @@
     "cs": "Hledání aktualizací…",
     "ca": "S’estan buscant actualitzacions…",
     "hu": "Frissítések keresése…",
-    "bg": "Проверка за актуализации…"
+    "bg": "Проверка за актуализации…",
+    "he": "בודק אם יש עדכונים…"
   },
   "checkForUpdates": {
     "zh-tw": "檢查更新",
@@ -1597,7 +1676,8 @@
     "cs": "Vyhledat aktualizace",
     "ca": "Busca actualitzacions",
     "hu": "Frissítések keresése",
-    "bg": "Провери за актуализации"
+    "bg": "Провери за актуализации",
+    "he": "בדיקת עדכונים"
   },
   "updateCheckFailed": {
     "zh-tw": "無法檢查更新",
@@ -1617,7 +1697,8 @@
     "cs": "Kontrola aktualizací se nezdařila",
     "ca": "No s’han pogut buscar actualitzacions",
     "hu": "Nem sikerült frissítéseket keresni",
-    "bg": "Неуспешна проверка за актуализации"
+    "bg": "Неуспешна проверка за актуализации",
+    "he": "לא ניתן היה לבדוק עדכונים"
   },
   "currentVersion": {
     "zh-tw": "目前版本：{current}",
@@ -1637,7 +1718,8 @@
     "cs": "Aktuální verze: {current}",
     "ca": "Versió actual: {current}",
     "hu": "Jelenlegi verzió: {current}",
-    "bg": "Текуща версия: {current}"
+    "bg": "Текуща версия: {current}",
+    "he": "גרסה נוכחית: {current}"
   },
   "addFirstShortcutHint": {
     "zh-tw": "按「設定」新增第一個捷徑。",
@@ -1657,7 +1739,8 @@
     "cs": "Stiskněte Konfigurovat a přidejte prvního zástupce.",
     "ca": "Prem «Configura» per afegir la primera drecera.",
     "hu": "Az első parancsikon hozzáadásához válaszd a Beállítás lehetőséget.",
-    "bg": "Натиснете „Настройка“, за да добавите първия си пряк път."
+    "bg": "Натиснете „Настройка“, за да добавите първия си пряк път.",
+    "he": "לחצו על הגדרה כדי להוסיף את קיצור הדרך הראשון."
   },
   "updateAvailable": {
     "zh-tw": "有可用更新",
@@ -1677,7 +1760,8 @@
     "cs": "K dispozici je aktualizace",
     "ca": "Hi ha una actualització",
     "hu": "Frissítés érhető el",
-    "bg": "Налична актуализация"
+    "bg": "Налична актуализация",
+    "he": "יש עדכון זמין"
   },
   "updateVersions": {
     "zh-tw": "目前版本：{current} · 最新版本：{latest}",
@@ -1697,7 +1781,8 @@
     "cs": "Aktuální: {current} · Nejnovější: {latest}",
     "ca": "Actual: {current} · Més recent: {latest}",
     "hu": "Jelenlegi: {current} · Legújabb: {latest}",
-    "bg": "Текуща: {current} · Последна: {latest}"
+    "bg": "Текуща: {current} · Последна: {latest}",
+    "he": "נוכחית: {current} · אחרונה: {latest}"
   },
   "openHomebrewChannel": {
     "zh-tw": "開啟 Homebrew Channel 進行更新",
@@ -1717,7 +1802,8 @@
     "cs": "Pro aktualizaci otevřete Homebrew Channel",
     "ca": "Obre Homebrew Channel per actualitzar",
     "hu": "Frissítés a Homebrew Channelből",
-    "bg": "Отвори Homebrew Channel за актуализиране"
+    "bg": "Отвори Homebrew Channel за актуализиране",
+    "he": "פתחו את Homebrew Channel כדי לעדכן"
   },
   "testShortcut": {
     "zh-tw": "測試捷徑",
@@ -1737,7 +1823,8 @@
     "cs": "Vyzkoušet zástupce",
     "ca": "Prova la drecera",
     "hu": "Parancsikon tesztelése",
-    "bg": "Тествай прекия път"
+    "bg": "Тествай прекия път",
+    "he": "בדיקת קיצור הדרך"
   },
   "configure": {
     "zh-tw": "設定",
@@ -1757,7 +1844,8 @@
     "cs": "Konfigurovat",
     "ca": "Configura",
     "hu": "Beállítás",
-    "bg": "Настройка"
+    "bg": "Настройка",
+    "he": "הגדרה"
   },
   "widgets": {
     "zh-tw": "小工具",
@@ -1777,7 +1865,8 @@
     "cs": "Widgety",
     "ca": "Ginys",
     "hu": "Widgetek",
-    "bg": "Уиджети"
+    "bg": "Уиджети",
+    "he": "ווידג׳טים"
   },
   "wallpaperCycle": {
     "zh-tw": "輪播",
@@ -1797,7 +1886,8 @@
     "cs": "Střídání",
     "ca": "Fons alterns",
     "hu": "Váltakozás",
-    "bg": "Ротация"
+    "bg": "Ротация",
+    "he": "החלפה מחזורית"
   },
   "useBackground": {
     "zh-tw": "使用背景",
@@ -1817,7 +1907,8 @@
     "cs": "Použít pozadí",
     "ca": "Fes servir aquest fons",
     "hu": "Háttér használata",
-    "bg": "Задай като фон"
+    "bg": "Задай като фон",
+    "he": "שימוש ברקע"
   },
   "deleteBackground": {
     "zh-tw": "刪除背景",
@@ -1837,7 +1928,8 @@
     "cs": "Smazat pozadí",
     "ca": "Suprimeix el fons",
     "hu": "Háttér törlése",
-    "bg": "Изтрий фона"
+    "bg": "Изтрий фона",
+    "he": "מחיקת רקע"
   },
   "deleteBackgroundWarning": {
     "zh-tw": "刪除此背景？它將從圖庫中移除。",
@@ -1857,7 +1949,8 @@
     "cs": "Smazat toto pozadí? Bude odstraněno z vaší galerie.",
     "ca": "Vols suprimir aquest fons? Desapareixerà de la galeria.",
     "hu": "Törlöd ezt a hátteret? Eltűnik a galériából.",
-    "bg": "Да се изтрие ли този фон? Ще бъде премахнат от галерията."
+    "bg": "Да се изтрие ли този фон? Ще бъде премахнат от галерията.",
+    "he": "למחוק את הרקע הזה? הוא יוסר מהגלריה."
   },
   "deletingBackground": {
     "zh-tw": "正在刪除背景…",
@@ -1877,7 +1970,8 @@
     "cs": "Mazání pozadí…",
     "ca": "S’està suprimint el fons…",
     "hu": "Háttér törlése…",
-    "bg": "Изтриване на фона…"
+    "bg": "Изтриване на фона…",
+    "he": "מוחק רקע…"
   },
   "backgroundDeleted": {
     "zh-tw": "背景已刪除",
@@ -1897,7 +1991,8 @@
     "cs": "Pozadí bylo smazáno",
     "ca": "S’ha suprimit el fons",
     "hu": "Háttér törölve",
-    "bg": "Фонът е изтрит"
+    "bg": "Фонът е изтрит",
+    "he": "הרקע נמחק"
   },
   "deleteBackgroundError": {
     "zh-tw": "無法刪除背景",
@@ -1917,7 +2012,8 @@
     "cs": "Pozadí se nepodařilo smazat",
     "ca": "No s’ha pogut suprimir el fons",
     "hu": "A háttér törlése nem sikerült",
-    "bg": "Фонът не можа да се изтрие"
+    "bg": "Фонът не можа да се изтрие",
+    "he": "לא ניתן היה למחוק את הרקע"
   },
   "uploadWallpaper": {
     "zh-tw": "上傳",
@@ -1937,7 +2033,8 @@
     "cs": "Nahrát",
     "ca": "Puja un fons",
     "hu": "Feltöltés",
-    "bg": "Качване"
+    "bg": "Качване",
+    "he": "העלאה"
   },
   "wallpaperUploadHint": {
     "zh-tw": "掃描此 QR Code",
@@ -1957,7 +2054,8 @@
     "cs": "Naskenujte tento QR kód",
     "ca": "Escaneja aquest codi QR",
     "hu": "Olvasd be ezt a QR-kódot",
-    "bg": "Сканирайте този QR код"
+    "bg": "Сканирайте този QR код",
+    "he": "סרקו את קוד ה-QR הזה"
   },
   "wallpaperUploadBrowser": {
     "zh-tw": "或在瀏覽器中輸入此網址",
@@ -1977,7 +2075,8 @@
     "cs": "nebo zadejte tuto adresu URL do prohlížeče",
     "ca": "o escriu aquesta adreça al navegador",
     "hu": "vagy nyisd meg ezt az URL-t a böngészőben",
-    "bg": "или въведете този адрес в браузър"
+    "bg": "или въведете този адрес в браузър",
+    "he": "או הזינו את הכתובת הזו בדפדפן"
   },
   "wallpaperUploadKeepOpen": {
     "zh-tw": "請保持此視窗開啟，直到上傳完成。請使用連線到同一網路的裝置。",
@@ -1997,7 +2096,8 @@
     "cs": "Dokud nahrávání neskončí, nechte toto okno otevřené. Použijte zařízení ve stejné síti.",
     "ca": "Deixa aquesta finestra oberta fins que s’acabi de pujar el fons. Fes servir un dispositiu connectat a la mateixa xarxa.",
     "hu": "Hagyd nyitva ezt az ablakot a feltöltés végéig. Használj azonos hálózaton lévő eszközt.",
-    "bg": "Не затваряйте този прозорец до края на качването. Използвайте устройство в същата мрежа."
+    "bg": "Не затваряйте този прозорец до края на качването. Използвайте устройство в същата мрежа.",
+    "he": "השאירו את החלון פתוח עד שההעלאה תסתיים. השתמשו במכשיר באותה רשת."
   },
   "wallpaperUploadPrivate": {
     "zh-tw": "區域網路上傳 · 連結將在 10 分鐘後失效",
@@ -2017,7 +2117,8 @@
     "cs": "Místní nahrávání · Odkaz vyprší za 10 minut",
     "ca": "Pujada a la xarxa local · L’enllaç caduca al cap de 10 minuts",
     "hu": "Helyi feltöltés · A hivatkozás 10 perc múlva lejár",
-    "bg": "Локално качване · Връзката е валидна 10 минути"
+    "bg": "Локално качване · Връзката е валидна 10 минути",
+    "he": "העלאה מקומית · הקישור יפוג בעוד 10 דקות"
   },
   "wallpaperUploadStarting": {
     "zh-tw": "正在準備上傳連結…",
@@ -2037,7 +2138,8 @@
     "cs": "Příprava odkazu pro nahrávání…",
     "ca": "S’està preparant l’enllaç per pujar el fons…",
     "hu": "Feltöltési hivatkozás előkészítése…",
-    "bg": "Подготовка на връзката за качване…"
+    "bg": "Подготовка на връзката за качване…",
+    "he": "מכין את קישור ההעלאה…"
   },
   "wallpaperUploadError": {
     "zh-tw": "無法啟動區域網路上傳。請檢查網路連線，然後關閉並重新開啟此對話框。",
@@ -2057,7 +2159,8 @@
     "cs": "Místní nahrávání se nepodařilo spustit. Zkontrolujte připojení k síti a poté tento dialog zavřete a znovu otevřete.",
     "ca": "No s’ha pogut iniciar la pujada. Comprova la connexió i torna a obrir aquesta finestra.",
     "hu": "Nem sikerült elindítani a helyi feltöltést. Ellenőrizd a hálózati kapcsolatot, majd zárd be és nyisd meg újra ezt az ablakot.",
-    "bg": "Локалното качване не стартира. Проверете мрежовата връзка, затворете и отворете отново прозореца."
+    "bg": "Локалното качване не стартира. Проверете мрежовата връзка, затворете и отворете отново прозореца.",
+    "he": "לא ניתן היה להתחיל העלאה מקומית. בדקו את חיבור הרשת, ואז סגרו ופתחו מחדש את החלון."
   },
   "wallpaperUploadEnded": {
     "zh-tw": "上傳工作階段已結束",
@@ -2077,7 +2180,8 @@
     "cs": "Relace nahrávání skončila",
     "ca": "S’ha tancat la sessió de pujada",
     "hu": "A feltöltési munkamenet véget ért",
-    "bg": "Сесията за качване приключи"
+    "bg": "Сесията за качване приключи",
+    "he": "סשן ההעלאה הסתיים"
   },
   "textRendering": {
     "zh-tw": "文字繪製",
@@ -2097,7 +2201,8 @@
     "cs": "Vykreslování textu",
     "ca": "Representació del text",
     "hu": "Szövegmegjelenítés",
-    "bg": "Изобразяване на текст"
+    "bg": "Изобразяване на текст",
+    "he": "עיבוד טקסט"
   },
   "textRenderingMsaa": {
     "zh-tw": "MSAA（預設）",
@@ -2117,7 +2222,8 @@
     "cs": "MSAA (výchozí)",
     "ca": "MSAA (per defecte)",
     "hu": "MSAA (alapértelmezett)",
-    "bg": "MSAA (стандартно)"
+    "bg": "MSAA (стандартно)",
+    "he": "MSAA (ברירת מחדל)"
   },
   "textRenderingAnalytic": {
     "zh-tw": "解析式",
@@ -2137,7 +2243,8 @@
     "cs": "Analytické",
     "ca": "Analítica",
     "hu": "Analitikus",
-    "bg": "Аналитично"
+    "bg": "Аналитично",
+    "he": "אנליטי"
   },
   "textRenderingRestart": {
     "zh-tw": "重新啟動 Luma 以套用變更。",
@@ -2157,7 +2264,8 @@
     "cs": "Změny se projeví po restartu aplikace Luma.",
     "ca": "Reinicia Luma per aplicar els canvis.",
     "hu": "A módosítások alkalmazásához indítsd újra a Lumát.",
-    "bg": "Рестартирайте Luma, за да се приложат промените."
+    "bg": "Рестартирайте Luma, за да се приложат промените.",
+    "he": "הפעילו מחדש את Luma כדי להחיל את השינויים."
   },
   "recentEmpty": {
     "zh-tw": "尚無最近使用的應用程式",
@@ -2177,7 +2285,8 @@
     "cs": "Žádné nedávné aplikace",
     "ca": "No hi ha cap app recent",
     "hu": "Nincsenek legutóbbi alkalmazások",
-    "bg": "Няма скорошни приложения"
+    "bg": "Няма скорошни приложения",
+    "he": "אין אפליקציות אחרונות"
   },
   "recentError": {
     "zh-tw": "無法更新最近使用的應用程式",
@@ -2197,7 +2306,8 @@
     "cs": "Nedávné aplikace se nepodařilo aktualizovat",
     "ca": "No s’ha pogut actualitzar la llista d’apps recents",
     "hu": "A legutóbbi alkalmazásokat nem sikerült frissíteni",
-    "bg": "Скорошните приложения не бяха обновени"
+    "bg": "Скорошните приложения не бяха обновени",
+    "he": "לא ניתן היה לעדכן את האפליקציות האחרונות"
   },
   "recentLoading": {
     "zh-tw": "正在更新最近使用的應用程式…",
@@ -2217,7 +2327,8 @@
     "cs": "Aktualizace nedávných aplikací…",
     "ca": "S’està actualitzant la llista d’apps recents…",
     "hu": "Legutóbbi alkalmazások frissítése…",
-    "bg": "Обновяване на скорошните приложения…"
+    "bg": "Обновяване на скорошните приложения…",
+    "he": "מעדכן אפליקציות אחרונות…"
   },
   "recentDesktop": {
     "zh-tw": "桌面預覽 · 範例記錄",
@@ -2237,7 +2348,8 @@
     "cs": "Náhled na počítači · Ukázková historie",
     "ca": "Previsualització a l’ordinador · Historial de mostra",
     "hu": "Asztali előnézet · Mintaelőzmények",
-    "bg": "Преглед на компютър · Примерна история"
+    "bg": "Преглед на компютър · Примерна история",
+    "he": "תצוגה מקדימה במחשב · היסטוריה לדוגמה"
   },
   "home": {
     "zh-tw": "主畫面",
@@ -2257,7 +2369,8 @@
     "cs": "Domů",
     "ca": "Inici",
     "hu": "Kezdőlap",
-    "bg": "Начало"
+    "bg": "Начало",
+    "he": "בית"
   },
   "apps": {
     "zh-tw": "應用程式",
@@ -2277,7 +2390,8 @@
     "cs": "Aplikace",
     "ca": "Apps",
     "hu": "Alkalmazások",
-    "bg": "Приложения"
+    "bg": "Приложения",
+    "he": "אפליקציות"
   },
   "inputs": {
     "zh-tw": "輸入來源",
@@ -2297,7 +2411,8 @@
     "cs": "Vstupy",
     "ca": "Entrades",
     "hu": "Bemenetek",
-    "bg": "Входове"
+    "bg": "Входове",
+    "he": "כניסות"
   },
   "settings": {
     "zh-tw": "設定",
@@ -2317,7 +2432,8 @@
     "cs": "Nastavení",
     "ca": "Configuració",
     "hu": "Beállítások",
-    "bg": "Настройки"
+    "bg": "Настройки",
+    "he": "הגדרות"
   },
   "settingsRegion": {
     "zh-tw": "Luma 設定",
@@ -2337,7 +2453,8 @@
     "cs": "Nastavení aplikace Luma",
     "ca": "Configuració de Luma",
     "hu": "Luma-beállítások",
-    "bg": "Настройки на Luma"
+    "bg": "Настройки на Luma",
+    "he": "הגדרות Luma"
   },
   "mainNavigation": {
     "zh-tw": "主要導覽",
@@ -2357,7 +2474,8 @@
     "cs": "Hlavní navigace",
     "ca": "Navegació principal",
     "hu": "Fő navigáció",
-    "bg": "Основна навигация"
+    "bg": "Основна навигация",
+    "he": "ניווט ראשי"
   },
   "settingsSections": {
     "zh-tw": "設定分類",
@@ -2377,7 +2495,8 @@
     "cs": "Sekce nastavení",
     "ca": "Apartats de configuració",
     "hu": "Beállítási szakaszok",
-    "bg": "Раздели на настройките"
+    "bg": "Раздели на настройките",
+    "he": "קטגוריות הגדרות"
   },
   "stateOn": {
     "zh-tw": "開",
@@ -2397,7 +2516,8 @@
     "cs": "Zapnuto",
     "ca": "Activat",
     "hu": "Be",
-    "bg": "Вкл."
+    "bg": "Вкл.",
+    "he": "מופעל"
   },
   "stateOff": {
     "zh-tw": "關",
@@ -2417,7 +2537,8 @@
     "cs": "Vypnuto",
     "ca": "Desactivat",
     "hu": "Ki",
-    "bg": "Изкл."
+    "bg": "Изкл.",
+    "he": "כבוי"
   },
   "stateAuto": {
     "zh-tw": "自動",
@@ -2437,7 +2558,8 @@
     "cs": "Automaticky",
     "ca": "Automàtic",
     "hu": "Automatikus",
-    "bg": "Авто"
+    "bg": "Авто",
+    "he": "אוטומטי"
   },
   "inputAlways": {
     "zh-tw": "一律顯示",
@@ -2457,7 +2579,8 @@
     "cs": "Vždy zobrazovat",
     "ca": "Mostra-la sempre",
     "hu": "Mindig jelenjen meg",
-    "bg": "Винаги показвай"
+    "bg": "Винаги показвай",
+    "he": "להציג תמיד"
   },
   "inputNever": {
     "zh-tw": "永不顯示",
@@ -2477,7 +2600,8 @@
     "cs": "Nikdy nezobrazovat",
     "ca": "No la mostris mai",
     "hu": "Soha ne jelenjen meg",
-    "bg": "Никога не показвай"
+    "bg": "Никога не показвай",
+    "he": "לא להציג אף פעם"
   },
   "inputWhenConnected": {
     "zh-tw": "僅在連線時顯示",
@@ -2497,7 +2621,8 @@
     "cs": "Zobrazovat jen po připojení",
     "ca": "Mostra-la només si està connectada",
     "hu": "Csak csatlakoztatott állapotban jelenjen meg",
-    "bg": "Само когато е свързан"
+    "bg": "Само когато е свързан",
+    "he": "להציג רק כשמחובר"
   },
   "renameInput": {
     "zh-tw": "重新命名",
@@ -2517,7 +2642,8 @@
     "cs": "Přejmenovat",
     "ca": "Canvia el nom",
     "hu": "Átnevezés",
-    "bg": "Преименувай"
+    "bg": "Преименувай",
+    "he": "שינוי שם"
   },
   "inputName": {
     "zh-tw": "輸入來源名稱",
@@ -2537,7 +2663,8 @@
     "cs": "Název vstupu",
     "ca": "Nom de l’entrada",
     "hu": "Bemenet neve",
-    "bg": "Име на входа"
+    "bg": "Име на входа",
+    "he": "שם הכניסה"
   },
   "inputNameHint": {
     "zh-tw": "顯示自訂名稱而非連接埠名稱",
@@ -2557,7 +2684,8 @@
     "cs": "Zobrazovat vlastní název místo portu",
     "ca": "Mostra un nom personalitzat en lloc del port",
     "hu": "A csatlakozó neve helyett egyéni nevet jelenít meg",
-    "bg": "Показване на собствено име вместо порта"
+    "bg": "Показване на собствено име вместо порта",
+    "he": "הצגת שם מותאם במקום שם היציאה"
   },
   "inputIcon": {
     "zh-tw": "圖示",
@@ -2577,7 +2705,8 @@
     "cs": "Ikona",
     "ca": "Icona",
     "hu": "Ikon",
-    "bg": "Икона"
+    "bg": "Икона",
+    "he": "סמל"
   },
   "inputIconAutomatic": {
     "zh-tw": "自動",
@@ -2597,7 +2726,8 @@
     "cs": "Automaticky",
     "ca": "Automàtic",
     "hu": "Automatikus",
-    "bg": "Автоматично"
+    "bg": "Автоматично",
+    "he": "אוטומטי"
   },
   "inputIconHdmi": {
     "zh-tw": "HDMI",
@@ -2617,7 +2747,8 @@
     "cs": "HDMI",
     "ca": "HDMI",
     "hu": "HDMI",
-    "bg": "HDMI"
+    "bg": "HDMI",
+    "he": "HDMI"
   },
   "inputIconUsb": {
     "zh-tw": "USB",
@@ -2637,7 +2768,8 @@
     "cs": "USB",
     "ca": "USB",
     "hu": "USB",
-    "bg": "USB"
+    "bg": "USB",
+    "he": "USB"
   },
   "inputIconAppleTv": {
     "zh-tw": "Apple TV",
@@ -2657,7 +2789,8 @@
     "cs": "Apple TV",
     "ca": "Apple TV",
     "hu": "Apple TV",
-    "bg": "Apple TV"
+    "bg": "Apple TV",
+    "he": "Apple TV"
   },
   "inputIconComputer": {
     "zh-tw": "電腦",
@@ -2677,7 +2810,8 @@
     "cs": "Počítač",
     "ca": "Ordinador",
     "hu": "Számítógép",
-    "bg": "Компютър"
+    "bg": "Компютър",
+    "he": "מחשב"
   },
   "inputIconConsole": {
     "zh-tw": "遊戲主機",
@@ -2697,7 +2831,8 @@
     "cs": "Herní konzole",
     "ca": "Consola de videojocs",
     "hu": "Játékkonzol",
-    "bg": "Игрова конзола"
+    "bg": "Игрова конзола",
+    "he": "קונסולת משחקים"
   },
   "inputIconPlaystation": {
     "zh-tw": "PlayStation",
@@ -2717,7 +2852,8 @@
     "cs": "PlayStation",
     "ca": "PlayStation",
     "hu": "PlayStation",
-    "bg": "PlayStation"
+    "bg": "PlayStation",
+    "he": "PlayStation"
   },
   "inputIconShield": {
     "zh-tw": "NVIDIA Shield",
@@ -2737,7 +2873,8 @@
     "cs": "NVIDIA Shield",
     "ca": "NVIDIA Shield",
     "hu": "NVIDIA Shield",
-    "bg": "NVIDIA Shield"
+    "bg": "NVIDIA Shield",
+    "he": "NVIDIA Shield"
   },
   "inputIconStreamer": {
     "zh-tw": "串流裝置",
@@ -2757,7 +2894,8 @@
     "cs": "Streamovací zařízení",
     "ca": "Dispositiu de reproducció en continu",
     "hu": "Streamingeszköz",
-    "bg": "Стрийминг устройство"
+    "bg": "Стрийминг устройство",
+    "he": "מכשיר סטרימינג"
   },
   "inputIconSwitch": {
     "zh-tw": "Nintendo Switch",
@@ -2777,7 +2915,8 @@
     "cs": "Nintendo Switch",
     "ca": "Nintendo Switch",
     "hu": "Nintendo Switch",
-    "bg": "Nintendo Switch"
+    "bg": "Nintendo Switch",
+    "he": "Nintendo Switch"
   },
   "inputIconSwitch2": {
     "zh-tw": "Nintendo Switch 2",
@@ -2797,7 +2936,8 @@
     "cs": "Nintendo Switch 2",
     "ca": "Nintendo Switch 2",
     "hu": "Nintendo Switch 2",
-    "bg": "Nintendo Switch 2"
+    "bg": "Nintendo Switch 2",
+    "he": "Nintendo Switch 2"
   },
   "inputIconSony": {
     "zh-tw": "Sony",
@@ -2817,7 +2957,8 @@
     "cs": "Sony",
     "ca": "Sony",
     "hu": "Sony",
-    "bg": "Sony"
+    "bg": "Sony",
+    "he": "Sony"
   },
   "inputIconDvd": {
     "zh-tw": "DVD",
@@ -2837,7 +2978,8 @@
     "cs": "DVD",
     "ca": "DVD",
     "hu": "DVD",
-    "bg": "DVD"
+    "bg": "DVD",
+    "he": "DVD"
   },
   "inputIconBluRay": {
     "zh-tw": "Blu-ray",
@@ -2857,7 +2999,8 @@
     "cs": "Blu-ray",
     "ca": "Blu-ray",
     "hu": "Blu-ray",
-    "bg": "Blu-ray"
+    "bg": "Blu-ray",
+    "he": "Blu-ray"
   },
   "inputIconDisk": {
     "zh-tw": "光碟",
@@ -2877,7 +3020,8 @@
     "cs": "Disk",
     "ca": "Disc",
     "hu": "Lemez",
-    "bg": "Диск"
+    "bg": "Диск",
+    "he": "דיסק"
   },
   "inputIconSteam": {
     "zh-tw": "Steam",
@@ -2897,7 +3041,8 @@
     "cs": "Steam",
     "ca": "Steam",
     "hu": "Steam",
-    "bg": "Steam"
+    "bg": "Steam",
+    "he": "Steam"
   },
   "inputIconXbox": {
     "zh-tw": "Xbox",
@@ -2917,7 +3062,8 @@
     "cs": "Xbox",
     "ca": "Xbox",
     "hu": "Xbox",
-    "bg": "Xbox"
+    "bg": "Xbox",
+    "he": "Xbox"
   },
   "clearName": {
     "zh-tw": "清除名稱",
@@ -2937,7 +3083,8 @@
     "cs": "Vymazat název",
     "ca": "Esborra el nom",
     "hu": "Név törlése",
-    "bg": "Изчисти името"
+    "bg": "Изчисти името",
+    "he": "ניקוי השם"
   },
   "back": {
     "zh-tw": "返回",
@@ -2957,7 +3104,8 @@
     "cs": "Zpět",
     "ca": "Enrere",
     "hu": "Vissza",
-    "bg": "Назад"
+    "bg": "Назад",
+    "he": "חזרה"
   },
   "background": {
     "zh-tw": "背景",
@@ -2977,7 +3125,8 @@
     "cs": "Pozadí",
     "ca": "Fons",
     "hu": "Háttér",
-    "bg": "Фон"
+    "bg": "Фон",
+    "he": "רקע"
   },
   "appDrawer": {
     "en": "App drawer",
@@ -2997,7 +3146,8 @@
     "cs": "Nabídka aplikací",
     "ca": "Calaix d’aplicacions",
     "hu": "Alkalmazásfiók",
-    "bg": "Панел с приложения"
+    "bg": "Панел с приложения",
+    "he": "מגירת אפליקציות"
   },
   "appDrawerTvos": {
     "en": "tvOS",
@@ -3017,7 +3167,8 @@
     "cs": "tvOS",
     "ca": "tvOS",
     "hu": "tvOS",
-    "bg": "tvOS"
+    "bg": "tvOS",
+    "he": "tvOS"
   },
   "appDrawerMinimal": {
     "en": "Minimal",
@@ -3037,7 +3188,8 @@
     "cs": "Minimalistický",
     "ca": "Minimalista",
     "hu": "Minimalista",
-    "bg": "Минималистичен"
+    "bg": "Минималистичен",
+    "he": "מינימלי"
   },
   "interface": {
     "zh-tw": "一般",
@@ -3057,7 +3209,8 @@
     "cs": "Obecné",
     "ca": "General",
     "hu": "Általános",
-    "bg": "Общи"
+    "bg": "Общи",
+    "he": "כללי"
   },
   "system": {
     "zh-tw": "系統",
@@ -3077,7 +3230,8 @@
     "cs": "Systém",
     "ca": "Sistema",
     "hu": "Rendszer",
-    "bg": "Система"
+    "bg": "Система",
+    "he": "מערכת"
   },
   "favorites": {
     "zh-tw": "我的最愛",
@@ -3097,7 +3251,8 @@
     "cs": "Oblíbené",
     "ca": "Preferides",
     "hu": "Kedvencek",
-    "bg": "Любими"
+    "bg": "Любими",
+    "he": "מועדפים"
   },
   "weather": {
     "zh-tw": "天氣",
@@ -3117,7 +3272,8 @@
     "cs": "Počasí",
     "ca": "El temps",
     "hu": "Időjárás",
-    "bg": "Времето"
+    "bg": "Времето",
+    "he": "מזג אוויר"
   },
   "location": {
     "zh-tw": "地點",
@@ -3137,7 +3293,8 @@
     "cs": "Lokalita",
     "ca": "Ubicació",
     "hu": "Hely",
-    "bg": "Местоположение"
+    "bg": "Местоположение",
+    "he": "מיקום"
   },
   "manageWeatherLocation": {
     "zh-tw": "設定地點",
@@ -3157,7 +3314,8 @@
     "cs": "Nastavit lokalitu",
     "ca": "Configura la ubicació",
     "hu": "Hely beállítása",
-    "bg": "Задай местоположение"
+    "bg": "Задай местоположение",
+    "he": "הגדרת מיקום"
   },
   "locationResults": {
     "zh-tw": "地點搜尋結果",
@@ -3177,7 +3335,8 @@
     "cs": "Výsledky hledání",
     "ca": "Resultats de la cerca",
     "hu": "Helytalálatok",
-    "bg": "Намерени места"
+    "bg": "Намерени места",
+    "he": "תוצאות מיקום"
   },
   "clock24": {
     "zh-tw": "24 小時制",
@@ -3197,7 +3356,8 @@
     "cs": "24hodinový formát",
     "ca": "Rellotge de 24 hores",
     "hu": "24 órás óra",
-    "bg": "24-часов формат"
+    "bg": "24-часов формат",
+    "he": "שעון 24 שעות"
   },
   "clockFormat": {
     "zh-tw": "時鐘格式",
@@ -3217,7 +3377,8 @@
     "cs": "Formát hodin",
     "ca": "Format del rellotge",
     "hu": "Óraformátum",
-    "bg": "Формат на часовника"
+    "bg": "Формат на часовника",
+    "he": "תבנית שעון"
   },
   "clock": {
     "zh-tw": "時鐘",
@@ -3237,7 +3398,8 @@
     "cs": "Hodiny",
     "ca": "Rellotge",
     "hu": "Óra",
-    "bg": "Часовник"
+    "bg": "Часовник",
+    "he": "שעון"
   },
   "timeFormat": {
     "zh-tw": "時間顯示",
@@ -3257,7 +3419,8 @@
     "cs": "Formát času",
     "ca": "Format de l’hora",
     "hu": "Időformátum",
-    "bg": "Формат на часа"
+    "bg": "Формат на часа",
+    "he": "תבנית שעה"
   },
   "hour12": {
     "zh-tw": "12 小時制",
@@ -3277,7 +3440,8 @@
     "cs": "12hodinový",
     "ca": "12 hores",
     "hu": "12 órás",
-    "bg": "12-часов"
+    "bg": "12-часов",
+    "he": "12 שעות"
   },
   "hour24": {
     "zh-tw": "24 小時制",
@@ -3297,7 +3461,8 @@
     "cs": "24hodinový",
     "ca": "24 hores",
     "hu": "24 órás",
-    "bg": "24-часов"
+    "bg": "24-часов",
+    "he": "24 שעות"
   },
   "reducedMotion": {
     "zh-tw": "減少動態效果",
@@ -3317,7 +3482,8 @@
     "cs": "Omezit pohyb",
     "ca": "Redueix les animacions",
     "hu": "Mozgás csökkentése",
-    "bg": "Намалено движение"
+    "bg": "Намалено движение",
+    "he": "הפחתת תנועה"
   },
   "refreshApps": {
     "zh-tw": "重新整理應用程式和輸入來源",
@@ -3337,7 +3503,8 @@
     "cs": "Obnovit aplikace a vstupy",
     "ca": "Actualitza la llista d’apps i entrades",
     "hu": "Alkalmazások és bemenetek frissítése",
-    "bg": "Обнови приложения и входове"
+    "bg": "Обнови приложения и входове",
+    "he": "רענון אפליקציות וכניסות"
   },
   "resetIconCache": {
     "en": "Reset icon cache",
@@ -3357,7 +3524,8 @@
     "zh-tw": "重設圖示快取",
     "ca": "Buida la memòria cau de les icones",
     "hu": "Ikongyorsítótár törlése",
-    "bg": "Изчисти кеша на иконите"
+    "bg": "Изчисти кеша на иконите",
+    "he": "איפוס מטמון הסמלים"
   },
   "installUpdate": {
     "zh-tw": "安裝 {version}",
@@ -3377,7 +3545,8 @@
     "cs": "Nainstalovat {version}",
     "ca": "Instal·la la versió {version}",
     "hu": "{version} telepítése",
-    "bg": "Инсталирай {version}"
+    "bg": "Инсталирай {version}",
+    "he": "התקנת {version}"
   },
   "updateDownloading": {
     "zh-tw": "正在下載 {percent}%",
@@ -3397,7 +3566,8 @@
     "cs": "Stahování {percent} %",
     "ca": "S’està baixant l’actualització ({percent} %)",
     "hu": "Letöltés: {percent} %",
-    "bg": "Изтегляне {percent} %"
+    "bg": "Изтегляне {percent} %",
+    "he": "מוריד {percent} %"
   },
   "updateInstalling": {
     "zh-tw": "正在安裝…",
@@ -3417,7 +3587,8 @@
     "cs": "Instalace…",
     "ca": "S’està instal·lant…",
     "hu": "Telepítés…",
-    "bg": "Инсталиране…"
+    "bg": "Инсталиране…",
+    "he": "מתקין…"
   },
   "updateFailed": {
     "zh-tw": "重試",
@@ -3437,7 +3608,8 @@
     "cs": "Zkusit znovu",
     "ca": "Torna-ho a provar",
     "hu": "Próbáld újra",
-    "bg": "Опитай отново"
+    "bg": "Опитай отново",
+    "he": "נסו שוב"
   },
   "updateError": {
     "zh-tw": "更新未成功，請稍後重試。",
@@ -3457,7 +3629,8 @@
     "cs": "Aktualizace se nezdařila. Zkuste to později.",
     "ca": "No s’ha pogut instal·lar l’actualització. Torna-ho a provar més tard.",
     "hu": "A frissítés nem sikerült. Próbáld meg később.",
-    "bg": "Актуализацията не успя. Опитайте отново по-късно."
+    "bg": "Актуализацията не успя. Опитайте отново по-късно.",
+    "he": "העדכון לא הצליח. נסו שוב מאוחר יותר."
   },
   "updateRestart": {
     "zh-tw": "更新安裝完成後，Luma 將重新啟動。",
@@ -3477,7 +3650,8 @@
     "cs": "Po instalaci aktualizace se Luma restartuje.",
     "ca": "Luma es reiniciarà quan acabi la instal·lació.",
     "hu": "A Luma újraindul a frissítés telepítésekor.",
-    "bg": "Luma ще се рестартира след инсталирането."
+    "bg": "Luma ще се рестартира след инсталирането.",
+    "he": "Luma יופעל מחדש כשהעדכון יותקן."
   },
   "quitApp": {
     "zh-tw": "結束應用程式",
@@ -3497,7 +3671,8 @@
     "cs": "Ukončit aplikaci",
     "ca": "Surt de Luma",
     "hu": "Alkalmazás bezárása",
-    "bg": "Затвори приложението"
+    "bg": "Затвори приложението",
+    "he": "יציאה מהאפליקציה"
   },
   "language": {
     "zh-tw": "顯示語言",
@@ -3517,7 +3692,8 @@
     "cs": "Jazyk",
     "ca": "Idioma",
     "hu": "Nyelv",
-    "bg": "Език"
+    "bg": "Език",
+    "he": "שפה"
   },
   "greetingName": {
     "zh-tw": "問候稱呼",
@@ -3537,7 +3713,8 @@
     "cs": "Jméno v pozdravu",
     "ca": "Nom per a la salutació",
     "hu": "Megszólítás neve",
-    "bg": "Име за поздрав"
+    "bg": "Име за поздрав",
+    "he": "שם לברכה"
   },
   "greeting": {
     "zh-tw": "問候語",
@@ -3557,7 +3734,8 @@
     "cs": "Pozdrav",
     "ca": "Salutació",
     "hu": "Üdvözlés",
-    "bg": "Поздрав"
+    "bg": "Поздрав",
+    "he": "ברכה"
   },
   "name": {
     "zh-tw": "名稱",
@@ -3577,7 +3755,8 @@
     "cs": "Jméno",
     "ca": "Nom",
     "hu": "Név",
-    "bg": "Име"
+    "bg": "Име",
+    "he": "שם"
   },
   "greetingNightNamed": {
     "zh-tw": "{name}，還沒睡嗎？",
@@ -3597,7 +3776,8 @@
     "cs": "Ještě vzhůru, {name}?",
     "ca": "Encara no dorms, {name}?",
     "hu": "Még ébren vagy, {name}?",
-    "bg": "Още не спите, {name}?"
+    "bg": "Още не спите, {name}?",
+    "he": "עדיין ערים, {name}?"
   },
   "morningNamed": {
     "zh-tw": "{name}，早安。",
@@ -3617,7 +3797,8 @@
     "cs": "Dobré ráno, {name}.",
     "ca": "Bon dia, {name}!",
     "hu": "Jó reggelt, {name}!",
-    "bg": "Добро утро, {name}."
+    "bg": "Добро утро, {name}.",
+    "he": "בוקר טוב, {name}."
   },
   "afternoonNamed": {
     "zh-tw": "{name}，午安。",
@@ -3637,7 +3818,8 @@
     "cs": "Dobré odpoledne, {name}.",
     "ca": "Bona tarda, {name}!",
     "hu": "Jó napot, {name}!",
-    "bg": "Добър ден, {name}."
+    "bg": "Добър ден, {name}.",
+    "he": "צהריים טובים, {name}."
   },
   "eveningNamed": {
     "zh-tw": "{name}，晚安。",
@@ -3657,7 +3839,8 @@
     "cs": "Dobrý večer, {name}.",
     "ca": "Bon vespre, {name}!",
     "hu": "Jó estét, {name}!",
-    "bg": "Добър вечер, {name}."
+    "bg": "Добър вечер, {name}.",
+    "he": "ערב טוב, {name}."
   },
   "english": {
     "zh-tw": "English",
@@ -3677,7 +3860,8 @@
     "cs": "English",
     "ca": "Anglès",
     "hu": "Angol",
-    "bg": "English"
+    "bg": "English",
+    "he": "אנגלית"
   },
   "german": {
     "zh-tw": "Deutsch",
@@ -3697,7 +3881,8 @@
     "cs": "Deutsch",
     "ca": "Alemany",
     "hu": "Német",
-    "bg": "Deutsch"
+    "bg": "Deutsch",
+    "he": "גרמנית"
   },
   "chinese": {
     "zh-tw": "简体中文",
@@ -3717,7 +3902,8 @@
     "cs": "简体中文",
     "ca": "Xinès simplificat",
     "hu": "Kínai",
-    "bg": "简体中文"
+    "bg": "简体中文",
+    "he": "סינית"
   },
   "showWidget": {
     "zh-tw": "顯示小工具",
@@ -3737,7 +3923,8 @@
     "cs": "Zobrazovat widget",
     "ca": "Mostra el giny",
     "hu": "Widget megjelenítése",
-    "bg": "Показване на уиджета"
+    "bg": "Показване на уиджета",
+    "he": "הצגת הווידג׳ט"
   },
   "temperature": {
     "zh-tw": "溫度",
@@ -3757,7 +3944,8 @@
     "cs": "Teplota",
     "ca": "Temperatura",
     "hu": "Hőmérséklet",
-    "bg": "Температура"
+    "bg": "Температура",
+    "he": "טמפרטורה"
   },
   "celsius": {
     "zh-tw": "攝氏度",
@@ -3777,7 +3965,8 @@
     "cs": "Celsius",
     "ca": "Celsius",
     "hu": "Celsius",
-    "bg": "Целзий"
+    "bg": "Целзий",
+    "he": "צלזיוס"
   },
   "fahrenheit": {
     "zh-tw": "華氏度",
@@ -3797,7 +3986,8 @@
     "cs": "Fahrenheit",
     "ca": "Fahrenheit",
     "hu": "Fahrenheit",
-    "bg": "Фаренхайт"
+    "bg": "Фаренхайт",
+    "he": "פרנהייט"
   },
   "cityPostcode": {
     "zh-tw": "城市或郵遞區號",
@@ -3817,7 +4007,8 @@
     "cs": "Město nebo PSČ",
     "ca": "Població o codi postal",
     "hu": "Város vagy irányítószám",
-    "bg": "Град или пощенски код"
+    "bg": "Град или пощенски код",
+    "he": "עיר או מיקוד"
   },
   "searchLocations": {
     "zh-tw": "搜尋地點",
@@ -3837,7 +4028,8 @@
     "cs": "Hledat lokality",
     "ca": "Cerca ubicacions",
     "hu": "Helyek keresése",
-    "bg": "Търсене на места"
+    "bg": "Търсене на места",
+    "he": "חיפוש מיקומים"
   },
   "removeWeatherLocation": {
     "zh-tw": "移除天氣地點",
@@ -3857,7 +4049,8 @@
     "cs": "Odebrat lokalitu počasí",
     "ca": "Treu la ubicació",
     "hu": "Időjárási hely eltávolítása",
-    "bg": "Премахни местоположението"
+    "bg": "Премахни местоположението",
+    "he": "הסרת מיקום מזג האוויר"
   },
   "enterCity": {
     "zh-tw": "請輸入至少兩個字元的城市或郵遞區號。",
@@ -3877,7 +4070,8 @@
     "cs": "Zadejte alespoň dva znaky názvu města nebo PSČ.",
     "ca": "Escriu almenys dos caràcters del nom de la població o del codi postal.",
     "hu": "Adj meg legalább két karakterből álló városnevet vagy irányítószámot.",
-    "bg": "Въведете град или пощенски код с поне два знака."
+    "bg": "Въведете град или пощенски код с поне два знака.",
+    "he": "הזינו עיר או מיקוד עם שני תווים לפחות."
   },
   "noLocations": {
     "zh-tw": "找不到地點，請嘗試其他城市或郵遞區號。",
@@ -3897,7 +4091,8 @@
     "cs": "Nebyla nalezena žádná lokalita. Zkuste jiné město nebo PSČ.",
     "ca": "No hem trobat cap lloc. Prova amb una altra població o un altre codi postal.",
     "hu": "Nem található hely. Próbálj másik várost vagy irányítószámot.",
-    "bg": "Няма намерени места. Опитайте с друг град или пощенски код."
+    "bg": "Няма намерени места. Опитайте с друг град или пощенски код.",
+    "he": "לא נמצאו מיקומים. נסו עיר או מיקוד אחרים."
   },
   "searchUnavailable": {
     "zh-tw": "無法搜尋地點。請檢查網路連線後重試。",
@@ -3917,7 +4112,8 @@
     "cs": "Hledání lokalit není k dispozici. Zkontrolujte připojení a zkuste to znovu.",
     "ca": "Ara mateix no es poden cercar ubicacions. Comprova la connexió i torna-ho a provar.",
     "hu": "A helykeresés nem érhető el. Ellenőrizd a kapcsolatot, majd próbáld újra.",
-    "bg": "Търсенето на места не е достъпно. Проверете връзката и опитайте отново."
+    "bg": "Търсенето на места не е достъпно. Проверете връзката и опитайте отново.",
+    "he": "חיפוש המיקום לא זמין. בדקו את החיבור ונסו שוב."
   },
   "hidden": {
     "zh-tw": "已隱藏（{count}）",
@@ -3937,7 +4133,8 @@
     "cs": "Skryté ({count})",
     "ca": "Ocultes ({count})",
     "hu": "Rejtett ({count})",
-    "bg": "Скрити ({count})"
+    "bg": "Скрити ({count})",
+    "he": "מוסתרות ({count})"
   },
   "roomForNew": {
     "zh-tw": "這裡可以放入新的應用程式。",
@@ -3957,7 +4154,8 @@
     "cs": "Trochu místa pro něco nového.",
     "ca": "Hi ha lloc per a noves apps.",
     "hu": "Van még hely valami újnak.",
-    "bg": "Малко място за нещо ново."
+    "bg": "Малко място за нещо ново.",
+    "he": "קצת מקום למשהו חדש."
   },
   "findingApps": {
     "zh-tw": "正在尋找應用程式…",
@@ -3977,7 +4175,8 @@
     "cs": "Hledání aplikací…",
     "ca": "S’estan cercant les apps…",
     "hu": "Alkalmazások keresése…",
-    "bg": "Търсим приложенията ви…"
+    "bg": "Търсим приложенията ви…",
+    "he": "מחפש את האפליקציות שלך…"
   },
   "greetingNight": {
     "zh-tw": "還沒睡嗎？",
@@ -3997,7 +4196,8 @@
     "cs": "Ještě vzhůru?",
     "ca": "Encara no dorms?",
     "hu": "Még ébren vagy?",
-    "bg": "Още не спите?"
+    "bg": "Още не спите?",
+    "he": "עדיין ערים?"
   },
   "morning": {
     "zh-tw": "早安。",
@@ -4017,7 +4217,8 @@
     "cs": "Dobré ráno.",
     "ca": "Bon dia!",
     "hu": "Jó reggelt!",
-    "bg": "Добро утро."
+    "bg": "Добро утро.",
+    "he": "בוקר טוב."
   },
   "afternoon": {
     "zh-tw": "午安。",
@@ -4037,7 +4238,8 @@
     "cs": "Dobré odpoledne.",
     "ca": "Bona tarda!",
     "hu": "Jó napot!",
-    "bg": "Добър ден."
+    "bg": "Добър ден.",
+    "he": "צהריים טובים."
   },
   "evening": {
     "zh-tw": "晚安。",
@@ -4057,7 +4259,8 @@
     "cs": "Dobrý večer.",
     "ca": "Bon vespre!",
     "hu": "Jó estét!",
-    "bg": "Добър вечер."
+    "bg": "Добър вечер.",
+    "he": "ערב טוב."
   },
   "aLittleHelp": {
     "zh-tw": "電視需要一點幫助。",
@@ -4077,7 +4280,8 @@
     "cs": "Televize potřebuje trochu pomoct.",
     "ca": "Un cop de mà de la tele.",
     "hu": "Egy kis segítség a tévédtől.",
-    "bg": "Малко помощ от вашия телевизор."
+    "bg": "Малко помощ от вашия телевизор.",
+    "he": "קצת עזרה מהטלוויזיה שלך."
   },
   "makeFavorites": {
     "zh-tw": "將喜歡的應用程式加入我的最愛。",
@@ -4097,7 +4301,8 @@
     "cs": "Udělejte místo pro oblíbené.",
     "ca": "Fes lloc a les teves apps preferides.",
     "hu": "Tegyél helyet a kedvenceidnek.",
-    "bg": "Направете място за любимите си."
+    "bg": "Направете място за любимите си.",
+    "he": "פנו מקום למועדפים שלכם."
   },
   "pinHint": {
     "zh-tw": "找到喜歡的應用程式，長按 OK 將它固定在這裡。",
@@ -4117,7 +4322,8 @@
     "cs": "Najděte oblíbenou aplikaci a podržením OK ji sem připněte.",
     "ca": "Tria una app que t’agradi i mantén premut OK per afegir-la aquí.",
     "hu": "Keress egy kedvenc alkalmazást. Tartsd lenyomva az OK gombot a kitűzéshez.",
-    "bg": "Намерете любимо приложение. Задръжте OK, за да го закачите тук."
+    "bg": "Намерете любимо приложение. Задръжте OK, за да го закачите тук.",
+    "he": "מצאו אפליקציה שאתם אוהבים. החזיקו OK כדי להצמיד אותה כאן."
   },
   "exploreApps": {
     "zh-tw": "瀏覽應用程式",
@@ -4137,7 +4343,8 @@
     "cs": "Procházet aplikace",
     "ca": "Explora les teves apps",
     "hu": "Alkalmazások felfedezése",
-    "bg": "Разгледай приложенията"
+    "bg": "Разгледай приложенията",
+    "he": "גלו את האפליקציות שלכם"
   },
   "moveApps": {
     "zh-tw": "移動應用程式",
@@ -4157,7 +4364,8 @@
     "cs": "Přesunout aplikace",
     "ca": "Reordena les apps",
     "hu": "Alkalmazások átrendezése",
-    "bg": "Премести приложения"
+    "bg": "Премести приложения",
+    "he": "הזזת אפליקציות"
   },
   "inputsHeading": {
     "zh-tw": "輸入來源",
@@ -4177,7 +4385,8 @@
     "cs": "Vstupy",
     "ca": "Entrades",
     "hu": "Bemenetek",
-    "bg": "Входове"
+    "bg": "Входове",
+    "he": "כניסות"
   },
   "noInputs": {
     "zh-tw": "沒有可用的輸入來源。",
@@ -4197,7 +4406,8 @@
     "cs": "Žádné vstupy k zobrazení.",
     "ca": "No hi ha cap entrada per mostrar.",
     "hu": "Nincs megjeleníthető bemenet.",
-    "bg": "Няма входове за показване."
+    "bg": "Няма входове за показване.",
+    "he": "אין כניסות להצגה."
   },
   "findingInputs": {
     "zh-tw": "正在尋找輸入來源…",
@@ -4217,7 +4427,8 @@
     "cs": "Hledání vstupů…",
     "ca": "S’estan cercant les entrades…",
     "hu": "Bemenetek keresése…",
-    "bg": "Търсим входовете ви…"
+    "bg": "Търсим входовете ви…",
+    "he": "מחפש את הכניסות שלך…"
   },
   "physicalInputs": {
     "zh-tw": "電視的 HDMI 輸入來源會顯示在這裡。",
@@ -4237,7 +4448,8 @@
     "cs": "Zde se zobrazí fyzické vstupy HDMI vaší televize.",
     "ca": "Aquí hi veuràs les entrades HDMI del televisor.",
     "hu": "A tévé fizikai HDMI-bemenetei itt jelennek meg.",
-    "bg": "Тук ще видите физическите HDMI входове на телевизора."
+    "bg": "Тук ще видите физическите HDMI входове на телевизора.",
+    "he": "כניסות ה-HDMI הפיזיות של הטלוויזיה יופיעו כאן."
   },
   "refreshInputs": {
     "zh-tw": "重新整理輸入來源",
@@ -4257,7 +4469,8 @@
     "cs": "Obnovit vstupy",
     "ca": "Actualitza les entrades",
     "hu": "Bemenetek frissítése",
-    "bg": "Обнови входовете"
+    "bg": "Обнови входовете",
+    "he": "רענון כניסות"
   },
   "retry": {
     "zh-tw": "重試",
@@ -4277,7 +4490,8 @@
     "cs": "Zkusit znovu",
     "ca": "Torna-ho a provar",
     "hu": "Újra",
-    "bg": "Опитай отново"
+    "bg": "Опитай отново",
+    "he": "נסו שוב"
   },
   "open": {
     "zh-tw": "開啟",
@@ -4297,7 +4511,8 @@
     "cs": "Otevřít",
     "ca": "Obre",
     "hu": "Megnyitás",
-    "bg": "Отвори"
+    "bg": "Отвори",
+    "he": "פתיחה"
   },
   "select": {
     "zh-tw": "選取",
@@ -4317,7 +4532,8 @@
     "cs": "Vybrat",
     "ca": "Selecciona",
     "hu": "Kiválasztás",
-    "bg": "Избери"
+    "bg": "Избери",
+    "he": "בחירה"
   },
   "move": {
     "zh-tw": "移動",
@@ -4337,7 +4553,8 @@
     "cs": "Přesunout",
     "ca": "Mou",
     "hu": "Áthelyezés",
-    "bg": "Премести"
+    "bg": "Премести",
+    "he": "הזזה"
   },
   "confirm": {
     "zh-tw": "確認",
@@ -4357,7 +4574,8 @@
     "cs": "Potvrdit",
     "ca": "Confirma",
     "hu": "Megerősítés",
-    "bg": "Потвърди"
+    "bg": "Потвърди",
+    "he": "אישור"
   },
   "done": {
     "zh-tw": "完成",
@@ -4377,7 +4595,8 @@
     "cs": "Hotovo",
     "ca": "Fet",
     "hu": "Kész",
-    "bg": "Готово"
+    "bg": "Готово",
+    "he": "סיום"
   },
   "close": {
     "zh-tw": "關閉",
@@ -4397,7 +4616,8 @@
     "cs": "Zavřít",
     "ca": "Tanca",
     "hu": "Bezárás",
-    "bg": "Затвори"
+    "bg": "Затвори",
+    "he": "סגירה"
   },
   "homeLabel": {
     "zh-tw": "主畫面",
@@ -4417,7 +4637,8 @@
     "cs": "Domů",
     "ca": "Inici",
     "hu": "Kezdőlap",
-    "bg": "Начало"
+    "bg": "Начало",
+    "he": "בית"
   },
   "options": {
     "zh-tw": "選項",
@@ -4437,7 +4658,8 @@
     "cs": "Možnosti",
     "ca": "Opcions",
     "hu": "Beállítások",
-    "bg": "Опции"
+    "bg": "Опции",
+    "he": "אפשרויות"
   },
   "deleteApp": {
     "zh-tw": "刪除應用程式",
@@ -4457,7 +4679,8 @@
     "cs": "Odstranit aplikaci",
     "ca": "Desinstal·la l’app",
     "hu": "Alkalmazás törlése",
-    "bg": "Изтрий приложение"
+    "bg": "Изтрий приложение",
+    "he": "מחיקת אפליקציה"
   },
   "deleteAppWarning": {
     "zh-tw": "這將從電視解除安裝「{app}」，並可能刪除其資料。此操作無法復原。",
@@ -4477,7 +4700,8 @@
     "cs": "Aplikace „{app}“ bude z televize odinstalována a její data mohou být smazána. Tuto akci nelze vrátit zpět.",
     "ca": "Es desinstal·larà «{app}» del televisor i se’n podrien esborrar les dades. Aquest canvi no es pot desfer.",
     "hu": "Ez eltávolítja a(z) „{app}” alkalmazást a tévéről, és törölheti az adatait. A művelet nem vonható vissza.",
-    "bg": "Това ще деинсталира „{app}“ от телевизора и може да изтрие данните му. Действието е необратимо."
+    "bg": "Това ще деинсталира „{app}“ от телевизора и може да изтрие данните му. Действието е необратимо.",
+    "he": "פעולה זו תסיר את “{app}” מהטלוויזיה ועלולה למחוק את הנתונים שלה. אי אפשר לבטל את הפעולה."
   },
   "cancel": {
     "zh-tw": "取消",
@@ -4497,7 +4721,8 @@
     "cs": "Zrušit",
     "ca": "Cancel·la",
     "hu": "Mégse",
-    "bg": "Отказ"
+    "bg": "Отказ",
+    "he": "ביטול"
   },
   "deletingApp": {
     "zh-tw": "正在刪除應用程式…",
@@ -4517,7 +4742,8 @@
     "cs": "Odstraňování aplikace…",
     "ca": "S’està desinstal·lant l’app…",
     "hu": "Alkalmazás törlése…",
-    "bg": "Изтриване на приложението…"
+    "bg": "Изтриване на приложението…",
+    "he": "מוחק אפליקציה…"
   },
   "deleteAppError": {
     "zh-tw": "無法確認應用程式是否已刪除。重試前請重新整理應用程式清單。",
@@ -4537,7 +4763,8 @@
     "cs": "Odstranění aplikace se nepodařilo ověřit. Před dalším pokusem obnovte aplikace.",
     "ca": "No s’ha pogut confirmar la desinstal·lació. Actualitza la llista d’apps per comprovar-ho abans de tornar-ho a provar.",
     "hu": "Nem sikerült megerősíteni az alkalmazás törlését. Próbálkozás előtt frissítsd az alkalmazásokat.",
-    "bg": "Изтриването не можа да бъде потвърдено. Обновете приложенията, за да проверите, преди да опитате отново."
+    "bg": "Изтриването не можа да бъде потвърдено. Обновете приложенията, за да проверите, преди да опитате отново.",
+    "he": "לא ניתן היה לאשר את מחיקת האפליקציה. רעננו את האפליקציות כדי לבדוק לפני שתנסו שוב."
   },
   "appDeleted": {
     "zh-tw": "應用程式已刪除。",
@@ -4557,7 +4784,8 @@
     "cs": "Aplikace byla odstraněna.",
     "ca": "S’ha desinstal·lat l’app.",
     "hu": "Alkalmazás törölve.",
-    "bg": "Приложението е изтрито."
+    "bg": "Приложението е изтрито.",
+    "he": "האפליקציה נמחקה."
   },
   "connected": {
     "zh-tw": "已連線",
@@ -4577,7 +4805,8 @@
     "cs": "Připojeno",
     "ca": "Connectada",
     "hu": "Csatlakoztatva",
-    "bg": "Свързано"
+    "bg": "Свързано",
+    "he": "מחובר"
   },
   "noSignal": {
     "en": "No signal",
@@ -4597,7 +4826,8 @@
     "cs": "Žádný signál",
     "ca": "Sense senyal",
     "hu": "Nincs jel",
-    "bg": "Няма сигнал"
+    "bg": "Няма сигнал",
+    "he": "אין אות"
   },
   "noDevice": {
     "zh-tw": "未連線裝置",
@@ -4617,7 +4847,8 @@
     "cs": "Není připojeno žádné zařízení",
     "ca": "Cap dispositiu connectat",
     "hu": "Nincs csatlakoztatott eszköz",
-    "bg": "Няма свързано устройство"
+    "bg": "Няма свързано устройство",
+    "he": "אין מכשיר מחובר"
   },
   "externalInput": {
     "zh-tw": "外部輸入來源",
@@ -4637,7 +4868,8 @@
     "cs": "Externí vstup",
     "ca": "Entrada externa",
     "hu": "Külső bemenet",
-    "bg": "Външен вход"
+    "bg": "Външен вход",
+    "he": "כניסה חיצונית"
   },
   "addFavorite": {
     "zh-tw": "加入我的最愛",
@@ -4657,7 +4889,8 @@
     "cs": "Přidat do oblíbených",
     "ca": "Afegeix a preferides",
     "hu": "Hozzáadás a kedvencekhez",
-    "bg": "Добави в любими"
+    "bg": "Добави в любими",
+    "he": "הוספה למועדפים"
   },
   "removeFavorite": {
     "zh-tw": "從我的最愛中移除",
@@ -4677,7 +4910,8 @@
     "cs": "Odebrat z oblíbených",
     "ca": "Treu de preferides",
     "hu": "Eltávolítás a kedvencek közül",
-    "bg": "Премахни от любими"
+    "bg": "Премахни от любими",
+    "he": "הסרה מהמועדפים"
   },
   "hideApp": {
     "zh-tw": "隱藏應用程式",
@@ -4697,7 +4931,8 @@
     "cs": "Skrýt aplikaci",
     "ca": "Amaga l’app",
     "hu": "Alkalmazás elrejtése",
-    "bg": "Скрий приложение"
+    "bg": "Скрий приложение",
+    "he": "הסתרת אפליקציה"
   },
   "showApp": {
     "zh-tw": "顯示應用程式",
@@ -4717,7 +4952,8 @@
     "cs": "Zobrazit aplikaci",
     "ca": "Mostra l’app",
     "hu": "Alkalmazás megjelenítése",
-    "bg": "Покажи приложение"
+    "bg": "Покажи приложение",
+    "he": "הצגת אפליקציה"
   },
   "favorite": {
     "zh-tw": "我的最愛",
@@ -4737,7 +4973,8 @@
     "cs": "Oblíbené",
     "ca": "Preferida",
     "hu": "Kedvenc",
-    "bg": "Любимо"
+    "bg": "Любимо",
+    "he": "מועדף"
   },
   "launcherSettings": {
     "zh-tw": "啟動器",
@@ -4757,7 +4994,8 @@
     "cs": "Spouštěč",
     "ca": "Llançador",
     "hu": "Indító",
-    "bg": "Лаунчер"
+    "bg": "Лаунчер",
+    "he": "משגר"
   },
   "deviceSettings": {
     "zh-tw": "設定",
@@ -4777,7 +5015,8 @@
     "cs": "Nastavení",
     "ca": "Configuració",
     "hu": "Beállítások",
-    "bg": "Настройки"
+    "bg": "Настройки",
+    "he": "הגדרות"
   },
   "loadingWeather": {
     "zh-tw": "正在載入天氣…",
@@ -4797,7 +5036,8 @@
     "cs": "Načítání počasí…",
     "ca": "S’està carregant la previsió…",
     "hu": "Időjárás betöltése…",
-    "bg": "Зареждане на времето…"
+    "bg": "Зареждане на времето…",
+    "he": "טוען מזג אוויר…"
   },
   "weatherUnavailable": {
     "zh-tw": "無法取得天氣",
@@ -4817,7 +5057,8 @@
     "cs": "Počasí není k dispozici",
     "ca": "Informació del temps no disponible",
     "hu": "Az időjárás nem érhető el",
-    "bg": "Няма данни за времето"
+    "bg": "Няма данни за времето",
+    "he": "מזג האוויר לא זמין"
   },
   "setWeatherLocation": {
     "zh-tw": "設定天氣地點",
@@ -4837,7 +5078,8 @@
     "cs": "Nastavit lokalitu počasí",
     "ca": "Tria la ubicació del temps",
     "hu": "Időjárási hely beállítása",
-    "bg": "Задай място за времето"
+    "bg": "Задай място за времето",
+    "he": "הגדרת מיקום למזג האוויר"
   },
   "configureWeather": {
     "zh-tw": "設定天氣地點",
@@ -4857,7 +5099,8 @@
     "cs": "Upravit lokalitu počasí",
     "ca": "Configura la ubicació del temps",
     "hu": "Időjárási hely beállítása",
-    "bg": "Настрой мястото за времето"
+    "bg": "Настрой мястото за времето",
+    "he": "הגדרת מיקום מזג האוויר"
   },
   "weatherInLocation": {
     "zh-tw": "{city}的天氣。設定天氣地點。",
@@ -4877,7 +5120,8 @@
     "cs": "Počasí: {city}. Upravit lokalitu počasí.",
     "ca": "El temps a {city}. Configura la ubicació.",
     "hu": "Időjárás itt: {city}. Időjárási hely beállítása.",
-    "bg": "Времето в {city}. Настрой мястото за времето."
+    "bg": "Времето в {city}. Настрой мястото за времето.",
+    "he": "מזג האוויר ב{city}. הגדרת מיקום מזג האוויר."
   },
   "lastReading": {
     "zh-tw": "上次儲存的資料",
@@ -4897,7 +5141,8 @@
     "cs": "Poslední uložený údaj",
     "ca": "Última lectura desada",
     "hu": "Utoljára mentett mérés",
-    "bg": "Последни запазени данни"
+    "bg": "Последни запазени данни",
+    "he": "הקריאה האחרונה שנשמרה"
   },
   "selectClose": {
     "zh-tw": "選取",
@@ -4917,7 +5162,8 @@
     "cs": "Vybrat",
     "ca": "Selecciona",
     "hu": "Kiválasztás",
-    "bg": "Избери"
+    "bg": "Избери",
+    "he": "בחירה"
   },
   "closeDialog": {
     "zh-tw": "關閉",
@@ -4937,7 +5183,8 @@
     "cs": "Zavřít",
     "ca": "Tanca",
     "hu": "Párbeszédablak bezárása",
-    "bg": "Затвори"
+    "bg": "Затвори",
+    "he": "סגירה"
   },
   "dismissNotification": {
     "zh-tw": "關閉通知",
@@ -4957,7 +5204,8 @@
     "cs": "Zavřít oznámení",
     "ca": "Tanca l’avís",
     "hu": "Értesítés bezárása",
-    "bg": "Затвори известието"
+    "bg": "Затвори известието",
+    "he": "סגירת ההתראה"
   },
   "opening": {
     "zh-tw": "正在開啟…",
@@ -4977,7 +5225,8 @@
     "cs": "Otevírání…",
     "ca": "S’està obrint…",
     "hu": "Megnyitás…",
-    "bg": "Отваряне…"
+    "bg": "Отваряне…",
+    "he": "פותח…"
   },
   "desktopPreview": {
     "zh-tw": "桌面預覽 · {app}將在電視上開啟。",
@@ -4997,7 +5246,8 @@
     "cs": "Náhled na počítači · {app} se otevře na televizi.",
     "ca": "Previsualització a l’ordinador · L’app {app} s’obrirà al televisor.",
     "hu": "Asztali előnézet · A(z) {app} a tévén nyílik meg.",
-    "bg": "Преглед на компютър · {app} ще се отвори на телевизора."
+    "bg": "Преглед на компютър · {app} ще се отвори на телевизора.",
+    "he": "תצוגה מקדימה במחשב · {app} ייפתח בטלוויזיה."
   },
   "favoriteRemoved": {
     "zh-tw": "已從我的最愛中移除 {app}。",
@@ -5017,7 +5267,8 @@
     "cs": "Odebráno z oblíbených: {app}.",
     "ca": "Has tret {app} de les preferides.",
     "hu": "{app} eltávolítva a kedvencek közül.",
-    "bg": "{app} вече не е в любими."
+    "bg": "{app} вече не е в любими.",
+    "he": "{app} הוסר מהמועדפים."
   },
   "favoriteAdded": {
     "zh-tw": "已將 {app} 加入我的最愛。",
@@ -5037,7 +5288,8 @@
     "cs": "Přidáno do oblíbených: {app}.",
     "ca": "Has afegit {app} a les preferides.",
     "hu": "{app} hozzáadva a kedvencekhez.",
-    "bg": "{app} вече е в любими."
+    "bg": "{app} вече е в любими.",
+    "he": "{app} נוסף למועדפים."
   },
   "appRestored": {
     "zh-tw": "{app}已恢復到應用程式庫。",
@@ -5057,7 +5309,8 @@
     "cs": "Vráceno do knihovny: {app}.",
     "ca": "Tornes a tenir {app} a la llista d’apps.",
     "hu": "{app} újra megjelenik az alkalmazáskönyvtárban.",
-    "bg": "{app} е отново в библиотеката."
+    "bg": "{app} е отново в библиотеката.",
+    "he": "{app} חזר לספרייה שלך."
   },
   "appHidden": {
     "zh-tw": "已隱藏 {app}。你可以在「應用程式」中恢復。",
@@ -5077,7 +5330,8 @@
     "cs": "Skryto: {app}. Obnovit lze v sekci Aplikace.",
     "ca": "Has amagat {app}. La pots tornar a mostrar des d’Apps.",
     "hu": "{app} elrejtve. Az Alkalmazások résznél visszaállíthatod.",
-    "bg": "Скрихте {app}. Можете да го върнете от „Приложения“."
+    "bg": "Скрихте {app}. Можете да го върнете от „Приложения“.",
+    "he": "{app} הוסתר. אפשר לשחזר אותו ממסך האפליקציות."
   },
   "refreshNotice": {
     "zh-tw": "正在重新整理應用程式和輸入來源…",
@@ -5097,7 +5351,8 @@
     "cs": "Obnovování aplikací a vstupů…",
     "ca": "S’està actualitzant la llista d’apps i entrades…",
     "hu": "Alkalmazások és bemenetek frissítése…",
-    "bg": "Обновяване на приложения и входове…"
+    "bg": "Обновяване на приложения и входове…",
+    "he": "מרענן את האפליקציות והכניסות…"
   },
   "savedError": {
     "zh-tw": "無法儲存變更。",
@@ -5117,7 +5372,8 @@
     "cs": "Změny se nepodařilo uložit.",
     "ca": "No s’han pogut desar els canvis.",
     "hu": "A módosításokat nem sikerült menteni.",
-    "bg": "Промените не бяха запазени."
+    "bg": "Промените не бяха запазени.",
+    "he": "לא ניתן היה לשמור את השינויים."
   },
   "tvUnreachable": {
     "zh-tw": "無法連線至電視。",
@@ -5137,7 +5393,8 @@
     "cs": "Televize není dostupná.",
     "ca": "No s’ha pogut connectar amb el televisor.",
     "hu": "A tévét nem sikerült elérni.",
-    "bg": "Няма връзка с телевизора."
+    "bg": "Няма връзка с телевизора.",
+    "he": "לא ניתן היה להתחבר לטלוויזיה."
   },
   "appOpenError": {
     "zh-tw": "無法開啟此應用程式。",
@@ -5157,7 +5414,8 @@
     "cs": "Tuto aplikaci se nepodařilo otevřít.",
     "ca": "No s’ha pogut obrir l’app.",
     "hu": "Az alkalmazást nem sikerült megnyitni.",
-    "bg": "Приложението не можа да се отвори."
+    "bg": "Приложението не можа да се отвори.",
+    "he": "לא ניתן היה לפתוח את האפליקציה."
   },
   "languageMenu": {
     "zh-tw": "顯示語言",
@@ -5177,7 +5435,8 @@
     "cs": "Jazyk",
     "ca": "Idioma",
     "hu": "Nyelv",
-    "bg": "Език"
+    "bg": "Език",
+    "he": "שפה"
   },
   "midnight": {
     "zh-tw": "午夜",
@@ -5197,7 +5456,8 @@
     "cs": "Půlnoc",
     "ca": "Mitjanit",
     "hu": "Éjfél",
-    "bg": "Полунощ"
+    "bg": "Полунощ",
+    "he": "חצות"
   },
   "liveTV": {
     "zh-tw": "電視直播",
@@ -5217,7 +5477,8 @@
     "cs": "Živé vysílání",
     "ca": "Televisió en directe",
     "hu": "Élő tévéadás",
-    "bg": "ТВ на живо"
+    "bg": "ТВ на живо",
+    "he": "שידור חי"
   },
   "homebrew": {
     "zh-tw": "Homebrew Channel",
@@ -5237,7 +5498,8 @@
     "cs": "Homebrew",
     "ca": "Homebrew",
     "hu": "Homebrew",
-    "bg": "Homebrew"
+    "bg": "Homebrew",
+    "he": "Homebrew"
   },
   "browser": {
     "zh-tw": "瀏覽器",
@@ -5257,7 +5519,8 @@
     "cs": "Prohlížeč",
     "ca": "Navegador",
     "hu": "Böngésző",
-    "bg": "Браузър"
+    "bg": "Браузър",
+    "he": "דפדפן"
   },
   "clearSkies": {
     "zh-tw": "晴朗",
@@ -5277,7 +5540,8 @@
     "cs": "Jasno",
     "ca": "Cel serè",
     "hu": "Derült ég",
-    "bg": "Ясно"
+    "bg": "Ясно",
+    "he": "שמיים בהירים"
   },
   "clearNight": {
     "zh-tw": "晴朗的夜晚",
@@ -5297,7 +5561,8 @@
     "cs": "Jasná noc",
     "ca": "Nit serena",
     "hu": "Derült éjszaka",
-    "bg": "Ясна нощ"
+    "bg": "Ясна нощ",
+    "he": "לילה בהיר"
   },
   "mostlyClear": {
     "zh-tw": "大致晴朗",
@@ -5317,7 +5582,8 @@
     "cs": "Skoro jasno",
     "ca": "Gairebé serè",
     "hu": "Többnyire derült",
-    "bg": "Предимно ясно"
+    "bg": "Предимно ясно",
+    "he": "בהיר ברובו"
   },
   "partlyCloudy": {
     "zh-tw": "局部多雲",
@@ -5337,7 +5603,8 @@
     "cs": "Polojasno",
     "ca": "Mig ennuvolat",
     "hu": "Részben felhős",
-    "bg": "Променлива облачност"
+    "bg": "Променлива облачност",
+    "he": "מעונן חלקית"
   },
   "overcast": {
     "zh-tw": "陰天",
@@ -5357,7 +5624,8 @@
     "cs": "Zataženo",
     "ca": "Cel tapat",
     "hu": "Borult",
-    "bg": "Облачно"
+    "bg": "Облачно",
+    "he": "מעונן"
   },
   "fog": {
     "zh-tw": "霧",
@@ -5377,7 +5645,8 @@
     "cs": "Mlha",
     "ca": "Boira",
     "hu": "Köd",
-    "bg": "Мъгла"
+    "bg": "Мъгла",
+    "he": "ערפל"
   },
   "drizzle": {
     "zh-tw": "毛毛雨",
@@ -5397,7 +5666,8 @@
     "cs": "Mrholení",
     "ca": "Plugim",
     "hu": "Szitálás",
-    "bg": "Ръмеж"
+    "bg": "Ръмеж",
+    "he": "טפטוף"
   },
   "rain": {
     "zh-tw": "雨",
@@ -5417,7 +5687,8 @@
     "cs": "Déšť",
     "ca": "Pluja",
     "hu": "Eső",
-    "bg": "Дъжд"
+    "bg": "Дъжд",
+    "he": "גשם"
   },
   "snow": {
     "zh-tw": "雪",
@@ -5437,7 +5708,8 @@
     "cs": "Sněžení",
     "ca": "Neu",
     "hu": "Hó",
-    "bg": "Сняг"
+    "bg": "Сняг",
+    "he": "שלג"
   },
   "thunderstorms": {
     "zh-tw": "雷雨",
@@ -5457,7 +5729,8 @@
     "cs": "Bouřky",
     "ca": "Tempestes",
     "hu": "Zivatar",
-    "bg": "Гръмотевици"
+    "bg": "Гръмотевици",
+    "he": "סופות רעמים"
   },
   "currentWeather": {
     "zh-tw": "目前天氣",
@@ -5477,7 +5750,8 @@
     "cs": "Aktuální počasí",
     "ca": "El temps ara",
     "hu": "Jelenlegi időjárás",
-    "bg": "Времето сега"
+    "bg": "Времето сега",
+    "he": "מזג האוויר כעת"
   },
   "searching": {
     "zh-tw": "正在搜尋…",
@@ -5497,7 +5771,8 @@
     "cs": "Hledání…",
     "ca": "S’està cercant…",
     "hu": "Keresés…",
-    "bg": "Търсене…"
+    "bg": "Търсене…",
+    "he": "מחפש…"
   },
   "space": {
     "zh-tw": "空格",
@@ -5517,7 +5792,8 @@
     "cs": "Mezera",
     "ca": "Espai",
     "hu": "Szóköz",
-    "bg": "Интервал"
+    "bg": "Интервал",
+    "he": "רווח"
   },
   "delete": {
     "zh-tw": "刪除",
@@ -5537,7 +5813,8 @@
     "cs": "Smazat",
     "ca": "Esborra",
     "hu": "Törlés",
-    "bg": "Изтрий"
+    "bg": "Изтрий",
+    "he": "מחיקה"
   },
   "clear": {
     "zh-tw": "清除",
@@ -5557,7 +5834,8 @@
     "cs": "Vymazat",
     "ca": "Buida",
     "hu": "Ürítés",
-    "bg": "Изчисти"
+    "bg": "Изчисти",
+    "he": "ניקוי"
   },
   "hiddenLabel": {
     "zh-tw": "已隱藏",
@@ -5577,7 +5855,8 @@
     "cs": "Skryto",
     "ca": "Oculta",
     "hu": "Rejtett",
-    "bg": "Скрито"
+    "bg": "Скрито",
+    "he": "מוסתרת"
   },
   "scrollTestApp": {
     "zh-tw": "捲動測試",
@@ -5597,7 +5876,8 @@
     "cs": "Test posouvání",
     "ca": "Prova de desplaçament",
     "hu": "Görgetési teszt",
-    "bg": "Тест за превъртане"
+    "bg": "Тест за превъртане",
+    "he": "בדיקת גלילה"
   },
   "scrollTestOnly": {
     "zh-tw": "捲動測試卡片，沒有可啟動的應用程式。",
@@ -5617,7 +5897,8 @@
     "cs": "Testovací karta pro posouvání; žádná aplikace ke spuštění.",
     "ca": "Targeta per provar el desplaçament. No obre cap app.",
     "hu": "Görgetési tesztkártya; nem indítható alkalmazás.",
-    "bg": "Тестова карта за превъртане; не стартира приложение."
+    "bg": "Тестова карта за превъртане; не стартира приложение.",
+    "he": "כרטיס בדיקה לגלילה; אין אפליקציה להפעלה."
   },
   "shortcuts": {
     "zh-tw": "捷徑",
@@ -5637,7 +5918,8 @@
     "cs": "Zástupci",
     "ca": "Dreceres",
     "hu": "Parancsikonok",
-    "bg": "Преки пътища"
+    "bg": "Преки пътища",
+    "he": "קיצורי דרך"
   },
   "noTiles": {
     "zh-tw": "主畫面上的捷徑會傳送網路請求，例如傳送到 Home Assistant webhook。",
@@ -5657,7 +5939,8 @@
     "cs": "Dlaždice zástupců na obrazovce Domů odesílají webový požadavek, například na webhook Home Assistantu.",
     "ca": "Les dreceres d’Inici envien peticions web, per exemple a un webhook de Home Assistant.",
     "hu": "A kezdőlap parancsikonjai webes kérést küldenek, például egy Home Assistant webhookhoz.",
-    "bg": "Плочките с преки пътища на началния екран пращат уеб заявка, напр. към уебхук на Home Assistant."
+    "bg": "Плочките с преки пътища на началния екран пращат уеб заявка, напр. към уебхук на Home Assistant.",
+    "he": "אריחי קיצור דרך במסך הבית שולחים בקשת רשת, למשל ל-webhook של Home Assistant."
   },
   "addTile": {
     "zh-tw": "新增捷徑",
@@ -5677,7 +5960,8 @@
     "cs": "Přidat zástupce",
     "ca": "Afegeix una drecera",
     "hu": "Parancsikon hozzáadása",
-    "bg": "Добави пряк път"
+    "bg": "Добави пряк път",
+    "he": "הוספת קיצור דרך"
   },
   "newTile": {
     "zh-tw": "新捷徑",
@@ -5697,7 +5981,8 @@
     "cs": "Nový zástupce",
     "ca": "Drecera nova",
     "hu": "Új parancsikon",
-    "bg": "Нов пряк път"
+    "bg": "Нов пряк път",
+    "he": "קיצור דרך חדש"
   },
   "tileName": {
     "zh-tw": "捷徑名稱",
@@ -5717,7 +6002,8 @@
     "cs": "Název zástupce",
     "ca": "Nom de la drecera",
     "hu": "Parancsikon neve",
-    "bg": "Име на прекия път"
+    "bg": "Име на прекия път",
+    "he": "שם קיצור הדרך"
   },
   "tileNameHint": {
     "zh-tw": "顯示在卡片上",
@@ -5737,7 +6023,8 @@
     "cs": "Zobrazí se na dlaždici",
     "ca": "És el nom que veuràs a la targeta",
     "hu": "A csempén jelenik meg",
-    "bg": "Показва се на плочката"
+    "bg": "Показва се на плочката",
+    "he": "מוצג על האריח"
   },
   "url": {
     "zh-tw": "網址",
@@ -5757,7 +6044,8 @@
     "cs": "URL",
     "ca": "URL",
     "hu": "URL",
-    "bg": "URL"
+    "bg": "URL",
+    "he": "URL"
   },
   "tileUrl": {
     "zh-tw": "網址 (URL)",
@@ -5777,7 +6065,8 @@
     "cs": "Webová adresa (URL)",
     "ca": "Adreça web (URL)",
     "hu": "Webcím (URL)",
-    "bg": "Уеб адрес (URL)"
+    "bg": "Уеб адрес (URL)",
+    "he": "כתובת אינטרנט (URL)"
   },
   "tileUrlHint": {
     "zh-tw": "不含 http:// 的網址，例如 homeassistant.local:8123/api/webhook/…",
@@ -5797,7 +6086,8 @@
     "cs": "Adresa bez http://, např. homeassistant.local:8123/api/webhook/…",
     "ca": "Adreça sense http://. Per exemple, homeassistant.local:8123/api/webhook/…",
     "hu": "Cím http:// nélkül, például homeassistant.local:8123/api/webhook/…",
-    "bg": "Адрес без http://, напр. homeassistant.local:8123/api/webhook/…"
+    "bg": "Адрес без http://, напр. homeassistant.local:8123/api/webhook/…",
+    "he": "כתובת בלי http://, למשל homeassistant.local:8123/api/webhook/…"
   },
   "icon": {
     "zh-tw": "圖示",
@@ -5817,7 +6107,8 @@
     "cs": "Ikona",
     "ca": "Icona",
     "hu": "Ikon",
-    "bg": "Икона"
+    "bg": "Икона",
+    "he": "סמל"
   },
   "iconMoon": {
     "zh-tw": "月亮",
@@ -5837,7 +6128,8 @@
     "cs": "Měsíc",
     "ca": "Lluna",
     "hu": "Hold",
-    "bg": "Луна"
+    "bg": "Луна",
+    "he": "ירח"
   },
   "iconSun": {
     "zh-tw": "太陽",
@@ -5857,7 +6149,8 @@
     "cs": "Slunce",
     "ca": "Sol",
     "hu": "Nap",
-    "bg": "Слънце"
+    "bg": "Слънце",
+    "he": "שמש"
   },
   "iconCloud": {
     "zh-tw": "雲",
@@ -5877,7 +6170,8 @@
     "cs": "Mrak",
     "ca": "Núvol",
     "hu": "Felhő",
-    "bg": "Облак"
+    "bg": "Облак",
+    "he": "ענן"
   },
   "iconTv": {
     "zh-tw": "電視",
@@ -5897,7 +6191,8 @@
     "cs": "Televize",
     "ca": "Televisor",
     "hu": "Tévé",
-    "bg": "Телевизор"
+    "bg": "Телевизор",
+    "he": "טלוויזיה"
   },
   "iconPower": {
     "zh-tw": "電源",
@@ -5917,7 +6212,8 @@
     "cs": "Napájení",
     "ca": "Encesa",
     "hu": "Bekapcsolás",
-    "bg": "Захранване"
+    "bg": "Захранване",
+    "he": "הפעלה"
   },
   "iconGlobe": {
     "zh-tw": "地球",
@@ -5937,7 +6233,8 @@
     "cs": "Glóbus",
     "ca": "Globus terraqüi",
     "hu": "Földgömb",
-    "bg": "Глобус"
+    "bg": "Глобус",
+    "he": "גלובוס"
   },
   "iconClock": {
     "zh-tw": "時鐘",
@@ -5957,7 +6254,8 @@
     "cs": "Hodiny",
     "ca": "Rellotge",
     "hu": "Óra",
-    "bg": "Часовник"
+    "bg": "Часовник",
+    "he": "שעון"
   },
   "iconCoffee": {
     "zh-tw": "咖啡",
@@ -5977,7 +6275,8 @@
     "cs": "Káva",
     "ca": "Cafè",
     "hu": "Kávé",
-    "bg": "Кафе"
+    "bg": "Кафе",
+    "he": "קפה"
   },
   "iconGaming": {
     "zh-tw": "遊戲控制器",
@@ -5997,7 +6296,8 @@
     "cs": "Herní ovladač",
     "ca": "Comandament de joc",
     "hu": "Kontroller",
-    "bg": "Контролер"
+    "bg": "Контролер",
+    "he": "שלט משחק"
   },
   "iconHeart": {
     "zh-tw": "愛心",
@@ -6017,7 +6317,8 @@
     "cs": "Srdce",
     "ca": "Cor",
     "hu": "Szív",
-    "bg": "Сърце"
+    "bg": "Сърце",
+    "he": "לב"
   },
   "iconLocation": {
     "zh-tw": "位置",
@@ -6037,7 +6338,8 @@
     "cs": "Poloha",
     "ca": "Ubicació",
     "hu": "Hely",
-    "bg": "Местоположение"
+    "bg": "Местоположение",
+    "he": "מיקום"
   },
   "iconThermometer": {
     "zh-tw": "溫度計",
@@ -6057,7 +6359,8 @@
     "cs": "Teploměr",
     "ca": "Termòmetre",
     "hu": "Hőmérő",
-    "bg": "Термометър"
+    "bg": "Термометър",
+    "he": "מדחום"
   },
   "iconSparkles": {
     "zh-tw": "閃光",
@@ -6077,7 +6380,8 @@
     "cs": "Třpyt",
     "ca": "Espurnes",
     "hu": "Csillogás",
-    "bg": "Искри"
+    "bg": "Искри",
+    "he": "נצנוצים"
   },
   "iconAlert": {
     "zh-tw": "提醒",
@@ -6097,7 +6401,8 @@
     "cs": "Upozornění",
     "ca": "Alerta",
     "hu": "Figyelmeztetés",
-    "bg": "Предупреждение"
+    "bg": "Предупреждение",
+    "he": "התראה"
   },
   "iconEye": {
     "zh-tw": "眼睛",
@@ -6117,7 +6422,8 @@
     "cs": "Oko",
     "ca": "Ull",
     "hu": "Szem",
-    "bg": "Око"
+    "bg": "Око",
+    "he": "עין"
   },
   "protocol": {
     "zh-tw": "通訊協定",
@@ -6137,7 +6443,8 @@
     "cs": "Protokol",
     "ca": "Protocol",
     "hu": "Protokoll",
-    "bg": "Протокол"
+    "bg": "Протокол",
+    "he": "פרוטוקול"
   },
   "requestMethod": {
     "zh-tw": "請求方法",
@@ -6157,7 +6464,8 @@
     "cs": "Metoda požadavku",
     "ca": "Mètode de la petició",
     "hu": "Kérés módja",
-    "bg": "Метод на заявката"
+    "bg": "Метод на заявката",
+    "he": "שיטת בקשה"
   },
   "sendNow": {
     "zh-tw": "立即傳送",
@@ -6177,7 +6485,8 @@
     "cs": "Odeslat nyní",
     "ca": "Envia ara",
     "hu": "Küldés most",
-    "bg": "Изпрати сега"
+    "bg": "Изпрати сега",
+    "he": "שליחה עכשיו"
   },
   "removeTile": {
     "zh-tw": "移除捷徑",
@@ -6197,7 +6506,8 @@
     "cs": "Odebrat zástupce",
     "ca": "Treu la drecera",
     "hu": "Parancsikon eltávolítása",
-    "bg": "Премахни прекия път"
+    "bg": "Премахни прекия път",
+    "he": "הסרת קיצור הדרך"
   },
   "tileAdded": {
     "zh-tw": "已將 {tile} 新增到主畫面。",
@@ -6217,7 +6527,8 @@
     "cs": "Zástupce {tile} byl přidán na obrazovku Domů.",
     "ca": "Has afegit {tile} a Inici.",
     "hu": "{tile} hozzáadva a Kezdőlaphoz.",
-    "bg": "{tile} вече е на началния екран."
+    "bg": "{tile} вече е на началния екран.",
+    "he": "{tile} נוסף למסך הבית."
   },
   "tileRemoved": {
     "zh-tw": "已移除 {tile}。",
@@ -6237,7 +6548,8 @@
     "cs": "Zástupce {tile} byl odebrán.",
     "ca": "Has tret la drecera {tile}.",
     "hu": "{tile} eltávolítva.",
-    "bg": "Премахнахте {tile}."
+    "bg": "Премахнахте {tile}.",
+    "he": "{tile} הוסר."
   },
   "tileSending": {
     "zh-tw": "正在傳送 {tile}…",
@@ -6257,7 +6569,8 @@
     "cs": "Odesílání: {tile}…",
     "ca": "S’està enviant la petició de {tile}…",
     "hu": "{tile} küldése…",
-    "bg": "Изпращане на {tile}…"
+    "bg": "Изпращане на {tile}…",
+    "he": "שולח את {tile}…"
   },
   "tileSent": {
     "zh-tw": "{tile} 已傳送。",
@@ -6277,7 +6590,8 @@
     "cs": "Odesláno: {tile}.",
     "ca": "S’ha enviat la petició de {tile}.",
     "hu": "{tile} elküldve.",
-    "bg": "Изпратено: {tile}."
+    "bg": "Изпратено: {tile}.",
+    "he": "{tile} נשלח."
   },
   "tileFailed": {
     "zh-tw": "無法傳送 {tile}。",
@@ -6297,7 +6611,8 @@
     "cs": "Nepodařilo se odeslat: {tile}.",
     "ca": "No s’ha pogut enviar la petició de {tile}.",
     "hu": "Nem sikerült elküldeni: {tile}.",
-    "bg": "Неуспешно изпращане: {tile}."
+    "bg": "Неуспешно изпращане: {tile}.",
+    "he": "לא ניתן היה לשלוח את {tile}."
   },
   "tileUrlInvalid": {
     "zh-tw": "請輸入包含主機名稱的有效 http:// 或 https:// 網址。",
@@ -6317,7 +6632,8 @@
     "cs": "Zadejte platnou adresu http:// nebo https:// s názvem hostitele.",
     "ca": "Escriu una adreça http:// o https:// vàlida amb un nom de servidor.",
     "hu": "Adj meg érvényes, http:// vagy https:// kezdetű címet gazdagépnévvel.",
-    "bg": "Въведете валиден адрес с http:// или https:// и име на хост."
+    "bg": "Въведете валиден адрес с http:// или https:// и име на хост.",
+    "he": "הזינו כתובת http:// או https:// תקינה עם שם מארח."
   },
   "tileIncomplete": {
     "zh-tw": "請先填寫名稱和網址。",
@@ -6337,7 +6653,8 @@
     "cs": "Nejdříve zadejte název a URL.",
     "ca": "Primer escriu un nom i una adreça.",
     "hu": "Előbb adj meg egy nevet és egy URL-t.",
-    "bg": "Първо въведете име и URL."
+    "bg": "Първо въведете име и URL.",
+    "he": "קודם הוסיפו שם וכתובת URL."
   },
   "tileLimit": {
     "zh-tw": "無法再新增更多捷徑。",
@@ -6357,7 +6674,8 @@
     "cs": "Další zástupce už nelze přidat.",
     "ca": "No hi caben més dreceres.",
     "hu": "Nem adhatsz hozzá több parancsikont.",
-    "bg": "Няма място за още преки пътища."
+    "bg": "Няма място за още преки пътища.",
+    "he": "אי אפשר להוסיף עוד קיצורי דרך."
   },
   "editTilesElsewhere": {
     "zh-tw": "在手機或電腦上編輯",
@@ -6377,7 +6695,8 @@
     "cs": "Upravit v telefonu nebo počítači",
     "ca": "Edita-les amb el mòbil o l’ordinador",
     "hu": "Szerkesztés telefonon vagy számítógépen",
-    "bg": "Редактиране от телефон или компютър"
+    "bg": "Редактиране от телефон или компютър",
+    "he": "עריכה בטלפון או במחשב"
   },
   "editTilesElsewhereHint": {
     "zh-tw": "在那裡輸入名稱和網址，無需使用遙控器",
@@ -6397,7 +6716,8 @@
     "cs": "Názvy a adresy tam napíšete snáz než dálkovým ovladačem",
     "ca": "Hi podràs escriure els noms i les adreces sense fer servir el comandament",
     "hu": "A távirányító helyett itt írd be a neveket és címeket.",
-    "bg": "Пишете имената и адресите там, а не с дистанционното"
+    "bg": "Пишете имената и адресите там, а не с дистанционното",
+    "he": "הקלידו שם שמות וכתובות במקום עם השלט"
   },
   "tileEditorKeepOpen": {
     "zh-tw": "編輯時請保持此視窗開啟。請使用連線到同一網路的裝置。",
@@ -6417,7 +6737,8 @@
     "cs": "Během úprav nechte toto okno otevřené. Použijte zařízení ve stejné síti.",
     "ca": "Deixa aquesta finestra oberta mentre fas els canvis. Fes servir un dispositiu connectat a la mateixa xarxa.",
     "hu": "Szerkesztés közben hagyd nyitva ezt az ablakot. Használj azonos hálózaton lévő eszközt.",
-    "bg": "Не затваряйте този прозорец, докато редактирате. Използвайте устройство в същата мрежа."
+    "bg": "Не затваряйте този прозорец, докато редактирате. Използвайте устройство в същата мрежа.",
+    "he": "השאירו את החלון פתוח בזמן העריכה. השתמשו במכשיר באותה רשת."
   },
   "tileEditorPrivate": {
     "zh-tw": "區域網路編輯 · 連結將在 10 分鐘後失效",
@@ -6437,7 +6758,8 @@
     "cs": "Místní úpravy · Odkaz vyprší za 10 minut",
     "ca": "Edició a la xarxa local · L’enllaç caduca al cap de 10 minuts",
     "hu": "Helyi szerkesztés · A hivatkozás 10 perc múlva lejár",
-    "bg": "Локално редактиране · Връзката е валидна 10 минути"
+    "bg": "Локално редактиране · Връзката е валидна 10 минути",
+    "he": "עריכה מקומית · הקישור יפוג בעוד 10 דקות"
   },
   "tileEditorError": {
     "zh-tw": "無法啟動區域網路編輯。請檢查網路連線，然後關閉並重新開啟此對話框。",
@@ -6457,7 +6779,8 @@
     "cs": "Místní úpravy se nepodařilo spustit. Zkontrolujte připojení k síti a poté tento dialog zavřete a znovu otevřete.",
     "ca": "No s’ha pogut obrir l’editor. Comprova la connexió i torna a obrir aquesta finestra.",
     "hu": "Nem sikerült elindítani a helyi szerkesztést. Ellenőrizd a hálózati kapcsolatot, majd zárd be és nyisd meg újra ezt az ablakot.",
-    "bg": "Локалното редактиране не стартира. Проверете мрежовата връзка, затворете и отворете отново прозореца."
+    "bg": "Локалното редактиране не стартира. Проверете мрежовата връзка, затворете и отворете отново прозореца.",
+    "he": "לא ניתן היה להתחיל עריכה מקומית. בדקו את חיבור הרשת, ואז סגרו ופתחו מחדש את החלון."
   },
   "tileEditorStarting": {
     "zh-tw": "正在準備編輯連結…",
@@ -6477,7 +6800,8 @@
     "cs": "Příprava odkazu pro úpravy…",
     "ca": "S’està preparant l’enllaç per fer els canvis…",
     "hu": "Szerkesztési hivatkozás előkészítése…",
-    "bg": "Подготовка на връзката за редактиране…"
+    "bg": "Подготовка на връзката за редактиране…",
+    "he": "מכין את קישור העריכה…"
   },
   "tileEditorEnded": {
     "zh-tw": "編輯工作階段已結束",
@@ -6497,7 +6821,8 @@
     "cs": "Relace úprav skončila",
     "ca": "S’ha tancat la sessió d’edició",
     "hu": "A szerkesztési munkamenet véget ért",
-    "bg": "Сесията за редактиране приключи"
+    "bg": "Сесията за редактиране приключи",
+    "he": "סשן העריכה הסתיים"
   },
   "webHomeScreen": {
     "zh-tw": "將 Luma 加入主畫面",
@@ -6517,7 +6842,8 @@
     "cs": "Přidat Lumu na plochu",
     "ca": "Afegeix Luma a la pantalla d’inici",
     "hu": "Luma hozzáadása a főképernyőhöz",
-    "bg": "Добавете Luma на началния екран"
+    "bg": "Добавете Luma на началния екран",
+    "he": "הוספת Luma למסך הבית"
   },
   "webHomeScreenIos": {
     "zh-tw": "在 Safari 中點一下「分享」，選擇「加入主畫面」，再點一下「新增」。",
@@ -6537,7 +6863,8 @@
     "cs": "V Safari klepněte na Sdílet, vyberte Přidat na plochu a klepněte na Přidat.",
     "ca": "Al Safari, toca Compartir, tria Afegir a la pantalla d’inici i toca Afegir.",
     "hu": "A Safariban koppintson a Megosztás, majd a Főképernyőhöz adás és a Hozzáadás lehetőségre.",
-    "bg": "В Safari докоснете „Споделяне“, изберете „Добавяне към началния екран“ и докоснете „Добавяне“."
+    "bg": "В Safari докоснете „Споделяне“, изберете „Добавяне към началния екран“ и докоснете „Добавяне“.",
+    "he": "ב־Safari, הקישו על שיתוף, בחרו בהוספה למסך הבית והקישו על הוספה."
   },
   "webHomeScreenAndroid": {
     "zh-tw": "在 Chrome 中開啟右上角的選單，選擇「加到主畫面」，然後確認。",
@@ -6557,7 +6884,8 @@
     "cs": "V Chromu otevřete nabídku vpravo nahoře, vyberte Přidat na plochu a potvrďte.",
     "ca": "A Chrome, obre el menú de dalt a la dreta, tria Afegeix a la pantalla d’inici i confirma.",
     "hu": "A Chrome-ban nyissa meg a jobb felső menüt, válassza a Hozzáadás a kezdőképernyőhöz lehetőséget, majd erősítse meg.",
-    "bg": "В Chrome отворете менюто горе вдясно, изберете „Добавяне към началния екран“ и потвърдете."
+    "bg": "В Chrome отворете менюто горе вдясно, изберете „Добавяне към началния екран“ и потвърдете.",
+    "he": "ב־Chrome, פתחו את התפריט בפינה העליונה, בחרו בהוספה למסך הבית ואשרו."
   },
   "webAccess": {
     "zh-tw": "裝置配對",
@@ -6577,7 +6905,8 @@
     "cs": "Párování zařízení",
     "ca": "Vinculació de dispositius",
     "hu": "Eszközök párosítása",
-    "bg": "Сдвояване на устройства"
+    "bg": "Сдвояване на устройства",
+    "he": "צימוד מכשירים"
   },
   "webAccessToggle": {
     "zh-tw": "遠端存取",
@@ -6597,7 +6926,8 @@
     "cs": "Vzdálený přístup",
     "ca": "Accés remot",
     "hu": "Távoli hozzáférés",
-    "bg": "Отдалечен достъп"
+    "bg": "Отдалечен достъп",
+    "he": "גישה מרחוק"
   },
   "webAccessToggleHint": {
     "zh-tw": "僅限信任的網路。HTTP 連線未加密。",
@@ -6617,7 +6947,8 @@
     "cs": "Používejte pouze v důvěryhodné síti. Připojení HTTP nejsou šifrovaná.",
     "ca": "Utilitza només una xarxa de confiança. Les connexions HTTP no estan xifrades.",
     "hu": "Csak megbízható hálózaton használja. A HTTP-kapcsolatok nem titkosítottak.",
-    "bg": "Използвайте само в доверена мрежа. HTTP връзките не са шифровани."
+    "bg": "Използвайте само в доверена мрежа. HTTP връзките не са шифровани.",
+    "he": "השתמשו רק ברשת מהימנה. חיבורי HTTP אינם מוצפנים."
   },
   "webAccessPair": {
     "zh-tw": "配對裝置",
@@ -6637,7 +6968,8 @@
     "cs": "Spárovat zařízení",
     "ca": "Vincula un dispositiu",
     "hu": "Eszköz párosítása",
-    "bg": "Сдвояване на устройство"
+    "bg": "Сдвояване на устройство",
+    "he": "צימוד מכשיר"
   },
   "webAccessPairTitle": {
     "zh-tw": "配對手機或電腦",
@@ -6657,7 +6989,8 @@
     "cs": "Spárovat telefon nebo počítač",
     "ca": "Vincula un mòbil o ordinador",
     "hu": "Telefon vagy számítógép párosítása",
-    "bg": "Сдвояване на телефон или компютър"
+    "bg": "Сдвояване на телефон или компютър",
+    "he": "צימוד טלפון או מחשב"
   },
   "webAccessPin": {
     "zh-tw": "PIN {pin}",
@@ -6677,7 +7010,8 @@
     "cs": "PIN {pin}",
     "ca": "PIN {pin}",
     "hu": "PIN-kód: {pin}",
-    "bg": "ПИН код {pin}"
+    "bg": "ПИН код {pin}",
+    "he": "קוד {pin}"
   },
   "webAccessPrivate": {
     "zh-tw": "只需配對一次，之後隨時開啟 · 僅限家用網路",
@@ -6697,7 +7031,8 @@
     "cs": "Spárujte jednou a otevírejte kdykoli · Jen v domácí síti",
     "ca": "Vincula una vegada i obre-la quan vulguis · Només a la xarxa de casa",
     "hu": "Egyszer párosítsd, utána bármikor megnyithatod az oldalt · Csak otthoni hálózaton",
-    "bg": "Сдвоете веднъж и отваряйте страницата по всяко време · Само в домашната мрежа"
+    "bg": "Сдвоете веднъж и отваряйте страницата по всяко време · Само в домашната мрежа",
+    "he": "צמדו פעם אחת ופתחו את הדף בכל עת · ברשת הביתית בלבד"
   },
   "webAccessError": {
     "zh-tw": "無法啟動網頁存取。請檢查網路連線，然後關閉並重新開啟此對話框。",
@@ -6717,7 +7052,8 @@
     "cs": "Webový přístup se nepodařilo spustit. Zkontrolujte připojení k síti a dialog otevřete znovu.",
     "ca": "No s’ha pogut iniciar l’accés web. Comprova la connexió de xarxa i torna a obrir aquest diàleg.",
     "hu": "Nem sikerült elindítani a webes hozzáférést. Ellenőrizd a hálózati kapcsolatot, majd zárd be és nyisd meg újra ezt az ablakot.",
-    "bg": "Уеб достъпът не можа да стартира. Проверете мрежовата връзка, затворете този прозорец и го отворете отново."
+    "bg": "Уеб достъпът не можа да стартира. Проверете мрежовата връзка, затворете този прозорец и го отворете отново.",
+    "he": "לא ניתן היה להפעיל גישה מהדפדפן. בדקו את החיבור לרשת, סגרו את החלון ופתחו אותו שוב."
   },
   "webAccessStarting": {
     "zh-tw": "正在準備配對…",
@@ -6737,7 +7073,8 @@
     "cs": "Příprava párování…",
     "ca": "S’està preparant la vinculació…",
     "hu": "Párosítás előkészítése…",
-    "bg": "Подготовка за сдвояване…"
+    "bg": "Подготовка за сдвояване…",
+    "he": "מתכונן לצימוד…"
   },
   "webAccessPaired": {
     "zh-tw": "已配對 {device}",
@@ -6757,7 +7094,8 @@
     "cs": "Spárováno: {device}",
     "ca": "{device} vinculat",
     "hu": "{device} párosítva",
-    "bg": "Устройството {device} е сдвоено"
+    "bg": "Устройството {device} е сдвоено",
+    "he": "{device} צומד"
   },
   "webAccessRemoved": {
     "zh-tw": "已移除 {device}",
@@ -6777,7 +7115,8 @@
     "cs": "Odebráno: {device}",
     "ca": "{device} eliminat",
     "hu": "{device} eltávolítva",
-    "bg": "Устройството {device} е премахнато"
+    "bg": "Устройството {device} е премахнато",
+    "he": "{device} הוסר"
   },
   "webMovePreview": {
     "zh-tw": "移動預覽",
@@ -6797,7 +7136,8 @@
     "cs": "Přesunout náhled",
     "ca": "Mou la previsualització",
     "hu": "Előnézet mozgatása",
-    "bg": "Преместване на прегледа"
+    "bg": "Преместване на прегледа",
+    "he": "הזזת התצוגה המקדימה"
   },
   "webResizePreview": {
     "zh-tw": "調整預覽大小",
@@ -6817,7 +7157,8 @@
     "cs": "Změnit velikost náhledu",
     "ca": "Canvia la mida de la previsualització",
     "hu": "Előnézet átméretezése",
-    "bg": "Промяна на размера на прегледа"
+    "bg": "Промяна на размера на прегледа",
+    "he": "שינוי גודל התצוגה המקדימה"
   },
   "webClosePreview": {
     "zh-tw": "關閉預覽",
@@ -6837,7 +7178,8 @@
     "cs": "Zavřít náhled",
     "ca": "Tanca la previsualització",
     "hu": "Előnézet bezárása",
-    "bg": "Затваряне на прегледа"
+    "bg": "Затваряне на прегледа",
+    "he": "סגירת התצוגה המקדימה"
   },
   "webLivePreview": {
     "zh-tw": "即時預覽",
@@ -6857,7 +7199,8 @@
     "cs": "Živý náhled",
     "ca": "Previsualització en directe",
     "hu": "Élő előnézet",
-    "bg": "Преглед на живо"
+    "bg": "Преглед на живо",
+    "he": "תצוגה מקדימה בזמן אמת"
   },
   "webRemoteKeyboard": {
     "zh-tw": "鍵盤",
@@ -6877,7 +7220,8 @@
     "cs": "Klávesnice",
     "ca": "Teclat",
     "hu": "Billentyűzet",
-    "bg": "Клавиатура"
+    "bg": "Клавиатура",
+    "he": "מקלדת"
   },
   "webRemotePower": {
     "zh-tw": "電源",
@@ -6897,7 +7241,8 @@
     "cs": "Napájení",
     "ca": "Encesa",
     "hu": "Bekapcsolás",
-    "bg": "Захранване"
+    "bg": "Захранване",
+    "he": "הפעלה וכיבוי"
   },
   "webRemoteUp": {
     "zh-tw": "上",
@@ -6917,7 +7262,8 @@
     "cs": "Nahoru",
     "ca": "Amunt",
     "hu": "Fel",
-    "bg": "Нагоре"
+    "bg": "Нагоре",
+    "he": "למעלה"
   },
   "webRemoteDown": {
     "zh-tw": "下",
@@ -6937,7 +7283,8 @@
     "cs": "Dolů",
     "ca": "Avall",
     "hu": "Le",
-    "bg": "Надолу"
+    "bg": "Надолу",
+    "he": "למטה"
   },
   "webRemoteLeft": {
     "zh-tw": "左",
@@ -6957,7 +7304,8 @@
     "cs": "Vlevo",
     "ca": "Esquerra",
     "hu": "Balra",
-    "bg": "Наляво"
+    "bg": "Наляво",
+    "he": "שמאלה"
   },
   "webRemoteRight": {
     "zh-tw": "右",
@@ -6977,7 +7325,8 @@
     "cs": "Vpravo",
     "ca": "Dreta",
     "hu": "Jobbra",
-    "bg": "Надясно"
+    "bg": "Надясно",
+    "he": "ימינה"
   },
   "webRemoteVolumeUp": {
     "zh-tw": "提高音量",
@@ -6997,7 +7346,8 @@
     "cs": "Zvýšit hlasitost",
     "ca": "Apuja el volum",
     "hu": "Hangerő növelése",
-    "bg": "Увеличаване на звука"
+    "bg": "Увеличаване на звука",
+    "he": "הגברת עוצמת הקול"
   },
   "webRemoteVolumeDown": {
     "zh-tw": "降低音量",
@@ -7017,7 +7367,8 @@
     "cs": "Snížit hlasitost",
     "ca": "Abaixa el volum",
     "hu": "Hangerő csökkentése",
-    "bg": "Намаляване на звука"
+    "bg": "Намаляване на звука",
+    "he": "הנמכת עוצמת הקול"
   },
   "webRemotePlay": {
     "zh-tw": "播放",
@@ -7037,7 +7388,8 @@
     "cs": "Přehrát",
     "ca": "Reprodueix",
     "hu": "Lejátszás",
-    "bg": "Възпроизвеждане"
+    "bg": "Възпроизвеждане",
+    "he": "הפעלה"
   },
   "webRemotePause": {
     "zh-tw": "暫停",
@@ -7057,7 +7409,8 @@
     "cs": "Pozastavit",
     "ca": "Pausa",
     "hu": "Szünet",
-    "bg": "Пауза"
+    "bg": "Пауза",
+    "he": "השהיה"
   },
   "webPreview": {
     "zh-tw": "電視即時畫面",
@@ -7077,7 +7430,8 @@
     "cs": "Živě na televizoru",
     "ca": "En directe al televisor",
     "hu": "Élőben a tévén",
-    "bg": "На живо от телевизора"
+    "bg": "На живо от телевизора",
+    "he": "שידור חי מהטלוויזיה"
   },
   "webPreviewUnavailable": {
     "zh-tw": "暫時無法預覽",
@@ -7097,7 +7451,8 @@
     "cs": "Náhled teď není k dispozici",
     "ca": "Previsualització no disponible ara",
     "hu": "Az előnézet most nem érhető el",
-    "bg": "Прегледът в момента не е достъпен"
+    "bg": "Прегледът в момента не е достъпен",
+    "he": "התצוגה המקדימה אינה זמינה כרגע"
   },
   "webPreviewBackground": {
     "zh-tw": "Luma 在背景 · 顯示主畫面",
@@ -7117,7 +7472,8 @@
     "cs": "Luma běží na pozadí · domovská obrazovka",
     "ca": "Luma és en segon pla · Inici",
     "hu": "A Luma a háttérben fut · Kezdőlap látható",
-    "bg": "Luma е на заден план · показва се началният екран"
+    "bg": "Luma е на заден план · показва се началният екран",
+    "he": "Luma ברקע · מסך הבית מוצג"
   },
   "webSaving": {
     "zh-tw": "正在儲存…",
@@ -7137,7 +7493,8 @@
     "cs": "Ukládání…",
     "ca": "S’està desant…",
     "hu": "Mentés…",
-    "bg": "Запазване…"
+    "bg": "Запазване…",
+    "he": "שומר…"
   },
   "webSaved": {
     "zh-tw": "已儲存到電視",
@@ -7157,7 +7514,8 @@
     "cs": "Uloženo do televizoru",
     "ca": "Desat al televisor",
     "hu": "Elmentve a tévén",
-    "bg": "Запазено на телевизора"
+    "bg": "Запазено на телевизора",
+    "he": "נשמר בטלוויזיה"
   },
   "webOffline": {
     "zh-tw": "無法連線電視。電視是否已開機並開啟網頁存取？",
@@ -7177,7 +7535,8 @@
     "cs": "Televizor není dostupný. Je zapnutý a má zapnutý webový přístup?",
     "ca": "No es pot connectar amb el televisor. Està encès i amb l’accés web activat?",
     "hu": "A tévé nem érhető el. Be van kapcsolva, és be van kapcsolva a webes hozzáférés?",
-    "bg": "Няма връзка с телевизора. Включен ли е и разрешен ли е уеб достъпът?"
+    "bg": "Няма връзка с телевизора. Включен ли е и разрешен ли е уеб достъпът?",
+    "he": "אין גישה לטלוויזיה. האם היא דולקת והגישה מהדפדפן מופעלת?"
   },
   "webTimeout": {
     "zh-tw": "電視未及時回應。",
@@ -7197,7 +7556,8 @@
     "cs": "Televizor neodpověděl včas.",
     "ca": "El televisor no ha respost a temps.",
     "hu": "A tévé nem válaszolt időben.",
-    "bg": "Телевизорът не отговори навреме."
+    "bg": "Телевизорът не отговори навреме.",
+    "he": "הטלוויזיה לא הגיבה בזמן."
   },
   "webPairTitle": {
     "zh-tw": "配對此裝置",
@@ -7217,7 +7577,8 @@
     "cs": "Spárovat toto zařízení",
     "ca": "Vincula aquest dispositiu",
     "hu": "Eszköz párosítása",
-    "bg": "Сдвояване на това устройство"
+    "bg": "Сдвояване на това устройство",
+    "he": "צימוד המכשיר הזה"
   },
   "webPairIntro": {
     "zh-tw": "在電視上開啟 設定 › 控制中心 › 裝置配對 › 配對裝置，然後輸入顯示的 PIN。只需操作一次。",
@@ -7237,7 +7598,8 @@
     "cs": "Na televizoru otevřete Nastavení › Ovládací centrum › Párování zařízení › Spárovat zařízení a zadejte zobrazený PIN. Stačí to udělat jednou.",
     "ca": "Al televisor, obre Configuració › Centre de control › Vinculació de dispositius › Vincula un dispositiu i introdueix el PIN que s’hi mostra. Només cal fer-ho una vegada.",
     "hu": "A tévén nyisd meg a Beállítások › Vezérlőközpont › Eszközök párosítása › Eszköz párosítása menüt, majd írd be az ott látható PIN-kódot. Ezt csak egyszer kell megtenned.",
-    "bg": "На телевизора отворете Настройки › Център за управление › Сдвояване на устройства › Сдвояване на устройство и въведете тук показания ПИН код. Това е необходимо само веднъж."
+    "bg": "На телевизора отворете Настройки › Център за управление › Сдвояване на устройства › Сдвояване на устройство и въведете тук показания ПИН код. Това е необходимо само веднъж.",
+    "he": "בטלוויזיה, פתחו הגדרות ‹ מרכז הבקרה ‹ צימוד מכשירים ‹ צימוד מכשיר, ואז הזינו את הקוד שמוצג שם. יש לעשות זאת פעם אחת בלבד."
   },
   "webPair": {
     "zh-tw": "配對",
@@ -7257,7 +7619,8 @@
     "cs": "Spárovat",
     "ca": "Vincula",
     "hu": "Párosítás",
-    "bg": "Сдвояване"
+    "bg": "Сдвояване",
+    "he": "צימוד"
   },
   "webPairing": {
     "zh-tw": "正在配對…",
@@ -7277,7 +7640,8 @@
     "cs": "Párování…",
     "ca": "S’està vinculant…",
     "hu": "Párosítás…",
-    "bg": "Сдвояване…"
+    "bg": "Сдвояване…",
+    "he": "מצמד…"
   },
   "webPairedAs": {
     "zh-tw": "已配對為 {device}",
@@ -7297,7 +7661,8 @@
     "cs": "Spárováno jako {device}",
     "ca": "Vinculat com a {device}",
     "hu": "Párosítva mint {device}",
-    "bg": "Сдвоено като {device}"
+    "bg": "Сдвоено като {device}",
+    "he": "מצומד בשם {device}"
   },
   "webUnpair": {
     "zh-tw": "取消配對此裝置",
@@ -7317,7 +7682,8 @@
     "cs": "Zrušit spárování",
     "ca": "Desvincula aquest dispositiu",
     "hu": "Párosítás megszüntetése",
-    "bg": "Прекратяване на сдвояването на това устройство"
+    "bg": "Прекратяване на сдвояването на това устройство",
+    "he": "ביטול צימוד המכשיר הזה"
   },
   "webUnpaired": {
     "zh-tw": "此裝置已取消配對。",
@@ -7337,7 +7703,8 @@
     "cs": "Toto zařízení již není spárováno.",
     "ca": "Aquest dispositiu ja no està vinculat.",
     "hu": "Ez az eszköz már nincs párosítva.",
-    "bg": "Това устройство вече не е сдвоено."
+    "bg": "Това устройство вече не е сдвоено.",
+    "he": "המכשיר הזה כבר לא מצומד."
   },
   "webCustomPhoto": {
     "zh-tw": "你的照片",
@@ -7357,7 +7724,8 @@
     "cs": "Vaše fotka",
     "ca": "La teva foto",
     "hu": "Saját fotó",
-    "bg": "Ваша снимка"
+    "bg": "Ваша снимка",
+    "he": "התמונה שלכם"
   },
   "webSave": {
     "zh-tw": "儲存到電視",
@@ -7377,7 +7745,8 @@
     "cs": "Uložit do televizoru",
     "ca": "Desa al televisor",
     "hu": "Mentés a tévére",
-    "bg": "Запазване на телевизора"
+    "bg": "Запазване на телевизора",
+    "he": "שמירה בטלוויזיה"
   },
   "webAddPhoto": {
     "zh-tw": "新增你的照片",
@@ -7397,7 +7766,8 @@
     "cs": "Přidat vlastní fotku",
     "ca": "Afegeix la teva foto",
     "hu": "Saját fotó hozzáadása",
-    "bg": "Добавете своя снимка"
+    "bg": "Добавете своя снимка",
+    "he": "הוספת תמונה משלכם"
   },
   "webCropTitle": {
     "zh-tw": "選擇顯示範圍",
@@ -7417,7 +7787,8 @@
     "cs": "Vyberte zobrazenou část",
     "ca": "Tria la part que es mostra",
     "hu": "Válaszd ki a megjelenítendő részt",
-    "bg": "Изберете коя част да се показва"
+    "bg": "Изберете коя част да се показва",
+    "he": "בחרו את החלק שיוצג"
   },
   "webCropHint": {
     "zh-tw": "拖曳以移動 · 滑動以縮放",
@@ -7437,7 +7808,8 @@
     "cs": "Táhněte pro posun · Posuvníkem přiblížíte",
     "ca": "Arrossega per moure · Llisca per ampliar",
     "hu": "Húzd a mozgatáshoz · Csúszkával nagyíts",
-    "bg": "Плъзнете за преместване · Използвайте плъзгача за мащабиране"
+    "bg": "Плъзнете за преместване · Използвайте плъзгача за мащабиране",
+    "he": "גררו להזזה · החליקו לשינוי גודל"
   },
   "webUploading": {
     "zh-tw": "正在將照片傳送到電視…",
@@ -7457,7 +7829,8 @@
     "cs": "Odesílání fotky do televizoru…",
     "ca": "S’està enviant la foto al televisor…",
     "hu": "Fotó küldése a tévére…",
-    "bg": "Изпращане на снимката към телевизора…"
+    "bg": "Изпращане на снимката към телевизора…",
+    "he": "שולח את התמונה לטלוויזיה…"
   },
   "webDeletePhoto": {
     "zh-tw": "刪除照片",
@@ -7477,7 +7850,8 @@
     "cs": "Smazat fotku",
     "ca": "Elimina la foto",
     "hu": "Fotó törlése",
-    "bg": "Изтриване на снимката"
+    "bg": "Изтриване на снимката",
+    "he": "מחיקת תמונה"
   },
   "webRemove": {
     "zh-tw": "移除",
@@ -7497,7 +7871,8 @@
     "cs": "Odebrat",
     "ca": "Elimina",
     "hu": "Eltávolítás",
-    "bg": "Премахване"
+    "bg": "Премахване",
+    "he": "הסרה"
   },
   "webReload": {
     "zh-tw": "請重新載入頁面後再試。",
@@ -7517,7 +7892,8 @@
     "cs": "Načtěte stránku znovu a zkuste to znovu.",
     "ca": "Torna a carregar la pàgina i prova-ho de nou.",
     "hu": "Töltsd újra az oldalt, és próbáld újra.",
-    "bg": "Презаредете страницата и опитайте отново."
+    "bg": "Презаредете страницата и опитайте отново.",
+    "he": "טענו מחדש את הדף ונסו שוב."
   },
   "webBusy": {
     "zh-tw": "電視正忙，請稍後再試。",
@@ -7537,7 +7913,8 @@
     "cs": "Televizor je zaneprázdněný. Zkuste to za chvíli.",
     "ca": "El televisor està ocupat. Torna-ho a provar d’aquí a un moment.",
     "hu": "A tévé éppen foglalt. Próbáld újra egy kicsit később.",
-    "bg": "Телевизорът е зает. Опитайте отново след малко."
+    "bg": "Телевизорът е зает. Опитайте отново след малко.",
+    "he": "הטלוויזיה עסוקה. נסו שוב בעוד רגע."
   },
   "webDeviceRemoved": {
     "zh-tw": "此裝置未與電視配對，請重新配對。",
@@ -7557,7 +7934,8 @@
     "cs": "Toto zařízení není spárováno s televizorem. Spárujte ho znovu.",
     "ca": "Aquest dispositiu no està vinculat amb el televisor. Torna’l a vincular.",
     "hu": "Ez az eszköz nincs párosítva a tévével. Párosítsd újra.",
-    "bg": "Това устройство не е сдвоено с телевизора. Сдвоете го отново."
+    "bg": "Това устройство не е сдвоено с телевизора. Сдвоете го отново.",
+    "he": "המכשיר הזה אינו מצומד לטלוויזיה. צמדו אותו שוב."
   },
   "webGalleryFull": {
     "zh-tw": "圖庫已滿（20 張照片），請先刪除一張。",
@@ -7577,7 +7955,8 @@
     "cs": "Galerie je plná (20 fotek). Nejprve jednu smažte.",
     "ca": "La galeria és plena (20 fotos). Primer elimina’n una.",
     "hu": "A galéria megtelt (20 fotó). Előbb törölj egyet.",
-    "bg": "Галерията е пълна (20 снимки). Първо изтрийте една снимка."
+    "bg": "Галерията е пълна (20 снимки). Първо изтрийте една снимка.",
+    "he": "הגלריה מלאה (20 תמונות). מחקו תחילה תמונה אחת."
   },
   "webWrongPin": {
     "zh-tw": "PIN 錯誤，請核對電視上的 PIN。",
@@ -7597,7 +7976,8 @@
     "cs": "Nesprávný PIN. Zkontrolujte PIN na televizoru.",
     "ca": "PIN incorrecte. Comprova el PIN al televisor.",
     "hu": "Hibás PIN-kód. Ellenőrizd a tévén látható PIN-kódot.",
-    "bg": "Грешен ПИН код. Проверете кода на телевизора."
+    "bg": "Грешен ПИН код. Проверете кода на телевизора.",
+    "he": "קוד שגוי. בדקו את הקוד בטלוויזיה."
   },
   "webPinExpired": {
     "zh-tw": "此 PIN 已過期，請輸入電視上顯示的新 PIN。",
@@ -7617,7 +7997,8 @@
     "cs": "Platnost PIN vypršela. Zadejte nový PIN z televizoru.",
     "ca": "Aquest PIN ha caducat. Introdueix el PIN nou del televisor.",
     "hu": "Ez a PIN-kód lejárt. Írd be a tévén látható új PIN-kódot.",
-    "bg": "Този ПИН код е изтекъл. Въведете новия код от телевизора."
+    "bg": "Този ПИН код е изтекъл. Въведете новия код от телевизора.",
+    "he": "תוקף הקוד פג. הזינו את הקוד החדש שמוצג בטלוויזיה."
   },
   "webPinLocked": {
     "zh-tw": "PIN 錯誤次數過多。請在電視上關閉配對對話框後重新開啟。",
@@ -7637,7 +8018,8 @@
     "cs": "Příliš mnoho chybných PIN. Na televizoru zavřete dialog párování a otevřete ho znovu.",
     "ca": "Massa PIN incorrectes. Al televisor, tanca el diàleg de vinculació i torna’l a obrir.",
     "hu": "Túl sok hibás PIN-kód. A tévén zárd be, majd nyisd meg újra a párosítási ablakot.",
-    "bg": "Твърде много грешни ПИН кодове. Затворете прозореца за сдвояване на телевизора и го отворете отново."
+    "bg": "Твърде много грешни ПИН кодове. Затворете прозореца за сдвояване на телевизора и го отворете отново.",
+    "he": "הוזנו יותר מדי קודים שגויים. סגרו את חלון הצימוד בטלוויזיה ופתחו אותו שוב."
   },
   "webTooManyDevices": {
     "zh-tw": "已配對的裝置過多，請先在電視上移除一個。",
@@ -7657,7 +8039,8 @@
     "cs": "Je spárováno příliš mnoho zařízení. Nejprve jedno odeberte na televizoru.",
     "ca": "Hi ha massa dispositius vinculats. Primer elimina’n un al televisor.",
     "hu": "Túl sok eszköz van párosítva. Előbb távolíts el egyet a tévén.",
-    "bg": "Сдвоени са твърде много устройства. Първо премахнете едно от телевизора."
+    "bg": "Сдвоени са твърде много устройства. Първо премахнете едно от телевизора.",
+    "he": "יותר מדי מכשירים מצומדים. הסירו תחילה מכשיר אחד בטלוויזיה."
   },
   "webAccessLocked": {
     "zh-tw": "輸入錯誤 PIN 的次數過多。請關閉此對話框並重新開啟以取得新 PIN。",
@@ -7677,7 +8060,8 @@
     "cs": "Bylo zadáno příliš mnoho chybných PIN. Zavřete tento dialog a otevřete ho znovu pro nový PIN.",
     "ca": "S’han introduït massa PIN incorrectes. Tanca aquest diàleg i torna’l a obrir per obtenir un PIN nou.",
     "hu": "Túl sok hibás PIN-kódot adtak meg. Új PIN-kódért zárd be, majd nyisd meg újra ezt az ablakot.",
-    "bg": "Въведени са твърде много грешни ПИН кодове. Затворете този прозорец и го отворете отново за нов код."
+    "bg": "Въведени са твърде много грешни ПИН кодове. Затворете този прозорец и го отворете отново за нов код.",
+    "he": "הוזנו יותר מדי קודים שגויים. סגרו את החלון ופתחו אותו שוב לקבלת קוד חדש."
   },
   "webRemote": {
     "zh-tw": "遙控器",
@@ -7697,7 +8081,8 @@
     "cs": "Ovladač",
     "ca": "Comandament",
     "hu": "Távirányító",
-    "bg": "Дистанционно"
+    "bg": "Дистанционно",
+    "he": "שלט"
   },
   "webTapHint": {
     "zh-tw": "點按畫面即可在該處選擇",
@@ -7717,7 +8102,8 @@
     "cs": "Klepnutím do obrazu tam vyberete",
     "ca": "Toca la imatge per seleccionar-hi",
     "hu": "Koppints a képre a kijelöléshez",
-    "bg": "Докоснете изображението, за да изберете елемент"
+    "bg": "Докоснете изображението, за да изберете елемент",
+    "he": "הקישו על התמונה לבחירה בנקודה זו"
   },
   "webWidgetAdd": {
     "en": "Add",
@@ -7737,7 +8123,8 @@
     "cs": "Přidat",
     "ca": "Afegeix",
     "hu": "Hozzáadás",
-    "bg": "Добавяне"
+    "bg": "Добавяне",
+    "he": "הוספה"
   },
   "webWidgetReset": {
     "en": "Reset",
@@ -7757,7 +8144,8 @@
     "cs": "Obnovit",
     "ca": "Restableix",
     "hu": "Visszaállítás",
-    "bg": "Нулиране"
+    "bg": "Нулиране",
+    "he": "איפוס"
   },
   "webWidgetResetHint": {
     "en": "This will restore the default widgets and their positions. Your widget settings will be kept.",
@@ -7777,7 +8165,8 @@
     "cs": "Obnoví se výchozí widgety a jejich umístění. Nastavení widgetů zůstane zachováno.",
     "ca": "Es restauraran els ginys predeterminats i les seves posicions. Es conservarà la configuració dels ginys.",
     "hu": "Visszaállnak az alapértelmezett widgetek és azok pozíciói. A widgetek beállításai megmaradnak.",
-    "bg": "Ще се възстановят стандартните уиджети и позициите им. Настройките на уиджетите ще се запазят."
+    "bg": "Ще се възстановят стандартните уиджети и позициите им. Настройките на уиджетите ще се запазят.",
+    "he": "הווידג׳טים ומיקומיהם יחזרו לברירת המחדל. הגדרות הווידג׳טים יישמרו."
   },
   "webWidgetPick": {
     "zh-tw": "拖曳小工具即可移動，或點按後再選擇位置。",
@@ -7797,7 +8186,8 @@
     "cs": "Widget přesuňte přetažením, nebo na něj klepněte a pak na místo.",
     "ca": "Arrossega un giny per moure’l, o toca’l i després un lloc.",
     "hu": "Húzz egy widgetet az áthelyezéshez, vagy koppints rá, majd egy helyre.",
-    "bg": "Плъзнете уиджет, за да го преместите, или докоснете него и след това желаното място."
+    "bg": "Плъзнете уиджет, за да го преместите, или докоснете него и след това желаното място.",
+    "he": "גררו וידג׳ט כדי להזיז אותו, או הקישו עליו ואז על מיקום."
   },
   "webWidgetPlace": {
     "zh-tw": "點按醒目位置即可放到那裡。",
@@ -7817,7 +8207,8 @@
     "cs": "Klepnutím na zvýrazněné místo ho tam umístíte.",
     "ca": "Toca un lloc ressaltat per col·locar-lo allà.",
     "hu": "Koppints egy kiemelt helyre az elhelyezéshez.",
-    "bg": "Докоснете осветено място за поставяне на уиджета."
+    "bg": "Докоснете осветено място за поставяне на уиджета.",
+    "he": "הקישו על מקום מסומן כדי להציב אותו שם."
   },
   "webTvRemote": {
     "zh-tw": "完整控制",
@@ -7837,7 +8228,8 @@
     "cs": "Plné ovládání",
     "ca": "Control total",
     "hu": "Teljes vezérlés",
-    "bg": "Пълен контрол"
+    "bg": "Пълен контрол",
+    "he": "שליטה מלאה"
   },
   "webTvRemoteHint": {
     "zh-tw": "在瀏覽器中遙控、調整音量、關機及預覽其他應用程式畫面。需在電視上允許。",
@@ -7857,7 +8249,8 @@
     "cs": "Ovladač, hlasitost, vypnutí a náhled jiných aplikací v prohlížeči. Vyžaduje souhlas na televizoru.",
     "ca": "Comandament, volum, apagada i previsualització d’altres apps al navegador. Cal permís al televisor.",
     "hu": "Távirányító, hangerő, kikapcsolás és más alkalmazások képernyőképe a böngészőben. Engedély szükséges a tévén.",
-    "bg": "Дистанционно, звук, изключване и преглед на други приложения в браузъра. Изисква разрешение на телевизора."
+    "bg": "Дистанционно, звук, изключване и преглед на други приложения в браузъра. Изисква разрешение на телевизора.",
+    "he": "שלט, עוצמת קול, הפעלה וכיבוי ותצוגה מקדימה באפליקציות אחרות דרך הדפדפן. נדרש אישור בטלוויזיה."
   },
   "webTvRemoteConfirm": {
     "zh-tw": "請在電視上確認",
@@ -7877,7 +8270,8 @@
     "cs": "Potvrďte na televizoru",
     "ca": "Confirma-ho al televisor",
     "hu": "Erősítsd meg a tévén",
-    "bg": "Потвърдете на телевизора"
+    "bg": "Потвърдете на телевизора",
+    "he": "אשרו בטלוויזיה"
   },
   "webTvRemoteDenied": {
     "zh-tw": "已在電視上拒絕",
@@ -7897,7 +8291,8 @@
     "cs": "Odmítnuto na televizoru",
     "ca": "Rebutjat al televisor",
     "hu": "Elutasítva a tévén",
-    "bg": "Отказано на телевизора"
+    "bg": "Отказано на телевизора",
+    "he": "הבקשה נדחתה בטלוויזיה"
   },
   "webTvRemoteUnavailable": {
     "zh-tw": "連線失敗 · 正在重試",
@@ -7917,7 +8312,8 @@
     "cs": "Připojení selhalo · Zkouším znovu",
     "ca": "Connexió fallida · Tornant-ho a provar",
     "hu": "Sikertelen kapcsolódás · Újrapróbálkozás",
-    "bg": "Неуспешна връзка · Повторен опит"
+    "bg": "Неуспешна връзка · Повторен опит",
+    "he": "החיבור נכשל · מנסה שוב"
   },
   "webTvRemoteReady": {
     "zh-tw": "可控制整台電視",
@@ -7937,7 +8333,8 @@
     "cs": "Ovládá celý televizor",
     "ca": "Controla tot el televisor",
     "hu": "Az egész tévét vezérli",
-    "bg": "Управлява целия телевизор"
+    "bg": "Управлява целия телевизор",
+    "he": "שליטה בכל הטלוויזיה"
   },
   "webPowerOff": {
     "zh-tw": "關機",
@@ -7957,7 +8354,8 @@
     "cs": "Vypnout",
     "ca": "Apaga",
     "hu": "Kikapcsolás",
-    "bg": "Изключване"
+    "bg": "Изключване",
+    "he": "כיבוי"
   },
   "webMute": {
     "zh-tw": "靜音",
@@ -7977,7 +8375,8 @@
     "cs": "Ztlumit",
     "ca": "Silencia",
     "hu": "Némítás",
-    "bg": "Без звук"
+    "bg": "Без звук",
+    "he": "השתקה"
   },
   "webSendText": {
     "zh-tw": "傳送到電視",
@@ -7997,7 +8396,8 @@
     "cs": "Odeslat do televizoru",
     "ca": "Envia al televisor",
     "hu": "Küldés a tévére",
-    "bg": "Изпращане към телевизора"
+    "bg": "Изпращане към телевизора",
+    "he": "שליחה לטלוויזיה"
   },
   "webTextPlaceholder": {
     "zh-tw": "為電視上的輸入欄位輸入文字",
@@ -8017,7 +8417,8 @@
     "cs": "Text pro pole na televizoru",
     "ca": "Text per al camp del televisor",
     "hu": "Írj a tévén lévő mezőbe",
-    "bg": "Въведете текст за полето на телевизора"
+    "bg": "Въведете текст за полето на телевизора",
+    "he": "הקלידו טקסט לשדה בטלוויזיה"
   },
   "webHomeKey": {
     "zh-tw": "主畫面",
@@ -8037,7 +8438,8 @@
     "cs": "Domů",
     "ca": "Inici",
     "hu": "Kezdőlap",
-    "bg": "Начало"
+    "bg": "Начало",
+    "he": "בית"
   },
   "webVolume": {
     "zh-tw": "音量",
@@ -8057,7 +8459,8 @@
     "cs": "Hlasitost",
     "ca": "Volum",
     "hu": "Hangerő",
-    "bg": "Сила на звука"
+    "bg": "Сила на звука",
+    "he": "עוצמת קול"
   },
   "webScreenOff": {
     "zh-tw": "關閉螢幕",
@@ -8077,7 +8480,8 @@
     "cs": "Vypnout obrazovku",
     "ca": "Apaga la pantalla",
     "hu": "Képernyő ki",
-    "bg": "Изключване на екрана"
+    "bg": "Изключване на екрана",
+    "he": "כיבוי המסך"
   },
   "webScreenOn": {
     "zh-tw": "開啟螢幕",
@@ -8097,7 +8501,8 @@
     "cs": "Zapnout obrazovku",
     "ca": "Encén la pantalla",
     "hu": "Képernyő be",
-    "bg": "Включване на екрана"
+    "bg": "Включване на екрана",
+    "he": "הפעלת המסך"
   },
   "webScreenOffHint": {
     "zh-tw": "聲音會繼續播放；按任一按鈕即可再次開啟畫面。",
@@ -8117,7 +8522,8 @@
     "cs": "Zvuk hraje dál; obraz vrátí libovolné tlačítko.",
     "ca": "El so continua; qualsevol botó torna la imatge.",
     "hu": "A hang tovább szól; bármelyik gomb visszahozza a képet.",
-    "bg": "Звукът продължава. Натиснете произволен бутон, за да върнете картината."
+    "bg": "Звукът продължава. Натиснете произволен бутон, за да върнете картината.",
+    "he": "השמע יימשך. לחיצה על כל כפתור תחזיר את התמונה."
   },
   "webSleepTimer": {
     "zh-tw": "睡眠定時器",
@@ -8137,7 +8543,8 @@
     "cs": "Časovač vypnutí",
     "ca": "Temporitzador d’apagada",
     "hu": "Elalváskapcsoló",
-    "bg": "Таймер за заспиване"
+    "bg": "Таймер за заспиване",
+    "he": "טיימר שינה"
   },
   "webSleepOff": {
     "zh-tw": "關閉",
@@ -8157,7 +8564,8 @@
     "cs": "Vyp.",
     "ca": "No",
     "hu": "Ki",
-    "bg": "Изкл."
+    "bg": "Изкл.",
+    "he": "כבוי"
   },
   "webMinutes": {
     "zh-tw": "{minutes} 分鐘",
@@ -8177,7 +8585,8 @@
     "cs": "{minutes} min",
     "ca": "{minutes} min",
     "hu": "{minutes} perc",
-    "bg": "{minutes} мин"
+    "bg": "{minutes} мин",
+    "he": "{minutes} דק׳"
   },
   "webSleepLeft": {
     "zh-tw": "電視將在 {minutes} 分鐘後關閉",
@@ -8197,7 +8606,8 @@
     "cs": "Televize se vypne za {minutes} min",
     "ca": "El televisor s’apaga d’aquí a {minutes} min",
     "hu": "A tévé {minutes} perc múlva kikapcsol",
-    "bg": "Телевизорът ще се изключи след {minutes} мин"
+    "bg": "Телевизорът ще се изключи след {minutes} мин",
+    "he": "הטלוויזיה תכבה בעוד {minutes} דק׳"
   },
   "webKeyboardHint": {
     "zh-tw": "鍵盤也能操作：方向鍵、Enter、Backspace 返回、H 主畫面。",
@@ -8217,7 +8627,8 @@
     "cs": "Funguje i klávesnice: šipky, Enter, Backspace zpět, H domů.",
     "ca": "El teclat també funciona: fletxes, Retorn, Retrocés per tornar, H per a Inici.",
     "hu": "A billentyűzet is működik: nyilak, Enter, Backspace a visszalépéshez, H a kezdőlaphoz.",
-    "bg": "Може да използвате и клавиатурата: стрелките, Enter, Backspace за връщане назад и H за началния екран."
+    "bg": "Може да използвате и клавиатурата: стрелките, Enter, Backspace за връщане назад и H за началния екран.",
+    "he": "אפשר גם להשתמש במקלדת: חצים, Enter, מקש Backspace לחזרה ו־H למסך הבית."
   },
   "webUndo": {
     "zh-tw": "復原",
@@ -8237,7 +8648,8 @@
     "cs": "Zpět",
     "ca": "Desfés",
     "hu": "Visszavonás",
-    "bg": "Отмяна"
+    "bg": "Отмяна",
+    "he": "ביטול הפעולה"
   },
   "webPhotoDeleted": {
     "zh-tw": "已刪除相片",
@@ -8257,7 +8669,8 @@
     "cs": "Fotka smazána",
     "ca": "S’ha suprimit la foto",
     "hu": "Fotó törölve",
-    "bg": "Снимката е изтрита"
+    "bg": "Снимката е изтрита",
+    "he": "התמונה נמחקה"
   },
   "webFavoriteRemoved": {
     "zh-tw": "已從最愛移除 {app}",
@@ -8277,7 +8690,8 @@
     "cs": "{app} odebráno z oblíbených",
     "ca": "S’ha tret {app} dels preferits",
     "hu": "{app} eltávolítva a kedvencek közül",
-    "bg": "{app} е премахнато от любимите"
+    "bg": "{app} е премахнато от любимите",
+    "he": "{app} הוסר מהמועדפים"
   },
   "webUploadingCount": {
     "zh-tw": "正在上傳第 {n}/{total} 張相片…",
@@ -8297,7 +8711,8 @@
     "cs": "Nahrávání fotky {n} z {total}…",
     "ca": "S’està pujant la foto {n} de {total}…",
     "hu": "{n}. fotó feltöltése ({total} közül)…",
-    "bg": "Качване на снимка {n} от {total}…"
+    "bg": "Качване на снимка {n} от {total}…",
+    "he": "מעלה תמונה {n} מתוך {total}…"
   },
   "webPhotosAdded": {
     "zh-tw": "已新增 {count} 張相片",
@@ -8317,7 +8732,8 @@
     "cs": "Přidáno fotek: {count}",
     "ca": "S’han afegit {count} fotos",
     "hu": "{count} fotó hozzáadva",
-    "bg": "Добавени снимки: {count}"
+    "bg": "Добавени снимки: {count}",
+    "he": "נוספו {count} תמונות"
   },
   "remoteShortcut": {
     "en": "Open Luma with",
@@ -8337,7 +8753,8 @@
     "cs": "Otevřít Lumu tlačítkem",
     "ca": "Obre Luma amb",
     "hu": "Luma megnyitása ezzel",
-    "bg": "Отваряне на Luma с"
+    "bg": "Отваряне на Luma с",
+    "he": "פתיחת Luma באמצעות"
   },
   "pleaseWait": {
     "en": "Please wait",
@@ -8357,7 +8774,8 @@
     "cs": "Počkejte prosím",
     "ca": "Espera un moment",
     "hu": "Kis türelmet",
-    "bg": "Моля, изчакайте"
+    "bg": "Моля, изчакайте",
+    "he": "אנא המתינו"
   },
   "mapperResetHint": {
     "en": "Remove all button mappings, including the Luma shortcut, and reset the pointer and IR input? Your backup will be kept.",
@@ -8377,7 +8795,8 @@
     "cs": "Odebrat všechna přiřazení tlačítek včetně zkratky Luma a obnovit nastavení ukazatele a IR vstupu? Záloha zůstane zachována.",
     "ca": "Vols suprimir totes les assignacions de botons, inclosa la drecera del Luma, i restablir el punter i l’entrada IR? Es conservarà la còpia de seguretat.",
     "hu": "Törlöd az összes gombkiosztást a Luma gyorsgombjával együtt, és visszaállítod a mutató és az infravörös bemenet beállításait? A biztonsági mentés megmarad.",
-    "bg": "Да се премахнат ли всички назначения на бутони, включително прекият път към Luma, и да се нулират ли показалецът и ИЧ входът? Резервното копие ще се запази."
+    "bg": "Да се премахнат ли всички назначения на бутони, включително прекият път към Luma, и да се нулират ли показалецът и ИЧ входът? Резервното копие ще се запази.",
+    "he": "להסיר את כל מיפויי הכפתורים, כולל קיצור הדרך ל־Luma, ולאפס את הגדרות המצביע וקלט האינפרה־אדום? הגיבוי שלכם יישמר."
   },
   "mapperResetChanged": {
     "en": "Remote settings changed. Review them before resetting.",
@@ -8397,7 +8816,8 @@
     "cs": "Nastavení ovladače se změnilo. Před obnovením ho zkontrolujte.",
     "ca": "La configuració del comandament ha canviat. Revisa-la abans de restablir-la.",
     "hu": "A távirányító beállításai megváltoztak. Visszaállítás előtt ellenőrizd őket.",
-    "bg": "Настройките на дистанционното са променени. Проверете ги преди нулиране."
+    "bg": "Настройките на дистанционното са променени. Проверете ги преди нулиране.",
+    "he": "הגדרות השלט השתנו. בדקו אותן לפני האיפוס."
   },
   "mapperSetup": {
     "en": "Set up mapper",
@@ -8417,7 +8837,8 @@
     "cs": "Nastavit mapování",
     "ca": "Configura l’assignació",
     "hu": "Gombkiosztás beállítása",
-    "bg": "Настройване на бутоните"
+    "bg": "Настройване на бутоните",
+    "he": "הגדרת מיפוי"
   },
   "mapperStart": {
     "en": "Start mapper",
@@ -8437,7 +8858,8 @@
     "cs": "Spustit mapování",
     "ca": "Inicia l’assignació",
     "hu": "Gombkiosztás indítása",
-    "bg": "Стартиране на преназначаването"
+    "bg": "Стартиране на преназначаването",
+    "he": "הפעלת המיפוי"
   },
   "mapperAdd": {
     "en": "Map Button",
@@ -8457,7 +8879,8 @@
     "cs": "Namapovat tlačítko",
     "ca": "Assigna un botó",
     "hu": "Gomb hozzárendelése",
-    "bg": "Задаване на бутон"
+    "bg": "Задаване на бутон",
+    "he": "מיפוי כפתור"
   },
   "mapperBasic": {
     "en": "Basic",
@@ -8477,7 +8900,8 @@
     "cs": "Základní",
     "ca": "Bàsiques",
     "hu": "Alapműveletek",
-    "bg": "Основни"
+    "bg": "Основни",
+    "he": "בסיסי"
   },
   "mapperBasicHelp": {
     "en": "Open apps, play media or remap buttons",
@@ -8497,7 +8921,8 @@
     "cs": "Otevírat aplikace, přehrávat média nebo přemapovat tlačítka",
     "ca": "Obre aplicacions, reprodueix contingut o reassigna botons",
     "hu": "Alkalmazások megnyitása, médialejátszás vagy gombok átállítása",
-    "bg": "Отваряне на приложения, възпроизвеждане или преназначаване на бутони"
+    "bg": "Отваряне на приложения, възпроизвеждане или преназначаване на бутони",
+    "he": "פתיחת אפליקציות, הפעלת מדיה או שינוי מיפוי כפתורים"
   },
   "mapperPictureHelp": {
     "en": "Brightness, energy saving and HDR",
@@ -8517,7 +8942,8 @@
     "cs": "Jas, úspora energie a HDR",
     "ca": "Brillantor, estalvi d’energia i HDR",
     "hu": "Fényerő, energiatakarékosság és HDR",
-    "bg": "Яркост, пестене на енергия и HDR"
+    "bg": "Яркост, пестене на енергия и HDR",
+    "he": "בהירות, חיסכון באנרגיה ו־HDR"
   },
   "mapperAutomationHelp": {
     "en": "Control devices or trigger automations",
@@ -8537,7 +8963,8 @@
     "cs": "Ovládat zařízení nebo spouštět automatizace",
     "ca": "Controla dispositius o activa automatitzacions",
     "hu": "Eszközök vezérlése vagy automatizálások indítása",
-    "bg": "Управление на устройства или стартиране на автоматизации"
+    "bg": "Управление на устройства или стартиране на автоматизации",
+    "he": "שליטה במכשירים או הפעלת אוטומציות"
   },
   "mapperExperimentalHelp": {
     "en": "HDMI-CEC and Bluetooth",
@@ -8557,7 +8984,8 @@
     "cs": "HDMI-CEC a Bluetooth",
     "ca": "HDMI-CEC i Bluetooth",
     "hu": "HDMI-CEC és Bluetooth",
-    "bg": "HDMI-CEC и Bluetooth"
+    "bg": "HDMI-CEC и Bluetooth",
+    "he": "HDMI-CEC ו־Bluetooth"
   },
   "mapperLongHelp": {
     "en": "Hold for over 1 second",
@@ -8577,7 +9005,8 @@
     "cs": "Podržte déle než 1 sekundu",
     "ca": "Mantén premut més d’1 segon",
     "hu": "Tartsd lenyomva 1 másodpercnél tovább",
-    "bg": "Задръжте за повече от 1 секунда"
+    "bg": "Задръжте за повече от 1 секунда",
+    "he": "החזיקו לחוץ למשך יותר משנייה"
   },
   "mapperDoubleHelp": {
     "en": "Press twice within 0.3 seconds",
@@ -8597,7 +9026,8 @@
     "cs": "Stiskněte dvakrát během 0,3 sekundy",
     "ca": "Prem dues vegades en 0,3 segons",
     "hu": "Nyomd meg kétszer 0,3 másodpercen belül",
-    "bg": "Натиснете два пъти в рамките на 0,3 секунди"
+    "bg": "Натиснете два пъти в рамките на 0,3 секунди",
+    "he": "לחצו פעמיים בתוך 0.3 שניות"
   },
   "mapperRulesHelp": {
     "en": "Set different actions per app",
@@ -8617,7 +9047,8 @@
     "cs": "Nastavit různé akce pro každou aplikaci",
     "ca": "Defineix accions diferents per a cada aplicació",
     "hu": "Eltérő műveletek beállítása alkalmazásonként",
-    "bg": "Задаване на различни действия за всяко приложение"
+    "bg": "Задаване на различни действия за всяко приложение",
+    "he": "הגדירו פעולות שונות לכל אפליקציה"
   },
   "mapperPressButton": {
     "en": "Press a button to continue",
@@ -8637,7 +9068,8 @@
     "cs": "Pokračujte stisknutím tlačítka",
     "ca": "Prem un botó per continuar",
     "hu": "A folytatáshoz nyomj meg egy gombot",
-    "bg": "Натиснете бутон, за да продължите"
+    "bg": "Натиснете бутон, за да продължите",
+    "he": "לחצו על כפתור כדי להמשיך"
   },
   "mapperRules": {
     "en": "App rules",
@@ -8657,7 +9089,8 @@
     "cs": "Pravidla pro aplikace",
     "ca": "Regles per aplicació",
     "hu": "Alkalmazásszabályok",
-    "bg": "Правила за приложения"
+    "bg": "Правила за приложения",
+    "he": "כללים לפי אפליקציה"
   },
   "mapperSingle": {
     "en": "Single press",
@@ -8677,7 +9110,8 @@
     "cs": "Jedno stisknutí",
     "ca": "Pulsació simple",
     "hu": "Egyszeri megnyomás",
-    "bg": "Еднократно натискане"
+    "bg": "Еднократно натискане",
+    "he": "לחיצה אחת"
   },
   "mapperDouble": {
     "en": "Double press",
@@ -8697,7 +9131,8 @@
     "cs": "Dvojí stisknutí",
     "ca": "Pulsació doble",
     "hu": "Dupla megnyomás",
-    "bg": "Двойно натискане"
+    "bg": "Двойно натискане",
+    "he": "לחיצה כפולה"
   },
   "mapperSave": {
     "en": "Save action",
@@ -8717,7 +9152,8 @@
     "cs": "Uložit akci",
     "ca": "Desa l’acció",
     "hu": "Művelet mentése",
-    "bg": "Запазване на действието"
+    "bg": "Запазване на действието",
+    "he": "שמירת פעולה"
   },
   "mapperTest": {
     "en": "Test action",
@@ -8737,7 +9173,8 @@
     "cs": "Vyzkoušet akci",
     "ca": "Prova l’acció",
     "hu": "Művelet tesztelése",
-    "bg": "Тест на действието"
+    "bg": "Тест на действието",
+    "he": "בדיקת פעולה"
   },
   "mapperTextTooLong": {
     "en": "Use at most 4096 bytes.",
@@ -8757,7 +9194,8 @@
     "cs": "Použijte nejvýše 4096 bajtů.",
     "ca": "Fes servir un màxim de 4096 bytes.",
     "hu": "Legfeljebb 4096 bájt adható meg.",
-    "bg": "Използвайте най-много 4096 байта."
+    "bg": "Използвайте най-много 4096 байта.",
+    "he": "השתמשו ב־4096 בתים לכל היותר."
   },
   "mapperLong": {
     "en": "Long press",
@@ -8777,7 +9215,8 @@
     "cs": "Dlouhý stisk",
     "ca": "Pulsació llarga",
     "hu": "Hosszú megnyomás",
-    "bg": "Дълго натискане"
+    "bg": "Дълго натискане",
+    "he": "לחיצה ארוכה"
   },
   "mapperDetected": {
     "en": "{app} detected",
@@ -8797,7 +9236,8 @@
     "cs": "Zjištěno: {app}",
     "ca": "S’ha detectat {app}",
     "hu": "Észlelve: {app}",
-    "bg": "Открито: {app}"
+    "bg": "Открито: {app}",
+    "he": "זוהה {app}"
   },
   "mapperUninstall": {
     "en": "Please uninstall, then come back and disable below",
@@ -8817,7 +9257,8 @@
     "cs": "Odinstalujte aplikaci, pak se vraťte a vypněte mapování níže",
     "ca": "Desinstal·la l’aplicació, torna aquí i desactiva-la a continuació",
     "hu": "Távolítsd el az alkalmazást, majd térj vissza, és kapcsold ki alább a gombkiosztást",
-    "bg": "Деинсталирайте приложението, после се върнете и изключете преназначаването по-долу"
+    "bg": "Деинсталирайте приложението, после се върнете и изключете преназначаването по-долу",
+    "he": "הסירו את ההתקנה, חזרו לכאן והשביתו למטה"
   },
   "mapperUninstallCheck": {
     "en": "Please uninstall, then come back and check again",
@@ -8837,7 +9278,8 @@
     "cs": "Odinstalujte aplikaci, pak se vraťte a zkontrolujte znovu",
     "ca": "Desinstal·la l’aplicació, torna aquí i comprova-ho de nou",
     "hu": "Távolítsd el az alkalmazást, majd térj vissza, és ellenőrizd újra",
-    "bg": "Деинсталирайте приложението, после се върнете и проверете отново"
+    "bg": "Деинсталирайте приложението, после се върнете и проверете отново",
+    "he": "הסירו את ההתקנה, חזרו לכאן ובדקו שוב"
   },
   "mapperRestartRequired": {
     "en": "Restart required",
@@ -8857,7 +9299,8 @@
     "cs": "Je nutný restart",
     "ca": "Cal reiniciar",
     "hu": "Újraindítás szükséges",
-    "bg": "Необходимо е рестартиране"
+    "bg": "Необходимо е рестартиране",
+    "he": "נדרשת הפעלה מחדש"
   },
   "mapperSession": {
     "en": "Fully restart the TV to clear this session.",
@@ -8877,7 +9320,8 @@
     "cs": "Pro ukončení této relace televizor úplně restartujte.",
     "ca": "Reinicia completament el televisor per tancar aquesta sessió.",
     "hu": "A munkamenet befejezéséhez indítsd újra teljesen a tévét.",
-    "bg": "Рестартирайте напълно телевизора, за да приключите тази сесия."
+    "bg": "Рестартирайте напълно телевизора, за да приключите тази сесия.",
+    "he": "הפעילו את הטלוויזיה מחדש באופן מלא כדי לסיים את ההפעלה הנוכחית."
   },
   "mapperBlocked": {
     "en": "Unknown startup script",
@@ -8897,7 +9341,8 @@
     "cs": "Neznámý spouštěcí skript",
     "ca": "Script d’inici desconegut",
     "hu": "Ismeretlen indítószkript",
-    "bg": "Непознат начален скрипт"
+    "bg": "Непознат начален скрипт",
+    "he": "סקריפט אתחול לא מוכר"
   },
   "mapperUnchanged": {
     "en": "Nothing changed.",
@@ -8917,7 +9362,8 @@
     "cs": "Beze změn.",
     "ca": "Cap canvi.",
     "hu": "Nem történt módosítás.",
-    "bg": "Няма промени."
+    "bg": "Няма промени.",
+    "he": "לא בוצעו שינויים."
   },
   "mapperRestore": {
     "en": "Restore at startup",
@@ -8937,7 +9383,8 @@
     "cs": "Obnovit při spuštění",
     "ca": "Restaura a l’inici",
     "hu": "Indítás visszaállítása",
-    "bg": "Възстановяване при стартиране"
+    "bg": "Възстановяване при стартиране",
+    "he": "שחזור בעת האתחול"
   },
   "mapperPaused": {
     "en": "Disabled at startup",
@@ -8957,7 +9404,8 @@
     "cs": "Automatické spuštění vypnuto",
     "ca": "Inici automàtic desactivat",
     "hu": "Automatikus indítás kikapcsolva",
-    "bg": "Автоматичното стартиране е изключено"
+    "bg": "Автоматичното стартиране е изключено",
+    "he": "מושבת בעת האתחול"
   },
   "mapperRestart": {
     "en": "This change affects all mappings from these apps on the next full TV restart.",
@@ -8977,7 +9425,8 @@
     "cs": "Změna se projeví u všech přiřazení těchto aplikací při příštím úplném restartu televizoru.",
     "ca": "El canvi afectarà totes les assignacions d’aquestes aplicacions al proper reinici complet del televisor.",
     "hu": "A változás a tévé következő teljes újraindításakor az alkalmazások összes gombkiosztását érinti.",
-    "bg": "Промяната засяга всички назначения на тези приложения при следващото пълно рестартиране на телевизора."
+    "bg": "Промяната засяга всички назначения на тези приложения при следващото пълно рестартиране на телевизора.",
+    "he": "השינוי יחול על כל המיפויים מהאפליקציות האלה בהפעלה המלאה הבאה של הטלוויזיה."
   },
   "mapperPausedRestart": {
     "en": "Startup disabled. Fully restart the TV to apply the change.",
@@ -8997,7 +9446,8 @@
     "cs": "Automatické spuštění vypnuto. Úplně restartujte televizor.",
     "ca": "Inici desactivat. Reinicia completament el televisor.",
     "hu": "Automatikus indítás kikapcsolva. Indítsd újra teljesen a tévét.",
-    "bg": "Автоматичното стартиране е изключено. Рестартирайте напълно телевизора."
+    "bg": "Автоматичното стартиране е изключено. Рестартирайте напълно телевизора.",
+    "he": "ההפעלה האוטומטית הושבתה. הפעילו את הטלוויזיה מחדש באופן מלא כדי להחיל את השינוי."
   },
   "mapperNoScript": {
     "en": "No startup script",
@@ -9017,7 +9467,8 @@
     "cs": "Žádný spouštěcí skript",
     "ca": "Cap script d’inici",
     "hu": "Nincs indítóparancsfájl",
-    "bg": "Няма скрипт за стартиране"
+    "bg": "Няма скрипт за стартиране",
+    "he": "אין סקריפט אתחול"
   },
   "mapperDisable": {
     "en": "Disable mapper",
@@ -9037,7 +9488,8 @@
     "cs": "Vypnout mapování tlačítek",
     "ca": "Desactiva l’assignador",
     "hu": "Gombkiosztás kikapcsolása",
-    "bg": "Изключване на преназначаването"
+    "bg": "Изключване на преназначаването",
+    "he": "השבתת המיפוי"
   },
   "shortcutRed": {
     "en": "Red",
@@ -9057,7 +9509,8 @@
     "cs": "Červené",
     "ca": "Vermell",
     "hu": "Piros",
-    "bg": "Червен"
+    "bg": "Червен",
+    "he": "אדום"
   },
   "shortcutGreen": {
     "en": "Green",
@@ -9077,7 +9530,8 @@
     "cs": "Zelené",
     "ca": "Verd",
     "hu": "Zöld",
-    "bg": "Зелен"
+    "bg": "Зелен",
+    "he": "ירוק"
   },
   "shortcutYellow": {
     "en": "Yellow",
@@ -9097,7 +9551,8 @@
     "cs": "Žluté",
     "ca": "Groc",
     "hu": "Sárga",
-    "bg": "Жълт"
+    "bg": "Жълт",
+    "he": "צהוב"
   },
   "shortcutBlue": {
     "en": "Blue",
@@ -9117,7 +9572,8 @@
     "cs": "Modré",
     "ca": "Blau",
     "hu": "Kék",
-    "bg": "Син"
+    "bg": "Син",
+    "he": "כחול"
   },
   "remoteShortcutHelp": {
     "en": "The button opens Luma instead of its usual action. Choose Off to restore it.",
@@ -9137,7 +9593,8 @@
     "cs": "Tlačítko otevře Lumu. Volbou „Vypnuto“ obnovíte jeho původní funkci.",
     "ca": "El botó obre Luma. Tria «Desactivat» per recuperar la funció habitual.",
     "hu": "A gomb megnyitja a Lumát. A „Ki” lehetőség visszaállítja az eredeti funkciót.",
-    "bg": "Бутонът отваря Luma. Изберете „Изкл.“, за да върнете обичайната му функция."
+    "bg": "Бутонът отваря Luma. Изберете „Изкл.“, за да върнете обичайната му функция.",
+    "he": "הכפתור יפתח את Luma במקום לבצע את הפעולה הרגילה. בחרו בכבוי כדי לשחזר אותה."
   },
   "shortcutConflict": {
     "en": "This button is already in use. Choose another.",
@@ -9157,7 +9614,8 @@
     "cs": "Toto tlačítko se již používá. Vyberte jiné.",
     "ca": "Aquest botó ja està en ús. Tria’n un altre.",
     "hu": "Ez a gomb már foglalt. Válassz másikat.",
-    "bg": "Този бутон вече се използва. Изберете друг."
+    "bg": "Този бутон вече се използва. Изберете друг.",
+    "he": "הכפתור כבר בשימוש. בחרו כפתור אחר."
   },
   "shortcutBlocked": {
     "en": "Another remote mapper is running. Turn it off first.",
@@ -9177,7 +9635,8 @@
     "cs": "Tlačítka ovladače spravuje jiná aplikace. Nejprve ji vypněte.",
     "ca": "Una altra aplicació controla els botons del comandament. Desactiva-la primer.",
     "hu": "Egy másik alkalmazás kezeli a távirányító gombjait. Előbb kapcsold ki.",
-    "bg": "Друго приложение управлява бутоните на дистанционното. Първо го изключете."
+    "bg": "Друго приложение управлява бутоните на дистанционното. Първо го изключете.",
+    "he": "כלי מיפוי אחר לשלט פועל. כבו אותו תחילה."
   },
   "shortcutInactive": {
     "en": "Magic Mapper is stopped. Start it in Magic Mapper or choose Off to remove the shortcut.",
@@ -9197,7 +9656,8 @@
     "cs": "Služba Magic Mapper je zastavená. Spusťte ji v aplikaci Magic Mapper nebo zvolte „Vypnuto“ a zkratku odeberte.",
     "ca": "Magic Mapper està aturat. Inicia el servei a Magic Mapper o tria «Desactivat» per eliminar la drecera.",
     "hu": "A Magic Mapper leállt. Indítsd el a Magic Mapper alkalmazásban, vagy válaszd a „Ki” lehetőséget a gyorsgomb törléséhez.",
-    "bg": "Magic Mapper е спрян. Стартирайте услугата в Magic Mapper или изберете „Изкл.“, за да премахнете прекия път."
+    "bg": "Magic Mapper е спрян. Стартирайте услугата в Magic Mapper или изберете „Изкл.“, за да премахнете прекия път.",
+    "he": "Magic Mapper אינו פועל. הפעילו אותו דרך Magic Mapper או בחרו בכבוי להסרת הקיצור."
   },
   "shortcutUnavailable": {
     "en": "Cannot change the shortcut. Check that Homebrew Channel has root access.",
@@ -9217,7 +9677,8 @@
     "cs": "Zkratku nelze změnit. Zkontrolujte, zda má Homebrew Channel oprávnění root.",
     "ca": "No es pot canviar la drecera. Comprova que Homebrew Channel tingui accés root.",
     "hu": "A gyorsgomb nem módosítható. Ellenőrizd, hogy a Homebrew Channel rendelkezik-e root jogosultsággal.",
-    "bg": "Прекият път не може да се промени. Проверете дали Homebrew Channel има root достъп."
+    "bg": "Прекият път не може да се промени. Проверете дали Homebrew Channel има root достъп.",
+    "he": "לא ניתן לשנות את הקיצור. בדקו שיש ל־Homebrew Channel הרשאות מנהל מערכת."
   },
   "tvInput": {
     "en": "Show as TV input (older webOS versions)",
@@ -9237,7 +9698,8 @@
     "cs": "Luma jako TV vstup (starší verze webOS)",
     "ca": "Luma com a entrada de TV (versions anteriors de webOS)",
     "hu": "Luma tévébemenetként (régebbi webOS-verziók)",
-    "bg": "Luma като вход на ТВ (по-стари версии на webOS)"
+    "bg": "Luma като вход на ТВ (по-стари версии на webOS)",
+    "he": "הצגה ככניסת טלוויזיה (גרסאות ישנות של webOS)"
   },
   "tvInputError": {
     "en": "Could not change the TV input. This TV may not support it.",
@@ -9257,7 +9719,8 @@
     "cs": "TV vstup se nepodařilo změnit. Tento televizor to možná nepodporuje.",
     "ca": "No s’ha pogut canviar l’entrada de TV. És possible que aquest televisor no ho admeti.",
     "hu": "Nem sikerült módosítani a tévébemenetet. Lehet, hogy ez a tévé nem támogatja.",
-    "bg": "Входът на телевизора не можа да се промени. Възможно е този телевизор да не го поддържа."
+    "bg": "Входът на телевизора не можа да се промени. Възможно е този телевизор да не го поддържа.",
+    "he": "לא ניתן היה לשנות את כניסת הטלוויזיה. ייתכן שהטלוויזיה לא תומכת בזה."
   },
   "webDeviceDetails": {
     "zh-tw": "配對於 {paired} · 最後使用 {seen} · {ip}",
@@ -9277,7 +9740,8 @@
     "cs": "Spárováno {paired} · Poslední aktivita {seen} · {ip}",
     "ca": "Vinculat {paired} · Darrera activitat {seen} · {ip}",
     "hu": "Párosítva: {paired} · Utoljára aktív: {seen} · {ip}",
-    "bg": "Сдвояване: {paired} · Последна активност: {seen} · {ip}"
+    "bg": "Сдвояване: {paired} · Последна активност: {seen} · {ip}",
+    "he": "מועד הצימוד: {paired} · פעילות אחרונה: {seen} · {ip}"
   },
   "webRevokeAll": {
     "zh-tw": "撤銷所有裝置的存取權",
@@ -9297,7 +9761,8 @@
     "cs": "Odebrat přístup všem zařízením",
     "ca": "Revoca l’accés de tots els dispositius",
     "hu": "Minden eszköz hozzáférésének visszavonása",
-    "bg": "Отнемане на достъпа на всички устройства"
+    "bg": "Отнемане на достъпа на всички устройства",
+    "he": "ביטול הגישה לכל המכשירים"
   },
   "webDeviceSaveError": {
     "zh-tw": "無法儲存裝置清單，請重試。",
@@ -9317,7 +9782,8 @@
     "cs": "Seznam zařízení se nepodařilo uložit. Zkuste to znovu.",
     "ca": "No s’ha pogut desar la llista de dispositius. Torna-ho a provar.",
     "hu": "Az eszközlista mentése sikertelen. Próbálja újra.",
-    "bg": "Списъкът с устройства не можа да се запази. Опитайте отново."
+    "bg": "Списъкът с устройства не можа да се запази. Опитайте отново.",
+    "he": "לא ניתן היה לשמור את רשימת המכשירים. נסו שוב."
   },
   "webKeepUrl": {
     "zh-tw": "留空以保留已儲存的網址",
@@ -9337,6 +9803,7 @@
     "cs": "Pro zachování uložené adresy nechte prázdné",
     "ca": "Deixa-ho en blanc per conservar l’URL desat",
     "hu": "A mentett URL megtartásához hagyja üresen",
-    "bg": "Оставете празно, за да запазите досегашния URL адрес"
+    "bg": "Оставете празно, за да запазите досегашния URL адрес",
+    "he": "השאירו ריק כדי לשמור על הכתובת הקיימת"
   }
 }

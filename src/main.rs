@@ -1,4 +1,5 @@
 mod app_artwork;
+mod bidi;
 mod button_mapper;
 // Used by the TV build's Home lifecycle; the host build compiles it for its tests.
 #[cfg(all(feature = "webos", target_os = "linux"))]

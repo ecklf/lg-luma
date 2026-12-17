@@ -145,7 +145,7 @@ try {
 
   const chinese = await scenario(
     'zh-home',
-    `${picker},${Array(15).fill('down').join(',')},enter,home`,
+    `${picker},${Array(16).fill('down').join(',')},enter,home`,
   );
   assert.equal(chinese.preferences.language, 'zh');
   contains(chinese, 'setWeatherLocation', 'zh');
@@ -164,7 +164,7 @@ try {
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
   const changed = await scenario(
     'de-weather',
-    `${picker},${Array(15).fill('up').join(',')},enter,home,await-weather`,
+    `${picker},${Array(16).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
   assert.equal(changed.preferences.weather_location.name, '维也纳');
@@ -311,8 +311,12 @@ try {
   const ukrainianFocused = await scenario('uk-picker', ukrainianPicker);
   assert.deepEqual(ukrainianFocused.focus, { Choice: 15 });
   assert.ok(ukrainianFocused.ui_text.includes('Українська'));
-  const chineseFocused = await scenario('zh-picker-last', `${ukrainianPicker},down`);
-  assert.deepEqual(chineseFocused.focus, { Choice: 16 });
+  const hebrewPicker = `${ukrainianPicker},down`;
+  const hebrewFocused = await scenario('he-picker', hebrewPicker);
+  assert.deepEqual(hebrewFocused.focus, { Choice: 16 });
+  assert.ok(hebrewFocused.ui_text.includes('עברית'));
+  const chineseFocused = await scenario('zh-picker-last', `${hebrewPicker},down`);
+  assert.deepEqual(chineseFocused.focus, { Choice: 17 });
   assert.ok(chineseFocused.scroll > 0, 'Simplified Chinese must scroll fully into view');
   assert.ok(chineseFocused.ui_text.includes('简体中文'));
   const vietnamese = await scenario('vi-home', `${vietnamesePicker},enter,home`);
@@ -364,9 +368,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const traditionalPicker = `${picker},${Array(15).fill('down').join(',')}`;
+  const traditionalPicker = `${picker},${Array(16).fill('down').join(',')}`;
   const traditionalFocused = await scenario('zh-tw-picker', traditionalPicker);
-  assert.deepEqual(traditionalFocused.focus, { Choice: 17 });
+  assert.deepEqual(traditionalFocused.focus, { Choice: 18 });
   assert.ok(traditionalFocused.scroll > 0);
   assert.ok(traditionalFocused.ui_text.includes('繁體中文'));
   const traditional = await scenario('zh-tw-home', `${traditionalPicker},enter,home`);
@@ -386,6 +390,12 @@ try {
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'zh',
   );
+
+  const hebrew = await scenario('he-home', `${picker},up,up,enter,home`);
+  assert.equal(hebrew.preferences.language, 'he');
+  const hebrewSettings = await scenario('he-settings', 'settings');
+  assert.equal(hebrewSettings.preferences.language, 'he');
+  for (const key of ['language', 'clock']) contains(hebrewSettings, key, 'he');
 
   await fs.writeFile(
     preferences,

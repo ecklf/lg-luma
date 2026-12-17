@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 - Update Luma from Settings.
 
-Available in 18 languages.
+Available in 19 languages, including Hebrew with a right-to-left layout.
 
 ## Compatibility
 

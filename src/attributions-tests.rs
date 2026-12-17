@@ -67,6 +67,21 @@ fn attributions_is_read_only_and_restores_system_parent_for_remote_and_pointer()
 }
 
 #[test]
+fn hebrew_credits_accept_pointer_and_wheel_inside_the_mirrored_field() {
+    let mut state = opened();
+    state.preferences.language = crate::i18n::Language::He;
+    let rows = controls(&state);
+    assert_eq!(
+        state.hit_test(&rows, 260., 270.),
+        Some(Target::AttributionText)
+    );
+    state.wheel_scroll(&rows, Some((1660., 270.)), 0., -1.);
+    assert_eq!(state.scroll, 0.);
+    state.wheel_scroll(&rows, Some((260., 270.)), 0., -1.);
+    assert!(state.scroll > 0.);
+}
+
+#[test]
 fn credits_scroll_with_remote_and_wheel_are_clipped_and_reach_both_ends() {
     let mut state = opened();
     let field = state.attributions_viewport();

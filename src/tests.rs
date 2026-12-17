@@ -577,6 +577,49 @@ impl view::Scene {
     }
 }
 
+/// The scene in left-to-right coordinates: for a mirrored (Hebrew) layout the
+/// mirror is undone, so per-language geometry checks apply to every language.
+fn ltr_scene(state: &State) -> view::Scene {
+    let mut scene = scene(state);
+    if state.layout_rtl() {
+        scene.mirror();
+    }
+    scene
+}
+
+fn ltr_controls(state: &State) -> Vec<crate::state::Control> {
+    ltr_scene(state).controls
+}
+
+/// The remote direction that advances in reading order, e.g. from sidebar to content.
+fn inward(state: &State) -> Direction {
+    if state.layout_rtl() {
+        Direction::Left
+    } else {
+        Direction::Right
+    }
+}
+
+#[test]
+fn hebrew_left_reveals_the_next_offscreen_favorite() {
+    let mut state = ready();
+    state.preferences.language = crate::i18n::Language::He;
+    let favorites: Vec<_> = state
+        .inventory
+        .apps
+        .iter()
+        .take(7)
+        .map(|app| app.id.clone())
+        .collect();
+    state.preferences.favorites = Some(favorites.clone());
+    state.focus = Target::App(favorites[5].clone());
+    state.navigate(Direction::Left);
+    state.reveal_focus(&controls(&state));
+    assert_eq!(state.focus, Target::App(favorites[6].clone()));
+    let rect = scene(&state).require_control(&state.focus).rect;
+    assert!((rect.x - crate::state::HOME_STRIP_LEFT).abs() < 0.1);
+}
+
 #[test]
 fn favorites_stay_inside_their_card_for_drawing_hits_and_wheel() {
     let mut state = ready();
@@ -851,6 +894,21 @@ fn preferences_round_trip_and_corrupt_data_is_not_silently_overwritten() {
 }
 
 #[test]
+fn hebrew_app_settings_accept_clicks_and_scrolling_in_the_leftmost_column() {
+    let mut state = ready();
+    state.preferences.language = crate::i18n::Language::He;
+    state.open(2);
+    state.pointer_focus(Target::Sidebar(crate::state::APPS_SECTION));
+    let rows = controls(&state);
+    let target = Target::App(state.apps()[2].id.clone());
+    assert_eq!(state.hit_test(&rows, 340., 266.), Some(target));
+    state.wheel_scroll(&rows, Some((1580., 266.)), 0., -1.);
+    assert_eq!(state.scroll, 0.);
+    state.wheel_scroll(&rows, Some((340., 266.)), 0., -1.);
+    assert!(state.scroll > 0.);
+}
+
+#[test]
 fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
     let mut state = ready();
     state.set_wallpapers(
@@ -866,6 +924,16 @@ fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
     state.open(2);
     state.section = 1;
     state.focus = Target::Background(0);
+    state.preferences.language = crate::i18n::Language::He;
+    let gallery = controls(&state);
+    assert_eq!(
+        state.hit_test(&gallery, 340., 350.),
+        Some(Target::Background(2))
+    );
+    state.wheel_scroll(&gallery, Some((340., 350.)), 0., -1.);
+    assert!(state.scroll > 0.);
+    state.scroll = 0.;
+    state.preferences.language = crate::i18n::Language::En;
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Background(3));
     state.navigate(Direction::Down);
@@ -3495,7 +3563,7 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
         state.section = crate::state::SYSTEM_SECTION;
         assert!(!state.has_control(&Target::InstallUpdate));
         state.available_update = Some("3.99.0".into());
-        let rendered = scene(&state);
+        let rendered = ltr_scene(&state);
         for label in [
             language.t("updateAvailable").to_owned(),
             language.format("installUpdate", &[("version", "3.99.0")]),
@@ -3512,7 +3580,7 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
             );
         }
         state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
-        state.direction(Direction::Right, &rendered.controls);
+        state.direction(inward(&state), &rendered.controls);
         assert_eq!(state.focus, Target::InstallUpdate);
         assert_eq!(
             state.activate(),
@@ -3529,7 +3597,12 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
         state.direction(Direction::Down, &rendered.controls);
         assert_eq!(state.focus, Target::Setting(3)); // Refresh apps & inputs.
         state.focus = Target::InstallUpdate;
-        state.direction(Direction::Left, &rendered.controls);
+        let outward = if state.layout_rtl() {
+            Direction::Right
+        } else {
+            Direction::Left
+        };
+        state.direction(outward, &rendered.controls);
         assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     }
 }
@@ -3652,7 +3725,7 @@ fn v4_upgrade_defaults_to_close_and_requires_explicit_confirmation() {
         assert!(state.back().is_empty());
         assert_eq!(state.focus, Target::InstallUpdate);
         assert!(state.activate().is_empty());
-        state.navigate(Direction::Right);
+        state.navigate(inward(&state));
         assert_eq!(state.focus, Target::ConfirmUpdate);
         assert_eq!(
             state.activate(),
@@ -4940,9 +5013,12 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
     let job = state.buttons.take(false).unwrap();
     state.button_reply(job, Ok(json!({"status":{"installed":false}})));
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
-    for key in ["ok", "right"] {
-        state.web_key(key, &controls(&state));
-        assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+    for language in [crate::i18n::Language::He, crate::i18n::Language::En] {
+        state.preferences.language = language;
+        for key in ["ok", "left", "right"] {
+            state.web_key(key, &controls(&state));
+            assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+        }
     }
     state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::Choice(1));
@@ -6113,4 +6189,102 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
     assert_ne!(before, m.rows()[method].detail);
     navigate(&mut m, Direction::Left);
     assert_eq!(before, m.rows()[method].detail);
+}
+
+#[test]
+fn hebrew_mirrors_layout_icons_and_remote_but_keeps_the_keyboard_left_to_right() {
+    use crate::{i18n::Language, renderer::Draw};
+    let sidebar = |state: &State| {
+        controls(state)
+            .into_iter()
+            .find(|control| control.target == Target::Sidebar(0))
+            .unwrap()
+            .rect
+    };
+    let mut english = ready();
+    english.open(2);
+    let mut hebrew = ready();
+    hebrew.preferences.language = Language::He;
+    hebrew.open(2);
+    assert!(hebrew.layout_rtl() && !english.layout_rtl());
+    let (ltr, rtl) = (sidebar(&english), sidebar(&hebrew));
+    assert_eq!(rtl.x, 1920. - ltr.x - ltr.w);
+    assert!(ltr.x + ltr.w < 960. && rtl.x > 960.);
+
+    // Start-aligned settings text becomes right-aligned, and chevrons point left.
+    let rendered = scene(&hebrew);
+    let title = Language::He.t("clock");
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(value, _, style, _, false) if value == title && style.align_right)));
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, ..) if path.ends_with("ui-icons/chevron-left.lvec"))));
+    assert!(!rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, ..) if path.ends_with("ui-icons/right.lvec"))));
+
+    // The content sits left of the sidebar, so Left moves into it and Right back out.
+    hebrew.focus = Target::Sidebar(0);
+    hebrew.direction(Direction::Right, &controls(&hebrew));
+    assert_eq!(hebrew.focus, Target::Sidebar(0));
+    hebrew.direction(Direction::Left, &controls(&hebrew));
+    assert!(matches!(hebrew.focus, Target::Setting(_)));
+    hebrew.direction(Direction::Right, &controls(&hebrew));
+    assert_eq!(hebrew.focus, Target::Sidebar(0));
+
+    // The Latin on-screen keyboard keeps its layout and remote directions.
+    for state in [&mut english, &mut hebrew] {
+        state.overlay = Some(Overlay::Keyboard);
+        state.focus = Target::Key(0);
+    }
+    let keys = |state: &State| -> Vec<_> {
+        controls(state)
+            .into_iter()
+            .filter(|control| matches!(control.target, Target::Key(_)))
+            .map(|control| (control.target, control.rect.x, control.rect.y))
+            .collect()
+    };
+    assert!(!keys(&english).is_empty());
+    assert_eq!(keys(&english), keys(&hebrew));
+    english.direction(Direction::Right, &controls(&english));
+    hebrew.direction(Direction::Right, &controls(&hebrew));
+    assert_eq!(english.focus, hebrew.focus);
+    // The page behind the keyboard stays mirrored.
+    assert!(hebrew.layout_rtl());
+    let behind = scene(&hebrew);
+    assert!(behind.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, ..) if path.ends_with("ui-icons/chevron-left.lvec"))));
+}
+
+#[test]
+fn hebrew_weather_widget_keeps_its_icon_beside_the_text() {
+    use crate::{i18n::Language, renderer::Draw};
+    for language in [Language::En, Language::He] {
+        let mut state = ready();
+        state.preferences.language = language;
+        let rendered = scene(&state);
+        let icon = rendered
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::TintedImage(path, rect, ..) | Draw::Image(path, rect, ..)
+                    if path.contains("weather") =>
+                {
+                    Some(*rect)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let label = language.t("setWeatherLocation");
+        let text = rendered.draw.iter().find_map(|draw| match draw {
+            Draw::Text(value, rect, style, ..) if value == label => Some((*rect, *style)),
+            _ => None,
+        });
+        if language.is_rtl() {
+            assert!(icon.x > 960., "Hebrew weather icon sits on the right");
+            if let Some((rect, style)) = text {
+                assert!(style.align_right && rect.x + rect.w <= icon.x + icon.w + 1.);
+            }
+        } else {
+            assert!(icon.x < 960.);
+        }
+    }
 }
