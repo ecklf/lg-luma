@@ -1048,7 +1048,7 @@ function buttonMapperSection() {
     if (!panel.root) header.append(button(labels.close, 'close'));
     rows.push(header);
   }
-  if (panel.hint && !panel.startupFirst) rows.push(create('p', 'hint', panel.hint));
+  if (panel.hint) rows.push(create('p', 'hint', panel.hint));
   if (panel.root && panel.shortcut) rows.push(shortcutSection());
   if (panel.root && panel.busy && !panel.rows.length) rows.push(create('p', 'hint', '…'));
   if (panel.message) {
@@ -1118,8 +1118,6 @@ function buttonMapperSection() {
         line.append(previous, next);
       }
       rows.push(line);
-      if (index === 0 && panel.startupFirst && panel.hint)
-        rows.push(create('p', 'hint', panel.hint));
     });
   }
   const section = group(null, ...rows);

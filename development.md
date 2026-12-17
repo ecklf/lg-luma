@@ -1806,10 +1806,12 @@ checks file ownership, validates any saved scripts and decides whether Luma can 
 `Status` checks remote ownership under the helper lock. An existing native or legacy
 mapper returns a conflict instead of opening its controller. **Check again** requests a
 fresh status after the user uninstalls the other mapper. A session-only conflict requires
-a full TV restart. **Disable at startup** shows the affected mapper filenames before
-confirmation. The helper checks their SHA-256 fingerprint under the lock and moves the
-scripts to the private backup directory. It never runs them. Unrecognized versions at
-reserved mapper paths stay backed up for manual review and cannot be re-enabled by Luma.
+a full TV restart. The uninstall prompt points to **Disable mapper** when a startup
+script can be disabled, otherwise to **Check again**. Both interfaces show the affected
+filenames before confirmation. The helper checks their SHA-256 fingerprint under the lock
+and moves the scripts to the private backup directory. It never runs them. Unrecognized
+versions at reserved mapper paths stay backed up for manual review and cannot be
+re-enabled by Luma.
 If Luma’s mapper failed to start, its recovery controls are on the Remote page itself.
 
 `pnpm screenshots --remote` captures setup, existing-mapper, running, inactive, discovery,

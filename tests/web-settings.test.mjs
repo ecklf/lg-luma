@@ -1162,6 +1162,13 @@ test('remote button labels cover all TV languages', async () => {
     'mapperStart',
     'mapperAdd',
     'mapperBasic',
+    'mapperBasicHelp',
+    'mapperPictureHelp',
+    'mapperAutomationHelp',
+    'mapperExperimentalHelp',
+    'mapperLongHelp',
+    'mapperDoubleHelp',
+    'mapperRulesHelp',
     'mapperPressButton',
     'mapperRestore',
     'mapperPaused',
@@ -1170,12 +1177,14 @@ test('remote button labels cover all TV languages', async () => {
     'mapperPausedRestart',
     'tvInput',
     'checkAgain',
+    'mapperDetected',
     'mapperUninstall',
+    'mapperUninstallCheck',
     'mapperRestartRequired',
     'mapperSession',
     'mapperBlocked',
     'mapperUnchanged',
-    'mapperPause',
+    'mapperDisable',
     'shortcutConflict',
     'shortcutBlocked',
     'shortcutInactive',
@@ -1276,27 +1285,28 @@ test('Remote only shows controls for the current setup state and groups gestures
   system.button_mapper = { ...root, rows: [{ title: 'Set up mapper' }] };
   assert.equal(rows().length, 1);
   assert.equal(rows()[0].children[0].children[0].textContent, 'Set up mapper');
-  const hint = 'Uninstall Magic Mapper, then return to Luma and select “Set up mapper”.';
+  const hint = 'Please uninstall, then come back and disable below';
   system.button_mapper = {
     ...root,
-    startupFirst: true,
+    title: 'Magic Mapper detected',
     hint,
-    rows: [{ title: 'Disable at startup', detail: 'z-magic-mapper' }, { title: 'Check again' }],
+    rows: [{ title: 'Disable mapper', detail: 'z-magic-mapper' }, { title: 'Check again' }],
   };
   const conflict = rows();
-  assert.equal(conflict.length, 3);
-  assert.equal(conflict[0].children[0].children[0].textContent, 'Disable at startup');
+  assert.equal(conflict.length, 4);
+  assert.equal(conflict[0].children[0].textContent, 'Magic Mapper detected');
   assert.equal(conflict[1].textContent, hint);
-  assert.equal(conflict[2].children[0].children[0].textContent, 'Check again');
+  assert.equal(conflict[2].children[0].children[0].textContent, 'Disable mapper');
+  assert.equal(conflict[3].children[0].children[0].textContent, 'Check again');
   assert.deepEqual(calls, []);
-  conflict[0].children[0].listeners.click();
+  conflict[2].children[0].listeners.click();
   await context.queue;
   assert.equal(calls[0].body.action, 'buttons_12_pick_0');
   system.button_mapper = {
     ...root,
     title: 'LG Input Hook · Restart required',
     hint: 'Fully restart the TV to clear this session.',
-    rows: [{ title: 'Disable at startup', disabled: true }, { title: 'Check again' }],
+    rows: [{ title: 'Disable mapper', disabled: true }, { title: 'Check again' }],
   };
   const restart = rows();
   assert.equal(restart[0].children.length, 1);

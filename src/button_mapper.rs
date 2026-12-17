@@ -175,6 +175,11 @@ impl Session {
                 return &m.toast;
             }
         }
+        // Only the action picker uses timing hints. The same gesture operations
+        // in an existing mapping show the saved action or “Not set” instead.
+        if matches!(m.rows().first().map(|r| &r.op), Some(Op::Category(_))) {
+            return picker_detail(language, row);
+        }
         if row.detail.is_empty() && press_row(m, index) {
             return language.t("notSet");
         }
@@ -226,7 +231,7 @@ impl Session {
         json!({
             "title": title, "hint": hint, "message": if field.is_some() { m.error.as_str() } else { "" },
             "listening": self.listening(),
-            "startupFirst": startup_first(m) && title.is_empty(), "root": !self.nested(), "shortcut": self.shortcut_visible(),
+            "root": !self.nested(), "shortcut": self.shortcut_visible(),
             "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
         })
     }
@@ -432,27 +437,27 @@ fn adapt_root(m: &mut Model) {
         let title = if action["restore"] == true {
             "Restore at startup"
         } else {
-            "Disable at startup"
+            "Disable mapper"
         };
         let mut startup = row(title, Op::Info);
         startup.detail = action["files"].as_str().unwrap_or_default().into();
         m.main = vec![startup, row("Check again", Op::Request(Request::Status))];
         if m.status["lumaStartup"] == true {
             m.main
-                .push(row("Disable Luma at startup", Op::Request(Request::Stop)));
+                .push(row("Disable Luma mapper", Op::Request(Request::Stop)));
         }
     } else if m.installed() && !m.running() && m.status["lumaStartup"] == true {
         // An inactive mapper has no usable settings. Keep recovery available
         // without making the user start a failed mapper just to disable it.
         m.main = vec![
             row("Start mapper", Op::Request(Request::Start)),
-            row("Disable at startup", Op::Request(Request::Stop)),
+            row("Disable mapper", Op::Request(Request::Stop)),
         ];
     }
 }
 
-pub fn startup_first(m: &Model) -> bool {
-    !m.status["conflict"].is_null() && !confirming(m)
+fn startup_row(m: &Model, index: usize) -> bool {
+    index == 0 && !m.status["conflict"].is_null() && !confirming(m)
 }
 
 fn confirming(m: &Model) -> bool {
@@ -460,7 +465,7 @@ fn confirming(m: &Model) -> bool {
 }
 
 pub fn disabled(m: &Model, index: usize) -> bool {
-    index == 0 && startup_first(m) && !m.status["startup"]["digest"].is_string()
+    startup_row(m, index) && !m.status["startup"]["digest"].is_string()
 }
 
 // A separate menu revision and explicit OK are required on both devices.
@@ -476,7 +481,7 @@ pub fn activate(m: &mut Model) {
             m.busy = true;
             m.next = Some(Request::Status);
         }
-    } else if startup_first(m) && m.selection() == 0 {
+    } else if startup_row(m, m.selection()) {
         m.error.clear();
         m.main = vec![row("Cancel", Op::Back), row("Confirm", Op::Info)];
         m.select(0);
@@ -513,7 +518,7 @@ pub fn first_row(m: &Model) -> usize {
     visible_rows(m).find(|&i| !disabled(m, i)).unwrap_or(0)
 }
 
-fn conflict_heading(status: &str, language: Language) -> (String, String) {
+fn conflict_heading(status: &str, language: Language, can_disable: bool) -> (String, String) {
     let app = match status {
         "native" => "Magic Mapper",
         "python" | "live-python" => "Magic Mapper (Python)",
@@ -538,14 +543,33 @@ fn conflict_heading(status: &str, language: Language) -> (String, String) {
             language.t("mapperSession").into(),
         );
     }
-    // An installed mapper keeps its uninstall instructions under the startup action.
     (
-        String::new(),
-        language.format(
-            "mapperUninstall",
-            &[("app", app), ("action", language.t("mapperSetup"))],
-        ),
+        language.format("mapperDetected", &[("app", app)]),
+        language
+            .t(if can_disable {
+                "mapperUninstall"
+            } else {
+                "mapperUninstallCheck"
+            })
+            .into(),
     )
+}
+
+fn picker_detail(language: Language, row: &Row) -> &str {
+    let key = match &row.op {
+        Op::Category(id) => match id.as_str() {
+            "common" => "mapperBasicHelp",
+            "picture" => "mapperPictureHelp",
+            "automation" => "mapperAutomationHelp",
+            "experimental" => "mapperExperimentalHelp",
+            _ => return &row.detail,
+        },
+        Op::Gesture(1) => "mapperLongHelp",
+        Op::Gesture(2) => "mapperDoubleHelp",
+        Op::Rules => "mapperRulesHelp",
+        _ => return &row.detail,
+    };
+    language.t(key)
 }
 
 pub fn heading(m: &Model, l: Language) -> (String, String) {
@@ -554,7 +578,7 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let title = l.t(if action["restore"] == true {
             "mapperRestore"
         } else {
-            "mapperPause"
+            "mapperDisable"
         });
         let files = action["files"].as_str().unwrap_or_default();
         return (format!("{title} · {files}"), l.t("mapperRestart").into());
@@ -566,19 +590,27 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let (title, hint) = d.copy();
         return (title.into(), hint.into());
     }
-    if let Some(p) = m.panels.last() {
+    if let Some((p, parents)) = m.panels.split_last() {
         let title = label(l, &p.title);
         let title = if p.eyebrow.is_empty() {
             title
         } else {
             format!("{} · {title}", p.eyebrow)
         };
-        return (title, p.hint.clone());
+        // The runtime repeats the selected category summary as its subtitle.
+        // Leave distinct setup instructions and warnings untouched.
+        let hint = parents
+            .last()
+            .and_then(|parent| parent.rows.get(parent.focus))
+            .filter(|row| matches!(row.op, Op::Category(_)) && row.detail == p.hint)
+            .map_or(p.hint.as_str(), |row| picker_detail(l, row));
+        return (title, hint.to_owned());
     }
-    m.status["conflict"]
-        .as_str()
-        .map(|code| conflict_heading(code, l))
-        .unwrap_or_default()
+    if let Some(code) = m.status["conflict"].as_str() {
+        let can_disable = !disabled(m, 0) && m.status["startup"]["restore"] != true;
+        return conflict_heading(code, l, can_disable);
+    }
+    Default::default()
 }
 
 pub fn label(l: Language, s: &str) -> String {
@@ -590,14 +622,14 @@ pub fn label(l: Language, s: &str) -> String {
         "Cancel" => "cancel",
         "Confirm" => "confirm",
         "Restore at startup" => "mapperRestore",
-        "Disable Luma at startup" => return format!("Luma · {}", l.t("mapperPause")),
+        "Disable Luma mapper" => return format!("Luma · {}", l.t("mapperDisable")),
         "Add button" => "mapperAdd",
         "Everyday actions" => "mapperBasic",
         "Set up mapper" => "mapperSetup",
         "Start mapper" => "mapperStart",
         "Check again" => "checkAgain",
         "Retry" => "retry",
-        "Disable at startup" => "mapperPause",
+        "Disable mapper" => "mapperDisable",
         "App rules" => "mapperRules",
         "Long press" => "mapperLong",
         "Double press" => "mapperDouble",

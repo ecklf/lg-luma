@@ -335,13 +335,13 @@ Open **Settings → Remote** on the TV or a paired device. Choose **Set up mappe
 to start Luma’s mapper now and at boot. Homebrew Channel needs root access.
 
 If Luma finds Magic Mapper or LG Input Hook, back up any mappings you want to keep,
-uninstall the listed mapper, then return to **Remote**. Choose **Check again** if the
-prompt is still there. Once the other mapper is gone, choose **Set up mapper**.
+uninstall the listed app, then return to **Remote**. If a startup script remains,
+choose **Disable mapper**, review the filenames and confirm. Luma backs up the scripts
+without uninstalling apps. **Restore at startup** is available for eligible legacy backups.
 
-If a mapper startup script remains, select **Disable at startup**, check the filenames,
-then confirm. Luma backs up the scripts without uninstalling apps. Fully restart the TV
-to end the current session. Standby is not enough. If there is no startup script, only
-the restart is needed. **Restore at startup** is available for eligible legacy backups.
+If there’s no script to disable, choose **Check again**. If Luma asks for a restart,
+fully restart the TV to end the current session. Standby is not enough. Once the other
+mapper is gone, choose **Set up mapper**.
 
 Choose **Map Button**. When the **Press a button to continue** dialog appears,
 press and release the button you want to change. Luma opens its actions or any existing override.
@@ -355,7 +355,7 @@ webhook URL. A test runs the action immediately after confirmation. Only pair de
 you trust to edit mappings and run actions on your network.
 
 Before removing Luma, open **Remote → Settings** and stop the built-in mapper.
-If it failed to start, select **Disable at startup** directly under **Remote**. Both actions remove Luma’s
+If it failed to start, select **Disable mapper** directly under **Remote**. Both actions remove Luma’s
 startup script and normally clear the Open Luma shortcut. During a conflict Luma leaves
 the shortcut intact. Other mappings stay saved in either case.
 

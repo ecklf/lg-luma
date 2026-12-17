@@ -5062,10 +5062,10 @@ fn select_mapper_action(s: &mut State) {
 fn mapper_conflict_without_a_script_skips_the_disabled_action() {
     use magic_mapper_runtime::editor::Request;
     for (code, expected) in [
-        ("native", "Magic Mapper"),
-        ("python", "Magic Mapper (Python)"),
-        ("inputhook", "LG Input Hook"),
-        ("both", "Magic Mapper (Python) + LG Input Hook"),
+        ("native", "Magic Mapper detected"),
+        ("python", "Magic Mapper (Python) detected"),
+        ("inputhook", "LG Input Hook detected"),
+        ("both", "Magic Mapper (Python) + LG Input Hook detected"),
         ("live-inputhook", "LG Input Hook · Restart required"),
         ("live-python", "Magic Mapper (Python) · Restart required"),
         (
@@ -5098,28 +5098,18 @@ fn mapper_conflict_without_a_script_skips_the_disabled_action() {
                 })
                 .unwrap()
         };
-        let startup = text_y("Disable at startup");
-        if matches!(code, "native" | "python" | "inputhook" | "both") {
-            assert!(
-                hint.contains(expected)
-                    && hint.contains("Uninstall")
-                    && hint.contains("Set up mapper")
-            );
-            assert_eq!(menu["startupFirst"], true);
-            assert!(startup < text_y(hint));
-        } else {
-            assert_eq!(menu["startupFirst"], false);
-            assert_eq!(title, expected);
-            if code == "blocked" {
-                assert_eq!(hint, "Nothing changed.");
-            } else {
-                assert!(hint.contains("Fully restart"));
+        assert_eq!(title, expected);
+        match code {
+            "native" | "python" | "inputhook" | "both" => {
+                assert_eq!(hint, "Please uninstall, then come back and check again");
             }
-            assert!(text_y(title) < text_y(hint) && text_y(hint) < startup);
+            "blocked" => assert_eq!(hint, "Nothing changed."),
+            _ => assert!(hint.contains("Fully restart")),
         }
+        assert!(text_y(title) < text_y(hint) && text_y(hint) < text_y("Disable mapper"));
         assert_eq!(menu["shortcut"], false);
         assert_eq!(menu["rows"].as_array().unwrap().len(), 2);
-        assert_eq!(menu["rows"][0]["title"], "Disable at startup");
+        assert_eq!(menu["rows"][0]["title"], "Disable mapper");
         assert_eq!(menu["rows"][0]["disabled"], true);
         assert_eq!(menu["rows"][1]["title"], "Check again");
         assert!(s.shortcut_due().is_none());
@@ -5151,7 +5141,15 @@ fn mapper_conflict_without_a_script_skips_the_disabled_action() {
 
 #[test]
 fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
-    for code in ["native", "blocked", "python", "live-inputhook", "paused"] {
+    for code in [
+        "native",
+        "blocked",
+        "python",
+        "inputhook",
+        "both",
+        "live-inputhook",
+        "paused",
+    ] {
         let mut s = ready();
         enter_remote(&mut s);
         s.web_action("buttons_open");
@@ -5170,9 +5168,19 @@ fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
             if code == "paused" {
                 "Restore at startup"
             } else {
-                "Disable at startup"
+                "Disable mapper"
             }
         );
+        if matches!(code, "native" | "python" | "inputhook" | "both") {
+            assert!(menu["title"].as_str().unwrap().ends_with(" detected"));
+            assert_eq!(
+                menu["hint"],
+                "Please uninstall, then come back and disable below"
+            );
+            let tv = s.buttons.snapshot(s.preferences.language, &s.inventory);
+            assert_eq!(tv["title"], menu["title"]);
+            assert_eq!(tv["hint"], menu["hint"]);
+        }
         assert_eq!(menu["rows"][0]["detail"], "z-magic-mapper");
         assert!(!menu.to_string().contains("test-marker"));
         s.navigate(Direction::Right);
@@ -5187,6 +5195,13 @@ fn mapper_startup_change_is_bound_to_a_confirmed_revision_on_both_devices() {
         s.web_action(&pick);
         assert!(s.web_action(&pick).is_empty());
         let confirm = snapshot(&s);
+        assert_eq!(
+            confirm["title"],
+            format!(
+                "{} · z-magic-mapper",
+                menu["rows"][0]["title"].as_str().unwrap()
+            )
+        );
         assert_eq!(confirm["rows"][0]["title"], "Cancel");
         assert_eq!(confirm["rows"][1]["title"], "Confirm");
         assert_eq!(
@@ -5377,7 +5392,24 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert_eq!(s.focus, before);
     let tv = s.buttons.snapshot(s.preferences.language, &s.inventory);
     assert_eq!(tv["root"], false);
-    assert_eq!(tv["rows"][4]["title"], "Long press");
+    for (i, (label, detail)) in [
+        ("Basic", "Open apps, play media or remap buttons"),
+        ("Picture & screen", "Brightness, energy saving and HDR"),
+        (
+            "Devices & automation",
+            "Control devices or trigger automations",
+        ),
+        ("Experimental", "HDMI-CEC and Bluetooth"),
+        ("Long press", "Hold for over 1 second"),
+        ("Double press", "Press twice within 0.3 seconds"),
+        ("App rules", "Set different actions per app"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(tv["rows"][i]["title"], label);
+        assert_eq!(tv["rows"][i]["detail"], detail);
+    }
     assert_eq!(tv["rows"][4]["group"], true);
     assert_eq!(tv["rows"][5]["group"], false);
     let controls = controls(&s);
@@ -5532,7 +5564,7 @@ fn inactive_mapper_only_offers_to_disable_lumas_own_startup() {
         assert!(!menu.to_string().contains("Settings"));
         let rows = menu["rows"].as_array().unwrap();
         assert!(rows.iter().any(|r| r["title"] == "Start mapper"));
-        let disable = rows.iter().position(|r| r["title"] == "Disable at startup");
+        let disable = rows.iter().position(|r| r["title"] == "Disable mapper");
         assert_eq!(disable.is_some(), owned);
         assert_eq!(
             menu["rows"],
@@ -5880,10 +5912,13 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
         "Basic"
     );
     navigate(&mut m, Direction::Right);
-    assert!(
-        crate::button_mapper::heading(&m, language)
-            .0
-            .ends_with("Basic")
+    let (title, hint) = crate::button_mapper::heading(&m, language);
+    assert!(title.ends_with("Basic"));
+    assert_eq!(hint, "Open apps, play media or remap buttons");
+    let german = crate::i18n::Language::De;
+    assert_eq!(
+        crate::button_mapper::heading(&m, german).1,
+        german.t("mapperBasicHelp")
     );
     assert!(matches!(&m.rows()[0].op,Op::Choose(id) if id=="disabled"));
     navigate(&mut m, Direction::Right);

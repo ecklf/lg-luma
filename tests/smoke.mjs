@@ -482,9 +482,16 @@ try {
   const conflict = await scenario('remote-conflict', remoteButton, [], 90, {
     LUMA_TEST_MAPPER: 'native',
   });
-  assert.ok(conflict.ui_text.some((line) => line.startsWith('Uninstall Magic Mapper,')));
-  assert.ok(conflict.ui_text.includes('Disable at startup'));
-  assert.ok(conflict.ui_text.includes('Check again'));
+  const conflictRows = [
+    'Magic Mapper detected',
+    'Please uninstall, then come back and disable below',
+    'Disable mapper',
+    'Check again',
+  ];
+  assert.deepEqual(
+    conflict.ui_text.filter((line) => conflictRows.includes(line)),
+    conflictRows,
+  );
   const paused = await scenario('remote-paused', `${remoteButton},enter,down,enter`, [], 110, {
     LUMA_TEST_MAPPER: 'inputhook',
   });
@@ -541,6 +548,8 @@ try {
   assert.ok(blue.ui_text.some((line) => line.includes('401')));
   assert.ok(blue.ui_text.some((line) => line.includes('Blue')));
   assert.ok(blue.ui_text.includes('Basic'));
+  assert.ok(blue.ui_text.includes('Open apps, play media or remap buttons'));
+  assert.ok(blue.ui_text.includes('Press twice within 0.3 seconds'));
   const copy = await scenario(
     'button-mapper-copy',
     `${buttonMapper},enter,button:red,right,right,down,down,right,enter,button:green`,

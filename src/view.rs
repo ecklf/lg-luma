@@ -3291,9 +3291,8 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     if !listening && !title.is_empty() {
         line(out, &title, 164., 26.);
     }
-    let startup_first = crate::button_mapper::startup_first(m) && title.is_empty();
     if !hint.is_empty() {
-        line(out, &hint, if startup_first { 244.8 } else { 201. }, 20.);
+        line(out, &hint, 201., 20.);
     }
     if !listening && !show_rows(m) {
         if root {
@@ -3344,7 +3343,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
     let pitch = if root { 80. } else { 72. };
-    let mut y = if listening || startup_first || (title.is_empty() && hint.is_empty()) {
+    let mut y = if listening || (title.is_empty() && hint.is_empty()) {
         164.8
     } else if hint.is_empty() {
         230.
@@ -3384,9 +3383,6 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         crate::button_mapper::visible_rows(m).filter(|&i| i < pinned || window.contains(&i))
     {
         let item = &m.rows()[index];
-        if startup_first && index == 1 {
-            y += 56.;
-        }
         if pinned > 0 && index == pinned + start
             || (index > start && crate::button_mapper::group_start(m, index))
         {
