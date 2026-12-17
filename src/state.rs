@@ -1897,7 +1897,7 @@ impl State {
         if let Target::Choice(i) = self.focus {
             if let Some(k) = &mut m.keyboard {
                 k.focus = i.min(k.keys().len() - 1);
-            } else if crate::button_mapper::visible_rows(m).contains(&i)
+            } else if crate::button_mapper::visible_rows(m).any(|index| index == i)
                 && !crate::button_mapper::disabled(m, i)
             {
                 m.select(i);
@@ -2320,25 +2320,27 @@ impl State {
                 return vec![];
             }
             if self.editing_mapper() {
-                if self.focus == Target::Setting(REMOTE_SHORTCUT_ROW) {
-                    match direction {
-                        Direction::Left => return self.back(),
-                        Direction::Right => return self.activate(),
-                        Direction::Down if self.buttons.model.as_ref().is_some_and(|m| !m.busy) => {
-                            self.focus = Target::Choice(0);
-                            self.dirty = true;
-                        }
-                        _ => {}
-                    }
-                    return vec![];
-                }
-                if self.focus == Target::Choice(0)
-                    && matches!(direction, Direction::Up)
-                    && self.buttons.shortcut_visible()
+                if self.buttons.shortcut_visible()
+                    && let Some(m) = &self.buttons.model
                 {
-                    self.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
-                    self.dirty = true;
-                    return vec![];
+                    let first = Target::Choice(crate::button_mapper::first_row(m));
+                    if self.focus == Target::Setting(REMOTE_SHORTCUT_ROW) {
+                        match direction {
+                            Direction::Left => return self.back(),
+                            Direction::Right => return self.activate(),
+                            Direction::Down if !m.busy => {
+                                self.focus = first;
+                                self.dirty = true;
+                            }
+                            _ => {}
+                        }
+                        return vec![];
+                    }
+                    if self.focus == first && matches!(direction, Direction::Up) {
+                        self.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
+                        self.dirty = true;
+                        return vec![];
+                    }
                 }
                 if matches!(self.focus, Target::Choice(_)) {
                     return self.button_input(|m| crate::button_mapper::navigate(m, direction));

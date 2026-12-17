@@ -1171,8 +1171,10 @@ test('remote button labels cover all TV languages', async () => {
     'tvInput',
     'checkAgain',
     'mapperUninstall',
+    'mapperRestartRequired',
     'mapperSession',
     'mapperBlocked',
+    'mapperUnchanged',
     'mapperPause',
     'shortcutConflict',
     'shortcutBlocked',
@@ -1290,12 +1292,20 @@ test('Remote only shows controls for the current setup state and groups gestures
   conflict[0].children[0].listeners.click();
   await context.queue;
   assert.equal(calls[0].body.action, 'buttons_12_pick_0');
-  system.button_mapper.rows[0].disabled = true;
+  system.button_mapper = {
+    ...root,
+    title: 'LG Input Hook · Restart required',
+    hint: 'Fully restart the TV to clear this session.',
+    rows: [{ title: 'Disable at startup', disabled: true }, { title: 'Check again' }],
+  };
   const restart = rows();
-  assert.equal(restart[0].children[0].disabled, true);
-  restart[2].children[0].listeners.click();
+  assert.equal(restart[0].children.length, 1);
+  assert.equal(restart[0].children[0].textContent, system.button_mapper.title);
+  assert.equal(restart[1].textContent, system.button_mapper.hint);
+  assert.equal(restart[2].children[0].disabled, true);
+  restart[3].children[0].listeners.click();
   await context.queue;
-  assert.equal(restart[0].children[0].disabled, true);
+  assert.equal(restart[2].children[0].disabled, true);
   assert.equal(calls[1].body.action, 'buttons_12_pick_1');
   system.button_mapper = {
     ...root,
@@ -1328,8 +1338,15 @@ test('Remote only shows controls for the current setup state and groups gestures
   assert.equal(dialog.open, false);
   assert.equal(rows()[0].children.length, 2);
   assert.equal(rows()[1].children[0].children[0].textContent, 'Magic Remote pointer');
-  system.button_mapper = { ...root, shortcut: true };
-  assert.equal(rows()[0], shortcut);
+  system.button_mapper = {
+    ...root,
+    shortcut: true,
+    rows: [{ title: 'Map Button' }, { title: 'Settings' }],
+  };
+  const running = rows();
+  assert.equal(running[0], shortcut);
+  assert.equal(running[1].children[0].children[0].textContent, 'Map Button');
+  assert.equal(running[2].children[0].children[0].textContent, 'Settings');
   context.document.activeElement = { closest: () => true };
   context.call = async () => ({ ...context.state, system: { ...system, shortcut: 'off' } });
   poll();

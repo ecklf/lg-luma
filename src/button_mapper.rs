@@ -226,7 +226,7 @@ impl Session {
         json!({
             "title": title, "hint": hint, "message": if field.is_some() { m.error.as_str() } else { "" },
             "listening": self.listening(),
-            "startupFirst": startup_first(m), "root": !self.nested(), "shortcut": self.shortcut_visible(),
+            "startupFirst": startup_first(m) && title.is_empty(), "root": !self.nested(), "shortcut": self.shortcut_visible(),
             "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
         })
     }
@@ -494,41 +494,57 @@ pub fn back(m: &mut Model) {
     }
 }
 
-// The runtime pins Settings and the primary action at indices 0 and 1.
-// Keep those indices for navigation, but only expose usable rows on either device.
-pub fn visible_rows(m: &Model) -> std::ops::Range<usize> {
-    if !m.panels.is_empty() || !m.status["conflict"].is_null() || (m.installed() && m.running()) {
-        0..m.rows().len()
+// Keep the runtime's indices for saved edits and focus. Both interfaces use
+// the same display order, with Settings after Map Button and any saved keys.
+pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
+    let (rows, last) = if !m.panels.is_empty() || !m.status["conflict"].is_null() {
+        (0..m.rows().len(), None)
+    } else if m.installed() && m.running() {
+        (1..m.main.len(), Some(0))
     } else if m.installed() && m.status["lumaStartup"] == true {
-        0..2
+        (0..2, None)
     } else {
-        1..2
-    }
+        (1..2, None)
+    };
+    rows.chain(last)
 }
 
 pub fn first_row(m: &Model) -> usize {
-    if disabled(m, 0) {
-        1
-    } else {
-        visible_rows(m).start
-    }
+    visible_rows(m).find(|&i| !disabled(m, i)).unwrap_or(0)
 }
 
-fn conflict_hint(status: &str, language: Language) -> String {
+fn conflict_heading(status: &str, language: Language) -> (String, String) {
     let app = match status {
         "native" => "Magic Mapper",
         "python" | "live-python" => "Magic Mapper (Python)",
         "inputhook" | "live-inputhook" => "LG Input Hook",
         "both" | "live-both" => "Magic Mapper (Python) + LG Input Hook",
-        "paused" => return language.t("mapperPausedRestart").into(),
-        _ => return language.t("mapperBlocked").into(),
+        "paused" => {
+            return (
+                language.t("mapperRestartRequired").into(),
+                language.t("mapperPausedRestart").into(),
+            );
+        }
+        _ => {
+            return (
+                language.t("mapperBlocked").into(),
+                language.t("mapperUnchanged").into(),
+            );
+        }
     };
     if status.starts_with("live-") {
-        return format!("{app} · {}", language.t("mapperSession"));
+        return (
+            format!("{app} · {}", language.t("mapperRestartRequired")),
+            language.t("mapperSession").into(),
+        );
     }
-    language.format(
-        "mapperUninstall",
-        &[("app", app), ("action", language.t("mapperSetup"))],
+    // An installed mapper keeps its uninstall instructions under the startup action.
+    (
+        String::new(),
+        language.format(
+            "mapperUninstall",
+            &[("app", app), ("action", language.t("mapperSetup"))],
+        ),
     )
 }
 
@@ -559,11 +575,10 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         };
         return (title, p.hint.clone());
     }
-    let hint = m.status["conflict"]
+    m.status["conflict"]
         .as_str()
-        .map(|code| conflict_hint(code, l))
-        .unwrap_or_default();
-    (String::new(), hint)
+        .map(|code| conflict_heading(code, l))
+        .unwrap_or_default()
 }
 
 pub fn label(l: Language, s: &str) -> String {
@@ -686,8 +701,18 @@ pub fn navigate(model: &mut Model, direction: crate::state::Direction) {
     let row = model.rows().get(model.selection());
     let editing = model.keyboard.is_some() || row.is_some_and(adjustable);
     match direction {
-        Direction::Up if !editing && model.selection() == first_row(model) => {}
-        Direction::Down if !editing && model.selection() + 1 == visible_rows(model).end => {}
+        Direction::Up | Direction::Down if !editing => {
+            let current = model.selection();
+            let rows = visible_rows(model).filter(|&i| !disabled(model, i));
+            let next = if matches!(direction, Direction::Up) {
+                rows.take_while(|&i| i != current).last()
+            } else {
+                rows.skip_while(|&i| i != current).nth(1)
+            };
+            if let Some(index) = next {
+                model.select(index);
+            }
+        }
         Direction::Up => model.move_focus(0, -1),
         Direction::Down => model.move_focus(0, 1),
         Direction::Left if editing => model.move_focus(-1, 0),

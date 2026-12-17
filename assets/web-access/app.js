@@ -1036,16 +1036,16 @@ function buttonMapperSection() {
     return node;
   }
   const rows = [];
-  if (!panel.root) {
+  if (!panel.root || panel.title) {
     const header = create('div', 'mapper-header');
-    header.append(button(strings.back, 'back'));
+    if (!panel.root) header.append(button(strings.back, 'back'));
     if (panel.title) {
       const heading = create('h3', '', panel.title);
       heading.tabIndex = -1;
       heading.id = 'mapper-heading';
       header.append(heading);
     }
-    header.append(button(labels.close, 'close'));
+    if (!panel.root) header.append(button(labels.close, 'close'));
     rows.push(header);
   }
   if (panel.hint && !panel.startupFirst) rows.push(create('p', 'hint', panel.hint));

@@ -4966,7 +4966,7 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
                 && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
     )));
     state.navigate(Direction::Down);
-    assert_eq!(state.focus, Target::Choice(0));
+    assert_eq!(state.focus, Target::Choice(1));
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
     state.activate();
@@ -5054,24 +5054,25 @@ fn enter_remote(s: &mut State) {
 }
 
 fn select_mapper_action(s: &mut State) {
-    for _ in 0..2 {
-        s.navigate(Direction::Down);
-    }
+    s.navigate(Direction::Down);
     assert_eq!(s.focus, Target::Choice(1));
 }
 
 #[test]
 fn mapper_conflict_without_a_script_skips_the_disabled_action() {
     use magic_mapper_runtime::editor::Request;
-    for (code, app) in [
+    for (code, expected) in [
         ("native", "Magic Mapper"),
         ("python", "Magic Mapper (Python)"),
         ("inputhook", "LG Input Hook"),
         ("both", "Magic Mapper (Python) + LG Input Hook"),
-        ("live-inputhook", "Fully restart"),
-        ("live-python", "Fully restart"),
-        ("live-both", "Fully restart"),
-        ("paused", "Fully restart"),
+        ("live-inputhook", "LG Input Hook · Restart required"),
+        ("live-python", "Magic Mapper (Python) · Restart required"),
+        (
+            "live-both",
+            "Magic Mapper (Python) + LG Input Hook · Restart required",
+        ),
+        ("paused", "Restart required"),
         ("blocked", "Unknown startup script"),
     ] {
         let mut s = ready();
@@ -5083,17 +5084,39 @@ fn mapper_conflict_without_a_script_skips_the_disabled_action() {
         let job = s.web_buttons.take(true).unwrap();
         s.button_reply(job, Ok(reply));
         let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+        let title = menu["title"].as_str().unwrap();
         let hint = menu["hint"].as_str().unwrap();
-        assert!(hint.contains(app));
-        if matches!(code, "native" | "python" | "inputhook" | "both") {
-            assert!(hint.contains("Uninstall") && hint.contains("Set up mapper"));
-        }
-        assert!(
-            scene(&s)
-                .draw
+        let page = scene(&s);
+        let text_y = |prefix: &str| {
+            page.draw
                 .iter()
-                .any(|d| matches!(d, crate::renderer::Draw::Text(t,..) if t == hint))
-        );
+                .find_map(|draw| match draw {
+                    crate::renderer::Draw::Text(t, rect, ..) if t.starts_with(prefix) => {
+                        Some(rect.y)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let startup = text_y("Disable at startup");
+        if matches!(code, "native" | "python" | "inputhook" | "both") {
+            assert!(
+                hint.contains(expected)
+                    && hint.contains("Uninstall")
+                    && hint.contains("Set up mapper")
+            );
+            assert_eq!(menu["startupFirst"], true);
+            assert!(startup < text_y(hint));
+        } else {
+            assert_eq!(menu["startupFirst"], false);
+            assert_eq!(title, expected);
+            if code == "blocked" {
+                assert_eq!(hint, "Nothing changed.");
+            } else {
+                assert!(hint.contains("Fully restart"));
+            }
+            assert!(text_y(title) < text_y(hint) && text_y(hint) < startup);
+        }
         assert_eq!(menu["shortcut"], false);
         assert_eq!(menu["rows"].as_array().unwrap().len(), 2);
         assert_eq!(menu["rows"][0]["title"], "Disable at startup");
@@ -5223,7 +5246,7 @@ fn mapper_stop_returns_to_setup_and_invalidates_the_other_picker() {
     }
     s.activate();
     assert_eq!(s.subpage, Some(crate::state::Subpage::RemoteShortcut));
-    for i in [0, 2] {
+    for i in [1, 2] {
         let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
         assert_eq!(
             s.web_action(&format!("buttons_{}_pick_{i}", menu["revision"])),
@@ -5378,9 +5401,11 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     s.button_reply(job, reply);
     let snapshot = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
     assert_eq!(snapshot["root"], true);
-    assert_eq!(snapshot["rows"][1]["title"], "Map Button");
+    assert_eq!(snapshot["rows"][0]["title"], "Map Button");
+    assert_eq!(snapshot["rows"][1]["title"], "Settings");
     let command = format!("buttons_{}_pick_0", snapshot["revision"]);
     assert_eq!(s.web_action(&command), vec![Effect::ButtonMapper(true)]);
+    assert!(s.web_buttons.listening());
     assert!(s.web_action(&command).is_empty());
     assert_eq!(s.buttons.snapshot(s.preferences.language, &s.inventory), tv);
     s.back();
@@ -5536,7 +5561,7 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
         Ok(json!({"status":{"installed":true,"active":true,"config":{}}})),
     );
     select_mapper_action(&mut s);
-    for d in [Direction::Up, Direction::Right] {
+    for d in [Direction::Down, Direction::Right] {
         s.direction(d, &controls(&s));
     }
     let check = |menu: serde_json::Value| {
@@ -5596,7 +5621,8 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
     complete(session, &mut preview);
     let menu = snapshot(session);
     assert_eq!(menu["shortcut"], true);
-    assert!(session.command(&format!("buttons_{}_pick_0", menu["revision"])));
+    assert_eq!(menu["rows"][1]["title"], "Settings");
+    assert!(session.command(&format!("buttons_{}_pick_1", menu["revision"])));
     check(snapshot(session));
     let menu = snapshot(session);
     assert_eq!(menu["rows"][0]["detail"], "On");
@@ -5658,7 +5684,11 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
             job,
             Ok(json!({"status":{"installed":true,"active":true,"config":{"red":binding}}}))
         ));
-        pick(&mut session, 2);
+        let menu = snapshot(&session);
+        assert_eq!(menu["rows"][0]["title"], "Map Button");
+        assert_eq!(menu["rows"][1]["title"], "Red");
+        assert_eq!(menu["rows"][2]["title"], "Settings");
+        pick(&mut session, 1);
         session
     };
     let short = json!({"function":"press_button","inputs":{"button":"green"}});
@@ -5720,7 +5750,7 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     assert_eq!(menu["rows"][1]["detail"], "Opens Netflix");
     assert_eq!(menu["rows"].as_array().unwrap().len(), 4);
     assert!(session.command(&format!("buttons_{}_back", menu["revision"])));
-    pick(&mut session, 1);
+    pick(&mut session, 0);
     let discover = session.take(true).unwrap();
     assert!(session.complete(
         discover,
@@ -5751,6 +5781,47 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
             .unwrap()
             .ends_with("App rules")
     );
+}
+
+#[test]
+fn button_mapper_settings_stay_last_when_saved_keys_scroll() {
+    use magic_mapper_runtime::editor::HOME_ROWS;
+    let mut s = ready();
+    enter_remote(&mut s);
+    let job = s.buttons.take(false).unwrap();
+    let config: serde_json::Value = (0..10)
+        .map(|i| (i.to_string(), json!("disabled")))
+        .collect();
+    s.button_reply(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true,"config":config}})),
+    );
+    select_mapper_action(&mut s);
+    for index in 2..12 {
+        s.navigate(Direction::Down);
+        assert_eq!(s.focus, Target::Choice(index));
+    }
+    let visible = |state: &State| {
+        controls(state)
+            .into_iter()
+            .filter_map(|control| match control.target {
+                Target::Choice(i) => Some(i),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let last_page: Vec<_> = std::iter::once(1)
+        .chain(12 - HOME_ROWS..12)
+        .chain([0])
+        .collect();
+    assert_eq!(visible(&s), last_page);
+    for _ in 0..2 {
+        s.navigate(Direction::Down);
+        assert_eq!(s.focus, Target::Choice(0));
+        assert_eq!(visible(&s), last_page);
+    }
+    s.navigate(Direction::Up);
+    assert_eq!(s.focus, Target::Choice(11));
 }
 
 #[test]

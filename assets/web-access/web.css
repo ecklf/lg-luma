@@ -1464,6 +1464,11 @@ select {
   font-weight: 600;
   text-align: center;
 }
+.mapper-header h3:only-child {
+  grid-column: 1 / -1;
+  margin: 0 6px;
+  text-align: left;
+}
 #button-mapper .pill-button {
   min-height: 44px;
 }

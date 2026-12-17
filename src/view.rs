@@ -3291,7 +3291,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     if !listening && !title.is_empty() {
         line(out, &title, 164., 26.);
     }
-    let startup_first = crate::button_mapper::startup_first(m);
+    let startup_first = crate::button_mapper::startup_first(m) && title.is_empty();
     if !hint.is_empty() {
         line(out, &hint, if startup_first { 244.8 } else { 201. }, 20.);
     }
@@ -3344,7 +3344,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
     let pitch = if root { 80. } else { 72. };
-    let mut y = if root || (title.is_empty() && hint.is_empty()) {
+    let mut y = if listening || startup_first || (title.is_empty() && hint.is_empty()) {
         164.8
     } else if hint.is_empty() {
         230.
@@ -3369,8 +3369,20 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .draw(out, state, assets);
         y += pitch;
     }
-    let rows = crate::button_mapper::visible_rows(m);
-    for index in (rows.start..pinned).chain((pinned + start..rows.end).take(count)) {
+    // The runtime scrolls back to the first key when selecting Settings (index 0).
+    // Keep the last keys in view when navigating down to the footer instead.
+    let start = if root
+        && m.focus == 0
+        && matches!(m.main[0].op, magic_mapper_runtime::editor::Op::Settings)
+    {
+        m.main.len().saturating_sub(pinned + count)
+    } else {
+        start
+    };
+    let window = pinned + start..pinned + start + count;
+    for index in
+        crate::button_mapper::visible_rows(m).filter(|&i| i < pinned || window.contains(&i))
+    {
         let item = &m.rows()[index];
         if startup_first && index == 1 {
             y += 56.;
