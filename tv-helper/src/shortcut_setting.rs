@@ -835,6 +835,129 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn mapper_busy_runtime_does_not_leave_a_restart_requirement() {
+        let host = preview("shared-busy");
+        host.put("/proc/sys/kernel/random/boot_id", "boot-1");
+        let hook = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        host.put(hook, "/usr/bin/python3 -u /home/root/magic_mapper.py");
+        let status = || ok(&host, json!("Status"))["status"].clone();
+        let digest = status()["startup"]["digest"].clone();
+        assert!(digest.is_string());
+        let lock = File::open(path(&host, STATE)).unwrap();
+        lock.try_lock().unwrap();
+        assert_eq!(request(&host, json!({"startup":digest}))["ok"], false);
+        drop(lock);
+        assert!(system::exists(&host, hook));
+        system::remove(&host, hook).unwrap();
+        assert!(status()["conflict"].is_null());
+        assert_eq!(setting(&host, "diagnose").unwrap(), reply("clear"));
+    }
+
+    #[test]
+    fn mapper_second_pause_cannot_displace_a_shared_backup() {
+        let host = preview("shared-second");
+        host.put("/proc/sys/kernel/random/boot_id", "boot-1");
+        let hook = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        let input = "/var/lib/webosbrew/init.d/inputhook";
+        let script = "/usr/bin/python3 -u /home/root/magic_mapper.py";
+        host.put(hook, script);
+        let action = || ok(&host, json!("Status"))["status"]["startup"].clone();
+        ok(&host, json!({"startup":action()["digest"]}));
+        let restore = action()["digest"].clone();
+        host.put("/proc/sys/kernel/random/boot_id", "boot-2");
+        host.put(
+            input,
+            r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
+        );
+        assert!(action().is_null());
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
+        host.put(MAPPER_HOOK, "#!/bin/sh\n# another script");
+        assert!(action().is_null());
+        system::remove(&host, MAPPER_HOOK).unwrap();
+        system::remove(&host, input).unwrap();
+        ok(&host, json!({"startup":restore}));
+        assert_eq!(text(&host, hook).unwrap().as_deref(), Some(script));
+    }
+
+    #[test]
+    fn mapper_releases_stale_pause_after_external_restore_and_reboot() {
+        use std::os::unix::fs::PermissionsExt;
+        let host = preview("shared-external");
+        let boot = "/proc/sys/kernel/random/boot_id";
+        host.put(boot, "boot-1");
+        let hook = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        host.put(hook, "/usr/bin/python3 -u /home/root/magic_mapper.py");
+        let action = || ok(&host, json!("Status"))["status"]["startup"].clone();
+        ok(&host, json!({"startup":action()["digest"]}));
+
+        // Another controller restores the script, then its installer removes it.
+        let runtime = mapper::connect(&host).unwrap();
+        runtime
+            .change_startup(action()["digest"].as_str().unwrap())
+            .unwrap();
+        system::remove(&host, hook).unwrap();
+        host.put(
+            "/var/lib/webosbrew/init.d/inputhook",
+            r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
+        );
+        assert!(action().is_null());
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
+        host.put(boot, "boot-2");
+        let dir = path(&host, STATE).join("paused-startup");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(action()["files"], "inputhook");
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("paused"));
+        assert_eq!(setting(&host, "restore").unwrap(), reply("inputhook"));
+    }
+
+    #[test]
+    fn mapper_shared_pause_keeps_the_restart_gate_and_supports_cli_restore() {
+        let host = preview("shared-pause");
+        let boot = "/proc/sys/kernel/random/boot_id";
+        host.put(boot, "boot-1");
+        let hook = "/var/lib/webosbrew/init.d/inputhook";
+        let script =
+            r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#;
+        host.put(hook, script);
+        let status = || ok(&host, json!("Status"))["status"].clone();
+        let digest = status()["startup"]["digest"].clone();
+        ok(&host, json!({"startup":digest}));
+        assert_eq!(status()["conflict"], "paused");
+        assert_eq!(setting(&host, "diagnose").unwrap(), reply("paused"));
+        assert_eq!(request(&host, json!("Start"))["ok"], false);
+        assert!(path(&host, STATE).join("paused-startup").is_dir());
+        assert!(!system::exists(&host, hook));
+        let restore = status()["startup"]["digest"].clone();
+        assert!(restore.is_string());
+        host.put(boot, "boot-2");
+        assert_eq!(status()["installed"], false);
+        host.put(HOOK, "other launcher");
+        assert_eq!(request(&host, json!({"startup":restore}))["ok"], false);
+        assert_eq!(setting(&host, "restore").unwrap(), reply("inuse"));
+        system::remove(&host, HOOK).unwrap();
+        assert_eq!(setting(&host, "restore").unwrap(), reply("inputhook"));
+        assert_eq!(text(&host, hook).unwrap().as_deref(), Some(script));
+    }
+
+    #[test]
+    fn mapper_refuses_unsafe_shared_scripts_without_falling_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let host = preview("unsafe-shared");
+        host.put("/proc/sys/kernel/random/boot_id", "boot-1");
+        let hook = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        host.put(hook, "/usr/bin/python3 -u /home/root/magic_mapper.py");
+        let action = || ok(&host, json!("Status"))["status"]["startup"].clone();
+        let digest = action()["digest"].clone();
+        assert!(digest.is_string());
+        fs::set_permissions(path(&host, hook), fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(action().is_null());
+        assert_eq!(request(&host, json!({"startup":digest}))["ok"], false);
+        assert!(system::exists(&host, hook));
+    }
+
+    #[test]
     fn mapper_startup_restores_known_hooks_and_rejects_missing_or_linked_files() {
         let host = preview("startup-known");
         host.put("/proc/sys/kernel/random/boot_id", "boot-1");

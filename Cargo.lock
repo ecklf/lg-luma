@@ -443,9 +443,9 @@ dependencies = [
 
 [[package]]
 name = "magic-mapper-runtime"
-version = "1.1.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4cb00843426c245bea47e5cb2c58c54a86ea83f1e1331d6d76f6f0deb1f8514"
+checksum = "bade419a5ae8fd9ace2bbd0ddf14eb73e8dde30b493bb30cd168d9e58b28039c"
 dependencies = [
  "base64 0.22.1",
  "libc",
