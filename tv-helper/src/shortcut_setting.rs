@@ -996,7 +996,8 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let lock = File::open(path(&host, STATE).join("daemon.lock")).unwrap();
         lock.try_lock().unwrap();
         assert_eq!(request(&host, json!("Start"))["ok"], false);
-        drop(lock);
+        // A concurrent test can fork and retain the descriptor until exec.
+        lock.unlock().unwrap();
         assert!(status()["conflict"].is_null());
         assert_eq!(ok(&host, json!("Install"))["status"]["active"], true);
         ok(&host, json!("Stop"));
