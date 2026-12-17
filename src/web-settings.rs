@@ -565,6 +565,9 @@ const LABELS: &[(&str, &str)] = &[
     ("crypto", "crypto"),
     ("stocks", "stocks"),
     ("marketSymbol", "marketSymbol"),
+    ("stockSearch", "stockSearch"),
+    ("stockSearchFailed", "stockSearchFailed"),
+    ("stockNoResults", "stockNoResults"),
     ("currency", "marketCurrency"),
     ("invalidMarketSymbol", "invalidMarketSymbol"),
 ];

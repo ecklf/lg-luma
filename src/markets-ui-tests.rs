@@ -462,3 +462,81 @@ fn market_trends_have_matching_colored_arrows_and_neutral_zeroes_have_no_arrow()
         );
     }
 }
+
+#[test]
+fn search_cancel_offline_and_back_leave_the_extra_stock_symbol_intact() {
+    let mut state = ready();
+    let kind = HomeWidget::ExtraStocks(0);
+    state.preferences.extra_stocks.push(markets::Settings {
+        symbol: "VOD.L".into(),
+        ..Default::default()
+    });
+    state.open(2);
+    state.focus = Target::ConfigureWidget(kind);
+    state.activate();
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::StockSearch);
+    state.activate();
+    state.text("Berkshire");
+    assert!(state.back().is_empty());
+    assert!(state.stock_search.query.is_empty());
+    state.activate();
+    state.text("Berkshire");
+    state.overlay = Some(Overlay::SystemKeyboard);
+    assert!(state.submit_text_input().is_empty());
+    assert!(state.stock_search.searching);
+    state.stock_search.tick(None);
+    assert!(state.stock_search.failed);
+    assert_eq!(markets::settings(&state.preferences, kind).symbol, "VOD.L");
+    state.back();
+    assert!(state.stock_search.query.is_empty());
+    assert_eq!(state.subpage, None);
+}
+
+#[test]
+fn stock_queries_need_explicit_submission_and_cancel_on_sidebar_navigation() {
+    for pointer in [true, false] {
+        let mut state = ready();
+        state.open(2);
+        state.focus = Target::ConfigureWidget(HomeWidget::Stocks);
+        state.activate();
+        state.focus = Target::StockSearch;
+        state.hardware_keyboard_connected = true;
+        state.activate();
+        state.text("private");
+        state.direction(Direction::Down, &controls(&state));
+        assert!(!state.stock_search.searching);
+        state.focus = Target::StockSearch;
+        state.activate();
+        state.text("unfinished");
+        state.finish_text_input();
+        assert!(state.stock_search.query.is_empty());
+        state.activate();
+        state.text("Apple");
+        state.submit_hardware_text();
+        assert_eq!(state.stock_search.query, "Apple");
+        assert!(state.stock_search.searching);
+        if pointer {
+            state.pointer_focus(Target::Sidebar(0))
+        } else {
+            state.focus(Target::Sidebar(0), &[])
+        }
+        assert!(!state.stock_search.searching);
+        assert!(state.stock_search.query.is_empty());
+    }
+}
+
+#[test]
+fn long_stock_names_leave_room_for_the_exchange() {
+    let mut state = ready();
+    state.open(2);
+    state.focus = Target::ConfigureWidget(HomeWidget::Stocks);
+    state.activate();
+    state.stock_search.query = "Global".into();
+    state.stock_search.results.push(markets::Listing {
+        symbol: "ABC.DE".into(),
+        exchange: "XETRA".into(),
+        name: "W".repeat(100),
+    });
+    assert!(scene(&state).draw.iter().any(|d|matches!(d, Draw::Text(label,..) if label.starts_with("ABC.DE · ") && label.ends_with("… · XETRA"))));
+}

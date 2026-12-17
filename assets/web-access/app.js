@@ -36,8 +36,10 @@ function connectionStatus(lost) {
 
 class PairingNeeded extends Error {}
 
-async function call(route, body) {
+async function call(route, body, signal) {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const response = await fetch(route, {
@@ -51,12 +53,14 @@ async function call(route, body) {
       signal: controller.signal,
     });
     const result = await response.json().catch(() => ({}));
+    if (signal?.aborted) return;
     connectionStatus(false);
     // Only the server's flag; the strings themselves have a "pair" label.
     if (result.pair === true) throw new PairingNeeded(result.error);
     if (!response.ok) throw new Error(result.error || strings.offline);
     return result;
   } catch (error) {
+    if (signal?.aborted) return;
     if (error instanceof PairingNeeded) throw error;
     if (error.name === 'AbortError' || error instanceof TypeError) {
       connectionStatus(true);
@@ -64,6 +68,7 @@ async function call(route, body) {
     }
     throw error;
   } finally {
+    signal?.removeEventListener('abort', cancel);
     clearTimeout(timeout);
   }
 }
@@ -360,7 +365,9 @@ function showRemote() {
   screen.title = remoteOpen && previewEnabled && previewOnScreen ? (strings.tapHint ?? '') : '';
 }
 
+let cancelStockSearch;
 function openPage(remote) {
+  cancelStockSearch?.();
   remoteOpen = remote;
   closeInputs();
   closeRemoteDialogs();
@@ -2143,6 +2150,67 @@ function weatherRows(entry) {
   ];
 }
 
+function stockSearch(entry, send) {
+  const l = state.labels;
+  const form = create('form', 'row stacked');
+  const field = create('input', 'text-field');
+  field.type = 'search';
+  field.name = 'stock-query';
+  field.autocomplete = 'off';
+  field.enterKeyHint = 'search';
+  field.maxLength = 40;
+  field.placeholder = 'Apple, AAPL…';
+  field.setAttribute('aria-label', l.stockSearch);
+  const go = create('button', 'pill-button strong', l.stockSearch);
+  go.type = 'submit';
+  const results = create('div', 'stock-results');
+  results.setAttribute('aria-live', 'polite');
+  form.append(field, go);
+  let current;
+  const cancel = () => {
+    current?.abort();
+    current = undefined;
+    results.replaceChildren();
+    if (cancelStockSearch === cancel) cancelStockSearch = undefined;
+  };
+  field.addEventListener('input', cancel);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    cancelStockSearch?.();
+    const query = field.value.trim();
+    if (!query) {
+      field.focus();
+      return;
+    }
+    const request = new AbortController();
+    current = request;
+    cancelStockSearch = cancel;
+    results.replaceChildren(create('p', 'hint', l.searching));
+    try {
+      const reply = await call('api/stocks', { query }, request.signal);
+      if (request.signal.aborted) return;
+      results.replaceChildren();
+      if (!reply.results.length) results.append(create('p', 'hint', l.stockNoResults));
+      for (const { symbol, name, exchange } of reply.results) {
+        const option = create('button', 'row place');
+        option.type = 'button';
+        option.append(title([symbol, name].filter(Boolean).join(' · ')));
+        if (exchange) option.append(create('span', 'muted', exchange));
+        option.addEventListener('click', () => {
+          cancel();
+          send(symbol, entry.market.currency);
+        });
+        results.append(option);
+      }
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (error instanceof PairingNeeded) return startPairing(error.message);
+      results.replaceChildren(create('p', 'hint', l.stockSearchFailed));
+    }
+  });
+  return [form, results];
+}
+
 // A crypto or stocks widget: its symbol (checked by the TV) and currency.
 function marketRows(entry) {
   const l = state.labels;
@@ -2164,6 +2232,7 @@ function marketRows(entry) {
   });
   field.addEventListener('keydown', (event) => event.key === 'Enter' && field.blur());
   row.append(title(l.marketSymbol), field);
+  if (widgetKind(entry.widget) === 'stocks') return [row, ...stockSearch(entry, send)];
   return [
     row,
     choiceControl(
@@ -2502,6 +2571,7 @@ function renderCategories(all) {
 }
 
 function render() {
+  cancelStockSearch?.();
   if (showMapperPrompt()) return;
   const all = sections();
   if (!Object.hasOwn(all, tab)) tab = 'general';
@@ -2590,6 +2660,7 @@ function changeMany(values) {
 /* ---------- Pairing ---------- */
 
 function startPairing(note = '') {
+  cancelStockSearch?.();
   const mapperField = element('mapper-field');
   if (mapperField) mapperField.value = '';
   state = undefined;
@@ -2684,6 +2755,7 @@ document.addEventListener('visibilitychange', () => {
   else if (!nativePip?.active) stopPreview();
 });
 window.addEventListener('pagehide', stopPreview);
+window.addEventListener('pagehide', () => cancelStockSearch?.());
 
 async function start() {
   try {

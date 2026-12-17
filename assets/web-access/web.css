@@ -1435,6 +1435,18 @@ select {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
+.stock-results {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.stock-results:empty {
+  display: none;
+}
+.stock-results .place {
+  width: 100%;
+  min-height: 44px;
+}
 .row.place {
   justify-items: start;
   gap: 2px;
