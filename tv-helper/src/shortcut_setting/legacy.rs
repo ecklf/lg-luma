@@ -23,45 +23,6 @@ const NAMES: [&str; 5] = [
     "inputhook",
 ];
 
-fn owned(name: &str, script: &str) -> bool {
-    let has = |line: &str| script.lines().any(|s| s.trim() == line);
-    match name {
-        "inputhook" => {
-            has(r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#)
-        }
-        "start_magic_mapper" => {
-            (has("SCRIPT=/home/root/magic_mapper.py")
-                && has(r#""$PYTHON" -u "$SCRIPT" &"#)
-                && has(r#"nohup "$0" run >> "$LOG" 2>&1 &"#))
-                || script.lines().map(str::trim).any(|line| {
-                    let mut args = line
-                        .strip_prefix("nohup ")
-                        .unwrap_or(line)
-                        .split_whitespace();
-                    matches!(args.next(), Some("/usr/bin/python" | "/usr/bin/python3"))
-                        && args.find(|s| *s != "-u") == Some("/home/root/magic_mapper.py")
-                })
-        }
-        CURRENT => {
-            has(&format!(
-                "APP_DIR=/media/developer/apps/usr/palm/applications/{MAPPER}"
-            )) && has("STATE_DIR=/var/lib/webosbrew/magic-mapper")
-                && has(r#"if [ ! -f "$APP_DIR/runtime/mapperctl.py" ]; then"#)
-                && has(r#"/bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1"#)
-        }
-        "50-magic-mapper" | "70-magic-mapper" => {
-            has(&format!(
-                "APP_DIR=/media/developer/apps/usr/palm/applications/{MAPPER}"
-            )) && script.lines().any(|line| {
-                !line.trim_start().starts_with('#')
-                    && (line.contains(r#""$APP_DIR/runtime/mapperctl.py" start"#)
-                        || line.contains(r#""$APP_DIR/runtime/mapperctl.sh" start"#))
-            })
-        }
-        _ => false,
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Script {
     name: String,
@@ -85,14 +46,15 @@ fn scan(sys: &impl System, dir: &str) -> Result<Vec<Script>> {
         let m = fs::symlink_metadata(path(sys, &file)).map_err(|e| e.to_string())?;
         // The native mapper reuses this filename. Only the Python-specific
         // removal guard and invocation identify the managed legacy version.
-        if name == CURRENT && dir == INIT && !owned(name, &body) {
+        let recognized = magic_mapper_runtime::diagnostics::startup_mapper(name, &body).is_some();
+        if name == CURRENT && dir == INIT && !recognized {
             continue;
         }
         let other = if dir == INIT { PAUSED } else { INIT };
         let twin = format!("{other}/{name}");
         let linked =
             m.nlink() == 2 && super::regular(sys, &twin) && system::same_file(sys, &file, &twin);
-        if !owned(name, &body) || !m.is_file() || (m.nlink() != 1 && !linked) {
+        if !recognized || !m.is_file() || (m.nlink() != 1 && !linked) {
             return Err("Unrecognized startup script".into());
         }
         scripts.push(Script {

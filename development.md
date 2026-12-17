@@ -1800,6 +1800,9 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
+The runtime identifies legacy startup scripts and Python mapper processes. The helper
+checks file ownership, validates any saved scripts and decides whether Luma can start.
+
 `Status` checks remote ownership under the helper lock. An existing native or legacy
 mapper returns a conflict instead of opening its controller. **Check again** requests a
 fresh status after the user uninstalls the other mapper. A session-only conflict requires
