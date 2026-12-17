@@ -90,7 +90,7 @@ fn widget_toolbar_pills_are_fixed_ordered_and_remote_and_pointer_accessible() {
     assert_eq!(state.focus, Target::WidgetReset);
     for language in crate::i18n::Language::ALL {
         state.preferences.language = language;
-        let rendered = scene(&state);
+        let rendered = ltr_scene(&state);
         let reset = rendered.require_control(&Target::WidgetReset);
         let add = rendered.require_control(&Target::WidgetAdd);
         let shortcuts = rendered.require_control(&Target::Widget(2));
@@ -112,7 +112,7 @@ fn widget_toolbar_pills_are_fixed_ordered_and_remote_and_pointer_accessible() {
             );
         }
         state.scroll = 100.;
-        let scrolled = scene(&state);
+        let scrolled = ltr_scene(&state);
         for control in [shortcuts, reset, add] {
             let next = scrolled.require_control(&control.target);
             assert_eq!((next.rect.x, next.rect.y), (control.rect.x, control.rect.y));

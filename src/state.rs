@@ -187,6 +187,9 @@ impl Rect {
     pub fn center(self) -> (f32, f32) {
         (self.x + self.w / 2., self.y + self.h / 2.)
     }
+    pub fn mirror(&mut self) {
+        self.x = 1920. - self.x - self.w;
+    }
     pub fn inset(self, n: f32) -> Self {
         Self::new(self.x + n, self.y + n, self.w - 2. * n, self.h - 2. * n)
     }
@@ -988,6 +991,14 @@ impl State {
         self.dirty = true;
     }
 
+    // Controls are already in screen coordinates; layout viewports are not.
+    fn viewport_contains(&self, mut viewport: Rect, x: f32, y: f32) -> bool {
+        if self.layout_rtl() {
+            viewport.mirror();
+        }
+        viewport.contains(x, y)
+    }
+
     pub fn hit_test(&self, controls: &[Control], x: f32, y: f32) -> Option<Target> {
         controls
             .iter()
@@ -1015,7 +1026,8 @@ impl State {
                 } else {
                     self.content_viewport()
                 };
-                control.rect.contains(x, y) && (!control.scrollable || viewport.contains(x, y))
+                control.rect.contains(x, y)
+                    && (!control.scrollable || self.viewport_contains(viewport, x, y))
             })
             .map(|control| control.target.clone())
     }
@@ -1035,7 +1047,9 @@ impl State {
             && self.subpage == Some(Subpage::Attributions)
             && self.overlay.is_none()
         {
-            if position.is_none_or(|(x, y)| self.attributions_viewport().contains(x, y)) {
+            if position
+                .is_none_or(|(x, y)| self.viewport_contains(self.attributions_viewport(), x, y))
+            {
                 self.scroll_attributions(controls, -y * 90.);
                 self.pointer = true;
             }
@@ -1044,11 +1058,14 @@ impl State {
         let backgrounds =
             self.page == Page::Settings && self.section == 1 && self.subpage.is_none();
         if self.managing_apps()
-            && position.is_some_and(|(x, y)| !self.app_settings_viewport().contains(x, y))
+            && position
+                .is_some_and(|(x, y)| !self.viewport_contains(self.app_settings_viewport(), x, y))
         {
             return false;
         }
-        if backgrounds && position.is_some_and(|(x, y)| !self.backgrounds_viewport().contains(x, y))
+        if backgrounds
+            && position
+                .is_some_and(|(x, y)| !self.viewport_contains(self.backgrounds_viewport(), x, y))
         {
             return false;
         }
@@ -1293,10 +1310,16 @@ impl State {
             if (self.page == Page::Home && matches!(self.focus, Target::App(_)))
                 || matches!(self.focus, Target::DockApp(_))
             {
-                if control.rect.x < HOME_STRIP_LEFT {
-                    self.home_scroll += control.rect.x - HOME_STRIP_LEFT;
-                } else if control.rect.x + control.rect.w > HOME_STRIP_RIGHT {
-                    self.home_scroll += control.rect.x + control.rect.w - HOME_STRIP_RIGHT;
+                // Scroll offsets are measured from the logical start of the strip.
+                let x = if self.layout_rtl() {
+                    1920. - control.rect.x - control.rect.w
+                } else {
+                    control.rect.x
+                };
+                if x < HOME_STRIP_LEFT {
+                    self.home_scroll += x - HOME_STRIP_LEFT;
+                } else if x + control.rect.w > HOME_STRIP_RIGHT {
+                    self.home_scroll += x + control.rect.w - HOME_STRIP_RIGHT;
                 }
             }
             if matches!(
@@ -1539,8 +1562,13 @@ impl State {
         match key {
             "up" => self.direction(Direction::Up, controls),
             "down" => self.direction(Direction::Down, controls),
-            "left" => self.direction(Direction::Left, controls),
-            "right" if !self.remote_page() => self.direction(Direction::Right, controls),
+            // The paired remote may pass through the sidebar, but not enter the TV mapper.
+            "left" if !self.remote_page() || !self.layout_rtl() => {
+                self.direction(Direction::Left, controls)
+            }
+            "right" if !self.remote_page() || self.layout_rtl() => {
+                self.direction(Direction::Right, controls)
+            }
             "ok" if self.web_selectable(&self.focus) => self.activate(),
             "back" => self.back(),
             "home" => self.return_home(),
@@ -1938,6 +1966,11 @@ impl State {
             vec![]
         }
     }
+    /// Whether the scene is mirrored (see view::Scene::mirror).
+    pub fn layout_rtl(&self) -> bool {
+        self.preferences.language.is_rtl()
+    }
+
     pub fn direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
         if self.hardware_editing() {
             use sdl2::keyboard::{Keycode, Mod};
@@ -1957,6 +1990,16 @@ impl State {
                 }
             }
         }
+        // Navigation is defined on the left-to-right layout; a mirrored scene
+        // swaps what Left and Right mean on screen. The Latin on-screen
+        // keyboard keeps its left-to-right keys.
+        let screen_direction = direction;
+        let swap = self.layout_rtl() && !matches!(self.overlay, Some(Overlay::Keyboard));
+        let direction = match direction {
+            Direction::Left if swap => Direction::Right,
+            Direction::Right if swap => Direction::Left,
+            other => other,
+        };
         self.pointer = false;
         self.dirty = true;
         if self.recents_open() {
@@ -2780,7 +2823,8 @@ impl State {
                     return None;
                 }
                 let (cx, cy) = candidate.rect.center();
-                let (primary, cross, overlap) = match direction {
+                // The controls already have their final screen coordinates.
+                let (primary, cross, overlap) = match screen_direction {
                     Direction::Up => (
                         y - cy,
                         (x - cx).abs(),
