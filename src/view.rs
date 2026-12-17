@@ -3453,6 +3453,10 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         return;
     }
 
+    let (pinned, start, count) = m
+        .panels
+        .last()
+        .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
     let pitch = if root { 80. } else { 72. };
     let mut y = if listening || (title.is_empty() && hint.is_empty()) {
         164.8
@@ -3479,29 +3483,19 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .draw(out, state, assets);
         y += pitch;
     }
-    // Keep the shortcut, mapping controls and Settings
-    // pinned while the saved buttons scroll.
-    let mut start = 0;
-    let mut window = 0..m.rows().len();
-    let mut scrolling = window.clone();
-    if let Some(panel) = m.panels.last() {
-        start = panel.start;
-        window = start..start + PANEL_ROWS;
-    } else if let Some(saved) = crate::button_mapper::saved_rows(m) {
-        scrolling = saved;
-        let count = HOME_ROWS;
-        let last = scrolling.len().saturating_sub(count);
-        start = if m.focus == 0 {
-            last
-        } else if scrolling.contains(&m.focus) {
-            m.start.max(m.focus.saturating_sub(1 + count)).min(last)
-        } else {
-            0
-        };
-        window = 2 + start..2 + start + count;
-    }
-    for index in crate::button_mapper::visible_rows(m)
-        .filter(|i| !scrolling.contains(i) || window.contains(i))
+    // The runtime scrolls back to the first key when selecting Settings (index 0).
+    // Keep the last keys in view when navigating down to the footer instead.
+    let start = if root
+        && m.focus == 0
+        && matches!(m.main[0].op, magic_mapper_runtime::editor::Op::Settings)
+    {
+        m.main.len().saturating_sub(pinned + count)
+    } else {
+        start
+    };
+    let window = pinned + start..pinned + start + count;
+    for index in
+        crate::button_mapper::visible_rows(m).filter(|&i| i < pinned || window.contains(&i))
     {
         let item = &m.rows()[index];
         if (root || index > start) && crate::button_mapper::group_start(m, index) {

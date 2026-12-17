@@ -613,20 +613,18 @@ fn editing_app(m: &Model) -> bool {
 fn choose_by_name(m: &mut Model) {
     // Replace the editor opened for OK with the list, leaving OK mappable.
     m.back();
+    // Invoke the runtime's list operation from Map Button so Back returns
+    // there without a second, permanently visible entry.
+    let index = m.focus;
+    let original = std::mem::replace(&mut m.main[index].op, Op::ListButtons(false));
+    m.activate();
+    m.main[index].op = original;
     if let Some(i) = m
-        .main
+        .rows()
         .iter()
-        .position(|r| matches!(r.op, Op::ListButtons(false)))
+        .position(|r| matches!(r.op, Op::Pick("ok", false)))
     {
         m.select(i);
-        m.activate();
-        if let Some(i) = m
-            .rows()
-            .iter()
-            .position(|r| matches!(r.op, Op::Pick("ok", false)))
-        {
-            m.select(i);
-        }
     }
 }
 
@@ -647,14 +645,6 @@ fn adapt_root(m: &mut Model) {
                 .push(row("Disable Luma mapper", Op::Request(Request::Stop)));
         }
         m.select(first_row(m));
-    } else if m.installed()
-        && m.running()
-        && matches!(m.main[0].op, Op::Settings)
-        && saved_rows(m).is_none()
-    {
-        // Append controls after the runtime's saved keys so its selection
-        // after Configure still points at the button that changed.
-        m.main.push(row("Choose by name", Op::ListButtons(false)));
     } else if m.installed() && !m.running() && m.status["lumaStartup"] == true {
         // An inactive mapper has no usable settings. Keep recovery available
         // without making the user start a failed mapper just to disable it.
@@ -720,15 +710,8 @@ pub fn back(m: &mut Model) {
     }
 }
 
-// The runtime pins two controls before the bindings. Luma appends the manual picker.
-pub fn saved_rows(m: &Model) -> Option<std::ops::Range<usize>> {
-    matches!(m.main.last().map(|r| &r.op), Some(Op::ListButtons(false)))
-        .then(|| 2..m.main.len() - 1)
-}
-
 // Both interfaces display the same order. Only saved keys scroll on TV.
 pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
-    let mut controls = None;
     let mut footer = None;
     let mut primary = None;
     let rows = if startup_row(m, 0) {
@@ -747,21 +730,15 @@ pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
         }
     } else if !m.panels.is_empty() || confirming(m) {
         0..m.rows().len()
-    } else if let Some(saved) = saved_rows(m) {
-        let start = saved.end;
-        controls = Some([1, start]);
+    } else if m.installed() && m.running() {
         footer = Some(0);
-        saved
+        1..m.main.len()
     } else if m.installed() && m.status["lumaStartup"] == true {
         0..2
     } else {
         1..2
     };
-    primary
-        .into_iter()
-        .chain(controls.into_iter().flatten())
-        .chain(rows)
-        .chain(footer)
+    primary.into_iter().chain(rows).chain(footer)
 }
 
 pub fn first_row(m: &Model) -> usize {
@@ -976,7 +953,6 @@ pub fn label(l: Language, s: &str) -> String {
         "Restore at startup" => "mapperRestore",
         "Disable Luma mapper" => return format!("Luma · {}", l.t("mapperDisable")),
         "Advanced" => "mapperAdvanced",
-        "Choose by name" => "mapperManual",
         "Open an app" => "mapperOpen",
         "Open an app with parameters" => "mapperParameters",
         "Copy another button" => "mapperCopy",
@@ -991,7 +967,7 @@ pub fn label(l: Language, s: &str) -> String {
         "IR remote input" => "mapperIR",
         "Stop mapper" => "mapperStop",
         "View recent log" => "mapperLogs",
-        "Choose a button by name" => "mapperByName",
+        "Choose a button" | "Choose a button by name" => "mapperByName",
         "Backup and restore" => "mapperBackup",
         "Set up mapper" => "mapperSetup",
         "Start mapper" => "mapperStart",
@@ -1017,7 +993,11 @@ pub fn show_rows(m: &Model) -> bool {
 pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &Row) -> String {
     let id = match &row.op {
         Op::Request(Request::Configure(_)) => {
-            return format!("{} · {}", language.t("webUndo"), row.detail);
+            return format!(
+                "{} · {}",
+                language.t("webUndo"),
+                label(language, &row.detail)
+            );
         }
         Op::App(_) => return row.title.clone(),
         Op::AddRule(id) => id,

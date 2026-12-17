@@ -68,7 +68,7 @@ const remoteCaptures = [
   ['remote-setup', remotePage],
   ['remote-existing', remotePage, 'native'],
   ['remote-running', `${remotePage},enter`],
-  ['remote-settings', `${remotePage},enter,down,down,down,right`],
+  ['remote-settings', `${remotePage},enter,down,down,right`],
   ['remote-listening', `${remotePage},enter,down,enter`],
   ['remote-override', `${remotePage},enter,down,enter,button:blue`],
   ['remote-inactive', remotePage, 'inactive'],

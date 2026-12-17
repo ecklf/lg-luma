@@ -528,7 +528,7 @@ try {
     mapper.ui_text.filter((line) =>
       ['Open Luma with', 'Map Button', 'Choose by name', 'Settings'].includes(line),
     ),
-    ['Open Luma with', 'Map Button', 'Choose by name', 'Settings'],
+    ['Open Luma with', 'Map Button', 'Settings'],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
@@ -539,11 +539,11 @@ try {
   assert.deepEqual(homePicker.focus, { Choice: 11 });
   assert.ok(homePicker.ui_text.includes('Home'));
   const buttonMapper = `${running},down`;
-  const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,down,right,left`);
+  const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,right,left`);
   assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
   assert.ok(nested.ui_text.includes('Map Button'));
-  const mapperSettings = buttonMapper + ',down,down,right';
+  const mapperSettings = buttonMapper + ',down,right';
   const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));
@@ -561,6 +561,7 @@ try {
   assert.deepEqual(backup.focus, { Choice: 1 });
   const waiting = await scenario('button-mapper-listening', `${buttonMapper},enter`);
   assert.ok(waiting.ui_text.includes('Press a button to continue'));
+  assert.ok(waiting.ui_text.includes('OK · Choose by name'));
   assert.ok(!waiting.ui_text.includes('Close'));
   assert.ok(!waiting.ui_text.includes('Red'));
   const blue = await scenario('button-mapper-blue', `${buttonMapper},enter,button:blue`);
