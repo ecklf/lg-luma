@@ -864,6 +864,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let action = || ok(&host, json!("Status"))["status"]["startup"].clone();
         ok(&host, json!({"startup":action()["digest"]}));
         let restore = action()["digest"].clone();
+        host.put("/proc/sys/kernel/random/boot_id", "boot-2");
         host.put(
             input,
             r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
@@ -876,6 +877,39 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         system::remove(&host, input).unwrap();
         ok(&host, json!({"startup":restore}));
         assert_eq!(text(&host, hook).unwrap().as_deref(), Some(script));
+    }
+
+    #[test]
+    fn mapper_releases_stale_pause_after_external_restore_and_reboot() {
+        use std::os::unix::fs::PermissionsExt;
+        let host = preview("shared-external");
+        let boot = "/proc/sys/kernel/random/boot_id";
+        host.put(boot, "boot-1");
+        let hook = "/var/lib/webosbrew/init.d/start_magic_mapper";
+        host.put(hook, "/usr/bin/python3 -u /home/root/magic_mapper.py");
+        let action = || ok(&host, json!("Status"))["status"]["startup"].clone();
+        ok(&host, json!({"startup":action()["digest"]}));
+
+        // Another controller restores the script, then its installer removes it.
+        let runtime = mapper::connect(&host).unwrap();
+        runtime
+            .change_startup(action()["digest"].as_str().unwrap())
+            .unwrap();
+        system::remove(&host, hook).unwrap();
+        host.put(
+            "/var/lib/webosbrew/init.d/inputhook",
+            r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
+        );
+        assert!(action().is_null());
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
+        host.put(boot, "boot-2");
+        let dir = path(&host, STATE).join("paused-startup");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("blocked"));
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(action()["files"], "inputhook");
+        assert_eq!(setting(&host, "pause-inputhook").unwrap(), reply("paused"));
+        assert_eq!(setting(&host, "restore").unwrap(), reply("inputhook"));
     }
 
     #[test]
