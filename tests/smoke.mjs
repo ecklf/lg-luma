@@ -526,9 +526,9 @@ try {
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
     mapper.ui_text.filter((line) =>
-      ['Open Luma with', 'Map Button', 'Choose by name', 'Settings'].includes(line),
+      ['Open Luma with', 'Map button', 'Choose by name', 'Settings'].includes(line),
     ),
-    ['Open Luma with', 'Map Button', 'Settings'],
+    ['Open Luma with', 'Map button', 'Settings'],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
@@ -542,7 +542,7 @@ try {
   const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,right,left`);
   assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
-  assert.ok(nested.ui_text.includes('Map Button'));
+  assert.ok(nested.ui_text.includes('Map button'));
   const mapperSettings = buttonMapper + ',down,right';
   const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));

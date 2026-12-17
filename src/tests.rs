@@ -5552,7 +5552,7 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     s.button_reply(job, reply);
     let snapshot = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
     assert_eq!(snapshot["root"], true);
-    assert_eq!(snapshot["rows"][0]["title"], "Map Button");
+    assert_eq!(snapshot["rows"][0]["title"], "Map button");
     assert_eq!(snapshot["rows"][1]["title"], "Settings");
     let command = format!("buttons_{}_pick_0", snapshot["revision"]);
     assert_eq!(s.web_action(&command), vec![Effect::ButtonMapper(true)]);
@@ -5623,7 +5623,7 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     complete(&mut session, &mut preview);
     pick(&mut session, "Set up mapper");
     complete(&mut session, &mut preview);
-    pick(&mut session, "Map Button");
+    pick(&mut session, "Map button");
     let discovery = session.take(true).unwrap();
     assert!(session.complete(
         discovery,
@@ -5709,7 +5709,7 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
                 ))
                 .unwrap();
         }
-        pick(&mut session, "Map Button");
+        pick(&mut session, "Map button");
         let discovery = session.take(true).unwrap();
         assert!(session.complete(
             discovery,
@@ -5759,7 +5759,7 @@ fn button_mapper_bounds_text_and_hides_webhook_fields() {
     session.open();
     for title in [
         "Set up mapper",
-        "Map Button",
+        "Map button",
         "Single press",
         "Devices & automation",
         "Home Assistant",
@@ -6138,7 +6138,7 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
             Ok(json!({"status":{"installed":true,"active":true,"config":{"red":binding}}}))
         ));
         let menu = snapshot(&session);
-        assert_eq!(menu["rows"][0]["title"], "Map Button");
+        assert_eq!(menu["rows"][0]["title"], "Map button");
         assert_eq!(menu["rows"][1]["title"], "Red");
         assert_eq!(menu["rows"][2]["title"], "Settings");
         assert_eq!(menu["rows"][1]["group"], false);

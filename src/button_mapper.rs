@@ -613,7 +613,7 @@ fn editing_app(m: &Model) -> bool {
 fn choose_by_name(m: &mut Model) {
     // Replace the editor opened for OK with the list, leaving OK mappable.
     m.back();
-    // Invoke the runtime's list operation from Map Button so Back returns
+    // Invoke the runtime's list operation from Map button so Back returns
     // there without a second, permanently visible entry.
     let index = m.focus;
     let original = std::mem::replace(&mut m.main[index].op, Op::ListButtons(false));
@@ -957,7 +957,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Open an app with parameters" => "mapperParameters",
         "Copy another button" => "mapperCopy",
         "Disable button" => "mapperDisableButton",
-        "Map Button" | "Add button" => "mapperAdd",
+        "Map Button" | "Map button" | "Add button" => "mapperAdd",
         "What should it do?" => "mapperActionQuestion",
         "Everyday actions" => "mapperBasic",
         "Picture & screen" => "mapperPicture",
@@ -991,14 +991,14 @@ pub fn show_rows(m: &Model) -> bool {
 }
 
 pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &Row) -> String {
+    if matches!(row.op, Op::Request(Request::Configure(_))) {
+        return format!(
+            "{} · {}",
+            language.t("webUndo"),
+            label(language, &row.detail)
+        );
+    }
     let id = match &row.op {
-        Op::Request(Request::Configure(_)) => {
-            return format!(
-                "{} · {}",
-                language.t("webUndo"),
-                label(language, &row.detail)
-            );
-        }
         Op::App(_) => return row.title.clone(),
         Op::AddRule(id) => id,
         Op::EditRule(_) => &row.title,

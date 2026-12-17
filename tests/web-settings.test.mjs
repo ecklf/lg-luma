@@ -1493,14 +1493,14 @@ test('Remote only shows controls for the current setup state and groups gestures
     ...root,
     shortcut: true,
     rows: [
-      { title: 'Map Button', group: true },
+      { title: 'Map button', group: true },
       { title: 'Red' },
       { title: 'Settings', group: true },
     ],
   };
   const running = rows();
   assert.equal(running[0], shortcut);
-  assert.equal(running[1].children[0].children[0].textContent, 'Map Button');
+  assert.equal(running[1].children[0].children[0].textContent, 'Map button');
   assert.match(running[1].className, /mapper-group-start/);
   assert.equal(running[2].children[0].children[0].textContent, 'Red');
   assert.doesNotMatch(running[2].className, /mapper-group-start/);

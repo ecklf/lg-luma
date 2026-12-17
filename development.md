@@ -1856,7 +1856,7 @@ If Luma’s mapper failed to start, its recovery controls are on the Remote page
 
 `pnpm screenshots --remote` captures setup, existing-mapper, running, inactive, discovery,
 restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` fixtures.
-**Map Button** waits for a key. Desktop previews accept arrows, Return, digits,
+**Map button** waits for a key. Desktop previews accept arrows, Return, digits,
 R/G/Y/B or F1–F4 for color keys, Escape to cancel, or a scripted `button:blue` press.
 TV captures use the helper, not the desktop key mapping.
 

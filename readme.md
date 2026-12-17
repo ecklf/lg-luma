@@ -385,7 +385,7 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
 
 1. On the TV or a paired device, open **Settings → Remote**.
 2. Select **Set up mapper** to start the mapper now and at boot. Homebrew Channel needs root access.
-3. Select **Map Button**, then press and release the remote button you want to change.
+3. Select **Map button**, then press and release the remote button you want to change.
    Press **OK** while Luma listens to choose a button by name.
 4. Choose **Single press**, **Long press** or **Double press**. Each shows its current action.
 5. Select **Open an app** and pick an app to save immediately. Select **Undo** beside the button
