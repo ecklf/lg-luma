@@ -319,6 +319,11 @@ fn arrange_presses(model: &mut Model, discovered: Option<&str>) {
             }
             Op::Gesture(1) => &binding["long"],
             Op::Gesture(2) => &binding["double"],
+            Op::Restore if binding.get("long").is_some() || binding.get("double").is_some() => {
+                row.op = Op::ConfirmRestore;
+                row.detail.clear();
+                continue;
+            }
             _ => {
                 row.detail.clear();
                 continue;
@@ -458,7 +463,9 @@ fn adjustable(row: &Row) -> bool {
 // Right follows a chevron. Keep actions that write settings or run a test on OK.
 pub fn chevron(row: &Row) -> bool {
     match &row.op {
-        Op::Request(Request::Discover { .. } | Request::Apps | Request::Logs | Request::Status)
+        Op::Request(
+            Request::Discover { target: false } | Request::Apps | Request::Logs | Request::Status,
+        )
         | Op::Settings
         | Op::Backup
         | Op::HomeAssistant
@@ -476,7 +483,8 @@ pub fn chevron(row: &Row) -> bool {
         | Op::Categories
         | Op::Category(_)
         | Op::App(_) => true,
-        Op::Choose(id) => id != "disabled",
+        // Target discovery saves the next key immediately, including a navigation key.
+        Op::Choose(id) => !matches!(id.as_str(), "disabled" | "press_button"),
         Op::Field(_) => !adjustable(row),
         _ => false,
     }

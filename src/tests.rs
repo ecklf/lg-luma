@@ -5459,6 +5459,13 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
         assert_eq!(rows[i]["press"], i < 3);
     }
     pick(&mut session, 4);
+    assert!(
+        snapshot(&session)["title"]
+            .as_str()
+            .unwrap()
+            .contains("SINGLE PRESS")
+    );
+    pick(&mut session, 1);
     let job = session.take(true).unwrap();
     let Request::Configure(edit) = job.request else {
         panic!("expected edit")
@@ -5576,6 +5583,18 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
     assert!(matches!(&m.rows()[0].op,Op::Choose(id) if id=="disabled"));
     navigate(&mut m, Direction::Right);
     assert!(m.next.is_none());
+    m.select(
+        m.rows()
+            .iter()
+            .position(|row| matches!(&row.op, Op::Choose(id) if id == "press_button"))
+            .unwrap(),
+    );
+    navigate(&mut m, Direction::Right);
+    assert!(m.next.is_none() && m.discovery.is_none());
+    m.activate();
+    let target = m.next.take().unwrap();
+    assert!(matches!(target, Request::Discover { target: true }));
+    m.complete(target, Err("cancelled".into()));
     navigate(&mut m, Direction::Left);
     m.select(2);
     navigate(&mut m, Direction::Right);

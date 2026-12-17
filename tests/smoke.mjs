@@ -512,7 +512,7 @@ try {
   assert.deepEqual(backup.focus, { Choice: 1 });
   const copy = await scenario(
     'button-mapper-copy',
-    `${buttonMapper},right,enter,right,right,down,down,right`,
+    `${buttonMapper},right,enter,right,right,down,down,right,enter`,
     [],
     150,
   );
@@ -520,7 +520,7 @@ try {
   assert.ok(copy.ui_text.includes('Acts like Green'));
   const mapped = await scenario(
     'button-mapper-existing',
-    `${buttonMapper},right,enter,right,right,down,down,right,right`,
+    `${buttonMapper},right,enter,right,right,down,down,right,enter,right`,
     [],
     160,
   );
