@@ -34,18 +34,22 @@ accessible names and tooltips. Inputs use an icon-triggered dropdown menu with a
 navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
 rebuild an unchanged open menu. Keyboard, sleep and power
 actions open separate native dialogs, with Escape/Done dismissal and focus return. Power off
-still requires two taps, and closing its dialog resets confirmation. The screen preview is hidden
-by default on every page load, with an explicit monitor button to show/hide it. Loading settings
-or opening the remote does not start preview requests. Hiding the preview, leaving Remote,
-unpairing or hiding the document without active system PiP aborts its pending request and discards late frames. Already
-started TV capture work may finish. Launcher navigation works without requesting a preview.
-The default preview is a non-modal, fixed in-page PiP on phone and desktop.
-It displays the existing JPEG frames and stays hidden until requested. `pip.js` handles
-dragging from its title handle, arrow-key movement (Shift for larger steps), Home to reset,
+still requires two taps, and closing its dialog resets confirmation. On wide screens
+(at least 900px wide and 541px high), the paired Remote page shows the existing 16:9
+JPEG preview in a second column by default, including when reopening a remembered Remote
+page. Closing it leaves a button in the same space to resume without moving the handset.
+Narrow or short windows start with the preview off. The monitor button toggles either layout.
+The default follows viewport changes until an explicit choice, which lasts until reload or unpairing.
+Settings and pairing never start a preview. Hiding the preview, leaving Remote, unpairing
+or hiding the document without active system PiP aborts the pending request and discards
+late frames. Already started TV capture work may finish. Launcher navigation works without video.
+
+On smaller screens the preview is a non-modal, fixed in-page PiP. `pip.js` handles dragging
+from its title handle, arrow-key movement (Shift for larger steps), Home to reset,
 compact/expanded sizing and close/Escape. Its position is session-local and bounded to the visual
-viewport after movement, zoom or resize. Hiding stops dragging and preview requests, and closing
-returns focus to the monitor button. The PiP never changes handset geometry and does not add
-audio or higher capture rates. Dragging uses the titlebar, not the tappable Luma picture.
+viewport after movement, zoom or resize. Docking stops dragging and hides the floating-only
+controls. Closing returns focus to the monitor button. Neither mode adds audio or higher
+capture rates. Dragging uses the titlebar, not the tappable Luma picture.
 On iOS and iPadOS, `iosPreview` draws the same decoded frames to a 1024×576 canvas and feeds
 its captured stream to a muted inline video. A separate button requests system PiP from a user
 gesture after playback starts. Only confirmed entry hides the in-page preview. Unsupported or
@@ -55,7 +59,7 @@ PiP stops preview, and pagehide tears down polling and tracks. Safari behavior n
 The mobile remote uses a safe-area-aware `100dvh` grid with an auto-sized header. Portrait
 rows share spare height through flexible margins that collapse on short screens.
 Short landscape layouts put the D-pad beside the controls
-to fit without scrolling. Desktop uses a padded handset with more space between rows.
+to fit without scrolling. Desktop scales the handset, buttons and D-pad to the available height.
 The floating preview has a compact 32px toolbar and defaults above
 the D-pad on portrait phones. Status messages are fixed toasts so
 they cannot wrap the header and move the controls.
@@ -64,7 +68,8 @@ and Back/Home/Options occupy the lower part of the handset for one-handed naviga
 Page selection is remembered locally, with Settings as the default. Both views share header
 spacing, and the toggle reserves room for the longer of its two localized labels. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
-persisted category. Its Settings label is accessible but visually hidden. Reserve root scrollbar
+persisted category. The sidebar and settings rows align with the header edges. The Settings
+label is accessible but visually hidden. Reserve root scrollbar
 space so short/long category changes do not move the shell, sidebar or content column horizontally.
 Status toasts are subdued, but errors remain visible. Keyboard
 shortcuts work without an on-screen instructional label. A top-right information button opens a

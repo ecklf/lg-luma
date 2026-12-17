@@ -115,6 +115,7 @@ export function clampPosition(x, y, width, height, viewport) {
 
 export function pictureInPicture({ panel, handle, size, close, onClose, toolbar }) {
   let position;
+  let docked = false;
   let drag;
   let frame;
   const viewport = () => ({
@@ -124,7 +125,7 @@ export function pictureInPicture({ panel, handle, size, close, onClose, toolbar 
     height: window.visualViewport?.height ?? innerHeight,
   });
   const place = () => {
-    if (panel.hidden) return;
+    if (docked || panel.hidden) return;
     const view = viewport();
     panel.style.setProperty(
       '--pip-limit',
@@ -156,7 +157,7 @@ export function pictureInPicture({ panel, handle, size, close, onClose, toolbar 
     panel.classList.remove('dragging');
   };
   handle.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (docked || !event.isPrimary || event.button !== 0) return;
     place();
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, start: { ...position } };
     handle.setPointerCapture(event.pointerId);
@@ -173,7 +174,8 @@ export function pictureInPicture({ panel, handle, size, close, onClose, toolbar 
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     handle.addEventListener(type, finish);
   handle.addEventListener('keydown', (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
+    if (docked || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key))
+      return;
     event.preventDefault();
     event.stopPropagation();
     place();
@@ -201,8 +203,9 @@ export function pictureInPicture({ panel, handle, size, close, onClose, toolbar 
   window.visualViewport?.addEventListener('resize', schedule);
   window.visualViewport?.addEventListener('scroll', schedule);
   return {
-    sync() {
-      if (panel.hidden) finish();
+    sync(inline = false) {
+      docked = inline;
+      if (docked || panel.hidden) finish();
       else place();
     },
   };

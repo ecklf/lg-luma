@@ -225,6 +225,7 @@
             hidden
           >
             <div class="pip-bar">
+              <span id="preview-caption"></span>
               <button id="pip-handle" type="button" class="pip-handle" data-pip-handle>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8M8 12h8M8 16h8" /></svg>
                 <span id="pip-title"></span>
@@ -249,6 +250,13 @@
               <p id="preview-empty" class="preview-empty" hidden></p>
             </div>
           </figure>
+          <button id="preview-resume" type="button" aria-controls="preview-panel" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="13" rx="2" />
+              <path d="M8 21h8m-4-4v4" />
+            </svg>
+            <span id="preview-resume-label"></span>
+          </button>
         </section>
         <div id="settings-panel" class="panel">
           <div class="settings-navigation">

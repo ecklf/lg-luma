@@ -113,8 +113,11 @@ let previewFrame = '';
 let previewRunning = false;
 let previewOnScreen = false;
 let previewError = '';
-// Deliberately session-only. Loading the page never starts screen capture.
-let previewEnabled = false;
+// Only the paired Remote page polls. Follow the layout until the user explicitly
+// shows or hides the preview, then keep that choice for this page session.
+const wideRemote = window.matchMedia('(min-width: 900px) and (min-height: 541px)');
+let previewChoice;
+let previewEnabled = wideRemote.matches;
 let previewController;
 let previewGeneration = 0;
 const nativePip = iosPreview(element('pip-native'), showRemote, () => setPreview(false));
@@ -128,6 +131,9 @@ function clearPreview() {
   previewError = '';
   previewImage.classList.remove('ready');
   previewImage.removeAttribute('src');
+  element('preview-empty').hidden = true;
+  screen.classList.remove('stale');
+  screen.parentElement.classList.remove('behind');
   showRemote();
 }
 
@@ -194,6 +200,7 @@ async function refreshPreview() {
       if (response.status === 503) {
         clearPreview();
         const failure = await response.json();
+        if (generation !== previewGeneration) continue;
         previewError = String(failure.error ?? strings.previewUnavailable).slice(0, 1024);
         showRemote();
       }
@@ -226,10 +233,11 @@ function stopPreview() {
 }
 
 function setPreview(enabled) {
-  previewEnabled = Boolean(enabled);
-  if (!previewEnabled) stopPreview();
+  previewChoice = enabled;
+  previewEnabled = enabled ?? wideRemote.matches;
+  if (!previewEnabled) return stopPreview();
   showRemote();
-  if (previewEnabled) refreshPreview();
+  refreshPreview();
 }
 
 element('preview-toggle').addEventListener('click', () => setPreview(!previewEnabled));
@@ -243,6 +251,14 @@ const pip = pictureInPicture({
     setPreview(false);
     element('preview-toggle').focus();
   },
+});
+
+element('preview-resume').addEventListener('click', () => {
+  setPreview(true);
+  element('preview-toggle').focus();
+});
+wideRemote.addEventListener('change', () => {
+  if (!nativePip?.active) setPreview(previewChoice);
 });
 
 // A change made here shows up through the open request; this only restarts a stopped loop.
@@ -277,9 +293,21 @@ function showRemote() {
   element('view-toggle').setAttribute('aria-controls', remoteOpen ? 'settings-panel' : 'stage');
   element('show-remote').textContent = strings.remote ?? '';
   element('show-settings').textContent = state?.labels.settings ?? '';
-  element('preview-panel').hidden = !remoteOpen || !previewEnabled || Boolean(nativePip?.active);
+  const docked = wideRemote.matches;
+  const showPanel = Boolean(state && remoteOpen && !nativePip?.active);
+  element('stage').classList.toggle('docked', docked);
+  element('preview-panel').hidden = !showPanel || !previewEnabled;
+  element('preview-panel').setAttribute(
+    'aria-labelledby',
+    docked ? 'preview-caption' : 'pip-title',
+  );
+  element('preview-resume').hidden = !showPanel || !docked || previewEnabled;
+  element('preview-resume-label').textContent = strings.livePreview ?? '';
+  element('preview-caption').textContent = screen.parentElement.classList.contains('behind')
+    ? strings.previewBackground
+    : (strings.livePreview ?? '');
   element('pip-native').setAttribute('aria-label', `${strings.livePreview ?? ''} (iOS PiP)`);
-  pip.sync();
+  pip.sync(docked);
   element('pip-title').textContent = strings.livePreview ?? '';
   for (const [id, label] of [
     ['pip-handle', strings.movePreview],
@@ -2669,7 +2697,8 @@ function startPairing(note = '') {
   sleepLeft = null;
   clearTimeout(volumeTimer);
   element('tv-text-field').value = '';
-  previewEnabled = false;
+  previewChoice = undefined;
+  previewEnabled = wideRemote.matches;
   stopPreview();
   element('pair-title').textContent = strings.pairTitle;
   element('pair-intro').textContent = strings.pairIntro;

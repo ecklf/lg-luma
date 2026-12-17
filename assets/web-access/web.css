@@ -60,7 +60,7 @@ select {
 }
 
 .shell {
-  width: min(1180px, 100%);
+  width: min(1360px, 100%);
   margin: 0 auto;
   padding: max(18px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
 }
@@ -203,8 +203,7 @@ select {
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 24px;
-  width: min(1100px, 100%);
-  justify-self: center;
+  width: 100%;
 }
 .panel > * {
   min-width: 0;
@@ -229,8 +228,7 @@ select {
 }
 .stage {
   width: 100%;
-  max-width: 1040px;
-  justify-self: center;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   align-items: start;
   gap: 24px;
@@ -246,9 +244,6 @@ select {
   }
   .settings-navigation .category-picker {
     display: none;
-  }
-  .stage {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 .preview {
@@ -665,6 +660,125 @@ select {
 }
 .remote-actions .round {
   justify-self: center;
+}
+/* Wide Remote shares the header edges with Settings. Keep the handset still
+   when closing the preview, even if a floating PiP previously had a position. */
+#preview-caption {
+  display: none;
+}
+.stage.docked {
+  --handset: clamp(292px, 24vw, 344px);
+  grid-template-columns: var(--handset) minmax(0, 1fr);
+  gap: clamp(24px, 3.6vw, 52px);
+  min-height: calc(100dvh - 108px);
+  align-content: center;
+  align-items: center;
+}
+.docked .remote {
+  --pad-key: clamp(42px, min(8.5dvh, 5.5vw), 76px);
+  --key-size: clamp(44px, 6dvh, 56px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(3px, 5dvh - 24px, 6px);
+  width: 100%;
+  min-height: min(780px, 100dvh - 128px);
+  padding: clamp(10px, 5dvh - 20px, 28px) clamp(16px, 1.5vw, 22px);
+}
+.docked .remote:has(.tv-audio[hidden]) {
+  min-height: min(610px, 100dvh - 128px);
+}
+.docked .remote-actions:has(.tv-keys[hidden]) {
+  grid-template-columns: 1fr;
+}
+.docked .remote-tool,
+.docked .remote-side .pill-button {
+  min-width: var(--key-size);
+  min-height: var(--key-size);
+}
+.docked .round {
+  width: var(--key-size);
+  height: var(--key-size);
+  font-size: 22px;
+}
+.docked .tv-audio {
+  gap: clamp(8px, 1.8dvh, 18px);
+}
+.docked .dpad {
+  margin: 0;
+}
+.docked .dpad .dpad-chevron {
+  width: 26px;
+  height: 26px;
+}
+.docked .pip,
+#preview-resume {
+  position: static;
+  z-index: auto;
+  width: min(100%, (100dvh - 174px) * 16 / 9);
+  justify-self: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.docked .pip-bar {
+  align-items: center;
+  grid-auto-columns: 40px;
+  margin-bottom: 10px;
+}
+.docked #pip-handle,
+.docked #pip-size {
+  display: none;
+}
+.docked #preview-caption {
+  display: block;
+  padding-left: 6px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  font-weight: 550;
+}
+.docked .pip-button {
+  min-height: 40px;
+  border-radius: 50%;
+  background: var(--glass-strong);
+}
+.docked .screen,
+#preview-resume {
+  border-radius: 20px;
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.28);
+}
+#preview-resume {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  aspect-ratio: 16 / 9;
+  margin-top: 50px;
+  color: var(--ink-soft);
+  background: var(--glass);
+  cursor: pointer;
+}
+#preview-resume svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.6;
+}
+#preview-resume:focus-visible {
+  outline: 2px solid var(--focus);
+}
+@media (hover: hover) {
+  #preview-resume:hover,
+  .docked .remote button:enabled:not(:active, [aria-expanded='true']):hover {
+    background: #353c44;
+  }
 }
 @media (max-width: 899px), (orientation: landscape) and (max-height: 540px) {
   body.remote-view {

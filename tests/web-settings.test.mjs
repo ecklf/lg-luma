@@ -103,6 +103,13 @@ test('PiP moves with pointer or keyboard, resizes and closes without invoking TV
     handle.listeners.pointermove({ pointerId: 1, clientX: -1000, clientY: -1000 });
     assert.equal(panel.style.left, '8px');
     assert.equal(panel.style.top, '8px');
+    pip.sync(true);
+    assert.equal(panel.classList.values.has('dragging'), false);
+    handle.listeners.pointerdown({ isPrimary: true, button: 0, pointerId: 2 });
+    assert.equal(panel.classList.values.has('dragging'), false);
+    handle.listeners.keydown({ key: 'ArrowRight' });
+    assert.equal(panel.style.left, '8px');
+    pip.sync(false);
     handle.listeners.pointercancel();
     assert.equal(panel.classList.values.has('dragging'), false);
     size.listeners.click();
@@ -257,6 +264,7 @@ function harness(confirm = () => true) {
     schedulePreview() {},
     load() {},
     closeRemoteDialogs() {},
+    wideRemote: { matches: false },
     pip: { sync() {} },
     nativePip: undefined,
     closeInputs() {},
@@ -497,7 +505,7 @@ test('reconnect action avoids duplicate retries and clears its busy state', asyn
   assert.equal(elements.get('reconnect').disabled, false);
 });
 
-test('Remote navigation works without video and page changes only restart an opted-in preview', () => {
+test('Remote navigation works without video and narrow screens require an explicit preview', () => {
   const { context, elements } = harness();
   Object.assign(context, {
     tab: 'general',
@@ -507,7 +515,7 @@ test('Remote navigation works without video and page changes only restart an opt
     previewError: '',
     tvReading: null,
     powerArmed: false,
-    screen: { classList: { toggle() {} } },
+    screen: { classList: { toggle() {} }, parentElement: { classList: { contains: () => false } } },
     showInputs() {},
     showSleep() {},
     watchTv() {},
@@ -554,6 +562,96 @@ test('Remote navigation works without video and page changes only restart an opt
   context.previewEnabled = true;
   vm.runInContext('openPage(true)', context);
   assert.equal(previews, 1);
+});
+
+test('wide preview follows layout until explicitly closed, and never polls on Settings', async () => {
+  const { context, elements } = harness();
+  let resize;
+  let docked;
+  const media = {
+    matches: true,
+    addEventListener: (_, handler) => {
+      resize = handler;
+    },
+  };
+  const screen = {
+    classList: { toggle() {}, remove() {} },
+    parentElement: { classList: { contains: () => false, remove() {} } },
+  };
+  context.document.querySelector = () => screen;
+  context.document.visibilityState = 'visible';
+  context.window.matchMedia = () => media;
+  const requests = [];
+  Object.assign(context, {
+    remoteOpen: false,
+    tab: 'general',
+    tvReading: null,
+    powerArmed: false,
+    strings: { livePreview: 'Live preview' },
+    localStorage: { setItem() {} },
+    showInputs() {},
+    showSleep() {},
+    watchTv() {},
+    iosPreview() {},
+    pictureInPicture: ({ close, onClose }) => {
+      close.addEventListener('click', onClose);
+      return {
+        sync: (inline) => {
+          docked = inline;
+        },
+      };
+    },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch: (_, { signal }) => {
+      requests.push(signal);
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason)),
+      );
+    },
+  });
+  const image = context.element('preview');
+  image.classList.remove = () => {};
+  image.removeAttribute = () => {};
+  vm.runInContext(
+    between('const screen = document.querySelector', '// A change made here') +
+      between('function showRemote()', "element('view-toggle').addEventListener"),
+    context,
+  );
+  await context.refreshPreview();
+  assert.equal(requests.length, 0);
+  context.openPage(true);
+  assert.equal(docked, true);
+  assert.equal(elements.get('preview-panel').hidden, false);
+  assert.equal(elements.get('preview-caption').textContent, 'Live preview');
+  assert.equal(requests.length, 1);
+  media.matches = false;
+  resize();
+  await new Promise(setImmediate);
+  assert.equal(docked, false);
+  assert.equal(requests[0].aborted, true);
+  assert.equal(elements.get('preview-panel').hidden, true);
+  media.matches = true;
+  resize();
+  assert.equal(requests.length, 2);
+  elements.get('pip-close').listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(requests[1].aborted, true);
+  assert.equal(elements.get('preview-resume').hidden, false);
+  assert.equal(context.document.activeElement, elements.get('preview-toggle'));
+  context.openPage(false);
+  context.openPage(true);
+  media.matches = false;
+  resize();
+  media.matches = true;
+  resize();
+  assert.equal(requests.length, 2, 'an explicit close survives navigation and resize');
+  elements.get('preview-resume').listeners.click();
+  assert.equal(requests.length, 3);
+  assert.equal(elements.get('preview-resume').hidden, true);
+  context.openPage(false);
+  assert.equal(requests[2].aborted, true);
 });
 
 test('TV display snapshots are live pictures but never enable Luma tap coordinates', async () => {
@@ -697,7 +795,7 @@ test('only active native PiP keeps an opted-in preview polling with the document
   assert.equal(context.previewRunning, false);
 });
 
-test('preview stays idle by default and hiding it aborts and discards an in-flight response', async () => {
+test('a hidden preview stays idle and hiding it aborts and discards an in-flight response', async () => {
   let respond;
   let signal;
   let requests = 0;
@@ -716,6 +814,8 @@ test('preview stays idle by default and hiding it aborts and discards an in-flig
     clearTimeout,
     element: () => ({ addEventListener() {} }),
     pictureInPicture: () => ({ sync() {} }),
+    wideRemote: { matches: false, addEventListener() {} },
+    previewChoice: undefined,
     clearPreview() {
       cleared++;
     },
@@ -809,7 +909,7 @@ test('center selection is larger and textless, navigation icons are centered and
 test('settings reserve scrollbar space and the category label is not a visible heading', async () => {
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(css, /html\s*\{[^}]*scrollbar-gutter:\s*stable/s);
-  assert.match(css, /\.panel\s*\{[^}]*width:\s*min\(1100px,\s*100%\)/s);
+  assert.match(css, /\.panel\s*\{[^}]*width:\s*100%;/s);
   assert.match(css, /\.status\s*\{[^}]*position:\s*fixed/s);
 });
 
