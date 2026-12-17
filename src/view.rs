@@ -3555,10 +3555,10 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             assets,
             Target::Choice(index),
             y,
+            crate::button_mapper::app_id(item),
             &title,
             &detail,
             chevron(item),
-            crate::button_mapper::app_id(item),
         );
         y += pitch;
     }
@@ -3575,10 +3575,10 @@ fn mapper_row(
     assets: &Assets,
     target: Target,
     y: f32,
+    app_id: Option<&str>,
     title: &str,
     detail: &str,
     chevron: bool,
-    app_id: Option<&str>,
 ) {
     let app = app_id.and_then(|id| state.inventory.apps.iter().find(|app| app.id == id));
     let icon = (app_id == Some(crate::platform::APP_ID)).then_some("luma-mark");
