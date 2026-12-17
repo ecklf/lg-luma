@@ -12,6 +12,10 @@ use std::{
 const DIR: &str = "/media/developer/apps/usr/palm/applications/com.ecklf.luma";
 const EXE: &str = "/usr/bin/com.webos.app.home";
 const FILTER_SOURCE: &str = include_str!("../../tv/home-filter.js");
+// A child inherits open flock descriptors until exec, even with CLOEXEC. Keep
+// process launches out of shortcut fixtures that release and reacquire locks.
+pub(crate) static PROCESS_SPAWN: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 struct Fixture {
     root: PathBuf,
     calls: RefCell<Vec<String>>,
@@ -907,6 +911,7 @@ fn root_mutations_reject_non_root_callers() {
 }
 #[test]
 fn process_runner_enforces_combined_output_and_deadline() {
+    let _exclusive = PROCESS_SPAWN.write().unwrap();
     let out = system::run_bounded(
         "/bin/sh",
         &["-c".into(), "printf good; printf error >&2".into()],
@@ -1792,6 +1797,7 @@ fn shortcut_signals_release_forwarded_keys() {
     // Installing signal handlers and requesting shutdown affect the whole process.
     const CHILD: &str = "LUMA_SHORTCUT_TEST_SIGNAL";
     let Ok(signal) = std::env::var(CHILD) else {
+        let _exclusive = PROCESS_SPAWN.write().unwrap();
         for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
             let status = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "tests::shortcut_signals_release_forwarded_keys"])
@@ -1919,12 +1925,13 @@ fn shortcut_setting_waits_for_a_short_press_on_the_same_remote() {
 #[cfg(unix)]
 #[test]
 fn shortcut_setting_refuses_unowned_hooks_and_legacy_readers() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
     let f = Fixture::new();
     let select = |s| shortcut_setting::setting(&f, s);
     f.uid.set(1);
     assert!(select("blue").is_err());
     f.uid.set(0);
-    for s in ["home", "red;echo", "", "conflict", "off extra"] {
+    for s in ["back", "red;echo", "", "conflict", "off extra"] {
         assert!(select(s).is_err());
     }
     let hook = "/var/lib/webosbrew/init.d/66-luma-shortcut";
@@ -1943,6 +1950,7 @@ fn shortcut_setting_refuses_unowned_hooks_and_legacy_readers() {
 #[cfg(unix)]
 #[test]
 fn shortcut_legacy_pause_preserves_native_and_requires_reboot() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let action = |s| {
@@ -2029,6 +2037,7 @@ output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')
 #[cfg(unix)]
 #[test]
 fn shortcut_legacy_refuses_foreign_symlinks_and_modified_backups() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
     let f = Fixture::new();
     let action = |s| {
         shortcut_setting::setting(&f, s).unwrap()["button"]
@@ -2064,6 +2073,7 @@ fn shortcut_legacy_refuses_foreign_symlinks_and_modified_backups() {
 #[cfg(unix)]
 #[test]
 fn shortcut_legacy_distinguishes_python_from_native_at_the_same_path() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
     let f = Fixture::new();
     let action = |s| {
         shortcut_setting::setting(&f, s).unwrap()["button"]
@@ -2121,6 +2131,7 @@ fi
 #[cfg(unix)]
 #[test]
 fn shortcut_legacy_restores_interrupted_moves_without_diagnostic_writes() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
     for phase in ["active", "linked", "mixed"] {
         let f = Fixture::new();
         let action = |s| {

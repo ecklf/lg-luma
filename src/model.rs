@@ -24,7 +24,6 @@ pub struct App {
     pub id: String,
     pub title: String,
     pub brand: String,
-    pub category: String,
     #[serde(skip)]
     pub icon: Option<crate::app_artwork::Source>,
     /// The interface icon a shortcut tile shows; empty for real apps.
@@ -39,31 +38,29 @@ impl App {
                 id: id.into(),
                 title: title.into(),
                 brand: "custom".into(),
-                category: "Utilities".into(),
                 icon: None,
                 mark: TILE_ICONS[0].0,
             };
         }
-        let identity = format!("{id} {title}").to_lowercase();
-        let generic = [
-            ("kodi", "kodi", "Streaming"),
-            ("moonlight", "moonlight", "Gaming"),
-            ("limelight", "moonlight", "Gaming"),
-            ("game", "gaming", "Gaming"),
-            ("hbchannel", "homebrew", "Utilities"),
-        ]
-        .into_iter()
-        .find_map(|(needle, brand, category)| {
-            contains_word(&identity, needle).then_some((brand, category))
-        })
-        .unwrap_or(("generic", "Utilities"));
-        let (brand, category) =
-            crate::branding::for_app(id).map_or(generic, |brand| (brand.key, brand.category));
+        let brand = crate::branding::for_app(id)
+            .map(|brand| brand.key)
+            .unwrap_or_else(|| {
+                let identity = format!("{id} {title}").to_lowercase();
+                [
+                    ("kodi", "kodi"),
+                    ("moonlight", "moonlight"),
+                    ("limelight", "moonlight"),
+                    ("game", "gaming"),
+                    ("hbchannel", "homebrew"),
+                ]
+                .into_iter()
+                .find_map(|(needle, brand)| contains_word(&identity, needle).then_some(brand))
+                .unwrap_or("generic")
+            });
         Self {
             id: id.into(),
             title: title.into(),
             brand: brand.into(),
-            category: category.into(),
             icon: None,
             mark: "",
         }

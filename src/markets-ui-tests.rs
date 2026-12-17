@@ -16,11 +16,7 @@ fn repeated_widgets_have_independent_configuration_placement_and_removal() {
             let widget = state.preferences.available_widget(kind).unwrap();
             state.focus = Target::WidgetAdd;
             state.activate();
-            assert!(
-                controls(&state)
-                    .iter()
-                    .any(|control| control.target == Target::AddWidget(widget))
-            );
+            assert!(state.has_control(&Target::AddWidget(widget)));
             state.pointer_focus(Target::AddWidget(widget));
             assert!(state.activate().is_empty());
             assert!(!state.preferences.has_widget(widget));
@@ -66,7 +62,7 @@ fn repeated_widgets_have_independent_configuration_placement_and_removal() {
                 });
                 assert_eq!(state.back(), [Effect::Save]);
                 if kind == HomeWidget::Crypto {
-                    state.direction(Direction::Down, &controls(&state));
+                    state.navigate(Direction::Down);
                     assert_eq!(state.focus, Target::MarketCurrency);
                     state.activate();
                     assert_eq!(
@@ -157,13 +153,13 @@ fn move_instructions_are_not_controls_and_remote_can_confirm_and_cancel() {
     assert!(rendered.draw.iter().any(|draw| matches!(
         draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/backspace.lvec")
     )));
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.preferences.widget_position(widget), saved);
     state.back();
     assert_eq!(state.preferences.widget_position(widget), saved);
     state.focus = Target::MoveWidget(widget);
     state.activate();
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.activate(), [Effect::Save]);
     assert_eq!(state.preferences.widget_position(widget).row, saved.row + 1);
     assert_eq!(canvas(&state), original_canvas);
@@ -223,11 +219,7 @@ fn optional_market_widgets_add_configure_move_remove_and_preserve_settings_on_re
         state.section = WIDGETS_SECTION;
         state.focus = Target::WidgetAdd;
         state.activate();
-        assert!(
-            controls(&state)
-                .iter()
-                .any(|control| control.target == Target::AddWidget(kind))
-        );
+        assert!(state.has_control(&Target::AddWidget(kind)));
         state.pointer_focus(Target::AddWidget(kind));
         state.activate();
         let anchor = state.preferences.widget_position(kind);
@@ -253,7 +245,7 @@ fn optional_market_widgets_add_configure_move_remove_and_preserve_settings_on_re
         };
         assert_eq!(markets::settings(&state.preferences, kind).symbol, symbol);
         if kind == HomeWidget::Crypto {
-            state.direction(Direction::Down, &controls(&state));
+            state.navigate(Direction::Down);
             assert_eq!(state.focus, Target::MarketCurrency);
             assert_eq!(state.activate(), [Effect::Save]);
             assert_eq!(state.preferences.crypto.currency, "EUR");

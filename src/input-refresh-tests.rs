@@ -99,7 +99,7 @@ fn av_inputs_reuse_names_icons_settings_and_launch_the_original_app_id() {
     state.open(2);
     state.section = crate::state::INPUTS_SECTION;
     state.focus = Target::InputMode(id.clone());
-    assert!(controls(&state).iter().any(|c| c.target == state.focus));
+    assert!(state.has_control(&state.focus));
     state.activate();
     assert_eq!(state.subpage, Some(Subpage::Input(id.clone())));
     state.focus = Target::InputRename;
@@ -132,7 +132,7 @@ fn av_inputs_reuse_names_icons_settings_and_launch_the_original_app_id() {
     assert_eq!(restored.input_icon(&id), Some("console"));
     state.open(0);
     state.focus = Target::Input(id.clone());
-    assert!(controls(&state).iter().any(|c| c.target == state.focus));
+    assert!(state.has_control(&state.focus));
     assert_eq!(state.activate(), vec![Effect::Launch(id)]);
 }
 
@@ -271,31 +271,19 @@ fn disconnect_reconciles_home_focus_and_preserves_visibility_overrides() {
     inputs[0].signal = Some(true);
     state.set_inputs(inputs.clone());
     assert_ne!(state.focus, Target::Input(id.clone()));
-    assert!(
-        !controls(&state)
-            .iter()
-            .any(|c| c.target == Target::Input(id.clone()))
-    );
+    assert!(!state.has_control(&Target::Input(id.clone())));
     state
         .preferences
         .input_modes
         .insert(id.clone(), InputMode::On);
-    assert!(
-        controls(&state)
-            .iter()
-            .any(|c| c.target == Target::Input(id.clone()))
-    );
+    assert!(state.has_control(&Target::Input(id.clone())));
     state
         .preferences
         .input_modes
         .insert(id.clone(), InputMode::Off);
     inputs[0].connected = Some(true);
     state.set_inputs(inputs);
-    assert!(
-        !controls(&state)
-            .iter()
-            .any(|c| c.target == Target::Input(id.clone()))
-    );
+    assert!(!state.has_control(&Target::Input(id.clone())));
 }
 
 #[test]
@@ -441,22 +429,14 @@ fn a_disconnect_snapshot_cannot_move_the_pressed_card_before_release() {
             .take_pending(crate::input_refresh_active(&state, true, true, true))
             .is_none()
     );
-    assert!(
-        controls(&state)
-            .iter()
-            .any(|c| c.target == Target::Input(id.clone()))
-    );
+    assert!(state.has_control(&Target::Input(id.clone())));
     state.pressed = None;
     state.set_inputs(
         refresh
             .take_pending(crate::input_refresh_active(&state, true, true, true))
             .unwrap(),
     );
-    assert!(
-        !controls(&state)
-            .iter()
-            .any(|c| c.target == Target::Input(id.clone()))
-    );
+    assert!(!state.has_control(&Target::Input(id.clone())));
 }
 
 #[test]

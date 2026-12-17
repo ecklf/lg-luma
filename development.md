@@ -87,13 +87,13 @@ pnpm dev
 
 The flake supplies Rust 1.93, Cargo/rustfmt/Clippy, Node.js 24, pnpm 10.34.5, SDL2, pkg-config,
 woff2, Python/fontTools, CMake and Git. Linux includes Mesa and Xvfb. Supported Nix hosts are
-Apple Silicon macOS and ARM64/x86-64 Linux. Without Nix, supply those tools and Rust 1.88+,
+Apple Silicon macOS and ARM64/x86-64 Linux. Without Nix, supply those tools and Rust 1.89+,
 including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation is needed.
 
 | Command                   | Purpose                                                    |
 | ------------------------- | ---------------------------------------------------------- |
 | `pnpm dev [--options]`    | Run the desktop preview                                    |
-| `pnpm assets [--4k]`      | Prepare fonts, vector artwork and raster backgrounds       |
+| `pnpm assets`             | Prepare fonts, vector artwork and raster backgrounds       |
 | `pnpm screenshots`        | Capture native Home, Apps, General and Inputs into `docs/` |
 | `pnpm assets:vector`      | Recompile bundled SVG icon/logo meshes                     |
 | `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed         |
@@ -985,7 +985,7 @@ and the [UK streaming catalogue](https://github.com/tjeffree/webOS-Streaming-Agg
 These sources do not establish that every alias is available on every region/firmware combination.
 
 Every curated logo has an app in `demo_inventory()`, including all 27 expanded streaming/music
-brands. Open them with `pnpm dev --script apps`, then scroll or search the Apps grid. A unit check
+brands. Open them with `pnpm dev --script apps`, then scroll the Apps grid. A unit check
 keeps the SVG directory, curated catalogue and demo inventory aligned. `pnpm test:brands` renders
 every card through the actual desktop renderer and writes `.build/brands-gallery.png` for visual
 review. Like the other smoke scripts, it uses isolated preferences and no TV or real weather API.
@@ -1030,22 +1030,14 @@ calls and missing/failed artwork/glyphs. Idle screens draw on demand; VSync pace
 
 ### Rendering requests and captures
 
-The shipping default requests 1920×1080 and retains a 1920×1080 logical layout. Drawable-aware
-vector coverage follows the actual SDL framebuffer. `--resolution 4k` is an **experimental**
-native surface request, not a guaranteed panel-output mode. The TV compositor can constrain or
-rescale it. A 4K screenshot or drawable alone does not prove 1:1 panel presentation.
+The TV uses SDL desktop fullscreen with a 1920×1080 logical layout. The resizable desktop
+preview starts at 1280×720. Vector coverage and glyph snapping follow the actual drawable
+pixel density. `--screenshot` renders a separate 1920×1080 PNG regardless of window size.
 
 ```sh
-pnpm dev --resolution 4k --profile-frames 180 --diagnostics .build/profile.json
-pnpm dev --script 'home,down' --frames 90 --capture-scale 2 --screenshot .build/home-4k.png
+pnpm dev --profile-frames 180 --diagnostics .build/profile.json
+pnpm dev --script 'home,down' --frames 90 --screenshot .build/home.png
 ```
-
-`--resolution` also accepts `1080p` or `WIDTHxHEIGHT`. Explicit TV requests use a borderless
-window, avoiding SDL desktop-fullscreen overriding the dimensions. `--capture-scale 2` uses a
-separate 3840×2160 offscreen target and leaves the actual window unchanged. Font/vector geometry
-uses that target's physical coverage rather than enlarging a 1080p image. Optional `@2x` wallpaper
-images need both `pnpm assets --4k` and `node tools/package.mjs --4k`; default packages exclude
-them even if they remain in an old cache. Source photographic detail still limits sharpness.
 
 ### 4K TV investigation
 
@@ -1111,7 +1103,7 @@ for Luma; bypassing the browser does not by itself reconfigure LG's graphics out
 `--profile-frames N` forces redraws and measures swap-to-swap intervals after ten warmup
 presentations. Hidden windows pause profiling. Capture stalls are excluded. CPU submission is
 not a GPU timestamp, and `--frames` counts event-loop iterations, not presentation rate.
-Inspect `window`, `drawable`, `drawable_is_4k`, `last_presented`, `capture` and `profile` in JSON.
+Inspect `window`, `drawable`, `last_presented`, `capture` and `profile` in JSON.
 Do not infer 60 fps from a successful VSync request; measure actual TV pacing and transitions.
 `LUMA_PROFILE_SKIP=wallpaper,image,app,shape,gradient,shadow,text` (or `all`) leaves those draws
 out, to find which part of a scene costs GPU time. On an LG webOS 5 TV (Mali-TDVX) the cost
@@ -1429,7 +1421,7 @@ pnpm dev --test-extra-apps 120
 
 On the TV, add `--test-extra-apps 120` after the JSON argument in the jailed command above.
 This explicitly appends up to 300 labeled non-launchable cards to a successful real inventory,
-using its apps as artwork/category templates. It uses `scroll-preview-preferences.json`,
+using its apps as artwork templates. It uses `scroll-preview-preferences.json`,
 initialized from normal choices once. Favoriting test cards exercises long Home strips without
 changing normal favorites. Ctrl+C then a normal launch restores real inventory/preferences.
 The placeholder cards are never a fallback for an inventory failure.
@@ -1768,7 +1760,7 @@ from the former scripts keep their method, installation and original stock manif
 and `fullhome` executable targets are supported; the latter requires matching native lifecycle
 support from #142. Manifest takeover remains limited to webOS
 10/11. The optional `tv-input` subcommand registers Luma in LG's input picker, verifies the
-registration and rolls back an unlisted add. **Settings → System → Show as TV input** runs it
+registration and rolls back an unlisted add. **Settings → System → Show as TV input (older webOS versions)** runs it
 on the platform worker through Homebrew Channel's root service. Registration is explicit and
 requires the packaged `supportGIP` manifest flag; firmware-specific last-input startup remains
 experimental.
@@ -1809,6 +1801,35 @@ new disposable test app through status 31. The previous build, preferences and i
 were restored after testing. Manifest takeover on webOS 10/11 is covered by fixtures, but was not
 tested on hardware in this run; standby and cold boot were not tested.
 
+## Button Mapper
+
+The TV and paired page use separate instances of the editor from
+[magic-mapper-runtime](https://crates.io/crates/magic-mapper-runtime). A bounded worker
+sends requests to `luma-helper button-mapper` through Homebrew Channel. The helper accepts
+one base64-encoded JSON request and refuses uninstall. The companion receives only the
+current menu and sends commands for that menu revision. Desktop previews share an
+in-memory store and never run mapped actions.
+
+The runtime identifies legacy startup scripts and Python mapper processes. The helper
+checks file ownership, validates any saved scripts and decides whether Luma can start.
+
+`Status` checks remote ownership under the helper lock. An existing native or legacy
+mapper returns a conflict instead of opening its controller. **Check again** requests a
+fresh status after the user uninstalls the other mapper. A session-only conflict requires
+a full TV restart. The uninstall prompt points to **Disable mapper** when a startup
+script can be disabled, otherwise to **Check again**. Both interfaces show the affected
+filenames before confirmation. The helper checks their SHA-256 fingerprint under the lock
+and moves the scripts to the private backup directory. It never runs them. Unrecognized
+versions at reserved mapper paths stay backed up for manual review and cannot be
+re-enabled by Luma.
+If Luma’s mapper failed to start, its recovery controls are on the Remote page itself.
+
+`pnpm screenshots --remote` captures setup, existing-mapper, running, inactive, discovery,
+restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` fixtures.
+**Map Button** waits for a key. Desktop previews accept arrows, Return, digits,
+R/G/Y/B or F1–F4 for color keys, Escape to cancel, or a scripted `button:blue` press.
+TV captures use the helper, not the desktop key mapping.
+
 ## Remote button shortcut
 
 The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.
@@ -1816,12 +1837,12 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `restore` to check and manage known legacy startup scripts. Backups stay outside
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
 
-The TV and paired System panels share a button list. Both call
+The TV and paired **Settings → Remote** panels show **Open Luma with** only while the
+built-in mapper is running. Both use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
-belongs to the TV and stays out of preference imports. With native Magic Mapper set up,
-the helper delegates to `mapperctl luma-shortcut`. Otherwise it manages a single
-`replace-both` worker and the `66-luma-shortcut` boot hook. Select Off before testing
-foreground commands.
+belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
+the mapper’s `66-luma-shortcut` boot hook. Stop the mapper in **Remote → Settings** before
+testing foreground commands. Keep legacy shortcut migration tests in sync with the hook format.
 
 The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.
 It discovers devices through sysfs after each disconnect. The button codes and replay choices

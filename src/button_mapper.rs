@@ -1,0 +1,876 @@
+//! Shared mapper menus, with independent TV and paired-device navigation.
+//! Only the focused menu crosses the companion connection. Never serialize
+//! the mapping store, editor requests, keyboard contents or private URL fields.
+use crate::i18n::Language;
+use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row};
+use serde_json::{Value, json};
+
+pub const MAPPER_BLOCKED: &str =
+    "Another remote mapper is active. Check the remote shortcut settings.";
+pub const SETUP_REQUIRED: &str = "Set up the mapper first.";
+
+#[derive(Default)]
+pub struct Session {
+    pub model: Option<Model>,
+    pub(crate) feedback: Option<(usize, usize)>,
+    revision: u64,
+}
+
+pub struct Job {
+    pub paired: bool,
+    revision: u64,
+    pub request: Request,
+    /// Confirmed startup file fingerprint. Never sent to the paired device.
+    pub startup: Option<String>,
+}
+
+impl Session {
+    pub fn nested(&self) -> bool {
+        self.model.as_ref().is_some_and(|m| {
+            !m.panels.is_empty() || m.keyboard.is_some() || m.discovery.is_some() || confirming(m)
+        })
+    }
+
+    pub fn listening(&self) -> bool {
+        self.model
+            .as_ref()
+            .is_some_and(|m| matches!(m.discovery, Some(DiscoveryPrompt::Source)))
+    }
+
+    pub fn awaiting_preview_button(&self) -> bool {
+        self.model
+            .as_ref()
+            .is_some_and(|m| matches!(m.next, Some(Request::Discover { .. })))
+    }
+
+    pub fn shortcut_visible(&self) -> bool {
+        !self.nested()
+            && self
+                .model
+                .as_ref()
+                .is_some_and(|m| m.installed() && m.running() && m.status["conflict"].is_null())
+    }
+
+    pub fn open(&mut self) {
+        if self.model.as_ref().is_some_and(|m| m.busy) {
+            return;
+        }
+        self.feedback = None;
+        self.model = Some(Model::launcher());
+        self.bump();
+    }
+
+    fn bump(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub fn take(&mut self, paired: bool) -> Option<Job> {
+        let m = self.model.as_mut()?;
+        let request = m.next.take()?;
+        let startup = if confirming(m) {
+            Some(m.status["startup"]["digest"].as_str()?.to_owned())
+        } else {
+            None
+        };
+        self.bump();
+        Some(Job {
+            paired,
+            revision: self.revision,
+            startup,
+            request,
+        })
+    }
+
+    pub fn complete(&mut self, job: Job, reply: Reply) -> bool {
+        if self.revision != job.revision {
+            return false;
+        }
+        let Some(model) = &mut self.model else {
+            return false;
+        };
+        // Preserve test results and warnings about edits made elsewhere.
+        let silent = matches!(
+            job.request,
+            Request::Install | Request::Start | Request::Stop | Request::Settings(_)
+        ) || matches!(job.request, Request::Configure(_))
+            && reply.as_ref().is_ok_and(|r| r["stale"] != true);
+        // The standalone editor exits after a backup. Keep Luma on the
+        // originating row and accept a new import digest only after success.
+        let backup = matches!(job.request, Request::Export | Request::Import(_));
+        let imported = matches!(job.request, Request::Import(_))
+            && reply.as_ref().is_ok_and(|r| r["stale"] != true);
+        let panels = backup.then(|| std::mem::take(&mut model.panels));
+        let discovered = if matches!(job.request, Request::Discover { target: false }) {
+            reply
+                .as_ref()
+                .ok()
+                .and_then(|r| r["button"].as_str())
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        let stopped = matches!(job.request, Request::Stop) && reply.is_ok();
+        // Ownership can change between showing a row and activating it. A
+        // rejected edit must refresh the gate, never retry the edit itself.
+        let recheck = (job.startup.is_some() && reply.is_ok())
+            || (stopped && !model.status["conflict"].is_null())
+            || (!matches!(job.request, Request::Status)
+                && matches!(
+                    reply.as_ref().err().map(String::as_str),
+                    Some(MAPPER_BLOCKED | SETUP_REQUIRED)
+                ));
+        model.complete(job.request, reply);
+        if stopped {
+            model.panels.clear();
+            model.select(1);
+        }
+        if recheck {
+            self.open();
+            return true;
+        }
+        if job.startup.is_some() {
+            model.select(0);
+        }
+        adapt_root(model);
+        if let Some(panels) = panels {
+            model.panels = panels;
+            if imported
+                && let Some(digest) = model.status["configDigest"].as_str()
+                && let Some(panel) = model.panels.last_mut()
+            {
+                for row in &mut panel.rows {
+                    if let Op::Request(Request::Import(expected)) = &mut row.op {
+                        *expected = digest.to_owned();
+                    }
+                }
+            }
+        }
+        if silent {
+            model.toast.clear();
+        }
+        self.feedback = None;
+        adapt_panel(model, &mut self.feedback, discovered.as_deref());
+        self.bump();
+        true
+    }
+
+    pub fn detail<'a>(&self, m: &'a Model, index: usize, language: Language) -> &'a str {
+        let row = &m.rows()[index];
+        if disabled(m, index) {
+            return language.t(if m.status["conflict"] == "paused" {
+                "mapperPaused"
+            } else {
+                "mapperNoScript"
+            });
+        }
+        if m.busy && m.selection() == index {
+            return "…";
+        }
+        // Keep feedback on the initiating row when focus moves elsewhere.
+        if self.feedback == Some((m.panels.len(), index)) {
+            if !m.error.is_empty() {
+                return &m.error;
+            }
+            if !m.toast.is_empty() {
+                return &m.toast;
+            }
+        }
+        // Only the action picker uses timing hints. The same gesture operations
+        // in an existing mapping show the saved action or “Not set” instead.
+        if matches!(m.rows().first().map(|r| &r.op), Some(Op::Category(_))) {
+            return picker_detail(language, row);
+        }
+        if row.detail.is_empty() && press_row(m, index) {
+            return language.t("notSet");
+        }
+        if let Op::Request(Request::Settings(patch)) = &row.op
+            && let Some(will_block) = patch["block_mouse"].as_bool()
+        {
+            return language.t(if will_block { "stateOn" } else { "stateOff" });
+        }
+        &row.detail
+    }
+
+    pub fn snapshot(&self, language: Language, inventory: &crate::model::Inventory) -> Value {
+        let Some(m) = &self.model else {
+            return Value::Null;
+        };
+        let (title, hint) = heading(m, language);
+        let field = m.keyboard.as_ref().map(|k| {
+            let multiline = matches!(k.field["type"].as_str(), Some("object" | "stringList"));
+            let placeholder = if m.panels.last().is_some_and(|p| p.title == "Home Assistant")
+                && k.field["name"] == "url"
+            {
+                "http://homeassistant.local:8123/api/webhook/"
+            } else {
+                ""
+            };
+            json!({"label": k.field["label"], "multiline": multiline, "placeholder": placeholder})
+        });
+        let mut rows = Vec::new();
+        if field.is_none() && show_rows(m) {
+            for i in visible_rows(m) {
+                let row = &m.rows()[i];
+                let adjust = adjustable(row);
+                // Text values can contain webhook IDs, headers or request bodies.
+                let detail = if matches!(row.op, Op::AddRule(_))
+                    || matches!(row.op, Op::Field(_)) && !adjust
+                {
+                    ""
+                } else {
+                    self.detail(m, i, language)
+                };
+                rows.push(json!({
+                    "title": row_title(language, inventory, row),
+                    "detail": detail,
+                    "disabled": disabled(m, i), "adjust": adjust, "group": group_start(m,i),
+                    "press": press_row(m, i)
+                }));
+            }
+        }
+        json!({
+            "title": title, "hint": hint, "message": if field.is_some() { m.error.as_str() } else { "" },
+            "listening": self.listening(),
+            "root": !self.nested(), "shortcut": self.shortcut_visible(),
+            "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
+        })
+    }
+
+    pub fn command(&mut self, command: &str) -> bool {
+        if command == "buttons_open" {
+            if self.model.is_some() {
+                return false;
+            }
+            self.open();
+            return true;
+        }
+        let Some((revision, op)) = parse(command) else {
+            return false;
+        };
+        if revision != self.revision {
+            return false;
+        }
+        let Some(m) = &mut self.model else {
+            return false;
+        };
+        if m.busy {
+            return false;
+        }
+        match op {
+            "close" => m.exit = true,
+            "back" => back(m),
+            _ if op.starts_with("text_") => {
+                let Some(k) = &mut m.keyboard else {
+                    return false;
+                };
+                k.value = op[5..].to_string();
+                m.error = m.finish_input().err().unwrap_or_default();
+            }
+            _ => {
+                let Some((kind, index)) = op.split_once('_') else {
+                    return false;
+                };
+                let Ok(index) = index.parse::<usize>() else {
+                    return false;
+                };
+                let Some(index) = visible_rows(m).nth(index) else {
+                    return false;
+                };
+                if disabled(m, index)
+                    || m.keyboard.is_some()
+                    || (kind != "pick" && !adjustable(&m.rows()[index]))
+                {
+                    return false;
+                }
+                m.select(index);
+                match kind {
+                    "pick" => activate(m),
+                    "prev" => m.move_focus(-1, 0),
+                    "next" => m.move_focus(1, 0),
+                    _ => return false,
+                }
+            }
+        }
+        adapt_panel(m, &mut self.feedback, None);
+        if m.exit {
+            self.model = None;
+        }
+        self.bump();
+        true
+    }
+}
+
+// Settings can be rebuilt after a helper reply as well as on activation.
+// Adapt standalone controls before either interface indexes the shared rows.
+pub fn adapt_panel(
+    model: &mut Model,
+    feedback: &mut Option<(usize, usize)>,
+    discovered: Option<&str>,
+) {
+    if model.toast.is_empty() && model.error.is_empty() {
+        *feedback = None;
+    } else {
+        feedback.get_or_insert((model.panels.len(), model.selection()));
+    }
+    arrange_presses(model, discovered);
+    let Some(panel) = model.panels.last_mut() else {
+        return;
+    };
+    if panel
+        .rows
+        .iter()
+        .any(|r| matches!(r.op, Op::Request(Request::Export)))
+    {
+        panel.rows.retain(|row| !matches!(row.op, Op::Back));
+    }
+    if panel.eyebrow.eq_ignore_ascii_case("Magic Mapper") {
+        panel.eyebrow.clear();
+        if panel.title == "Settings" {
+            panel.title.clear();
+            panel.hint.clear();
+            panel.rows.retain(|row| !matches!(row.op, Op::Close));
+            for row in &mut panel.rows {
+                if matches!(row.op, Op::Pointer) {
+                    let blocked = model.status["settings"]["block_mouse"] == true;
+                    row.op = Op::Request(Request::Settings(json!({"block_mouse": !blocked})));
+                }
+            }
+            let focus = panel.focus;
+            model.select(focus);
+        }
+    }
+}
+
+// Keep the runtime's edit scope and confirmation operations intact. New
+// mappings start with categories and must keep their discovery prompts.
+fn arrange_presses(model: &mut Model, discovered: Option<&str>) {
+    use magic_mapper_runtime::editor::describe;
+    let Some((panel, parents)) = model.panels.split_last_mut() else {
+        return;
+    };
+    if !panel
+        .rows
+        .iter()
+        .any(|row| matches!(row.op, Op::Gesture(1)))
+        || !panel
+            .rows
+            .iter()
+            .any(|row| matches!(row.op, Op::Categories | Op::ConfirmReplacement))
+        || panel.hint.is_empty()
+    {
+        return;
+    }
+    let origin = parents
+        .last()
+        .map_or_else(|| model.main.get(model.focus), |p| p.rows.get(p.focus));
+    let key = match (discovered, origin.map(|r| &r.op)) {
+        (Some(key), _) => key,
+        (_, Some(Op::Edit(key))) => key.as_str(),
+        (_, Some(Op::Pick(key, false))) => *key,
+        _ => return,
+    };
+    let binding = &model.status["config"][key];
+    let split = ["short", "long", "double"]
+        .iter()
+        .any(|key| binding.get(key).is_some());
+    panel.hint.clear();
+    panel.rows.sort_by_key(|row| match row.op {
+        Op::Categories | Op::ConfirmReplacement => 0,
+        Op::Gesture(index) => index,
+        Op::Rules => 3,
+        _ => 4,
+    });
+    for row in &mut panel.rows {
+        let action = match row.op {
+            Op::Categories | Op::ConfirmReplacement => {
+                row.title = "Single press".into();
+                if split { &binding["short"] } else { binding }
+            }
+            Op::Gesture(1) => &binding["long"],
+            Op::Gesture(2) => &binding["double"],
+            Op::Restore if binding.get("long").is_some() || binding.get("double").is_some() => {
+                row.op = Op::ConfirmRestore;
+                row.detail.clear();
+                continue;
+            }
+            _ => {
+                row.detail.clear();
+                continue;
+            }
+        };
+        row.detail = if action.is_null() {
+            String::new()
+        } else {
+            describe(action)
+        };
+    }
+}
+
+fn parse(action: &str) -> Option<(u64, &str)> {
+    let (version, op) = action.strip_prefix("buttons_")?.split_once('_')?;
+    let revision = version.parse().ok()?;
+    let valid = matches!(op, "close" | "back")
+        || op
+            .strip_prefix("text_")
+            .is_some_and(|s| s.len() <= 4096 && !s.contains('\0'))
+        || op.split_once('_').is_some_and(|(verb, i)| {
+            matches!(verb, "pick" | "next" | "prev") && i.parse::<u16>().is_ok()
+        });
+    valid.then_some((revision, op))
+}
+
+pub fn valid(action: &str) -> bool {
+    action == "buttons_open" || parse(action).is_some()
+}
+
+fn row(title: &str, op: Op) -> Row {
+    Row {
+        title: title.into(),
+        detail: String::new(),
+        op,
+    }
+}
+
+fn adapt_root(m: &mut Model) {
+    if !m.status["conflict"].is_null() {
+        let action = &m.status["startup"];
+        let title = if action["restore"] == true {
+            "Restore at startup"
+        } else {
+            "Disable mapper"
+        };
+        let mut startup = row(title, Op::Info);
+        startup.detail = action["files"].as_str().unwrap_or_default().into();
+        m.main = vec![startup, row("Check again", Op::Request(Request::Status))];
+        if m.status["lumaStartup"] == true {
+            m.main
+                .push(row("Disable Luma mapper", Op::Request(Request::Stop)));
+        }
+    } else if m.installed() && !m.running() && m.status["lumaStartup"] == true {
+        // An inactive mapper has no usable settings. Keep recovery available
+        // without making the user start a failed mapper just to disable it.
+        m.main = vec![
+            row("Start mapper", Op::Request(Request::Start)),
+            row("Disable mapper", Op::Request(Request::Stop)),
+        ];
+    }
+}
+
+fn startup_row(m: &Model, index: usize) -> bool {
+    index == 0 && !m.status["conflict"].is_null() && !confirming(m)
+}
+
+fn confirming(m: &Model) -> bool {
+    !m.status["conflict"].is_null() && matches!(m.main[0].op, Op::Back)
+}
+
+pub fn disabled(m: &Model, index: usize) -> bool {
+    startup_row(m, index) && !m.status["startup"]["digest"].is_string()
+}
+
+// A separate menu revision and explicit OK are required on both devices.
+// Only the helper can choose the files. The paired page sends row indices.
+pub fn activate(m: &mut Model) {
+    if m.busy || disabled(m, m.selection()) {
+        return;
+    }
+    if confirming(m) {
+        if m.selection() == 0 {
+            back(m);
+        } else {
+            m.busy = true;
+            m.next = Some(Request::Status);
+        }
+    } else if startup_row(m, m.selection()) {
+        m.error.clear();
+        m.main = vec![row("Cancel", Op::Back), row("Confirm", Op::Info)];
+        m.select(0);
+    } else {
+        m.activate();
+    }
+}
+
+pub fn back(m: &mut Model) {
+    if confirming(m) {
+        adapt_root(m);
+        m.select(0);
+    } else {
+        m.back();
+    }
+}
+
+// Keep the runtime's indices for saved edits and focus. Both interfaces use
+// the same display order, with Settings after Map Button and any saved keys.
+pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
+    let (rows, last) = if !m.panels.is_empty() || !m.status["conflict"].is_null() {
+        (0..m.rows().len(), None)
+    } else if m.installed() && m.running() {
+        (1..m.main.len(), Some(0))
+    } else if m.installed() && m.status["lumaStartup"] == true {
+        (0..2, None)
+    } else {
+        (1..2, None)
+    };
+    rows.chain(last)
+}
+
+pub fn first_row(m: &Model) -> usize {
+    visible_rows(m).find(|&i| !disabled(m, i)).unwrap_or(0)
+}
+
+fn conflict_heading(status: &str, language: Language, can_disable: bool) -> (String, String) {
+    let app = match status {
+        "native" => "Magic Mapper",
+        "python" | "live-python" => "Magic Mapper (Python)",
+        "inputhook" | "live-inputhook" => "LG Input Hook",
+        "both" | "live-both" => "Magic Mapper (Python) + LG Input Hook",
+        "paused" => {
+            return (
+                language.t("mapperRestartRequired").into(),
+                language.t("mapperPausedRestart").into(),
+            );
+        }
+        _ => {
+            return (
+                language.t("mapperBlocked").into(),
+                language.t("mapperUnchanged").into(),
+            );
+        }
+    };
+    if status.starts_with("live-") {
+        return (
+            format!("{app} · {}", language.t("mapperRestartRequired")),
+            language.t("mapperSession").into(),
+        );
+    }
+    (
+        language.format("mapperDetected", &[("app", app)]),
+        language
+            .t(if can_disable {
+                "mapperUninstall"
+            } else {
+                "mapperUninstallCheck"
+            })
+            .into(),
+    )
+}
+
+fn picker_detail(language: Language, row: &Row) -> &str {
+    let key = match &row.op {
+        Op::Category(id) => match id.as_str() {
+            "common" => "mapperBasicHelp",
+            "picture" => "mapperPictureHelp",
+            "automation" => "mapperAutomationHelp",
+            "experimental" => "mapperExperimentalHelp",
+            _ => return &row.detail,
+        },
+        Op::Gesture(1) => "mapperLongHelp",
+        Op::Gesture(2) => "mapperDoubleHelp",
+        Op::Rules => "mapperRulesHelp",
+        _ => return &row.detail,
+    };
+    language.t(key)
+}
+
+pub fn heading(m: &Model, l: Language) -> (String, String) {
+    if confirming(m) {
+        let action = &m.status["startup"];
+        let title = l.t(if action["restore"] == true {
+            "mapperRestore"
+        } else {
+            "mapperDisable"
+        });
+        let files = action["files"].as_str().unwrap_or_default();
+        return (format!("{title} · {files}"), l.t("mapperRestart").into());
+    }
+    if let Some(d) = &m.discovery {
+        if matches!(d, DiscoveryPrompt::Source) {
+            return (l.t("mapperPressButton").into(), String::new());
+        }
+        let (title, hint) = d.copy();
+        return (title.into(), hint.into());
+    }
+    if let Some((p, parents)) = m.panels.split_last() {
+        let title = label(l, &p.title);
+        let title = if p.eyebrow.is_empty() {
+            title
+        } else {
+            format!("{} · {title}", p.eyebrow)
+        };
+        // The runtime repeats the selected category summary as its subtitle.
+        // Leave distinct setup instructions and warnings untouched.
+        let hint = parents
+            .last()
+            .and_then(|parent| parent.rows.get(parent.focus))
+            .filter(|row| matches!(row.op, Op::Category(_)) && row.detail == p.hint)
+            .map_or(p.hint.as_str(), |row| picker_detail(l, row));
+        return (title, hint.to_owned());
+    }
+    if let Some(code) = m.status["conflict"].as_str() {
+        let can_disable = !disabled(m, 0) && m.status["startup"]["restore"] != true;
+        return conflict_heading(code, l, can_disable);
+    }
+    Default::default()
+}
+
+pub fn label(l: Language, s: &str) -> String {
+    let key = match s {
+        "Space" => "space",
+        "Delete" => "delete",
+        "Settings" => "settings",
+        "Done" => "done",
+        "Cancel" => "cancel",
+        "Confirm" => "confirm",
+        "Restore at startup" => "mapperRestore",
+        "Disable Luma mapper" => return format!("Luma · {}", l.t("mapperDisable")),
+        "Add button" => "mapperAdd",
+        "Everyday actions" => "mapperBasic",
+        "Set up mapper" => "mapperSetup",
+        "Start mapper" => "mapperStart",
+        "Check again" => "checkAgain",
+        "Retry" => "retry",
+        "Disable mapper" => "mapperDisable",
+        "App rules" => "mapperRules",
+        "Long press" => "mapperLong",
+        "Double press" => "mapperDouble",
+        "Single press" => "mapperSingle",
+        "Save action" => "mapperSave",
+        "Test action" => "mapperTest",
+        _ => return s.to_owned(),
+    };
+    l.t(key).to_owned()
+}
+
+pub fn show_rows(m: &Model) -> bool {
+    !m.busy || (!m.status.is_null() && m.discovery.is_none())
+}
+
+pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &Row) -> String {
+    let id = match &row.op {
+        Op::AddRule(id) => id,
+        Op::EditRule(_) => &row.title,
+        _ => return label(language, &row.title),
+    };
+    let Some(app) = inventory.apps.iter().find(|app| &app.id == id) else {
+        return row.title.clone();
+    };
+    if inventory
+        .apps
+        .iter()
+        .any(|other| other.id != app.id && other.title == app.title)
+    {
+        // The TV truncates long titles on the right. Keep the same number
+        // in the picker and saved rules, even if inventory order changes.
+        let number = 1 + inventory
+            .apps
+            .iter()
+            .filter(|other| other.title == app.title && other.id < app.id)
+            .count();
+        format!("{number} · {} ({})", app.title, app.id)
+    } else {
+        app.title.clone()
+    }
+}
+
+fn press_row(model: &Model, index: usize) -> bool {
+    index < 3 && matches!(model.rows().get(1).map(|row| &row.op), Some(Op::Gesture(1)))
+}
+
+pub fn group_start(model: &Model, index: usize) -> bool {
+    if index == 0 {
+        return false;
+    }
+    let rows = model.rows();
+    match &rows[index].op {
+        Op::Gesture(_) => matches!(rows[index - 1].op, Op::Category(_)),
+        Op::Rules | Op::Save | Op::Backup | Op::PickApp => true,
+        Op::Request(Request::Start | Request::Stop | Request::Logs) => !matches!(
+            rows[index - 1].op,
+            Op::Request(Request::Start | Request::Stop)
+        ),
+        Op::Edit(_) => index == 2,
+        _ => false,
+    }
+}
+
+fn adjustable(row: &Row) -> bool {
+    matches!(row.op, Op::Field(f)
+        if matches!(f["type"].as_str(), Some("integer" | "number" | "choice" | "boolean")))
+}
+
+// Right follows a chevron. Keep actions that write settings or run a test on OK.
+pub fn chevron(row: &Row) -> bool {
+    match &row.op {
+        Op::Request(
+            Request::Discover { target: false } | Request::Apps | Request::Logs | Request::Status,
+        )
+        | Op::Settings
+        | Op::Backup
+        | Op::HomeAssistant
+        | Op::Edit(_)
+        | Op::ListButtons(_)
+        | Op::Pick(_, false)
+        | Op::ConfirmRestore
+        | Op::ConfirmReplacement
+        | Op::Gesture(_)
+        | Op::Rules
+        | Op::PickApp
+        | Op::EditRule(_)
+        | Op::AddRule(_)
+        | Op::Test
+        | Op::Categories
+        | Op::Category(_)
+        | Op::App(_) => true,
+        // Target discovery saves the next key immediately, including a navigation key.
+        Op::Choose(id) => !matches!(id.as_str(), "disabled" | "press_button"),
+        Op::Field(_) => !adjustable(row),
+        _ => false,
+    }
+}
+
+pub fn navigate(model: &mut Model, direction: crate::state::Direction) {
+    use crate::state::Direction;
+    let row = model.rows().get(model.selection());
+    let editing = model.keyboard.is_some() || row.is_some_and(adjustable);
+    match direction {
+        Direction::Up | Direction::Down if !editing => {
+            let current = model.selection();
+            let rows = visible_rows(model).filter(|&i| !disabled(model, i));
+            let next = if matches!(direction, Direction::Up) {
+                rows.take_while(|&i| i != current).last()
+            } else {
+                rows.skip_while(|&i| i != current).nth(1)
+            };
+            if let Some(index) = next {
+                model.select(index);
+            }
+        }
+        Direction::Up => model.move_focus(0, -1),
+        Direction::Down => model.move_focus(0, 1),
+        Direction::Left if editing => model.move_focus(-1, 0),
+        Direction::Right if editing => model.move_focus(1, 0),
+        Direction::Left => back(model),
+        Direction::Right if row.is_some_and(chevron) => model.activate(),
+        Direction::Right => {}
+    }
+}
+
+// Desktop controls use volatile data. Never forward preview actions to a TV or a URL.
+pub struct Preview {
+    state: Value,
+    backup: Option<Value>,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Self {
+            state: json!({"config":{},"configDigest":"0","settings":{},"installed":false,"active":false}),
+            backup: None,
+        }
+    }
+}
+
+impl Preview {
+    // Desktop-only fixtures for native screenshots. The TV always queries its helper.
+    pub fn desktop() -> Self {
+        let mut preview = Self::default();
+        match std::env::var("LUMA_TEST_MAPPER").as_deref() {
+            Ok("inactive") => {
+                preview.state["installed"] = json!(true);
+                preview.state["lumaStartup"] = json!(true);
+            }
+            Ok(
+                code @ ("native" | "python" | "inputhook" | "both" | "live-inputhook" | "blocked"),
+            ) => {
+                preview.state["conflict"] = json!(code);
+                let files = match code {
+                    "native" | "blocked" => "z-magic-mapper",
+                    "inputhook" => "inputhook",
+                    "python" => "start_magic_mapper",
+                    "both" => "start_magic_mapper, inputhook",
+                    _ => return preview,
+                };
+                preview.state["startup"] =
+                    json!({"digest":"preview", "files":files, "restore":false});
+            }
+            _ => (),
+        }
+        preview
+    }
+
+    pub fn change_startup(&mut self, digest: &str) -> Reply {
+        if self.state["startup"]["digest"] != digest {
+            return Err("Startup script changed".into());
+        }
+        let status = self.state["conflict"].clone();
+        if status == "paused" {
+            self.state["conflict"] = self.state["previous"].take();
+            self.state["startup"]["restore"] = json!(false);
+            self.state["startup"]["digest"] = json!("preview");
+        } else {
+            self.state["previous"] = status.clone();
+            self.state["conflict"] = json!("paused");
+            if matches!(status.as_str(), Some("native" | "blocked")) {
+                self.state["startup"] = Value::Null;
+            } else {
+                self.state["startup"]["restore"] = json!(true);
+                self.state["startup"]["digest"] = json!("restore-preview");
+            }
+        }
+        Ok(json!({}))
+    }
+
+    pub fn handle(&mut self, req: &Request) -> Reply {
+        let s = &mut self.state;
+        let mut reply = json!({"preview":true,"piccap":true});
+        match req {
+            Request::Status => (),
+            Request::Install | Request::Start => {
+                s["active"] = json!(true);
+                s["installed"] = json!(true);
+            }
+            Request::Stop => {
+                s["active"] = json!(false);
+                s["installed"] = json!(false);
+            }
+            Request::Apps => {
+                return Ok(
+                    json!({"apps":[{"id":"com.ecklf.luma","title":"Luma","removable":true},{"id":"com.webos.app.browser","title":"Browser","removable":false}]}),
+                );
+            }
+            // SDL and scripted presses complete discovery, never a fixed simulated key.
+            Request::Discover { .. } => return Err("cancelled".into()),
+            Request::Test(_) => return Ok(reply),
+            Request::Settings(patch) => {
+                for (key, value) in patch.as_object().ok_or("Invalid settings")? {
+                    s["settings"][key] = value.clone();
+                }
+            }
+            Request::Configure(edit) => {
+                let key = edit["key"].as_str().ok_or("Missing button")?;
+                if s["config"][key] != edit["previous"] {
+                    reply["stale"] = json!(true);
+                } else if edit["binding"].is_null() {
+                    s["config"].as_object_mut().unwrap().remove(key);
+                } else {
+                    s["config"][key] = edit["binding"].clone();
+                }
+            }
+            Request::Export => self.backup = Some(s["config"].clone()),
+            Request::Import(expected) => {
+                if s["configDigest"] != *expected {
+                    reply["stale"] = json!(true);
+                } else {
+                    s["config"] = self.backup.clone().ok_or("No backup yet")?;
+                }
+            }
+            Request::Logs => return Ok(json!({"log":"Desktop preview"})),
+            Request::Uninstall => return Err("Unavailable".into()),
+        }
+        if matches!(req, Request::Configure(_) | Request::Import(_)) {
+            s["configDigest"] = json!(s["config"].to_string());
+        }
+        reply["status"] = s.clone();
+        Ok(reply)
+    }
+}

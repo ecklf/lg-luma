@@ -1130,6 +1130,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/eye-off.svg"),
             ),
+            "/icon/remote-control.svg" => (
+                "image/svg+xml",
+                include_bytes!("../assets/ui-icons/remote-control.svg"),
+            ),
             "/icon/house.svg" => (
                 "image/svg+xml",
                 include_bytes!("../assets/web-access/house.svg"),
@@ -1192,7 +1196,13 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         context.shared.lock().unwrap().uploading = false;
         return result;
     }
-    if request.length > MAX_BODY {
+    // A 4 KiB text edit may expand sixfold through JSON escaping.
+    let limit = if route == "/api/action" {
+        6 * 4096 + 128
+    } else {
+        MAX_BODY
+    };
+    if request.length > limit {
         drop(reader);
         return refuse(
             stream,
@@ -1457,12 +1467,7 @@ fn arrange(
     };
     let Ok(mut next) = serde_json::from_slice::<Arrangement>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     // Show the page what the launcher will keep: known apps, favorites never hidden.
     let known = |id: &String| shared.catalog.library.apps.iter().any(|app| &app.id == id);
@@ -1496,12 +1501,7 @@ fn change_input(
     };
     let Ok(mut change) = serde_json::from_slice::<InputChange>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     change.name = crate::model::clean_input_name(&change.name);
     let known_icon = change.icon.is_empty()
@@ -1516,12 +1516,7 @@ fn change_input(
         .filter(|_| known_icon)
     else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     input.name = change.name.clone();
     input.mode = change.mode;
@@ -1559,6 +1554,15 @@ fn translate(language: crate::i18n::Language, message: &str) -> String {
         _ => return message.to_owned(),
     };
     language.t(key).to_owned()
+}
+
+fn reload_required(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
+    refuse(
+        stream,
+        context,
+        "422 Unprocessable Content",
+        "Reload the page.",
+    )
 }
 
 /// An error response in the TV's language where the page can show it to a person.
@@ -1619,12 +1623,7 @@ fn remote(
         return unpaired(stream, context);
     }
     let Ok(remote) = serde_json::from_slice::<Remote>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     let event = match route {
         "/api/key" => remote.key.and_then(|key| known_key(&key)).map(Event::Key),
@@ -1645,12 +1644,7 @@ fn remote(
         _ => None,
     };
     let Some(event) = event else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     context.send(event)?;
     json(stream, "200 OK", &serde_json::json!({}))
@@ -1673,12 +1667,7 @@ fn change_widgets(
         shared.catalog.widgets.clone()
     };
     let Ok(change) = serde_json::from_slice::<WidgetChange>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     if let WidgetChange::Market { widget, symbol, .. } = &change
         && crate::markets::normalize_symbol(*widget, symbol).is_none()
@@ -1717,12 +1706,7 @@ fn tv_state(
             change
         }
         _ => {
-            return refuse(
-                stream,
-                context,
-                "422 Unprocessable Content",
-                "Reload the page.",
-            );
+            return reload_required(stream, context);
         }
     };
     let (reply, answer) = mpsc::channel();
@@ -1759,89 +1743,49 @@ fn send_text(
         return unpaired(stream, context);
     }
     let Ok(Text { text, enter }) = serde_json::from_slice::<Text>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     let text: String = text.chars().filter(|c| !c.is_control()).take(500).collect();
     context.send(Event::Text(text, enter))?;
     json(stream, "200 OK", &serde_json::json!({}))
 }
 
-fn valid_system_action(action: &str, mapper: &str) -> bool {
-    match action {
-        "mapper_diagnose" => return mapper != "busy",
-        "mapper_pause-python" => return mapper == "python",
-        "mapper_pause-inputhook" => return mapper == "inputhook",
-        "mapper_pause-both" => return mapper == "both",
-        "mapper_restore" => return mapper == "paused",
-        _ => {}
-    }
-    matches!(
-        action,
-        "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status" | "shortcut_status"
-    ) || action.strip_prefix("shortcut_").is_some_and(|button| {
-        crate::web_settings::SHORTCUT_OPTIONS
-            .iter()
-            .any(|&(key, _)| key == button)
-    })
+fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
+    crate::button_mapper::valid(action)
+        || matches!(
+            action,
+            "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status"
+        )
+        || shortcut_visible
+            && action.strip_prefix("shortcut_").is_some_and(|button| {
+                button == "status"
+                    || crate::web_settings::SHORTCUT_OPTIONS
+                        .iter()
+                        .any(|&(key, _)| key == button)
+            })
 }
 
 #[test]
 fn shortcut_actions_accept_only_status_and_picker_options() {
-    assert!(valid_system_action("shortcut_status", "unknown"));
+    assert!(valid_system_action("shortcut_status", true));
+    assert!(!valid_system_action("shortcut_status", false));
+    assert!(!valid_system_action("shortcut_red", false));
+    assert!(!valid_system_action("mapper_pause-python", true));
     for (key, _) in crate::web_settings::SHORTCUT_OPTIONS {
-        assert!(valid_system_action(&format!("shortcut_{key}"), "unknown"));
+        assert!(valid_system_action(&format!("shortcut_{key}"), true));
     }
     for action in [
         "shortcut_",
-        "shortcut_home",
+        "shortcut_back",
         "shortcut_busy",
         "shortcut_conflict",
         "shortcut_off extra",
         "shortcut_red/blue",
     ] {
-        assert!(!valid_system_action(action, "unknown"));
+        assert!(!valid_system_action(action, true));
     }
 }
 
-#[test]
-fn mapper_actions_require_a_matching_check() {
-    for status in [
-        "unknown",
-        "busy",
-        "unavailable",
-        "clear",
-        "blocked",
-        "inuse",
-        "python",
-        "inputhook",
-        "both",
-        "paused",
-    ] {
-        assert_eq!(
-            valid_system_action("mapper_diagnose", status),
-            status != "busy"
-        );
-        assert!(!valid_system_action("mapper_pause", status));
-        for expected in ["python", "inputhook", "both"] {
-            assert_eq!(
-                valid_system_action(&format!("mapper_pause-{expected}"), status),
-                status == expected
-            );
-        }
-        assert_eq!(
-            valid_system_action("mapper_restore", status),
-            status == "paused"
-        );
-        assert!(!valid_system_action("mapper_delete", status));
-    }
-}
-
-/// Runs a System action on the TV, like pressing the same row in Settings › System.
 fn system_action(
     stream: &mut TcpStream,
     context: &Context,
@@ -1856,23 +1800,13 @@ fn system_action(
         return unpaired(stream, context);
     }
     let Ok(Action { action }) = serde_json::from_slice::<Action>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     if !valid_system_action(
         &action,
-        &context.shared.lock().unwrap().catalog.system.mapper,
+        context.shared.lock().unwrap().catalog.system.button_mapper["shortcut"] == true,
     ) {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     }
     context.send(Event::Action(action))?;
     // Give the launcher a moment so the reply already shows the started action.
@@ -1936,12 +1870,7 @@ fn delete_photo(
         id: String,
     }
     let Ok(Delete { id }) = serde_json::from_slice::<Delete>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     {
         let shared = context.shared.lock().unwrap();
@@ -1953,12 +1882,7 @@ fn delete_photo(
         let known = shared.catalog.backgrounds.iter().any(|item| item.id == id);
         if !crate::wallpapers::valid_id(&id) || !known || shared.settings.background == id {
             drop(shared);
-            return refuse(
-                stream,
-                context,
-                "422 Unprocessable Content",
-                "Reload the page.",
-            );
+            return reload_required(stream, context);
         }
     }
     context.send(Event::DeletePhoto(id.clone()))?;
@@ -1983,12 +1907,7 @@ fn edit_tile(
     };
     let Ok(mut edit) = serde_json::from_slice::<crate::tile_editor::Edit>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     // Blank means keep the existing secret. Never round-trip the stored URL to the browser.
     if edit.url.is_empty()
@@ -2105,12 +2024,7 @@ fn search_places(
         (device.id.clone(), shared.settings.language)
     };
     let Ok(search) = serde_json::from_slice::<Search>(body) else {
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     if search.query.trim().chars().count() < 2 {
         return refuse(
@@ -2173,12 +2087,7 @@ fn choose_place(
     };
     let Ok(choice) = serde_json::from_slice::<Choice>(body) else {
         drop(shared);
-        return refuse(
-            stream,
-            context,
-            "422 Unprocessable Content",
-            "Reload the page.",
-        );
+        return reload_required(stream, context);
     };
     let place = match choice.index {
         Some(index) => match shared.places.get(&id).and_then(|places| places.get(index)) {

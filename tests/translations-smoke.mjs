@@ -125,7 +125,6 @@ try {
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -219,8 +218,9 @@ try {
   assert.equal(backgroundOptions.modal, true);
   assert.equal(backgroundOptions.focus, 'UseBackground');
   for (const key of ['useBackground', 'deleteBackground']) contains(backgroundOptions, key, 'zh');
-  const keyboard = await scenario('zh-keyboard', 'apps,type:Netflix');
-  for (const key of ['findApp', 'space', 'delete', 'clear', 'done']) contains(keyboard, key, 'zh');
+  const keyboard = await scenario('zh-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
+    contains(keyboard, key, 'zh');
   const widgetSettings = await scenario('zh-widget-manager', widgetsPage);
   assert.equal(widgetSettings.focus, 'WidgetAdd');
   for (const key of ['widgets', 'addWidget', 'resetWidgets', 'shortcuts'])
@@ -235,13 +235,11 @@ try {
     !weatherSettings.ui_text.some((label) => label.includes('Open-Meteo')),
     'Weather credit is not shown in the UI',
   );
-  await scenario('zh-4k', 'home,down', ['--capture-scale', '2']);
 
   await fs.writeFile(
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -267,8 +265,8 @@ try {
 
   const portugueseDialog = await scenario('pt-dialog', manageApps);
   for (const key of ['removeFavorite', 'hideApp']) contains(portugueseDialog, key, 'pt');
-  const portugueseKeyboard = await scenario('pt-keyboard', 'apps,type:Netflix');
-  for (const key of ['findApp', 'space', 'delete', 'clear', 'done'])
+  const portugueseKeyboard = await scenario('pt-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
     contains(portugueseKeyboard, key, 'pt');
   const portugueseInputs = await scenario('pt-input-options', `${inputsPage},enter`);
   for (const key of ['stateOn', 'stateOff', 'stateAuto', 'inputWhenConnected'])
@@ -292,7 +290,6 @@ try {
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -344,8 +341,8 @@ try {
   const vietnameseCancel = await scenario('vi-delete-cancel', `${deleteConfirmation},enter`);
   assert.deepEqual(vietnameseCancel.focus, { Option: 2 });
   assert.ok(vietnameseCancel.apps.includes('netflix'), 'Cancel must not delete the app');
-  const vietnameseKeyboard = await scenario('vi-keyboard', 'apps,type:Netflix');
-  for (const key of ['findApp', 'space', 'delete', 'clear', 'done'])
+  const vietnameseKeyboard = await scenario('vi-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
     contains(vietnameseKeyboard, key, 'vi');
 
   const vietnameseWeather = await scenario(
@@ -358,12 +355,10 @@ try {
   const vietnameseSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
   assert.equal(vietnameseSearch.query.language, 'vi', 'Geocoding must use the Vietnamese locale');
   assert.equal(vietnameseSearch.query.name, 'Viên', 'Accented queries must round-trip unchanged');
-  await scenario('vi-4k', 'home,down', ['--capture-scale', '2']);
   await fs.writeFile(
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -391,13 +386,11 @@ try {
     requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
     'zh',
   );
-  await scenario('zh-tw-4k', 'home,down', ['--capture-scale', '2']);
 
   await fs.writeFile(
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -433,7 +426,6 @@ try {
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -471,7 +463,6 @@ try {
     preferences,
     JSON.stringify({
       language: 'en',
-      show_home_names: true,
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
@@ -498,8 +489,8 @@ try {
     bulgarianDelete.ui_text.includes(messages.deleteAppWarning.bg.replace('{app}', 'Netflix')),
     'The deletion warning must be Bulgarian and preserve the installed app name',
   );
-  const bulgarianKeyboard = await scenario('bg-keyboard', 'apps,type:Netflix');
-  for (const key of ['findApp', 'space', 'delete', 'clear', 'done'])
+  const bulgarianKeyboard = await scenario('bg-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
     contains(bulgarianKeyboard, key, 'bg');
   const bulgarianWeather = await scenario(
     'bg-weather',
@@ -511,7 +502,6 @@ try {
   const bulgarianSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
   assert.equal(bulgarianSearch.query.language, 'bg', 'Geocoding must use the Bulgarian locale');
   assert.equal(bulgarianSearch.query.name, 'Виена', 'Cyrillic queries must round-trip unchanged');
-  await scenario('bg-4k', 'home,down', ['--capture-scale', '2']);
 
   // From Bulgarian, move past Russian to Ukrainian.
   const ukrainian = await scenario('uk-home', `${picker},down,down,enter,home`);
@@ -533,7 +523,7 @@ try {
   );
 
   console.log(
-    'Native translation checks passed: saved language selection, shared labels, locale formatting, accented and Cyrillic glyphs, deletion dialogs, localized geocoding/weather, unchanged app names, Chinese glyphs and 4K rendering.',
+    'Native translation checks passed: saved language selection, shared labels, locale formatting, accented and Cyrillic glyphs, deletion dialogs, localized geocoding/weather, unchanged app names and Chinese glyphs.',
   );
 } finally {
   server.closeAllConnections();

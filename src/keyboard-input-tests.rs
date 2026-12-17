@@ -163,7 +163,7 @@ fn hardware_name_edits_commit_on_enter_back_navigation_and_home() {
         let effects = match route {
             0 => state.submit_hardware_text(),
             1 => state.back(),
-            2 => state.direction(Direction::Down, &controls(&state)),
+            2 => state.navigate(Direction::Down),
             _ => state.return_home(),
         };
         assert!(effects.contains(&Effect::Save));

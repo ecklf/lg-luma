@@ -54,9 +54,9 @@ fn app_navigation_wraps_in_list_order_and_reveals_both_ends() {
             }
             // Horizontal grid navigation crosses rows rather than wrapping each row.
             state.focus(targets[5].clone(), &controls(&state));
-            state.direction(Direction::Right, &controls(&state));
+            state.navigate(Direction::Right);
             assert_eq!(state.focus, targets[6]);
-            state.direction(Direction::Left, &controls(&state));
+            state.navigate(Direction::Left);
             assert_eq!(state.focus, targets[5]);
             assert_eq!(
                 serde_json::to_value(&state.preferences).unwrap(),
@@ -86,7 +86,7 @@ fn app_navigation_with_one_or_no_apps_stays_valid() {
         state.open(page);
         for direction in [Direction::Left, Direction::Right] {
             state.direction(direction, &controls(&state));
-            assert!(controls(&state).iter().any(|c| c.target == state.focus));
+            assert!(state.has_control(&state.focus));
         }
     }
 
@@ -120,8 +120,8 @@ fn drawer_app_names_default_off_and_toggle_persists_with_compact_layout_restored
             state.open(2);
             state.focus = Target::Setting(13);
             state.activate();
-            state.direction(Direction::Down, &controls(&state));
-            state.direction(Direction::Down, &controls(&state));
+            state.navigate(Direction::Down);
+            state.navigate(Direction::Down);
             assert_eq!(state.focus, Target::Setting(14));
             if state.preferences.show_drawer_app_names != enabled {
                 assert_eq!(state.activate(), vec![Effect::Save]);
@@ -135,12 +135,8 @@ fn drawer_app_names_default_off_and_toggle_persists_with_compact_layout_restored
             let next = Target::App(state.drawer_apps()[6].id.clone());
             state.focus = first.clone();
             let rendered = scene(&state);
-            let card = rendered
-                .controls
-                .iter()
-                .find(|c| c.target == first)
-                .unwrap();
-            let next = rendered.controls.iter().find(|c| c.target == next).unwrap();
+            let card = rendered.require_control(&first);
+            let next = rendered.require_control(&next);
             let gap = if enabled { 64. } else { 38.4 };
             assert!((next.rect.y - card.rect.y - card.rect.h - gap).abs() < 0.001);
             assert_eq!(
@@ -181,11 +177,7 @@ fn selected_drawer_app_name_is_centered_without_changing_card_geometry() {
             for (id, title) in &apps {
                 state.focus = Target::App(id.clone());
                 let rendered = scene(&state);
-                let card = rendered
-                    .controls
-                    .iter()
-                    .find(|c| c.target == state.focus)
-                    .unwrap();
+                let card = rendered.require_control(&state.focus);
                 let original = before.iter().find(|c| c.target == state.focus).unwrap();
                 assert_eq!(
                     (card.rect.x, card.rect.y, card.rect.w, card.rect.h),
@@ -246,16 +238,8 @@ fn drawer_rows_leave_room_below_selected_app_names() {
         let next_row = Target::App(state.drawer_apps()[6].id.clone());
         state.focus = first.clone();
         let rendered = scene(&state);
-        let card = rendered
-            .controls
-            .iter()
-            .find(|c| c.target == first)
-            .unwrap();
-        let next = rendered
-            .controls
-            .iter()
-            .find(|c| c.target == next_row)
-            .unwrap();
+        let card = rendered.require_control(&first);
+        let next = rendered.require_control(&next_row);
         assert!((next.rect.y - card.rect.y - card.rect.h - 64.).abs() < 0.001);
         let label = rendered
             .draw
@@ -297,11 +281,7 @@ fn drawer_scroll_reveals_last_app_name_with_bottom_padding() {
                 assert!(state.reveal_focus(&rendered.controls));
             }
             let rendered = scene(&state);
-            let card = rendered
-                .controls
-                .iter()
-                .find(|c| c.target == state.focus)
-                .unwrap();
+            let card = rendered.require_control(&state.focus);
             let label = rendered
                 .draw
                 .iter()
@@ -399,9 +379,9 @@ fn general_groups_drawer_settings_in_a_submenu() {
     );
     assert!((settings[3].1 - settings[2].1 - 84.).abs() < 0.001);
     state.focus = Target::Setting(13);
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Setting(12));
-    state.direction(Direction::Up, &controls(&state));
+    state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(13));
 }
 
@@ -438,9 +418,9 @@ fn app_drawer_picker_saves_only_on_selection_and_restores_its_parent() {
         if pointer {
             state.pointer_focus(Target::Setting(13));
         } else {
-            state.direction(Direction::Right, &controls(&state));
+            state.navigate(Direction::Right);
             for _ in 0..3 {
-                state.direction(Direction::Down, &controls(&state));
+                state.navigate(Direction::Down);
             }
         }
         assert_eq!(state.focus, Target::Setting(13));
@@ -465,7 +445,7 @@ fn app_drawer_picker_saves_only_on_selection_and_restores_its_parent() {
             assert!(rendered.draw.iter().any(|draw| matches!(draw,
                 Draw::Text(text, ..) if text == label)));
         }
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         assert_eq!(state.focus, Target::Choice(1));
         assert_eq!(state.preferences.app_drawer_style, AppDrawerStyle::Tvos);
         state.back();
@@ -484,7 +464,7 @@ fn app_drawer_picker_saves_only_on_selection_and_restores_its_parent() {
             );
             state.pointer_focus(Target::Choice(1));
         } else {
-            state.direction(Direction::Down, &controls(&state));
+            state.navigate(Direction::Down);
             assert_eq!(state.focus, Target::Choice(1));
         }
         assert_eq!(state.activate(), [Effect::Save]);
@@ -493,9 +473,9 @@ fn app_drawer_picker_saves_only_on_selection_and_restores_its_parent() {
         assert_eq!(state.subpage, Some(Subpage::AppDrawer));
         state.activate();
         assert_eq!(state.focus, Target::Choice(1));
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         assert_eq!(state.focus, Target::Choice(0));
-        state.direction(Direction::Left, &controls(&state));
+        state.navigate(Direction::Left);
         assert_eq!(state.focus, Target::Setting(15));
         assert_eq!(state.preferences.app_drawer_style, AppDrawerStyle::Minimal);
         state.focus = Target::Setting(14);
@@ -665,11 +645,7 @@ fn smooth_drawer_fade_toggles_from_the_app_drawer_settings_and_persists() {
     state.open(2);
     state.focus = Target::Setting(crate::state::SMOOTH_DRAWER_FADE_SETTING);
     state.subpage = Some(Subpage::AppDrawer);
-    assert!(
-        controls(&state)
-            .iter()
-            .any(|control| control.target == state.focus)
-    );
+    assert!(state.has_control(&state.focus));
     let effects = state.activate();
     assert!(!state.preferences.smooth_drawer_fade);
     assert!(effects.iter().any(|effect| matches!(effect, Effect::Save)));

@@ -297,7 +297,7 @@ pub enum WidgetChange {
     },
 }
 
-/// Settings › System as the TV shows it right now.
+/// Live status for Settings › System and Settings › Remote.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SystemStatus {
     pub update_title: String,
@@ -311,8 +311,7 @@ pub struct SystemStatus {
     pub tv_input: TvInputStatus,
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
-    /// Result of the last explicit check for other startup mappers.
-    pub mapper: String,
+    pub button_mapper: serde_json::Value,
 }
 
 /// Shared by the TV picker, paired page and System action allowlist.
@@ -329,6 +328,7 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("lg_channels", "LG Channels"),
     ("rakuten", "Rakuten TV"),
     ("alexa", "Alexa"),
+    ("home", "webHomeKey"),
 ];
 
 /// Settings › System › Show as TV input, as the page shows it.
@@ -514,6 +514,7 @@ const LABELS: &[(&str, &str)] = &[
     ("background", "background"),
     ("widgets", "widgets"),
     ("system", "system"),
+    ("remote", "webRemote"),
     ("clock", "clock"),
     ("clockFormat", "clockFormat"),
     ("timeFormat", "timeFormat"),
@@ -548,18 +549,8 @@ const LABELS: &[(&str, &str)] = &[
     ("smoothDrawerFade", "smoothDrawerFade"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
-    ("mapperCheck", "mapperCheck"),
-    ("mapperSession", "mapperSession"),
-    ("mapperClear", "mapperClear"),
-    ("mapperPython", "mapperPython"),
-    ("mapperInputHook", "mapperInputHook"),
-    ("mapperBoth", "mapperBoth"),
-    ("mapperPaused", "mapperPaused"),
-    ("mapperBlocked", "mapperBlocked"),
-    ("mapperInUse", "mapperInUse"),
-    ("mapperPause", "mapperPause"),
-    ("mapperRestore", "mapperRestore"),
-    ("mapperRestart", "mapperRestart"),
+    ("close", "close"),
+    ("mapperTextTooLong", "mapperTextTooLong"),
     ("remoteShortcutHelp", "remoteShortcutHelp"),
     ("shortcutConflict", "shortcutConflict"),
     ("shortcutBlocked", "shortcutBlocked"),
@@ -702,7 +693,6 @@ fn paired_widget_actions_use_the_selected_language() {
 fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
     let mut catalog = Catalog::default();
     catalog.system.shortcut = "lg_channels".into();
-    catalog.system.mapper = "inputhook".into();
     for language in Language::ALL {
         let listing = listing(
             &Settings {
@@ -713,10 +703,14 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
         );
         assert_eq!(listing["system"]["shortcut"], "lg_channels");
         assert!(listing["settings"].get("shortcut").is_none());
-        assert_eq!(listing["system"]["mapper"], "inputhook");
+        assert!(listing["system"]["button_mapper"].is_null());
+        for key in ["close", "mapperTextTooLong", "done"] {
+            assert_eq!(listing["labels"][key], language.t(key));
+        }
         assert!(listing["settings"].get("mapper").is_none());
         let choices = listing["choices"]["shortcut"].as_array().unwrap();
-        assert_eq!(choices.len(), 11);
+        assert_eq!(choices.len(), 12);
+        assert_eq!(choices[11], choice("home", language.t("webHomeKey")));
         assert_eq!(choices[0], choice("off", language.t("stateOff")));
         assert_eq!(choices[1], choice("red", language.t("shortcutRed")));
         assert_eq!(choices[8], choice("lg_channels", "LG Channels"));
