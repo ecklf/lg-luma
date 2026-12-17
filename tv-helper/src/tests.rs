@@ -1931,7 +1931,7 @@ fn shortcut_setting_refuses_unowned_hooks_and_legacy_readers() {
     f.uid.set(1);
     assert!(select("blue").is_err());
     f.uid.set(0);
-    for s in ["home", "red;echo", "", "conflict", "off extra"] {
+    for s in ["back", "red;echo", "", "conflict", "off extra"] {
         assert!(select(s).is_err());
     }
     let hook = "/var/lib/webosbrew/init.d/66-luma-shortcut";

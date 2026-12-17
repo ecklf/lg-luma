@@ -87,7 +87,7 @@ pnpm dev
 
 The flake supplies Rust 1.93, Cargo/rustfmt/Clippy, Node.js 24, pnpm 10.34.5, SDL2, pkg-config,
 woff2, Python/fontTools, CMake and Git. Linux includes Mesa and Xvfb. Supported Nix hosts are
-Apple Silicon macOS and ARM64/x86-64 Linux. Without Nix, supply those tools and Rust 1.88+,
+Apple Silicon macOS and ARM64/x86-64 Linux. Without Nix, supply those tools and Rust 1.89+,
 including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation is needed.
 
 | Command                   | Purpose                                                    |
@@ -1750,7 +1750,7 @@ from the former scripts keep their method, installation and original stock manif
 and `fullhome` executable targets are supported; the latter requires matching native lifecycle
 support from #142. Manifest takeover remains limited to webOS
 10/11. The optional `tv-input` subcommand registers Luma in LG's input picker, verifies the
-registration and rolls back an unlisted add. **Settings → System → Show as TV input** runs it
+registration and rolls back an unlisted add. **Settings → System → Show as TV input (older webOS versions)** runs it
 on the platform worker through Homebrew Channel's root service. Registration is explicit and
 requires the packaged `supportGIP` manifest flag; firmware-specific last-input startup remains
 experimental.
@@ -1791,6 +1791,35 @@ new disposable test app through status 31. The previous build, preferences and i
 were restored after testing. Manifest takeover on webOS 10/11 is covered by fixtures, but was not
 tested on hardware in this run; standby and cold boot were not tested.
 
+## Button Mapper
+
+The TV and paired page use separate instances of the editor from
+[magic-mapper-runtime](https://crates.io/crates/magic-mapper-runtime). A bounded worker
+sends requests to `luma-helper button-mapper` through Homebrew Channel. The helper accepts
+one base64-encoded JSON request and refuses uninstall. The companion receives only the
+current menu and sends commands for that menu revision. Desktop previews share an
+in-memory store and never run mapped actions.
+
+The runtime identifies legacy startup scripts and Python mapper processes. The helper
+checks file ownership, validates any saved scripts and decides whether Luma can start.
+
+`Status` checks remote ownership under the helper lock. An existing native or legacy
+mapper returns a conflict instead of opening its controller. **Check again** requests a
+fresh status after the user uninstalls the other mapper. A session-only conflict requires
+a full TV restart. The uninstall prompt points to **Disable mapper** when a startup
+script can be disabled, otherwise to **Check again**. Both interfaces show the affected
+filenames before confirmation. The helper checks their SHA-256 fingerprint under the lock
+and moves the scripts to the private backup directory. It never runs them. Unrecognized
+versions at reserved mapper paths stay backed up for manual review and cannot be
+re-enabled by Luma.
+If Luma’s mapper failed to start, its recovery controls are on the Remote page itself.
+
+`pnpm screenshots --remote` captures setup, existing-mapper, running, inactive, discovery,
+restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` fixtures.
+**Map Button** waits for a key. Desktop previews accept arrows, Return, digits,
+R/G/Y/B or F1–F4 for color keys, Escape to cancel, or a scripted `button:blue` press.
+TV captures use the helper, not the desktop key mapping.
+
 ## Remote button shortcut
 
 The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.
@@ -1798,12 +1827,12 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `restore` to check and manage known legacy startup scripts. Backups stay outside
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
 
-The TV and paired System panels share a button list. Both call
+The TV and paired **Settings → Remote** panels show **Open Luma with** only while the
+built-in mapper is running. Both use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
-belongs to the TV and stays out of preference imports. With native Magic Mapper set up,
-the helper delegates to `mapperctl luma-shortcut`. Otherwise it manages a single
-`replace-both` worker and the `66-luma-shortcut` boot hook. Select Off before testing
-foreground commands.
+belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
+the mapper’s `66-luma-shortcut` boot hook. Stop the mapper in **Remote → Settings** before
+testing foreground commands. Keep legacy shortcut migration tests in sync with the hook format.
 
 The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.
 It discovers devices through sysfs after each disconnect. The button codes and replay choices

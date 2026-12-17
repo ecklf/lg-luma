@@ -1127,6 +1127,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/eye-off.svg"),
             ),
+            "/icon/remote-control.svg" => (
+                "image/svg+xml",
+                include_bytes!("../assets/ui-icons/remote-control.svg"),
+            ),
             "/icon/house.svg" => (
                 "image/svg+xml",
                 include_bytes!("../assets/web-access/house.svg"),
@@ -1189,7 +1193,13 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         context.shared.lock().unwrap().uploading = false;
         return result;
     }
-    if request.length > MAX_BODY {
+    // A 4 KiB text edit may expand sixfold through JSON escaping.
+    let limit = if route == "/api/action" {
+        6 * 4096 + 128
+    } else {
+        MAX_BODY
+    };
+    if request.length > limit {
         drop(reader);
         return refuse(
             stream,
@@ -1736,77 +1746,42 @@ fn send_text(
     json(stream, "200 OK", &serde_json::json!({}))
 }
 
-fn valid_system_action(action: &str, mapper: &str) -> bool {
-    match action {
-        "mapper_diagnose" => return mapper != "busy",
-        "mapper_pause-python" => return mapper == "python",
-        "mapper_pause-inputhook" => return mapper == "inputhook",
-        "mapper_pause-both" => return mapper == "both",
-        "mapper_restore" => return mapper == "paused",
-        _ => {}
-    }
-    matches!(
-        action,
-        "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status" | "shortcut_status"
-    ) || action.strip_prefix("shortcut_").is_some_and(|button| {
-        crate::web_settings::SHORTCUT_OPTIONS
-            .iter()
-            .any(|&(key, _)| key == button)
-    })
+fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
+    crate::button_mapper::valid(action)
+        || matches!(
+            action,
+            "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status"
+        )
+        || shortcut_visible
+            && action.strip_prefix("shortcut_").is_some_and(|button| {
+                button == "status"
+                    || crate::web_settings::SHORTCUT_OPTIONS
+                        .iter()
+                        .any(|&(key, _)| key == button)
+            })
 }
 
 #[test]
 fn shortcut_actions_accept_only_status_and_picker_options() {
-    assert!(valid_system_action("shortcut_status", "unknown"));
+    assert!(valid_system_action("shortcut_status", true));
+    assert!(!valid_system_action("shortcut_status", false));
+    assert!(!valid_system_action("shortcut_red", false));
+    assert!(!valid_system_action("mapper_pause-python", true));
     for (key, _) in crate::web_settings::SHORTCUT_OPTIONS {
-        assert!(valid_system_action(&format!("shortcut_{key}"), "unknown"));
+        assert!(valid_system_action(&format!("shortcut_{key}"), true));
     }
     for action in [
         "shortcut_",
-        "shortcut_home",
+        "shortcut_back",
         "shortcut_busy",
         "shortcut_conflict",
         "shortcut_off extra",
         "shortcut_red/blue",
     ] {
-        assert!(!valid_system_action(action, "unknown"));
+        assert!(!valid_system_action(action, true));
     }
 }
 
-#[test]
-fn mapper_actions_require_a_matching_check() {
-    for status in [
-        "unknown",
-        "busy",
-        "unavailable",
-        "clear",
-        "blocked",
-        "inuse",
-        "python",
-        "inputhook",
-        "both",
-        "paused",
-    ] {
-        assert_eq!(
-            valid_system_action("mapper_diagnose", status),
-            status != "busy"
-        );
-        assert!(!valid_system_action("mapper_pause", status));
-        for expected in ["python", "inputhook", "both"] {
-            assert_eq!(
-                valid_system_action(&format!("mapper_pause-{expected}"), status),
-                status == expected
-            );
-        }
-        assert_eq!(
-            valid_system_action("mapper_restore", status),
-            status == "paused"
-        );
-        assert!(!valid_system_action("mapper_delete", status));
-    }
-}
-
-/// Runs a System action on the TV, like pressing the same row in Settings › System.
 fn system_action(
     stream: &mut TcpStream,
     context: &Context,
@@ -1825,7 +1800,7 @@ fn system_action(
     };
     if !valid_system_action(
         &action,
-        &context.shared.lock().unwrap().catalog.system.mapper,
+        context.shared.lock().unwrap().catalog.system.button_mapper["shortcut"] == true,
     ) {
         return reload_required(stream, context);
     }

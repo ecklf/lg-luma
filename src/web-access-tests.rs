@@ -756,6 +756,28 @@ fn pairs_once_and_then_changes_settings() {
         404
     );
 
+    // JSON escaping can more than double a mapper field on the wire.
+    let action = format!("buttons_1_text_{}", "\n".repeat(4096));
+    let payload = serde_json::json!({"action":action}).to_string();
+    assert_eq!(post("/api/action", &cookie, &payload).0, 200);
+    loop {
+        if let Event::Action(value) = next_event(&service) {
+            assert_eq!(value, action);
+            break;
+        }
+    }
+    let too_large = serde_json::json!({"action":format!("{action}x")}).to_string();
+    assert_eq!(post("/api/action", &cookie, &too_large).0, 422);
+    assert_eq!(
+        post(
+            "/api/action",
+            &cookie,
+            r#"{"action":"buttons_1_uninstall"}"#
+        )
+        .0,
+        422
+    );
+
     // Unknown fields cannot reach other preferences.
     let (status, _, _) = post("/api/settings", &cookie, r#"{"hidden":["x"]}"#);
     assert_eq!(status, 422);

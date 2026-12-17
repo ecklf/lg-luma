@@ -816,6 +816,10 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             out.fade(start, (opened.elapsed().as_secs_f32() / 0.12).min(1.), 1.);
         }
     }
+    // Discovery owns input until the helper reports a key, cancellation or timeout.
+    if state.overlay.is_none() && state.remote_page() && state.buttons.listening() {
+        mapper_prompt(&mut out, state, assets);
+    }
     if state.recents_open() || state.recents.visibility > 0. {
         // Crossfade the actual parent interface as well as the dimmed stage.
         // Retain outgoing visuals after dismissal, while input immediately
@@ -2580,11 +2584,16 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = matches!(
-            self.target,
-            Target::WallpaperCycle | Target::WallpaperGradient
-        )
-        .then(|| rotation_value_width(assets, state.preferences.language));
+        let compact_value_width =
+            if state.remote_page() && self.value.is_some() && self.icon.is_none() {
+                Some(mapper_detail_width(assets, self.title))
+            } else {
+                matches!(
+                    self.target,
+                    Target::WallpaperCycle | Target::WallpaperGradient
+                )
+                .then(|| rotation_value_width(assets, state.preferences.language))
+            };
         let right_inset = if let Some(width) = compact_value_width {
             width + 24.2 + 24.
         } else if self.value.is_some() {
@@ -3076,6 +3085,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "apps",
             "inputs",
             "controlCenter",
+            "webRemote",
         ][index];
         let label = language.t(key);
         let rect = Rect::new(160., 164.8 + position as f32 * 84., 403.2, 72.);
@@ -3156,7 +3166,6 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Weather) => language.t("weather"),
                 Some(Subpage::Shortcuts) => language.t("shortcuts"),
                 Some(Subpage::Clock) => language.t("clock"),
-                Some(Subpage::MapperCheck) => language.t("mapperCheck"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
@@ -3233,6 +3242,227 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
         }
         out.control(Target::Sidebar(index), rect, false);
     }
+}
+
+fn mapper_prompt(out: &mut Scene, state: &State, assets: &Assets) {
+    let panel = Rect::new(650., 420., 620., 240.);
+    out.controls.clear();
+    out.modal = Some(panel);
+    out.shape(Rect::new(0., 0., 1920., 1080.), 0., c(0x080b12, 0.70));
+    out.shadow(panel, 28., 100., 24., 0.47);
+    out.modal_surface(panel, 28.);
+    out.border(panel, 28., 1., c(0xffffff, 0.12));
+    let badge = Rect::new(916., panel.y + 40., 88., 88.);
+    out.shape(badge, 44., c(0xffffff, 0.08));
+    out.border(badge, 44., 1., c(0xffffff, 0.10));
+    out.icon(assets, "remote-control", badge.inset(18.), WHITE);
+    let prompt = state.preferences.language.t("mapperPressButton");
+    let style = assets.fit_text(prompt, text(32., 550, -0.02), panel.w - 72.);
+    out.text(
+        prompt,
+        Rect::new(panel.x, panel.y + 154., panel.w, 48.),
+        style,
+        WHITE,
+        true,
+    );
+}
+
+fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
+    use crate::button_mapper::{chevron, heading, label, show_rows};
+    use magic_mapper_runtime::editor::{HOME_ROWS, PANEL_ROWS};
+    let language = state.preferences.language;
+    // Leave the Remote rows in place behind the capture modal.
+    let listening = state.buttons.listening();
+    let root = listening || !state.buttons.nested();
+    let Some(m) = &state.buttons.model else {
+        return;
+    };
+    let (title, hint) = heading(m, language);
+    let line = |out: &mut Scene, value: &str, y: f32, size: f32| {
+        let value: String = value.chars().take(200).collect();
+        let (value, style) = assets.fit_line(
+            &value.replace(['\n', '\r'], " "),
+            text(size, 500, 0.),
+            1120.,
+            17.,
+        );
+        out.text(value, Rect::new(640., y, 1120., 40.), style, WHITE, false);
+    };
+    if !listening && !title.is_empty() {
+        line(out, &title, 164., 26.);
+    }
+    if !hint.is_empty() {
+        line(out, &hint, 201., 20.);
+    }
+    if !listening && !show_rows(m) {
+        if root {
+            line(out, "…", 164., 20.);
+        }
+        return;
+    }
+    if let Some(k) = &m.keyboard {
+        line(out, &m.error, 253., 19.);
+        line(
+            out,
+            k.field["label"].as_str().unwrap_or_default(),
+            310.,
+            22.,
+        );
+        let offset = k.value.chars().count().saturating_sub(84);
+        line(
+            out,
+            &format!("{}▏", k.value.chars().skip(offset).collect::<String>()),
+            362.,
+            22.,
+        );
+        for (index, key) in k.keys().iter().enumerate() {
+            let rect = Rect::new(
+                640. + (index % 10) as f32 * 113.,
+                435. + (index / 10) as f32 * 76.,
+                103.,
+                62.,
+            );
+            let target = Target::Choice(index);
+            let focused = state.focus == target;
+            out.pill(rect, focused, false);
+            let key = label(language, key);
+            let style = assets.fit_text(&key, text(20., 550, 0.), 91.);
+            out.text(
+                key,
+                Rect::new(rect.x, rect.y + 18., rect.w, 28.),
+                style,
+                if focused { c(0x2c2c2c, 1.) } else { WHITE },
+                true,
+            );
+            out.control(target, rect, false);
+        }
+        return;
+    }
+    let (pinned, start, count) = m
+        .panels
+        .last()
+        .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
+    let pitch = if root { 80. } else { 72. };
+    let mut y = if listening || (title.is_empty() && hint.is_empty()) {
+        164.8
+    } else if hint.is_empty() {
+        230.
+    } else {
+        270.
+    };
+    if listening || state.buttons.shortcut_visible() {
+        let shortcut = match state.shortcut.as_str() {
+            "unknown" | "busy" => Some("…"),
+            key => crate::web_settings::SHORTCUT_OPTIONS
+                .iter()
+                .find(|&&(v, _)| v == key)
+                .map(|&(_, label)| language.t(label)),
+        };
+        Row::new(
+            Target::Setting(crate::state::REMOTE_SHORTCUT_ROW),
+            Rect::new(640., y, 1120., 60.),
+            language.t("remoteShortcut"),
+        )
+        .value(shortcut)
+        .chevron(true)
+        .draw(out, state, assets);
+        y += pitch;
+    }
+    // The runtime scrolls back to the first key when selecting Settings (index 0).
+    // Keep the last keys in view when navigating down to the footer instead.
+    let start = if root
+        && m.focus == 0
+        && matches!(m.main[0].op, magic_mapper_runtime::editor::Op::Settings)
+    {
+        m.main.len().saturating_sub(pinned + count)
+    } else {
+        start
+    };
+    let window = pinned + start..pinned + start + count;
+    for index in
+        crate::button_mapper::visible_rows(m).filter(|&i| i < pinned || window.contains(&i))
+    {
+        let item = &m.rows()[index];
+        if pinned > 0 && index == pinned + start
+            || (index > start && crate::button_mapper::group_start(m, index))
+        {
+            y += 16.;
+        }
+        let title = crate::button_mapper::row_title(language, &state.inventory, item);
+        let detail = match item.op {
+            _ if listening => &item.detail,
+            magic_mapper_runtime::editor::Op::AddRule(_)
+            | magic_mapper_runtime::editor::Op::App(_) => "",
+            _ => state.buttons.detail(m, index, language),
+        };
+        if crate::button_mapper::disabled(m, index) {
+            let rect = Rect::new(640., y, 1120., 60.);
+            settings_surface(out, rect, 48.);
+            out.text(
+                format!("{title} · {detail}"),
+                Rect::new(664.2, y + 15.44, 1070., 29.12),
+                text(20.8, 550, -0.02),
+                c(0xeeeeee, 0.48),
+                false,
+            );
+            y += pitch;
+            continue;
+        }
+        mapper_row(
+            out,
+            state,
+            assets,
+            Target::Choice(index),
+            y,
+            &title,
+            detail,
+            chevron(item),
+        );
+        y += pitch;
+    }
+}
+
+fn mapper_detail_width(assets: &Assets, title: &str) -> f32 {
+    1010. - assets.width(title, text(20.8, 550, -0.02)).ceil()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mapper_row(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    target: Target,
+    y: f32,
+    title: &str,
+    detail: &str,
+    chevron: bool,
+) {
+    let title = title
+        .chars()
+        .take(140)
+        .collect::<String>()
+        .replace(['\n', '\r'], " ");
+    let detail = detail
+        .chars()
+        .take(160)
+        .collect::<String>()
+        .replace(['\n', '\r'], " ");
+    let (title, _) = assets.fit_line(
+        &title,
+        text(20.8, 550, -0.02),
+        if detail.is_empty() { 1010. } else { 490. },
+        20.8,
+    );
+    let (detail, _) = assets.fit_line(
+        &detail,
+        text(18.4, 450, 0.),
+        mapper_detail_width(assets, &title) - 2.,
+        18.4,
+    );
+    Row::new(target, Rect::new(640., y, 1120., 60.), &title)
+        .value((!detail.is_empty()).then_some(detail.as_str()))
+        .chevron(chevron)
+        .draw(out, state, assets);
 }
 
 fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
@@ -3426,13 +3656,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 unreachable!()
             }
             Subpage::WidgetPosition(_) => unreachable!(),
-            Subpage::MapperCheck => {
-                let mut choices = vec![(language.t("mapperCheck"), None, false)];
-                if let Some((_, key)) = state.mapper_action() {
-                    choices.push((language.t(key), None, false));
-                }
-                choices
-            }
             Subpage::RemoteShortcut => crate::web_settings::SHORTCUT_OPTIONS
                 .iter()
                 .map(|&(key, label)| (language.t(label), None, state.shortcut == key))
@@ -3483,44 +3706,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 .collect(),
         };
         let mut top = 164.8;
-        if *subpage == Subpage::MapperCheck {
-            let message = match state.mapper.as_str() {
-                "live-python" => "Magic Mapper (Python)",
-                "live-inputhook" => "LG Input Hook",
-                "live-both" => "Magic Mapper (Python) + LG Input Hook",
-                "clear" => language.t("mapperClear"),
-                "python" => language.t("mapperPython"),
-                "inputhook" => language.t("mapperInputHook"),
-                "both" => language.t("mapperBoth"),
-                "paused" => language.t("mapperPaused"),
-                "blocked" => language.t("mapperBlocked"),
-                "inuse" => language.t("mapperInUse"),
-                "unavailable" => language.t("shortcutUnavailable"),
-                _ => "…",
-            };
-            let style = text(22., 500, -0.02).leading(1.4);
-            for line in [
-                Some(message),
-                state
-                    .mapper
-                    .starts_with("live-")
-                    .then(|| language.t("mapperSession")),
-                state.mapper_action().map(|_| language.t("mapperRestart")),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                let height = assets.lines(line, style, 1080.) as f32 * 32.;
-                out.text(
-                    line,
-                    Rect::new(640., top - s, 1080., height),
-                    style,
-                    c(0xeeeeee, 0.9),
-                    false,
-                );
-                top += height + 22.;
-            }
-        }
         if *subpage == Subpage::RemoteShortcut {
             let help = match state.shortcut.as_str() {
                 "inactive" => language.t("shortcutInactive"),
@@ -3804,6 +3989,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .draw(out, state, assets);
             }
         }
+        crate::state::REMOTE_SECTION => button_mapper(out, state, assets),
         SYSTEM_SECTION => {
             let start = out.draw.len();
             let rect = Rect::new(640., 164.8 - s, 1120., 220.);
@@ -3861,7 +4047,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 (
                     TV_INPUT_ROW,
                     language.t("tvInput"),
-                    "tv",
+                    "tv-input",
                     match state.tv_input {
                         TvInput::Known(true) => Some(language.t("stateOn")),
                         TvInput::Known(false) => Some(language.t("stateOff")),
@@ -3869,26 +4055,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         TvInput::Unavailable => None,
                     },
                     false,
-                ),
-                (
-                    crate::state::REMOTE_SHORTCUT_ROW,
-                    language.t("remoteShortcut"),
-                    "tv",
-                    match state.shortcut.as_str() {
-                        "unknown" | "busy" => Some("…"),
-                        key => crate::web_settings::SHORTCUT_OPTIONS
-                            .iter()
-                            .find(|&&(v, _)| v == key)
-                            .map(|&(_, label)| language.t(label)),
-                    },
-                    true,
-                ),
-                (
-                    crate::state::MAPPER_CHECK_ROW,
-                    language.t("mapperCheck"),
-                    "refresh",
-                    None,
-                    true,
                 ),
                 (5, language.t("quitApp"), "power", None, false),
                 (16, language.t("attributions"), "copyright", None, false),
@@ -3907,7 +4073,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         408.8
                             + position as f32 * 72.
                             + if position > 0 { 16. } else { 0. }
-                            + if position > 5 { 16. } else { 0. }
+                            + if position > 3 { 16. } else { 0. }
                             - s,
                         1120.,
                         60.,

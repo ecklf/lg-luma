@@ -1,4 +1,5 @@
 mod app_artwork;
+mod button_mapper;
 // Used by the TV build's Home lifecycle; the host build compiles it for its tests.
 #[cfg(all(feature = "webos", target_os = "linux"))]
 #[cfg_attr(not(target_arch = "arm"), allow(dead_code))]
@@ -61,7 +62,7 @@ mod webos_compat;
 mod tests;
 
 use feedback::{Cue, Route};
-use platform::{Platform, Request, Response};
+use platform::{ButtonJob, Platform, Request, Response};
 use raster::Size;
 use sdl2::{
     event::{Event, WindowEvent},
@@ -395,6 +396,73 @@ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Requ
     }
 }
 
+fn dispatch_buttons(state: &mut State, platform: &Platform, paired: bool) {
+    let session = if paired {
+        &mut state.web_buttons
+    } else {
+        &mut state.buttons
+    };
+    // Desktop has no TV helper reading the remote. Leave discovery pending
+    // until an SDL key or an explicit scripted button supplies the input.
+    if !platform.webos && session.awaiting_preview_button() {
+        return;
+    }
+    let Some(job) = session.take(paired) else {
+        return;
+    };
+    // App rules target foreground apps. The controller's full inventory also
+    // includes hidden services, system overlays and external input wrappers.
+    if matches!(job.request, magic_mapper_runtime::editor::Request::Apps)
+        && session.model.as_ref().is_some_and(|m| {
+            matches!(
+                m.rows().get(m.selection()).map(|r| &r.op),
+                Some(magic_mapper_runtime::editor::Op::PickApp)
+            )
+        })
+    {
+        state.button_reply(job, Ok(state.rule_apps()));
+    } else if let Err(ButtonJob::Editor(job)) = platform.send_buttons(ButtonJob::Editor(job)) {
+        state.button_reply(job, Err("Mapper unavailable".into()));
+    }
+}
+
+fn preview_button(state: &mut State, platform: &Platform, button: &str) -> bool {
+    if platform.webos {
+        return false;
+    }
+    let (session, paired) = if state.buttons.awaiting_preview_button() {
+        (&mut state.buttons, false)
+    } else if state.web_buttons.awaiting_preview_button() {
+        (&mut state.web_buttons, true)
+    } else {
+        return false;
+    };
+    let Some(code) = magic_mapper_core::code(button) else {
+        return false;
+    };
+    let reply = if button == "back" {
+        Err("cancelled".into())
+    } else {
+        Ok(serde_json::json!({"button":button,"code":code,"source":"bluetooth"}))
+    };
+    let job = session.take(paired).unwrap();
+    state.button_reply(job, reply);
+    dispatch_buttons(state, platform, paired);
+    true
+}
+
+fn preview_key(key: Keycode) -> String {
+    match key {
+        Keycode::R | Keycode::F1 => "red".into(),
+        Keycode::G | Keycode::F2 => "green".into(),
+        Keycode::Y | Keycode::F3 => "yellow".into(),
+        Keycode::B | Keycode::F4 => "blue".into(),
+        Keycode::Return | Keycode::KpEnter => "ok".into(),
+        key if is_back(key, false) => "back".into(),
+        _ => key.name().to_ascii_lowercase(),
+    }
+}
+
 struct EffectServices<'a> {
     platform: &'a Platform,
     preferences: &'a std::path::Path,
@@ -447,8 +515,16 @@ impl EffectServices<'_> {
                     });
                 }
                 Effect::Weather(command) => self.weather.send(command),
-                Effect::Mapper(action) => self.platform.send(Request::Mapper(action)),
-                Effect::Shortcut(button) => self.platform.send(Request::Shortcut(button)),
+                Effect::ButtonMapper(paired) => dispatch_buttons(state, self.platform, paired),
+                Effect::Shortcut(button) => {
+                    if self
+                        .platform
+                        .send_buttons(ButtonJob::Shortcut(button))
+                        .is_err()
+                    {
+                        state.shortcut_response(Err("Mapper unavailable".into()));
+                    }
+                }
                 Effect::TvInput(request) => self.platform.send(Request::TvInput(request)),
             }
         }
@@ -1490,7 +1566,11 @@ fn run() -> Result<(), String> {
             state.dirty = true;
         }
         state.tick();
-        if let Some(effect) = state.tv_input_due().or_else(|| state.shortcut_due()) {
+        if let Some(effect) = state
+            .tv_input_due()
+            .or_else(|| state.button_mapper_due())
+            .or_else(|| state.shortcut_due())
+        {
             running &= services.apply([effect], &mut state);
         }
         services
@@ -1603,7 +1683,9 @@ fn run() -> Result<(), String> {
                     update_action: view::update_value(&state),
                     update_busy: state.update_busy(),
                     refreshing: state.loading,
-                    mapper: state.mapper.clone(),
+                    button_mapper: state
+                        .web_buttons
+                        .snapshot(state.preferences.language, &state.inventory),
                     shortcut: state.shortcut.clone(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
@@ -1621,6 +1703,20 @@ fn run() -> Result<(), String> {
             }
         }
         while let Some((event, grant)) = web_access_service.next_event() {
+            // Full Control normally forwards keys to webOS before Luma checks
+            // private screens. Keep the TV mapper keyboard local in either mode.
+            if focused
+                && visible
+                && state.editing_mapper()
+                && matches!(
+                    &event,
+                    web_access::Event::Key(_)
+                        | web_access::Event::Text(..)
+                        | web_access::Event::Tap(..)
+                )
+            {
+                continue;
+            }
             let whole = state.whole_tv_ready();
             let send_tv = |command| {
                 if let Some(owner) = &grant {
@@ -1949,7 +2045,12 @@ fn run() -> Result<(), String> {
                         }
                     }
                 }
-                Response::Mapper(result) => state.mapper_response(result),
+                Response::ButtonMapper(job, reply) => {
+                    let paired = job.paired;
+                    state.button_reply(job, reply);
+                    // Discovering the target of a button copy queues the edit immediately.
+                    dispatch_buttons(&mut state, &platform, paired);
+                }
                 Response::Shortcut(result) => state.shortcut_response(result),
                 Response::TvInput { request, result } => {
                     let pending = state.tv_input_response(request, result);
@@ -2273,6 +2374,16 @@ fn run() -> Result<(), String> {
                     repeat,
                     ..
                 } => {
+                    if !webos
+                        && !repeat
+                        && (state.buttons.awaiting_preview_button()
+                            || state.web_buttons.awaiting_preview_button())
+                        && preview_button(&mut state, &platform, &preview_key(key))
+                    {
+                        press = None;
+                        back_button.cancel();
+                        continue;
+                    }
                     let native_hold = webos && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE;
                     if !is_back(key, webos) && !native_hold {
                         back_button.cancel();
@@ -2640,6 +2751,10 @@ fn run() -> Result<(), String> {
         {
             if let Some(position) = action.strip_prefix("click:") {
                 scripted_click(&sdl, &window, position)?;
+            } else if let Some(button) = action.strip_prefix("button:") {
+                if !preview_button(&mut state, &platform, button) {
+                    return Err(format!("No pending desktop discovery for {button}"));
+                }
             } else if action == "prewarm" {
                 prewarm = vec![state::Page::Settings, state::Page::Apps];
             } else {
@@ -3135,8 +3250,7 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
     .map(|subpage| (0, subpage))
     .collect();
     list.push((SYSTEM_SECTION, TextRendering));
-    list.push((SYSTEM_SECTION, RemoteShortcut));
-    list.push((SYSTEM_SECTION, MapperCheck));
+    list.push((state::REMOTE_SECTION, RemoteShortcut));
     list.extend(
         [
             Greeting,

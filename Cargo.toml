@@ -2,7 +2,7 @@
 name = "luma"
 version = "3.17.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 default-run = "luma"
 license = "MIT"
@@ -20,6 +20,9 @@ webos = ["dep:libc", "luma-tv-helper/webos"]
 fast-preview = ["dep:jpeg-encoder"]
 
 [dependencies]
+magic-mapper-runtime = "1.1"
+magic-mapper-core = "1"
+base64 = "0.22"
 luma-tv-helper = { path = "tv-helper" }
 getrandom = "0.2"
 gl = "0.14"

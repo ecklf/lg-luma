@@ -16,11 +16,12 @@ pub const WEB_ACCESS_SETTING: usize = 17;
 pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
 pub const CONTROL_CENTER_SECTION: usize = 6;
+pub const REMOTE_SECTION: usize = 7;
 pub const CONTROL_CENTER_COLUMNS: usize = 4;
 pub const CONTROL_CENTER_TILE_COLUMNS: usize = 2;
 pub const CONTROL_CENTER_CELL: f32 = 76.;
 pub const CONTROL_CENTER_GAP: f32 = 12.;
-pub const SECTION_COUNT: usize = 7;
+pub const SECTION_COUNT: usize = 8;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
     CONTROL_CENTER_SECTION,
@@ -28,14 +29,13 @@ pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     INPUTS_SECTION,
     1,
     WIDGETS_SECTION,
+    REMOTE_SECTION,
     SYSTEM_SECTION,
 ];
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
-/// System row registering Luma as a TV input (luma-helper tv-input). Rows up to 16 are taken
-/// (14 drawer app names, 15 drawer style, 16 attributions); 17 is reserved for web access.
-pub const MAPPER_CHECK_ROW: usize = 21;
 pub const REMOTE_SHORTCUT_ROW: usize = 20;
+/// System row registering Luma as a TV input (luma-helper tv-input).
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
@@ -239,7 +239,6 @@ pub enum Subpage {
     AppDrawerStyle,
     AppDrawer,
     RecentApps,
-    MapperCheck,
     RemoteShortcut,
     TextRendering,
     WebAccess,
@@ -313,9 +312,9 @@ pub enum Effect {
     FireWebhook(CustomTile),
     Quit,
     Weather(weather::Command),
-    /// Read (`None`) or change Luma's TV input registration.
-    Mapper(String),
+    ButtonMapper(bool),
     Shortcut(String),
+    /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
     UpdateDownload(String),
 }
@@ -385,8 +384,9 @@ pub struct State {
     pub text_editor: crate::text_input::Editor,
     pub input_name: String,
     pub recents: crate::recents::Recents,
-    pub mapper: String,
     pub shortcut: String,
+    pub buttons: crate::button_mapper::Session,
+    pub web_buttons: crate::button_mapper::Session,
     pub tv_input: TvInput,
     /// Runtime-only clock format read from the TV; never written to preferences.
     pub tv_hour_24: Option<bool>,
@@ -461,8 +461,9 @@ impl State {
             text_editor: crate::text_input::Editor::default(),
             input_name: String::new(),
             recents: crate::recents::Recents::default(),
-            mapper: "unknown".into(),
             shortcut: "unknown".into(),
+            buttons: Default::default(),
+            web_buttons: Default::default(),
             tv_input: TvInput::Unknown,
             tv_hour_24: None,
             tv_clock_pending: false,
@@ -751,6 +752,7 @@ impl State {
     }
 
     pub fn open(&mut self, index: usize) {
+        self.buttons.model = None;
         self.weather.cancel_search();
         self.page = match index {
             1 => Page::Apps,
@@ -1263,6 +1265,9 @@ impl State {
             if self.subpage == Some(Subpage::WeatherLocation) {
                 self.weather.cancel_search();
             }
+            if self.section == REMOTE_SECTION && section != REMOTE_SECTION {
+                self.buttons.model = None;
+            }
             self.section = section;
             self.subpage = None;
         }
@@ -1346,6 +1351,11 @@ impl State {
             }
             if self.section != section || self.subpage.is_some() {
                 self.scroll = 0.;
+            }
+            if self.section == REMOTE_SECTION
+                && (section != REMOTE_SECTION || self.buttons.nested())
+            {
+                self.buttons.model = None;
             }
             self.section = section;
             self.subpage = None;
@@ -1437,10 +1447,18 @@ impl State {
         vec![Effect::DeleteWallpaper(id.to_owned())]
     }
 
+    pub fn remote_page(&self) -> bool {
+        self.page == Page::Settings && self.section == REMOTE_SECTION && self.subpage.is_none()
+    }
+
+    pub fn editing_mapper(&self) -> bool {
+        self.remote_page() && !matches!(self.focus, Target::Sidebar(_))
+    }
+
     pub fn web_private(&self) -> bool {
         (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
-            || self.subpage == Some(Subpage::GuestWifi)
-            || self.subpage == Some(Subpage::Shortcuts)
+            || self.editing_mapper()
+            || matches!(self.subpage, Some(Subpage::GuestWifi | Subpage::Shortcuts))
             || matches!(
                 self.overlay,
                 Some(
@@ -1460,6 +1478,13 @@ impl State {
     }
 
     fn web_selectable(&self, target: &Target) -> bool {
+        // The paired remote can pass through this sidebar entry, but edits use
+        // the paired page's independent mapper session.
+        if *target == Target::Sidebar(REMOTE_SECTION)
+            || (self.remote_page() && !matches!(target, Target::Sidebar(_)))
+        {
+            return false;
+        }
         if self.whole_tv_ready()
             && matches!(
                 target,
@@ -1504,7 +1529,7 @@ impl State {
             "up" => self.direction(Direction::Up, controls),
             "down" => self.direction(Direction::Down, controls),
             "left" => self.direction(Direction::Left, controls),
-            "right" => self.direction(Direction::Right, controls),
+            "right" if !self.remote_page() => self.direction(Direction::Right, controls),
             "ok" if self.web_selectable(&self.focus) => self.activate(),
             "back" => self.back(),
             "home" => self.return_home(),
@@ -1544,7 +1569,7 @@ impl State {
         vec![]
     }
 
-    /// A Settings › System action from a paired phone or computer, as pressing its row does.
+    /// A System or Remote action from a paired device, as pressing its row does.
     pub fn web_action(&mut self, action: &str) -> Vec<Effect> {
         match action {
             "refresh" => vec![Effect::Reload],
@@ -1552,8 +1577,13 @@ impl State {
                 self.reset_icon_cache = true;
                 vec![]
             }
-            a if a.starts_with("mapper_") => self.request_mapper(&a["mapper_".len()..]),
-            a if a.starts_with("shortcut_") => self.request_shortcut(&a["shortcut_".len()..]),
+            a if a.starts_with("buttons_") && self.web_buttons.command(a) => {
+                self.dirty = true;
+                vec![Effect::ButtonMapper(true)]
+            }
+            a if a.starts_with("shortcut_") && self.web_buttons.shortcut_visible() => {
+                self.request_shortcut(&a["shortcut_".len()..])
+            }
             "tv_input" => self.toggle_tv_input(),
             // The page's System tab reads the input registration like the TV's System section.
             "tv_input_status" if self.tv_input == TvInput::Unknown => {
@@ -1674,6 +1704,15 @@ impl State {
                 }),
             SYSTEM_SECTION if self.available_update.is_some() => Target::InstallUpdate,
             SYSTEM_SECTION => Target::CheckUpdates,
+            REMOTE_SECTION if self.buttons.shortcut_visible() => {
+                Target::Setting(REMOTE_SHORTCUT_ROW)
+            }
+            REMOTE_SECTION => Target::Choice(
+                self.buttons
+                    .model
+                    .as_ref()
+                    .map_or(1, crate::button_mapper::first_row),
+            ),
             CONTROL_CENTER_SECTION => Target::Setting(WEB_ACCESS_SETTING),
             _ => Target::Setting(1),
         }
@@ -1751,7 +1790,6 @@ impl State {
                 Target::WeatherIcons
             }
             Some(Subpage::Attributions) => Target::Attributions,
-            Some(Subpage::MapperCheck) => Target::Setting(MAPPER_CHECK_ROW),
             Some(Subpage::RemoteShortcut) => Target::Setting(REMOTE_SHORTCUT_ROW),
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
@@ -1773,6 +1811,115 @@ impl State {
         self.dirty = true;
     }
 
+    pub fn button_reply(
+        &mut self,
+        job: crate::button_mapper::Job,
+        reply: magic_mapper_runtime::editor::Reply,
+    ) {
+        let paired = job.paired;
+        let session = if paired {
+            &mut self.web_buttons
+        } else {
+            &mut self.buttons
+        };
+        use magic_mapper_runtime::editor::Request as MapperRequest;
+        let status = matches!(job.request, MapperRequest::Status);
+        let lifecycle = (job.startup.is_some()
+            || matches!(
+                job.request,
+                MapperRequest::Stop | MapperRequest::Start | MapperRequest::Install
+            ))
+            && reply.is_ok();
+        let refresh = lifecycle
+            || matches!(
+                job.request,
+                MapperRequest::Import(_) | MapperRequest::Configure(_)
+            );
+        if !session.complete(job, reply) {
+            return;
+        }
+        self.dirty = true;
+        // Installation is shared, but navigation is not. Invalidate an open
+        // editor on the other device when its root controls have changed.
+        if lifecycle {
+            if paired {
+                self.reset_tv_mapper();
+            } else {
+                self.web_buttons.model = None;
+            }
+        }
+        if refresh && self.shortcut != "busy" {
+            self.shortcut = "unknown".into();
+        }
+        if !paired
+            && self.remote_page()
+            && self.overlay.is_none()
+            && matches!(self.focus, Target::Choice(_))
+        {
+            if (status || lifecycle) && !self.buttons.nested() {
+                self.focus = self.section_entry();
+            } else {
+                self.button_focus();
+            }
+        }
+    }
+
+    fn reset_tv_mapper(&mut self) {
+        self.buttons.model = None;
+        if self.subpage == Some(Subpage::RemoteShortcut) {
+            self.close_subpage();
+        }
+        if self.editing_mapper() {
+            self.focus = self.section_entry();
+        }
+    }
+
+    fn button_focus(&mut self) {
+        if let Some(m) = &self.buttons.model {
+            self.focus = Target::Choice(
+                m.keyboard
+                    .as_ref()
+                    .map_or_else(|| m.selection(), |k| k.focus),
+            );
+        }
+    }
+    fn button_input(
+        &mut self,
+        action: impl FnOnce(&mut magic_mapper_runtime::editor::Model),
+    ) -> Vec<Effect> {
+        self.dirty = true;
+        let Some(m) = &mut self.buttons.model else {
+            return vec![];
+        };
+        if m.busy {
+            return vec![];
+        }
+        if let Target::Choice(i) = self.focus {
+            if let Some(k) = &mut m.keyboard {
+                k.focus = i.min(k.keys().len() - 1);
+            } else if crate::button_mapper::visible_rows(m).any(|index| index == i)
+                && !crate::button_mapper::disabled(m, i)
+            {
+                m.select(i);
+            } else {
+                return vec![];
+            }
+        }
+        action(m);
+        crate::button_mapper::adapt_panel(m, &mut self.buttons.feedback, None);
+        if m.exit {
+            m.exit = false;
+            self.focus = Target::Sidebar(REMOTE_SECTION);
+            return vec![];
+        }
+        let pending = m.next.is_some();
+        self.button_focus();
+        if pending {
+            vec![Effect::ButtonMapper(false)]
+        } else {
+            vec![]
+        }
+    }
     pub fn direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
         if self.hardware_editing() {
             use sdl2::keyboard::{Keycode, Mod};
@@ -2172,6 +2319,33 @@ impl State {
                 }
                 return vec![];
             }
+            if self.editing_mapper() {
+                if self.buttons.shortcut_visible()
+                    && let Some(m) = &self.buttons.model
+                {
+                    let first = Target::Choice(crate::button_mapper::first_row(m));
+                    if self.focus == Target::Setting(REMOTE_SHORTCUT_ROW) {
+                        match direction {
+                            Direction::Left => return self.back(),
+                            Direction::Right => return self.activate(),
+                            Direction::Down if !m.busy => {
+                                self.focus = first;
+                                self.dirty = true;
+                            }
+                            _ => {}
+                        }
+                        return vec![];
+                    }
+                    if self.focus == first && matches!(direction, Direction::Up) {
+                        self.focus = Target::Setting(REMOTE_SHORTCUT_ROW);
+                        self.dirty = true;
+                        return vec![];
+                    }
+                }
+                if matches!(self.focus, Target::Choice(_)) {
+                    return self.button_input(|m| crate::button_mapper::navigate(m, direction));
+                }
+            }
             if let Target::Choice(index) = self.focus {
                 let count = match self.subpage {
                     Some(Subpage::ClockFormat) => crate::model::CLOCK_FORMATS.len(),
@@ -2185,7 +2359,6 @@ impl State {
                     Some(Subpage::RecentApps) => crate::model::RecentAppsBehavior::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
-                    Some(Subpage::MapperCheck) => 1 + usize::from(self.mapper_action().is_some()),
                     Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
                     Some(Subpage::Language) => Language::ALL.len(),
                     Some(Subpage::DateFormat) => crate::model::DateFormat::ALL.len(),
@@ -2299,15 +2472,7 @@ impl State {
             if matches!(
                 self.focus,
                 Target::Setting(
-                    0 | 1
-                        | 4
-                        | 7
-                        | 10
-                        | 13
-                        | 15
-                        | WEB_ACCESS_SETTING
-                        | REMOTE_SHORTCUT_ROW
-                        | MAPPER_CHECK_ROW
+                    0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING | REMOTE_SHORTCUT_ROW
                 ) | Target::Widget(_)
                     | Target::MoveWidget(_)
                     | Target::InputMode(_)
@@ -2619,12 +2784,7 @@ impl State {
     }
 
     pub fn context_click(&mut self) -> Vec<Effect> {
-        if self.overlay.is_none()
-            && matches!(
-                self.focus,
-                Target::Setting(REMOTE_SHORTCUT_ROW | MAPPER_CHECK_ROW)
-            )
-        {
+        if self.overlay.is_none() && matches!(self.focus, Target::Setting(REMOTE_SHORTCUT_ROW)) {
             return self.activate();
         }
         self.options();
@@ -2667,39 +2827,38 @@ impl State {
         }
     }
 
-    pub fn mapper_action(&self) -> Option<(&'static str, &'static str)> {
-        match self.mapper.as_str() {
-            "python" => Some(("pause-python", "mapperPause")),
-            "inputhook" => Some(("pause-inputhook", "mapperPause")),
-            "both" => Some(("pause-both", "mapperPause")),
-            "paused" => Some(("restore", "mapperRestore")),
-            _ => None,
+    pub fn button_mapper_due(&mut self) -> Option<Effect> {
+        if !self.remote_page() || self.buttons.model.is_some() {
+            return None;
         }
+        self.buttons.open();
+        self.dirty = true;
+        Some(Effect::ButtonMapper(false))
     }
 
-    fn request_mapper(&mut self, action: &str) -> Vec<Effect> {
-        if self.mapper == "busy"
-            || (self.shortcut == "busy" && action != "diagnose")
-            || (action != "diagnose" && self.mapper_action().map(|(key, _)| key) != Some(action))
-        {
-            return vec![];
-        }
-        self.mapper = "busy".into();
-        if self.subpage == Some(Subpage::MapperCheck) {
-            self.focus = Target::Choice(0);
-        }
-        self.dirty = true;
-        vec![Effect::Mapper(action.to_owned())]
-    }
-
-    pub fn mapper_response(&mut self, result: Result<String, String>) {
-        self.mapper = result.unwrap_or_else(|_| "unavailable".into());
-        self.dirty = true;
+    pub fn rule_apps(&self) -> serde_json::Value {
+        let mut apps: Vec<_> = self
+            .inventory
+            .apps
+            .iter()
+            .filter(|app| {
+                !self.preferences.hidden.contains(&app.id)
+                    && !crate::scroll_preview::is_placeholder(&app.id)
+                    && !app.id.starts_with("luma.usb.")
+                    && !app.id.starts_with(crate::model::CUSTOM_TILE_PREFIX)
+            })
+            .map(|app| (&app.id, &app.title))
+            .collect();
+        apps.sort_by_cached_key(|(_, name)| name.to_lowercase());
+        let rows: Vec<_> = apps
+            .into_iter()
+            .map(|(id, title)| serde_json::json!({"id":id,"title":title}))
+            .collect();
+        serde_json::json!({"apps":rows})
     }
 
     fn request_shortcut(&mut self, button: &str) -> Vec<Effect> {
-        if self.mapper == "busy"
-            || self.shortcut == "busy"
+        if self.shortcut == "busy"
             || (button != "status"
                 && !crate::web_settings::SHORTCUT_OPTIONS
                     .iter()
@@ -2714,6 +2873,10 @@ impl State {
 
     pub fn shortcut_response(&mut self, result: Result<String, String>) {
         self.shortcut = result.unwrap_or_else(|_| "unavailable".into());
+        if matches!(self.shortcut.as_str(), "blocked" | "inactive") {
+            self.reset_tv_mapper();
+            self.web_buttons.model = None;
+        }
         self.dirty = true;
         if let Some(key) = match self.shortcut.as_str() {
             "inactive" => Some("shortcutInactive"),
@@ -2729,7 +2892,8 @@ impl State {
 
     pub fn shortcut_due(&mut self) -> Option<Effect> {
         if self.page == Page::Settings
-            && self.section == SYSTEM_SECTION
+            && self.section == REMOTE_SECTION
+            && self.buttons.shortcut_visible()
             && self.shortcut == "unknown"
         {
             return self.request_shortcut("status").pop();
@@ -4137,14 +4301,7 @@ impl State {
                         return vec![];
                     }
                     5 => return vec![Effect::Quit],
-                    MAPPER_CHECK_ROW => {
-                        self.subpage = Some(Subpage::MapperCheck);
-                        self.focus = Target::Choice(0);
-                        self.scroll = 0.;
-                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
-                        return self.request_mapper("diagnose");
-                    }
-                    REMOTE_SHORTCUT_ROW => {
+                    REMOTE_SHORTCUT_ROW if self.buttons.shortcut_visible() => {
                         self.subpage = Some(Subpage::RemoteShortcut);
                         self.focus = Target::Choice(
                             crate::web_settings::SHORTCUT_OPTIONS
@@ -4156,6 +4313,7 @@ impl State {
                         self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
                         return self.request_shortcut("status");
                     }
+                    REMOTE_SHORTCUT_ROW => return vec![],
                     TV_INPUT_ROW => return self.toggle_tv_input(),
                     9 => {
                         self.reset_icon_cache = true;
@@ -4328,14 +4486,13 @@ impl State {
                             Language::ALL[index.min(Language::ALL.len() - 1)];
                         self.weather.cancel_search();
                     }
-                    Some(Subpage::MapperCheck) => {
-                        return match (index, self.mapper_action()) {
-                            (0, _) => self.request_mapper("diagnose"),
-                            (1, Some((action, _))) => self.request_mapper(action),
-                            _ => vec![],
-                        };
+                    None if self.remote_page() => {
+                        return self.button_input(crate::button_mapper::activate);
                     }
                     Some(Subpage::RemoteShortcut) => {
+                        if !self.buttons.shortcut_visible() {
+                            return vec![];
+                        }
                         let Some(&(key, _)) = crate::web_settings::SHORTCUT_OPTIONS.get(index)
                         else {
                             return vec![];
@@ -4607,6 +4764,12 @@ impl State {
         if self.page == Page::Settings && matches!(self.focus, Target::Sidebar(_)) {
             self.open(0);
             return vec![];
+        }
+        if self.editing_mapper() && self.buttons.nested() {
+            if self.buttons.model.as_ref().is_some_and(|m| !m.busy) {
+                return self.button_input(crate::button_mapper::back);
+            }
+            self.buttons.model = None;
         }
         if self.page == Page::Settings && self.subpage.is_some() {
             self.close_subpage();

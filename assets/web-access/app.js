@@ -371,6 +371,7 @@ function openPage(remote) {
     // Remembering the remote is only a convenience.
   }
   showRemote();
+  if (!remote && state && tab === 'remote') render();
   if (remote && previewEnabled) refreshPreview();
 }
 
@@ -949,14 +950,14 @@ let shortcutAsked = false;
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
-  if (tab === 'system' && system.mapper !== 'busy' && value === 'unknown' && !shortcutAsked) {
+  if (tab === 'remote' && value === 'unknown' && !shortcutAsked) {
     shortcutAsked = true;
     // A failed read can be retried on the next settings poll.
     runAction('shortcut_status').finally(() => {
       shortcutAsked = false;
     });
   }
-  const busy = value === 'unknown' || value === 'busy' || system.mapper === 'busy';
+  const busy = value === 'unknown' || value === 'busy' || system.button_mapper?.busy === true;
   const notice = {
     conflict: labels.shortcutConflict,
     blocked: labels.shortcutBlocked,
@@ -977,6 +978,7 @@ function shortcutSection() {
   const select = row.querySelector('select');
   select.disabled = busy;
   const help = create('p', 'hint', labels.remoteShortcutHelp);
+  row.id = 'remote-shortcut';
   help.id = 'shortcut-help';
   select.setAttribute('aria-describedby', help.id);
   if (!notice) return group(null, row, help);
@@ -987,54 +989,155 @@ function shortcutSection() {
   return group(null, row, warning, help);
 }
 
-function mapperSection() {
-  const { labels: l, system } = state;
-  const status = system.mapper;
-  const notice = {
-    'live-python': `Magic Mapper (Python) · ${l.mapperSession}`,
-    'live-inputhook': `LG Input Hook · ${l.mapperSession}`,
-    'live-both': `Magic Mapper (Python) + LG Input Hook · ${l.mapperSession}`,
-    clear: l.mapperClear,
-    python: l.mapperPython,
-    inputhook: l.mapperInputHook,
-    both: l.mapperBoth,
-    paused: l.mapperPaused,
-    blocked: l.mapperBlocked,
-    inuse: l.mapperInUse,
-    unavailable: l.shortcutUnavailable,
-    busy: '…',
-  }[status];
-  const buttons = [];
-  function action(label, command) {
-    const button = create('button', 'row action-row', label);
-    button.type = 'button';
-    button.disabled = status === 'busy' || ['unknown', 'busy'].includes(system.shortcut);
-    button.addEventListener('click', () => {
-      if (command !== 'mapper_diagnose' && !confirm(`${label}?\n\n${l.mapperRestart}`)) return;
-      for (const other of buttons) other.disabled = true;
-      runAction(command).finally(() => {
-        for (const other of buttons) other.disabled = false;
+// Commands refer to the displayed revision. Never replay a tap against a
+// newer set of rows, even when the TV is still handling the last command.
+function buttonMapperSection() {
+  const { labels, system } = state;
+  const panel = system.button_mapper;
+  if (!panel) {
+    if (!remoteOpen && !mapperPending) {
+      mapperPending = true;
+      runAction('buttons_open').finally(() => {
+        mapperPending = false;
       });
+    }
+    return group(null, create('p', 'hint', '…'));
+  }
+  const controls = [];
+  const send = (operation) => {
+    if (
+      !state ||
+      mapperPending ||
+      panel?.busy ||
+      state.system.button_mapper?.revision !== panel?.revision
+    )
+      return;
+    mapperPending = true;
+    const enabled = controls.filter((control) => !control.disabled);
+    for (const control of enabled) control.disabled = true;
+    const command = 'buttons_' + panel.revision + '_' + operation;
+    runAction(command).finally(() => {
+      mapperPending = false;
+      for (const control of enabled) control.disabled = false;
+      if (state && tab === 'remote' && document.activeElement === document.body) {
+        const adjust = /^(prev|next)_/.test(operation) ? element('mapper-' + operation) : null;
+        const focus = adjust ?? element('mapper-heading') ?? element('button-mapper');
+        focus?.focus();
+      }
     });
-    buttons.push(button);
-    return button;
+  };
+  function button(label, operation, style = 'pill-button') {
+    const node = create('button', style, label);
+    node.type = 'button';
+    node.id = 'mapper-' + operation;
+    node.disabled = Boolean(panel?.busy);
+    node.addEventListener('click', () => send(operation));
+    controls.push(node);
+    return node;
   }
-  const rows = [action(l.mapperCheck, 'mapper_diagnose')];
-  if (notice) {
-    const result = create('p', 'hint', notice);
-    result.setAttribute('role', 'status');
-    rows.push(result);
+  const rows = [];
+  if (!panel.root || panel.title) {
+    const header = create('div', 'mapper-header');
+    if (!panel.root) header.append(button(strings.back, 'back'));
+    if (panel.title) {
+      const heading = create('h3', '', panel.title);
+      heading.tabIndex = -1;
+      heading.id = 'mapper-heading';
+      header.append(heading);
+    }
+    if (!panel.root) header.append(button(labels.close, 'close'));
+    rows.push(header);
   }
-  const pause = ['python', 'inputhook', 'both'].includes(status);
-  if (pause || status === 'paused') {
-    rows.push(create('p', 'hint', l.mapperRestart));
-    rows.push(
-      pause
-        ? action(l.mapperPause, `mapper_pause-${status}`)
-        : action(l.mapperRestore, 'mapper_restore'),
-    );
+  if (panel.hint) rows.push(create('p', 'hint', panel.hint));
+  if (panel.root && panel.shortcut) rows.push(shortcutSection());
+  if (panel.root && panel.busy && !panel.rows.length) rows.push(create('p', 'hint', '…'));
+  if (panel.message) {
+    const status = create('p', 'hint', panel.message);
+    status.setAttribute('role', 'status');
+    rows.push(status);
   }
-  return group(null, ...rows);
+
+  if (panel.field) {
+    const field = panel.field;
+    const form = create('form', 'row stacked');
+    const label = create('label', 'title', field.label);
+    label.htmlFor = 'mapper-field';
+    // The editor never reads previous field contents into the companion.
+    const input = create(field.multiline ? 'textarea' : 'input', 'text-field');
+    input.id = 'mapper-field';
+    input.name = 'mapper-field';
+    input.autocomplete = 'off';
+    input.autocapitalize = 'off';
+    input.spellcheck = false;
+    input.placeholder = field.placeholder;
+    input.disabled = panel.busy;
+    const error = create('p', 'hint mapper-error');
+    error.id = 'mapper-error';
+    error.setAttribute('role', 'alert');
+    input.setAttribute('aria-describedby', error.id);
+    input.addEventListener('input', () => {
+      error.textContent = '';
+      input.setAttribute('aria-invalid', 'false');
+    });
+    const done = create('button', 'pill-button strong', labels.done);
+    done.type = 'submit';
+    done.disabled = panel.busy;
+    controls.push(input, done);
+    form.append(label, input, error, done);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (new TextEncoder().encode(input.value).length > 4096) {
+        input.setAttribute('aria-invalid', 'true');
+        error.textContent = labels.mapperTextTooLong;
+        input.focus();
+        return;
+      }
+      send('text_' + input.value);
+    });
+    rows.push(form);
+  } else {
+    panel.rows.forEach((row, index) => {
+      const pick = button(
+        '',
+        'pick_' + index,
+        row.press ? 'mapper-pick mapper-press' : 'mapper-pick',
+      );
+      if (row.disabled) pick.disabled = true;
+      pick.append(title(row.title));
+      if (row.detail) pick.append(create('span', 'muted', row.detail));
+      const line = create(
+        'div',
+        row.group ? 'row mapper-row mapper-group-start' : 'row mapper-row',
+      );
+      line.append(pick);
+      if (row.adjust) {
+        const previous = button('‹', 'prev_' + index);
+        const next = button('›', 'next_' + index);
+        previous.setAttribute('aria-label', strings.left + ' · ' + row.title);
+        next.setAttribute('aria-label', strings.right + ' · ' + row.title);
+        line.append(previous, next);
+      }
+      rows.push(line);
+    });
+  }
+  const section = group(null, ...rows);
+  section.tabIndex = -1;
+  section.id = 'button-mapper';
+  section.setAttribute('aria-busy', String(panel.busy));
+  return section;
+}
+
+// Keep the current settings page inert behind one dialog across status polls.
+function showMapperPrompt() {
+  const dialog = element('mapper-listening');
+  const panel = state.system?.button_mapper;
+  if (remoteOpen || tab !== 'remote' || !panel?.listening) {
+    if (dialog.open) dialog.close();
+    return false;
+  }
+  element('mapper-listening-title').textContent = panel.title;
+  if (!dialog.open) dialog.showModal();
+  return true;
 }
 
 function systemSection() {
@@ -1083,8 +1186,6 @@ function systemSection() {
       choiceRow('text_rendering', l.textRendering),
       tvInput,
     ),
-    shortcutSection(),
-    mapperSection(),
   ];
 }
 
@@ -1117,13 +1218,29 @@ function controlCenterSection() {
 let tvInputAsked = false;
 
 // Follow system tasks and Control Center switches changed on the TV or another device.
+let mapperPending = false;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'controlCenter') {
+  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter') {
+    if (mapperPending) return;
+    const before = state;
     call('api/settings')
       .then((result) => {
+        // A poll can finish after a mapper action or another settings request.
+        if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (state && document.activeElement?.name !== 'shortcut') apply(result);
+        if (document.activeElement?.name === 'shortcut') return;
+        const panel = state.system?.button_mapper;
+        const shortcutChanged = panel?.root && state.system.shortcut !== result.system.shortcut;
+        if (
+          panel &&
+          panel.revision === result.system?.button_mapper?.revision &&
+          !panel.busy &&
+          !shortcutChanged &&
+          (document.activeElement?.closest?.('#button-mapper') || element('mapper-field')?.value)
+        )
+          return;
+        apply(result);
       })
       .catch((error) => {
         if (state && error instanceof PairingNeeded) startPairing(error.message);
@@ -2337,6 +2454,7 @@ function sections() {
       ...widgetCards(),
       group(l.shortcuts, ...tileRows()),
     ],
+    remote: () => [buttonMapperSection()],
     system: systemSection,
   };
 }
@@ -2384,6 +2502,7 @@ function renderCategories(all) {
 }
 
 function render() {
+  if (showMapperPrompt()) return;
   const all = sections();
   if (!Object.hasOwn(all, tab)) tab = 'general';
   renderCategories(all);
@@ -2416,11 +2535,16 @@ function show(view) {
 }
 
 function apply(result) {
+  const previousRevision = state?.system?.button_mapper?.revision;
   state = result;
   strings = result.strings;
   const focused = document.activeElement;
   // Rebuilding while someone types would drop their cursor.
-  if (focused?.classList.contains('text-field')) return;
+  if (
+    focused?.classList.contains('text-field') &&
+    (focused.name !== 'mapper-field' || previousRevision === result.system?.button_mapper?.revision)
+  )
+    return;
   // Nor may it pull the piece out from under a finger mid-drag; the drop renders.
   if (dragging) return;
   render();
@@ -2466,6 +2590,8 @@ function changeMany(values) {
 /* ---------- Pairing ---------- */
 
 function startPairing(note = '') {
+  const mapperField = element('mapper-field');
+  if (mapperField) mapperField.value = '';
   state = undefined;
   powerArmed = false;
   tvReading = null;
