@@ -231,7 +231,7 @@ impl Scene {
     /// right-aligned text becomes start (left) aligned. Direction-bearing icons
     /// swap for their mirrored counterparts.
     pub(crate) fn mirror(&mut self) {
-        let flip = |rect: &mut Rect| rect.x = 1920. - rect.x - rect.w;
+        let flip = Rect::mirror;
         let kept = |ranges: &[(std::ops::Range<usize>, std::ops::Range<usize>)],
                     index: usize,
                     controls: bool| {

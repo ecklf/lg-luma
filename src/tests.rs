@@ -894,6 +894,21 @@ fn preferences_round_trip_and_corrupt_data_is_not_silently_overwritten() {
 }
 
 #[test]
+fn hebrew_app_settings_accept_clicks_and_scrolling_in_the_leftmost_column() {
+    let mut state = ready();
+    state.preferences.language = crate::i18n::Language::He;
+    state.open(2);
+    state.pointer_focus(Target::Sidebar(crate::state::APPS_SECTION));
+    let rows = controls(&state);
+    let target = Target::App(state.apps()[2].id.clone());
+    assert_eq!(state.hit_test(&rows, 340., 266.), Some(target));
+    state.wheel_scroll(&rows, Some((1580., 266.)), 0., -1.);
+    assert_eq!(state.scroll, 0.);
+    state.wheel_scroll(&rows, Some((340., 266.)), 0., -1.);
+    assert!(state.scroll > 0.);
+}
+
+#[test]
 fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
     let mut state = ready();
     state.set_wallpapers(
@@ -909,6 +924,16 @@ fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
     state.open(2);
     state.section = 1;
     state.focus = Target::Background(0);
+    state.preferences.language = crate::i18n::Language::He;
+    let gallery = controls(&state);
+    assert_eq!(
+        state.hit_test(&gallery, 340., 350.),
+        Some(Target::Background(2))
+    );
+    state.wheel_scroll(&gallery, Some((340., 350.)), 0., -1.);
+    assert!(state.scroll > 0.);
+    state.scroll = 0.;
+    state.preferences.language = crate::i18n::Language::En;
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Background(3));
     state.navigate(Direction::Down);
@@ -4988,9 +5013,12 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
     let job = state.buttons.take(false).unwrap();
     state.button_reply(job, Ok(json!({"status":{"installed":false}})));
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
-    for key in ["ok", "right"] {
-        state.web_key(key, &controls(&state));
-        assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+    for language in [crate::i18n::Language::He, crate::i18n::Language::En] {
+        state.preferences.language = language;
+        for key in ["ok", "left", "right"] {
+            state.web_key(key, &controls(&state));
+            assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+        }
     }
     state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::Choice(1));
