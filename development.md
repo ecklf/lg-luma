@@ -1788,12 +1788,15 @@ or when web access or whole-TV control is disabled. Desktop tests use mock socke
 self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
 real LG prompt and control in another app manually on the TV. Display capture is a separate
 privileged helper operation, not an SSAP request, and cannot bypass protected video restrictions.
-Both control and pointer WebSocket upgrades explicitly send `Origin: http://localhost` for the
+Control WebSocket upgrades first send `Origin: http://localhost` for the
 native on-device client. The gateway source supplied from an LG C5 running webOS 26 explicitly
 allows HTTP(S) localhost origins but blocks `Origin: null` from local clients; an absent header
 also produced `1008: invalid origin` on that TV. This does not replace SSAP registration or the
 owner's Allow prompt. Compatibility with the source policy is not proof of successful TV pairing.
-Plain and TLS mock gateways require this header on both sockets.
+If the gateway closes with `1008: invalid origin` before any registration reply, retry once
+with `Origin: file://` on the same loopback transport. Use the accepted origin for the pointer
+socket too. A prompt or denial stops fallback. Test both paths with mock gateways and verify
+the Allow prompt on affected firmware.
 The user-facing switches are **Remote Access** and **Full Control** on both native and companion
 settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
 top-right information dialog shows a bounded diagnostic with connection/registration/pointer

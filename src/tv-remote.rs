@@ -466,6 +466,12 @@ struct Session {
     next_id: u64,
 }
 
+#[derive(Clone, Copy)]
+enum LocalOrigin {
+    Localhost,
+    File,
+}
+
 impl Session {
     /// Registers with the saved key; `prompted` runs when the TV shows its Allow prompt.
     fn open(
@@ -473,8 +479,6 @@ impl Session {
         key_path: &Path,
         prompted: &mut dyn FnMut(),
     ) -> Result<Self, Failure> {
-        let mut control = Socket::connect_to(endpoint, "/")
-            .map_err(|error| format!("connect/upgrade: {error}"))?;
         let saved = std::fs::read_to_string(key_path).ok();
         let mut payload = serde_json::json!({
             "forcePairing": false,
@@ -492,22 +496,42 @@ impl Session {
         {
             payload["client-key"] = serde_json::json!(key);
         }
-        control
-            .send_text(
-                &serde_json::json!({ "type": "register", "id": "register", "payload": payload })
-                    .to_string(),
-            )
-            .map_err(|error| format!("registration send: {error}"))?;
-        control
-            .reader
-            .get_mut()
-            .tcp()
-            .set_read_timeout(Some(PROMPT_TIME))
-            .map_err(|e| e.to_string())?;
+        let registration =
+            serde_json::json!({ "type": "register", "id": "register", "payload": payload })
+                .to_string();
+        let start = |origin| -> Result<Socket, Failure> {
+            let mut socket = Socket::connect_to(endpoint, "/", origin)
+                .map_err(|error| format!("connect/upgrade: {error}"))?;
+            socket
+                .send_text(&registration)
+                .map_err(|error| format!("registration send: {error}"))?;
+            socket
+                .reader
+                .get_mut()
+                .tcp()
+                .set_read_timeout(Some(PROMPT_TIME))
+                .map_err(|e| e.to_string())?;
+            Ok(socket)
+        };
+        let mut origin = LocalOrigin::Localhost;
+        let mut control = start(origin)?;
+        let mut first_reply = true;
         loop {
-            let text = control
-                .read_text()
-                .map_err(|error| format!("registration read: {error}"))?;
+            let text = match control.read_text() {
+                Ok(text) => text,
+                // Retry only an explicit origin rejection before any SSAP reply.
+                // Never repeat a prompt or switch transports for this retry.
+                Err(ReadError::InvalidOrigin)
+                    if first_reply && matches!(origin, LocalOrigin::Localhost) =>
+                {
+                    drop(control);
+                    origin = LocalOrigin::File;
+                    control = start(origin)?;
+                    continue;
+                }
+                Err(error) => return Err(format!("registration read: {error}").into()),
+            };
+            first_reply = false;
             let message: serde_json::Value = serde_json::from_str(&text)
                 .map_err(|error| format!("registration response: {error}"))?;
             match message["type"].as_str() {
@@ -556,7 +580,7 @@ impl Session {
         // Keep the pointer connection on the selected local transport. Never follow
         // a TV-supplied hostname onto the LAN, or downgrade a secure session.
         session.pointer = Some(
-            Socket::connect_to(endpoint, &socket_path(socket))
+            Socket::connect_to(endpoint, &socket_path(socket), origin)
                 .map_err(|error| format!("pointer connect/upgrade: {error}"))?,
         );
         Ok(session)
@@ -576,7 +600,8 @@ impl Session {
         self.control.send_text(&message.to_string())?;
         loop {
             let reply: serde_json::Value =
-                serde_json::from_str(&self.control.read_text()?).map_err(|e| e.to_string())?;
+                serde_json::from_str(&self.control.read_text().map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
             if reply["id"] == id.as_str() {
                 if reply["type"] == "error" {
                     return Err(reply["error"].as_str().unwrap_or("Request failed").into());
@@ -675,6 +700,29 @@ fn save_key(path: &Path, key: &str) -> Result<(), String> {
     crate::storage::write_atomic(path, key.as_bytes())
 }
 
+#[derive(Debug)]
+enum ReadError {
+    InvalidOrigin,
+    Other(String),
+}
+
+impl From<String> for ReadError {
+    fn from(error: String) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidOrigin => {
+                f.write_str("Remote interface closed (code 1008: invalid origin)")
+            }
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
 /// A minimal WebSocket client: text frames, masked as clients must, with ping replies.
 struct Socket {
     reader: BufReader<Transport>,
@@ -683,14 +731,19 @@ struct Socket {
 impl Socket {
     #[cfg(test)]
     fn connect(address: &str, path: &str) -> Result<Self, String> {
-        Self::connect_at(address, false, path)
+        Self::connect_at(address, false, path, LocalOrigin::Localhost)
     }
 
-    fn connect_to(endpoint: Endpoint, path: &str) -> Result<Self, String> {
-        Self::connect_at(endpoint.address, endpoint.secure, path)
+    fn connect_to(endpoint: Endpoint, path: &str, origin: LocalOrigin) -> Result<Self, String> {
+        Self::connect_at(endpoint.address, endpoint.secure, path, origin)
     }
 
-    fn connect_at(address: &str, secure: bool, path: &str) -> Result<Self, String> {
+    fn connect_at(
+        address: &str,
+        secure: bool,
+        path: &str,
+        origin: LocalOrigin,
+    ) -> Result<Self, String> {
         let stream = Transport::connect(
             address.parse().map_err(|_| "Invalid address".to_owned())?,
             secure,
@@ -703,9 +756,13 @@ impl Socket {
         };
         // The C5/webOS 26 gateway blocks absent and null local origins but explicitly
         // allows http://localhost. Registration still requires the owner's consent.
+        let origin = match origin {
+            LocalOrigin::Localhost => "http://localhost",
+            LocalOrigin::File => "file://",
+        };
         write!(
             socket.reader.get_mut(),
-            "GET {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: http://localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+            "GET {path} HTTP/1.1\r\nHost: {address}\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
             base64(&key)
         )
         .map_err(|e| e.to_string())?;
@@ -754,7 +811,7 @@ impl Socket {
             .map_err(|e| e.to_string())
     }
 
-    fn read_text(&mut self) -> Result<String, String> {
+    fn read_text(&mut self) -> Result<String, ReadError> {
         let mut message = Vec::new();
         loop {
             let mut head = [0; 2];
@@ -782,7 +839,9 @@ impl Socket {
                 length => u64::from(length),
             };
             if length > 1 << 20 {
-                return Err("Remote interface message too large".into());
+                return Err(ReadError::Other(
+                    "Remote interface message too large".into(),
+                ));
             }
             let mut mask = [0; 4];
             if masked {
@@ -806,6 +865,9 @@ impl Socket {
                         [_] => "invalid close payload".to_owned(),
                         [high, low, reason @ ..] => {
                             let code = u16::from_be_bytes([*high, *low]);
+                            if code == 1008 && reason == b"invalid origin" {
+                                return Err(ReadError::InvalidOrigin);
+                            }
                             let reason = String::from_utf8_lossy(reason);
                             if reason.is_empty() {
                                 format!("code {code}")
@@ -814,14 +876,15 @@ impl Socket {
                             }
                         }
                     };
-                    return Err(format!("Remote interface closed ({detail})"));
+                    return Err(format!("Remote interface closed ({detail})").into());
                 }
                 0x9 => self.send_frame(0xA, &payload)?,
                 0xA => {}
                 0x0 | 0x1 => {
                     message.extend_from_slice(&payload);
                     if fin {
-                        return String::from_utf8(message).map_err(|e| e.to_string());
+                        return String::from_utf8(message)
+                            .map_err(|e| ReadError::Other(e.to_string()));
                     }
                 }
                 _ => {}
