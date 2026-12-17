@@ -519,8 +519,24 @@ try {
   const mapper = await scenario('button-mapper', running);
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
-    mapper.ui_text.filter((line) => ['Open Luma with', 'Map Button', 'Settings'].includes(line)),
-    ['Open Luma with', 'Map Button', 'Settings'],
+    mapper.ui_text.filter((line) =>
+      [
+        'Open Luma with',
+        'Magic Remote pointer',
+        'IR remote input',
+        'Map Button',
+        'Choose by name',
+        'Advanced',
+      ].includes(line),
+    ),
+    [
+      'Open Luma with',
+      'Magic Remote pointer',
+      'IR remote input',
+      'Map Button',
+      'Choose by name',
+      'Advanced',
+    ],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
@@ -530,13 +546,13 @@ try {
   const homePicker = await scenario('remote-home', running + ',right' + ',down'.repeat(11));
   assert.deepEqual(homePicker.focus, { Choice: 11 });
   assert.ok(homePicker.ui_text.includes('Home'));
-  const buttonMapper = `${running},down`;
-  const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,right,left`);
+  const buttonMapper = `${running},down,down,down`;
+  const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,down,right,left`);
   assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
   assert.ok(nested.ui_text.includes('Map Button'));
-  const mapperSettings = buttonMapper + ',down,right';
-  const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
+  const mapperSettings = buttonMapper + ',down,down,right';
+  const pointer = await scenario('mapper-pointer', running + ',down,enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));
   assert.ok(!pointer.ui_text.includes('Mapper running'));
@@ -544,7 +560,7 @@ try {
   assert.ok(!pointer.ui_text.includes('Settings'));
   const backup = await scenario(
     'mapper-backup',
-    mapperSettings + ',down,down,down,down,down,right,enter,down,enter',
+    mapperSettings + ',down,right,enter,down,enter',
     [],
     180,
   );
@@ -558,12 +574,21 @@ try {
   const blue = await scenario('button-mapper-blue', `${buttonMapper},enter,button:blue`);
   assert.ok(blue.ui_text.some((line) => line.includes('401')));
   assert.ok(blue.ui_text.some((line) => line.includes('Blue')));
-  assert.ok(blue.ui_text.includes('Basic'));
-  assert.ok(blue.ui_text.includes('Open apps, play media or remap buttons'));
-  assert.ok(blue.ui_text.includes('Press twice within 0.3 seconds'));
+  assert.ok(blue.ui_text.includes('Single press'));
+  assert.equal(blue.ui_text.filter((line) => line === 'Not set').length, 3);
+  const picker = await scenario('mapper-actions', `${buttonMapper},enter,button:blue,right`);
+  assert.ok(!picker.ui_text.includes('Basic'));
+  assert.ok(picker.ui_text.includes('Open an app'));
+  const save = `${buttonMapper},enter,button:blue,right,right,enter`;
+  const mapperSaved = await scenario('mapper-app', save, [], 150);
+  assert.ok(mapperSaved.ui_text.includes('Undo · Blue'));
+  assert.ok(mapperSaved.ui_text.some((line) => line.startsWith('Opens ')));
+  const undone = await scenario('mapper-undo', save + ',up,enter', [], 170);
+  assert.ok(!undone.ui_text.includes('Blue'));
+  assert.ok(!undone.ui_text.includes('Undo · Blue'));
   const copy = await scenario(
     'button-mapper-copy',
-    `${buttonMapper},enter,button:red,right,right,down,down,right,enter,button:green`,
+    `${buttonMapper},enter,button:red,right,down,right,enter,button:green`,
     [],
     150,
   );
@@ -571,7 +596,7 @@ try {
   assert.ok(copy.ui_text.includes('Acts like Green'));
   const mapped = await scenario(
     'button-mapper-existing',
-    `${buttonMapper},enter,button:red,right,right,down,down,right,enter,button:green,right`,
+    `${buttonMapper},enter,button:red,right,down,right,enter,button:green,right`,
     [],
     160,
   );

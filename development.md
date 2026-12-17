@@ -1815,7 +1815,12 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
-**Reset to defaults** in Remote → Settings requires a separate confirmation on either device.
+During source discovery, OK finishes capture and opens **Choose by name** with OK selected.
+Back still cancels. Selecting an app saves through the editor’s current gesture and app rule.
+Undo keeps the previous binding local and uses the same conditional write to avoid
+overwriting a later edit. Configurable actions retain separate save and test controls.
+
+**Reset to defaults** in Remote → Advanced requires a separate confirmation on either device.
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
@@ -1866,7 +1871,7 @@ The TV and paired **Settings → Remote** panels show **Open Luma with** only wh
 built-in mapper is running. Both use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
-the mapper’s `66-luma-shortcut` boot hook. Stop the mapper in **Remote → Settings** before
+the mapper’s `66-luma-shortcut` boot hook. Choose **Remote → Advanced → Disable mapper** before
 testing foreground commands. Keep legacy shortcut migration tests in sync with the hook format.
 
 The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.

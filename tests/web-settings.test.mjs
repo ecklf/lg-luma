@@ -1283,21 +1283,22 @@ test('remote button labels cover all TV languages', async () => {
     'mapperResetHint',
     'mapperResetChanged',
     'mapperSetup',
+    'mapperSetupHint',
+    'mapperManual',
+    'mapperAdvanced',
+    'mapperRegion',
+    'mapperOpen',
+    'mapperCopy',
+    'mapperDisableButton',
     'mapperStart',
     'mapperAdd',
-    'mapperBasic',
-    'mapperBasicHelp',
     'mapperPictureHelp',
     'mapperAutomationHelp',
     'mapperExperimentalHelp',
-    'mapperLongHelp',
-    'mapperDoubleHelp',
     'mapperRulesHelp',
     'mapperPressButton',
     'mapperRestore',
-    'mapperPaused',
     'mapperRestart',
-    'mapperNoScript',
     'mapperPausedRestart',
     'tvInput',
     'checkAgain',
@@ -1416,7 +1417,7 @@ test('Remote only shows controls for the current setup state and groups gestures
     ...root,
     title: 'Magic Mapper detected',
     hint,
-    rows: [{ title: 'Disable mapper', detail: 'z-magic-mapper' }, { title: 'Check again' }],
+    rows: [{ title: 'Disable mapper' }, { title: 'Check again' }],
   };
   const conflict = rows();
   assert.equal(conflict.length, 4);
@@ -1432,23 +1433,23 @@ test('Remote only shows controls for the current setup state and groups gestures
     ...root,
     title: 'LG Input Hook · Restart required',
     hint: 'Fully restart the TV to clear this session.',
-    rows: [{ title: 'Disable mapper', disabled: true }, { title: 'Check again' }],
+    rows: [{ title: 'Check again' }],
   };
   const restart = rows();
   assert.equal(restart[0].children.length, 1);
   assert.equal(restart[0].children[0].textContent, system.button_mapper.title);
   assert.equal(restart[1].textContent, system.button_mapper.hint);
-  assert.equal(restart[2].children[0].disabled, true);
-  restart[3].children[0].listeners.click();
+  assert.equal(restart.length, 3);
+  restart[2].children[0].listeners.click();
   await context.queue;
-  assert.equal(restart[2].children[0].disabled, true);
-  assert.equal(calls[1].body.action, 'buttons_12_pick_1');
+  assert.equal(calls[1].body.action, 'buttons_12_pick_0');
   system.button_mapper = {
     ...root,
     root: false,
     rows: [],
     busy: true,
     listening: true,
+    hint: 'OK · Choose by name',
     title: 'Press a button to continue',
   };
   const dialog = context.element('mapper-listening');
@@ -1463,6 +1464,7 @@ test('Remote only shows controls for the current setup state and groups gestures
   assert.equal(context.showMapperPrompt(), true);
   assert.equal(context.showMapperPrompt(), true);
   assert.equal(opens, 1);
+  assert.equal(context.element('mapper-listening-hint').textContent, 'OK · Choose by name');
   assert.equal(context.element('mapper-listening-title').textContent, 'Press a button to continue');
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
@@ -1477,15 +1479,23 @@ test('Remote only shows controls for the current setup state and groups gestures
   system.button_mapper = {
     ...root,
     shortcut: true,
-    rows: [{ title: 'Map Button' }, { title: 'Red' }, { title: 'Settings', group: true }],
+    rows: [
+      { title: 'Magic Remote pointer' },
+      { title: 'IR remote input' },
+      { title: 'Map Button', group: true },
+      { title: 'Choose by name' },
+      { title: 'Red' },
+      { title: 'Advanced', group: true },
+    ],
   };
   const running = rows();
   assert.equal(running[0], shortcut);
-  assert.equal(running[1].children[0].children[0].textContent, 'Map Button');
-  assert.equal(running[2].children[0].children[0].textContent, 'Red');
-  assert.doesNotMatch(running[2].className, /mapper-group-start/);
-  assert.equal(running[3].children[0].children[0].textContent, 'Settings');
+  assert.equal(running[3].children[0].children[0].textContent, 'Map Button');
   assert.match(running[3].className, /mapper-group-start/);
+  assert.equal(running[5].children[0].children[0].textContent, 'Red');
+  assert.doesNotMatch(running[5].className, /mapper-group-start/);
+  assert.equal(running[6].children[0].children[0].textContent, 'Advanced');
+  assert.match(running[6].className, /mapper-group-start/);
   context.document.activeElement = { closest: () => true };
   context.call = async () => ({ ...context.state, system: { ...system, shortcut: 'off' } });
   poll();

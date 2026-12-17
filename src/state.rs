@@ -1917,9 +1917,7 @@ impl State {
         if let Target::Choice(i) = self.focus {
             if let Some(k) = &mut m.keyboard {
                 k.focus = i.min(k.keys().len() - 1);
-            } else if crate::button_mapper::visible_rows(m).any(|index| index == i)
-                && !crate::button_mapper::disabled(m, i)
-            {
+            } else if crate::button_mapper::visible_rows(m).any(|index| index == i) {
                 m.select(i);
             } else {
                 return vec![];
