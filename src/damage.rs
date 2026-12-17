@@ -16,6 +16,8 @@ pub type Damage = Option<Rect>;
 pub struct Tracker {
     previous: Vec<Draw>,
     history: VecDeque<Damage>,
+    /// Changed without a changed command (a fading layer), added to the next comparison.
+    included: Rect,
     refreshed: Rect,
 }
 
@@ -45,6 +47,8 @@ impl Tracker {
                 Some(estimated.map_or(visible, |r| intersection(r, visible)))
             }
         };
+        let included = std::mem::take(&mut self.included);
+        let damage = damage.map(|area| union(area, included));
         // Idle preparation can change shadow coverage by one colour level without
         // changing a Draw command. Propagate it through the ordinary buffer-age history.
         let refreshed = std::mem::take(&mut self.refreshed);
@@ -60,6 +64,11 @@ impl Tracker {
 
     pub fn previous(&self) -> &[Draw] {
         &self.previous
+    }
+
+    /// Redraws `area` with the next comparison, in every back buffer.
+    pub fn include(&mut self, area: Rect) {
+        self.included = union(self.included, area);
     }
 
     /// Marks the presented shadows `changed` selects for redrawing in every back buffer.
@@ -220,6 +229,14 @@ fn diff(old: &[Draw], new: &[Draw], bounds: &impl Fn(&Draw) -> Damage) -> Damage
 }
 
 /// The area a command can paint. `None` for state that affects everything drawn after it.
+/// Everything `commands` can touch (an empty rect for none).
+pub fn area<'a>(commands: impl IntoIterator<Item = &'a Draw>) -> Rect {
+    commands
+        .into_iter()
+        .filter_map(bounds)
+        .fold(Rect::default(), union)
+}
+
 pub fn bounds(command: &Draw) -> Option<Rect> {
     match command {
         Draw::Glass(rect, ..)
@@ -287,7 +304,7 @@ pub fn intersects(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
-fn union(a: Rect, b: Rect) -> Rect {
+pub fn union(a: Rect, b: Rect) -> Rect {
     if a.w <= 0. || a.h <= 0. {
         return b;
     }
