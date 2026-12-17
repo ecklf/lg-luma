@@ -96,8 +96,12 @@ impl Session {
         if !changed {
             return false;
         }
+        // The companion keeps an unsent draft only while the field's revision
+        // stays current. Losing its parent app clears the keyboard above.
+        if m.keyboard.is_none() {
+            self.bump();
+        }
         self.trim_searches();
-        self.bump();
         true
     }
 }
@@ -108,9 +112,12 @@ fn rebuild(m: &mut Model, search: &Search) {
     let panel = m.panels.last_mut().unwrap();
     if !matches!(panel.rows.first().map(|r| &r.op), Some(Op::Back)) {
         let needle = search.query.to_lowercase();
-        panel
-            .rows
-            .retain(|r| r.title.to_lowercase().contains(&needle));
+        panel.rows.retain(|row| {
+            let title = app_id(row)
+                .and_then(|id| search.apps["labels"][id].as_str())
+                .unwrap_or(&row.title);
+            title.to_lowercase().contains(&needle)
+        });
     }
 }
 
@@ -162,9 +169,9 @@ pub(super) fn rule_count(model: &Model, discovered: Option<&str>) -> Option<usiz
     (count > 0).then_some(count)
 }
 
-// Build the paired picker's duplicate labels once per snapshot. Number by
+// Build duplicate labels once per inventory snapshot. Number by
 // ID, matching the native rows even when the inventory order changes.
-pub(super) fn labels(
+pub fn labels(
     inventory: &crate::model::Inventory,
 ) -> std::collections::HashMap<&str, Option<String>> {
     let mut apps: Vec<_> = inventory.apps.iter().collect();

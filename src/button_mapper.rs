@@ -11,7 +11,7 @@ pub const MAPPER_BLOCKED: &str =
 pub const SETUP_REQUIRED: &str = "Set up the mapper first.";
 
 mod apps;
-pub use apps::app_id;
+pub use apps::{app_id, labels as picker_labels};
 
 #[derive(Default)]
 pub struct Session {
@@ -276,7 +276,7 @@ impl Session {
             json!({"label": label(language, k.field["label"].as_str().unwrap_or_default()), "multiline": multiline, "placeholder": placeholder})
         });
         let mut rows = Vec::new();
-        let labels = self.picking_app().then(|| apps::labels(inventory));
+        let labels = self.picking_app().then(|| picker_labels(inventory));
         if field.is_none() && show_rows(m) {
             for i in visible_rows(m) {
                 let row = &m.rows()[i];

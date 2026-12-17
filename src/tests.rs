@@ -5455,6 +5455,21 @@ fn mapper_refreshes_open_app_lists_and_rejects_stale_indices() {
         session.complete(job, Ok(s.mapper_apps(false)));
         session
     };
+    let mut second = s
+        .inventory
+        .apps
+        .iter()
+        .find(|app| app.id == "netflix")
+        .unwrap()
+        .clone();
+    second.id = "netflix.second".into();
+    s.inventory.apps.push(second);
+    let mut duplicate_picker = picker(&s, false);
+    duplicate_picker.filter_apps("NETFLIX.SECOND");
+    let matches = duplicate_picker.snapshot(s.preferences.language, &s.inventory);
+    assert_eq!(matches["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(matches["rows"][0]["title"], "2 · Netflix (netflix.second)");
+    s.inventory.apps.pop();
     let inventory = s.inventory.clone();
     s.inventory.apps.clear();
     s.web_buttons = picker(&s, true);
@@ -5500,6 +5515,64 @@ fn mapper_refreshes_open_app_lists_and_rejects_stale_indices() {
     assert_eq!(
         s.buttons.model.as_ref().unwrap().status["config"],
         json!({})
+    );
+}
+
+#[test]
+fn mapper_refresh_keeps_a_paired_webhook_draft_only_while_its_app_remains() {
+    let mut s = ready();
+    s.web_buttons.open();
+    let job = s.web_buttons.take(true).unwrap();
+    let config = json!({"blue":{"function":"disabled"}});
+    s.web_buttons.complete(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true,"config":config}})),
+    );
+    let menu = |s: &State| s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+    for title in [
+        "Blue",
+        "App rules",
+        "Choose an app",
+        "Netflix",
+        "Devices & automation",
+        "Home Assistant",
+    ] {
+        let panel = menu(&s);
+        let index = panel["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|row| row["title"] == title)
+            .unwrap_or_else(|| panic!("missing {title} in {panel}"));
+        assert!(
+            s.web_buttons
+                .command(&format!("buttons_{}_pick_{index}", panel["revision"]))
+        );
+        if let Some(job) = s.web_buttons.take(true) {
+            s.web_buttons.complete(job, Ok(s.mapper_apps(true)));
+        }
+    }
+    assert!(
+        s.web_buttons
+            .command(&format!("buttons_{}_pick_0", menu(&s)["revision"]))
+    );
+    let field = menu(&s);
+    assert!(field["field"].is_object());
+    let other = s
+        .inventory
+        .apps
+        .iter()
+        .find(|app| app.id != "netflix")
+        .unwrap()
+        .id
+        .clone();
+    s.apply_web_arrangement(vec![], vec![other]);
+    assert_eq!(menu(&s)["revision"], field["revision"]);
+    s.apply_web_arrangement(vec![], vec!["netflix".into()]);
+    assert!(menu(&s)["field"].is_null());
+    assert!(
+        !s.web_buttons
+            .command(&format!("buttons_{}_text_draft", field["revision"]))
     );
 }
 

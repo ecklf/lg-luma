@@ -2985,11 +2985,18 @@ impl State {
             apps.push((crate::platform::APP_ID, "Luma"));
         }
         apps.sort_by_cached_key(|(_, name)| name.to_lowercase());
-        let rows: Vec<_> = apps
-            .into_iter()
-            .map(|(id, title)| serde_json::json!({"id":id,"title":title}))
-            .collect();
-        serde_json::json!({"apps":rows})
+        // Search the same duplicate labels the companion displays. Keep the
+        // original titles in the editor for saved launch actions.
+        let mut labels = crate::button_mapper::picker_labels(&self.inventory);
+        let mut duplicates = serde_json::Map::new();
+        let mut rows = Vec::with_capacity(apps.len());
+        for (id, title) in apps {
+            if let Some(Some(label)) = labels.remove(id) {
+                duplicates.insert(id.to_owned(), label.into());
+            }
+            rows.push(serde_json::json!({"id":id,"title":title}));
+        }
+        serde_json::json!({"apps":rows, "labels":duplicates})
     }
 
     fn request_shortcut(&mut self, button: &str) -> Vec<Effect> {
