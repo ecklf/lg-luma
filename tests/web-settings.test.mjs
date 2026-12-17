@@ -1280,6 +1280,8 @@ test('remote button labels cover all TV languages', async () => {
     'remoteShortcut',
     'remoteShortcutHelp',
     'pleaseWait',
+    'mapperSearch',
+    'mapperNoMatches',
     'mapperResetHint',
     'mapperResetChanged',
     'mapperSetup',
@@ -1400,6 +1402,38 @@ function mapperHarness() {
   const rows = () => context.buttonMapperSection().children.at(-1).children;
   return { context, calls, panel, rows, poll };
 }
+
+test('app search keeps original row indices and separate nested filters', async () => {
+  const { context, panel, rows, calls } = mapperHarness();
+  const picker = {
+    ...panel,
+    depth: 2,
+    appPicker: true,
+    hint: '',
+    rows: [{ title: 'Browser' }, { title: 'Netflix' }],
+  };
+  context.state.system.button_mapper = picker;
+  const [, search, browser, netflix, empty] = rows();
+  search.value = 'missing';
+  search.listeners.input();
+  assert.equal(empty.hidden, false);
+  search.value = 'NETF';
+  search.listeners.input();
+  assert.equal(browser.hidden, true);
+  assert.equal(netflix.hidden, false);
+  assert.equal(empty.hidden, true);
+  netflix.children[0].listeners.click();
+  await context.queue;
+  assert.equal(calls.at(-1).body.action, 'buttons_12_pick_1');
+  context.state.system.button_mapper = { ...picker, depth: 4 };
+  assert.equal(rows()[1].value, '');
+  context.state.system.button_mapper = picker;
+  assert.equal(rows()[1].value, 'NETF');
+  context.state.system.button_mapper = panel;
+  rows();
+  context.state.system.button_mapper = picker;
+  assert.equal(rows()[1].value, '');
+});
 
 test('Remote only shows controls for the current setup state and groups gestures in editors', async () => {
   const { context, panel, rows, poll, calls } = mapperHarness();

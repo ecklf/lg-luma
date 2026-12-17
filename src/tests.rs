@@ -5425,6 +5425,216 @@ fn rule_labels_distinguish_duplicate_apps_only() {
 }
 
 #[test]
+fn mapper_refreshes_open_app_lists_and_rejects_stale_indices() {
+    use crate::button_mapper::Session;
+    use magic_mapper_runtime::editor::{Op, Request};
+    let mut s = ready();
+    enter_remote(&mut s);
+    let picker = |s: &State, paired: bool| {
+        let mut session = Session::default();
+        session.open();
+        let job = session.take(paired).unwrap();
+        session.complete(
+            job,
+            Ok(json!({"status":{"installed":true,"active":true,"config":{}}})),
+        );
+        let m = session.model.as_mut().unwrap();
+        m.activate();
+        let req = m.next.take().unwrap();
+        m.complete(req, Ok(json!({"button":"blue","code":401})));
+        m.activate();
+        let i = m
+            .rows()
+            .iter()
+            .position(|r| matches!(&r.op,Op::Choose(id) if id=="launch_app"))
+            .unwrap();
+        m.select(i);
+        m.activate();
+        let job = session.take(paired).unwrap();
+        assert!(matches!(job.request, Request::Apps));
+        session.complete(job, Ok(s.mapper_apps(false)));
+        session
+    };
+    let inventory = s.inventory.clone();
+    s.inventory.apps.clear();
+    s.web_buttons = picker(&s, true);
+    s.buttons = picker(&s, false);
+    s.focus = Target::Choice(0);
+    assert_eq!(s.buttons.model.as_ref().unwrap().rows().len(), 1);
+    s.set_inventory(inventory, None);
+    s.buttons.filter_apps("Netflix");
+    assert!(s.buttons.has_results());
+    let before = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+    let index = before["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|row| row["appId"] == "netflix")
+        .unwrap();
+    s.apply_web_arrangement(vec![], vec!["netflix".into()]);
+    assert!(!s.buttons.has_results());
+    assert_eq!(s.focus, Target::MapperSearch);
+    let after = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+    assert_ne!(before["revision"], after["revision"]);
+    assert!(
+        !after["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["appId"] == "netflix")
+    );
+    assert!(
+        !s.web_buttons
+            .command(&format!("buttons_{}_pick_{index}", before["revision"]))
+    );
+    s.buttons.filter_apps("");
+    assert!(
+        s.buttons
+            .model
+            .as_ref()
+            .unwrap()
+            .rows()
+            .iter()
+            .all(|row| row.title != "Netflix")
+    );
+    assert_eq!(
+        s.buttons.model.as_ref().unwrap().status["config"],
+        json!({})
+    );
+}
+
+#[test]
+fn mapper_filters_nested_pickers_and_retains_the_original_selection() {
+    use crate::button_mapper::Session;
+    use magic_mapper_runtime::editor::{Op, Request};
+    let s = ready();
+    let mut session = Session::default();
+    session.open();
+    let job = session.take(false).unwrap();
+    let config = json!({"blue":{"short":[{"appId":"netflix"},{"appId":"!"}, {"function":"disabled"}],
+        "long":[{"appId":"netflix"},{"appId":"missing.app"}]}});
+    let status = json!({"installed":true,"active":true,"config":config});
+    session.complete(job, Ok(json!({"status":status})));
+    let pick = |session: &mut Session, label: &str| {
+        let menu = session.snapshot(s.preferences.language, &s.inventory);
+        let index = menu["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|row| row["title"] == label)
+            .unwrap_or_else(|| panic!("missing {label} in {menu}"));
+        assert!(session.command(&format!("buttons_{}_pick_{index}", menu["revision"])));
+    };
+    let back = |session: &mut Session| {
+        let revision = session.snapshot(s.preferences.language, &s.inventory)["revision"].clone();
+        assert!(session.command(&format!("buttons_{revision}_back")));
+    };
+    let count = |session: &Session| {
+        let menu = session.snapshot(s.preferences.language, &s.inventory);
+        menu["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["title"] == "App rules")
+            .unwrap()["detail"]
+            .clone()
+    };
+    pick(&mut session, "Blue");
+    assert_eq!(count(&session), "1");
+    pick(&mut session, "Long press");
+    assert_eq!(count(&session), "2");
+    back(&mut session);
+    pick(&mut session, "App rules");
+    pick(&mut session, "Choose an app");
+    let job = session.take(false).unwrap();
+    assert!(matches!(job.request, Request::Apps));
+    session.complete(job, Ok(s.mapper_apps(true)));
+    session.filter_apps("not-an-installed-app");
+    assert!(!session.has_results() && session.picking_app());
+    session.filter_apps("NeTf");
+    let filtered = session.snapshot(s.preferences.language, &s.inventory);
+    assert_eq!(filtered["rows"][0]["appId"], "netflix");
+    session.filter_apps("");
+    session.filter_apps("apple");
+    let launch = |session: &mut Session| {
+        let m = session.model.as_mut().unwrap();
+        m.select(1);
+        m.activate();
+        let common = m
+            .rows()
+            .iter()
+            .position(|r| matches!(&r.op,Op::Category(id) if id=="common"))
+            .unwrap();
+        m.select(common);
+        m.activate();
+        pick(session, "Open an app");
+        let job = session.take(false).unwrap();
+        session.complete(job, Ok(s.mapper_apps(false)));
+    };
+    launch(&mut session);
+    session.filter_apps("luma");
+    assert_eq!(session.model.as_ref().unwrap().rows()[0].title, "Luma");
+    for _ in 0..3 {
+        back(&mut session);
+    }
+    assert_eq!(session.query(), "apple");
+    assert_eq!(
+        session.snapshot(s.preferences.language, &s.inventory)["selected"],
+        1
+    );
+    assert_eq!(session.model.as_ref().unwrap().status, status);
+    launch(&mut session);
+    let mut tv = ready();
+    enter_remote(&mut tv);
+    tv.buttons = session;
+    tv.focus = Target::MapperSearch;
+    tv.activate();
+    tv.text("draft");
+    assert!(tv.text_input_active());
+    let hidden = tv.inventory.apps.iter().map(|app| app.id.clone()).collect();
+    tv.apply_web_arrangement(vec![], hidden);
+    assert!(!tv.text_input_active());
+    assert_eq!(tv.focus, Target::Choice(0));
+    assert!(tv.has_control(&tv.focus));
+    assert_eq!(tv.buttons.query(), "apple");
+    assert!(!tv.buttons.picking_app());
+    assert_eq!(tv.buttons.model.as_ref().unwrap().status, status);
+}
+
+#[test]
+fn mapper_only_offers_piccap_when_available() {
+    use magic_mapper_runtime::editor::{Model, Op, Request};
+    for installed in [false, true] {
+        let mut model = Model::launcher();
+        model.complete(
+            Request::Status,
+            Ok(json!({"piccap":installed,"status":{"installed":true,"active":true,"config":{}}})),
+        );
+        model.activate();
+        let request = model.next.take().unwrap();
+        model.complete(request, Ok(json!({"button":"blue","code":401})));
+        let automation = model
+            .rows()
+            .iter()
+            .position(|r| matches!(&r.op,Op::Category(id) if id=="automation"))
+            .unwrap();
+        model.select(automation);
+        model.activate();
+        crate::button_mapper::adapt_panel(&mut model, &mut None, None);
+        assert_eq!(
+            model.rows().iter().any(|r| r.title.contains("PicCap")),
+            installed
+        );
+        assert!(
+            model
+                .rows()
+                .iter()
+                .any(|r| matches!(r.op, Op::HomeAssistant))
+        );
+    }
+}
+
+#[test]
 fn rule_picker_only_lists_visible_apps_in_title_order() {
     let mut s = ready();
     s.preferences.hidden.push("netflix".into());
@@ -5436,7 +5646,26 @@ fn rule_picker_only_lists_visible_apps_in_title_order() {
         tile.id = id;
         s.inventory.apps.push(tile);
     }
-    let result = s.rule_apps();
+    let launch = s.mapper_apps(false);
+    let result = s.mapper_apps(true);
+    assert!(
+        launch["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == crate::platform::APP_ID)
+    );
+    assert!(
+        !result["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == crate::platform::APP_ID)
+    );
+    assert_eq!(
+        launch["apps"].as_array().unwrap().len(),
+        result["apps"].as_array().unwrap().len() + 1
+    );
     let apps = result["apps"].as_array().unwrap();
     assert_eq!(apps.len(), s.inventory.apps.len() - 3);
     assert!(apps.iter().all(|a| a["id"] != "netflix"));

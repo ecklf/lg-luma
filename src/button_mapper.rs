@@ -10,10 +10,15 @@ pub const MAPPER_BLOCKED: &str =
     "Another remote mapper is active. Check the remote shortcut settings.";
 pub const SETUP_REQUIRED: &str = "Set up the mapper first.";
 
+mod apps;
+pub use apps::app_id;
+
 #[derive(Default)]
 pub struct Session {
     pub model: Option<Model>,
     pending_reset: Option<Reset>,
+    searches: Vec<apps::Search>,
+    discovered: Option<String>,
     pub(crate) feedback: Option<(usize, usize)>,
     revision: u64,
 }
@@ -60,6 +65,8 @@ impl Session {
         }
         self.feedback = None;
         self.pending_reset = None;
+        self.searches.clear();
+        self.discovered = None;
         self.model = Some(Model::launcher());
         self.bump();
     }
@@ -121,6 +128,22 @@ impl Session {
         } else {
             None
         };
+        if discovered.is_some() {
+            self.discovered.clone_from(&discovered);
+        }
+        if matches!(job.request, Request::Apps)
+            && let Ok(apps) = &reply
+        {
+            self.searches.push(apps::Search {
+                depth: model.panels.len() + 1,
+                rule: matches!(
+                    model.rows().get(model.selection()).map(|r| &r.op),
+                    Some(Op::PickApp)
+                ),
+                query: String::new(),
+                apps: apps.clone(),
+            });
+        }
         let stopped = matches!(job.request, Request::Stop) && reply.is_ok();
         // Ownership can change between showing a row and activating it. A
         // rejected edit must refresh the gate, never retry the edit itself.
@@ -171,12 +194,20 @@ impl Session {
         }
         self.feedback = None;
         adapt_panel(model, &mut self.feedback, discovered.as_deref());
+        self.trim_searches();
         self.bump();
         true
     }
 
     pub fn detail(&self, m: &Model, index: usize, language: Language) -> String {
         let detail = self.raw_detail(m, index, language);
+        if matches!(m.rows()[index].op, Op::Rules)
+            && !m.busy
+            && m.error.is_empty()
+            && let Some(count) = apps::rule_count(m, self.discovered.as_deref())
+        {
+            return count.to_string();
+        }
         // Never translate entered text, URLs, JSON or other literal field values.
         if matches!(m.rows()[index].op, Op::Field(_))
             && !adjustable(&m.rows()[index])
@@ -245,20 +276,35 @@ impl Session {
             json!({"label": label(language, k.field["label"].as_str().unwrap_or_default()), "multiline": multiline, "placeholder": placeholder})
         });
         let mut rows = Vec::new();
+        let labels = self.picking_app().then(|| apps::labels(inventory));
         if field.is_none() && show_rows(m) {
             for i in visible_rows(m) {
                 let row = &m.rows()[i];
                 let adjust = adjustable(row);
                 // Text values can contain webhook IDs, headers or request bodies.
-                let detail = if matches!(row.op, Op::AddRule(_))
+                let detail = if matches!(row.op, Op::AddRule(_) | Op::App(_))
                     || matches!(row.op, Op::Field(_)) && !adjust
                 {
                     String::new()
                 } else {
                     self.detail(m, i, language)
                 };
+                let id = app_id(row);
+                let (title, icon) = if let Some(labels) = &labels {
+                    let app = id.and_then(|id| labels.get(id));
+                    (
+                        app.and_then(Option::as_ref).unwrap_or(&row.title).clone(),
+                        id.filter(|id| app.is_some() || *id == crate::platform::APP_ID),
+                    )
+                } else {
+                    (
+                        row_title(language, inventory, row),
+                        id.filter(|id| inventory.apps.iter().any(|app| app.id == *id)),
+                    )
+                };
                 rows.push(json!({
-                    "title": row_title(language, inventory, row),
+                    "appId": icon,
+                    "title": title,
                     "detail": detail,
                     "disabled": disabled(m, i), "adjust": adjust, "group": group_start(m,i),
                     "press": press_row(m, i), "reset": reset_row(m, i)
@@ -268,6 +314,9 @@ impl Session {
         json!({
             "title": title, "hint": hint, "message": if field.is_some() { runtime_text(language, &m.error) } else { String::new() },
             "listening": self.listening(),
+            "appPicker": self.picking_app(),
+            "depth": m.panels.len(),
+            "selected": visible_rows(m).position(|i| i == m.selection()),
             "root": !self.nested(), "shortcut": self.shortcut_visible(),
             "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
         })
@@ -355,6 +404,7 @@ impl Session {
         if m.exit {
             self.model = None;
         }
+        self.trim_searches();
         self.bump();
         true
     }
@@ -372,6 +422,7 @@ pub fn adapt_panel(
     } else {
         feedback.get_or_insert((model.panels.len(), model.selection()));
     }
+    apps::hide_unavailable(model);
     arrange_presses(model, discovered);
     let Some(panel) = model.panels.last_mut() else {
         return;
@@ -825,12 +876,12 @@ pub fn show_rows(m: &Model) -> bool {
 
 pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &Row) -> String {
     let id = match &row.op {
-        Op::App(_) => return row.title.clone(),
-        Op::AddRule(id) => id,
+        Op::App(value) => value["id"].as_str().unwrap_or_default(),
+        Op::AddRule(id) => id.as_str(),
         Op::EditRule(_) => &row.title,
         _ => return label(language, &row.title),
     };
-    let Some(app) = inventory.apps.iter().find(|app| &app.id == id) else {
+    let Some(app) = inventory.apps.iter().find(|app| app.id == id) else {
         return row.title.clone();
     };
     if inventory

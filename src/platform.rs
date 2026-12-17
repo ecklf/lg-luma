@@ -1197,6 +1197,7 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
             || is_home_id(id)
             || id.starts_with("com.webos.app.hdmi")
             || id.starts_with("com.webos.app.externalinput.")
+            || (!live && entry["noDisplay"] == true)
             || (!live && (visible == Some(&json!(false)) || visible == Some(&json!("false"))))
             || (!live
                 && ["com.webos.", "com.palm.", "com.lge."]

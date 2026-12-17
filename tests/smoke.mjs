@@ -589,6 +589,23 @@ try {
     ['Single press', 'Long press', 'Double press', 'App rules', 'Restore default action'],
   );
   assert.equal(mapped.ui_text.filter((line) => line === 'Acts like Green').length, 1);
+  const ruleApps = buttonMapper + ',enter,button:blue' + ',down'.repeat(6) + ',right,right';
+  const search = ruleApps + ',up,type:NeTf,click:1480:725';
+  const matches = await scenario('mapper-search', search, [], 155);
+  assert.ok(matches.ui_text.includes('Netflix'));
+  assert.ok(!matches.ui_text.includes('Apple TV'));
+  const emptyApps = await scenario(
+    'mapper-empty',
+    ruleApps + ',up,type:qzx,click:1480:725',
+    [],
+    155,
+  );
+  assert.equal(emptyApps.focus, 'MapperSearch');
+  assert.ok(emptyApps.ui_text.includes('No matching apps'));
+  const returned = await scenario('mapper-return', search + ',enter,back', [], 165);
+  assert.ok(returned.ui_text.includes('Search apps · NeTf'));
+  assert.deepEqual(returned.focus, { Choice: 0 });
+
   const quitRow = `${systemPage},down,down,down,down,down`;
   const system = await scenario('system-settings', quitRow);
   assert.ok(!system.ui_text.includes('Open Luma with'));

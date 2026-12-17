@@ -550,6 +550,8 @@ const LABELS: &[(&str, &str)] = &[
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("pleaseWait", "pleaseWait"),
+    ("mapperSearch", "mapperSearch"),
+    ("mapperNoMatches", "mapperNoMatches"),
     ("mapperResetHint", "mapperResetHint"),
     ("close", "close"),
     ("mapperTextTooLong", "mapperTextTooLong"),

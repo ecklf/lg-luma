@@ -86,6 +86,7 @@ pub enum Page {
 pub enum Target {
     MarketSymbol(HomeWidget),
     StockSearch,
+    MapperSearch,
     StockResult(String),
     MarketCurrency,
     Nav(usize),
@@ -260,6 +261,7 @@ pub enum TextField {
     GreetingName,
     Market(HomeWidget),
     StockSearch,
+    MapperSearch,
     Location,
     InputName,
 }
@@ -274,6 +276,7 @@ impl TextField {
             TextField::GuestWifiPassword => Target::GuestWifiPassword,
             TextField::Market(kind) => Target::MarketSymbol(kind),
             TextField::StockSearch => Target::StockSearch,
+            TextField::MapperSearch => Target::MapperSearch,
         }
     }
 }
@@ -1129,9 +1132,37 @@ impl State {
         }
     }
 
+    fn refresh_mapper_apps(&mut self) {
+        if !self.buttons.has_pickers() && !self.web_buttons.has_pickers() {
+            return;
+        }
+        let launch = self.mapper_apps(false);
+        let rules = self.mapper_apps(true);
+        self.web_buttons.refresh_apps(&launch, &rules);
+        let depth = self.buttons.model.as_ref().map(|m| m.panels.len());
+        if self.buttons.refresh_apps(&launch, &rules) && self.editing_mapper() {
+            if self.text_input_active() {
+                if self.keyboard_field != TextField::MapperSearch
+                    || (self.buttons.picking_app()
+                        && depth == self.buttons.model.as_ref().map(|m| m.panels.len()))
+                {
+                    return;
+                }
+                // The picker owning the draft disappeared. Do not apply it to its parent.
+                self.finish_text_input();
+            }
+            if self.buttons.picking_app() && !self.buttons.has_results() {
+                self.focus = Target::MapperSearch;
+            } else {
+                self.button_focus();
+            }
+        }
+    }
+
     pub fn set_inventory(&mut self, next: Inventory, warning: Option<String>) {
         self.inventory.apps = next.apps;
         self.sync_custom_tiles();
+        self.refresh_mapper_apps();
         if let Some(warning) = warning {
             self.notify(warning);
         } else {
@@ -1864,6 +1895,7 @@ impl State {
         };
         use magic_mapper_runtime::editor::Request as MapperRequest;
         let status = matches!(job.request, MapperRequest::Status);
+        let job_request_is_apps = matches!(job.request, MapperRequest::Apps);
         let reset = job.reset.is_some();
         let reset_applied = reset && reply.as_ref().is_ok_and(|r| r["stale"] != true);
         let lifecycle = reset_applied
@@ -1896,6 +1928,9 @@ impl State {
         if refresh && self.shortcut != "busy" {
             self.shortcut = "unknown".into();
         }
+        if !job_request_is_apps {
+            self.refresh_mapper_apps();
+        }
         if !paired
             && self.remote_page()
             && self.overlay.is_none()
@@ -1910,6 +1945,9 @@ impl State {
     }
 
     fn reset_tv_mapper(&mut self) {
+        if self.text_input_active() && self.keyboard_field == TextField::MapperSearch {
+            self.finish_text_input();
+        }
         if matches!(self.overlay, Some(Overlay::MapperReset { .. })) {
             self.back();
         }
@@ -1961,6 +1999,7 @@ impl State {
             return vec![];
         }
         let pending = m.next.is_some();
+        self.buttons.trim_searches();
         self.button_focus();
         if pending {
             vec![Effect::ButtonMapper(false)]
@@ -2396,6 +2435,21 @@ impl State {
                 return vec![];
             }
             if self.editing_mapper() {
+                if self.buttons.picking_app() {
+                    if self.focus == Target::MapperSearch {
+                        match direction {
+                            Direction::Left => return self.back(),
+                            Direction::Right => return self.activate(),
+                            Direction::Down if self.buttons.has_results() => self.button_focus(),
+                            _ => {}
+                        }
+                        return vec![];
+                    }
+                    if self.focus == Target::Choice(0) && matches!(direction, Direction::Up) {
+                        self.focus = Target::MapperSearch;
+                        return vec![];
+                    }
+                }
                 if self.buttons.shortcut_visible()
                     && let Some(m) = &self.buttons.model
                 {
@@ -2914,7 +2968,7 @@ impl State {
         Some(Effect::ButtonMapper(false))
     }
 
-    pub fn rule_apps(&self) -> serde_json::Value {
+    pub fn mapper_apps(&self, rule: bool) -> serde_json::Value {
         let mut apps: Vec<_> = self
             .inventory
             .apps
@@ -2925,8 +2979,11 @@ impl State {
                     && !app.id.starts_with("luma.usb.")
                     && !app.id.starts_with(crate::model::CUSTOM_TILE_PREFIX)
             })
-            .map(|app| (&app.id, &app.title))
+            .map(|app| (app.id.as_str(), app.title.as_str()))
             .collect();
+        if !rule {
+            apps.push((crate::platform::APP_ID, "Luma"));
+        }
         apps.sort_by_cached_key(|(_, name)| name.to_lowercase());
         let rows: Vec<_> = apps
             .into_iter()
@@ -3060,6 +3117,7 @@ impl State {
         self.preferences.favorites = Some(favorites);
         self.preferences.hidden.retain(|item| item != &id);
         self.inventory.apps.retain(|app| app.id != id);
+        self.refresh_mapper_apps();
         if matches!(&self.overlay, Some(Overlay::Delete { id: current, .. } | Overlay::Options { id: current, .. }) if current == &id)
         {
             self.overlay = None;
@@ -3181,6 +3239,7 @@ impl State {
             Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
             Target::GuestWifiPassword => Some(TextField::GuestWifiPassword),
             Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
+            Target::MapperSearch => Some(TextField::MapperSearch),
             Target::StockSearch => Some(TextField::StockSearch),
             _ => None,
         }
@@ -3210,6 +3269,7 @@ impl State {
                         String::new()
                     }
                 }
+                TextField::MapperSearch => self.buttons.query().to_owned(),
                 TextField::StockSearch => self.stock_search.query.clone(),
                 TextField::Market(kind) => crate::markets::settings(&self.preferences, kind)
                     .symbol
@@ -3276,6 +3336,14 @@ impl State {
 
     // Only Enter or Done authorizes sending a query to the provider.
     pub fn submit_text_input(&mut self) -> Vec<Effect> {
+        if self.text_input_active() && self.keyboard_field == TextField::MapperSearch {
+            self.buttons.filter_apps(self.input_name.trim());
+            let effects = self.finish_text_input();
+            if self.buttons.has_results() {
+                self.button_focus();
+            }
+            return effects;
+        }
         if self.text_input_active() && self.keyboard_field == TextField::StockSearch {
             self.stock_search
                 .submit(std::mem::take(&mut self.input_name));
@@ -3412,6 +3480,7 @@ impl State {
         }
         self.preferences.favorites = Some(next_favorites);
         self.preferences.hidden = next_hidden;
+        self.refresh_mapper_apps();
         self.reconcile_focus();
         self.dirty = true;
         vec![Effect::Save]
@@ -3961,6 +4030,7 @@ impl State {
                 }
             }
             Target::MarketSymbol(kind) => self.open_keyboard(TextField::Market(kind)),
+            Target::MapperSearch => self.open_keyboard(TextField::MapperSearch),
             Target::StockSearch => self.open_keyboard(TextField::StockSearch),
             Target::StockResult(symbol) => {
                 if let Some(Subpage::Market(kind)) = self.subpage
@@ -4735,6 +4805,7 @@ impl State {
                         );
                     }
                 }
+                self.refresh_mapper_apps();
                 self.focus = restore;
                 self.pointer = false;
                 if let Target::App(id) = &self.focus {
