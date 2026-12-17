@@ -255,7 +255,7 @@ try {
       // adaptive absorption must still leave room for readable white icons.
       const { data } = await sharp(path.join(out, 'glass-light.png'))
         .resize(1920, 1080)
-        .extract({ left: 1770, top: 166, width: 6, height: 6 })
+        .extract({ left: 1682, top: 166, width: 6, height: 6 })
         .removeAlpha()
         .raw()
         .toBuffer({ resolveWithObject: true });
