@@ -20,7 +20,7 @@ webos = ["dep:libc", "luma-tv-helper/webos"]
 fast-preview = ["dep:jpeg-encoder"]
 
 [dependencies]
-magic-mapper-runtime = "1.1"
+magic-mapper-runtime = "1.2"
 magic-mapper-core = "1"
 base64 = "0.22"
 luma-tv-helper = { path = "tv-helper" }

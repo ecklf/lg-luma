@@ -80,7 +80,7 @@ fn stop_during_conflict(sys: &impl System, runtime: &Runtime) -> Result<Value> {
     Ok(response)
 }
 
-fn connect(sys: &impl System) -> Result<Runtime> {
+pub(super) fn connect(sys: &impl System) -> Result<Runtime> {
     system::mkdir(sys, STATE)?;
     #[cfg(test)]
     let runtime = {

@@ -4,7 +4,10 @@ use crate::{
     Result,
     system::{self, System},
 };
-use magic_mapper_runtime::diagnostics::startup_mapper;
+use magic_mapper_runtime::{
+    diagnostics::startup_mapper,
+    recovery::{Action, Change},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -128,6 +131,74 @@ fn record(sys: &impl System) -> Result<Option<Record>> {
     Ok(Some(saved))
 }
 
+// The runtime keeps the script. Luma still needs the boot ID because a
+// disabled script may have already started a reader in this session.
+const SHARED: &str = "/var/lib/webosbrew/luma-shortcut/shared-pause.json";
+
+#[derive(Serialize, Deserialize)]
+struct SharedPause {
+    boot: String,
+    name: String,
+}
+
+fn shared_pause(sys: &impl System) -> Result<Option<SharedPause>> {
+    text(sys, SHARED)?
+        .map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+        .transpose()
+}
+
+fn restore_busy(sys: &impl System) -> Result<bool> {
+    Ok([HOOK, BUTTON].iter().any(|file| system::exists(sys, file))
+        || busy(sys, WORKER)?
+        || busy(sys, "/var/lib/webosbrew/magic-mapper/daemon.lock")?)
+}
+
+fn shared_action(sys: &impl System, name: &str, change: Change) -> Result<Option<Action>> {
+    Ok(super::mapper::connect(sys)?
+        .startup_actions()
+        .into_iter()
+        .find(|a| a.change == change && a.filename == name))
+}
+
+// A second pause must not replace the only reference to a shared backup.
+// If another controller restored the script, the runtime can offer Disable
+// for that name again only after confirming that the backup is gone.
+fn outstanding_pause(sys: &impl System) -> Result<bool> {
+    let Some(saved) = shared_pause(sys)? else {
+        return Ok(false);
+    };
+    Ok(shared_action(sys, &saved.name, Change::Disable)?.is_none())
+}
+
+fn apply_shared(sys: &impl System, action: &Action) -> Result<()> {
+    let runtime = super::mapper::connect(sys)?;
+    if action.change == Change::Disable {
+        // Persist the restart gate before moving the script, even across a crash.
+        let pause = SharedPause {
+            boot: boot(sys)?,
+            name: action.filename.clone(),
+        };
+        system::write(
+            sys,
+            SHARED,
+            &serde_json::to_vec(&pause).map_err(|e| e.to_string())?,
+            0o600,
+        )?;
+    }
+    if runtime.change_startup(&action.digest).is_err() {
+        // A refused transaction leaves the script where it was. Completed
+        // changes return success even when the mapper state cannot be read.
+        if action.change == Change::Disable {
+            system::remove(sys, SHARED)?;
+        }
+        return Err("Cannot change mapper startup".into());
+    }
+    if action.change == Change::Restore {
+        system::remove(sys, SHARED)?;
+    }
+    Ok(())
+}
+
 pub(super) fn blocked(sys: &impl System) -> bool {
     // LG Input Hook leaves this marker until reboot, even after its
     // startup script has been removed.
@@ -135,6 +206,11 @@ pub(super) fn blocked(sys: &impl System) -> bool {
         || !scan(sys, INIT).is_ok_and(|scripts| scripts.is_empty())
     {
         return true;
+    }
+    match shared_pause(sys) {
+        Ok(Some(saved)) if boot(sys).ok().is_none_or(|id| id == saved.boot) => return true,
+        Err(_) => return true,
+        _ => (),
     }
     match record(sys) {
         Ok(None) => false,
@@ -286,9 +362,7 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
             return Ok("blocked");
         }
         if (system::exists(sys, MAPPER_HOOK) && !active.iter().any(|s| s.name == CURRENT))
-            || [HOOK, BUTTON].iter().any(|name| system::exists(sys, name))
-            || busy(sys, WORKER)?
-            || busy(sys, "/var/lib/webosbrew/magic-mapper/daemon.lock")?
+            || restore_busy(sys)?
         {
             return Ok("inuse");
         }
@@ -296,6 +370,27 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
         let held: Vec<Script> = held.into_iter().cloned().collect();
         change_subset(sys, &ready, false, &ready, &held)?;
         return Ok(code(&ready));
+    }
+    if active.is_empty()
+        && let Some(saved) = shared_pause(sys)?
+    {
+        if cmd == "restore" {
+            if restore_busy(sys)? || system::exists(sys, MAPPER_HOOK) {
+                return Ok("inuse");
+            }
+            let Some(action) = shared_action(sys, &saved.name, Change::Restore)? else {
+                return Ok("blocked");
+            };
+            apply_shared(sys, &action)?;
+            return Ok(if saved.name == "inputhook" {
+                "inputhook"
+            } else {
+                "python"
+            });
+        }
+        if boot(sys)? == saved.boot {
+            return Ok("paused");
+        }
     }
     // A session-only mapper has no startup script for Luma to disable.
     if active.is_empty() {
@@ -313,6 +408,9 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
     }
     if cmd.strip_prefix("pause-") != Some(code(&active)) {
         return Ok(code(&active));
+    }
+    if outstanding_pause(sys)? {
+        return Ok("blocked");
     }
     pause(sys, active)?;
     Ok("paused")
@@ -337,9 +435,10 @@ fn pause(sys: &impl System, active: Vec<Script>) -> Result<()> {
 // Interactive recovery can also move an unfamiliar version of a mapper
 // hook out of init.d. Only inspect the five reserved filenames. No path,
 // script contents or command from a client is ever used for a transfer.
-struct StartupChange {
-    scripts: Vec<Script>,
-    restore: bool,
+enum StartupChange {
+    Shared(Action),
+    Pause(Vec<Script>),
+    Restore(Vec<Script>),
 }
 
 impl StartupChange {
@@ -353,50 +452,70 @@ impl StartupChange {
                     .scripts
                     .iter()
                     .any(|s| startup_mapper(&s.name, &s.body).is_none() || hold_python_hook(sys, s))
-                || [HOOK, BUTTON].iter().any(|file| system::exists(sys, file))
-                || busy(sys, WORKER)?
-                || busy(sys, "/var/lib/webosbrew/magic-mapper/daemon.lock")?
+                || restore_busy(sys)?
             {
                 return Ok(None);
             }
-            return Ok(Some(Self {
-                scripts: saved.scripts,
-                restore: true,
-            }));
+            return Ok(Some(Self::Restore(saved.scripts)));
         }
-        if active.is_empty()
-            || active.iter().any(|s| {
-                !s.body.trim().starts_with("#!")
-                    && startup_mapper(&s.name, &s.body).is_none()
-                    && !s.body.contains(&format!("/applications/{MAPPER}"))
-            })
-        {
+        if active.is_empty() {
+            let Some(saved) = shared_pause(sys)? else {
+                return Ok(None);
+            };
+            if restore_busy(sys)? {
+                return Ok(None);
+            }
+            return Ok(shared_action(sys, &saved.name, Change::Restore)?.map(Self::Shared));
+        }
+        if outstanding_pause(sys)? {
             return Ok(None);
         }
-        // No restart acknowledgement is possible without the TV boot ID.
+        // Keep grouped transactions and managed wrappers in Luma. Never
+        // fall back to a local move when the runtime rejects a known file.
         boot(sys)?;
-        Ok(Some(Self {
-            scripts: active,
-            restore: false,
-        }))
+        if let [s] = active.as_slice()
+            && matches!(s.name.as_str(), "inputhook" | "start_magic_mapper")
+            && startup_mapper(&s.name, &s.body).is_some()
+        {
+            return Ok(shared_action(sys, &s.name, Change::Disable)?.map(Self::Shared));
+        }
+        if active.iter().any(|s| {
+            !s.body.trim().starts_with("#!")
+                && startup_mapper(&s.name, &s.body).is_none()
+                && !s.body.contains(&format!("/applications/{MAPPER}"))
+        }) {
+            return Ok(None);
+        }
+        Ok(Some(Self::Pause(active)))
     }
 
     fn digest(&self) -> Result<String> {
-        let bytes =
-            serde_json::to_vec(&(self.restore, &self.scripts)).map_err(|e| e.to_string())?;
+        let scripts = match self {
+            Self::Shared(action) => return Ok(action.digest.clone()),
+            Self::Pause(scripts) | Self::Restore(scripts) => scripts,
+        };
+        let bytes = serde_json::to_vec(&(matches!(self, Self::Restore(_)), scripts))
+            .map_err(|e| e.to_string())?;
         Ok(format!("{:x}", Sha256::digest(bytes)))
     }
 }
 
 pub(super) fn startup_action(sys: &impl System) -> Option<Value> {
     let change = StartupChange::inspect(sys).ok()??;
-    let files = change
-        .scripts
-        .iter()
-        .map(|s| s.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    Some(json!({"digest":change.digest().ok()?, "files":files, "restore":change.restore}))
+    let (files, restore) = match &change {
+        StartupChange::Shared(action) => {
+            (action.filename.clone(), action.change == Change::Restore)
+        }
+        StartupChange::Pause(scripts) | StartupChange::Restore(scripts) => (
+            scripts
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            matches!(change, StartupChange::Restore(_)),
+        ),
+    };
+    Some(json!({"digest":change.digest().ok()?, "files":files, "restore":restore}))
 }
 
 // Called under the same guard as Status. A second device, a reinstall or
@@ -406,13 +525,13 @@ pub(super) fn change_startup(sys: &impl System, expected: &str) -> Result<()> {
     if change.digest()? != expected {
         return Err("Startup script changed".into());
     }
-    if change.restore {
-        if !matches!(dispatch(sys, "restore")?, "python" | "inputhook" | "both") {
-            return Err("Cannot restore mapper startup".into());
-        }
-        Ok(())
-    } else {
-        pause(sys, change.scripts)
+    match change {
+        StartupChange::Shared(action) => apply_shared(sys, &action),
+        StartupChange::Pause(scripts) => pause(sys, scripts),
+        StartupChange::Restore(_) => match dispatch(sys, "restore")? {
+            "python" | "inputhook" | "both" => Ok(()),
+            _ => Err("Cannot restore mapper startup".into()),
+        },
     }
 }
 
