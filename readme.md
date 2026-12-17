@@ -388,10 +388,6 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
 3. Select **Map Button**, then press and release the remote button you want to change.
 4. Choose an app to launch, copy another button’s action or assign an action to a long or double press.
 
-To search for an app on the TV, press **Up** from the first app and select **Search apps**.
-On a paired device, type in the search field. Hidden apps stay out of both pickers.
-The number beside **App rules** counts rules for specific apps.
-
 <details>
 <summary>App rules, Home Assistant, backups and troubleshooting</summary>
 
