@@ -56,6 +56,12 @@ SDL2 / SDL-webOS — SDL contributors and webOS port contributors, zlib license.
 https://github.com/webosbrew/SDL-webos
 Full copyright and license notice: licenses/sdl2.txt.
 
+Luma uses the Magic Mapper for webOS libraries by Afonso Ramos to remap remote buttons.
+https://github.com/afonsojramos/magic-mapper-webos
+The button definitions and actions are based on Magic Mapper by Andy Fraley and contributors.
+https://github.com/andrewfraley/magic_mapper
+The MIT license and copyright notices are in licenses/magic-mapper.txt.
+
 QR Code generator — Project Nayuki, MIT.
 https://www.nayuki.io/page/qr-code-generator-library
 Full copyright and license notice: licenses/qrcodegen.txt.
