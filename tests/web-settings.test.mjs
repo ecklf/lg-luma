@@ -1577,3 +1577,62 @@ test('the Remote poll refreshes a busy mapper and discards a late listing after 
   await new Promise(setImmediate);
   assert.equal(context.state.system.button_mapper.revision, 14);
 });
+
+test('stock search cancels stale replies and only saves a selected listing to its widget', async () => {
+  const { context } = harness();
+  const searches = [];
+  const edits = [];
+  Object.assign(context, {
+    AbortController,
+    cancelStockSearch: undefined,
+    PairingNeeded: class extends Error {},
+    call: (route, body, signal) =>
+      new Promise((resolve, reject) => searches.push({ route, body, signal, resolve, reject })),
+    changeWidgets: (change) => edits.push(change),
+  });
+  Object.assign(context.state.labels, {
+    stockSearch: 'Find',
+    stockNoResults: 'Empty',
+    stockSearchFailed: 'Offline',
+    searching: 'Looking',
+  });
+  vm.runInContext(
+    between('function widgetKind(', 'function widgetName(') +
+      between('function stockSearch(', '// Below the grid:'),
+    context,
+  );
+  const widget = { extra_stocks: 1 };
+  const [, form, results] = context.marketRows({
+    widget,
+    market: { symbol: 'SAP.DE', currency: 'EUR' },
+  });
+  const field = form.children[0];
+  const submit = (query) => {
+    field.value = query;
+    field.listeners.input();
+    return form.listeners.submit({ preventDefault() {} });
+  };
+  const old = submit('A');
+  assert.equal(searches[0].route, 'api/stocks');
+  const current = submit('Berkshire');
+  assert.ok(searches[0].signal.aborted);
+  searches[1].resolve({ results: [{ symbol: 'BRK-B', name: 'Berkshire', exchange: 'NYSE' }] });
+  await current;
+  searches[0].resolve({ results: [] });
+  await old;
+  assert.equal(edits.length, 0);
+  assert.equal(results.children[0].children[0].textContent, 'BRK-B · Berkshire');
+  results.children[0].listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(edits)), [
+    { action: 'market', symbol: 'BRK-B', currency: 'EUR', widget },
+  ]);
+  const fail = submit('offline');
+  searches[2].reject(new Error('offline'));
+  await fail;
+  assert.equal(results.children[0].textContent, 'Offline');
+  const retry = submit('none');
+  searches[3].resolve({ results: [] });
+  await retry;
+  assert.equal(results.children[0].textContent, 'Empty');
+  assert.equal(edits.length, 1);
+});

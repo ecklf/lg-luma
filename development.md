@@ -150,9 +150,9 @@ and `target/release/`. Desktop results do not establish TV size or performance.
 Settings → Control Center, directly below General, groups Device Pairing and Guest Wi-Fi.
 The top-right menu retains launcher/TV settings and shows icon-only link/person-with-Wi-Fi tiles only for enabled
 features. Its four-column grid uses the rightmost two columns for circular, icon-only 1×1
-controls: Launcher/Settings above Guest Wi-Fi/Device Pairing. A partial bottom row aligns right.
-Launcher uses an optically enlarged logo to match
-the other icons. Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
+controls: TV settings/Luma settings above Guest Wi-Fi/Device Pairing. A partial bottom row aligns right.
+Luma settings opens focused in the top right. Its logo is black when focused and white otherwise.
+Remote Up/Down follows rows and Left/Right moves between tiles without wrapping
 through empty cells. Guest Wi-Fi shares a manually configured network, not a hotspot or TV network change.
 `guest_wifi`, `guest_wifi_ssid` and `guest_wifi_password` persist locally; SSIDs are limited to
 32 UTF-8 bytes and WPA/WPA2 passwords to 8–63 printable ASCII characters. Empty passwords
@@ -233,6 +233,16 @@ discarding configured symbols. Crypto quote currency is selectable; Stocks uses 
 provider's listing currency, preserving minor-unit currency codes such as `GBp`.
 Stocks also accepts Yahoo Finance index symbols such as `^GSPC` (S&P 500).
 Symbol fields show the live draft while the TV keyboard is open.
+Stock settings normalize known aliases (`BRK.A`, `BRK.B`, and `SXXP`) on load and edit.
+Other listings retain their exchange suffixes.
+
+The TV and paired page submit a name or symbol to a separate Yahoo Finance search worker.
+The paired page posts `{"query":"Berkshire"}` to `/api/stocks` and saves a selection through
+`/api/widgets`. The worker accepts up to 40 characters and requests the fixed
+`/v1/finance/search` endpoint with the same network limits as quotes. The eight-second
+deadline includes queue time. It returns up to six unique equity, ETF, or index listings
+with validated symbols. A new search or leaving the editor discards old results. A request
+already sent to Yahoo Finance can finish. Search text stays out of preferences.
 
 Additional instances persist in `extra_crypto`, `extra_stocks`, and `extra_weather`,
 with stable per-type indices and independent settings, positions and request generations.
@@ -1821,7 +1831,10 @@ the runtime's confirmed startup actions. The runtime keeps the file in
 `/var/lib/webosbrew/magic-mapper/paused-startup`. Luma records the filename and boot ID
 in `/var/lib/webosbrew/luma-shortcut/shared-pause.json` so it can require a full restart
 before taking over. Both the TV and paired device use the same helper. A rejected
-runtime check leaves the script in place.
+runtime check leaves the script in place. If a different controller restores the
+script and its installer removes it, Luma can retire the pause record after a reboot.
+It keeps the runtime's inspection guard until the record is removed. An occupied
+path, a remaining backup or a failed inspection prevents cleanup.
 
 Luma retains grouped transfers and backups from previous versions. Unrecognized
 versions at reserved mapper paths stay backed up for manual review and cannot be

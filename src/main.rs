@@ -581,7 +581,7 @@ fn script(
             state.text(&action[5..]);
             vec![]
         }
-        "await-search" => vec![],
+        "await-search" | "await-stocks" => vec![],
         "await-weather" => vec![],
         "await-recents" => vec![],
         "await-upload" => vec![],
@@ -1142,10 +1142,21 @@ fn run() -> Result<(), String> {
         wallpaper_service.prepare_subtle();
     }
     let mut tile_editor_service = tile_editor::Service::new(!webos && !options.script.is_empty())?;
+    if webos && options.market_test_server.is_some() {
+        return Err("Market test servers are only available in desktop builds".into());
+    }
+    let market_service = markets::Service::new(
+        options.market_test_server.as_deref(),
+        options.script.is_empty()
+            && options.time.is_none()
+            && options.frames.is_none()
+            && options.screenshot.is_none(),
+    )?;
     let mut web_access_service = web_access::Service::new(
         preferences_path.with_file_name("web-devices.json"),
         !webos && !options.script.is_empty(),
         weather_service::Client::new(options.weather_test_server.as_deref())?,
+        market_service.search.clone(),
     )?;
     state.web_devices = web_access_service.devices();
     // Only the TV has the remote-app interface; desktop previews report it unavailable.
@@ -1171,16 +1182,6 @@ fn run() -> Result<(), String> {
         webos && public_update_checks,
         update::reported_path(&preferences_path),
     );
-    if webos && options.market_test_server.is_some() {
-        return Err("Market test servers are only available in desktop builds".into());
-    }
-    let market_service = markets::Service::new(
-        options.market_test_server.as_deref(),
-        options.script.is_empty()
-            && options.time.is_none()
-            && options.frames.is_none()
-            && options.screenshot.is_none(),
-    )?;
     let platform = Platform::new(webos);
     let webhook_service = webhook::Service::new();
     let update_service = update::Service::new(public_update_checks);
@@ -1855,7 +1856,7 @@ fn run() -> Result<(), String> {
                         // Without the TV interface, type into Luma's own field.
                         state.text(&text);
                         if enter {
-                            let pending = state.finish_text_input();
+                            let pending = state.submit_text_input();
                             running &= services.apply(pending, &mut state);
                         }
                     }
@@ -2104,6 +2105,9 @@ fn run() -> Result<(), String> {
             &mut extra_weather_services,
             visible,
         );
+        if visible {
+            state.dirty |= state.stock_search.tick(market_service.search.as_ref());
+        }
         state.dirty |= state.markets.tick(
             &market_service,
             &state.preferences,
@@ -2456,7 +2460,7 @@ fn run() -> Result<(), String> {
                             if matches!(state.overlay, Some(Overlay::SystemKeyboard)) =>
                         {
                             press = None;
-                            pending = state.finish_text_input();
+                            pending = state.submit_text_input();
                             cue = Some(Cue::Select);
                         }
                         Keycode::Return | Keycode::KpEnter if !repeat => {
@@ -2733,6 +2737,7 @@ fn run() -> Result<(), String> {
             && frame.is_multiple_of(3)
             && !options.script.front().is_some_and(|action| {
                 (action == "await-search" && state.weather.searching)
+                    || (action == "await-stocks" && state.stock_search.searching)
                     || (action == "await-weather"
                         && (state.weather.fetching()
                             || state.extra_weather.iter().any(weather::Weather::fetching)))

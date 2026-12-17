@@ -976,10 +976,10 @@ fn corner_menu(out: &mut Scene, state: &State, assets: &Assets) {
                 cell / 2.,
                 c(if focused { 0xe5ebf0 } else { 0x202020 }, 0.96),
             ));
-            let foreground = if focused { c(0x242424, 1.) } else { WHITE };
+            let foreground = if focused { c(0x000000, 1.) } else { WHITE };
             let (icon, size) = match target {
                 // The Luma source has more optical padding than the line icons.
-                Target::LumaSettings => ("luma-mark", 56.),
+                Target::LumaSettings => ("luma-mono", 56.),
                 Target::TvSettings => ("settings", 40.),
                 Target::PairingShortcut => ("link", 40.),
                 Target::GuestWifiShortcut => ("guest-wifi", 40.),
@@ -4372,7 +4372,69 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
         .draw(out, state, assets);
     }
     let crypto = kind.kind() == HomeWidget::Crypto;
-    let top = if crypto { 352.8 } else { 268.8 } - state.scroll;
+    let top = 352.8 - state.scroll;
+    if !crypto {
+        let search = &state.stock_search;
+        let editing = state.text_input_active() && state.keyboard_field == TextField::StockSearch;
+        let query = if editing {
+            state.editing_display()
+        } else {
+            search.query.clone()
+        };
+        let title = if query.is_empty() {
+            language.t("stockSearch").to_owned()
+        } else {
+            format!("{} · {query}", language.t("stockSearch"))
+        };
+        let (title, _) = assets.fit_line(&title, text(20.8, 550, -0.02), 980., 20.8);
+        Row::setting(Target::StockSearch, 248.8 - state.scroll, &title)
+            .icon(Some("search"))
+            .chevron(true)
+            .draw(out, state, assets);
+        if !search.query.is_empty() && !editing {
+            if search.results.is_empty() {
+                let key = if search.searching {
+                    "searching"
+                } else if search.failed {
+                    "stockSearchFailed"
+                } else {
+                    "stockNoResults"
+                };
+                out.text(
+                    language.t(key),
+                    Rect::new(664., top, 1072., 110.),
+                    text(20., 450, 0.),
+                    WHITE,
+                    false,
+                );
+            }
+            for (i, item) in search.results.iter().enumerate() {
+                let style = text(20.8, 550, -0.02);
+                let free =
+                    1020. - assets.width(&item.symbol, style) - 2. * assets.width(" · ", style);
+                let (exchange, _) = assets.fit_line(&item.exchange, style, free.min(350.), 20.8);
+                let (name, _) = assets.fit_line(
+                    &item.name,
+                    style,
+                    free - assets.width(&exchange, style),
+                    20.8,
+                );
+                let title = [item.symbol.as_str(), &name, &exchange]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                Row::setting(
+                    Target::StockResult(item.symbol.clone()),
+                    top + i as f32 * 84.,
+                    &title,
+                )
+                .selected(config.symbol == item.symbol)
+                .draw(out, state, assets);
+            }
+            return;
+        }
+    }
     let style = text(18., 400, 0.).leading(1.45);
     let notes = [
         ("refresh", language.t("marketRefreshHelp")),
@@ -5381,6 +5443,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
+            TextField::StockSearch => language.t("stockSearch"),
         },
         Rect::new(389., 324., 1000., 44.),
         text(37.6, 500, -0.055).leading(1.1),

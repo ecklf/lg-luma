@@ -167,46 +167,23 @@ fn outstanding_pause(sys: &impl System) -> Result<bool> {
     let Some(saved) = shared_pause(sys)? else {
         return Ok(false);
     };
-    if shared_action(sys, &saved.name, Change::Disable)?.is_some() {
-        return Ok(false);
-    }
-    // An external restore followed by uninstall leaves neither action.
-    // A missing action alone cannot distinguish that from an unsafe backup.
-    if boot(sys)? == saved.boot
-        || !matches!(saved.name.as_str(), "inputhook" | "start_magic_mapper")
-    {
+    let runtime = super::mapper::connect(sys)?;
+    let Ok(backup) = runtime.inspect_startup_backup(&saved.name) else {
+        return Ok(true);
+    };
+    if backup.is_present() {
         return Ok(true);
     }
-    let state = path(sys, super::mapper::STATE);
-    let lock = fs::File::open(&state).map_err(|e| e.to_string())?;
-    if lock.try_lock().is_err() {
-        return Ok(true);
+    if backup.hook_present() {
+        return Ok(!runtime
+            .startup_actions()
+            .iter()
+            .any(|action| action.filename == saved.name && action.change == Change::Disable));
     }
-    let _transaction = super::Guard(lock);
-    let hook = path(sys, INIT).join(&saved.name);
-    if !matches!(fs::symlink_metadata(hook), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+    // An external restore followed by uninstall leaves both paths empty.
+    // Keep the runtime guard through removal so another pause cannot race it.
+    if boot(sys)? == saved.boot {
         return Ok(true);
-    }
-    let dir = state.join("paused-startup");
-    match fs::symlink_metadata(&dir) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Ok(m) if m.is_dir() && m.uid() == system::Tv.uid() && m.mode() & 0o077 == 0 => {
-            let prefix = format!("{}.", saved.name);
-            let Ok(entries) = fs::read_dir(dir) else {
-                return Ok(true);
-            };
-            for entry in entries {
-                let Ok(entry) = entry else { return Ok(true) };
-                if entry
-                    .file_name()
-                    .as_encoded_bytes()
-                    .starts_with(prefix.as_bytes())
-                {
-                    return Ok(true);
-                }
-            }
-        }
-        _ => return Ok(true),
     }
     system::remove(sys, SHARED)?;
     Ok(false)

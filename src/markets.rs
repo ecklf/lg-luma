@@ -18,6 +18,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod search;
+#[cfg(test)]
+pub use search::Listing;
+pub use search::{SearchClient, StockSearch, valid as valid_stock_query};
+
 pub const CURRENCIES: [&str; 7] = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF"];
 const REFRESH: i64 = 300;
 const LIMIT: usize = 64 * 1024;
@@ -56,6 +61,16 @@ pub fn deserialize_settings<'de, D: serde::Deserializer<'de>>(
 pub fn normalize_symbol(kind: HomeWidget, value: &str) -> Option<String> {
     let kind = kind.kind();
     let value = value.trim().to_ascii_uppercase();
+    // A dot often denotes a listing exchange (SAP.DE or VOD.L). Only
+    // translate known aliases, never guess a different listing.
+    if kind == HomeWidget::Stocks {
+        match value.as_str() {
+            "BRK.B" => return Some("BRK-B".into()),
+            "BRK.A" => return Some("BRK-A".into()),
+            "SXXP" => return Some("^STOXX".into()),
+            _ => {}
+        }
+    }
     let limit = if kind == HomeWidget::Crypto { 12 } else { 32 };
     // Yahoo index tickers have one leading caret (for example, ^GSPC).
     let ticker = if kind == HomeWidget::Stocks {
@@ -259,6 +274,7 @@ struct Reply {
     quote: Option<Quote>,
 }
 pub struct Service {
+    pub search: Option<SearchClient>,
     generations: Arc<Vec<AtomicU64>>,
     sender: Option<mpsc::SyncSender<Job>>,
     receiver: mpsc::Receiver<Reply>,
@@ -290,6 +306,7 @@ impl Service {
         let (results, receiver) = mpsc::sync_channel(50);
         let generations = Arc::new((0..50).map(|_| AtomicU64::new(0)).collect::<Vec<_>>());
         if enabled || origin.is_some() {
+            let search = Some(SearchClient::new(origin.as_deref())?);
             let active = generations.clone();
             thread::Builder::new()
                 .name("market-quotes".into())
@@ -312,12 +329,14 @@ impl Service {
                 })
                 .map_err(|error| error.to_string())?;
             Ok(Self {
+                search,
                 generations,
                 sender: Some(sender),
                 receiver,
             })
         } else {
             Ok(Self {
+                search: None,
                 generations,
                 sender: None,
                 receiver,
@@ -346,7 +365,7 @@ fn fetch(agent: &ureq::Agent, origin: Option<&str>, key: &Key) -> Option<Quote> 
         key.kind,
         &key.symbol,
         &key.currency,
-        &request_json(agent, &endpoint, Duration::from_secs(8))?,
+        &request_json(agent, &endpoint, None, Duration::from_secs(8))?,
         now,
     )?;
     if key.kind.kind() == HomeWidget::Crypto
@@ -357,17 +376,33 @@ fn fetch(agent: &ureq::Agent, origin: Option<&str>, key: &Key) -> Option<Quote> 
         && let Some(remaining) = Duration::from_secs(8)
             .checked_sub(started.elapsed())
             .filter(|remaining| !remaining.is_zero())
-        && let Some(history) =
-            request_json(agent, &format!("{endpoint}?date={previous_day}"), remaining)
+        && let Some(history) = request_json(
+            agent,
+            &format!("{endpoint}?date={previous_day}"),
+            None,
+            remaining,
+        )
         && let Some(previous) = parse_quote(key.kind, &key.symbol, &key.currency, &history, now)
     {
         quote.change_percent = daily_change(quote.price, previous.price);
     }
     Some(quote)
 }
-fn request_json(agent: &ureq::Agent, endpoint: &str, timeout: Duration) -> Option<Value> {
-    let mut response = agent
-        .get(endpoint)
+fn request_json(
+    agent: &ureq::Agent,
+    endpoint: &str,
+    query: Option<&str>,
+    timeout: Duration,
+) -> Option<Value> {
+    let mut request = agent.get(endpoint);
+    if let Some(query) = query {
+        request = request
+            .query("q", query)
+            .query("quotesCount", "12")
+            .query("newsCount", "0")
+            .query("listsCount", "0");
+    }
+    let mut response = request
         .header("User-Agent", "LumaNative")
         .header("Accept", "application/json")
         .config()
@@ -510,6 +545,7 @@ mod tests {
         let (sender, jobs) = mpsc::sync_channel(2);
         let (results, receiver) = mpsc::sync_channel(2);
         let service = Service {
+            search: None,
             sender: Some(sender),
             receiver,
             generations: Arc::new((0..50).map(|_| AtomicU64::new(0)).collect()),
@@ -593,6 +629,26 @@ mod tests {
             let value = json!({"chart":{"error":null,"result":[{"meta":{"symbol":"AAPL","instrumentType":"EQUITY","currency":currency,"regularMarketPrice":123.4,"regularMarketTime":timestamp}}]}});
             assert!(parse_quote(HomeWidget::Stocks, "AAPL", "", &value, 1000).is_none());
         }
+    }
+    #[test]
+    fn stock_aliases_leave_exchange_suffixes_indices_and_crypto_intact() {
+        for kind in [HomeWidget::Stocks, HomeWidget::ExtraStocks(0)] {
+            for (input, symbol) in [
+                (" brk.b ", "BRK-B"),
+                ("SXXP", "^STOXX"),
+                ("^GSPC", "^GSPC"),
+                ("sap.de", "SAP.DE"),
+                ("VOD.L", "VOD.L"),
+                ("BRK-B", "BRK-B"),
+            ] {
+                assert_eq!(normalize_symbol(kind, input).as_deref(), Some(symbol));
+            }
+        }
+        assert_eq!(
+            normalize_symbol(HomeWidget::Crypto, "SXXP").as_deref(),
+            Some("SXXP")
+        );
+        assert!(normalize_symbol(HomeWidget::Crypto, "BRK.B").is_none());
     }
     #[test]
     fn index_symbols_are_validated_and_index_quotes_are_accepted() {

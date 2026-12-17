@@ -230,6 +230,7 @@ struct Pin {
 
 #[derive(Default)]
 struct Shared {
+    stock_search: Option<crate::markets::SearchClient>,
     stop: bool,
     enabled: bool,
     /// Nonzero while the TV shows the pairing dialog; changes for every dialog opened.
@@ -292,6 +293,7 @@ impl Service {
         path: PathBuf,
         loopback_only: bool,
         weather: crate::weather_service::Client,
+        stock_search: Option<crate::markets::SearchClient>,
     ) -> Result<Self, String> {
         let weather = Arc::new(weather);
         let language = Arc::new(AtomicUsize::new(0));
@@ -299,6 +301,7 @@ impl Service {
         let devices = load_devices(&path);
         let shared = Arc::new(Mutex::new(Shared {
             devices,
+            stock_search,
             ..Shared::default()
         }));
         let worker_shared = shared.clone();
@@ -1220,6 +1223,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/settings" => save(stream, context, &request, &body),
         "/api/apps" => arrange(stream, context, &request, &body),
         "/api/inputs" => change_input(stream, context, &request, &body),
+        "/api/stocks" => search_stocks(stream, context, &request, &body),
         "/api/places" => search_places(stream, context, &request, &body),
         "/api/location" => choose_place(stream, context, &request, &body),
         "/api/photo/delete" => delete_photo(stream, context, &request, &body),
@@ -1951,6 +1955,53 @@ fn edit_tile(
     reply["id"] = serde_json::json!(id);
     context.send(Event::Tiles(tiles))?;
     json(stream, "200 OK", &reply)
+}
+
+// Read-only lookup. Selection still goes through the normal widget checks.
+fn search_stocks(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Search {
+        query: String,
+    }
+    let (client, language) = {
+        let shared = context.shared.lock().unwrap();
+        if device(request, &shared).is_none() {
+            drop(shared);
+            return unpaired(stream, context);
+        }
+        (shared.stock_search.clone(), shared.settings.language)
+    };
+    let Ok(search) = serde_json::from_slice::<Search>(body) else {
+        return refuse(
+            stream,
+            context,
+            "422 Unprocessable Content",
+            "Reload the page.",
+        );
+    };
+    if !crate::markets::valid_stock_query(&search.query) {
+        return refuse(
+            stream,
+            context,
+            "422 Unprocessable Content",
+            language.t("stockSearch"),
+        );
+    }
+    match client.and_then(|client| client.lookup(&search.query)) {
+        Some(results) => json(stream, "200 OK", &serde_json::json!({"results":results})),
+        None => refuse(
+            stream,
+            context,
+            "502 Bad Gateway",
+            language.t("stockSearchFailed"),
+        ),
+    }
 }
 
 /// Looks up places for the weather location, on this connection's thread.
