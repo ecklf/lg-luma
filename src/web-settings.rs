@@ -549,6 +549,8 @@ const LABELS: &[(&str, &str)] = &[
     ("smoothDrawerFade", "smoothDrawerFade"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
+    ("pleaseWait", "pleaseWait"),
+    ("mapperResetHint", "mapperResetHint"),
     ("close", "close"),
     ("mapperTextTooLong", "mapperTextTooLong"),
     ("remoteShortcutHelp", "remoteShortcutHelp"),
@@ -704,7 +706,13 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
         assert_eq!(listing["system"]["shortcut"], "lg_channels");
         assert!(listing["settings"].get("shortcut").is_none());
         assert!(listing["system"]["button_mapper"].is_null());
-        for key in ["close", "mapperTextTooLong", "done"] {
+        for key in [
+            "close",
+            "mapperTextTooLong",
+            "done",
+            "pleaseWait",
+            "mapperResetHint",
+        ] {
             assert_eq!(listing["labels"][key], language.t(key));
         }
         assert!(listing["settings"].get("mapper").is_none());

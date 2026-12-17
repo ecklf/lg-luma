@@ -1815,6 +1815,13 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
+**Reset to defaults** in Remote → Settings requires a separate confirmation on either device.
+The paired command identifies only the current menu revision and reset row. Under the helper
+lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
+settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
+reset. Reset clears mappings (including Open Luma with) and restores the two input defaults
+without removing the boot hook or overwriting the exported `mappings.json`.
+
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
 checks file ownership, validates any saved scripts and decides whether Luma can start.
 

@@ -528,6 +528,9 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
             return;
         };
         assert!(matches!(cmd.as_str(), "daemon" | "mapper-daemon"));
+        if Path::new("reject-empty").exists() && fs::read("config.json").unwrap() == b"{}" {
+            return;
+        }
         magic_mapper_runtime::run_controller(Some(std::env::current_dir().unwrap()), &cmd, None)
             .unwrap();
     }
@@ -646,6 +649,96 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn mapper_reset_rejects_malformed_confirmations() {
+        let host = preview("reset-bad");
+        let digest = "012345abcdef";
+        let snapshot = json!({"digest":digest,"block_mouse":true,"ir_input_enabled":true});
+        for bad in [
+            json!({"reset":snapshot,"startup":"unexpected"}),
+            json!({"reset":{"digest":digest,"block_mouse":true}}),
+            json!({"reset":{"digest":digest,"block_mouse":0,"ir_input_enabled":true}}),
+            json!({"reset":{"digest":digest,"block_mouse":true,"ir_input_enabled":true,"config":{}}}),
+            json!({"reset":{"digest":"0000","block_mouse":true,"ir_input_enabled":true}}),
+            json!({"reset":{"digest":"012345abcdeg","block_mouse":true,"ir_input_enabled":true}}),
+            json!({"reset":[digest,true,true]}),
+            json!([snapshot]),
+        ] {
+            assert_eq!(
+                request(&host, bad.clone())["error"],
+                "Invalid button mapper request.",
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn mapper_reset_requires_a_current_confirmation_and_preserves_backups() {
+        let host = preview("reset");
+        let run = |cmd| ok(&host, cmd);
+        assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+        run(json!("Export"));
+        let backup = path(&host, STATE).join("mappings.json");
+        let saved = fs::read(&backup).unwrap();
+        let earlier = run(json!({"Settings":{"block_mouse":true,"ir_exclusive_mode":false}}));
+        let edit = run(json!({"Configure":{"key":"blue","previous":null,"binding":"disabled"}}));
+        let before = &edit["status"];
+        let command = json!({"reset":mapper::Reset::from_status(before).unwrap()});
+        assert_eq!(
+            command,
+            json!({"reset":{
+                "digest":before["configDigest"],"block_mouse":true,"ir_input_enabled":true
+            }})
+        );
+        for (field, value) in [
+            ("digest", earlier["status"]["configDigest"].clone()),
+            ("block_mouse", json!(false)),
+            ("ir_input_enabled", json!(false)),
+        ] {
+            let mut stale = command.clone();
+            stale["reset"][field] = value;
+            let reply = run(stale);
+            assert_eq!(reply["stale"], true);
+            for key in ["configDigest", "config", "settings", "pid"] {
+                assert_eq!(reply["status"][key], before[key]);
+            }
+        }
+        let held = guard(&host).unwrap();
+        assert_eq!(request(&host, command.clone())["ok"], false);
+        drop(held);
+        let after = run(command);
+        assert!(after.get("stale").is_none());
+        let state = &after["status"];
+        assert_eq!(state["active"], true);
+        assert_eq!(state["installed"], true);
+        assert_eq!(state["config"], json!({}));
+        assert_eq!(
+            state["settings"],
+            json!({
+                "block_mouse":false,"ir_input_enabled":false,"ir_exclusive_mode":false
+            })
+        );
+        assert_eq!(setting(&host, "status").unwrap(), reply("off"));
+        assert_eq!(fs::read(backup).unwrap(), saved);
+        run(json!("Stop"));
+    }
+
+    #[test]
+    fn mapper_reset_restores_settings_when_the_empty_config_cannot_start() {
+        let host = preview("reset-fail");
+        assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+        let before = ok(&host, json!("Status"));
+        let command = json!({"reset":mapper::Reset::from_status(&before["status"]).unwrap()});
+        host.put(&format!("{STATE}/reject-empty"), "");
+        assert_eq!(request(&host, command)["ok"], false);
+        let after = ok(&host, json!("Status"));
+        assert_eq!(after["status"]["active"], true);
+        for key in ["config", "settings"] {
+            assert_eq!(after["status"][key], before["status"][key]);
+        }
+        ok(&host, json!("Stop"));
+    }
+
+    #[test]
     fn mapper_can_release_its_grab_when_input_hook_appears_after_start() {
         for command in ["Stop", "off"] {
             let host = preview(command);
@@ -751,6 +844,12 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let status = run(json!("Status"));
         assert_eq!(status["status"]["active"], false);
         assert_eq!(status["status"]["lumaStartup"], true);
+        let reset = mapper::Reset::from_status(&status["status"]).unwrap();
+        assert_eq!(
+            request(&host, json!({"reset":reset}))["error"],
+            "Set up the mapper first."
+        );
+        assert_eq!(run(json!("Status"))["status"]["active"], false);
         let stopped = run(json!("Stop"));
         assert_eq!(stopped["status"]["config"]["blue"], "disabled");
         assert_eq!(stopped["status"]["installed"], false);
@@ -779,6 +878,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
                 json!("Start"),
                 json!("Uninstall"),
                 json!({"Configure":{"key":"green","previous":null,"binding":"disabled"}}),
+                json!({"reset":mapper::Reset::from_status(&mapper.status().unwrap()).unwrap()}),
             ] {
                 assert_eq!(request(&host, command)["returnValue"], false);
             }
