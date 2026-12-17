@@ -30,17 +30,17 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 ## Features
 
-- Keep your favorite apps up front, with a customizable app drawer and recent app switching.
-- Personalize Home with movable greeting, weather, stock and crypto widgets.
-- Use your own photos as backgrounds, with automatic rotation.
+- Pin favorites, organize apps and switch between recent apps.
+- Arrange weather, stock and crypto widgets on Home.
+- Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
-- Give TV inputs custom names and icons.
-- [Pair a phone or computer](#device-pairing-web-access) to:
-  - Configure launcher settings remotely.
-  - Take full control of your TV.
+- Rename TV inputs and change their icons.
+- Scan a QR code to set up webhook shortcuts.
+- [Pair a phone or computer](#device-pairing-web-access) to control your TV and adjust Luma settings.
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
+- Update Luma from Settings.
 
-Available in 18 interface languages, including Ukrainian.
+Available in 18 languages.
 
 ## Compatibility
 
