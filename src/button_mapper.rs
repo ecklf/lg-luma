@@ -602,12 +602,20 @@ fn row(title: &str, op: Op) -> Row {
     }
 }
 
+fn parent_row(m: &Model) -> Option<&Row> {
+    let parent = m.panels.iter().rev().nth(1)?;
+    parent.rows.get(parent.focus)
+}
+
 fn editing_app(m: &Model) -> bool {
-    m.panels
-        .iter()
-        .rev()
-        .nth(1)
-        .is_some_and(|p| matches!(p.rows.get(p.focus).map(|r| &r.op), Some(Op::App(_))))
+    matches!(parent_row(m).map(|r| &r.op), Some(Op::App(_)))
+}
+
+fn parameter_picker(m: &Model) -> bool {
+    matches!(
+        parent_row(m).map(|r| &r.op),
+        Some(Op::Request(Request::Apps))
+    )
 }
 
 fn choose_by_name(m: &mut Model) {
@@ -687,9 +695,8 @@ pub fn activate(m: &mut Model) {
         m.select(0);
     } else {
         // Only the quick picker skips the launch parameters and test screen.
-        let app = m.panels.iter().rev().nth(1).is_some_and(
-            |parent| matches!(&parent.rows[parent.focus].op, Op::Choose(id) if id == "launch_app"),
-        ) && m.keyboard.is_none()
+        let app = matches!(parent_row(m).map(|r| &r.op), Some(Op::Choose(id)) if id == "launch_app")
+            && m.keyboard.is_none()
             && matches!(m.rows().get(m.selection()).map(|r| &r.op), Some(Op::App(_)));
         m.activate();
         // Let the editor populate and validate the app fields in the current
@@ -803,10 +810,10 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let (title, hint) = d.copy();
         return (label(l, title), runtime_text(l, hint));
     }
-    if let Some((p, parents)) = m.panels.split_last() {
-        let parent = parents.last().and_then(|panel| panel.rows.get(panel.focus));
+    if let Some(p) = m.panels.last() {
+        let parent = parent_row(m);
         let apps = matches!(p.rows.first().map(|r| &r.op), Some(Op::App(_)));
-        let parameters = apps && matches!(parent.map(|r| &r.op), Some(Op::Request(Request::Apps)));
+        let parameters = apps && parameter_picker(m);
         let title = if parameters {
             l.t("mapperParameters").into()
         } else {
@@ -1060,8 +1067,9 @@ fn adjustable(row: &Row) -> bool {
 }
 
 // Right follows a chevron. Keep actions that write settings or run a test on OK.
-pub fn chevron(row: &Row) -> bool {
+pub fn chevron(model: &Model, row: &Row) -> bool {
     match &row.op {
+        Op::App(_) => parameter_picker(model),
         Op::Request(
             Request::Discover { target: false } | Request::Apps | Request::Logs | Request::Status,
         )
@@ -1110,7 +1118,7 @@ pub fn navigate(model: &mut Model, direction: crate::state::Direction) {
         Direction::Left if editing => model.move_focus(-1, 0),
         Direction::Right if editing => model.move_focus(1, 0),
         Direction::Left => back(model),
-        Direction::Right if row.is_some_and(chevron) => model.activate(),
+        Direction::Right if row.is_some_and(|r| chevron(model, r)) => model.activate(),
         Direction::Right => {}
     }
 }

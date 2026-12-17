@@ -3516,7 +3516,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             y,
             &title,
             &detail,
-            chevron(item),
+            chevron(m, item),
         );
         y += pitch;
     }

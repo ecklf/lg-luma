@@ -577,7 +577,7 @@ try {
   assert.ok(!picker.ui_text.includes('Open an app with parameters'));
   const launchEditor = await scenario(
     'mapper-launch-parameters',
-    `${buttonMapper},enter,button:blue,right,down,down,down,down,down,down,right,right,enter`,
+    `${buttonMapper},enter,button:blue,right,down,down,down,down,down,down,right,right,right`,
     [],
     160,
   );

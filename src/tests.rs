@@ -5659,6 +5659,12 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
             .unwrap()
             .ends_with("Open an app with parameters")
     );
+    let m = session.model.as_mut().unwrap();
+    assert!(crate::button_mapper::chevron(m, &m.rows()[m.selection()]));
+    crate::button_mapper::navigate(m, Direction::Right);
+    assert!(m.rows().iter().any(|r| matches!(r.op, Op::Save)));
+    assert!(m.next.is_none());
+    m.back();
     pick(&mut session, "Browser");
     assert!(session.take(true).is_none());
     let editor = snapshot(&session);
@@ -5689,6 +5695,7 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
             "Choose an app to save this mapping."
         );
         let m = session.model.as_mut().unwrap();
+        assert!(!crate::button_mapper::chevron(m, &m.rows()[m.selection()]));
         crate::button_mapper::navigate(m, Direction::Right);
         assert!(m.next.is_none() && matches!(m.rows()[0].op, Op::App(_)));
         pick(&mut session, "Browser");
@@ -6386,7 +6393,7 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
             .unwrap(),
     );
     navigate(&mut m, Direction::Right);
-    assert!(chevron(&m.rows()[0]));
+    assert!(chevron(&m, &m.rows()[0]));
     navigate(&mut m, Direction::Right);
     navigate(&mut m, Direction::Right);
     assert_eq!(m.keyboard.as_ref().unwrap().focus, 1);
