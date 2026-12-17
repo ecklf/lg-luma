@@ -459,7 +459,7 @@
     "ca": "Noms de les apps",
     "hu": "Alkalmazásnevek",
     "bg": "Имена на приложения",
-    "he": "שמות אפליקציות"
+    "he": "שמות תוכנות"
   },
   "smoothDrawerFade": {
     "en": "Smoother animation",
@@ -543,7 +543,7 @@
     "ca": "Configura als paràmetres",
     "hu": "Konfigurálás a Beállításokban",
     "bg": "Задайте в Настройки",
-    "he": "הזינו סימול בהגדרות"
+    "he": "הגדרה"
   },
   "marketJustNow": {
     "en": "Just now",
