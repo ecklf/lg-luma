@@ -5511,6 +5511,38 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert_eq!(rect(2).y - rect(1).y, 72.);
     assert_eq!(tv["title"], "Red");
     assert!(tv["hint"].as_str().unwrap().contains("398"));
+    for language in crate::i18n::Language::ALL {
+        let menu = s.buttons.snapshot(language, &s.inventory);
+        assert_eq!(menu["title"], language.t("shortcutRed"));
+        let hint = menu["hint"].as_str().unwrap();
+        assert!(hint.contains("398") && hint.ends_with(language.t("mapperRegion")));
+    }
+    s.navigate(Direction::Right);
+    for language in crate::i18n::Language::ALL {
+        let menu = s.buttons.snapshot(language, &s.inventory);
+        assert!(
+            menu["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperActionQuestion"))
+        );
+        for (index, key) in [
+            "mapperPicture",
+            "mapperAutomation",
+            "mapperExperimental",
+            "mapperAdvanced",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(
+                menu["rows"][index + 3]["title"],
+                language.t(key),
+                "{language:?}"
+            );
+        }
+    }
+    s.back();
     assert_eq!(
         s.web_action("buttons_open"),
         vec![Effect::ButtonMapper(true)]
@@ -5836,7 +5868,32 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
         );
     };
     check(s.buttons.snapshot(s.preferences.language, &s.inventory));
-
+    let cs = s.buttons.snapshot(crate::i18n::Language::Cs, &s.inventory);
+    assert_eq!(cs["rows"][0]["title"], "Ukazatel ovladače Magic Remote");
+    assert_eq!(cs["rows"][1]["title"], "Infračervené ovládání");
+    assert_eq!(cs["rows"][2]["title"], "Zobrazit poslední záznamy");
+    assert_eq!(cs["rows"][3]["title"], "Záloha a obnovení");
+    for language in crate::i18n::Language::ALL {
+        let menu = s.buttons.snapshot(language, &s.inventory);
+        for (index, key) in [
+            "mapperPointer",
+            "mapperIR",
+            "mapperLogs",
+            "mapperBackup",
+            "resetWidgets",
+            "mapperDisable",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(
+                menu["rows"][index]["title"],
+                language.t(key),
+                "{language:?}"
+            );
+        }
+        assert_eq!(menu["rows"][1]["detail"], language.t("stateOff"));
+    }
     for blocked in [true, false] {
         assert!(s.direction(Direction::Right, &controls(&s)).is_empty());
         assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);

@@ -221,7 +221,19 @@ impl Session {
         true
     }
 
-    pub fn detail<'a>(&self, m: &'a Model, index: usize, language: Language) -> &'a str {
+    pub fn detail(&self, m: &Model, index: usize, language: Language) -> String {
+        let detail = self.raw_detail(m, index, language);
+        // Never translate entered text, URLs, JSON or other literal field values.
+        if matches!(m.rows()[index].op, Op::Field(_))
+            && !adjustable(&m.rows()[index])
+            && !matches!(detail, "Select to enter text" | "Headers saved")
+        {
+            return detail.to_owned();
+        }
+        runtime_text(language, detail)
+    }
+
+    fn raw_detail<'a>(&self, m: &'a Model, index: usize, language: Language) -> &'a str {
         let row = &m.rows()[index];
         if m.busy && m.selection() == index {
             return language.t("pleaseWait");
@@ -271,7 +283,7 @@ impl Session {
             } else {
                 ""
             };
-            json!({"label": k.field["label"], "multiline": multiline, "placeholder": placeholder})
+            json!({"label": label(language, k.field["label"].as_str().unwrap_or_default()), "multiline": multiline, "placeholder": placeholder})
         });
         let mut rows = Vec::new();
         if field.is_none() && show_rows(m) {
@@ -282,7 +294,7 @@ impl Session {
                 let detail = if matches!(row.op, Op::AddRule(_))
                     || matches!(row.op, Op::Field(_)) && !adjust
                 {
-                    ""
+                    String::new()
                 } else {
                     self.detail(m, i, language)
                 };
@@ -295,7 +307,7 @@ impl Session {
             }
         }
         json!({
-            "title": title, "hint": hint, "message": if field.is_some() { m.error.as_str() } else { "" },
+            "title": title, "hint": hint, "message": if field.is_some() { runtime_text(language, &m.error) } else { String::new() },
             "listening": self.listening(),
             "root": !self.nested(), "shortcut": self.shortcut_visible(),
             "rows": rows, "field": field, "busy": m.busy, "revision": self.revision
@@ -812,7 +824,7 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
             );
         }
         let (title, hint) = d.copy();
-        return (title.into(), hint.into());
+        return (label(l, title), runtime_text(l, hint));
     }
     if let Some((p, parents)) = m.panels.split_last() {
         let parent = parents.last().and_then(|panel| panel.rows.get(panel.focus));
@@ -826,10 +838,22 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let title = if p.eyebrow.is_empty() {
             title
         } else {
-            format!("{} · {title}", p.eyebrow)
+            let eyebrow = p
+                .eyebrow
+                .split(" · ")
+                .map(|part| context_label(l, part))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            format!("{eyebrow} · {title}")
         };
         if !p.hint.is_empty() && press_row(m, 0) {
-            return (title, format!("{} · {}", p.hint, l.t("mapperRegion")));
+            let source = p
+                .hint
+                .split(" · ")
+                .map(|part| context_label(l, part))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            return (title, format!("{source} · {}", l.t("mapperRegion")));
         }
         if apps && !parameters {
             return (title, l.t("mapperPickSave").into());
@@ -839,7 +863,7 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         let hint = parent
             .filter(|row| matches!(row.op, Op::Category(_)) && row.detail == p.hint)
             .map_or(p.hint.as_str(), |row| picker_detail(l, row));
-        return (title, hint.to_owned());
+        return (title, runtime_text(l, hint));
     }
     if let Some(code) = m.status["conflict"].as_str() {
         let can_disable = !disabled(m, 0) && m.status["startup"]["restore"] != true;
@@ -848,24 +872,127 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
     Default::default()
 }
 
+// The editor uppercases the key, source and gesture before joining them.
+fn context_label(l: Language, part: &str) -> String {
+    if let Some(code) = part.strip_prefix("KEY ") {
+        return l.format("mapperKey", &[("code", code)]).to_uppercase();
+    }
+    let mut name = part.to_ascii_lowercase();
+    if let Some(first) = name.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    let translated = label(l, &name);
+    if translated == name {
+        part.to_owned()
+    } else {
+        translated.to_uppercase()
+    }
+}
+
+// The external editor supplies English copy rather than Luma message IDs.
+// Translate only at display time: the editor uses the originals for navigation.
+fn runtime_text(l: Language, s: &str) -> String {
+    if let Some(button) = s
+        .strip_prefix("Often labeled ")
+        .and_then(|s| s.strip_suffix(". Labels vary by remote and region."))
+    {
+        return l.format("mapperDetectedLabel", &[("button", &label(l, button))]);
+    }
+    if let Some(code) = s
+        .strip_prefix("Key ")
+        .filter(|code| code.parse::<u16>().is_ok())
+    {
+        return l.format("mapperKey", &[("code", code)]);
+    }
+    let key = match s {
+        "Choose a group. Back returns one level." => "mapperChooseGroup",
+        "No IR receiver detected" => "mapperIRMissing",
+        "On · Works when Bluetooth is off" => "mapperIROn",
+        "Off · Also listen for infrared presses" => "mapperIROff",
+        "On" => "stateOn",
+        "Off" => "stateOff",
+        _ => return czech_runtime_text(l, s),
+    };
+    l.t(key).to_owned()
+}
+
+fn czech_runtime_text(l: Language, s: &str) -> String {
+    if l != Language::Cs || s.is_empty() {
+        return s.into();
+    }
+    static CS: std::sync::LazyLock<std::collections::BTreeMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/mapper-cs.json"))
+                .expect("Czech mapper translations")
+        });
+    if let Some(text) = CS.get(s) {
+        return (*text).into();
+    }
+    if let Some(rest) = s.strip_prefix("Labels vary by region. ") {
+        return format!("Popisky se liší podle regionu. {}", runtime_text(l, rest));
+    }
+    for (prefix, translated) in [
+        ("Open ", "Otevřít "),
+        ("Opens ", "Otevírá "),
+        ("Set OLED light to ", "Nastavit jas OLED na "),
+        ("Decrease OLED light by ", "Snížit jas OLED o "),
+        ("Increase OLED light by ", "Zvýšit jas OLED o "),
+        ("HDMI-CEC key ", "Tlačítko HDMI-CEC "),
+    ] {
+        if let Some(value) = s.strip_prefix(prefix) {
+            return format!("{translated}{value}");
+        }
+    }
+    if let Some(button) = s.strip_prefix("Acts like ") {
+        return format!("Funguje jako {}", label(l, button));
+    }
+    s.into()
+}
+
 pub fn label(l: Language, s: &str) -> String {
     let key = match s {
         "Space" => "space",
         "Delete" => "delete",
         "Settings" => "settings",
+        "Remote" => "webRemote",
+        "Red" => "shortcutRed",
+        "Green" => "shortcutGreen",
+        "Yellow" => "shortcutYellow",
+        "Blue" => "shortcutBlue",
+        "Back" => "back",
+        "Home" => "webHomeKey",
+        "Up" => "webRemoteUp",
+        "Down" => "webRemoteDown",
+        "Left" => "webRemoteLeft",
+        "Right" => "webRemoteRight",
+        "Volume up" => "webRemoteVolumeUp",
+        "Volume down" => "webRemoteVolumeDown",
+        "Play" => "webRemotePlay",
+        "Pause" => "webRemotePause",
         "Reset to defaults" => "resetWidgets",
         "Done" => "done",
         "Cancel" => "cancel",
         "Confirm" => "confirm",
         "Restore at startup" => "mapperRestore",
         "Disable Luma mapper" => return format!("Luma · {}", l.t("mapperDisable")),
-        "Add button" => "mapperAdd",
         "Advanced" => "mapperAdvanced",
         "Choose by name" => "mapperManual",
         "Open an app" => "mapperOpen",
         "Open an app with parameters" => "mapperParameters",
         "Copy another button" => "mapperCopy",
         "Disable button" => "mapperDisableButton",
+        "Map Button" | "Add button" => "mapperAdd",
+        "What should it do?" => "mapperActionQuestion",
+        "Everyday actions" => "mapperBasic",
+        "Picture & screen" => "mapperPicture",
+        "Devices & automation" => "mapperAutomation",
+        "Experimental" => "mapperExperimental",
+        "Magic Remote pointer" => "mapperPointer",
+        "IR remote input" => "mapperIR",
+        "Stop mapper" => "mapperStop",
+        "View recent log" => "mapperLogs",
+        "Choose a button by name" => "mapperByName",
+        "Backup and restore" => "mapperBackup",
         "Set up mapper" => "mapperSetup",
         "Start mapper" => "mapperStart",
         "Check again" => "checkAgain",
@@ -878,7 +1005,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Single press" => "mapperSingle",
         "Save action" => "mapperSave",
         "Test action" => "mapperTest",
-        _ => return s.to_owned(),
+        _ => return runtime_text(l, s),
     };
     l.t(key).to_owned()
 }
@@ -892,6 +1019,7 @@ pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &
         Op::Request(Request::Configure(_)) => {
             return format!("{} · {}", language.t("webUndo"), row.detail);
         }
+        Op::App(_) => return row.title.clone(),
         Op::AddRule(id) => id,
         Op::EditRule(_) => &row.title,
         _ => return label(language, &row.title),
