@@ -338,7 +338,7 @@ with one press. Home keeps its usual action unless you explicitly select it. Cho
 another button if one is already in use.
 
 Choose **Off** to restore the button’s usual action without stopping the mapper.
-Choose **Remote → Advanced → Disable mapper** before uninstalling Luma or
+Choose **Remote → Settings → Disable mapper** before uninstalling Luma or
 setting up a standalone mapper.
 
 #### Test other buttons from a root shell
@@ -390,7 +390,7 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
 4. Choose **Single press**, **Long press** or **Double press**. Each shows its current action.
 5. Select **Open an app** and pick an app to save immediately. Select **Undo** beside the button
    name to revert it before any other mapping changes. To edit launch parameters or test the
-   action first, choose **Open an app with parameters**.
+   action first, choose **Advanced → Open an app with parameters**.
 
 <details>
 <summary>App rules, Home Assistant, backups and troubleshooting</summary>
@@ -404,11 +404,11 @@ For Home Assistant, choose **Devices & automation → Home Assistant** and enter
 webhook URL. A test runs the action immediately after confirmation. Only pair devices
 you trust to edit mappings and run actions on your network.
 
-Under **Remote**, toggle **Magic Remote pointer** or **IR remote input** for the whole TV.
-**Advanced → Backup and restore** saves and loads mappings on the TV.
+Under **Remote → Settings**, toggle **Magic Remote pointer** or **IR remote input** for the whole TV.
+**Backup and restore** saves and loads mappings on the TV.
 To keep a copy elsewhere, transfer `/var/lib/webosbrew/magic-mapper/mappings.json`
 over SSH. Keep the file private because it can contain webhook URLs and headers.
-Use Back to return to Advanced.
+Use Back to return to Settings.
 
 **Reset to defaults** asks for confirmation before removing all button mappings, including
 **Open Luma with**. It turns the Magic Remote pointer on and IR input off. The mapper
@@ -423,7 +423,7 @@ eligible legacy backups.
 If Luma asks for a restart, fully restart the TV to end the current session.
 Standby is not enough. Once the other mapper is gone, choose **Set up mapper**.
 
-Before removing Luma, choose **Remote → Advanced → Disable mapper**.
+Before removing Luma, choose **Remote → Settings → Disable mapper**.
 If it failed to start, select **Disable mapper** directly under **Remote**. Both actions remove Luma’s
 startup script and normally clear the Open Luma shortcut. During a conflict Luma leaves
 the shortcut intact. Other mappings stay saved in either case.

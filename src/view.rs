@@ -3479,8 +3479,8 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .draw(out, state, assets);
         y += pitch;
     }
-    // Keep the shortcut, input toggles, mapping controls and Advanced
-    // pinned. Reserve four rows for bindings at the normal settings pitch.
+    // Keep the shortcut, mapping controls and Settings
+    // pinned while the saved buttons scroll.
     let mut start = 0;
     let mut window = 0..m.rows().len();
     let mut scrolling = window.clone();
@@ -3489,7 +3489,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         window = start..start + PANEL_ROWS;
     } else if let Some(saved) = crate::button_mapper::saved_rows(m) {
         scrolling = saved;
-        let count = HOME_ROWS - 2;
+        let count = HOME_ROWS;
         let last = scrolling.len().saturating_sub(count);
         start = if m.focus == 0 {
             last

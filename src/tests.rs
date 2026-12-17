@@ -5057,7 +5057,7 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
                 && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
     )));
     state.navigate(Direction::Down);
-    assert_eq!(state.focus, Target::Choice(2));
+    assert_eq!(state.focus, Target::Choice(1));
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
     state.activate();
@@ -5148,9 +5148,7 @@ fn enter_remote(s: &mut State) {
 }
 
 fn select_mapper_action(s: &mut State) {
-    for _ in 0..3 {
-        s.navigate(Direction::Down);
-    }
+    s.navigate(Direction::Down);
     assert_eq!(s.focus, Target::Choice(1));
 }
 
@@ -5356,7 +5354,7 @@ fn mapper_stop_returns_to_setup_and_invalidates_the_other_picker() {
     }
     s.activate();
     assert_eq!(s.subpage, Some(crate::state::Subpage::RemoteShortcut));
-    for i in [4, 3] {
+    for i in [2, 5] {
         let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
         assert_eq!(
             s.web_action(&format!("buttons_{}_pick_{i}", menu["revision"])),
@@ -5522,9 +5520,9 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     s.button_reply(job, reply);
     let snapshot = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
     assert_eq!(snapshot["root"], true);
-    assert_eq!(snapshot["rows"][2]["title"], "Map Button");
-    assert_eq!(snapshot["rows"][4]["title"], "Advanced");
-    let command = format!("buttons_{}_pick_2", snapshot["revision"]);
+    assert_eq!(snapshot["rows"][0]["title"], "Map Button");
+    assert_eq!(snapshot["rows"][2]["title"], "Settings");
+    let command = format!("buttons_{}_pick_0", snapshot["revision"]);
     assert_eq!(s.web_action(&command), vec![Effect::ButtonMapper(true)]);
     assert!(s.web_buttons.listening());
     assert!(s.web_action(&command).is_empty());
@@ -5607,8 +5605,19 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     assert!(session.take(true).is_none());
     pick(&mut session, "Blue");
     pick(&mut session, "Single press");
+    let actions = snapshot(&session);
+    assert_eq!(actions["rows"].as_array().unwrap().len(), 7);
+    assert_eq!(actions["rows"][4]["title"], "Devices & automation");
+    pick(&mut session, "Advanced");
+    assert_eq!(snapshot(&session)["rows"].as_array().unwrap().len(), 3);
     pick(&mut session, "Open an app with parameters");
     complete(&mut session, &mut preview);
+    assert!(
+        snapshot(&session)["title"]
+            .as_str()
+            .unwrap()
+            .ends_with("Open an app with parameters")
+    );
     pick(&mut session, "Browser");
     assert!(session.take(true).is_none());
     let editor = snapshot(&session);
@@ -5621,7 +5630,7 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
                 .any(|r| r["title"] == title)
         );
     }
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
     }
     pick(&mut session, "Double press");
@@ -5634,6 +5643,10 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
         pick(&mut session, "Long press");
         pick(&mut session, "Open an app");
         complete(&mut session, &mut preview);
+        assert_eq!(
+            snapshot(&session)["hint"],
+            "Choose an app to save this mapping."
+        );
         let m = session.model.as_mut().unwrap();
         crate::button_mapper::navigate(m, Direction::Right);
         assert!(m.next.is_none() && matches!(m.rows()[0].op, Op::App(_)));
@@ -5799,7 +5812,7 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
         s.direction(d, &controls(&s));
     }
     let check = |menu: serde_json::Value| {
-        assert_eq!(menu["title"], "Advanced");
+        assert_eq!(menu["title"], "");
         assert_eq!(menu["hint"], "");
         assert_eq!(menu["message"], "");
         let rows = menu["rows"].as_array().unwrap();
@@ -5823,8 +5836,7 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
         );
     };
     check(s.buttons.snapshot(s.preferences.language, &s.inventory));
-    s.back();
-    s.pointer_focus(Target::Choice(2));
+
     for blocked in [true, false] {
         assert!(s.direction(Direction::Right, &controls(&s)).is_empty());
         assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
@@ -5834,15 +5846,16 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
         );
         s.button_reply(job, Ok(json!({"status":{"installed":true,"active":true,"settings":{"block_mouse":blocked},"config":{}}})));
         let menu = s.buttons.snapshot(s.preferences.language, &s.inventory);
-        assert_eq!(menu["root"], true);
+        assert_eq!(menu["root"], false);
         assert_eq!(
             menu["rows"][0]["detail"],
             if blocked { "Off" } else { "On" }
         );
-        assert_eq!(s.focus, Target::Choice(2));
+        assert_eq!(s.focus, Target::Choice(0));
     }
 
-    assert_eq!(s.focus, Target::Choice(2));
+    s.back();
+    assert_eq!(s.focus, Target::Choice(0));
     assert!(s.buttons.model.as_ref().unwrap().panels.is_empty());
     let mut preview = crate::button_mapper::Preview::default();
     let session = &mut s.web_buttons;
@@ -5867,15 +5880,16 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
     complete(session, &mut preview);
     let menu = snapshot(session);
     assert_eq!(menu["shortcut"], true);
-    assert_eq!(menu["rows"][4]["title"], "Advanced");
-    assert_eq!(menu["rows"][4]["group"], true);
+    assert_eq!(menu["rows"][2]["title"], "Settings");
+    assert_eq!(menu["rows"][2]["group"], true);
+    assert!(session.command(&format!("buttons_{}_pick_2", menu["revision"])));
     let menu = snapshot(session);
     assert_eq!(menu["rows"][0]["detail"], "On");
     assert!(session.command(&format!("buttons_{}_pick_0", menu["revision"])));
     complete(session, &mut preview);
     let menu = snapshot(session);
     assert_eq!(menu["rows"][0]["detail"], "Off");
-    assert!(session.command(&format!("buttons_{}_pick_4", menu["revision"])));
+
     check(snapshot(session));
     let pick = |session: &mut crate::button_mapper::Session, title: &str| {
         let menu = snapshot(session);
@@ -5939,7 +5953,7 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     s.button_reply(job, preview.handle(&Request::Status));
     s.pointer_focus(Target::Choice(0));
     s.activate();
-    let reset = Target::Choice(2);
+    let reset = Target::Choice(4);
     assert!(s.has_control(&reset));
     s.pointer_focus(reset.clone());
     for back in [true, false] {
@@ -5968,11 +5982,11 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     assert!(s.activate().is_empty());
     assert!(s.buttons.take(false).is_none());
     let menu = |s: &State| s.buttons.snapshot(s.preferences.language, &s.inventory);
-    assert_eq!(menu(&s)["rows"][2]["detail"], "Please wait");
+    assert_eq!(menu(&s)["rows"][4]["detail"], "Please wait");
     let reply = preview.reset(job.reset.as_ref().unwrap());
     s.button_reply(job, reply);
     assert_eq!(s.focus, reset);
-    assert_eq!(menu(&s)["rows"][2]["detail"], "Done");
+    assert_eq!(menu(&s)["rows"][4]["detail"], "Done");
 
     assert!(s.web_buttons.model.is_none());
     assert_eq!(s.shortcut, "unknown");
@@ -5980,9 +5994,9 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     assert_eq!(status["settings"]["ir_input_enabled"], false);
     assert_eq!(status["config"], json!({}));
     let digest = status["configDigest"].as_str().unwrap().to_owned();
-    s.back();
-    assert_eq!(menu(&s)["rows"].as_array().unwrap().len(), 5);
     assert_eq!(menu(&s)["rows"][0]["detail"], "On");
+    s.back();
+    assert_eq!(menu(&s)["rows"].as_array().unwrap().len(), 3);
     let restored = preview.handle(&Request::Import(digest)).unwrap();
     assert_eq!(restored["status"]["config"]["blue"], "disabled");
 }
@@ -6001,13 +6015,13 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
     session.complete(job, preview.handle(&Request::Install));
     let root = snapshot(session)["revision"].clone();
     assert!(!session.command(&format!("buttons_{root}_reset_1")));
-    assert!(session.command(&format!("buttons_{root}_pick_4")));
+    assert!(session.command(&format!("buttons_{root}_pick_2")));
     let revision = snapshot(session)["revision"].clone();
-    assert!(!session.command(&format!("buttons_{root}_reset_2")));
+    assert!(!session.command(&format!("buttons_{root}_reset_4")));
     assert!(!session.command(&format!("buttons_{revision}_reset_1")));
-    assert!(!session.command(&format!("buttons_{revision}_pick_2")));
+    assert!(!session.command(&format!("buttons_{revision}_pick_4")));
     assert!(session.take(true).is_none());
-    let confirm = format!("buttons_{revision}_reset_2");
+    let confirm = format!("buttons_{revision}_reset_4");
     assert!(session.command(&confirm));
     assert!(!session.command(&confirm));
     let job = session.take(true).unwrap();
@@ -6022,7 +6036,7 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
         true
     );
     assert_eq!(
-        snapshot(session)["rows"][2]["detail"],
+        snapshot(session)["rows"][4]["detail"],
         s.preferences.language.t("mapperResetChanged")
     );
     assert!(!session.command(&confirm));
@@ -6048,12 +6062,12 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
             Ok(json!({"status":{"installed":true,"active":true,"config":{"red":binding}}}))
         ));
         let menu = snapshot(&session);
-        assert_eq!(menu["rows"][2]["title"], "Map Button");
-        assert_eq!(menu["rows"][4]["title"], "Red");
-        assert_eq!(menu["rows"][5]["title"], "Advanced");
-        assert_eq!(menu["rows"][4]["group"], false);
-        assert_eq!(menu["rows"][5]["group"], true);
-        pick(&mut session, 4);
+        assert_eq!(menu["rows"][0]["title"], "Map Button");
+        assert_eq!(menu["rows"][2]["title"], "Red");
+        assert_eq!(menu["rows"][3]["title"], "Settings");
+        assert_eq!(menu["rows"][2]["group"], false);
+        assert_eq!(menu["rows"][3]["group"], true);
+        pick(&mut session, 2);
         session
     };
     let short = json!({"function":"press_button","inputs":{"button":"green"}});
@@ -6115,7 +6129,7 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     assert_eq!(menu["rows"][1]["detail"], "Opens Netflix");
     assert_eq!(menu["rows"].as_array().unwrap().len(), 4);
     assert!(session.command(&format!("buttons_{}_back", menu["revision"])));
-    pick(&mut session, 2);
+    pick(&mut session, 0);
     let discover = session.take(true).unwrap();
     assert!(session.complete(
         discover,
@@ -6176,16 +6190,16 @@ fn button_mapper_settings_stay_last_when_saved_keys_scroll() {
             })
             .collect::<Vec<_>>()
     };
-    let last_page: Vec<_> = [12, 13, 1, 14]
+    let last_page: Vec<_> = [1, 12]
         .into_iter()
-        .chain(12 - (HOME_ROWS - 2)..12)
+        .chain(12 - HOME_ROWS..12)
         .chain([0])
         .collect();
     assert_eq!(visible(&s), last_page);
     let page = scene(&s);
     let y = |index| page.require_control(&Target::Choice(index)).rect.y;
     let pitch = y(11) - y(10);
-    assert!((y(last_page[4]) - y(14) - pitch).abs() < 0.01);
+    assert!((y(last_page[2]) - y(12) - pitch).abs() < 0.01);
     assert!(y(0) - y(11) > pitch);
     for _ in 0..2 {
         s.navigate(Direction::Down);
@@ -6254,6 +6268,10 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
     assert_eq!(m.rows()[0].title, "Open an app");
     assert_eq!(m.rows()[1].title, "Copy another button");
     assert_eq!(m.rows()[2].title, "Disable button");
+    assert_eq!(m.rows()[6].title, "Advanced");
+    m.select(6);
+    navigate(&mut m, Direction::Right);
+    crate::button_mapper::adapt_panel(&mut m, &mut None, None);
     assert!(
         m.rows()
             .iter()
@@ -6264,6 +6282,8 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
             .iter()
             .any(|r| matches!(&r.op, Op::Choose(id) if id=="play_media"))
     );
+    navigate(&mut m, Direction::Left);
+    assert_eq!(m.selection(), 6);
     m.select(2);
     navigate(&mut m, Direction::Right);
     assert!(m.next.is_none());

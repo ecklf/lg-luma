@@ -526,23 +526,9 @@ try {
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
     mapper.ui_text.filter((line) =>
-      [
-        'Open Luma with',
-        'Magic Remote pointer',
-        'IR remote input',
-        'Map Button',
-        'Choose by name',
-        'Advanced',
-      ].includes(line),
+      ['Open Luma with', 'Map Button', 'Choose by name', 'Settings'].includes(line),
     ),
-    [
-      'Open Luma with',
-      'Magic Remote pointer',
-      'IR remote input',
-      'Map Button',
-      'Choose by name',
-      'Advanced',
-    ],
+    ['Open Luma with', 'Map Button', 'Choose by name', 'Settings'],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
@@ -552,13 +538,13 @@ try {
   const homePicker = await scenario('remote-home', running + ',right' + ',down'.repeat(11));
   assert.deepEqual(homePicker.focus, { Choice: 11 });
   assert.ok(homePicker.ui_text.includes('Home'));
-  const buttonMapper = `${running},down,down,down`;
+  const buttonMapper = `${running},down`;
   const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,down,right,left`);
   assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
   assert.ok(nested.ui_text.includes('Map Button'));
   const mapperSettings = buttonMapper + ',down,down,right';
-  const pointer = await scenario('mapper-pointer', running + ',down,enter', [], 150);
+  const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));
   assert.ok(!pointer.ui_text.includes('Mapper running'));
@@ -566,7 +552,7 @@ try {
   assert.ok(!pointer.ui_text.includes('Settings'));
   const backup = await scenario(
     'mapper-backup',
-    mapperSettings + ',down,right,enter,down,enter',
+    mapperSettings + ',down,down,down,right,enter,down,enter',
     [],
     180,
   );
@@ -585,9 +571,12 @@ try {
   const picker = await scenario('mapper-actions', `${buttonMapper},enter,button:blue,right`);
   assert.ok(!picker.ui_text.includes('Basic'));
   assert.ok(picker.ui_text.includes('Open an app'));
+  assert.ok(picker.ui_text.includes('Devices & automation'));
+  assert.ok(picker.ui_text.includes('Advanced'));
+  assert.ok(!picker.ui_text.includes('Open an app with parameters'));
   const launchEditor = await scenario(
     'mapper-launch-parameters',
-    `${buttonMapper},enter,button:blue,right,down,down,down,down,right,enter`,
+    `${buttonMapper},enter,button:blue,right,down,down,down,down,down,down,right,right,enter`,
     [],
     160,
   );

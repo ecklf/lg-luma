@@ -142,12 +142,6 @@ impl Session {
         // normally before offering the full list, including OK itself.
         let manual =
             discovered.as_deref() == Some("ok") && reply.as_ref().is_ok_and(|r| r["code"] == 28);
-        let toggle = match &job.request {
-            Request::Settings(patch) if model.panels.is_empty() => {
-                patch.as_object().and_then(|p| p.keys().next()).cloned()
-            }
-            _ => None,
-        };
         let mut undo = None;
         let mut undo_result = None;
         if let Request::Configure(edit) = &job.request
@@ -178,13 +172,6 @@ impl Session {
             model.select(0);
         }
         adapt_root(model);
-        if let Some(key) = toggle
-            && let Some(i) = model.main.iter().position(
-                |r| matches!(&r.op, Op::Request(Request::Settings(p)) if p.get(&key).is_some()),
-            )
-        {
-            model.select(i);
-        }
         if manual {
             choose_by_name(model);
         }
@@ -414,7 +401,7 @@ pub fn adapt_panel(
         feedback.get_or_insert((model.panels.len(), model.selection()));
     }
     arrange_presses(model, discovered);
-    flatten_actions(model);
+    group_actions(model);
     let Some(panel) = model.panels.last_mut() else {
         return;
     };
@@ -428,22 +415,27 @@ pub fn adapt_panel(
     if panel.eyebrow.eq_ignore_ascii_case("Magic Mapper") {
         panel.eyebrow.clear();
         if panel.title == "Settings" {
-            panel.title = "Advanced".into();
+            panel.title.clear();
             panel.hint.clear();
-            panel.rows.retain(|row| {
-                !matches!(
-                    row.op,
-                    Op::Close
-                        | Op::ListButtons(false)
-                        | Op::Pointer
-                        | Op::Request(Request::Settings(_))
-                )
-            });
+            panel
+                .rows
+                .retain(|row| !matches!(row.op, Op::Close | Op::ListButtons(false)));
             panel
                 .rows
                 .sort_by_key(|r| matches!(r.op, Op::Request(Request::Stop)));
             for row in &mut panel.rows {
                 match row.op {
+                    Op::Pointer => {
+                        let blocked = model.status["settings"]["block_mouse"] == true;
+                        row.op = Op::Request(Request::Settings(json!({"block_mouse": !blocked})));
+                        row.detail.clear();
+                    }
+                    Op::Request(Request::Settings(_))
+                        if model.status["settings"]["ir_input_enabled"] != true
+                            || !model.status["irInputDevice"].is_null() =>
+                    {
+                        row.detail.clear()
+                    }
                     Op::Backup => row.detail.clear(),
                     Op::Request(Request::Stop) => row.title = "Disable mapper".into(),
                     _ => {}
@@ -461,39 +453,46 @@ pub fn adapt_panel(
     }
 }
 
-// Only replace the category rows. The runtime keeps its private edit
-// scope on this panel and checks app conditions when saving.
-fn flatten_actions(model: &mut Model) {
+// Keep the runtime's scoped action panel. Reuse its Basic submenu for
+// actions that require extra setup or a button list.
+fn group_actions(model: &mut Model) {
     let Some(panel) = model.panels.last_mut() else {
         return;
     };
-    let Some(common) = panel
-        .rows
-        .iter()
-        .position(|row| matches!(&row.op, Op::Category(id) if id == "common"))
-    else {
-        return;
-    };
-    panel.hint.clear();
-    panel.rows.splice(
-        common..=common,
-        [
-            row("Open an app", Op::Choose("launch_app".into())),
-            row("Copy another button", Op::Choose("press_button".into())),
-            row("Disable button", Op::Choose("disabled".into())),
-            row("Copy a button by name", Op::ListButtons(true)),
-            row("Open an app with parameters", Op::Request(Request::Apps)),
-        ],
-    );
-    if let Some(i) = panel
-        .rows
-        .iter()
-        .position(|r| matches!(&r.op, Op::Category(id) if id == "picture"))
-    {
-        panel.rows.insert(
-            i + 1,
-            row("Play media from a URL", Op::Choose("play_media".into())),
+    if matches!(panel.rows.first().map(|r| &r.op), Some(Op::Category(id)) if id == "common") {
+        panel.hint.clear();
+        let mut advanced = panel.rows.remove(0);
+        advanced.title = "Advanced".into();
+        advanced.detail.clear();
+        let end = panel
+            .rows
+            .iter()
+            .take_while(|r| matches!(r.op, Op::Category(_)))
+            .count();
+        panel.rows.insert(end, advanced);
+        panel.rows.splice(
+            0..0,
+            [
+                row("Open an app", Op::Choose("launch_app".into())),
+                row("Copy another button", Op::Choose("press_button".into())),
+                row("Disable button", Op::Choose("disabled".into())),
+            ],
         );
+    } else if panel
+        .rows
+        .iter()
+        .any(|r| matches!(r.op, Op::ListButtons(true)))
+    {
+        panel.title = "Advanced".into();
+        panel.hint.clear();
+        panel.rows.retain(
+            |r| !matches!(&r.op, Op::Choose(id) if id == "disabled" || id == "press_button"),
+        );
+        for item in &mut panel.rows {
+            if matches!(&item.op, Op::Choose(id) if id == "launch_app") {
+                *item = row("Open an app with parameters", Op::Request(Request::Apps));
+            }
+        }
     }
 }
 
@@ -643,26 +642,7 @@ fn adapt_root(m: &mut Model) {
     {
         // Append controls after the runtime's saved keys so its selection
         // after Configure still points at the button that changed.
-        m.main[0].title = "Advanced".into();
-        let settings = &m.status["settings"];
-        let ir = settings["ir_input_enabled"] == true;
-        let mut infrared = row(
-            "IR remote input",
-            Op::Request(Request::Settings(json!({"ir_input_enabled": !ir}))),
-        );
-        if ir && m.status["irInputDevice"].is_null() {
-            infrared.detail = "No IR receiver detected".into();
-        }
-        m.main.extend([
-            row(
-                "Magic Remote pointer",
-                Op::Request(Request::Settings(
-                    json!({"block_mouse": settings["block_mouse"] != true}),
-                )),
-            ),
-            infrared,
-            row("Choose by name", Op::ListButtons(false)),
-        ]);
+        m.main.push(row("Choose by name", Op::ListButtons(false)));
     } else if m.installed() && !m.running() && m.status["lumaStartup"] == true {
         // An inactive mapper has no usable settings. Keep recovery available
         // without making the user start a failed mapper just to disable it.
@@ -728,10 +708,10 @@ pub fn back(m: &mut Model) {
     }
 }
 
-// The runtime pins two controls before the bindings. Luma appends three.
+// The runtime pins two controls before the bindings. Luma appends the manual picker.
 pub fn saved_rows(m: &Model) -> Option<std::ops::Range<usize>> {
     matches!(m.main.last().map(|r| &r.op), Some(Op::ListButtons(false)))
-        .then(|| 2..m.main.len() - 3)
+        .then(|| 2..m.main.len() - 1)
 }
 
 // Both interfaces display the same order. Only saved keys scroll on TV.
@@ -757,7 +737,7 @@ pub fn visible_rows(m: &Model) -> impl Iterator<Item = usize> {
         0..m.rows().len()
     } else if let Some(saved) = saved_rows(m) {
         let start = saved.end;
-        controls = Some([start, start + 1, 1, start + 2]);
+        controls = Some([1, start]);
         footer = Some(0);
         saved
     } else if m.installed() && m.status["lumaStartup"] == true {
@@ -835,7 +815,14 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         return (title.into(), hint.into());
     }
     if let Some((p, parents)) = m.panels.split_last() {
-        let title = label(l, &p.title);
+        let parent = parents.last().and_then(|panel| panel.rows.get(panel.focus));
+        let apps = matches!(p.rows.first().map(|r| &r.op), Some(Op::App(_)));
+        let parameters = apps && matches!(parent.map(|r| &r.op), Some(Op::Request(Request::Apps)));
+        let title = if parameters {
+            l.t("mapperParameters").into()
+        } else {
+            label(l, &p.title)
+        };
         let title = if p.eyebrow.is_empty() {
             title
         } else {
@@ -844,11 +831,12 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
         if !p.hint.is_empty() && press_row(m, 0) {
             return (title, format!("{} · {}", p.hint, l.t("mapperRegion")));
         }
+        if apps && !parameters {
+            return (title, l.t("mapperPickSave").into());
+        }
         // The runtime repeats the selected category summary as its subtitle.
         // Leave distinct setup instructions and warnings untouched.
-        let hint = parents
-            .last()
-            .and_then(|parent| parent.rows.get(parent.focus))
+        let hint = parent
             .filter(|row| matches!(row.op, Op::Category(_)) && row.detail == p.hint)
             .map_or(p.hint.as_str(), |row| picker_detail(l, row));
         return (title, hint.to_owned());

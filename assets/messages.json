@@ -8882,6 +8882,27 @@
     "bg": "Задаване на бутон",
     "he": "מיפוי כפתור"
   },
+  "mapperPickSave": {
+    "en": "Choose an app to save this mapping.",
+    "uk": "Виберіть застосунок, щоб зберегти призначення.",
+    "de": "Wähle eine App, um die Belegung zu speichern.",
+    "es": "Elige una aplicación para guardar la asignación.",
+    "zh": "选择应用以保存此按键映射。",
+    "zh-tw": "選擇應用程式以儲存此按鍵對應。",
+    "pt": "Escolha uma aplicação para guardar a atribuição.",
+    "it": "Scegli un’app per salvare l’assegnazione.",
+    "ru": "Выберите приложение, чтобы сохранить назначение.",
+    "pl": "Wybierz aplikację, aby zapisać przypisanie.",
+    "fr": "Choisissez une application pour enregistrer cette affectation.",
+    "vi": "Chọn ứng dụng để lưu thao tác gán nút.",
+    "nl": "Kies een app om de toewijzing op te slaan.",
+    "sv": "Välj en app för att spara tilldelningen.",
+    "cs": "Vyberte aplikaci pro uložení přiřazení.",
+    "ca": "Tria una aplicació per desar l’assignació.",
+    "hu": "Válassz alkalmazást a hozzárendelés mentéséhez.",
+    "bg": "Изберете приложение, за да запазите назначението.",
+    "he": "בחרו אפליקציה כדי לשמור את המיפוי."
+  },
   "mapperParameters": {
     "en": "Open an app with parameters",
     "uk": "Відкрити застосунок із параметрами",

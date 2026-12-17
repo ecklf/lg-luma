@@ -1286,6 +1286,7 @@ test('remote button labels cover all TV languages', async () => {
     'mapperManual',
     'mapperAdvanced',
     'mapperParameters',
+    'mapperPickSave',
     'mapperUndoChanged',
     'mapperRegion',
     'mapperOpen',
@@ -1492,22 +1493,20 @@ test('Remote only shows controls for the current setup state and groups gestures
     ...root,
     shortcut: true,
     rows: [
-      { title: 'Magic Remote pointer' },
-      { title: 'IR remote input' },
       { title: 'Map Button', group: true },
       { title: 'Choose by name' },
       { title: 'Red' },
-      { title: 'Advanced', group: true },
+      { title: 'Settings', group: true },
     ],
   };
   const running = rows();
   assert.equal(running[0], shortcut);
-  assert.equal(running[3].children[0].children[0].textContent, 'Map Button');
-  assert.match(running[3].className, /mapper-group-start/);
-  assert.equal(running[5].children[0].children[0].textContent, 'Red');
-  assert.doesNotMatch(running[5].className, /mapper-group-start/);
-  assert.equal(running[6].children[0].children[0].textContent, 'Advanced');
-  assert.match(running[6].className, /mapper-group-start/);
+  assert.equal(running[1].children[0].children[0].textContent, 'Map Button');
+  assert.match(running[1].className, /mapper-group-start/);
+  assert.equal(running[3].children[0].children[0].textContent, 'Red');
+  assert.doesNotMatch(running[3].className, /mapper-group-start/);
+  assert.equal(running[4].children[0].children[0].textContent, 'Settings');
+  assert.match(running[4].className, /mapper-group-start/);
   context.document.activeElement = { closest: () => true };
   context.call = async () => ({ ...context.state, system: { ...system, shortcut: 'off' } });
   poll();
