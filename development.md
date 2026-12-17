@@ -1565,14 +1565,16 @@ with the full commit hash, workflow run and artifact download link. Failed or ca
 update the same comment with their status; superseded commits cannot overwrite the latest head's
 comment. Downloads are GitHub artifact ZIPs, require signing in and expire after 14 days.
 
-The workflow uses only the `opened`, `synchronize` and `reopened` PR events, without a deployment
-environment or required reviewers. Each new commit cancels the previous run. It becomes active
-after it is merged into the PR's base branch; reopen an existing PR to request its first build,
-or rerun a workflow to rebuild the same commit.
+The workflow uses `pull_request` with `opened`, `synchronize` and `reopened` events. Each
+new commit cancels the previous run. GitHub may require approval for fork runs. Reopen an
+existing PR to request its first build, or rerun a workflow to rebuild the same commit.
 
 Only the build job checks out PR code. It has read-only repository access, no persisted
-checkout credentials and no shared build caches. A separate job with comment-writing permission
-uses the trusted base-branch workflow and GitHub's artifact API without checking out PR code.
+checkout credentials and no shared build caches. After the build, `pr-comments.yml` runs via
+`workflow_run` on the default branch. It matches the source workflow, head repository, branch
+and SHA to an open PR, including when GitHub omits fork PR numbers. It uses GitHub's artifact
+metadata without downloading the package or checking out PR code. The commenter becomes
+active after merging into the default branch. Until then, download the ZIP from the build run.
 The package keeps the normal `com.ecklf.luma` identity and version, so installing it replaces
 the existing Luma app. These builds are for manual TV verification; the ordinary CI checks still
 run independently.
@@ -1596,9 +1598,10 @@ using semantic versioning: **patch** for backward-compatible fixes, **minor** fo
 features, or **major** for breaking changes. The comment is informational, so documentation-only
 and maintenance PRs can still merge without a release changeset. It updates when a PR is opened,
 reopened, edited, marked ready or receives new commits, and skips the generated Version Packages
-PR. The workflow becomes active once it is merged into the PR's base branch. It uses
-`pull_request_target` with a read-only status job and a separate comment-writing job, without
-installing dependencies or running code from the PR.
+PR. The read-only `pull_request` job runs the bundled Changesets action and writes its full
+report to the run summary. The default-branch `pr-comments.yml` workflow reads only an
+allowlisted release type from artifact metadata and generates the comment from fixed text.
+Neither check requires enabling `pull_request_target` in repository settings.
 
 After changesets merge into `main`, `.github/workflows/release-pr.yml` creates or updates the
 **Version Packages** PR on `changeset-release/main`. Changesets combines the pending notes using
