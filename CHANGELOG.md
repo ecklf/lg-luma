@@ -1,5 +1,17 @@
 # lg-luma
 
+## 3.19.0
+
+### Minor Changes
+
+- 628150d: Group saved button mappings with Map Button and replace the loading dots in Remote settings. On the TV or a paired device, Reset to defaults now lets you clear all mappings and restore pointer and IR settings after confirmation without deleting your backup.
+
+### Patch Changes
+
+- 3ed57d0: Add Hebrew (`he`) translation, with a bundled Noto Sans Hebrew font and a mirrored right-to-left layout. QR codes and the on-screen keyboard stay left to right.
+- f18abd0: Localize the button mapping and Remote settings menus on the TV and paired devices, including the detected button hint. Add Czech translations for nested action and backup screens.
+- 9a43b05: Credit Afonso Ramos and Andy Fraley for Magic Mapper in Settings → System → Attributions.
+
 ## 3.18.0
 
 ### Minor Changes
