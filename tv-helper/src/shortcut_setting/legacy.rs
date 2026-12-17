@@ -106,7 +106,7 @@ const MARKER: &str = "/run/luma-mapper-paused";
 struct Session {
     boot: String,
     #[serde(default)]
-    marked: bool,
+    marked: Option<bool>,
 }
 
 impl Session {
@@ -117,14 +117,17 @@ impl Session {
             check_run(sys)?;
             system::write(sys, MARKER, boot.as_bytes(), 0o600)?;
         }
-        Ok(Self { boot, marked })
+        Ok(Self {
+            boot,
+            marked: Some(marked),
+        })
     }
 
     fn current(&self, sys: &impl System) -> Result<bool> {
         if self.boot != boot(sys)? {
             return Ok(false);
         }
-        if !self.marked {
+        if self.marked != Some(true) {
             return Ok(true);
         }
         check_run(sys)?;
@@ -144,7 +147,7 @@ fn check_run(sys: &impl System) -> Result<()> {
 // Its reader always holds daemon.lock. Only for this exact hook can owner()
 // rely on the installed-app and live lock checks without a new boot ID.
 fn old_native_pause(saved: &Record) -> bool {
-    !saved.session.marked
+    saved.session.marked.is_none()
         && matches!(saved.scripts.as_slice(), [script] if script.name == CURRENT
         && script.body == format!(r#"#!/bin/sh
 APP_DIR=/media/developer/apps/usr/palm/applications/{MAPPER}

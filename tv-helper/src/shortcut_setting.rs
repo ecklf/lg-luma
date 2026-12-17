@@ -981,6 +981,8 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let startup = text(&host, MAPPER_HOOK).unwrap().unwrap();
         let status = || ok(&host, json!("Status"))["status"].clone();
         ok(&host, json!({"startup":status()["startup"]["digest"]}));
+        assert_eq!(status()["conflict"], "paused");
+        assert_eq!(request(&host, json!("Start"))["ok"], false);
         let file = "/var/lib/webosbrew/luma-shortcut/paused/hooks.json";
         let record = system::json(&host, file).unwrap();
         host.put(
