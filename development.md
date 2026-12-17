@@ -1819,7 +1819,16 @@ fresh status after the user uninstalls the other mapper. A session-only conflict
 a full TV restart. The uninstall prompt points to **Disable mapper** when a startup
 script can be disabled, otherwise to **Check again**. Both interfaces show the affected
 filenames before confirmation. The helper checks their SHA-256 fingerprint under the lock
-and moves the scripts to the private backup directory. It never runs them. Unrecognized
+and moves the scripts to a private backup directory. It never runs them.
+
+For a single recognized `start_magic_mapper` or `inputhook` script, the Remote page uses
+the runtime's confirmed startup actions. The runtime keeps the file in
+`/var/lib/webosbrew/magic-mapper/paused-startup`. Luma records the filename and boot ID
+in `/var/lib/webosbrew/luma-shortcut/shared-pause.json` so it can require a full restart
+before taking over. Both the TV and paired device use the same helper. A rejected
+runtime check leaves the script in place.
+
+Luma retains grouped transfers and backups from previous versions. Unrecognized
 versions at reserved mapper paths stay backed up for manual review and cannot be
 re-enabled by Luma.
 If Luma’s mapper failed to start, its recovery controls are on the Remote page itself.
@@ -1835,7 +1844,8 @@ TV captures use the helper, not the desktop key mapping.
 The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.
 The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pause-python`, `pause-inputhook`, `pause-both` and
 `restore` to check and manage known legacy startup scripts. Backups stay outside
-`init.d` in `/var/lib/webosbrew/luma-shortcut/paused`.
+`init.d` in `/var/lib/webosbrew/luma-shortcut/paused`. The `restore` command also handles
+a single runtime backup recorded by Luma.
 
 The TV and paired **Settings → Remote** panels show **Open Luma with** only while the
 built-in mapper is running. Both use the same button list and call
