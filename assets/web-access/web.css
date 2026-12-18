@@ -1654,6 +1654,24 @@ select {
   text-align: left;
   cursor: pointer;
 }
+.mapper-pick:has(.thumb) {
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.mapper-pick .thumb {
+  width: 64px;
+  grid-row: 1 / span 2;
+  border-radius: 6px;
+}
+.mapper-pick .thumb + .title:last-child {
+  grid-row: 1 / span 2;
+}
+.mapper-luma {
+  background: #232734 url('luma-mark.svg') center / 28px no-repeat;
+}
 .mapper-pick .title {
   font-size: 16px;
   font-weight: 550;

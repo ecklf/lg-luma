@@ -1866,6 +1866,11 @@ restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` f
 R/G/Y/B or F1–F4 for color keys, Escape to cancel, or a scripted `button:blue` press.
 TV captures use the helper, not the desktop key mapping.
 
+Both app pickers use the launcher's visible inventory, including favorites and Live TV.
+Only launch targets include Luma. Filtering affects new choices and leaves stored rules
+intact. Each nested picker keeps its own search. The companion filters locally so the
+original revision and row index still identify the action on the TV.
+
 ## Remote button shortcut
 
 The TV helper uses [magic-mapper-webos](https://crates.io/crates/magic-mapper-webos) from crates.io.

@@ -1072,6 +1072,12 @@ function buttonMapperSection() {
     loading.append(create('span', 'sr-only', labels.pleaseWait));
     return group(null, loading);
   }
+  const depth = panel.depth ?? 0;
+  const returning = !panel.busy && depth < mapperDepth;
+  if (!panel.busy) {
+    mapperDepth = depth;
+    mapperQueries.length = panel.appPicker ? depth + 1 : depth;
+  }
   const controls = [];
   const send = (operation) => {
     if (
@@ -1166,6 +1172,18 @@ function buttonMapperSection() {
     });
     rows.push(form);
   } else {
+    const icons = new Map((state.library?.apps ?? []).map((app, index) => [app.id, index]));
+    const lines = [];
+    let search;
+    if (panel.appPicker) {
+      search = create('input', 'text-field');
+      search.type = 'search';
+      search.name = 'mapper-search';
+      search.placeholder = labels.mapperSearch;
+      search.setAttribute('aria-label', labels.mapperSearch);
+      search.value = mapperQueries[depth] ?? '';
+      rows.push(search);
+    }
     panel.rows.forEach((row, index) => {
       const reset = row.reset === true;
       const pick = button(
@@ -1174,6 +1192,11 @@ function buttonMapperSection() {
         row.press ? 'mapper-pick mapper-press' : 'mapper-pick',
       );
       if (row.disabled) pick.disabled = true;
+      if (row.appId === 'com.ecklf.luma') {
+        pick.append(create('span', 'thumb mapper-luma'));
+      } else if (icons.has(row.appId)) {
+        pick.append(thumb(icons.get(row.appId)));
+      }
       pick.append(title(row.title));
       if (row.detail) pick.append(create('span', 'muted', row.detail));
       const line = create(
@@ -1188,6 +1211,7 @@ function buttonMapperSection() {
         next.setAttribute('aria-label', strings.right + ' · ' + row.title);
         line.append(previous, next);
       }
+      lines.push(line);
       rows.push(line);
       if (reset) {
         rows.push(
@@ -1197,13 +1221,53 @@ function buttonMapperSection() {
         );
       }
     });
+    if (search) {
+      const empty = create('p', 'hint', labels.mapperNoMatches);
+      empty.setAttribute('role', 'status');
+      rows.push(empty);
+      const filter = () => {
+        mapperQueries[depth] = search.value;
+        const query = search.value.trim().toLowerCase();
+        // Keep the original revision and row index even when only one result remains.
+        lines.forEach((line, index) => {
+          line.hidden = !panel.rows[index].title.toLowerCase().includes(query);
+        });
+        empty.hidden = lines.some((line) => !line.hidden);
+      };
+      search.addEventListener('input', filter);
+      search.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown' || event.key === 'Enter') {
+          event.preventDefault();
+          lines
+            .find((line) => !line.hidden)
+            ?.querySelector('button')
+            ?.focus();
+        }
+      });
+      filter();
+    }
   }
   const section = group(null, ...rows);
   section.tabIndex = -1;
   section.id = 'button-mapper';
   section.setAttribute('aria-busy', String(panel.busy));
+  if (returning && panel.selected != null) {
+    // Replies can arrive through either the command or the next poll.
+    queueMicrotask(() => {
+      if (!section.isConnected || document.activeElement !== document.body) return;
+      const selected = section.querySelector('#mapper-pick_' + panel.selected);
+      if (selected && !selected.closest('[hidden]')) {
+        selected.focus({ preventScroll: true });
+        selected.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
   return section;
 }
+
+// Nested launch pickers must never overwrite the parent rule filter.
+const mapperQueries = [];
+let mapperDepth = 0;
 
 // Keep the current settings page inert behind one dialog across status polls.
 function showMapperPrompt() {
@@ -2664,7 +2728,8 @@ function apply(result) {
   // Rebuilding while someone types would drop their cursor.
   if (
     focused?.classList.contains('text-field') &&
-    (focused.name !== 'mapper-field' || previousRevision === result.system?.button_mapper?.revision)
+    (!['mapper-field', 'mapper-search'].includes(focused.name) ||
+      previousRevision === result.system?.button_mapper?.revision)
   )
     return;
   // Nor may it pull the piece out from under a finger mid-drag; the drop renders.

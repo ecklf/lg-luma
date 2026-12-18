@@ -411,17 +411,15 @@ fn dispatch_buttons(state: &mut State, platform: &Platform, paired: bool) {
     let Some(job) = session.take(paired) else {
         return;
     };
-    // App rules target foreground apps. The controller's full inventory also
-    // includes hidden services, system overlays and external input wrappers.
-    if matches!(job.request, magic_mapper_runtime::editor::Request::Apps)
-        && session.model.as_ref().is_some_and(|m| {
+    // Both pickers use the same visible apps as the launcher.
+    if matches!(job.request, magic_mapper_runtime::editor::Request::Apps) {
+        let rule = session.model.as_ref().is_some_and(|m| {
             matches!(
                 m.rows().get(m.selection()).map(|r| &r.op),
                 Some(magic_mapper_runtime::editor::Op::PickApp)
             )
-        })
-    {
-        state.button_reply(job, Ok(state.rule_apps()));
+        });
+        state.button_reply(job, Ok(state.mapper_apps(rule)));
     } else if let Err(ButtonJob::Editor(job)) = platform.send_buttons(ButtonJob::Editor(job)) {
         state.button_reply(job, Err("Mapper unavailable".into()));
     }

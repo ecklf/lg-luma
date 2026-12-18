@@ -1,6 +1,7 @@
 [
   { "app": { "id": "coupangplay", "visible": true }, "include": true },
   { "app": { "id": "org.litefin.app" }, "include": true },
+  { "app": { "id": "com.example.service", "noDisplay": true }, "include": false },
   { "app": { "id": "com.example.hidden", "visible": false }, "include": false },
   { "app": { "id": "com.example.hidden-string", "visible": "false" }, "include": false },
   { "app": { "id": "com.example.string-true", "visible": "true" }, "include": true },
