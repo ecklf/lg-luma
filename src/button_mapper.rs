@@ -977,6 +977,9 @@ fn context_label(l: Language, part: &str) -> String {
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    if let Some(button) = s.strip_prefix("Acts like ") {
+        return l.format("mapperActsLike", &[("button", &label(l, button))]);
+    }
     if let Some(button) = s
         .strip_prefix("Often labeled ")
         .and_then(|s| s.strip_suffix(". Labels vary by remote and region."))
@@ -1028,9 +1031,6 @@ fn czech_runtime_text(l: Language, s: &str) -> String {
             return format!("{translated}{value}");
         }
     }
-    if let Some(button) = s.strip_prefix("Acts like ") {
-        return format!("Funguje jako {}", label(l, button));
-    }
     s.into()
 }
 
@@ -1052,8 +1052,15 @@ pub fn label(l: Language, s: &str) -> String {
         "Right" => "webRemoteRight",
         "Volume up" => "webRemoteVolumeUp",
         "Volume down" => "webRemoteVolumeDown",
+        "Mute" => "webMute",
+        "Inputs" => "inputs",
+        "Previous" => "mapperPrevious",
+        "Next" => "mapperNext",
         "Play" => "webRemotePlay",
         "Pause" => "webRemotePause",
+        "Play/Pause" | "Play/pause" => {
+            return format!("{}/{}", l.t("webRemotePlay"), l.t("webRemotePause"));
+        }
         "Reset to defaults" => "resetWidgets",
         "Done" => "done",
         "Cancel" => "cancel",
