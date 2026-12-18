@@ -1687,6 +1687,9 @@ positions, keeping their configuration. Background thumbnails reserve their 16:9
 pairing and device management. The HTTP transport is unencrypted and intended for trusted
 networks. `web-devices.json` stores device IDs, key hashes, pairing and activity times and the
 last peer IP. Activity is checkpointed hourly or on address changes to limit flash writes.
+After a restart, saved entries show re-pairing guidance until the browser presents a valid
+cookie. An authenticated settings load renews the HttpOnly cookie. The TV cannot identify
+a browser by its name or IP when the cookie is missing.
 Keys expire after 90 days of inactivity. Revocation commits the new list before reporting
 success, closes matching sockets and invalidates queued work. Disabling access invalidates the
 current session generation without deleting device records. Wallpaper uploads are serialized

@@ -76,6 +76,9 @@ const COOKIE_AGE: u64 = 400 * 24 * 60 * 60;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Device {
+    /// Only a request bearing the cookie proves the browser still has it.
+    #[serde(skip)]
+    pub verified: bool,
     pub id: String,
     pub name: String,
     /// Hex SHA-256 of the device key; the key itself never touches the TV's storage.
@@ -876,7 +879,8 @@ impl Context {
         let now = unix_now();
         let d = shared.devices.iter_mut().find(|d| d.id == id).unwrap();
         let address = Some(self.peer.ip());
-        if d.last_seen < now || d.last_ip != address {
+        if !d.verified || d.last_seen < now || d.last_ip != address {
+            d.verified = true;
             let persist = d.last_seen / 3600 != now / 3600 || d.last_ip != address;
             d.last_seen = now;
             d.last_ip = address;
@@ -935,22 +939,32 @@ fn json(stream: &mut TcpStream, status: &str, body: &serde_json::Value) -> Resul
     )
 }
 
+fn credentials(request: &Request) -> Option<(&str, &str)> {
+    request
+        .headers
+        .get("cookie")?
+        .split(';')
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, _)| *name == COOKIE)?
+        .1
+        .split_once('.')
+}
+
+fn device_cookie(id: &str, key: &str) -> String {
+    format!(
+        "Set-Cookie: {COOKIE}={id}.{key}; Path=/; Max-Age={COOKIE_AGE}; HttpOnly; SameSite=Strict\r\n"
+    )
+}
+
 /// The paired device a request's cookie belongs to, while web access is on: a request that
 /// was already being read when the owner turned web access off is refused.
 fn device<'a>(request: &Request, shared: &'a Shared) -> Option<&'a Device> {
     if !shared.enabled || shared.stop {
         return None;
     }
-    let devices = &shared.devices;
-    let value = request
-        .headers
-        .get("cookie")?
-        .split(';')
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == COOKIE)?
-        .1;
-    let (id, key) = value.split_once('.')?;
-    let device = devices
+    let (id, key) = credentials(request)?;
+    let device = shared
+        .devices
         .iter()
         .find(|device| device.id == id && device.current(unix_now()))?;
     same(key_hash(key).as_bytes(), device.hash.as_bytes()).then_some(device)
@@ -1032,7 +1046,16 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 let mut body = listing(&shared.settings, &shared.catalog);
                 body["device"] = serde_json::json!(device.name);
                 drop(shared);
-                return json(stream, "200 OK", &body);
+                // Refresh the browser's storage lifetime on authenticated page
+                // loads. The server still enforces inactivity and revocation.
+                let (_, key) = credentials(&request).expect("authenticated cookie");
+                return response_with(
+                    stream,
+                    "200 OK",
+                    "application/json; charset=utf-8",
+                    &device_cookie(&device.id, key),
+                    body.to_string().as_bytes(),
+                );
             }
             if let Some(id) = api.strip_prefix("thumbnail/") {
                 // Only files from the catalog; the id is never used as a path.
@@ -2263,6 +2286,7 @@ fn pair(stream: &mut TcpStream, context: &Context, body: &[u8]) -> Result<(), St
     let key = hex(&random_bytes::<32>()?);
     let name = crate::model::clean_input_name(&request.name);
     let device = Device {
+        verified: false,
         id: id.clone(),
         name: if name.is_empty() {
             "Browser".into()
@@ -2294,9 +2318,7 @@ fn pair(stream: &mut TcpStream, context: &Context, body: &[u8]) -> Result<(), St
         stream,
         "200 OK",
         "application/json; charset=utf-8",
-        &format!(
-            "Set-Cookie: {COOKIE}={id}.{key}; Path=/; Max-Age={COOKIE_AGE}; HttpOnly; SameSite=Strict\r\n"
-        ),
+        &device_cookie(&id, &key),
         serde_json::json!({ "device": device.name })
             .to_string()
             .as_bytes(),

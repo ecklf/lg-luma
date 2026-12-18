@@ -433,6 +433,10 @@ the shortcut intact. Other mappings stay saved in either case.
 3. Tap **Remote** to control Luma or **Settings** to customize it.
 4. To control other apps, enable **Full Control** in **Device Pairing** and approve it on the TV.
 
+Browser pairing and the TV’s Full Control approval are separate. After an update, open
+the same TV address in the same browser. If the address changed or the browser lost
+its cookie, pair again and remove the old entry from the TV.
+
 On wide screens, **Remote** opens with a live preview on the right. On phones, tap the
 monitor button to open a movable preview. Use the same button to hide it. You can still
 control the TV without a preview.
