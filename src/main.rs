@@ -7,6 +7,7 @@ mod button_mapper;
 #[path = "app-subscription.rs"]
 mod app_subscription;
 mod branding;
+mod bundle;
 mod companion;
 mod damage;
 mod diagnostics;

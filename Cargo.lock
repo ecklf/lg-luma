@@ -357,6 +357,7 @@ dependencies = [
  "luma-vector-geometry",
  "magic-mapper-core",
  "magic-mapper-runtime",
+ "miniz_oxide 0.9.1",
  "owned_ttf_parser",
  "qrcodegen",
  "ring",

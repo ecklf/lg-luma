@@ -1,5 +1,5 @@
 use super::*;
-use crate::companion::TOKEN_ALPHABET;
+use crate::companion::{TOKEN_ALPHABET, random_token, session};
 use std::{
     net::{Ipv4Addr, TcpListener},
     sync::atomic::AtomicUsize,

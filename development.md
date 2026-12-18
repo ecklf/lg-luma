@@ -131,9 +131,16 @@ backend. Avoid copying the whole SDK library directory or the TV's graphics driv
 ### Release binary size
 
 Release builds use full link-time optimization, one codegen unit and stripped symbols.
-The default speed-oriented optimization level is retained for rendering, image processing
-and on-demand glyph tessellation. Full LTO can increase release link time and memory use.
+`pnpm build` selects Thumb-2 instructions on Cortex-A9 and defaults to `opt-level = "z"`
+for webOS. The gnueabi calling convention and VFP baseline are unchanged. The font parser,
+glyph tessellator and fast preview JPEG encoder retain level 3. Desktop releases keep the
+default speed optimization. Full LTO can increase release link time and memory use.
 Panic unwinding is retained because Luna subscription callbacks recover from handler panics.
+
+`build.rs` compresses the translation catalog and companion HTML, CSS and JavaScript into
+Cargo's output directory. Translations decode once on first use; the companion workers
+decode individual assets on demand and send the original bytes. When adding a page asset,
+update both the build list and the explicit routes in `src/bundle.rs`.
 
 The runtime font parser enables only `std` and `variable-fonts`. Character maps, metrics,
 legacy `kern` tables and glyph outlines remain available, including variable-font outlines.
@@ -142,6 +149,8 @@ The renderer does not use glyph names or the optional OpenType/Apple shaping tab
 Compare sizes using the same pinned toolchain, target, features and build environment on
 both revisions. For TV measurements, run `pnpm build` with `WEBOS_NDK` set, then measure
 `target/armv7-unknown-linux-gnueabi/release/luma` and its siblings `luma-helper` and `luma-early` in bytes.
+For a speed comparison on TV, rebuild with `CARGO_PROFILE_RELEASE_OPT_LEVEL=3 pnpm build`
+and compare frame pacing, first use of new glyphs and companion preview latency.
 Desktop measurements use `cargo build --locked --release --package luma --package luma-tv-helper`
 and `target/release/`. Desktop results do not establish TV size or performance.
 

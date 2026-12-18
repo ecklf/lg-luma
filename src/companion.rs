@@ -5,7 +5,7 @@ use std::{
     collections::BTreeMap,
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 // Base58 excludes easily confused 0/O and I/l while staying URL-safe.
@@ -56,7 +56,7 @@ pub fn local_address(loopback_only: bool) -> Result<Ipv4Addr, String> {
         .ok_or_else(|| "Connect the TV to your local network, then reopen this dialog".into())
 }
 
-pub fn listen(loopback_only: bool) -> Result<TcpListener, String> {
+fn listen(loopback_only: bool) -> Result<TcpListener, String> {
     let address = local_address(loopback_only)?;
     // Bind only the chosen local interface, not every interface or a public address.
     let listener =
@@ -67,6 +67,55 @@ pub fn listen(loopback_only: bool) -> Result<TcpListener, String> {
 
 pub fn session(address: SocketAddr, token: &str) -> Result<Session, String> {
     qr(format!("http://{address}/{token}/"))
+}
+
+pub const SESSION_TIME: Duration = Duration::from_secs(600);
+
+pub struct Server {
+    listener: TcpListener,
+    pub host: String,
+    pub token: String,
+}
+
+impl Server {
+    pub fn open(loopback_only: bool) -> Result<(Self, Session), String> {
+        let listener = listen(loopback_only)?;
+        let address = listener.local_addr().map_err(|e| e.to_string())?;
+        let token = random_token()?;
+        let info = session(address, &token)?;
+        Ok((
+            Self {
+                listener,
+                host: address.to_string(),
+                token,
+            },
+            info,
+        ))
+    }
+
+    pub fn connections(
+        &self,
+        valid: impl Fn() -> bool,
+        limit: usize,
+    ) -> impl Iterator<Item = TcpStream> {
+        std::iter::from_fn(move || {
+            while valid() {
+                match self.listener.accept() {
+                    Ok((stream, peer)) if local_peer(peer.ip()) => return Some(stream),
+                    Ok(_) => continue,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(error) => {
+                        eprintln!("Luma companion server: {error}");
+                        break;
+                    }
+                }
+            }
+            None
+        })
+        .take(limit)
+    }
 }
 
 /// A session showing `url` as a QR code.
@@ -191,6 +240,17 @@ pub fn request(
         headers,
         length,
     })
+}
+
+pub fn serve_asset(
+    stream: &mut TcpStream,
+    page: crate::bundle::Page,
+    route: &str,
+) -> Result<(), String> {
+    match page.asset(route) {
+        Some((kind, body)) => response(stream, "200 OK", kind, &body),
+        None => error_response(stream, "404 Not Found", "Not found"),
+    }
 }
 
 pub fn response(
