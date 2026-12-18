@@ -3747,13 +3747,9 @@ fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<H
             if state.preferences.widget_at(position).is_none()
                 && state.preferences.addable_widgets().next().is_some()
             {
-                out.text(
-                    "+",
-                    Rect::new(rect.x, rect.y + (rect.h - 32.) / 2., rect.w, 32.),
-                    text(28., 500, 0.),
-                    WHITE,
-                    true,
-                );
+                let (x, y) = rect.center();
+                out.shape(Rect::new(x - 9., y - 1.5, 18., 3.), 1.5, WHITE);
+                out.shape(Rect::new(x - 1.5, y - 9., 3., 18.), 1.5, WHITE);
             }
         }
         return;
