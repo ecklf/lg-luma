@@ -260,6 +260,39 @@ fn pairs_once_and_then_changes_settings() {
     let (code, _, card) = post("/api/lua", &cookie, &preview);
     assert_eq!(code, 200);
     assert!(card.contains("1° – 7°"));
+    {
+        let state = crate::state::State::new(crate::model::Preferences {
+            greeting_name: "Mira".into(),
+            ..Default::default()
+        });
+        service.shared.lock().unwrap().catalog.widgets =
+            crate::web_settings::WebWidget::all(&state.preferences);
+        let (status, _, body) = post(
+            "/api/lua",
+            &cookie,
+            r#"{"action":"copy","widget":"greeting"}"#,
+        );
+        assert_eq!(status, 200);
+        assert!(!body.contains("Mira"));
+        let copy: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let preview = serde_json::json!({"action":"preview","source":copy["source"],"sample":""});
+        let cookie = cookie.clone();
+        let browser = thread::spawn(move || post("/api/lua", &cookie, &preview.to_string()));
+        let (manifest, reply) = loop {
+            if let Event::LuaSnapshot(manifest, reply) = next_event(&service) {
+                break (manifest, reply);
+            }
+        };
+        assert!(
+            reply
+                .send(crate::widgets::Snapshot::for_script(&state, &manifest))
+                .is_ok()
+        );
+        let (status, _, card) = browser.join().unwrap();
+        assert_eq!(status, 200);
+        assert!(card.contains("Mira"));
+        service.shared.lock().unwrap().catalog.widgets.clear();
+    }
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
     assert_eq!(tv_status, 200);
     assert!(tv_body.contains("test failure"));

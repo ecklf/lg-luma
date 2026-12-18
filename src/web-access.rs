@@ -177,6 +177,10 @@ pub enum Event {
     Launch(String),
     /// Moves, adds, removes or resets Home widgets.
     Widgets(WidgetChange),
+    LuaSnapshot(
+        luma_widget_runtime::Manifest,
+        mpsc::Sender<Option<crate::widgets::Snapshot>>,
+    ),
     Lua(
         crate::widgets::Edit,
         mpsc::Sender<Result<serde_json::Value, &'static str>>,
@@ -1663,8 +1667,7 @@ fn remote(
     json(stream, "200 OK", &serde_json::json!({}))
 }
 
-/// A Home widget layout change; the launcher applies the TV's placement rules, and the reply
-/// shows the layout it kept.
+/// Authoring and preview run on a paired HTTP worker.
 fn edit_lua(
     stream: &mut TcpStream,
     context: &Context,
@@ -1677,6 +1680,9 @@ fn edit_lua(
     #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
     enum Command {
         Examples,
+        Copy {
+            widget: HomeWidget,
+        },
         Preview {
             source: Source,
             sample: String,
@@ -1699,6 +1705,33 @@ fn edit_lua(
         return reload_required(stream, context);
     };
     let edit = match command {
+        Command::Copy { widget } => {
+            let entry = context
+                .shared
+                .lock()
+                .unwrap()
+                .catalog
+                .widgets
+                .iter()
+                .find(|entry| {
+                    entry.widget == widget
+                        && entry.lua.is_none()
+                        && (entry.present
+                            || entry.market.is_some()
+                            || entry.weather.is_some()
+                            || widget == HomeWidget::Greeting)
+                })
+                .cloned();
+            let Some(entry) = entry else {
+                return reload_required(stream, context);
+            };
+            let code = crate::widgets::copy_source(&entry);
+            return json(
+                stream,
+                "200 OK",
+                &serde_json::json!({"source":Source{code,settings:"{}".into(),..Default::default()}}),
+            );
+        }
         Command::Examples => {
             return json(
                 stream,
@@ -1722,7 +1755,21 @@ fn edit_lua(
             };
             let now = time::OffsetDateTime::now_local()
                 .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
-            return match source.run(&crate::widgets::clock(now), &data) {
+            let manifest = match source.inspect() {
+                Ok(m) => m,
+                Err(e) => return invalid(stream, &e),
+            };
+            let input = if manifest.provider.is_some() {
+                let (send, recv) = mpsc::channel();
+                context.send(Event::LuaSnapshot(manifest, send))?;
+                let Ok(Some(snapshot)) = recv.recv_timeout(Duration::from_secs(3)) else {
+                    return reload_required(stream, context);
+                };
+                snapshot
+            } else {
+                crate::widgets::Snapshot::defaults(&context.shared.lock().unwrap().settings)
+            };
+            return match input.render(&source, now, (!sample.is_empty()).then_some(&data)) {
                 Ok((manifest, rows)) => json(
                     stream,
                     "200 OK",

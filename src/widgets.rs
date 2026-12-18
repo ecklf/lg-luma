@@ -1,9 +1,11 @@
 //! Persistent Lua widget slots and off-thread refresh. One outstanding job per slot.
+mod providers;
 use crate::{
-    model::{HOME_GRID_CELLS, HomeWidget, Preferences, WidgetPosition},
+    model::{HOME_GRID_CELLS, HomeWidget, WidgetPosition},
     state::{Overlay, State, Subpage},
 };
 use luma_widget_runtime::{Line, Manifest, Source};
+pub use providers::{Builtins, Snapshot, copy_source, subscribed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -91,6 +93,9 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
             previous,
             mut widget,
         } => {
+            if !providers::valid_binding(prefs, &widget.manifest) {
+                return Err("Reload the page.");
+            }
             let i = if let Some(id) = previous {
                 let i = find(&id)?;
                 let old = &prefs.lua_widgets[&i];
@@ -143,6 +148,7 @@ pub struct Card {
 pub type Cards = BTreeMap<u8, Card>;
 
 struct Job {
+    input: Option<Snapshot>,
     revision: String,
     next: Instant,
     result: Option<mpsc::Receiver<Option<Vec<Line>>>>,
@@ -156,26 +162,28 @@ pub struct Scheduler {
 impl Scheduler {
     pub fn tick(
         &mut self,
-        prefs: &Preferences,
-        cards: &mut Cards,
+        state: &mut State,
         now: OffsetDateTime,
         visible: bool,
         network: bool,
     ) -> bool {
         let mut dirty = false;
         let at = Instant::now();
+        let prefs = &state.preferences;
+        let visible = visible && state.page == crate::state::Page::Home;
         self.jobs.retain(|i, job| {
             let current = prefs
                 .lua_widgets
                 .get(i)
                 .is_some_and(|s| s.revision == job.revision);
             if !current {
-                cards.remove(i);
+                state.lua_cards.remove(i);
             }
             current
         });
         for (&i, installed) in &prefs.lua_widgets {
             let job = self.jobs.entry(i).or_insert_with(|| Job {
+                input: None,
                 revision: installed.revision.clone(),
                 next: at,
                 result: None,
@@ -187,16 +195,28 @@ impl Scheduler {
                     Err(mpsc::TryRecvError::Empty) => continue,
                 };
                 job.result = None;
-                let card = cards.entry(i).or_default();
+                let card = state.lua_cards.entry(i).or_default();
                 card.failed = rows.is_none();
                 if let Some(rows) = rows {
                     card.rows = rows;
                 }
                 dirty = true;
             }
-            if !visible || !installed.enabled || at < job.next {
+            if !visible || !installed.enabled {
                 continue;
             }
+            if at < job.next && installed.manifest.provider.is_none() {
+                continue;
+            }
+            let Some(input) = Snapshot::for_script(state, &installed.manifest) else {
+                continue;
+            };
+            if at < job.next
+                && (job.input.as_ref() == Some(&input) || !installed.source.url.is_empty())
+            {
+                continue;
+            }
+            job.input = Some(input.clone());
             let script = installed.clone();
             let (send, receive) = mpsc::sync_channel(1);
             job.result = Some(receive);
@@ -216,7 +236,11 @@ impl Scheduler {
                     let rows = (network || source.url.is_empty())
                         .then(|| luma_widget_runtime::fetch(source).ok())
                         .flatten()
-                        .and_then(|data| source.run(&clock(now), &data).ok())
+                        .and_then(|data| {
+                            input
+                                .render(source, now, (!source.url.is_empty()).then_some(&data))
+                                .ok()
+                        })
                         .filter(|(manifest, _)| *manifest == script.manifest)
                         .map(|(_, rows)| rows);
                     let _ = send.send(rows);
@@ -229,6 +253,7 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Preferences;
 
     #[test]
     fn install_reload_hide_and_uninstall() {

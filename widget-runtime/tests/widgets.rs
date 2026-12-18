@@ -49,6 +49,28 @@ fn rejects_escape_attempts_runaways_and_invalid_output() {
 }
 
 #[test]
+fn rich_rows_validate_untrusted_layout_and_asset_names() {
+    let time = json!({});
+    for expr in [
+        "ui.icon('../secret')",
+        "ui.weatherIcon('unknown')",
+        "ui.text('x',{size=0/0})",
+        "ui.spacer(-1)",
+        "ui.text('x',{color='red'})",
+        "ui.row{ui.text('nested')}",
+    ] {
+        let code = format!(
+            "return {{name='row',size={{1,1}},render=function() return ui.column{{ui.row{{{expr}}}}} end}}"
+        );
+        assert!(widget(&code).run(&time, &time).is_err(), "{expr}");
+    }
+    let (_,rows)=widget("return {name='row',size={1,1},render=function(ctx) return ui.column{ui.row{ui.icon('heart'),ui.spacer(8),ui.text(ctx.format.temperature(-1.5),{color=ctx.theme.success})},ui.sparkline({0,0.5,1})} end}")
+        .run(&time,&time).unwrap();
+    assert!(matches!(&rows[0],Line::Row(row) if row.items[2].value=="-1°C"));
+    assert!(matches!(&rows[1],Line::Sparkline(values) if values.len()==3));
+}
+
+#[test]
 fn network_is_explicit_and_local_is_separate() {
     assert!(validate_url(
         "https://mirror.example.org/v1/forecast?latitude=50",

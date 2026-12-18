@@ -2096,6 +2096,31 @@ select {
   font-size: 2rem;
   font-weight: 600;
 }
+.lua-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lua-success {
+  color: #32d583;
+}
+.lua-danger {
+  color: #f97066;
+}
+.lua-editor select {
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--glass);
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  padding: 10px;
+}
+.lua-bars .lua-point {
+  background: transparent;
+  border-top: 3px solid currentColor;
+}
 .lua-bars {
   display: flex;
   gap: 4px;

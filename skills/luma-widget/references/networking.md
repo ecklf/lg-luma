@@ -15,6 +15,14 @@ URL parameters. Leave the URL empty and LAN off for offline widgets.
   card stale for the current launcher session. Save validates the manifest;
   preview the render function separately.
 
+When a URL or sample is supplied it replaces native provider data. A Weather
+copy also understands Open-Meteo `current` data. Request
+`current=temperature_2m,weather_code,is_day` in Celsius and preview with
+`{"current":{"temperature_2m":14.2,"weather_code":2,"is_day":1}}`. Luma
+derives the localized condition, icon and formatted temperature. The source
+widget's location label and unit still apply. For daily forecasts use the
+raw feed example below without a provider.
+
 ## Forecast example
 
 For [forecast.lua](../examples/forecast.lua), replace the example host and

@@ -524,6 +524,7 @@ const LABELS: &[(&str, &str)] = &[
     ("background", "background"),
     ("widgets", "widgets"),
     ("luaWidgets", "luaWidgets"),
+    ("luaDuplicate", "luaDuplicate"),
     ("luaHint", "luaHint"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),

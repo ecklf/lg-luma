@@ -416,6 +416,29 @@ test('Lua editor previews sample data without saving it or executing browser cod
   assert.equal(editor()[0].children[0].textContent, 'Test');
 });
 
+test('duplicating an extra provider creates an independent Lua draft', async () => {
+  const { context } = widgetHarness();
+  vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+  context.state.luaLimit = 4;
+  context.state.widgets[1].present = true;
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'copy')
+      return { source: { code: 'return {}', url: '', settings: '{}', lan: false } };
+    if (body.action === 'save') return { widgets: [] };
+    return {};
+  };
+  const editor = () => vm.runInContext('luaEditor()', context).children;
+  const picker = editor()[1];
+  picker.selectedIndex = 2;
+  await picker.listeners.change();
+  assert.deepEqual(requests[1], { action: 'copy', widget: { extra_weather: 0 } });
+  await editor().at(-1).children.at(-1).listeners.click();
+  assert.equal(requests[2].previous, null);
+  assert.equal(requests[2].source.code, 'return {}');
+});
+
 test('one Add picker lists missing widgets and commits the typed widget only on placement', async () => {
   const { context, calls, grid } = widgetHarness();
   const [, , actions] = grid();

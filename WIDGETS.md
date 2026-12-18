@@ -26,12 +26,35 @@ For AI-assisted writing, [install the luma-widget agent skill](readme.md#build-a
 or copy the [SDK prompt](examples/widgets/prompt.txt) from the editor and describe
 your widget. Review the result before saving.
 
+## Customize a built-in widget
+
+Greeting, Weather, Stocks and Crypto use this SDK. Under **Widgets → Lua widgets**
+choose **Duplicate as custom widget** and select a source. The editor opens a
+new draft with the original Lua and grid size. Edit the layout, preview and
+save. The copy uses one custom slot. Removing the original from Home keeps its
+configuration and an enabled copy can still receive updates.
+
+The manifest field `provider` selects `greeting`, `weather`, `stocks` or
+`crypto`. `instance` defaults to 0 for the first widget, 1 for the second
+and so on. Leave the URL and sample empty to use the provider. Preview reads
+an existing snapshot without starting requests. See the [provider fields](skills/luma-widget/references/api.md)
+and built-in [greeting](assets/widgets/greeting.lua), [weather](assets/widgets/weather.lua)
+and [market](assets/widgets/markets.lua) sources.
+
+To use a mirror with a Weather copy, enter a full URL like
+`https://mirror.example.org/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m,weather_code,is_day`.
+Replace the host and coordinates. Preview with
+`{"current":{"temperature_2m":14.2,"weather_code":2,"is_day":1}}`.
+The copy uses the original unit, style and location label. Match the coordinates
+to the label or edit the Lua. The URL replaces the copy's live data source.
+Unconfigured originals still use the TV's normal setup action.
+
 ## Data sources
 
-Leave **JSON · GET** empty for offline widgets. Otherwise enter a complete URL.
+Leave **JSON · GET** empty for offline widgets or native providers. Otherwise enter a complete URL.
 Luma fetches it when the widget is due on visible Home. Both bundled and custom
 scripts receive the parsed response as `ctx.data`. Neither can select the URL,
-change the request, or access other widgets. Use only trusted, read-only URLs.
+change the request, or access other scripts. Use only trusted, read-only URLs.
 Paired devices can read the stored source, settings and URL. Avoid secrets.
 
 - [Clock](skills/luma-widget/examples/clock.lua): works offline.
@@ -67,6 +90,11 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.text(value)` or `ui.text(value, {style="caption"})`
 - `ui.number(value)` for a headline, including formatted strings
 - `ui.progress(fraction)` or `ui.bars({0.1, 0.6, 1})` (1–32 values from 0 to 1)
+- `ui.sparkline({0.1, 0.6, 1})` for a trend
+- `ui.row {ui.icon("heart"), ui.text("Favorites", {size=22, weight=600})}`
+
+`ui.column` is an alias for `ui.card`. See [layout options](skills/luma-widget/references/layout.md)
+for named colors, weather icons, positioned rows and font fitting.
 
 Use short single-line labels (96 characters maximum). Luma fits text to the
 available width. The preview shows content; final typography comes from the TV.

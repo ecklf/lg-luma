@@ -1,6 +1,8 @@
 //! Luma's read-only widget runtime.
 mod feed;
+mod layout;
 pub use feed::{fetch, validate_url};
+pub use layout::{Row, Span};
 use mlua::{
     ChunkMode, Function, HookTriggers, Lua, LuaOptions, LuaSerdeExt, StdLib, Table, VmState,
 };
@@ -26,6 +28,19 @@ pub struct Manifest {
     pub width: u8,
     pub height: u8,
     pub refresh: u32,
+    #[serde(default)]
+    pub provider: Option<Provider>,
+    #[serde(default)]
+    pub instance: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    Greeting,
+    Weather,
+    Crypto,
+    Stocks,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -36,6 +51,8 @@ pub enum Line {
     Caption(String),
     Progress(f32),
     Bars(Vec<f32>),
+    Sparkline(Vec<f32>),
+    Row(Row),
 }
 
 struct Program {
@@ -133,6 +150,15 @@ impl Source {
         let size: Table = widget.raw_get("size")?;
         let (width, height) = (size.raw_get::<u8>(1)?, size.raw_get::<u8>(2)?);
         let refresh = widget.raw_get::<Option<u32>>("refresh")?.unwrap_or(300);
+        let provider = widget
+            .raw_get::<Option<String>>("provider")?
+            .map(|name| {
+                serde_json::from_value(Value::String(name)).map_err(|_| invalid("Unknown provider"))
+            })
+            .transpose()?;
+        let instance = widget
+            .raw_get::<Option<u8>>("instance")?
+            .unwrap_or_default();
         if !(1..=4).contains(&width)
             || !(1..=2).contains(&height)
             || !(60..=86400).contains(&refresh)
@@ -146,6 +172,8 @@ impl Source {
                 width,
                 height,
                 refresh,
+                provider,
+                instance,
             },
             render: widget.raw_get("render")?,
             settings,
@@ -157,8 +185,17 @@ impl Source {
     }
 
     pub fn run(&self, time: &Value, data: &Value) -> Result<(Manifest, Vec<Line>), String> {
+        self.run_with(time, data, &Value::Null)
+    }
+
+    pub fn run_with(
+        &self,
+        time: &Value,
+        data: &Value,
+        context: &Value,
+    ) -> Result<(Manifest, Vec<Line>), String> {
         self.program()
-            .and_then(|p| p.run(time, data))
+            .and_then(|p| p.run(time, data, context))
             .map_err(diagnostic)
     }
 }
@@ -168,14 +205,22 @@ fn diagnostic(error: mlua::Error) -> String {
 }
 
 impl Program {
-    fn run(self, time: &Value, data: &Value) -> mlua::Result<(Manifest, Vec<Line>)> {
+    fn run(
+        self,
+        time: &Value,
+        data: &Value,
+        context: &Value,
+    ) -> mlua::Result<(Manifest, Vec<Line>)> {
         let ctx = self.lua.create_table()?;
+        self.lua
+            .load(include_str!("context.lua"))
+            .call::<()>((ctx.clone(), self.lua.to_value(context)?))?;
         ctx.set("time", self.lua.to_value(time)?)?;
         ctx.set("settings", self.lua.to_value(&self.settings)?)?;
         ctx.set("data", self.lua.to_value(data)?)?;
         let card: Table = self.render.call(ctx)?;
         let len = card.raw_len();
-        if !(1..=usize::from(self.manifest.height) * 3).contains(&len) {
+        if !(1..=6).contains(&len) {
             return Err(invalid("Use one to three rows per grid row"));
         }
         let mut lines = Vec::with_capacity(len);
@@ -192,20 +237,31 @@ impl Program {
                 "headline" => Line::Headline(label(row.raw_get(2)?, 96)?),
                 "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),
                 "text" => Line::Text(label(row.raw_get(2)?, 96)?),
+                "row" => Line::Row(Row::parse(row.raw_get(2)?)?),
                 "progress" => Line::Progress(fraction(row.raw_get(2)?)?),
-                "bars" => {
+                kind @ ("bars" | "sparkline") => {
                     let values: Table = row.raw_get(2)?;
                     if !(1..=32).contains(&values.raw_len()) {
                         return Err(invalid("Expected 1..32 bars"));
                     }
-                    Line::Bars(
-                        (1..=values.raw_len())
-                            .map(|i| fraction(values.raw_get(i)?))
-                            .collect::<mlua::Result<_>>()?,
-                    )
+                    let samples = (1..=values.raw_len())
+                        .map(|i| fraction(values.raw_get(i)?))
+                        .collect::<mlua::Result<_>>()?;
+                    if kind == "bars" {
+                        Line::Bars(samples)
+                    } else {
+                        Line::Sparkline(samples)
+                    }
                 }
                 _ => return Err(invalid("Unknown row type")),
             });
+        }
+        if len > usize::from(self.manifest.height) * 3
+            && !lines
+                .iter()
+                .all(|line| matches!(line,Line::Row(row) if row.top.is_some()))
+        {
+            return Err(invalid("Use one to three rows per grid row"));
         }
         Ok((self.manifest, lines))
     }

@@ -1,4 +1,25 @@
 {
+  "luaDuplicate": {
+    "en": "Duplicate as custom widget",
+    "de": "Als eigenes Widget duplizieren",
+    "es": "Duplicar como widget personalizado",
+    "zh": "复制为自定义小组件",
+    "zh-tw": "複製為自訂小工具",
+    "pt": "Duplicar como widget personalizado",
+    "it": "Duplica come widget personalizzato",
+    "ru": "Создать копию как свой виджет",
+    "uk": "Дублювати як власний віджет",
+    "pl": "Duplikuj jako własny widżet",
+    "fr": "Dupliquer comme widget personnalisé",
+    "vi": "Nhân bản thành tiện ích tùy chỉnh",
+    "nl": "Kopiëren als eigen widget",
+    "sv": "Duplicera som egen widget",
+    "cs": "Duplikovat jako vlastní widget",
+    "ca": "Duplica com a giny personalitzat",
+    "hu": "Másolás egyéni widgetként",
+    "bg": "Дублирай като собствен уиджет",
+    "he": "שכפול כווידג׳ט מותאם אישית"
+  },
   "luaWidgets": {
     "en": "Lua widgets",
     "de": "Lua-Widgets",

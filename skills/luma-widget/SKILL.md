@@ -12,10 +12,13 @@ below; resolve links relative to this file.
 1. Identify what the viewer needs to see from across the room. Choose one main
    value, short supporting labels and the smallest useful grid size. Read the
    [API](references/api.md) and [layout rules](references/layout.md).
-2. Choose a starting point: [offline clock](examples/clock.lua),
+2. To customize a built-in, ask for the Lua from **Duplicate as custom widget**
+   in the paired editor. Preserve the `provider` and `instance` unless changing
+   the data source. Otherwise choose a starting point: [offline clock](examples/clock.lua),
    [three-day forecast](examples/forecast.lua) or [rotating watchlist](examples/watchlist.lua).
    Adapt it to the request. Keep `name`, `size` and `refresh` constant.
-3. Use `ctx.time` and `ctx.settings` alone when possible. For live data, read
+3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
+   read-only provider when it has the needed data. For external data, read
    [networking](references/networking.md). Use a supplied JSON sample or a
    documented response schema. If neither exists, ask for a redacted sample or
    explicitly label the proposed schema. Never invent a working endpoint.

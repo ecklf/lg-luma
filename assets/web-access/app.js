@@ -2398,11 +2398,23 @@ function luaPreview(result) {
       const progress = create('progress');
       progress.value = row.progress;
       card.append(progress);
-    } else if (row.bars) {
+    } else if (row.row) {
+      const line = create('div', 'lua-line');
+      for (const item of row.row.items) {
+        const label = item.kind === 'spacer' ? '' : item.value;
+        const value = create('span', `lua-${item.color}`, label);
+        value.style.fontSize = `${Math.min(40, item.size)}px`;
+        value.style.fontWeight = String(item.weight);
+        value.style.opacity = String(item.opacity);
+        line.append(value);
+      }
+      card.append(line);
+    } else if (row.bars || row.sparkline) {
       const bars = create('div', 'lua-bars');
-      for (const value of row.bars) {
+      for (const value of row.bars ?? row.sparkline) {
         const bar = create('span');
         bar.style.height = `${Math.max(2, value * 100)}%`;
+        if (row.sparkline) bar.className = 'lua-point';
         bars.append(bar);
       }
       card.append(bars);
@@ -2441,11 +2453,17 @@ function luaEditor() {
   const actions = create('div', 'tile-actions');
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision) => {
+    const open = async (revision, widget) => {
       const examples = await call('api/lua', { action: 'examples' });
-      const source = revision
-        ? (await call('api/lua', { action: 'read', revision })).source
-        : { code: examples.clock, settings: '{}', url: '', lan: false };
+      const source =
+        revision || widget
+          ? (
+              await call(
+                'api/lua',
+                revision ? { action: 'read', revision } : { action: 'copy', widget },
+              )
+            ).source
+          : { code: examples.clock, settings: '{}', url: '', lan: false };
       if (!state) return;
       luaDraft = { revision, examples, source, sample: '' };
       render();
@@ -2453,6 +2471,32 @@ function luaEditor() {
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
     if (installed.length < state.luaLimit) actions.append(button(l.addWidget, () => open(null)));
     box.append(actions);
+    if (installed.length < state.luaLimit) {
+      const choices = state.widgets.filter(
+        (entry) =>
+          !entry.lua &&
+          (entry.present || entry.weather || entry.market || entry.widget === 'greeting'),
+      );
+      const picker = create('select');
+      picker.setAttribute('aria-label', l.luaDuplicate);
+      picker.append(create('option', '', l.luaDuplicate));
+      for (const entry of choices) picker.append(create('option', '', widgetName(entry)));
+      picker.addEventListener('change', async () => {
+        const entry = choices[picker.selectedIndex - 1];
+        if (!entry) return;
+        picker.disabled = true;
+        try {
+          await open(null, entry.widget);
+        } catch (error) {
+          if (error instanceof PairingNeeded) startPairing(error.message);
+          else message(error.message, true);
+        } finally {
+          picker.disabled = false;
+          picker.selectedIndex = 0;
+        }
+      });
+      box.append(picker);
+    }
     return box;
   }
   const draft = luaDraft;
