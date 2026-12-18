@@ -136,7 +136,7 @@ editor.addEventListener('submit', async (event) => {
   event.preventDefault();
   const tile = draft();
   const result = await request('save', tile, 'Saving to your TV…');
-  update(result, `${tile.title} ${editing ? 'saved' : 'added to Home'}.`);
+  update(result, `${tile.title} saved.`);
 });
 
 element('send').addEventListener('click', async () => {

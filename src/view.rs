@@ -1541,7 +1541,6 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
                 "browser" => ("globe", language.t("browser")),
                 "moonlight" => ("moonlight", "Moonlight"),
                 "gaming" => ("gaming", app.title.as_str()),
-                "custom" => (app.mark, app.title.as_str()),
                 _ => ("generic", app.title.as_str()),
             };
             let font = if brand == "generic" {
@@ -3651,6 +3650,7 @@ fn widget_preview_top(_state: &State) -> f32 {
 
 fn widget_label(state: &State, widget: HomeWidget) -> String {
     let detail = match widget.kind() {
+        HomeWidget::Shortcut(i) => state.preferences.shortcut(i).map(|t| t.title.clone()),
         HomeWidget::Lua(i) => state
             .preferences
             .lua_widgets
@@ -4402,16 +4402,29 @@ fn empty(out: &mut Scene, state: &State, assets: &Assets, content: EmptyState<'_
 }
 
 fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, catalog: bool) {
+    // Leave room for both navigation rows on intermediate pages.
+    const PAGE: usize = 7;
     let language = state.preferences.language;
     let widget =
         WidgetPosition::from_cell(cell).and_then(|position| state.preferences.widget_at(position));
     let mut actions = Vec::new();
     if catalog {
-        for widget in state.preferences.addable_widgets() {
+        let offset = match state.overlay {
+            Some(Overlay::WidgetCatalog { offset, .. }) => offset,
+            _ => 0,
+        };
+        let available: Vec<_> = state.preferences.addable_widgets().collect();
+        if offset > 0 {
+            actions.push((Target::WidgetPage(offset.saturating_sub(PAGE)), "", "left"));
+        }
+        for &widget in available.iter().skip(offset).take(PAGE) {
             actions.push((Target::AddWidget(widget), widget.key(), "grid"));
         }
+        if available.len() > offset + PAGE {
+            actions.push((Target::WidgetPage(offset + PAGE), "", "right"));
+        }
     } else if let Some(widget) = widget {
-        if !matches!(widget, HomeWidget::Lua(_)) {
+        if !matches!(widget, HomeWidget::Lua(_) | HomeWidget::Shortcut(_)) {
             actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
         }
         actions.push((Target::MoveWidget(widget), "move", "left"));
@@ -4498,7 +4511,15 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
                 c(0xffffff, if focused { 0.96 } else { 0.10 })
             },
         );
-        let label = if let Target::AddWidget(widget @ HomeWidget::Lua(_)) = &target {
+        let label = if let Target::WidgetPage(offset) = target {
+            format!(
+                "{} – {}",
+                offset + 1,
+                (offset + PAGE).min(state.preferences.addable_widgets().count())
+            )
+        } else if let Target::AddWidget(widget @ (HomeWidget::Lua(_) | HomeWidget::Shortcut(_))) =
+            &target
+        {
             widget_label(state, *widget)
         } else if target == Target::WeatherSize {
             format!(

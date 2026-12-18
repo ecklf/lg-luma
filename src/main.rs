@@ -1192,7 +1192,7 @@ fn run() -> Result<(), String> {
         .time
         .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
     for widget in state.preferences.widgets() {
-        if !matches!(widget, model::HomeWidget::Lua(_)) && state.preferences.has_widget(widget) {
+        if model::HomeWidget::ALL.contains(&widget.kind()) && state.preferences.has_widget(widget) {
             state.builtin_cards.rows(&state, widget, initial_time, None);
         }
     }
@@ -2647,6 +2647,7 @@ fn run() -> Result<(), String> {
                     if press.as_ref().is_some_and(|p| p.pointer) {
                         if let Some(held) = Press::release(&mut press, true)
                             && !held.held
+                            && held.target == state.focus
                             && !held.gap_expired(Instant::now())
                             && hit(&scene.controls, &window, x, y, &state).as_ref()
                                 == Some(&held.target)

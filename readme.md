@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
 - Rename TV inputs and change their icons.
-- Scan a QR code to set up webhook shortcuts.
+- Scan a QR code to set up [webhook shortcut widgets](#webhook-shortcut-widgets).
 - [Pair a phone or computer](#device-pairing-web-access) to control your TV and adjust Luma settings.
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 - Update Luma from Settings.
@@ -330,6 +330,16 @@ Select the desired fallback TV input before opting in. This experimental policy 
 last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also restores the saved
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
+
+### Webhook shortcut widgets
+
+Open **Settings → Widgets → Shortcuts → Configure** and scan the QR code, or use
+**Widgets → Shortcuts** on a paired device. Each shortcut gets a 1×1 Home widget.
+Use the arrow keys to highlight it, then press **OK** to send the request once.
+
+Existing shortcuts move out of Apps and favorites. Hidden shortcuts and any that
+don't fit remain available under **Add widget**. Removing a widget from Home keeps
+its configuration. Delete it under **Shortcuts** to remove the webhook too.
 
 ### Remote button shortcut (experimental)
 

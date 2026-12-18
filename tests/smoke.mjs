@@ -764,7 +764,11 @@ try {
       method: 'POST',
     },
   ]);
-  assert.ok(shortcut.preferences.favorites.includes('custom.sandmann'));
+  assert.ok(!shortcut.preferences.favorites.includes('custom.sandmann'));
+  assert.ok(!shortcut.inventory.some((app) => app.id === 'custom.sandmann'));
+  assert.equal(shortcut.preferences.shortcut_widgets[0].enabled, true);
+  const shortcutHome = await scenario('shortcut-home', 'home');
+  assert.ok(shortcutHome.ui_text.includes('Sandmann'));
   assert.ok(shortcut.ui_text.includes('Configure'));
   assert.ok(shortcut.ui_text.includes('Sandmann'));
   assert.ok(

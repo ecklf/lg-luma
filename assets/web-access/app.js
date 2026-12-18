@@ -2225,6 +2225,7 @@ function widgetKind(widget) {
 
 // "Weather", then "Weather 2", "Weather 3" for further ones, as the TV numbers them.
 function widgetName(entry) {
+  if (entry.shortcut) return entry.shortcut;
   if (entry.lua) return entry.lua.name;
   const l = state.labels;
   const kind = widgetKind(entry.widget);
@@ -2532,7 +2533,12 @@ function luaEditor() {
     box.append(actions);
     const choices = state.widgets.filter(
       (entry) =>
-        entry.lua || entry.present || entry.weather || entry.market || entry.widget === 'greeting',
+        !entry.shortcut &&
+        (entry.lua ||
+          entry.present ||
+          entry.weather ||
+          entry.market ||
+          entry.widget === 'greeting'),
     );
     if (choices.length) {
       const picker = create('select');

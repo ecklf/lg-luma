@@ -173,7 +173,7 @@ pub enum Event {
     Text(String, bool),
     /// A tap on the live picture, in the TV's 1920×1080 coordinates.
     Tap(f32, f32),
-    /// Opens an app or sends a shortcut tile, like selecting it on Home.
+    /// Opens an app or TV input.
     Launch(String),
     /// Moves, adds, removes or resets Home widgets.
     Widgets(WidgetChange),
@@ -1713,7 +1713,7 @@ fn edit_lua(
         Command::Export {
             widget: Some(widget),
             revision: None,
-        } if !matches!(widget, HomeWidget::Lua(_)) => {
+        } if !matches!(widget, HomeWidget::Lua(_) | HomeWidget::Shortcut(_)) => {
             let entry = context
                 .shared
                 .lock()

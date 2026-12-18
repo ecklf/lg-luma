@@ -166,6 +166,8 @@ pub struct Catalog {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct WebWidget {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub lua: Option<crate::widgets::Summary>,
     pub widget: HomeWidget,
     /// 1 for the first widget of a kind, 2 for the next, as the TV numbers them.
@@ -250,6 +252,11 @@ impl WebWidget {
                 }
             });
         Self {
+            shortcut: if let HomeWidget::Shortcut(i) = widget {
+                preferences.shortcut(i).map(|t| t.title.clone())
+            } else {
+                None
+            },
             lua: if let HomeWidget::Lua(i) = widget {
                 preferences
                     .lua_widgets
