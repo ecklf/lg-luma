@@ -9,7 +9,7 @@ license = "MIT"
 description = "A remote-first native launcher for rooted LG webOS TVs"
 
 [workspace]
-members = ["vector-geometry", "tools/vector-assets", "tv-helper"]
+members = ["vector-geometry", "tools/vector-assets", "tv-helper", "widget-runtime"]
 resolver = "3"
 
 [features]
@@ -20,6 +20,7 @@ webos = ["dep:libc", "luma-tv-helper/webos"]
 fast-preview = ["dep:jpeg-encoder"]
 
 [dependencies]
+luma-widget-runtime = { path = "widget-runtime" }
 magic-mapper-runtime = "1.4"
 magic-mapper-core = "1"
 miniz_oxide = "0.9"

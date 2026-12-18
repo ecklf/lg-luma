@@ -1,0 +1,306 @@
+use super::*;
+use luma_widget_runtime::{Line, Row as LayoutRow, Span};
+
+pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
+    let start = out.draw.len();
+    let p = &state.preferences;
+    for widget in p.widgets().into_iter().filter(|w| p.has_widget(*w)) {
+        let cell = configured_widget_rect(state, widget, p.widget_position(widget));
+        if let HomeWidget::Lua(i) = widget {
+            let card = state.lua_cards.get(&i);
+            let failed = card.is_some_and(|c| c.failed);
+            let rows = card.map_or(&[][..], |c| &c.rows);
+            if rows.is_empty() {
+                paint(
+                    out,
+                    assets,
+                    cell,
+                    &[
+                        Line::Text(widget_label(state, widget)),
+                        Line::Caption(
+                            p.language
+                                .t(if failed {
+                                    "marketUnavailable"
+                                } else {
+                                    "marketLoading"
+                                })
+                                .into(),
+                        ),
+                    ],
+                    false,
+                    p.language,
+                );
+            } else {
+                out.draw.push(Draw::Clip(Some(cell)));
+                paint(out, assets, cell, rows, failed, p.language);
+                out.draw.push(Draw::Clip(None));
+            }
+            continue;
+        }
+        let rows = state.builtin_cards.rows(state, widget, now, None);
+        let first = out.draw.len();
+        paint(out, assets, cell, &rows, false, p.language);
+        // Focus and actions belong to the launcher, never to untrusted code.
+        if widget.kind() == HomeWidget::Weather {
+            let config = p.weather_settings(widget);
+            if config.location.is_none() {
+                let target = if widget == HomeWidget::Weather {
+                    Target::WeatherConfigure
+                } else {
+                    Target::ConfigureWidget(widget)
+                };
+                let small = config.small || config.style == crate::model::WeatherStyle::OneLine;
+                let mut hit = cell;
+                if !small {
+                    hit.h = if config.style == crate::model::WeatherStyle::Compact {
+                        168.
+                    } else {
+                        268.
+                    };
+                }
+                if state.focus == target && !state.pointer {
+                    if small {
+                        out.border(cell.inset(-5.), 8.6, 2., WHITE);
+                    } else if let Some(Draw::Text(_, r, font, ..)) = out.draw[first..].last() {
+                        let leading = font.size * (font.line_height - 1.).max(0.);
+                        let focus =
+                            Rect::new(r.x, r.y + leading / 2., r.w, (r.h - leading).max(font.size));
+                        out.border(focus.inset(-5.), 8.6, 2., c(0xf0f0f0, 0.95));
+                    }
+                }
+                out.control(target, hit, true);
+            }
+        }
+    }
+    out.fade(start, 1. - state.drawer_progress(), 1.);
+}
+
+pub(super) fn preview(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    style: crate::model::WeatherStyle,
+    rect: Rect,
+) {
+    use crate::model::WeatherStyle;
+    let rows = state.builtin_cards.rows(
+        state,
+        state.active_weather,
+        OffsetDateTime::UNIX_EPOCH,
+        Some(style),
+    );
+    let h = match style {
+        WeatherStyle::OneLine => 36.,
+        WeatherStyle::Compact => 164.,
+        _ => 222.,
+    };
+    let first = out.draw.len();
+    paint(
+        out,
+        assets,
+        Rect::new(0., 0., 1000., 280.),
+        &rows,
+        false,
+        state.preferences.language,
+    );
+    for item in &mut out.draw[first..] {
+        let r = match item {
+            Draw::Text(_, r, font, ..) => {
+                font.size *= 0.5;
+                r
+            }
+            Draw::Image(_, r, ..) | Draw::TintedImage(_, r, ..) => r,
+            _ => continue,
+        };
+        *r = Rect::new(
+            rect.x + 32. + r.x * 0.5,
+            rect.y + (rect.h - h * 0.5) / 2. + r.y * 0.5,
+            r.w * 0.5,
+            r.h * 0.5,
+        );
+    }
+}
+
+fn font(span: &Span, size: f32) -> TextStyle {
+    text(size, span.weight, span.tracking).leading(span.leading)
+}
+
+fn centered_height(assets: &Assets, row: &LayoutRow, width: f32) -> f32 {
+    row.items
+        .iter()
+        .map(|s| {
+            s.height.unwrap_or_else(|| {
+                let style = assets.fit_text(&s.value, font(s, s.size), width);
+                style.size.max(s.min) * s.leading
+            })
+        })
+        .fold(0., f32::max)
+}
+
+fn paint_row(out: &mut Scene, assets: &Assets, cell: Rect, row: &LayoutRow, y: f32) {
+    let mut x = cell.x + row.left;
+    let right = cell.x + cell.w;
+    let mut shrink = 0.;
+    if row.fit {
+        // Shrink a shared baseline together before truncating the last label.
+        let limit = row.items.iter().map(|s| s.size - s.min).fold(0., f32::max);
+        while shrink < limit {
+            let width = row
+                .items
+                .iter()
+                .map(|s| assets.width(&s.value, font(s, (s.size - shrink).max(s.min))) + 2.)
+                .sum::<f32>();
+            if width + row.gap * (row.items.len() - 1) as f32 <= right - x {
+                break;
+            }
+            shrink += 1.;
+        }
+    }
+    for s in &row.items {
+        let top = y + s.offset;
+        let space = right - x;
+        if space < 2. || top >= cell.y + cell.h {
+            break;
+        }
+        let color = match s.color.as_str() {
+            "secondary" => c(0xf5f5f5, s.opacity),
+            "success" => c(0x32d583, s.opacity),
+            "danger" => c(0xf97066, s.opacity),
+            _ => [WHITE[0], WHITE[1], WHITE[2], s.opacity],
+        };
+        let size = (s.size - shrink).max(s.min);
+        let rect = Rect::new(x, top, size, size);
+        let advance = match s.kind.as_str() {
+            "spacer" => size,
+            "icon" => {
+                out.icon(assets, &s.value, rect, color);
+                size
+            }
+            "weather" => {
+                let icons = match s.icons.as_str() {
+                    "breezy" => WeatherIconStyle::Breezy,
+                    "kickstand" => WeatherIconStyle::Kickstand,
+                    "lucide" => WeatherIconStyle::Lucide,
+                    _ => WeatherIconStyle::Kuankuan,
+                };
+                paint_weather_icon(out, assets, icons, &s.value, rect);
+                size
+            }
+            _ => {
+                let width = s.width.unwrap_or(space).min(space);
+                let mut style = font(s, size);
+                let (label, style) = if s.wrap {
+                    while style.size > s.min && assets.lines(&s.value, style, width) > 2 {
+                        style.size = (style.size - 1.).max(s.min);
+                    }
+                    (s.value.clone(), style)
+                } else {
+                    assets.fit_line(&s.value, style, width, if row.fit { size } else { s.min })
+                };
+                let h = s.height.unwrap_or_else(|| {
+                    style.size
+                        * style.line_height
+                        * if s.wrap {
+                            assets.lines(&label, style, width) as f32
+                        } else {
+                            1.
+                        }
+                });
+                let advance = assets.width(&label, style) + if row.fit { 2. } else { 0. };
+                let width = if row.fit { advance.min(width) } else { width };
+                out.text(label, Rect::new(x, top, width, h), style, color, false);
+                advance
+            }
+        };
+        x += advance + row.gap;
+    }
+}
+
+fn paint(out: &mut Scene, assets: &Assets, cell: Rect, rows: &[Line], stale: bool, lang: Language) {
+    if rows.is_empty() {
+        return;
+    }
+    let total = rows
+        .iter()
+        .filter_map(|line| match line {
+            Line::Row(row) if row.center => Some(centered_height(assets, row, cell.w)),
+            _ => None,
+        })
+        .sum::<f32>();
+    let mut centered = cell.y + ((cell.h - total) * 0.5).max(0.);
+    let height = (cell.h - if stale { 20. } else { 0. }) / rows.len() as f32;
+    for (n, line) in rows.iter().enumerate() {
+        let y = cell.y + n as f32 * height;
+        match line {
+            Line::Row(row) => {
+                let top = if row.center {
+                    let top = centered;
+                    centered += centered_height(assets, row, cell.w);
+                    top
+                } else {
+                    row.top.map_or(y, |t| cell.y + t)
+                };
+                paint_row(out, assets, cell, row, top);
+            }
+            Line::Sparkline(values) => {
+                let step = (cell.w - 4.) / (values.len().saturating_sub(1).max(1) as f32);
+                for (i, &v) in values.iter().enumerate() {
+                    let prev = values[i.saturating_sub(1)];
+                    let dots = if i == 0 {
+                        1
+                    } else {
+                        (96 / (values.len() - 1)).max(1)
+                    };
+                    for j in 1..=dots {
+                        let t = j as f32 / dots as f32;
+                        let x = cell.x + (i as f32 - 1. + t) * step;
+                        let y = y + (1. - (prev + (v - prev) * t)) * (height - 4.);
+                        out.shape(Rect::new(x, y, 4., 4.), 2., WHITE);
+                    }
+                }
+            }
+            Line::Progress(fraction) => {
+                let bar = Rect::new(cell.x, y + height / 2. - 4., cell.w, 8.);
+                out.shape(bar, 4., c(0xffffff, 0.25));
+                if *fraction > 0. {
+                    out.shape(Rect::new(bar.x, bar.y, bar.w * fraction, bar.h), 4., WHITE);
+                }
+            }
+            Line::Bars(values) => {
+                let step = cell.w / values.len() as f32;
+                for (i, value) in values.iter().enumerate() {
+                    let h = ((height - 8.) * value).max(1.);
+                    out.shape(
+                        Rect::new(cell.x + i as f32 * step, y + height - 4. - h, step - 4., h),
+                        2.,
+                        WHITE,
+                    );
+                }
+            }
+            Line::Headline(label) | Line::Caption(label) | Line::Text(label) => {
+                let (size, weight, alpha) = match line {
+                    Line::Headline(_) => (48_f32.min(height * 0.78), 600, 1.),
+                    Line::Caption(_) => (18., 400, 0.75),
+                    _ => (24., 500, 1.),
+                };
+                let (label, style) = assets.fit_line(label, text(size, weight, -0.02), cell.w, 14.);
+                out.text(
+                    label,
+                    Rect::new(cell.x, y + (height - size * 1.2) / 2., cell.w, size * 1.2),
+                    style,
+                    c(0xffffff, alpha),
+                    false,
+                );
+            }
+        }
+    }
+    if stale {
+        out.text(
+            lang.t("lastReading"),
+            Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.),
+            text(14., 400, 0.),
+            WHITE,
+            false,
+        );
+    }
+}

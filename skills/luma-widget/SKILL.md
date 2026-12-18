@@ -1,0 +1,49 @@
+---
+name: luma-widget
+description: Create, adapt, or debug Lua 5.4 Home widgets for Luma on LG webOS TVs. Use for Luma Widget SDK v1 scripts, native card layouts, JSON feeds, offline previews, and paired-device installation.
+---
+
+# Author a Luma Home widget
+
+Produce a single importable `.lua` file for the paired-device editor. Work in the
+user's project. The installed skill directory contains the references and examples
+below; resolve links relative to this file.
+
+1. Identify what the viewer needs to see from across the room. Choose one main
+   value, short supporting labels and the smallest useful grid size. Read the
+   [API](references/api.md) and [layout rules](references/layout.md).
+2. To customize a built-in, ask for the file from **Export .lua**
+   in the paired editor. Preserve the `provider` and `instance` unless changing
+   the data source. Otherwise choose a starting point: [offline clock](examples/clock.lua),
+   [three-day forecast](examples/forecast.lua) or [rotating watchlist](examples/watchlist.lua).
+   Adapt it to the request. Keep `name`, `size` and `refresh` constant.
+3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
+   read-only provider when it has the needed data. For external data, read
+   [networking](references/networking.md). Use a supplied JSON sample or a
+   documented response schema. If neither exists, ask for a redacted sample or
+   explicitly label the proposed schema. Never invent a working endpoint.
+4. Write the file. Guard optional fields, empty arrays and division by zero.
+   For unusable feed data, fail with `assert` so Luma can keep the last good
+   result. Use an explicit empty-state card for valid empty results.
+5. Check every return path against the row, text and numeric limits. Supply
+   preview data for normal and empty states. If working in the Luma repository,
+   exercise changed bundled examples with `cargo test -p luma-widget-runtime`.
+   That suite does not automatically test arbitrary new files. Never run
+   imported scripts in unrestricted system Lua.
+6. Deliver the `.lua` file, **Settings · JSON** object, **Sample JSON for preview**
+   and, if needed, **JSON · GET** URL and LAN toggle value separately. If the
+   user asks for paste-only Lua, put setup values in leading Lua comments.
+   Keep credentials and private values out of shared files.
+
+## Preview and install
+
+On the paired device, open **Widgets → Lua widgets → Import .lua**. Select the file,
+fill in settings and sample data, then select **Preview**.
+Preview uses the TV's restricted VM and sample data without fetching the URL.
+Check the output and any errors before saving. Enter the live feed separately,
+select **Save**, then check the native layout on Home. If the grid is full,
+free space and add the installed widget from the grid.
+
+When debugging, distinguish a preview failure (source, settings or sample data)
+from a live-only failure (feed policy, response shape or availability). Report
+which checks actually ran.

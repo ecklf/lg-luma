@@ -251,6 +251,50 @@ fn pairs_once_and_then_changes_settings() {
     assert!(service.devices()[0].verified);
     assert!(!load_devices(&path)[0].verified);
     assert!(body.contains("test failure"));
+    let preview = serde_json::json!({
+        "action": "preview",
+        "source": {"code":include_str!("../skills/luma-widget/examples/forecast.lua"),"url":"https://mirror.invalid/forecast"},
+        "sample":r#"{"daily":{"time":["Mon","Tue","Wed"],"temperature_2m_min":[1,2,3],"temperature_2m_max":[7,8,9]}}"#
+    }).to_string();
+    assert_eq!(post("/api/lua", "", &preview).0, 401);
+    let (code, _, card) = post("/api/lua", &cookie, &preview);
+    assert_eq!(code, 200);
+    assert!(card.contains("1° – 7°"));
+    {
+        let state = crate::state::State::new(crate::model::Preferences {
+            greeting_name: "Mira".into(),
+            ..Default::default()
+        });
+        service.shared.lock().unwrap().catalog.widgets =
+            crate::web_settings::WebWidget::all(&state.preferences);
+        let (status, _, body) = post(
+            "/api/lua",
+            &cookie,
+            r#"{"action":"export","widget":"greeting"}"#,
+        );
+        assert_eq!(status, 200);
+        assert!(!body.contains("Mira"));
+        let export: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(export.as_object().unwrap().len(), 1);
+        let preview =
+            serde_json::json!({"action":"preview","source":{"code":export["code"]},"sample":""});
+        let cookie = cookie.clone();
+        let browser = thread::spawn(move || post("/api/lua", &cookie, &preview.to_string()));
+        let (manifest, reply) = loop {
+            if let Event::LuaSnapshot(manifest, reply) = next_event(&service) {
+                break (manifest, reply);
+            }
+        };
+        assert!(
+            reply
+                .send(crate::widgets::Snapshot::for_script(&state, &manifest))
+                .is_ok()
+        );
+        let (status, _, card) = browser.join().unwrap();
+        assert_eq!(status, 200);
+        assert!(card.contains("Mira"));
+        service.shared.lock().unwrap().catalog.widgets.clear();
+    }
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
     assert_eq!(tv_status, 200);
     assert!(tv_body.contains("test failure"));

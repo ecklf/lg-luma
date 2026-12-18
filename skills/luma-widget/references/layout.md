@@ -1,0 +1,47 @@
+# Native card layout
+
+`ui.card { ... }` or `ui.column { ... }` takes a dense list of lines, stacked vertically.
+One grid row allows 1–3 lines; two allow 1–6. Extra columns add width, not
+lines. Luma divides height equally among lines and fits text to the width.
+
+| Line                                          | Usage                                 |
+| --------------------------------------------- | ------------------------------------- |
+| `ui.text("Kitchen")`                          | Standard label                        |
+| `ui.text("Updated today", {style="caption"})` | Smaller supporting label              |
+| `ui.number(string.format("%.1f°C", temp))`    | Headline, including formatted strings |
+| `ui.progress(0.75)`                           | Fraction from 0 to 1                  |
+| `ui.bars({0.1, 0.6, 1})`                      | 1–32 fractions from 0 to 1            |
+
+Keep text nonblank, single-line and at most 96 characters. Prefer short
+labels over fitting long sentences. Clamp fractions with
+`math.max(0, math.min(1, value))` after checking the denominator and inputs.
+Normalize a flat series explicitly instead of dividing by zero.
+
+`ui.sparkline(values)` uses the same range and count as `ui.bars`. Charts and
+progress are full lines. Use a horizontal row for up to six text, icon or spacer
+items. Rows cannot contain other rows.
+
+```lua
+return ui.column {
+    ui.row {gap=8, ui.icon("market-up", {color=ctx.theme.success}),
+        ui.text("+2.5%", {size=22, weight=550, color="success"})},
+    ui.sparkline({0.2, 0.5, 0.4, 0.9})
+}
+```
+
+- Text options: `size` 10–144, `weight` 100–900, `min` 8–144, `tracking`
+  −0.1–0.2, `leading` 1–2, `opacity` 0–1, `color` (`white`, `secondary`,
+  `danger`, `success`), `width`, `height`, `offset` (vertical), `wrap`.
+  `ctx.theme.text`, `.secondary`, `.success` and `.danger` are color names.
+- `ui.spacer(width)` takes 1–512 logical pixels. `ui.icon(name, options)`
+  accepts `market-up`, `market-down`, `heart`, `grid`, `settings`.
+- `ui.weatherIcon(name, {size=32, icons="kuankuan"})` accepts `sun`, `moon`,
+  `partly-cloudy`, `partly-cloudy-night`, `cloud`, `fog`, `drizzle`, `rain`,
+  `snow`, `storm`. Sets: `kuankuan`, `lucide`, `kickstand`, `breezy`.
+- Row options: `left`, `top`, `gap` (default 8), `fit=true` to shrink text
+  together, `center=true` to center a stack vertically. One cell measures
+  272×128 logical pixels, with 24-pixel gutters. Up to six explicit `top`
+  rows can share a card. Check that they fit the chosen footprint.
+
+Use a 1×1 card for one reading and a 2×1 card for a wider forecast. There is
+no HTML, arbitrary image loading or script-controlled interaction.

@@ -328,11 +328,10 @@ impl Weather {
         home_visible: bool,
         now: i64,
     ) -> (Option<Command>, bool) {
-        self.sync_widget(
-            &preferences.weather_settings(crate::model::HomeWidget::Weather),
-            home_visible,
-            now,
-        )
+        let kind = crate::model::HomeWidget::Weather;
+        let mut config = preferences.weather_settings(kind);
+        config.enabled |= crate::widgets::subscribed(preferences, kind);
+        self.sync_widget(&config, home_visible, now)
     }
 
     pub fn sync_widget(

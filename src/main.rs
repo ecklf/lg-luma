@@ -59,6 +59,7 @@ mod webhook;
 #[cfg(all(feature = "webos", any(target_os = "linux", test)))]
 #[path = "webos-compat.rs"]
 mod webos_compat;
+mod widgets;
 
 #[cfg(test)]
 mod tests;
@@ -909,6 +910,20 @@ fn weather_tick(
         }
     }
     for (index, config) in state.preferences.extra_weather.iter().enumerate() {
+        let subscribed;
+        let config = if !config.enabled
+            && widgets::subscribed(
+                &state.preferences,
+                model::HomeWidget::ExtraWeather(index as u8),
+            ) {
+            subscribed = model::WeatherWidgetSettings {
+                enabled: true,
+                ..config.clone()
+            };
+            &subscribed
+        } else {
+            config
+        };
         if index == extra.len() {
             extra.push(None);
         }
@@ -1173,6 +1188,14 @@ fn run() -> Result<(), String> {
     }
     let weather_cache = weather_service::cache_path(&preferences_path);
     state.weather.cache = weather_service::load_cache(&weather_cache);
+    let initial_time = options
+        .time
+        .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
+    for widget in state.preferences.widgets() {
+        if !matches!(widget, model::HomeWidget::Lua(_)) && state.preferences.has_widget(widget) {
+            state.builtin_cards.rows(&state, widget, initial_time, None);
+        }
+    }
     let mut extra_weather_services = Vec::new();
     let weather_service = weather_service::Service::new(
         weather_service::Client::new(options.weather_test_server.as_deref())?,
@@ -1211,6 +1234,7 @@ fn run() -> Result<(), String> {
         let now = options
             .time
             .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
+        state.builtin_cards.poll();
         let scene = view::scene(&state, &assets, now);
         let has_glass = scene
             .draw
@@ -1544,12 +1568,20 @@ fn run() -> Result<(), String> {
     let mut inventory_retry: Option<Instant> = None;
     let mut input_refresh = input_refresh::Refresh::default();
     let scripted_input = !options.script.is_empty();
+    let widget_network = !scripted_input
+        && options.screenshot.is_none()
+        && options.frames.is_none()
+        && options.time.is_none()
+        && options.profile_frames.is_none()
+        && options.weather_test_server.is_none()
+        && options.market_test_server.is_none();
     let mut scene = compose(
         &mut state,
         &assets,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
     let mut sleep_at: Option<(Instant, web_access::Grant)> = None;
+    let mut lua_widgets = widgets::Scheduler::default();
     while running {
         let frame_started = Instant::now();
         let now = options
@@ -1895,6 +1927,13 @@ fn run() -> Result<(), String> {
                     let pending = state.apply_web_widget(change);
                     running &= services.apply(pending, &mut state);
                 }
+                web_access::Event::Lua(edit, reply) => {
+                    let result = widgets::edit(&mut state, edit, &preferences_path);
+                    let _ = reply.send(result);
+                }
+                web_access::Event::LuaSnapshot(manifest, reply) => {
+                    let _ = reply.send(widgets::Snapshot::for_script(&state, &manifest));
+                }
                 web_access::Event::Pairing(..) => {}
             }
         }
@@ -2107,6 +2146,7 @@ fn run() -> Result<(), String> {
         if visible {
             state.dirty |= state.stock_search.tick(market_service.search.as_ref());
         }
+        state.dirty |= state.builtin_cards.poll();
         state.dirty |= state.markets.tick(
             &market_service,
             &state.preferences,
@@ -2114,6 +2154,7 @@ fn run() -> Result<(), String> {
             visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
+        state.dirty |= lua_widgets.tick(&mut state, now, visible, widget_network);
         if std::mem::take(&mut state.update_check_requested) {
             if let Some(version) = &options.test_update_version {
                 state.update_response(Ok(

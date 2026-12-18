@@ -145,7 +145,7 @@ impl Key {
         })
     }
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Quote {
     pub price: f64,
     pub currency: String,
@@ -441,7 +441,9 @@ impl Markets {
             .filter(|kind| matches!(kind.kind(), HomeWidget::Crypto | HomeWidget::Stocks))
         {
             let config = settings(preferences, kind);
-            let key = config.enabled.then(|| Key::new(kind, config)).flatten();
+            let key = (config.enabled || crate::widgets::subscribed(preferences, kind))
+                .then(|| Key::new(kind, config))
+                .flatten();
             let slot = &mut self.slots[index(kind)];
             if slot.key != key {
                 slot.key = key;

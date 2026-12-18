@@ -342,6 +342,8 @@ pub struct State {
     pub extra_weather: Vec<weather::Weather>,
     pub stock_search: crate::markets::StockSearch,
     pub markets: crate::markets::Markets,
+    pub lua_cards: crate::widgets::Cards,
+    pub builtin_cards: crate::widgets::Builtins,
     pub page: Page,
     pub focus: Target,
     pub inventory: Inventory,
@@ -463,6 +465,8 @@ impl State {
             panel_started: None,
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
+            lua_cards: Default::default(),
+            builtin_cards: Default::default(),
             stock_search: Default::default(),
             active_weather: HomeWidget::Weather,
             widget_position_cell: 0,
@@ -1746,9 +1750,10 @@ impl State {
             cell,
             restore: self.focus.clone(),
         });
-        self.focus = HomeWidget::ALL
-            .into_iter()
-            .find_map(|kind| self.preferences.available_widget(kind))
+        self.focus = self
+            .preferences
+            .addable_widgets()
+            .next()
             .map_or(Target::CloseDialog, Target::AddWidget);
         self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
     }
@@ -4234,7 +4239,11 @@ impl State {
                     .and_then(|position| self.preferences.widget_at(position))
                 {
                     self.overlay = Some(Overlay::WidgetOptions { cell });
-                    self.focus = Target::ConfigureWidget(widget);
+                    self.focus = if matches!(widget, HomeWidget::Lua(_)) {
+                        Target::MoveWidget(widget)
+                    } else {
+                        Target::ConfigureWidget(widget)
+                    };
                 } else {
                     self.open_widget_catalog(cell);
                 }
@@ -4283,6 +4292,9 @@ impl State {
                 }
             }
             Target::ConfigureWidget(widget) => {
+                if matches!(widget, HomeWidget::Lua(_)) {
+                    return vec![];
+                }
                 self.stock_search = Default::default();
                 if self.page != Page::Settings {
                     self.open(2);

@@ -357,6 +357,7 @@ pub enum HomeWidget {
     ExtraWeather(u8),
     ExtraCrypto(u8),
     ExtraStocks(u8),
+    Lua(u8),
 }
 
 impl HomeWidget {
@@ -376,6 +377,7 @@ impl HomeWidget {
             Self::Greeting => (4, 1),
             Self::Weather => (2, 2),
             Self::Crypto | Self::Stocks => (1, 1),
+            Self::Lua(_) => (1, 1),
             _ => unreachable!(),
         }
     }
@@ -386,6 +388,7 @@ impl HomeWidget {
             Self::Greeting => "greeting",
             Self::Crypto => "crypto",
             Self::Stocks => "stocks",
+            Self::Lua(_) => "luaWidgets",
             _ => unreachable!(),
         }
     }
@@ -397,6 +400,7 @@ impl HomeWidget {
                 Self::Weather => 0,
                 Self::Crypto => 0,
                 Self::Stocks => 1,
+                Self::Lua(_) => 0,
                 _ => unreachable!(),
             },
             row: match self.kind() {
@@ -485,6 +489,8 @@ impl WidgetPosition {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub lua_widgets: std::collections::BTreeMap<u8, crate::widgets::Installed>,
     pub extra_crypto: Vec<crate::markets::Settings>,
     pub extra_stocks: Vec<crate::markets::Settings>,
     pub extra_weather: Vec<WeatherWidgetSettings>,
@@ -570,6 +576,7 @@ impl Default for Preferences {
         Self {
             extra_crypto: vec![],
             extra_stocks: vec![],
+            lua_widgets: Default::default(),
             extra_weather: vec![],
             weather_style: WeatherStyle::default(),
             crypto: crate::markets::Settings::default(),
@@ -668,7 +675,20 @@ impl Preferences {
             .chain((0..self.extra_crypto.len()).map(|i| HomeWidget::ExtraCrypto(i as u8)))
             .chain((0..self.extra_stocks.len()).map(|i| HomeWidget::ExtraStocks(i as u8)))
             .chain((0..self.extra_weather.len()).map(|i| HomeWidget::ExtraWeather(i as u8)))
+            .chain(self.lua_widgets.keys().copied().map(HomeWidget::Lua))
             .collect()
+    }
+
+    pub fn addable_widgets(&self) -> impl Iterator<Item = HomeWidget> + '_ {
+        HomeWidget::ALL
+            .into_iter()
+            .filter_map(|kind| self.available_widget(kind))
+            .chain(
+                self.lua_widgets
+                    .iter()
+                    .filter(|(_, s)| !s.enabled)
+                    .map(|(&i, _)| HomeWidget::Lua(i)),
+            )
     }
 
     pub fn weather_settings(&self, widget: HomeWidget) -> WeatherWidgetSettings {
@@ -744,6 +764,11 @@ impl Preferences {
     }
 
     pub fn widget_span(&self, widget: HomeWidget) -> (u8, u8) {
+        if let HomeWidget::Lua(i) = widget
+            && let Some(s) = self.lua_widgets.get(&i)
+        {
+            return (s.manifest.width, s.manifest.height);
+        }
         if widget.kind() == HomeWidget::Weather {
             let config = self.weather_settings(widget);
             if config.small {
@@ -759,7 +784,7 @@ impl Preferences {
     }
 
     pub fn widget_fits(&self, widget: HomeWidget, position: WidgetPosition) -> bool {
-        if widget.kind() != HomeWidget::Weather {
+        if widget.kind() != HomeWidget::Weather && !matches!(widget, HomeWidget::Lua(_)) {
             return position.fits(widget);
         }
         let (w, h) = self.widget_span(widget);
@@ -820,6 +845,10 @@ impl Preferences {
             HomeWidget::Weather => self.weather_position,
             HomeWidget::Crypto => self.crypto.position,
             HomeWidget::Stocks => self.stocks.position,
+            HomeWidget::Lua(i) => self
+                .lua_widgets
+                .get(&i)
+                .map_or_else(WidgetPosition::default, |s| s.position),
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].position,
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].position,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].position,
@@ -832,6 +861,7 @@ impl Preferences {
             HomeWidget::Weather => self.show_weather,
             HomeWidget::Crypto => self.crypto.enabled,
             HomeWidget::Stocks => self.stocks.enabled,
+            HomeWidget::Lua(i) => self.lua_widgets.get(&i).is_some_and(|s| s.enabled),
             HomeWidget::ExtraWeather(i) => self
                 .extra_weather
                 .get(usize::from(i))
@@ -870,6 +900,11 @@ impl Preferences {
             HomeWidget::Weather => self.show_weather = present,
             HomeWidget::Crypto => self.crypto.enabled = present,
             HomeWidget::Stocks => self.stocks.enabled = present,
+            HomeWidget::Lua(i) => {
+                if let Some(s) = self.lua_widgets.get_mut(&i) {
+                    s.enabled = present;
+                }
+            }
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].enabled = present,
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].enabled = present,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].enabled = present,
@@ -917,6 +952,11 @@ impl Preferences {
             HomeWidget::Weather => self.weather_position = position,
             HomeWidget::Crypto => self.crypto.position = position,
             HomeWidget::Stocks => self.stocks.position = position,
+            HomeWidget::Lua(i) => {
+                if let Some(s) = self.lua_widgets.get_mut(&i) {
+                    s.position = position;
+                }
+            }
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].position = position,
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].position = position,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].position = position,
@@ -1056,6 +1096,8 @@ impl Preferences {
         self.extra_crypto.truncate(HOME_GRID_CELLS);
         self.extra_stocks.truncate(HOME_GRID_CELLS);
         self.extra_weather.truncate(HOME_GRID_CELLS);
+        self.lua_widgets
+            .retain(|i, s| *i < crate::widgets::LIMIT && s.valid());
         for config in &mut self.extra_crypto {
             config.sanitize(HomeWidget::Crypto);
         }

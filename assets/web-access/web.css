@@ -2064,6 +2064,79 @@ select {
 .pairing-info-error {
   color: var(--danger);
 }
+.lua-editor {
+  gap: 16px;
+  align-items: stretch;
+}
+.lua-field {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.lua-field .text-field {
+  font: 14px/1.5 monospace;
+  width: 100%;
+  height: auto;
+  text-align: left;
+  max-width: none;
+  resize: vertical;
+}
+.lua-editor details p {
+  user-select: text;
+}
+.lua-editor .tile-actions input[readonly] {
+  flex: 1 1 320px;
+  min-width: 0;
+  user-select: text;
+}
+.lua-preview {
+  display: grid;
+  padding: 18px;
+  border-radius: 16px;
+  background: #101214;
+  overflow-wrap: anywhere;
+  gap: 8px;
+}
+.lua-number {
+  font-size: 2rem;
+  font-weight: 600;
+}
+.lua-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lua-success {
+  color: #32d583;
+}
+.lua-danger {
+  color: #f97066;
+}
+.lua-editor select {
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--glass);
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  padding: 10px;
+}
+.lua-bars .lua-point {
+  background: transparent;
+  border-top: 3px solid currentColor;
+}
+.lua-bars {
+  display: flex;
+  gap: 4px;
+  height: 48px;
+  align-items: end;
+}
+.lua-bars span {
+  flex: 1;
+  background: currentColor;
+  border-radius: 3px;
+}
 .tv-remote-error {
   margin: 20px 0 0;
   padding: 14px;

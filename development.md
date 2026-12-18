@@ -233,6 +233,27 @@ in both styles, with wider row spacing and scroll padding for the name. Long nam
 to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
 change card sizes or hit regions. The preference is stored as `show_drawer_app_names`.
 
+### Lua Home widgets
+
+See [Widget SDK v1](WIDGETS.md) for the contract and examples. `widget-runtime` embeds
+vendored Lua 5.4 through mlua. It owns the restricted environment, feed policy and row
+validation. `src/widgets.rs` persists up to four slots in preferences, checks edit revisions
+and dispatches visible Home work off SDL. `src/view/widget_layout.rs` consumes only
+validated rows. Greeting, Weather (including style previews), Stocks and Crypto use
+the same sandbox and layout primitives as installed scripts. `assets/widgets/markets.lua`
+is shared between both quote types. `src/widgets/providers.rs` captures provider state,
+formats localized data and caches results by input. A separate bounded queue for bundled
+scripts keeps custom HTTP latency out of built-in rendering. The launcher owns placement,
+weather setup focus and actions. An enabled imported widget subscribes to its source provider
+even if the original card is hidden. A URL-backed widget never activates that provider.
+The paired editor exports only Lua source, using a revision for installed scripts and
+a widget ID for built-ins. Imports stay in the browser until preview or save.
+`/api/lua` uses the existing paired-device authorization and write header. Authoring is
+companion-only; the TV can move, hide and restore installed widgets. Preview uses sample
+JSON or an existing provider snapshot and the companion renders the rows approximately.
+Scripted and capture runs disable custom
+feed requests. Run `cargo test -p luma-widget-runtime` for the offline SDK fixtures.
+
 ### Market price widgets
 
 `crypto` and `stocks` preferences hold `enabled`, `symbol`, `currency`, and `position`.
