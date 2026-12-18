@@ -1,5 +1,11 @@
 # lg-luma
 
+## 3.21.1
+
+### Patch Changes
+
+- cdd2ea0: Reduce the size of the webOS executables with Thumb-2 code generation, size-focused compilation and compressed translations and companion pages.
+
 ## 3.21.0
 
 ### Minor Changes
