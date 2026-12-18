@@ -1,5 +1,21 @@
 # lg-luma
 
+## 4.0.0
+
+### Major Changes
+
+- 93b1e9d: Replace app-style webhook shortcuts with configurable Invoke Endpoint widgets. Old shortcuts are not imported. Recreate them under Settings → Widgets → Add widget → Invoke Endpoint.
+
+  Center the add symbol in empty widget cells and fix the Export .lua dropdown arrow on paired devices.
+
+### Minor Changes
+
+- 84ff4e1: Create, preview and install Lua Home widgets from a paired device. Export built-in or custom widgets as Lua files and import scripts to customize layouts, reuse live readings or connect an optional JSON feed.
+
+### Patch Changes
+
+- 848cbdc: Reduce the IPK size with lossless font compression and indexed vector artwork. Keep editable weather sources available in the repository.
+
 ## 3.21.1
 
 ### Patch Changes
