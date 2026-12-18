@@ -326,7 +326,7 @@ impl Worker<'_> {
                 )),
             }
         }
-        Err(Failure::Other(errors.join("; ")))
+        Err(Failure::Other(errors.join("\n")))
     }
 
     fn connect(&mut self) -> bool {
@@ -500,6 +500,19 @@ impl Session {
         key_path: &Path,
         prompted: &mut dyn FnMut(),
     ) -> Result<Self, Failure> {
+        let mut trace = String::new();
+        match Self::register(endpoint, key_path, prompted, &mut trace) {
+            Err(Failure::Other(error)) => Err(Failure::Other(format!("{trace}{error}"))),
+            result => result,
+        }
+    }
+
+    fn register(
+        endpoint: Endpoint,
+        key_path: &Path,
+        prompted: &mut dyn FnMut(),
+        trace: &mut String,
+    ) -> Result<Self, Failure> {
         let saved = std::fs::read_to_string(key_path).ok();
         let mut payload = serde_json::json!({
             "forcePairing": false,
@@ -538,7 +551,7 @@ impl Session {
         // origins. Only retry an exact origin close before any SSAP reply.
         let mut origin = LocalOrigin::Localhost;
         let mut fallbacks = [LocalOrigin::File, LocalOrigin::Native].into_iter();
-        let mut attempted = vec![origin.label()];
+        trace.push_str(&format!("Origin {}: ", origin.label()));
         let mut control = start(origin)?;
         let mut first_reply = true;
         loop {
@@ -551,15 +564,14 @@ impl Session {
                     {
                         drop(control);
                         origin = next;
-                        attempted.push(origin.label());
+                        trace.push_str(&format!(
+                            "registration read: {error}\nOrigin {}: ",
+                            origin.label()
+                        ));
                         control = start(origin)?;
                         continue;
                     }
-                    return Err(format!(
-                        "registration read: {error} (Origin tried: {})",
-                        attempted.join(", ")
-                    )
-                    .into());
+                    return Err(format!("registration read: {error}").into());
                 }
             };
             first_reply = false;

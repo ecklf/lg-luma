@@ -719,14 +719,16 @@ test('Remote navigation works without video and narrow screens require an explic
   assert.equal(elements.get('preview-panel').hidden, true);
   assert.equal(arrow.disabled, false, 'navigation remains usable with the preview off');
   context.state.settings.tv_remote = true;
+  context.state.runtime = 'Luma 3.21.1 · abcdef1234\nexe: /usr/bin/com.webos.app.home';
   context.state.tvRemote = 'unavailable';
   context.state.tvRemoteError = 'wss://127.0.0.1:3001: connect/upgrade: refused';
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, false);
   assert.match(elements.get('tv-remote-error').textContent, /connect\/upgrade/);
+  assert.match(elements.get('tv-remote-error').textContent, /abcdef1234/);
   context.state.settings.tv_remote = false;
   vm.runInContext('showRemote()', context);
-  assert.equal(elements.get('tv-remote-error').hidden, true);
+  assert.equal(elements.get('tv-remote-error').textContent, context.state.runtime);
   context.previewError = 'Display capture helper failed: permission denied';
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, false);

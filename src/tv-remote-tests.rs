@@ -530,9 +530,10 @@ fn repeated_origin_rejection_is_bounded_and_reports_the_actual_attempts() {
     service.set_enabled(true);
     assert_eq!(next_status(&service), Status::Unavailable);
     let detail = service.diagnostic().unwrap();
-    assert!(detail.contains(&format!("ws://{address}: registration read")));
-    assert!(detail.contains("1008: invalid origin"));
-    assert!(detail.contains("Origin tried: http://localhost, file://, omitted"));
+    assert!(detail.starts_with(&format!("ws://{address}: ")));
+    for origin in ["http://localhost", "file://", "omitted"] {
+        assert!(detail.contains(&format!("Origin {origin}: registration read: Remote interface closed (code 1008: invalid origin)")));
+    }
     assert!(!detail.contains("saved-key"));
     assert_eq!(std::fs::read_to_string(&key).unwrap(), "saved-key");
     let _ = std::fs::remove_file(key);
@@ -542,6 +543,33 @@ fn repeated_origin_rejection_is_bounded_and_reports_the_actual_attempts() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn failed_fallback_upgrade_keeps_the_first_origin_rejection() {
+    let (listener, address, key) = fake_tv();
+    let tv = thread::spawn(move || {
+        let (mut stream, mut reader) = accept(&listener);
+        assert_eq!(receive(&mut reader)["type"], "register");
+        stream.write_all(b"\x88\x10\x03\xf0invalid origin").unwrap();
+        let (mut fallback, _) = listener.accept().unwrap();
+        expect_native_origin(
+            &mut BufReader::new(fallback.try_clone().unwrap()),
+            Some("file://"),
+        );
+        fallback
+            .write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+            .unwrap();
+    });
+    let mut service = Service::at(address, key, true);
+    service.set_enabled(true);
+    assert_eq!(next_status(&service), Status::Unavailable);
+    let detail = service.diagnostic().unwrap();
+    assert!(detail.contains("Origin http://localhost: registration read:"));
+    assert!(detail.contains("1008: invalid origin"));
+    assert!(detail.contains("Origin file://: connect/upgrade:"));
+    assert!(!detail.contains("Origin omitted"));
+    tv.join().unwrap();
 }
 
 #[test]

@@ -1796,16 +1796,20 @@ owner's Allow prompt. Compatibility with the source policy is not proof of succe
 If the gateway closes with `1008: invalid origin` before any registration reply, retry with
 `Origin: file://`, then omit the header as a native WebSocket client if the same rejection
 recurs. Each mode is tried once per loopback transport per connection attempt. Use the accepted
-mode for the pointer socket too. A prompt or denial stops fallback. Registration read errors
-list the modes attempted. When testing a manually installed update with executable Home takeover,
+mode for the pointer socket too. A prompt or denial stops fallback. Connection failures
+report each attempted origin with its result, including when a later upgrade fails.
+When testing a manually installed update with executable Home takeover,
 cold boot the TV so the bind mount picks up the new executable before checking the Allow prompt.
 The user-facing switches are **Remote Access** and **Full Control** on both native and companion
 settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
 top-right information dialog shows a bounded diagnostic with connection/registration/pointer
 stages and attempted local endpoints, plus WebSocket close codes and reasons when provided by
 the TV. Saved client keys and terminal control codes are removed
-before diagnostics reach the page or logs. Diagnostics clear when disabled or connected, and
-only paired requests can fetch them.
+before diagnostics reach the page or logs. Connection errors clear when disabled or connected.
+The paired information dialog also shows the running binary's version and build revision,
+plus executable and preferences paths on a TV using standard storage. Compare these after
+opening Home and TV Inputs to identify which process serves the page. Only paired requests
+can fetch these details.
 
 The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
 the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers

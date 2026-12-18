@@ -333,7 +333,11 @@ function showRemote() {
   }
   // With the TV's remote interface every button works in any app; otherwise inside Luma only.
   const whole = state?.settings.tv_remote && state.tvRemote === 'ready';
-  const diagnostic = [state?.settings.tv_remote ? state.tvRemoteError : null, previewError]
+  const diagnostic = [
+    state?.runtime,
+    state?.settings.tv_remote ? state.tvRemoteError : null,
+    previewError,
+  ]
     .filter(Boolean)
     .join('\n');
   element('tv-remote-error').hidden = !diagnostic;
