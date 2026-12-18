@@ -1205,6 +1205,38 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn slow_piccap_probe_does_not_block_another_remote_read() {
+        let host = preview("slow-probe");
+        let runtime = mapper::connect(&host).unwrap();
+        let lock = guard(&host).unwrap();
+        // The speculative caller has timed out. Its PicCap query is still
+        // outstanding when the user enters Remote for a normal status read.
+        let result = mapper::status(&runtime, runtime.status().unwrap(), lock, |_| {
+            assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
+            false
+        });
+        assert_eq!(result["piccap"], false);
+    }
+
+    #[test]
+    fn settings_preview_leaves_legacy_shortcuts_alone_and_reads_the_live_shortcut() {
+        let host = preview("prefetch");
+        host.put(BUTTON, "red");
+        let script = hook(&helper(&host).unwrap());
+        host.put(HOOK, &script);
+        let deferred = ok(&host, json!({"prefetch":true}));
+        assert!(deferred["status"].is_null());
+        assert_eq!(text(&host, HOOK).unwrap(), Some(script));
+        assert_eq!(saved(&host).unwrap(), "red");
+        assert!(!busy(&host, &format!("{STATE}/daemon.lock")).unwrap());
+        assert_eq!(ok(&host, json!("Status"))["status"]["active"], true);
+        let live = ok(&host, json!({"prefetch":true}));
+        assert_eq!(live["status"]["active"], true);
+        assert_eq!(live["shortcut"], "red");
+        ok(&host, json!("Stop"));
+    }
+
+    #[test]
     fn mapper_recovers_interrupted_upgrade_and_ignores_orphaned_preferences() {
         let host = preview("recover");
         host.put(BUTTON, "red");

@@ -4988,11 +4988,133 @@ fn header_hides_clock_text_only_while_startup_tv_clock_fallback_is_pending() {
 }
 
 #[test]
+fn remote_first_frame_uses_the_settings_status_and_shortcut() {
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW};
+    let mut s = ready();
+    assert_eq!(s.button_mapper_due(), None);
+    s.open(2);
+    assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
+    let job = s.buttons.take(false).unwrap();
+    assert_eq!(s.button_mapper_due(), None);
+    s.button_reply(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true},"shortcut":"red"})),
+    );
+    assert_eq!(s.focus, Target::Sidebar(0));
+    s.pointer_focus(Target::Sidebar(REMOTE_SECTION));
+    let frame = scene(&s);
+    assert!(
+        frame
+            .controls
+            .iter()
+            .any(|c| c.target == Target::Setting(REMOTE_SHORTCUT_ROW))
+    );
+    assert!(
+        frame
+            .draw
+            .iter()
+            .any(|d| matches!(d, crate::renderer::Draw::Text(t, ..) if t == "Map button"))
+    );
+    assert!(!frame.draw.iter().any(|d| matches!(d, crate::renderer::Draw::Text(t, ..) if t == s.preferences.language.t("pleaseWait"))));
+    assert_eq!(s.shortcut, "red");
+    assert_eq!(s.button_mapper_due(), None);
+    assert_eq!(s.shortcut_due(), None);
+    s.navigate(Direction::Right);
+    assert_eq!(s.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+}
+
+#[test]
+fn remote_prefetch_reuses_pending_work_and_ignores_late_replies() {
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW};
+    let mut s = ready();
+    s.open(2);
+    s.button_mapper_due().unwrap();
+    let old = s.buttons.take(false).unwrap();
+    assert!(old.prefetch);
+    s.open(0);
+    s.open(2);
+    s.button_mapper_due().unwrap();
+    let fresh = s.buttons.take(false).unwrap();
+    s.button_reply(
+        old,
+        Ok(json!({"status":{"installed":true,"active":true},"shortcut":"red"})),
+    );
+    assert_eq!(s.shortcut, "unknown");
+    s.pointer_focus(Target::Sidebar(REMOTE_SECTION));
+    s.navigate(Direction::Right);
+    assert!(s.button_mapper_due().is_none());
+    s.button_reply(
+        fresh,
+        Ok(json!({"status":{"installed":true,"active":true},"shortcut":"blue"})),
+    );
+    assert_eq!(s.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+    assert_eq!(s.shortcut, "blue");
+    s.pointer_focus(Target::Sidebar(0));
+    s.button_mapper_due().unwrap();
+    let next = s.buttons.take(false).unwrap();
+    s.button_reply(next, Ok(json!({"status":{"conflict":"native"}})));
+    s.pointer_focus(Target::Sidebar(REMOTE_SECTION));
+    assert!(!s.buttons.shortcut_visible());
+    assert_eq!(
+        s.buttons.snapshot(s.preferences.language, &s.inventory)["rows"][0]["title"],
+        "Check again"
+    );
+}
+
+#[test]
+fn remote_refresh_does_not_keep_an_obsolete_shortcut() {
+    for (value, expected) in [
+        (json!("conflict"), "conflict"),
+        (json!(null), "unknown"),
+        (json!("invalid"), "unknown"),
+    ] {
+        let mut s = ready();
+        s.shortcut = "red".into();
+        s.open(2);
+        s.button_mapper_due().unwrap();
+        let job = s.buttons.take(false).unwrap();
+        s.button_reply(
+            job,
+            Ok(json!({"status":{"installed":true,"active":true},"shortcut":value})),
+        );
+        s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
+        assert_eq!(s.shortcut, expected);
+        assert_eq!(s.shortcut_due().is_some(), expected == "unknown");
+    }
+}
+
+#[test]
+fn remote_read_falls_back_once_on_entry_after_a_failed_or_deferred_prefetch() {
+    for reply in [
+        Err("offline".into()),
+        Err("The TV service timed out".into()),
+        Ok(json!({})),
+    ] {
+        let mut s = ready();
+        s.open(2);
+        s.button_mapper_due().unwrap();
+        let job = s.buttons.take(false).unwrap();
+        assert!(job.prefetch);
+        s.button_reply(job, reply);
+        assert!(s.button_mapper_due().is_none());
+        s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
+        s.button_mapper_due().unwrap();
+        let retry = s.buttons.take(false).unwrap();
+        assert!(!retry.prefetch);
+        s.button_reply(retry, Ok(json!({"status":{"installed":false}})));
+        assert!(s.button_mapper_due().is_none());
+        assert_eq!(
+            s.buttons.snapshot(s.preferences.language, &s.inventory)["rows"][0]["title"],
+            "Set up mapper"
+        );
+    }
+}
+
+#[test]
 fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_running() {
     use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW};
     let mut state = ready();
     state.open(2);
-    assert_eq!(state.button_mapper_due(), None);
     state.pointer_focus(Target::Sidebar(REMOTE_SECTION));
     assert_eq!(state.button_mapper_due(), Some(Effect::ButtonMapper(false)));
     assert_eq!(state.button_mapper_due(), None);

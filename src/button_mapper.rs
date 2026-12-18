@@ -5,6 +5,7 @@ use crate::i18n::Language;
 use luma_tv_helper::shortcut_setting::mapper::Reset;
 use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 pub const MAPPER_BLOCKED: &str =
     "Another remote mapper is active. Check the remote shortcut settings.";
@@ -16,10 +17,12 @@ pub struct Session {
     pending_reset: Option<Reset>,
     pub(crate) feedback: Option<(usize, usize)>,
     revision: u64,
+    prefetch: Option<Instant>,
 }
 
 pub struct Job {
     pub paired: bool,
+    pub prefetch: bool,
     revision: u64,
     pub request: Request,
     /// Confirmed startup file fingerprint. Never sent to the paired device.
@@ -54,6 +57,46 @@ impl Session {
                 .is_some_and(|m| m.installed() && m.running() && m.status["conflict"].is_null())
     }
 
+    pub fn leave(&mut self) {
+        self.model = None;
+        self.prefetch = None;
+    }
+
+    // One speculative read per visit. A failed read waits for Remote to open
+    // instead of retrying every frame on unrelated settings pages.
+    pub fn prepare(&mut self, remote: bool) -> bool {
+        if remote {
+            self.enter_remote();
+        } else if self.prefetch.is_some() {
+            return false;
+        }
+        if self.model.is_some() {
+            return false;
+        }
+        self.open();
+        if !remote {
+            self.prefetch = Some(Instant::now());
+        }
+        true
+    }
+
+    pub fn discard_prefetch(&mut self) {
+        if self.prefetch.is_some() {
+            self.leave();
+        }
+    }
+
+    pub fn enter_remote(&mut self) {
+        // Discard old results before the first frame and before choosing focus.
+        if self
+            .prefetch
+            .take()
+            .is_some_and(|at| at.elapsed() > Duration::from_secs(10))
+        {
+            self.model = None;
+        }
+    }
+
     pub fn open(&mut self) {
         if self.model.as_ref().is_some_and(|m| m.busy) {
             return;
@@ -86,6 +129,9 @@ impl Session {
         self.bump();
         Some(Job {
             paired,
+            prefetch: self.prefetch.is_some()
+                && matches!(request, Request::Status)
+                && startup.is_none(),
             revision: self.revision,
             startup,
             reset,
@@ -100,6 +146,10 @@ impl Session {
         let Some(model) = &mut self.model else {
             return false;
         };
+        if job.prefetch && !reply.as_ref().is_ok_and(|r| r["status"].is_object()) {
+            self.model = None;
+            return false;
+        }
         // Preserve test results and warnings about edits made elsewhere.
         let silent = matches!(
             job.request,
