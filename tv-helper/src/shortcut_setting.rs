@@ -936,6 +936,8 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
 
     #[test]
     fn mapper_snapshot_restart_releases_local_and_shared_pauses() {
+        use std::os::unix::fs::PermissionsExt;
+
         for (name, hook, script) in [
             ("local", MAPPER_HOOK, "#!/bin/sh\n# another mapper\n"),
             (
@@ -946,16 +948,23 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         ] {
             let host = preview(name);
             host.put("/proc/sys/kernel/random/boot_id", "snapshot");
-            host.put("/run/other", "");
+            // Model trusted TV paths even when the test runner uses umask 002.
+            let run = path(&host, "/run");
+            let create_run = || {
+                fs::create_dir(&run).unwrap();
+                fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            create_run();
             host.put(hook, script);
+            fs::set_permissions(path(&host, hook), fs::Permissions::from_mode(0o755)).unwrap();
             let status = || ok(&host, json!("Status"))["status"].clone();
             ok(&host, json!({"startup":status()["startup"]["digest"]}));
             assert_eq!(status()["conflict"], "paused");
             assert_eq!(request(&host, json!("Start"))["ok"], false);
             // Snapshot resume replaces /run but restores the same kernel boot ID.
-            fs::remove_dir_all(path(&host, "/run")).unwrap();
+            fs::remove_dir_all(&run).unwrap();
             assert_eq!(request(&host, json!("Start"))["ok"], false);
-            fs::create_dir(path(&host, "/run")).unwrap();
+            create_run();
             assert!(status()["conflict"].is_null());
             assert_eq!(setting(&host, "status").unwrap(), reply("off"));
             host.put("/tmp/inputhook", "running");
