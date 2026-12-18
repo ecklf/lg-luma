@@ -26,7 +26,7 @@ fn builtin(widget: HomeWidget) -> String {
     }
 }
 
-pub fn copy_source(entry: &crate::web_settings::WebWidget) -> String {
+pub fn export_source(entry: &crate::web_settings::WebWidget) -> String {
     let mut code = builtin(entry.widget);
     if entry.widget.kind() == HomeWidget::Weather {
         code = code.replacen(
@@ -439,7 +439,7 @@ mod tests {
     use crate::{model::Preferences, web_settings::WebWidget, widgets::Installed};
 
     #[test]
-    fn copies_preserve_instance_size_and_provider_when_original_is_hidden() {
+    fn exports_preserve_instance_size_and_provider_when_original_is_hidden() {
         let mut prefs = Preferences::default();
         prefs.extra_weather.push(WeatherWidgetSettings {
             small: true,
@@ -452,7 +452,7 @@ mod tests {
         for widget in prefs.widgets() {
             let entry = entries.iter().find(|e| e.widget == widget).unwrap();
             let source = Source {
-                code: copy_source(entry),
+                code: export_source(entry),
                 ..Default::default()
             };
             let manifest = source.inspect().unwrap();

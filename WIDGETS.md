@@ -29,10 +29,15 @@ your widget. Review the result before saving.
 ## Customize a built-in widget
 
 Greeting, Weather, Stocks and Crypto use this SDK. Under **Widgets → Lua widgets**
-choose **Duplicate as custom widget** and select a source. The editor opens a
-new draft with the original Lua and grid size. Edit the layout, preview and
-save. The copy uses one custom slot. Removing the original from Home keeps its
-configuration and an enabled copy can still receive updates.
+choose **Export .lua** and select a built-in or installed widget. The download
+contains only the script, including any comments you wrote. Feed URL, LAN
+permission, settings and sample JSON are not bundled. You can export even when
+all four custom slots are full.
+
+Edit or share the file, then choose **Import .lua** to open a new draft.
+Review the source, supply settings and any feed URL, preview and save. To
+update an existing widget instead, open it first and import into its editor.
+An imported provider script can still receive updates if the original is hidden.
 
 The manifest field `provider` selects `greeting`, `weather`, `stocks` or
 `crypto`. `instance` defaults to 0 for the first widget, 1 for the second
@@ -41,12 +46,12 @@ an existing snapshot without starting requests. See the [provider fields](skills
 and built-in [greeting](assets/widgets/greeting.lua), [weather](assets/widgets/weather.lua)
 and [market](assets/widgets/markets.lua) sources.
 
-To use a mirror with a Weather copy, enter a full URL like
+To use a mirror with an imported Weather widget, enter a full URL like
 `https://mirror.example.org/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m,weather_code,is_day`.
 Replace the host and coordinates. Preview with
 `{"current":{"temperature_2m":14.2,"weather_code":2,"is_day":1}}`.
-The copy uses the original unit, style and location label. Match the coordinates
-to the label or edit the Lua. The URL replaces the copy's live data source.
+The widget uses the original unit, style and location label. Match the coordinates
+to the label or edit the Lua. The URL replaces the imported widget's live data source.
 Unconfigured originals still use the TV's normal setup action.
 
 ## Data sources

@@ -416,16 +416,36 @@ test('Lua editor previews sample data without saving it or executing browser cod
   assert.equal(editor()[0].children[0].textContent, 'Test');
 });
 
-test('duplicating an extra provider creates an independent Lua draft', async () => {
+test('Lua export downloads source at the slot limit and import opens a clean draft', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
-  context.state.luaLimit = 4;
+  context.state.luaLimit = 1;
   context.state.widgets[1].present = true;
+  context.state.widgets.push({
+    widget: { lua: 0 },
+    lua: { name: 'My Clock', revision: 'abcdefgh' },
+  });
   const requests = [];
+  let download;
+  let blob;
+  context.Blob = Blob;
+  context.URL = {
+    createObjectURL(value) {
+      blob = value;
+      return 'blob:widget';
+    },
+    revokeObjectURL() {},
+  };
+  context.setTimeout = () => {};
+  context.document.body.append = (link) => {
+    link.click = () => {
+      download = link.download;
+    };
+    link.remove = () => {};
+  };
   context.call = async (_, body) => {
     requests.push(structuredClone(body));
-    if (body.action === 'copy')
-      return { source: { code: 'return {}', url: '', settings: '{}', lan: false } };
+    if (body.action === 'export') return { code: 'return {}' };
     if (body.action === 'save') return { widgets: [] };
     return {};
   };
@@ -433,10 +453,51 @@ test('duplicating an extra provider creates an independent Lua draft', async () 
   const picker = editor()[1];
   picker.selectedIndex = 2;
   await picker.listeners.change();
-  assert.deepEqual(requests[1], { action: 'copy', widget: { extra_weather: 0 } });
+  assert.deepEqual(requests[0], { action: 'export', widget: { extra_weather: 0 } });
+  picker.selectedIndex = 3;
+  await picker.listeners.change();
+  assert.deepEqual(requests[1], { action: 'export', revision: 'abcdefgh' });
+  assert.equal(download, 'My-Clock.lua');
+  assert.equal(await blob.text(), 'return {}');
+  context.state.luaLimit = 4;
+  const file = editor()[0].children.find((node) => node.type === 'file');
+  file.isConnected = true;
+  file.files = [blob];
+  await file.listeners.change();
+  assert.equal(requests.at(-1).action, 'examples');
   await editor().at(-1).children.at(-1).listeners.click();
-  assert.equal(requests[2].previous, null);
-  assert.equal(requests[2].source.code, 'return {}');
+  assert.equal(requests.at(-1).previous, null);
+  assert.deepEqual(requests.at(-1).source, {
+    code: 'return {}',
+    url: '',
+    settings: '{}',
+    lan: false,
+  });
+});
+
+test('skill installation command can be copied on HTTPS or selected on local HTTP', async () => {
+  const { context } = widgetHarness();
+  vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+  context.state.luaLimit = 4;
+  const [field, copy] = vm.runInContext('luaEditor()', context).children.at(-1)
+    .children[1].children;
+  let selected = false;
+  field.select = () => {
+    selected = true;
+  };
+  context.navigator = {};
+  await copy.listeners.click();
+  assert.ok(selected);
+  assert.equal(context.document.activeElement, field);
+  let copied;
+  context.navigator.clipboard = {
+    writeText(text) {
+      copied = text;
+    },
+  };
+  context.setTimeout = () => {};
+  await copy.listeners.click();
+  assert.equal(copied, 'npx skills add ecklf/lg-luma --skill luma-widget');
 });
 
 test('one Add picker lists missing widgets and commits the typed widget only on placement', async () => {

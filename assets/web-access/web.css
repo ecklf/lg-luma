@@ -2084,6 +2084,11 @@ select {
 .lua-editor details p {
   user-select: text;
 }
+.lua-editor .tile-actions input[readonly] {
+  flex: 1 1 320px;
+  min-width: 0;
+  user-select: text;
+}
 .lua-preview {
   display: grid;
   padding: 18px;

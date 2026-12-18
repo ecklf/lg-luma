@@ -448,7 +448,8 @@ control the TV without a preview.
 
 ### Build a widget with a coding agent
 
-Install the [Luma widget skill](skills/luma-widget/SKILL.md) on your computer in the project where you want to create widgets:
+Install the [Luma widget skill](skills/luma-widget/SKILL.md) on your computer in the project where you want to create widgets.
+You can copy this command from **Widgets → Lua widgets** on a paired device:
 
 ```sh
 npx skills add ecklf/lg-luma --skill luma-widget
@@ -459,11 +460,11 @@ Ask your agent, for example:
 > Use the luma-widget skill to build a 2×1 forecast widget for my Open-Meteo mirror.
 > Show today's low and high and the next two days. Include sample JSON so I can preview it offline.
 
-On a [paired phone or computer](#device-pairing-web-access), open **Widgets → Lua widgets → Add widget**.
-Open the generated `.lua` file, paste the sample JSON and select **Preview**. For a live feed,
+On a [paired phone or computer](#device-pairing-web-access), open **Widgets → Lua widgets → Import .lua**.
+Choose the generated file, paste the sample JSON and select **Preview**. For a live feed,
 enter the URL under **JSON · GET**, then **Save**. Offline widgets need no URL.
 
-See the [Widget SDK](WIDGETS.md) for the API, feed requirements and examples.
+Use **Export .lua** to share a script or [customize a built-in widget](WIDGETS.md#customize-a-built-in-widget).
 
 ### Control Center and guest Wi-Fi
 

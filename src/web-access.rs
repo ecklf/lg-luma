@@ -1680,8 +1680,9 @@ fn edit_lua(
     #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
     enum Command {
         Examples,
-        Copy {
-            widget: HomeWidget,
+        Export {
+            widget: Option<HomeWidget>,
+            revision: Option<String>,
         },
         Preview {
             source: Source,
@@ -1705,7 +1706,14 @@ fn edit_lua(
         return reload_required(stream, context);
     };
     let edit = match command {
-        Command::Copy { widget } => {
+        Command::Export {
+            widget: None,
+            revision: Some(id),
+        } => Edit::Export(id),
+        Command::Export {
+            widget: Some(widget),
+            revision: None,
+        } if !matches!(widget, HomeWidget::Lua(_)) => {
             let entry = context
                 .shared
                 .lock()
@@ -1725,13 +1733,10 @@ fn edit_lua(
             let Some(entry) = entry else {
                 return reload_required(stream, context);
             };
-            let code = crate::widgets::copy_source(&entry);
-            return json(
-                stream,
-                "200 OK",
-                &serde_json::json!({"source":Source{code,settings:"{}".into(),..Default::default()}}),
-            );
+            let code = crate::widgets::export_source(&entry);
+            return json(stream, "200 OK", &serde_json::json!({"code":code}));
         }
+        Command::Export { .. } => return reload_required(stream, context),
         Command::Examples => {
             return json(
                 stream,

@@ -270,12 +270,14 @@ fn pairs_once_and_then_changes_settings() {
         let (status, _, body) = post(
             "/api/lua",
             &cookie,
-            r#"{"action":"copy","widget":"greeting"}"#,
+            r#"{"action":"export","widget":"greeting"}"#,
         );
         assert_eq!(status, 200);
         assert!(!body.contains("Mira"));
-        let copy: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let preview = serde_json::json!({"action":"preview","source":copy["source"],"sample":""});
+        let export: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(export.as_object().unwrap().len(), 1);
+        let preview =
+            serde_json::json!({"action":"preview","source":{"code":export["code"]},"sample":""});
         let cookie = cookie.clone();
         let browser = thread::spawn(move || post("/api/lua", &cookie, &preview.to_string()));
         let (manifest, reply) = loop {

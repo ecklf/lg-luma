@@ -5,7 +5,7 @@ use crate::{
     state::{Overlay, State, Subpage},
 };
 use luma_widget_runtime::{Line, Manifest, Source};
-pub use providers::{Builtins, Snapshot, copy_source, subscribed};
+pub use providers::{Builtins, Snapshot, export_source, subscribed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -57,6 +57,7 @@ impl From<&Installed> for Summary {
 }
 
 pub enum Edit {
+    Export(String),
     Read(String),
     Save {
         previous: Option<String>,
@@ -78,6 +79,10 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
         let index = find(&revision)?;
         return Ok(json!({"source": prefs.lua_widgets[&index].source}));
     }
+    if let Edit::Export(revision) = edit {
+        let index = find(&revision)?;
+        return Ok(json!({"code": prefs.lua_widgets[&index].source.code}));
+    }
     if matches!(state.subpage, Some(Subpage::WidgetPosition(_)))
         || matches!(
             state.overlay,
@@ -87,7 +92,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
         return Err("Busy");
     }
     let (index, replacement) = match edit {
-        Edit::Read(_) => unreachable!(),
+        Edit::Read(_) | Edit::Export(_) => unreachable!(),
         Edit::Delete(id) => (find(&id)?, None),
         Edit::Save {
             previous,
@@ -281,6 +286,11 @@ mod tests {
         )
         .unwrap();
         assert!(!reply.to_string().contains("mirror.invalid"));
+        let export = edit(&mut state, Edit::Export("12345678".into()), &path).unwrap();
+        assert_eq!(
+            export,
+            json!({"code":include_str!("../skills/luma-widget/examples/forecast.lua")})
+        );
         let mut prefs = crate::storage::load(&path).unwrap();
         let kind = HomeWidget::Lua(0);
         assert!(prefs.has_widget(kind));

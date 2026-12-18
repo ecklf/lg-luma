@@ -2389,6 +2389,45 @@ function marketRows(entry) {
 // returned by the TV with user-supplied sample JSON, not a live feed request.
 let luaDraft;
 
+function downloadLua(name, code) {
+  const link = create('a');
+  link.download = `${name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 64) || 'widget'}.lua`;
+  link.href = URL.createObjectURL(new Blob([code], { type: 'text/plain;charset=utf-8' }));
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function luaSkill(button) {
+  const box = create('div', 'lua-field');
+  const command = create('input', 'text-field');
+  command.readOnly = true;
+  command.dir = 'ltr';
+  command.setAttribute('aria-label', 'luma-widget · Agent Skill');
+  command.value = 'npx skills add ecklf/lg-luma --skill luma-widget';
+  command.addEventListener('click', () => command.select());
+  const copy = button(state.labels.luaCopy, async (b) => {
+    command.focus();
+    command.select();
+    try {
+      await navigator.clipboard.writeText(command.value);
+    } catch {
+      // Local HTTP often lacks navigator.clipboard. Leave the text selected
+      // for manual copying when the older browser command is unavailable.
+      if (!document.execCommand?.('copy')) return;
+    }
+    b.textContent = '✓';
+    setTimeout(() => {
+      b.textContent = state?.labels.luaCopy ?? '';
+    }, 1800);
+  });
+  const actions = create('div', 'tile-actions');
+  actions.append(command, copy);
+  box.append(create('span', 'hint', 'luma-widget · Agent Skill'), actions);
+  return box;
+}
+
 function luaPreview(result) {
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
@@ -2451,42 +2490,65 @@ function luaEditor() {
     return b;
   };
   const actions = create('div', 'tile-actions');
+  const importFile = (target, accept) => {
+    const file = create('input');
+    file.type = 'file';
+    file.accept = '.lua,.txt';
+    file.hidden = true;
+    file.addEventListener('change', async () => {
+      const selected = file.files[0];
+      file.value = '';
+      if (!selected) return;
+      if (selected.size > 32768) return message('Lua > 32 KiB', true);
+      try {
+        const code = await selected.text();
+        if (state && file.isConnected) await accept(code);
+      } catch (error) {
+        if (error instanceof PairingNeeded) startPairing(error.message);
+        else message(error.message, true);
+      }
+    });
+    target.append(
+      file,
+      button(`${l.luaImport} .lua`, () => file.click()),
+    );
+  };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, widget) => {
+    const open = async (revision, code) => {
       const examples = await call('api/lua', { action: 'examples' });
-      const source =
-        revision || widget
-          ? (
-              await call(
-                'api/lua',
-                revision ? { action: 'read', revision } : { action: 'copy', widget },
-              )
-            ).source
-          : { code: examples.clock, settings: '{}', url: '', lan: false };
+      const source = revision
+        ? (await call('api/lua', { action: 'read', revision })).source
+        : { code: code ?? examples.clock, settings: '{}', url: '', lan: false };
       if (!state) return;
       luaDraft = { revision, examples, source, sample: '' };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
-    if (installed.length < state.luaLimit) actions.append(button(l.addWidget, () => open(null)));
-    box.append(actions);
     if (installed.length < state.luaLimit) {
-      const choices = state.widgets.filter(
-        (entry) =>
-          !entry.lua &&
-          (entry.present || entry.weather || entry.market || entry.widget === 'greeting'),
-      );
+      actions.append(button(l.addWidget, () => open(null)));
+      importFile(actions, (code) => open(null, code));
+    }
+    box.append(actions);
+    const choices = state.widgets.filter(
+      (entry) =>
+        entry.lua || entry.present || entry.weather || entry.market || entry.widget === 'greeting',
+    );
+    if (choices.length) {
       const picker = create('select');
-      picker.setAttribute('aria-label', l.luaDuplicate);
-      picker.append(create('option', '', l.luaDuplicate));
-      for (const entry of choices) picker.append(create('option', '', widgetName(entry)));
+      const label = `${l.luaExport} .lua`;
+      picker.setAttribute('aria-label', label);
+      picker.append(create('option', '', label));
+      for (const entry of choices)
+        picker.append(create('option', '', widgetName(entry) + (entry.lua ? ' · Lua' : '')));
       picker.addEventListener('change', async () => {
         const entry = choices[picker.selectedIndex - 1];
         if (!entry) return;
         picker.disabled = true;
         try {
-          await open(null, entry.widget);
+          const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
+          const { code } = await call('api/lua', { action: 'export', ...target });
+          downloadLua(widgetName(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
           else message(error.message, true);
@@ -2497,6 +2559,7 @@ function luaEditor() {
       });
       box.append(picker);
     }
+    box.append(luaSkill(button));
     return box;
   }
   const draft = luaDraft;
@@ -2518,21 +2581,10 @@ function luaEditor() {
   };
   box.append(create('p', 'hint', l.luaHint));
   const templates = create('div', 'tile-actions');
-  const file = create('input');
-  file.type = 'file';
-  file.accept = '.lua,.txt';
-  file.hidden = true;
-  file.addEventListener('change', async () => {
-    const selected = file.files[0];
-    if (!selected) return;
-    if (selected.size > 32768) return message('Lua > 32 KiB', true);
-    source.code = await selected.text();
+  importFile(templates, (code) => {
+    source.code = code;
     if (luaDraft === draft) render();
   });
-  templates.append(
-    file,
-    button(`${l.open} .lua`, () => file.click()),
-  );
   if (!revision) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
@@ -2563,7 +2615,11 @@ function luaEditor() {
   }
   box.append(templates);
   const help = create('details');
-  help.append(create('summary', '', 'Lua SDK · AI'), create('p', 'hint', examples.sdk));
+  help.append(
+    create('summary', '', 'Lua SDK · AI'),
+    luaSkill(button),
+    create('p', 'hint', examples.sdk),
+  );
   box.append(help);
   field('Lua 5.4', source, 'code', 12);
   field(`${l.settings} · JSON`, source, 'settings', 2);

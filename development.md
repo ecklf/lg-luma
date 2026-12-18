@@ -244,8 +244,10 @@ the same sandbox and layout primitives as installed scripts. `assets/widgets/mar
 is shared between both quote types. `src/widgets/providers.rs` captures provider state,
 formats localized data and caches results by input. A separate bounded queue for bundled
 scripts keeps custom HTTP latency out of built-in rendering. The launcher owns placement,
-weather setup focus and actions. An enabled local copy subscribes to its source provider
-even if the original card is hidden. A URL-backed copy never activates that provider.
+weather setup focus and actions. An enabled imported widget subscribes to its source provider
+even if the original card is hidden. A URL-backed widget never activates that provider.
+The paired editor exports only Lua source, using a revision for installed scripts and
+a widget ID for built-ins. Imports stay in the browser until preview or save.
 `/api/lua` uses the existing paired-device authorization and write header. Authoring is
 companion-only; the TV can move, hide and restore installed widgets. Preview uses sample
 JSON or an existing provider snapshot and the companion renders the rows approximately.

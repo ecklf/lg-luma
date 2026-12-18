@@ -12,7 +12,7 @@ below; resolve links relative to this file.
 1. Identify what the viewer needs to see from across the room. Choose one main
    value, short supporting labels and the smallest useful grid size. Read the
    [API](references/api.md) and [layout rules](references/layout.md).
-2. To customize a built-in, ask for the Lua from **Duplicate as custom widget**
+2. To customize a built-in, ask for the file from **Export .lua**
    in the paired editor. Preserve the `provider` and `instance` unless changing
    the data source. Otherwise choose a starting point: [offline clock](examples/clock.lua),
    [three-day forecast](examples/forecast.lua) or [rotating watchlist](examples/watchlist.lua).
@@ -37,8 +37,8 @@ below; resolve links relative to this file.
 
 ## Preview and install
 
-On the paired device, open **Widgets → Lua widgets → Add widget**. Open the file
-or paste the source, fill in settings and sample data, then select **Preview**.
+On the paired device, open **Widgets → Lua widgets → Import .lua**. Select the file,
+fill in settings and sample data, then select **Preview**.
 Preview uses the TV's restricted VM and sample data without fetching the URL.
 Check the output and any errors before saving. Enter the live feed separately,
 select **Save**, then check the native layout on Home. If the grid is full,
