@@ -233,6 +233,17 @@ in both styles, with wider row spacing and scroll padding for the name. Long nam
 to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
 change card sizes or hit regions. The preference is stored as `show_drawer_app_names`.
 
+### Lua Home widgets
+
+See [Widget SDK v1](WIDGETS.md) for the contract and examples. `widget-runtime` embeds
+vendored Lua 5.4 through mlua. It owns the restricted environment, feed policy and row
+validation. `src/widgets.rs` persists up to four slots in preferences, checks edit revisions
+and dispatches visible Home work off SDL. `src/view.rs` consumes only validated rows.
+`/api/lua` uses the existing paired-device authorization and write header. Authoring is
+companion-only; the TV can move, hide and restore installed widgets. Preview uses sample
+JSON and the companion renders the rows approximately. Scripted and capture runs disable
+feed requests. Run `cargo test -p luma-widget-runtime` for the offline SDK fixtures.
+
 ### Market price widgets
 
 `crypto` and `stocks` preferences hold `enabled`, `symbol`, `currency`, and `position`.

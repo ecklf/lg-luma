@@ -197,6 +197,9 @@ function harness(confirm = () => true) {
     append(...children) {
       this.children.push(...children);
     },
+    prepend(...children) {
+      this.children.unshift(...children);
+    },
     replaceChildren(...children) {
       this.children = children;
     },
@@ -382,6 +385,36 @@ function widgetHarness() {
   );
   return { context, calls, grid: () => vm.runInContext('widgetGrid()', context).children };
 }
+
+test('Lua editor previews sample data without saving it or executing browser code', async () => {
+  const { context } = widgetHarness();
+  vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+  context.state.luaLimit = 4;
+  const requests = [];
+  context.call = async (route, body) => {
+    requests.push({ route, ...structuredClone(body) });
+    if (body.action === 'examples') return { clock: 'return {}' };
+    if (body.action === 'preview') {
+      return { manifest: { name: 'Test', width: 1, height: 1 }, rows: [{ text: '<img>' }] };
+    }
+    return { widgets: [{ lua: { name: 'Test', revision: 'abcdefgh' } }] };
+  };
+  const editor = () => vm.runInContext('luaEditor()', context).children;
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const sample = fields.at(-3).children[0];
+  sample.value = '{"lights":3}';
+  sample.listeners.input();
+  const [preview, , save] = fields.at(-1).children;
+  await preview.listeners.click();
+  assert.equal(fields.at(-2).children[0].children[1].textContent, '<img>');
+  assert.equal(requests[1].sample, sample.value);
+  await save.listeners.click();
+  assert.equal(requests[2].action, 'save');
+  assert.equal(requests[2].source.code, 'return {}');
+  assert.equal(requests[2].sample, undefined);
+  assert.equal(editor()[0].children[0].textContent, 'Test');
+});
 
 test('one Add picker lists missing widgets and commits the typed widget only on placement', async () => {
   const { context, calls, grid } = widgetHarness();

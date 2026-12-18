@@ -1628,7 +1628,7 @@ fn home_widget_rect(widget: HomeWidget, position: WidgetPosition) -> Rect {
 }
 
 fn configured_widget_rect(state: &State, widget: HomeWidget, position: WidgetPosition) -> Rect {
-    if widget.kind() != HomeWidget::Weather {
+    if widget.kind() != HomeWidget::Weather && !matches!(widget, HomeWidget::Lua(_)) {
         return home_widget_rect(widget, position);
     }
     let (width, height) = state.preferences.widget_span(widget);
@@ -1647,6 +1647,10 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
     for widget in state.preferences.widgets() {
         let cell = configured_widget_rect(state, widget, state.preferences.widget_position(widget));
         if !state.preferences.has_widget(widget) {
+            continue;
+        }
+        if let HomeWidget::Lua(i) = widget {
+            lua_widget(out, state, assets, i, cell);
             continue;
         }
         if matches!(widget.kind(), HomeWidget::Crypto | HomeWidget::Stocks) {
@@ -1756,6 +1760,76 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
         );
     }
     out.fade(start, 1. - state.drawer_progress(), 1.);
+}
+
+fn lua_widget(out: &mut Scene, state: &State, assets: &Assets, index: u8, cell: Rect) {
+    use luma_widget_runtime::Line;
+    let lang = state.preferences.language;
+    let card = state.lua_cards.get(&index);
+    let failed = card.is_some_and(|c| c.failed);
+    let placeholder = [
+        Line::Text(widget_label(state, HomeWidget::Lua(index))),
+        Line::Caption(
+            lang.t(if failed {
+                "marketUnavailable"
+            } else {
+                "marketLoading"
+            })
+            .into(),
+        ),
+    ];
+    let rows = card
+        .filter(|c| !c.rows.is_empty())
+        .map_or(&placeholder[..], |c| c.rows.as_slice());
+    let stale = failed && card.is_some_and(|c| !c.rows.is_empty());
+    let height = (cell.h - if stale { 20. } else { 0. }) / rows.len() as f32;
+    for (n, line) in rows.iter().enumerate() {
+        let y = cell.y + n as f32 * height;
+        match line {
+            Line::Progress(fraction) => {
+                let bar = Rect::new(cell.x, y + height / 2. - 4., cell.w, 8.);
+                out.shape(bar, 4., c(0xffffff, 0.25));
+                if *fraction > 0. {
+                    out.shape(Rect::new(bar.x, bar.y, bar.w * fraction, bar.h), 4., WHITE);
+                }
+            }
+            Line::Bars(values) => {
+                let step = cell.w / values.len() as f32;
+                for (i, value) in values.iter().enumerate() {
+                    let h = ((height - 8.) * value).max(1.);
+                    out.shape(
+                        Rect::new(cell.x + i as f32 * step, y + height - 4. - h, step - 4., h),
+                        2.,
+                        WHITE,
+                    );
+                }
+            }
+            Line::Headline(label) | Line::Caption(label) | Line::Text(label) => {
+                let (size, weight, alpha) = match line {
+                    Line::Headline(_) => (48_f32.min(height * 0.78), 600, 1.),
+                    Line::Caption(_) => (18., 400, 0.75),
+                    _ => (24., 500, 1.),
+                };
+                let (label, style) = assets.fit_line(label, text(size, weight, -0.02), cell.w, 14.);
+                out.text(
+                    label,
+                    Rect::new(cell.x, y + (height - size * 1.2) / 2., cell.w, size * 1.2),
+                    style,
+                    c(0xffffff, alpha),
+                    false,
+                );
+            }
+        }
+    }
+    if stale {
+        out.text(
+            lang.t("lastReading"),
+            Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.),
+            text(14., 400, 0.),
+            WHITE,
+            false,
+        );
+    }
 }
 
 fn market_widget(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWidget, cell: Rect) {
@@ -4350,6 +4424,11 @@ fn widget_preview_top(_state: &State) -> f32 {
 
 fn widget_label(state: &State, widget: HomeWidget) -> String {
     let detail = match widget.kind() {
+        HomeWidget::Lua(i) => state
+            .preferences
+            .lua_widgets
+            .get(&i)
+            .map(|w| w.manifest.name.clone()),
         HomeWidget::Weather => state
             .preferences
             .weather_settings(widget)
@@ -4439,9 +4518,7 @@ fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<H
             );
             out.ring(rect, 8.);
             if state.preferences.widget_at(position).is_none()
-                && HomeWidget::ALL
-                    .into_iter()
-                    .any(|widget| state.preferences.available_widget(widget).is_some())
+                && state.preferences.addable_widgets().next().is_some()
             {
                 out.text(
                     "+",
@@ -5103,17 +5180,14 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         WidgetPosition::from_cell(cell).and_then(|position| state.preferences.widget_at(position));
     let mut actions = Vec::new();
     if catalog {
-        for widget in HomeWidget::ALL
-            .into_iter()
-            .filter_map(|widget| state.preferences.available_widget(widget))
-        {
+        for widget in state.preferences.addable_widgets() {
             actions.push((Target::AddWidget(widget), widget.key(), "grid"));
         }
     } else if let Some(widget) = widget {
-        actions.extend([
-            (Target::ConfigureWidget(widget), "configure", "settings"),
-            (Target::MoveWidget(widget), "move", "left"),
-        ]);
+        if !matches!(widget, HomeWidget::Lua(_)) {
+            actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
+        }
+        actions.push((Target::MoveWidget(widget), "move", "left"));
         if widget.kind() == HomeWidget::Weather {
             actions.push((Target::WeatherSize, "widgetSize", "grid"));
         }
@@ -5197,7 +5271,9 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
                 c(0xffffff, if focused { 0.96 } else { 0.10 })
             },
         );
-        let label = if target == Target::WeatherSize {
+        let label = if let Target::AddWidget(widget @ HomeWidget::Lua(_)) = &target {
+            widget_label(state, *widget)
+        } else if target == Target::WeatherSize {
             format!(
                 "{} · {}",
                 language.t(key),

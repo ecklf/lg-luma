@@ -1,0 +1,273 @@
+//! Persistent Lua widget slots and off-thread refresh. One outstanding job per slot.
+use crate::{
+    model::{HOME_GRID_CELLS, HomeWidget, Preferences, WidgetPosition},
+    state::{Overlay, State, Subpage},
+};
+use luma_widget_runtime::{Line, Manifest, Source};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+use time::OffsetDateTime;
+
+pub const LIMIT: u8 = 4;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Installed {
+    pub revision: String,
+    pub manifest: Manifest,
+    pub source: Source,
+    pub enabled: bool,
+    pub position: WidgetPosition,
+}
+
+impl Installed {
+    pub fn valid(&self) -> bool {
+        let m = &self.manifest;
+        self.source.bounded()
+            && self.revision.len() == 8
+            && (1..=4).contains(&m.width)
+            && (1..=2).contains(&m.height)
+            && (60..=86400).contains(&m.refresh)
+            && (1..=28).contains(&m.name.chars().count())
+            && !m.name.contains(char::is_control)
+    }
+}
+
+// Regular settings snapshots never carry source, endpoint query strings or sample data.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Summary {
+    name: String,
+    revision: String,
+}
+
+impl From<&Installed> for Summary {
+    fn from(s: &Installed) -> Self {
+        Self {
+            name: s.manifest.name.clone(),
+            revision: s.revision.clone(),
+        }
+    }
+}
+
+pub enum Edit {
+    Read(String),
+    Save {
+        previous: Option<String>,
+        widget: Box<Installed>,
+    },
+    Delete(String),
+}
+
+pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'static str> {
+    let prefs = &mut state.preferences;
+    let find = |revision: &str| {
+        prefs
+            .lua_widgets
+            .iter()
+            .find_map(|(&i, w)| (w.revision == revision).then_some(i))
+            .ok_or("Reload the page.")
+    };
+    if let Edit::Read(revision) = edit {
+        let index = find(&revision)?;
+        return Ok(json!({"source": prefs.lua_widgets[&index].source}));
+    }
+    if matches!(state.subpage, Some(Subpage::WidgetPosition(_)))
+        || matches!(
+            state.overlay,
+            Some(Overlay::WidgetOptions { .. } | Overlay::WidgetCatalog { .. })
+        )
+    {
+        return Err("Busy");
+    }
+    let (index, replacement) = match edit {
+        Edit::Read(_) => unreachable!(),
+        Edit::Delete(id) => (find(&id)?, None),
+        Edit::Save {
+            previous,
+            mut widget,
+        } => {
+            let i = if let Some(id) = previous {
+                let i = find(&id)?;
+                let old = &prefs.lua_widgets[&i];
+                widget.position = old.position;
+                widget.enabled = old.enabled;
+                i
+            } else {
+                (0..LIMIT)
+                    .find(|i| !prefs.lua_widgets.contains_key(i))
+                    .ok_or("Reload the page.")?
+            };
+            (i, Some(*widget))
+        }
+    };
+    let mut next = prefs.clone();
+    if let Some(widget) = replacement {
+        let kind = HomeWidget::Lua(index);
+        let position = widget.position;
+        next.lua_widgets.insert(index, widget);
+        if !next.can_place_widget(kind, position) {
+            if let Some(free) = (0..HOME_GRID_CELLS)
+                .filter_map(WidgetPosition::from_cell)
+                .find(|p| next.can_place_widget(kind, *p))
+            {
+                next.place_widget(kind, free);
+            } else {
+                next.set_widget_present(kind, false);
+            }
+        }
+    } else {
+        next.lua_widgets.remove(&index);
+    }
+    crate::storage::save(path, &next).map_err(|_| "Could not save settings.")?;
+    *prefs = next;
+    state.lua_cards.remove(&index);
+    state.dirty = true;
+    Ok(json!({"widgets": crate::web_settings::WebWidget::all(prefs)}))
+}
+
+pub fn clock(now: OffsetDateTime) -> Value {
+    json!({"unix":now.unix_timestamp(),"year":now.year(),"month":u8::from(now.month()),"day":now.day(),
+        "weekday":now.weekday().number_from_monday(),"hour":now.hour(),"minute":now.minute()})
+}
+
+#[derive(Default)]
+pub struct Card {
+    pub rows: Vec<Line>,
+    pub failed: bool,
+}
+pub type Cards = BTreeMap<u8, Card>;
+
+struct Job {
+    revision: String,
+    next: Instant,
+    result: Option<mpsc::Receiver<Option<Vec<Line>>>>,
+}
+
+#[derive(Default)]
+pub struct Scheduler {
+    jobs: BTreeMap<u8, Job>,
+}
+
+impl Scheduler {
+    pub fn tick(
+        &mut self,
+        prefs: &Preferences,
+        cards: &mut Cards,
+        now: OffsetDateTime,
+        visible: bool,
+        network: bool,
+    ) -> bool {
+        let mut dirty = false;
+        let at = Instant::now();
+        self.jobs.retain(|i, job| {
+            let current = prefs
+                .lua_widgets
+                .get(i)
+                .is_some_and(|s| s.revision == job.revision);
+            if !current {
+                cards.remove(i);
+            }
+            current
+        });
+        for (&i, installed) in &prefs.lua_widgets {
+            let job = self.jobs.entry(i).or_insert_with(|| Job {
+                revision: installed.revision.clone(),
+                next: at,
+                result: None,
+            });
+            if let Some(receiver) = &job.result {
+                let rows = match receiver.try_recv() {
+                    Ok(result) => result,
+                    Err(mpsc::TryRecvError::Disconnected) => None,
+                    Err(mpsc::TryRecvError::Empty) => continue,
+                };
+                job.result = None;
+                let card = cards.entry(i).or_default();
+                card.failed = rows.is_none();
+                if let Some(rows) = rows {
+                    card.rows = rows;
+                }
+                dirty = true;
+            }
+            if !visible || !installed.enabled || at < job.next {
+                continue;
+            }
+            let script = installed.clone();
+            let (send, receive) = mpsc::sync_channel(1);
+            job.result = Some(receive);
+            let refresh = i64::from(script.manifest.refresh);
+            // Offline clocks align to the next minute. Network feeds must wait a
+            // full interval even when installed just before a minute boundary.
+            let delay = if script.source.url.is_empty() {
+                refresh - now.unix_timestamp().rem_euclid(refresh)
+            } else {
+                refresh
+            };
+            job.next = at + Duration::from_secs(delay as u64);
+            let _ = std::thread::Builder::new()
+                .name("luma-widget".into())
+                .spawn(move || {
+                    let source = &script.source;
+                    let rows = (network || source.url.is_empty())
+                        .then(|| luma_widget_runtime::fetch(source).ok())
+                        .flatten()
+                        .and_then(|data| source.run(&clock(now), &data).ok())
+                        .filter(|(manifest, _)| *manifest == script.manifest)
+                        .map(|(_, rows)| rows);
+                    let _ = send.send(rows);
+                });
+        }
+        dirty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_reload_hide_and_uninstall() {
+        let path = std::env::temp_dir().join(format!("luma-lua-{}.json", std::process::id()));
+        let mut state = State::new(Preferences::default());
+        let source = Source {
+            code: include_str!("../skills/luma-widget/examples/forecast.lua").into(),
+            url: "https://mirror.invalid/forecast".into(),
+            ..Source::default()
+        };
+        let widget = Box::new(Installed {
+            revision: "12345678".into(),
+            manifest: source.inspect().unwrap(),
+            source,
+            enabled: true,
+            position: Default::default(),
+        });
+        let reply = edit(
+            &mut state,
+            Edit::Save {
+                previous: None,
+                widget,
+            },
+            &path,
+        )
+        .unwrap();
+        assert!(!reply.to_string().contains("mirror.invalid"));
+        let mut prefs = crate::storage::load(&path).unwrap();
+        let kind = HomeWidget::Lua(0);
+        assert!(prefs.has_widget(kind));
+        let mut right = prefs.widget_position(kind);
+        right.column += 1;
+        assert_eq!(prefs.widget_at(right), Some(kind));
+        prefs.reset_widgets();
+        assert!(!prefs.has_widget(kind));
+        assert!(prefs.addable_widgets().any(|w| w == kind));
+        assert!(edit(&mut state, Edit::Delete("obsolete".into()), &path).is_err());
+        edit(&mut state, Edit::Delete("12345678".into()), &path).unwrap();
+        assert!(crate::storage::load(&path).unwrap().lua_widgets.is_empty());
+        std::fs::remove_file(path).unwrap();
+    }
+}

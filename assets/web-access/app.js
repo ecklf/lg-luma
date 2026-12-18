@@ -2225,6 +2225,7 @@ function widgetKind(widget) {
 
 // "Weather", then "Weather 2", "Weather 3" for further ones, as the TV numbers them.
 function widgetName(entry) {
+  if (entry.lua) return entry.lua.name;
   const l = state.labels;
   const kind = widgetKind(entry.widget);
   const name = { greeting: l.greeting, crypto: l.crypto, stocks: l.stocks }[kind] ?? l.weather;
@@ -2382,6 +2383,204 @@ function marketRows(entry) {
       (value) => send(config.symbol, value),
     ),
   ];
+}
+
+// The browser never executes scripts. Preview is a bounded set of native rows
+// returned by the TV with user-supplied sample JSON, not a live feed request.
+let luaDraft;
+
+function luaPreview(result) {
+  const card = create('div', 'lua-preview');
+  const { name, width, height } = result.manifest;
+  card.append(create('small', 'hint', `${name} · ${width} × ${height}`));
+  for (const row of result.rows) {
+    if ('progress' in row) {
+      const progress = create('progress');
+      progress.value = row.progress;
+      card.append(progress);
+    } else if (row.bars) {
+      const bars = create('div', 'lua-bars');
+      for (const value of row.bars) {
+        const bar = create('span');
+        bar.style.height = `${Math.max(2, value * 100)}%`;
+        bars.append(bar);
+      }
+      card.append(bars);
+    } else {
+      card.append(
+        create(
+          'div',
+          row.headline ? 'lua-number' : row.caption ? 'hint' : '',
+          row.headline ?? row.caption ?? row.text,
+        ),
+      );
+    }
+  }
+  return card;
+}
+
+function luaEditor() {
+  const l = state.labels;
+  const box = create('div', 'row stacked lua-editor');
+  const button = (label, run, variant = '') => {
+    const b = create('button', `pill-button ${variant}`, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await run(b);
+      } catch (error) {
+        if (error instanceof PairingNeeded) startPairing(error.message);
+        else message(error.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    });
+    return b;
+  };
+  const actions = create('div', 'tile-actions');
+  if (!luaDraft) {
+    const installed = state.widgets.filter((entry) => entry.lua);
+    const open = async (revision) => {
+      const examples = await call('api/lua', { action: 'examples' });
+      const source = revision
+        ? (await call('api/lua', { action: 'read', revision })).source
+        : { code: examples.clock, settings: '{}', url: '', lan: false };
+      if (!state) return;
+      luaDraft = { revision, examples, source, sample: '' };
+      render();
+    };
+    for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
+    if (installed.length < state.luaLimit) actions.append(button(l.addWidget, () => open(null)));
+    box.append(actions);
+    return box;
+  }
+  const draft = luaDraft;
+  const { source, examples, revision } = draft;
+  const field = (label, owner, key, rows) => {
+    const wrap = create('label', 'lua-field', label);
+    const input = create(rows ? 'textarea' : 'input', 'text-field');
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.dir = 'ltr';
+    if (rows) input.rows = rows;
+    input.value = owner[key];
+    input.addEventListener('input', () => {
+      owner[key] = input.value;
+    });
+    wrap.append(input);
+    box.append(wrap);
+    return input;
+  };
+  box.append(create('p', 'hint', l.luaHint));
+  const templates = create('div', 'tile-actions');
+  const file = create('input');
+  file.type = 'file';
+  file.accept = '.lua,.txt';
+  file.hidden = true;
+  file.addEventListener('change', async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    if (selected.size > 32768) return message('Lua > 32 KiB', true);
+    source.code = await selected.text();
+    if (luaDraft === draft) render();
+  });
+  templates.append(
+    file,
+    button(`${l.open} .lua`, () => file.click()),
+  );
+  if (!revision) {
+    for (const [key, label, sample] of [
+      ['clock', l.clock, ''],
+      [
+        'forecast',
+        'Open-Meteo',
+        JSON.stringify({
+          daily: {
+            time: ['2026-04-01', '2026-04-02', '2026-04-03'],
+            temperature_2m_min: [5, 6, 7],
+            temperature_2m_max: [12, 15, 16],
+          },
+        }),
+      ],
+      [
+        'watchlist',
+        l.stocks,
+        JSON.stringify({ quotes: [{ symbol: 'ACME', price: 42, history: [0.2, 0.5, 0.3, 0.8] }] }),
+      ],
+    ])
+      templates.append(
+        button(label, () => {
+          source.code = examples[key];
+          draft.sample = sample;
+          render();
+        }),
+      );
+  }
+  box.append(templates);
+  const help = create('details');
+  help.append(create('summary', '', 'Lua SDK · AI'), create('p', 'hint', examples.sdk));
+  box.append(help);
+  field('Lua 5.4', source, 'code', 12);
+  field(`${l.settings} · JSON`, source, 'settings', 2);
+  const url = field('JSON · GET', source, 'url');
+  url.placeholder = 'https://…';
+  const local = create('label', '', 'LAN · HTTP(S) · IPv4');
+  const lan = create('input');
+  lan.type = 'checkbox';
+  lan.checked = source.lan;
+  lan.addEventListener('change', () => {
+    source.lan = lan.checked;
+  });
+  local.prepend(lan);
+  box.append(local);
+  field(l.luaSample, draft, 'sample', 3);
+  const result = create('div');
+  result.setAttribute('aria-live', 'polite');
+  const close = () => {
+    luaDraft = undefined;
+    render();
+  };
+  const update = async (command) => {
+    const reply = await call('api/lua', command);
+    if (!state || luaDraft !== draft) return;
+    state.widgets = reply.widgets;
+    selectedWidget = null;
+    close();
+    message(strings.saved);
+    schedulePreview();
+  };
+  actions.append(
+    button(strings.preview, async () => {
+      try {
+        const reply = await call('api/lua', { action: 'preview', source, sample: draft.sample });
+        result.replaceChildren(luaPreview(reply));
+      } catch (error) {
+        if (error instanceof PairingNeeded) throw error;
+        result.replaceChildren(create('pre', 'tv-remote-error', error.message));
+      }
+    }),
+    button(l.cancel, close),
+  );
+  if (revision) {
+    let armed = false;
+    actions.append(
+      button(
+        l.delete,
+        (b) => {
+          if (armed) return update({ action: 'delete', revision });
+          armed = true;
+          b.textContent = `${l.delete}?`;
+        },
+        'danger',
+      ),
+    );
+  }
+  actions.append(
+    button(l.save, () => update({ action: 'save', source, previous: revision }), 'strong'),
+  );
+  box.append(result, actions);
+  return box;
 }
 
 // Below the grid: every crypto and stocks widget, and weather widgets after the first.
@@ -2617,6 +2816,7 @@ function sections() {
     ],
     widgets: () => [
       group(l.widgetPosition, widgetGrid()),
+      group(l.luaWidgets, luaEditor()),
       group(
         l.greeting,
         textRow('greeting_name', l.greetingName),
@@ -2777,6 +2977,7 @@ function changeMany(values) {
 /* ---------- Pairing ---------- */
 
 function startPairing(note = '') {
+  luaDraft = undefined;
   cancelStockSearch?.();
   const mapperField = element('mapper-field');
   if (mapperField) mapperField.value = '';

@@ -177,6 +177,10 @@ pub enum Event {
     Launch(String),
     /// Moves, adds, removes or resets Home widgets.
     Widgets(WidgetChange),
+    Lua(
+        crate::widgets::Edit,
+        mpsc::Sender<Result<serde_json::Value, &'static str>>,
+    ),
     /// The complete shortcut tile list after a change from the page.
     Tiles(Vec<crate::model::CustomTile>),
     /// A place from the page's search, or `None` to remove the weather location.
@@ -1203,7 +1207,9 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         return result;
     }
     // A 4 KiB text edit may expand sixfold through JSON escaping.
-    let limit = if route == "/api/action" {
+    let limit = if route == "/api/lua" {
+        128 * 1024
+    } else if route == "/api/action" {
         6 * 4096 + 128
     } else {
         MAX_BODY
@@ -1235,6 +1241,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/photo/delete" => delete_photo(stream, context, &request, &body),
         "/api/action" => system_action(stream, context, &request, &body),
         "/api/widgets" => change_widgets(stream, context, &request, &body),
+        "/api/lua" => edit_lua(stream, context, &request, &body),
         "/api/key" | "/api/tap" | "/api/launch" => remote(stream, context, &request, &route, &body),
         "/api/text" => send_text(stream, context, &request, &body),
         "/api/tv" => tv_state(stream, context, &request, &body),
@@ -1658,6 +1665,105 @@ fn remote(
 
 /// A Home widget layout change; the launcher applies the TV's placement rules, and the reply
 /// shows the layout it kept.
+fn edit_lua(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    use crate::widgets::{Edit, Installed};
+    use luma_widget_runtime::Source;
+    #[derive(Deserialize)]
+    #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+    enum Command {
+        Examples,
+        Preview {
+            source: Source,
+            sample: String,
+        },
+        Read {
+            revision: String,
+        },
+        Save {
+            source: Source,
+            previous: Option<String>,
+        },
+        Delete {
+            revision: String,
+        },
+    }
+    let invalid = |stream: &mut TcpStream, error: &str| {
+        error_response(stream, "422 Unprocessable Content", error)
+    };
+    let Ok(command) = serde_json::from_slice::<Command>(body) else {
+        return reload_required(stream, context);
+    };
+    let edit = match command {
+        Command::Examples => {
+            return json(
+                stream,
+                "200 OK",
+                &serde_json::json!({
+                    "clock": include_str!("../skills/luma-widget/examples/clock.lua"),
+                    "forecast": include_str!("../skills/luma-widget/examples/forecast.lua"),
+                    "watchlist": include_str!("../skills/luma-widget/examples/watchlist.lua"),
+                    "sdk": include_str!("../examples/widgets/prompt.txt"),
+                }),
+            );
+        }
+        Command::Preview { source, sample } => {
+            // Preview runs entirely on this paired HTTP worker, never contacts a feed.
+            if sample.len() > 65536 {
+                return invalid(stream, "JSON > 64 KiB");
+            }
+            let Ok(data) = serde_json::from_str(if sample.is_empty() { "null" } else { &sample })
+            else {
+                return invalid(stream, "Invalid sample JSON");
+            };
+            let now = time::OffsetDateTime::now_local()
+                .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+            return match source.run(&crate::widgets::clock(now), &data) {
+                Ok((manifest, rows)) => json(
+                    stream,
+                    "200 OK",
+                    &serde_json::json!({"manifest":manifest,"rows":rows}),
+                ),
+                Err(error) => invalid(stream, &error),
+            };
+        }
+        Command::Read { revision } => Edit::Read(revision),
+        Command::Delete { revision } => Edit::Delete(revision),
+        Command::Save { source, previous } => {
+            let manifest = match source.inspect() {
+                Ok(m) => m,
+                Err(error) => return invalid(stream, &error),
+            };
+            Edit::Save {
+                previous,
+                widget: Box::new(Installed {
+                    revision: crate::companion::random_token()?,
+                    manifest,
+                    source,
+                    enabled: true,
+                    position: Default::default(),
+                }),
+            }
+        }
+    };
+    let (send, recv) = mpsc::channel();
+    context.send(Event::Lua(edit, send))?;
+    let result = recv
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap_or(Err("Busy"));
+    if device(request, &context.shared.lock().unwrap()).is_none() {
+        return unpaired(stream, context);
+    }
+    match result {
+        Ok(body) => json(stream, "200 OK", &body),
+        Err(error) => refuse(stream, context, "409 Conflict", error),
+    }
+}
+
 fn change_widgets(
     stream: &mut TcpStream,
     context: &Context,

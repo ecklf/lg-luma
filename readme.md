@@ -32,6 +32,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 - Pin favorites, organize apps and switch between recent apps.
 - Arrange weather, stock and crypto widgets on Home.
+- Write or import [Lua widgets](WIDGETS.md) from a paired device, or [build one with a coding agent](#build-a-widget-with-a-coding-agent).
 - [Find stocks, funds and indices](#find-a-stock) by name or symbol.
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
@@ -444,6 +445,25 @@ its cookie, pair again and remove the old entry from the TV.
 On wide screens, **Remote** opens with a live preview on the right. On phones, tap the
 monitor button to open a movable preview. Use the same button to hide it. You can still
 control the TV without a preview.
+
+### Build a widget with a coding agent
+
+Install the [Luma widget skill](skills/luma-widget/SKILL.md) on your computer in the project where you want to create widgets:
+
+```sh
+npx skills add ecklf/lg-luma --skill luma-widget
+```
+
+Ask your agent, for example:
+
+> Use the luma-widget skill to build a 2×1 forecast widget for my Open-Meteo mirror.
+> Show today's low and high and the next two days. Include sample JSON so I can preview it offline.
+
+On a [paired phone or computer](#device-pairing-web-access), open **Widgets → Lua widgets → Add widget**.
+Open the generated `.lua` file, paste the sample JSON and select **Preview**. For a live feed,
+enter the URL under **JSON · GET**, then **Save**. Offline widgets need no URL.
+
+See the [Widget SDK](WIDGETS.md) for the API, feed requirements and examples.
 
 ### Control Center and guest Wi-Fi
 

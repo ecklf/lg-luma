@@ -251,6 +251,15 @@ fn pairs_once_and_then_changes_settings() {
     assert!(service.devices()[0].verified);
     assert!(!load_devices(&path)[0].verified);
     assert!(body.contains("test failure"));
+    let preview = serde_json::json!({
+        "action": "preview",
+        "source": {"code":include_str!("../skills/luma-widget/examples/forecast.lua"),"url":"https://mirror.invalid/forecast"},
+        "sample":r#"{"daily":{"time":["Mon","Tue","Wed"],"temperature_2m_min":[1,2,3],"temperature_2m_max":[7,8,9]}}"#
+    }).to_string();
+    assert_eq!(post("/api/lua", "", &preview).0, 401);
+    let (code, _, card) = post("/api/lua", &cookie, &preview);
+    assert_eq!(code, 200);
+    assert!(card.contains("1° – 7°"));
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
     assert_eq!(tv_status, 200);
     assert!(tv_body.contains("test failure"));

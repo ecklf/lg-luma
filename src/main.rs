@@ -59,6 +59,7 @@ mod webhook;
 #[cfg(all(feature = "webos", any(target_os = "linux", test)))]
 #[path = "webos-compat.rs"]
 mod webos_compat;
+mod widgets;
 
 #[cfg(test)]
 mod tests;
@@ -1544,12 +1545,20 @@ fn run() -> Result<(), String> {
     let mut inventory_retry: Option<Instant> = None;
     let mut input_refresh = input_refresh::Refresh::default();
     let scripted_input = !options.script.is_empty();
+    let widget_network = !scripted_input
+        && options.screenshot.is_none()
+        && options.frames.is_none()
+        && options.time.is_none()
+        && options.profile_frames.is_none()
+        && options.weather_test_server.is_none()
+        && options.market_test_server.is_none();
     let mut scene = compose(
         &mut state,
         &assets,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
     let mut sleep_at: Option<(Instant, web_access::Grant)> = None;
+    let mut lua_widgets = widgets::Scheduler::default();
     while running {
         let frame_started = Instant::now();
         let now = options
@@ -1895,6 +1904,10 @@ fn run() -> Result<(), String> {
                     let pending = state.apply_web_widget(change);
                     running &= services.apply(pending, &mut state);
                 }
+                web_access::Event::Lua(edit, reply) => {
+                    let result = widgets::edit(&mut state, edit, &preferences_path);
+                    let _ = reply.send(result);
+                }
                 web_access::Event::Pairing(..) => {}
             }
         }
@@ -2107,6 +2120,13 @@ fn run() -> Result<(), String> {
         if visible {
             state.dirty |= state.stock_search.tick(market_service.search.as_ref());
         }
+        state.dirty |= lua_widgets.tick(
+            &state.preferences,
+            &mut state.lua_cards,
+            now,
+            visible && state.page == state::Page::Home,
+            widget_network,
+        );
         state.dirty |= state.markets.tick(
             &market_service,
             &state.preferences,
