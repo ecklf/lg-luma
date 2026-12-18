@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { prepareWebosRuntime, verifyWebosSdl } from './webos-runtime.mjs';
-import { normalizeAndVerifyPackage } from './ipk.mjs';
+import { normalizeAndVerifyPackage, validMesh } from './ipk.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(await fs.readFile(path.join(root, 'appinfo.json'), 'utf8'));
@@ -60,13 +60,7 @@ for (const file of vectorManifest.assets) {
     throw new Error('Invalid native vector artwork path.');
   }
   const mesh = await fs.readFile(path.join(out, 'assets', file));
-  if (
-    mesh.length < 20 ||
-    mesh.subarray(0, 8).toString() !== 'LUMAVEC1' ||
-    mesh.readUInt32LE(16) === 0 ||
-    mesh.readUInt32LE(16) % 3 !== 0 ||
-    mesh.length !== 20 + mesh.readUInt32LE(16) * 36
-  ) {
+  if (!validMesh(mesh)) {
     throw new Error(`Invalid native vector geometry: ${file}`);
   }
 }
@@ -82,6 +76,8 @@ await fs.cp(path.join(out, 'assets'), path.join(stage, 'assets'), {
   recursive: true,
   filter: (source) =>
     path.basename(source) !== '.DS_Store' &&
+    !source.endsWith('.ai') &&
+    !/^font(?:-(?:cjk|kr)-(?:400|500))?\.ttf$/.test(path.basename(source)) &&
     // Protect direct packaging calls that reuse an older generated asset cache.
     ![
       'app-icons',

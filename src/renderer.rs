@@ -590,8 +590,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(font: &Path, gles: bool, text_embolden: f32) -> Result<Self, String> {
-        let directory = font.parent().ok_or("Invalid font path")?;
+    pub fn new(directory: &Path, gles: bool, text_embolden: f32) -> Result<Self, String> {
         let mut fonts = HashMap::new();
         // Open only the common face. Metrics and outlines stay lazy even when
         // the much larger CJK fallback is needed later.
@@ -2932,9 +2931,9 @@ fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
     let name = if id >= 4000 {
         format!("font-he-{}.ttf", id - 4000)
     } else if id >= 3000 {
-        format!("font-kr-{}.ttf", id - 3000)
+        format!("font-kr-{}.ttf.zst", id - 3000)
     } else if id >= 2000 {
-        format!("font-cjk-{}.ttf", id - 2000)
+        format!("font-cjk-{}.ttf.zst", id - 2000)
     } else if id >= 1000 {
         format!("font-display-{}.ttf", id - 1000)
     } else {
@@ -2944,6 +2943,19 @@ fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
     let started = Instant::now();
     let bytes = std::fs::read(&path)
         .map_err(|e| format!("Font {}: {e}. Regenerate native assets.", path.display()))?;
+    let bytes = if name.ends_with(".zst") {
+        let size = zstd_safe::get_frame_content_size(&bytes)
+            .ok()
+            .flatten()
+            .filter(|n| (1..=16 * 1024 * 1024).contains(n))
+            .ok_or_else(|| format!("Invalid font size: {name}"))?;
+        let mut face = Vec::with_capacity(size as usize);
+        zstd_safe::decompress(&mut face, &bytes)
+            .map_err(|e| format!("Font {name}: {}", zstd_safe::get_error_name(e)))?;
+        face
+    } else {
+        bytes
+    };
     let font = Font::from_bytes(bytes).map_err(|e| format!("Font {}: {e}", path.display()))?;
     if cfg!(feature = "webos") {
         eprintln!(

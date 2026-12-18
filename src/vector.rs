@@ -82,7 +82,7 @@ impl Mesh {
     pub fn load(path: &Path) -> Result<Self, String> {
         let bytes =
             fs::read(path).map_err(|e| format!("Vector artwork {}: {e}", path.display()))?;
-        if bytes.len() < 20 || &bytes[..8] != b"LUMAVEC1" {
+        if bytes.len() < 20 || !matches!(&bytes[..8], b"LUMAVEC1" | b"LUMAVEC2") {
             return Err(format!("Invalid vector artwork header: {}", path.display()));
         }
         let float = |offset| f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
@@ -96,12 +96,25 @@ impl Mesh {
             || count == 0
             || count > 1_000_000
             || !count.is_multiple_of(3)
-            || bytes.len() != 20 + count * 36
+            || (&bytes[..8] == b"LUMAVEC1" && bytes.len() != 20 + count * 36)
         {
             return Err(format!(
                 "Invalid vector artwork dimensions: {}",
                 path.display()
             ));
+        }
+        if &bytes[..8] == b"LUMAVEC2" {
+            let (vertices, indices) = luma_vector_geometry::decode_indexed(&bytes[20..], count)
+                .ok_or_else(|| format!("Invalid indexed vector artwork: {}", path.display()))?;
+            if Self::use_indices() {
+                return Self::upload_buffers(width, height, &vertices, &indices);
+            }
+            let mut expanded = Vec::with_capacity(count * 9);
+            for index in indices {
+                let offset = usize::from(index) * 9;
+                expanded.extend_from_slice(&vertices[offset..offset + 9]);
+            }
+            return Self::upload_buffers(width, height, &expanded, &[]);
         }
         let vertices: Vec<f32> = bytes[20..]
             .chunks_exact(4)
@@ -124,14 +137,32 @@ impl Mesh {
         if vertices.iter().any(|value| !value.is_finite()) {
             return Err("Invalid vector buffer coordinates".into());
         }
-        static INDEXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let geometry = (VERTEX_ARRAYS.load(Ordering::Relaxed)
-            && *INDEXED.get_or_init(|| std::env::var("LUMA_INDEXED").as_deref() != Ok("0")))
-        .then(|| indexed_geometry(vertices))
-        .flatten();
+        let geometry = Self::use_indices()
+            .then(|| indexed_geometry(vertices))
+            .flatten();
         let (attributes, indices) = geometry
             .as_ref()
             .map_or((vertices, &[][..]), |(v, i)| (v.as_slice(), i.as_slice()));
+        Self::upload_buffers(width, height, attributes, indices)
+    }
+
+    fn use_indices() -> bool {
+        static INDEXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        VERTEX_ARRAYS.load(Ordering::Relaxed)
+            && *INDEXED.get_or_init(|| std::env::var("LUMA_INDEXED").as_deref() != Ok("0"))
+    }
+
+    fn upload_buffers(
+        width: f32,
+        height: f32,
+        attributes: &[f32],
+        indices: &[u16],
+    ) -> Result<Self, String> {
+        let count = if indices.is_empty() {
+            attributes.len() / 9
+        } else {
+            indices.len()
+        };
         let mut buffer = 0;
         let mut index_buffer = 0;
         unsafe {
