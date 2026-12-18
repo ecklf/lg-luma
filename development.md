@@ -907,14 +907,20 @@ choosable icons with their bundled SVG markup, and the limit). `POST save`, `rem
 need the session token in `X-Luma-Token` and a JSON body of at most 4 KiB. Saves are validated with
 the preference validation rules (`clean_input_name`, `valid_tile_url`, `TILE_ICONS`, `TILE_LIMIT`,
 `new_tile_id`).
-Creation and editing are available only on this companion page, which uses a flat background.
+Creation and editing are available on this page, in the paired Widgets editor and
+on the TV through **Add widget → Invoke Endpoint** or a placed widget's **Configure** action.
 The TV lists saved shortcuts as selectable description rows matching HDMI settings. Pressing one
 opens a popup with **Test shortcut** and **Remove shortcut**; Back returns to the same row.
-The System version retains a separate muted, non-interactive surface. Removal clears the
-shortcut from preferences, favorites and hidden apps without attempting a platform uninstall.
-Each accepted companion change sends the complete list back to the launcher:
-new tiles join the end of the Home favorites, removed ones leave favorites and hidden apps, and
-preferences are saved. Accepted changes are revisioned and queued before replying to the page;
+Each shortcut has a native 1×1 Home widget. Its stable slot references the shortcut ID,
+so changing its title or URL preserves placement. Focus never sends a request. OK on a
+focused shortcut dispatches the webhook off the SDL thread. Lua cannot run or export it.
+`endpoints` and `endpoint_positions` replace the old `custom_tiles` preferences.
+Legacy entries are ignored and their IDs are removed from favorites and hidden apps.
+Hidden endpoints and those without space stay under **Invoke Endpoint** in the
+widget catalog. Removing a widget keeps its configuration, while deleting the shortcut
+also deletes its placement. No synthetic app enters the inventory.
+Each accepted companion change sends the complete list back to the launcher.
+Accepted changes are revisioned and queued before replying to the page;
 reopening retains the worker's latest list until the launcher acknowledges every pending revision.
 Changes are applied even if the modal closed meanwhile, since the page was already told they were
 saved. The TV modal blocks other input, so the two editors never interleave.

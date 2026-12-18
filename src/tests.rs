@@ -2897,7 +2897,7 @@ fn tile_urls_need_a_host_the_request_client_accepts() {
 fn custom_tiles_are_sanitized_and_get_stable_unique_ids() {
     use crate::model::{TileMethod, new_tile_id, valid_app_id};
     let mut preferences: Preferences = serde_json::from_value(json!({
-        "custom_tiles": [
+        "endpoints": [
             {"id": "custom.lamp", "title": "  Lamp ", "url": " http://ha.local/api/webhook/a "},
             {"id": "custom.lamp", "title": "Duplicate", "url": "http://ha.local/b"},
             {"id": "custom.get", "title": "Get", "url": "HTTPS://ha.local/c", "method": "GET", "icon": "netflix"},
@@ -3813,7 +3813,7 @@ fn update_status_card_only_claims_latest_after_success_and_allows_single_flight_
 }
 
 #[test]
-fn shortcut_tiles_keep_apps_options_and_never_launch_or_uninstall_a_platform_app() {
+fn shortcut_widget_requires_activation_and_never_enters_apps() {
     let tile = crate::model::CustomTile {
         id: "custom.lamp".into(),
         title: "Lamp".into(),
@@ -3822,50 +3822,153 @@ fn shortcut_tiles_keep_apps_options_and_never_launch_or_uninstall_a_platform_app
     };
     let mut state = ready();
     state.preferences.reduced_motion = true;
+    state.preferences.show_weather = false;
     state.replace_tiles(vec![tile.clone()]);
     state.open(0);
-    state.focus = Target::App(tile.id.clone());
-    assert_eq!(state.activate(), vec![Effect::FireWebhook(tile.clone())]);
-    state.options();
-    assert_eq!(state.activate(), vec![Effect::FireWebhook(tile.clone())]);
-
-    manage_apps(&mut state);
-    state.focus = Target::App(tile.id.clone());
-    assert!(state.activate().is_empty());
-    assert_eq!(state.focus, Target::OpenApp);
-    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
-    assert!(!state.has_control(&Target::Option(2)));
+    let target = Target::HomeShortcut(tile.id.clone());
+    assert!(state.web_launch(&tile.id).is_empty());
+    let home = controls(&state);
+    let (x, y) = home
+        .iter()
+        .find(|c| c.target == target)
+        .unwrap()
+        .rect
+        .center();
+    assert_eq!(state.hit_test(&home, x, y), Some(target.clone()));
+    assert!(matches!(state.focus, Target::App(_)));
+    assert!(state.direction(Direction::Up, &home).is_empty());
+    assert_eq!(state.focus, target);
     assert_eq!(state.activate(), vec![Effect::FireWebhook(tile.clone())]);
     assert!(state.overlay.is_none());
-
-    state.focus = Target::App(tile.id.clone());
-    state.options();
-    state.focus = Target::Option(0);
-    assert_eq!(state.activate(), vec![Effect::Save]);
+    state.navigate(Direction::Down);
+    assert!(matches!(state.focus, Target::App(_)));
+    state.open(1);
+    assert!(!state.inventory.apps.iter().any(|a| a.id == tile.id));
     assert!(
         !state
             .preferences
             .favorites(&state.inventory.apps)
             .contains(&tile.id)
     );
-    state.options();
-    state.focus = Target::Option(1);
-    assert_eq!(state.activate(), vec![Effect::Save]);
-    assert!(state.preferences.hidden.contains(&tile.id));
+    assert!(!state.has_control(&target));
     assert_eq!(state.preferences.custom_tile(&tile.id), Some(&tile));
 }
 
 #[test]
-fn shortcut_tiles_alone_do_not_stop_inventory_retries() {
+fn invoke_endpoint_is_configured_before_it_can_run() {
+    let mut state = ready();
+    state.preferences.reduced_motion = true;
+    state.open(2);
+    state.section = crate::state::WIDGETS_SECTION;
+    state.focus = Target::WidgetCell(5);
+    state.activate();
+    assert!(state.has_control(&Target::ShortcutCatalog));
+    state.pointer_focus(Target::ShortcutCatalog);
+    state.activate();
+    assert!(state.web_private());
+    assert_eq!(state.focus, Target::ShortcutName);
+    state.activate();
+    state.text("Desk lamp");
+    state.finish_text_input();
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::ShortcutUrl);
+    state.activate();
+    state.text("ftp://lamp.local");
+    state.finish_text_input();
+    state.pointer_focus(Target::SaveShortcut);
+    assert!(state.activate().is_empty());
+    assert!(state.preferences.custom_tiles.is_empty());
+    assert_eq!(state.focus, Target::ShortcutUrl);
+    state.activate();
+    let url = format!("https://lamp.invalid/{}", "a".repeat(90));
+    state.text(&url);
+    state.finish_text_input();
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::ShortcutMethod);
+    state.activate();
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::ShortcutIcon);
+    state.navigate(Direction::Right);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::SaveShortcut);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.focus, Target::WidgetCell(5));
+    let tile = state.preferences.shortcut(0).unwrap().clone();
+    assert_eq!(tile.title, "Desk lamp");
+    assert_eq!(tile.url, url);
+    assert_eq!(tile.method, crate::model::TileMethod::Get);
+    assert_eq!(tile.icon(), "weather-sun");
+    state.activate();
+    assert_eq!(
+        state.focus,
+        Target::ConfigureWidget(crate::model::HomeWidget::Shortcut(0))
+    );
+    state.activate();
+    state.activate();
+    state.text("Updated");
+    state.finish_text_input();
+    state.back();
+    assert_eq!(state.preferences.shortcut(0), Some(&tile));
+    state.open(0);
+    state.pointer_focus(Target::HomeShortcut(tile.id.clone()));
+    assert_eq!(state.activate(), vec![Effect::FireWebhook(tile)]);
+}
+
+#[test]
+fn overflow_shortcuts_can_be_added_from_later_catalog_pages() {
+    use crate::model::{HOME_GRID_CELLS, HomeWidget};
+    let mut state = ready();
+    state.preferences.reduced_motion = true;
+    state.replace_tiles(
+        (0..HOME_GRID_CELLS)
+            .map(|i| crate::model::CustomTile {
+                id: format!("custom.switch-{i}"),
+                title: format!("Switch {i}"),
+                url: "http://127.0.0.1:9/hook".into(),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    let last = HomeWidget::Shortcut((HOME_GRID_CELLS - 1) as u8);
+    assert!(!state.preferences.has_widget(last));
+    let first = HomeWidget::Shortcut(0);
+    let cell = state.preferences.widget_position(first).cell();
+    state.preferences.set_widget_present(first, false);
+    state.open(2);
+    state.section = crate::state::WIDGETS_SECTION;
+    state.focus = Target::WidgetCell(cell);
+    state.activate();
+    assert!(!state.has_control(&Target::AddWidget(last)));
+    state.pointer_focus(Target::ShortcutCatalog);
+    state.activate();
+    assert!(state.has_control(&Target::WidgetPage(7)));
+    state.pointer_focus(Target::WidgetPage(7));
+    state.activate();
+    assert!(state.has_control(&Target::AddWidget(last)));
+    state.pointer_focus(Target::AddWidget(last));
+    state.activate();
+    assert_eq!(state.focus, Target::Choice(cell));
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.preferences.has_widget(last));
+}
+
+#[test]
+fn legacy_shortcuts_are_not_imported_as_endpoints() {
     let mut preferences: Preferences = serde_json::from_value(json!({
-        "custom_tiles": [{"id": "custom.lamp", "title": "Lamp", "url": "http://ha.local/hook"}]
+        "custom_tiles": [{"id": "custom.tester", "title": "Tester", "url": "http://ha.local/hook"}],
+        "shortcut_widgets":{"0":{"id":"custom.tester","enabled":false,"position":{"column":0,"row":0}}},
+        "favorites":["custom.tester"],
+        "hidden":["custom.tester"]
     }))
     .unwrap();
     preferences.sanitize();
+    assert!(preferences.custom_tiles.is_empty());
+    assert!(preferences.shortcut_widgets.is_empty());
+    assert!(preferences.favorites.as_ref().unwrap().is_empty());
+    assert!(preferences.hidden.is_empty());
     let mut state = State::new(preferences);
     state.loading = true;
-    state.sync_custom_tiles();
-    assert!(!state.inventory.apps.is_empty());
+    assert!(state.inventory.apps.is_empty());
     assert_eq!(
         state.inventory_failed("timeout".into()),
         Some(crate::state::INVENTORY_RETRY_DELAY)
@@ -3900,8 +4003,9 @@ fn shortcut_tiles_open_a_modal_editor_for_another_device() {
 }
 
 #[test]
-fn tiles_edited_elsewhere_join_and_leave_home_like_tv_edits() {
+fn endpoint_widgets_preserve_visibility_and_placement_across_edits() {
     use crate::model::CustomTile;
+    use crate::model::HomeWidget::Shortcut;
     let tile = |id: &str, title: &str| CustomTile {
         id: id.into(),
         title: title.into(),
@@ -3910,42 +4014,37 @@ fn tiles_edited_elsewhere_join_and_leave_home_like_tv_edits() {
     };
     let mut state = ready();
     let before = state.preferences.favorites(&state.inventory.apps);
+    let mut favorites = before.clone();
+    favorites.push("custom.gate".into());
+    state.preferences.favorites = Some(favorites);
+    state.preferences.hidden.push("custom.lights".into());
     let saved = state.replace_tiles(vec![
         tile("custom.gate", "Gate"),
         tile("custom.lights", "Lights"),
     ]);
     assert_eq!(saved, vec![Effect::Save]);
-    let favorites = state.preferences.favorites.clone().unwrap();
-    assert_eq!(&favorites[..before.len()], &before[..]);
-    assert_eq!(&favorites[before.len()..], ["custom.gate", "custom.lights"]);
+    assert_eq!(state.preferences.favorites.as_ref(), Some(&before));
+    assert!(state.preferences.has_widget(Shortcut(0)));
+    assert!(state.preferences.has_widget(Shortcut(1)));
+    state.preferences.set_widget_present(Shortcut(1), false);
     assert!(
         state
-            .inventory
-            .apps
-            .iter()
-            .any(|app| app.id == "custom.gate")
+            .preferences
+            .addable_widgets()
+            .any(|w| w == Shortcut(1))
     );
-    state.preferences.hidden.push("custom.lights".into());
-    // A rename keeps the favorite in place; a removal clears it from favorites and hidden.
+    let position = state.preferences.widget_position(Shortcut(0));
     state.replace_tiles(vec![tile("custom.gate", "Garage")]);
     assert_eq!(state.preferences.custom_tiles[0].title, "Garage");
-    let favorites = state.preferences.favorites.clone().unwrap();
-    assert_eq!(&favorites[before.len()..], ["custom.gate"]);
+    assert_eq!(state.preferences.widget_at(position), Some(Shortcut(0)));
+    assert!(state.preferences.shortcut(1).is_none());
     assert!(state.preferences.hidden.is_empty());
-    assert!(
-        !state
-            .inventory
-            .apps
-            .iter()
-            .any(|app| app.id == "custom.lights")
-    );
-    let app = state
-        .inventory
-        .apps
-        .iter()
-        .find(|app| app.id == "custom.gate")
-        .unwrap();
-    assert_eq!(app.title, "Garage");
+    state.apply_web_widget(crate::web_settings::WidgetChange::Remove {
+        widget: Shortcut(0),
+    });
+    state.preferences.sanitize();
+    assert!(!state.preferences.has_widget(Shortcut(0)));
+    assert_eq!(state.preferences.shortcut(0).unwrap().title, "Garage");
 }
 
 #[test]

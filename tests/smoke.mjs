@@ -741,7 +741,7 @@ try {
     preferences,
     JSON.stringify({
       ...beforeShortcut,
-      custom_tiles: [
+      endpoints: [
         {
           id: 'custom.sandmann',
           title: 'Sandmann',
@@ -756,7 +756,7 @@ try {
   const shortcut = await scenario('shortcut-settings', shortcutsPage);
   assert.equal(shortcut.focus, 'TileEditor');
   assert.equal(shortcut.subpage, 'Shortcuts');
-  assert.deepEqual(shortcut.preferences.custom_tiles, [
+  assert.deepEqual(shortcut.preferences.endpoints, [
     {
       id: 'custom.sandmann',
       title: 'Sandmann',
@@ -764,7 +764,11 @@ try {
       method: 'POST',
     },
   ]);
-  assert.ok(shortcut.preferences.favorites.includes('custom.sandmann'));
+  assert.ok(!shortcut.preferences.favorites.includes('custom.sandmann'));
+  assert.ok(!shortcut.inventory.some((app) => app.id === 'custom.sandmann'));
+  assert.equal(shortcut.preferences.endpoint_positions[0].enabled, true);
+  const shortcutHome = await scenario('shortcut-home', 'home');
+  assert.ok(shortcutHome.ui_text.includes('Sandmann'));
   assert.ok(shortcut.ui_text.includes('Configure'));
   assert.ok(shortcut.ui_text.includes('Sandmann'));
   assert.ok(
@@ -776,7 +780,7 @@ try {
   const removed = await scenario('shortcut-removed', `${shortcutsPage},down,enter,down,enter`);
   assert.equal(removed.focus, 'TileEditor');
   assert.equal(removed.subpage, 'Shortcuts');
-  assert.deepEqual(removed.preferences.custom_tiles, []);
+  assert.deepEqual(removed.preferences.endpoints, []);
   assert.ok(!removed.preferences.favorites.includes('custom.sandmann'));
   assert.ok(!removed.inventory.some((app) => app.id === 'custom.sandmann'));
   const tileEditorOpen = `${shortcutsPage},enter,await-tile-editor`;

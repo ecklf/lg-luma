@@ -6,6 +6,32 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
     let p = &state.preferences;
     for widget in p.widgets().into_iter().filter(|w| p.has_widget(*w)) {
         let cell = configured_widget_rect(state, widget, p.widget_position(widget));
+        if let HomeWidget::Shortcut(i) = widget {
+            let Some(tile) = p.shortcut(i) else { continue };
+            let target = Target::HomeShortcut(tile.id.clone());
+            let focused = state.focus == target && state.overlay.is_none();
+            out.shape(cell, 20., c(0x151515, if focused { 0.72 } else { 0.44 }));
+            if focused {
+                out.border(cell, 20., 3., WHITE);
+            }
+            out.icon(
+                assets,
+                tile.icon(),
+                Rect::new(cell.x + cell.w / 2. - 21., cell.y + 21., 42., 42.),
+                WHITE,
+            );
+            let (label, style) =
+                assets.fit_line(&tile.title, text(24., 600, -0.02), cell.w - 32., 16.);
+            out.text(
+                label,
+                Rect::new(cell.x + 16., cell.y + 74., cell.w - 32., 34.),
+                style,
+                WHITE,
+                true,
+            );
+            out.control(target, cell, true);
+            continue;
+        }
         if let HomeWidget::Lua(i) = widget {
             let card = state.lua_cards.get(&i);
             let failed = card.is_some_and(|c| c.failed);

@@ -26,22 +26,10 @@ pub struct App {
     pub brand: String,
     #[serde(skip)]
     pub icon: Option<crate::app_artwork::Source>,
-    /// The interface icon a shortcut tile shows; empty for real apps.
-    #[serde(skip)]
-    pub mark: &'static str,
 }
 
 impl App {
     pub fn new(id: &str, title: &str) -> Self {
-        if id.starts_with(CUSTOM_TILE_PREFIX) {
-            return Self {
-                id: id.into(),
-                title: title.into(),
-                brand: "custom".into(),
-                icon: None,
-                mark: TILE_ICONS[0].0,
-            };
-        }
         let brand = crate::branding::for_app(id)
             .map(|brand| brand.key)
             .unwrap_or_else(|| {
@@ -62,7 +50,6 @@ impl App {
             title: title.into(),
             brand: brand.into(),
             icon: None,
-            mark: "",
         }
     }
 }
@@ -117,9 +104,7 @@ impl TileMethod {
     }
 }
 
-/// A home-screen tile that fires a one-way HTTP request instead of launching
-/// an app. Its id lives in `favorites`/`hidden` like any real app id, so
-/// ordering, favoriting and hiding reuse the existing machinery unchanged.
+/// A shortcut's webhook configuration, independent of its Home placement.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct CustomTile {
     pub id: String,
@@ -358,6 +343,7 @@ pub enum HomeWidget {
     ExtraCrypto(u8),
     ExtraStocks(u8),
     Lua(u8),
+    Shortcut(u8),
 }
 
 impl HomeWidget {
@@ -377,7 +363,7 @@ impl HomeWidget {
             Self::Greeting => (4, 1),
             Self::Weather => (2, 2),
             Self::Crypto | Self::Stocks => (1, 1),
-            Self::Lua(_) => (1, 1),
+            Self::Lua(_) | Self::Shortcut(_) => (1, 1),
             _ => unreachable!(),
         }
     }
@@ -389,6 +375,7 @@ impl HomeWidget {
             Self::Crypto => "crypto",
             Self::Stocks => "stocks",
             Self::Lua(_) => "luaWidgets",
+            Self::Shortcut(_) => "invokeEndpoint",
             _ => unreachable!(),
         }
     }
@@ -400,7 +387,7 @@ impl HomeWidget {
                 Self::Weather => 0,
                 Self::Crypto => 0,
                 Self::Stocks => 1,
-                Self::Lua(_) => 0,
+                Self::Lua(_) | Self::Shortcut(_) => 0,
                 _ => unreachable!(),
             },
             row: match self.kind() {
@@ -487,8 +474,20 @@ impl WidgetPosition {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ShortcutPlacement {
+    pub id: String,
+    pub enabled: bool,
+    position: WidgetPosition,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    #[serde(
+        rename = "endpoint_positions",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub shortcut_widgets: BTreeMap<u8, ShortcutPlacement>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub lua_widgets: std::collections::BTreeMap<u8, crate::widgets::Installed>,
     pub extra_crypto: Vec<crate::markets::Settings>,
@@ -519,6 +518,8 @@ pub struct Preferences {
     #[serde(rename = "date_position", skip_serializing)]
     pub legacy_date_position: Option<WidgetPosition>,
     pub favorites: Option<Vec<String>>,
+    // Legacy custom_tiles were app entries, not user-configured endpoint widgets.
+    #[serde(rename = "endpoints")]
     pub custom_tiles: Vec<CustomTile>,
     pub hidden: Vec<String>,
     pub background: String,
@@ -600,6 +601,7 @@ impl Default for Preferences {
             legacy_date_position: None,
             favorites: None,
             custom_tiles: vec![],
+            shortcut_widgets: Default::default(),
             hidden: vec![],
             background: DEFAULT_BACKGROUND.into(),
             deleted_backgrounds: vec![],
@@ -676,6 +678,12 @@ impl Preferences {
             .chain((0..self.extra_stocks.len()).map(|i| HomeWidget::ExtraStocks(i as u8)))
             .chain((0..self.extra_weather.len()).map(|i| HomeWidget::ExtraWeather(i as u8)))
             .chain(self.lua_widgets.keys().copied().map(HomeWidget::Lua))
+            .chain(
+                self.shortcut_widgets
+                    .keys()
+                    .copied()
+                    .map(HomeWidget::Shortcut),
+            )
             .collect()
     }
 
@@ -688,6 +696,12 @@ impl Preferences {
                     .iter()
                     .filter(|(_, s)| !s.enabled)
                     .map(|(&i, _)| HomeWidget::Lua(i)),
+            )
+            .chain(
+                self.shortcut_widgets
+                    .iter()
+                    .filter(|(_, s)| !s.enabled)
+                    .map(|(&i, _)| HomeWidget::Shortcut(i)),
             )
     }
 
@@ -845,6 +859,10 @@ impl Preferences {
             HomeWidget::Weather => self.weather_position,
             HomeWidget::Crypto => self.crypto.position,
             HomeWidget::Stocks => self.stocks.position,
+            HomeWidget::Shortcut(i) => self
+                .shortcut_widgets
+                .get(&i)
+                .map_or_else(WidgetPosition::default, |s| s.position),
             HomeWidget::Lua(i) => self
                 .lua_widgets
                 .get(&i)
@@ -861,6 +879,7 @@ impl Preferences {
             HomeWidget::Weather => self.show_weather,
             HomeWidget::Crypto => self.crypto.enabled,
             HomeWidget::Stocks => self.stocks.enabled,
+            HomeWidget::Shortcut(i) => self.shortcut_widgets.get(&i).is_some_and(|s| s.enabled),
             HomeWidget::Lua(i) => self.lua_widgets.get(&i).is_some_and(|s| s.enabled),
             HomeWidget::ExtraWeather(i) => self
                 .extra_weather
@@ -900,6 +919,11 @@ impl Preferences {
             HomeWidget::Weather => self.show_weather = present,
             HomeWidget::Crypto => self.crypto.enabled = present,
             HomeWidget::Stocks => self.stocks.enabled = present,
+            HomeWidget::Shortcut(i) => {
+                if let Some(s) = self.shortcut_widgets.get_mut(&i) {
+                    s.enabled = present;
+                }
+            }
             HomeWidget::Lua(i) => {
                 if let Some(s) = self.lua_widgets.get_mut(&i) {
                     s.enabled = present;
@@ -952,6 +976,11 @@ impl Preferences {
             HomeWidget::Weather => self.weather_position = position,
             HomeWidget::Crypto => self.crypto.position = position,
             HomeWidget::Stocks => self.stocks.position = position,
+            HomeWidget::Shortcut(i) => {
+                if let Some(s) = self.shortcut_widgets.get_mut(&i) {
+                    s.position = position;
+                }
+            }
             HomeWidget::Lua(i) => {
                 if let Some(s) = self.lua_widgets.get_mut(&i) {
                     s.position = position;
@@ -990,17 +1019,49 @@ impl Preferences {
         })
     }
 
-    /// Synthetic `App` entries for custom tiles, merged into the real
-    /// inventory so favoriting, hiding, search and the Apps grid treat them
-    /// exactly like any installed app.
-    pub fn custom_apps(&self) -> Vec<App> {
-        self.custom_tiles
+    pub fn shortcut(&self, index: u8) -> Option<&CustomTile> {
+        self.custom_tile(&self.shortcut_widgets.get(&index)?.id)
+    }
+
+    pub fn shortcut_visible(&self, id: &str) -> bool {
+        self.shortcut_widgets
+            .values()
+            .any(|s| s.id == id && s.enabled)
+    }
+
+    // Keep slot identities stable across companion edits and deletions. Only
+    // newly discovered shortcuts are placed. A hidden or unplaced one stays so.
+    fn sync_shortcuts(&mut self) {
+        let mut known = HashSet::new();
+        self.shortcut_widgets.retain(|_, s| {
+            self.custom_tiles.iter().any(|t| t.id == s.id) && known.insert(s.id.clone())
+        });
+        let new: Vec<_> = self
+            .custom_tiles
             .iter()
-            .map(|tile| App {
-                mark: tile.icon(),
-                ..App::new(&tile.id, &tile.title)
-            })
-            .collect()
+            .filter(|t| !known.contains(&t.id))
+            .map(|t| t.id.clone())
+            .collect();
+        for id in new {
+            let Some(slot) = (0..=u8::MAX).find(|i| !self.shortcut_widgets.contains_key(i)) else {
+                break;
+            };
+            let free = (0..HOME_GRID_CELLS)
+                .filter_map(WidgetPosition::from_cell)
+                .find(|p| self.can_place_widget(HomeWidget::Shortcut(slot), *p));
+            self.shortcut_widgets.insert(
+                slot,
+                ShortcutPlacement {
+                    enabled: free.is_some(),
+                    id,
+                    position: free.unwrap_or_default(),
+                },
+            );
+        }
+        if let Some(ids) = &mut self.favorites {
+            ids.retain(|id| !id.starts_with(CUSTOM_TILE_PREFIX));
+        }
+        self.hidden.retain(|id| !id.starts_with(CUSTOM_TILE_PREFIX));
     }
 
     pub fn custom_tile(&self, id: &str) -> Option<&CustomTile> {
@@ -1009,10 +1070,7 @@ impl Preferences {
 
     pub fn remove_tile(&mut self, id: &str) -> Option<CustomTile> {
         let index = self.custom_tiles.iter().position(|tile| tile.id == id)?;
-        if let Some(favorites) = &mut self.favorites {
-            favorites.retain(|item| item != id);
-        }
-        self.hidden.retain(|item| item != id);
+        self.shortcut_widgets.retain(|_, s| s.id != id);
         Some(self.custom_tiles.remove(index))
     }
 
@@ -1190,6 +1248,7 @@ impl Preferences {
             });
             self.custom_tiles.truncate(TILE_LIMIT);
         }
+        self.sync_shortcuts();
         self.input_icons.retain(|id, icon| {
             valid_app_id(id) && INPUT_ICONS.iter().any(|(known, _)| *known == icon)
         });

@@ -37,12 +37,12 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
 - Rename TV inputs and change their icons.
-- Scan a QR code to set up webhook shortcuts.
+- Trigger webhooks with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
 - [Pair a phone or computer](#device-pairing-web-access) to control your TV and adjust Luma settings.
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 - Update Luma from Settings.
 
-Available in 19 languages, including Hebrew with a right-to-left layout.
+Available in 19 languages.
 
 ## Compatibility
 
@@ -330,6 +330,18 @@ Select the desired fallback TV input before opting in. This experimental policy 
 last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also restores the saved
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
+
+### Invoke Endpoint widgets
+
+Open **Settings → Widgets → Add widget → Invoke Endpoint**. Set a name, URL,
+request method (POST or GET) and icon, then save. On Home, highlight the 1×1
+widget and press **OK** to send the request once. To edit it, select the widget
+in the Settings grid and choose **Configure**.
+
+You can also use **Widgets → Shortcuts** on a paired device or scan the QR code
+under **Settings → Widgets → Shortcuts → Configure**. Removing a widget from Home
+keeps its configuration under **Shortcuts**. Old app-style shortcuts are not
+imported. Recreate any you want to keep as Invoke Endpoint widgets.
 
 ### Remote button shortcut (experimental)
 

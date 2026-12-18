@@ -2065,6 +2065,7 @@ select {
   color: var(--danger);
 }
 .lua-editor {
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
 }
@@ -2112,15 +2113,6 @@ select {
 }
 .lua-danger {
   color: #f97066;
-}
-.lua-editor select {
-  max-width: 100%;
-  font: inherit;
-  color: inherit;
-  background: var(--glass);
-  border: 1px solid currentColor;
-  border-radius: 12px;
-  padding: 10px;
 }
 .lua-bars .lua-point {
   background: transparent;
