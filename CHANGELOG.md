@@ -1,5 +1,11 @@
 # lg-luma
 
+## 3.21.0
+
+### Minor Changes
+
+- 961afa6: Choose Previous, Next, Play/Pause, Mute and Inputs by name when mapping buttons on the TV or a paired device. Existing mappings show the new names automatically.
+
 ## 3.20.0
 
 ### Minor Changes
