@@ -3,7 +3,7 @@
 //! the mapping store, editor requests, keyboard contents or private URL fields.
 use crate::i18n::Language;
 use luma_tv_helper::shortcut_setting::mapper::Reset;
-use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row};
+use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row, describe};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -297,6 +297,25 @@ impl Session {
 
     pub fn detail(&self, m: &Model, index: usize, language: Language) -> String {
         let detail = self.raw_detail(m, index, language);
+        let row = &m.rows()[index];
+        if let Op::Edit(key) = &row.op
+            && detail == row.detail
+            && language != Language::En
+        {
+            // Read the gestures separately. Play/Pause and app names can contain slashes.
+            let binding = &m.status["config"][key];
+            let parts: Vec<_> = GESTURES
+                .iter()
+                .filter_map(|&(id, title)| {
+                    let action = binding.get(id)?;
+                    let summary = runtime_text(language, &describe(action));
+                    Some(format!("{} · {summary}", language.t(title)))
+                })
+                .collect();
+            if !parts.is_empty() {
+                return parts.join(" / ");
+            }
+        }
         if matches!(m.rows()[index].op, Op::Rules)
             && !m.busy
             && m.error.is_empty()
@@ -609,8 +628,13 @@ fn group_actions(model: &mut Model) {
     }
 }
 
+const GESTURES: [(&str, &str); 3] = [
+    ("short", "mapperSingle"),
+    ("long", "mapperLong"),
+    ("double", "mapperDouble"),
+];
+
 fn arrange_presses(model: &mut Model, discovered: Option<&str>) {
-    use magic_mapper_runtime::editor::describe;
     let Some((panel, parents)) = model.panels.split_last_mut() else {
         return;
     };
@@ -636,9 +660,7 @@ fn arrange_presses(model: &mut Model, discovered: Option<&str>) {
         _ => return,
     };
     let binding = &model.status["config"][key];
-    let split = ["short", "long", "double"]
-        .iter()
-        .any(|key| binding.get(key).is_some());
+    let split = GESTURES.iter().any(|&(key, _)| binding.get(key).is_some());
     panel.title = magic_mapper_runtime::editor::label(key);
     panel.hint = if discovered.is_some() {
         std::mem::take(&mut panel.eyebrow)

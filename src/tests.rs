@@ -6087,6 +6087,29 @@ fn mapper_picker_keeps_numeric_button_ids_across_languages() {
 }
 
 #[test]
+fn mapper_translates_each_copied_button_in_a_saved_gesture_summary() {
+    use crate::button_mapper::Session;
+    use crate::i18n::Language;
+    let s = ready();
+    let mut session = Session::default();
+    session.open();
+    let job = session.take(true).unwrap();
+    let red = json!({
+        "short":{"function":"press_button","inputs":{"button":"code_814"}},
+        "long":{"function":"press_button","inputs":{"button":"code_813"}}
+    });
+    session.complete(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true,"config":{"red":red}}})),
+    );
+    let saved = session.snapshot(Language::Pt, &s.inventory);
+    assert_eq!(
+        saved["rows"][1]["detail"],
+        "Pressão simples · Funciona como Próximo / Pressão longa · Funciona como Anterior"
+    );
+}
+
+#[test]
 fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     use crate::button_mapper::{Preview, Session};
     use magic_mapper_runtime::editor::{Op, Request};
