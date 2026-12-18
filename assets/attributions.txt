@@ -26,7 +26,8 @@ Kuankuan weather icons — kuankuan2007.
 Mozilla Public License 2.0. The original daytime SVGs and Illustrator sources remain available under MPL-2.0. Luma adds a partly-cloudy night adaptation under MPL-2.0 and an original moon companion under MIT. These asset licenses do not change Luma's MIT code license.
 https://github.com/kuankuan2007/weather-icon
 Source revision: 53a7a6459a7d0192f8381b604be8f02a0f674d84
-Full license, SVGs and preferred editable Illustrator sources: assets/weather/kuankuan/ and its source/ directory. Source mapping and SHA-256 hashes: assets/weather/sources.json. These sources are included with the app and in Luma's public repository.
+Full license and SVGs: assets/weather/kuankuan/. Source mapping and SHA-256 hashes: assets/weather/sources.json. Preferred editable Illustrator sources under MPL-2.0 are freely available at:
+https://github.com/ecklf/lg-luma/tree/main/assets/weather/kuankuan/source
 
 WEATHER AND MARKET DATA
 
@@ -82,6 +83,8 @@ https://github.com/jellyfin/jellyfin-ux
 Other app logos and device marks identify their respective products and belong to their respective owners. Some logo artwork is public domain; other artwork retains the owner's rights. Appearance here does not imply endorsement.
 
 The bundled ASSETS.md lists individual authors, source URLs, licenses, public-domain declarations and trademark notices for every curated brand asset. Compiled vector meshes retain the source artwork's license. Live installed-app artwork comes from the TV's own installed applications, not a collected icon database.
+
+Zstandard and Rust bindings: BSD licenses and notices in licenses/zstd.txt.
 
 Full asset sources and notices:
 https://github.com/ecklf/lg-luma/blob/main/assets.md

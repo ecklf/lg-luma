@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import sharp from 'sharp';
 import { generateVectorAssets } from './vector-assets.mjs';
 
@@ -8,7 +9,11 @@ const root = path.resolve(import.meta.dirname, '..');
 const source = path.join(root, 'assets');
 const out = path.join(root, '.build/assets');
 // Original raster artwork stays separate and replaceable, with its licenses/source notice.
-await fs.cp(path.join(source, 'weather'), path.join(out, 'weather'), { recursive: true });
+await fs.rm(path.join(out, 'weather'), { recursive: true, force: true });
+await fs.cp(path.join(source, 'weather'), path.join(out, 'weather'), {
+  recursive: true,
+  filter: (file) => !file.endsWith('.ai'),
+});
 // Retire generated dumps from older asset caches as well as the source assets.
 for (const legacy of [
   'app-icons',
@@ -59,6 +64,23 @@ if (weights.error || weights.status !== 0) {
   throw new Error('Font weights need Python/fontTools. Run pnpm assets inside nix develop.', {
     cause: weights.error ?? new Error(weights.stderr),
   });
+}
+// Keep the two exact, independently loadable weights. Only inflate a fallback on first use.
+await fs.rm(path.join(out, 'font.ttf'));
+for (const family of ['cjk', 'kr']) {
+  for (const weight of [400, 500]) {
+    const file = path.join(out, `font-${family}-${weight}.ttf`);
+    const original = await fs.readFile(file);
+    const packed = zstdCompressSync(original, {
+      params: {
+        [constants.ZSTD_c_compressionLevel]: 19,
+        [constants.ZSTD_c_checksumFlag]: 1,
+      },
+    });
+    if (!zstdDecompressSync(packed).equals(original)) throw new Error(`Invalid font: ${file}`);
+    await fs.writeFile(`${file}.zst`, packed);
+    await fs.rm(file);
+  }
 }
 await fs.copyFile(path.join(source, 'fonts/ofl.txt'), path.join(out, 'font-license.txt'));
 await fs.copyFile(path.join(source, 'fonts/noto-ofl.txt'), path.join(out, 'font-cjk-license.txt'));

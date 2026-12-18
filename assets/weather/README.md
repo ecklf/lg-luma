@@ -42,7 +42,9 @@ Layout previews use all saved appearance settings.
 - **Kuankuan:** kuankuan2007, **MPL-2.0**, from
   [weather-icon](https://github.com/kuankuan2007/weather-icon) revision
   `53a7a6459a7d0192f8381b604be8f02a0f674d84`. Original SVGs and preferred editable Illustrator
-  sources are included in `kuankuan/` and `kuankuan/source/`, with `kuankuan/LICENSE`.
+  sources are available under MPL-2.0 in `kuankuan/` and
+  [kuankuan/source/](https://github.com/ecklf/lg-luma/tree/main/assets/weather/kuankuan/source).
+  The IPK includes the SVGs, `kuankuan/LICENSE` and pinned source references, not the `.ai` files.
   `partly-cloudy-night.svg` is Luma's MPL-2.0 adaptation of `partly-cloudy.svg`, replacing the
   sun with an original silver-blue crescent. `moon.svg` is an original Luma companion under MIT.
   All other Kuankuan SVGs retain the original source bytes and palette.

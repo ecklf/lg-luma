@@ -46,6 +46,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["local-offset", "formatting", "parsing"] }
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
+zstd-safe = { version = "7.2.4", default-features = false, features = ["std"] }
 
 [build-dependencies]
 miniz_oxide = "0.9"

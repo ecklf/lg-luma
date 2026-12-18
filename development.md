@@ -525,7 +525,8 @@ Sidebar breadcrumbs show at most the last three levels, retaining the current pa
 choice; additional instances use `icons`. Lucide, Kickstand and Kuankuan compile to vector meshes;
 Breezy retains its original PNGs. No icons are fetched at runtime. Sources, licenses, adaptations
 and mappings are documented in `assets/weather/README.md`; Kuankuan's preferred editable `.ai`
-sources ship alongside its SVGs. `pnpm assets:weather` optionally restores pinned original files.
+sources remain in the public repository, linked from the packaged notices alongside the SVGs.
+`pnpm assets:weather` optionally restores pinned original files.
 Weather → Widget style → Show location name defaults on. Both appearance controls sit above the
 layout previews in Widget style, not on the Weather configuration page. Returning from the icon
 picker restores its row in Widget style. Turning off the location name hides the city in every style and size,
@@ -1017,7 +1018,13 @@ physical pixels before computing metrics, wrapping and outline scaling; the effe
 size keys the run cache, including across drawable-density changes. Rounding down preserves
 the view's fitted text bounds; optical-font selection remains unchanged. `LUMA_FONT_SIZE_SNAP=0`
 restores fractional sizes for comparison; diagnostics expose `font_size_snapping`. CJK fonts open
-only when needed; there are no glyph bitmap atlases or full-font mesh exports.
+only when needed. Each Chinese and Korean weight is a checksummed Zstandard frame containing
+the static TTF. The renderer inflates the selected weight once, with a 16 MiB output limit.
+There are no glyph bitmap atlases or full-font mesh exports.
+
+The vector compiler stores exact vertex attributes once and writes byte planes and delta-coded
+16-bit indices (`LUMAVEC2`). It verifies the triangle stream bit-for-bit with the runtime decoder.
+Meshes too large for 16-bit indices or smaller without indexing retain `LUMAVEC1`.
 
 MSAA mode requests 4× MSAA, with 2×/single-sample fallbacks if EGL rejects a configuration.
 Analytic mode requests a single-sample window. Multisampled text draws

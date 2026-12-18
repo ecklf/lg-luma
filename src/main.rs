@@ -1336,8 +1336,7 @@ fn run() -> Result<(), String> {
             false
         }
     };
-    let mut renderer =
-        renderer::Renderer::new(&assets.root.join("font.ttf"), gles, text_config.embolden)?;
+    let mut renderer = renderer::Renderer::new(&assets.root, gles, text_config.embolden)?;
     startup_stage("renderer");
     // Only consult the TV release on TV, never change desktop defaults based on host files.
     let release = webos
