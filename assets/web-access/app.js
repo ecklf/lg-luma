@@ -2033,6 +2033,20 @@ function tileEditor() {
   return form;
 }
 
+function editEndpoint(tile) {
+  editingTile = tile?.id ?? 'new';
+  tileDraft = {
+    title: '',
+    method: 'POST',
+    ...tile,
+    url: '',
+    icon: tile?.icon || state.tileIcons[0].id,
+  };
+  selectedWidget = null;
+  render();
+  document.querySelector('.tile-editor input')?.focus();
+}
+
 function tileRows() {
   const l = state.labels;
   const rows = [];
@@ -2047,22 +2061,14 @@ function tileRows() {
     const text = create('span', 'tile-text');
     text.append(create('span', 'title', tile.title), create('span', 'muted', tile.method));
     row.append(tileGlyph(tile.icon), text);
-    row.addEventListener('click', () => {
-      editingTile = tile.id;
-      tileDraft = { ...tile, url: '', icon: tile.icon || state.tileIcons[0].id };
-      render();
-    });
+    row.addEventListener('click', () => editEndpoint(tile));
     rows.push(row);
   }
   if (editingTile === 'new') rows.push(tileEditor());
   else if (state.tiles.length < state.tileLimit) {
     const add = create('button', 'pill-button add-tile', l.addTile);
     add.type = 'button';
-    add.addEventListener('click', () => {
-      editingTile = 'new';
-      tileDraft = { title: '', url: '', method: 'POST', icon: state.tileIcons[0].id };
-      render();
-    });
+    add.addEventListener('click', () => editEndpoint());
     rows.push(add);
   }
   return rows;
@@ -2225,7 +2231,10 @@ function widgetKind(widget) {
 
 // "Weather", then "Weather 2", "Weather 3" for further ones, as the TV numbers them.
 function widgetName(entry) {
-  if (entry.shortcut) return entry.shortcut;
+  if (entry.shortcut)
+    return (
+      state.tiles.find((tile) => tile.id === entry.shortcut)?.title ?? state.labels.invokeEndpoint
+    );
   if (entry.lua) return entry.lua.name;
   const l = state.labels;
   const kind = widgetKind(entry.widget);
@@ -2563,7 +2572,9 @@ function luaEditor() {
           picker.selectedIndex = 0;
         }
       });
-      box.append(picker);
+      const control = create('span', 'select-control');
+      control.append(picker);
+      box.append(control);
     }
     box.append(luaSkill(button));
     return box;
@@ -2765,6 +2776,15 @@ function widgetGrid() {
   }
   const actions = create('div', 'tile-actions widget-actions');
   if (selected?.present) {
+    if (selected.shortcut) {
+      const tile = state.tiles.find((item) => item.id === selected.shortcut);
+      if (tile) {
+        const configure = create('button', 'pill-button', l.configure);
+        configure.type = 'button';
+        configure.addEventListener('click', () => editEndpoint(tile));
+        actions.append(configure);
+      }
+    }
     const remove = create('button', 'pill-button danger', l.removeWidget);
     remove.type = 'button';
     remove.addEventListener('click', () => {
@@ -2774,11 +2794,16 @@ function widgetGrid() {
     actions.append(remove);
   }
   const available = state.widgets.filter((entry) => !entry.present);
-  if (available.length) {
+  const canCreateEndpoint = state.tiles && state.tiles.length < state.tileLimit;
+  if (available.length || canCreateEndpoint) {
     const adding = selected && !selected.present;
     const choices = [
       { label: adding ? l.cancel : l.add, value: null, disabled: !adding },
-      ...available.map((entry) => ({ label: widgetName(entry), value: entry.widget })),
+      ...available.map((entry) => ({
+        label: entry.shortcut ? `${l.invokeEndpoint} · ${widgetName(entry)}` : widgetName(entry),
+        value: entry.widget,
+      })),
+      ...(canCreateEndpoint ? [{ label: l.invokeEndpoint, value: 'new_endpoint' }] : []),
     ];
     const picker = selectControl(
       l.addWidget,
@@ -2786,6 +2811,7 @@ function widgetGrid() {
       choices,
       adding ? selected.widget : null,
       (widget) => {
+        if (widget === 'new_endpoint') return editEndpoint();
         selectedWidget = widget;
         render();
         const editor = element('sections');

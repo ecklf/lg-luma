@@ -253,7 +253,7 @@ impl WebWidget {
             });
         Self {
             shortcut: if let HomeWidget::Shortcut(i) = widget {
-                preferences.shortcut(i).map(|t| t.title.clone())
+                preferences.shortcut(i).map(|t| t.id.clone())
             } else {
                 None
             },
@@ -472,6 +472,8 @@ const LABELS: &[(&str, &str)] = &[
     ("searching", "searching"),
     ("setWeatherLocation", "setWeatherLocation"),
     ("shortcuts", "shortcuts"),
+    ("invokeEndpoint", "invokeEndpoint"),
+    ("configure", "configure"),
     ("noTiles", "noTiles"),
     ("addTile", "addTile"),
     ("newTile", "newTile"),

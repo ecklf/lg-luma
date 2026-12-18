@@ -907,13 +907,16 @@ choosable icons with their bundled SVG markup, and the limit). `POST save`, `rem
 need the session token in `X-Luma-Token` and a JSON body of at most 4 KiB. Saves are validated with
 the preference validation rules (`clean_input_name`, `valid_tile_url`, `TILE_ICONS`, `TILE_LIMIT`,
 `new_tile_id`).
-Creation and editing are available on this page and in the paired Widgets editor.
+Creation and editing are available on this page, in the paired Widgets editor and
+on the TV through **Add widget → Invoke Endpoint** or a placed widget's **Configure** action.
 The TV lists saved shortcuts as selectable description rows matching HDMI settings. Pressing one
 opens a popup with **Test shortcut** and **Remove shortcut**; Back returns to the same row.
 Each shortcut has a native 1×1 Home widget. Its stable slot references the shortcut ID,
 so changing its title or URL preserves placement. Focus never sends a request. OK on a
 focused shortcut dispatches the webhook off the SDL thread. Lua cannot run or export it.
-Legacy favorites migrate first. Hidden shortcuts and those without space stay in the
+`endpoints` and `endpoint_positions` replace the old `custom_tiles` preferences.
+Legacy entries are ignored and their IDs are removed from favorites and hidden apps.
+Hidden endpoints and those without space stay under **Invoke Endpoint** in the
 widget catalog. Removing a widget keeps its configuration, while deleting the shortcut
 also deletes its placement. No synthetic app enters the inventory.
 Each accepted companion change sends the complete list back to the launcher.

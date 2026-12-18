@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
 - Rename TV inputs and change their icons.
-- Scan a QR code to set up [webhook shortcut widgets](#webhook-shortcut-widgets).
+- Trigger webhooks with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
 - [Pair a phone or computer](#device-pairing-web-access) to control your TV and adjust Luma settings.
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
 - Update Luma from Settings.
@@ -331,15 +331,17 @@ last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also r
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
 
-### Webhook shortcut widgets
+### Invoke Endpoint widgets
 
-Open **Settings → Widgets → Shortcuts → Configure** and scan the QR code, or use
-**Widgets → Shortcuts** on a paired device. Each shortcut gets a 1×1 Home widget.
-Use the arrow keys to highlight it, then press **OK** to send the request once.
+Open **Settings → Widgets → Add widget → Invoke Endpoint**. Set a name, URL,
+request method (POST or GET) and icon, then save. On Home, highlight the 1×1
+widget and press **OK** to send the request once. To edit it, select the widget
+in the Settings grid and choose **Configure**.
 
-Existing shortcuts move out of Apps and favorites. Hidden shortcuts and any that
-don't fit remain available under **Add widget**. Removing a widget from Home keeps
-its configuration. Delete it under **Shortcuts** to remove the webhook too.
+You can also use **Widgets → Shortcuts** on a paired device or scan the QR code
+under **Settings → Widgets → Shortcuts → Configure**. Removing a widget from Home
+keeps its configuration under **Shortcuts**. Old app-style shortcuts are not
+imported. Recreate any you want to keep as Invoke Endpoint widgets.
 
 ### Remote button shortcut (experimental)
 

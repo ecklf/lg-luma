@@ -2579,6 +2579,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Greeting) => language.t("greeting"),
                 Some(Subpage::Weather) => language.t("weather"),
                 Some(Subpage::Shortcuts) => language.t("shortcuts"),
+                Some(Subpage::ShortcutEdit { .. }) => language.t("invokeEndpoint"),
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::Language) => language.t("language"),
@@ -2934,6 +2935,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::WeatherIcons
                 | Subpage::Attributions
                 | Subpage::Shortcuts
+                | Subpage::ShortcutEdit { .. }
                 | Subpage::Greeting
                 | Subpage::Clock
                 | Subpage::WebAccess
@@ -2949,6 +2951,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::WeatherIcons => weather_icon_settings(out, state, assets),
                 Subpage::Attributions => attributions(out, state, assets),
                 Subpage::Shortcuts => shortcut_settings(out, state, assets),
+                Subpage::ShortcutEdit { draft, .. } => endpoint_settings(out, state, assets, draft),
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
@@ -3102,6 +3105,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::WeatherIcons
             | Subpage::Attributions
             | Subpage::Shortcuts
+            | Subpage::ShortcutEdit { .. }
             | Subpage::Greeting
             | Subpage::Clock
             | Subpage::WebAccess
@@ -3745,7 +3749,7 @@ fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<H
             );
             out.ring(rect, 8.);
             if state.preferences.widget_at(position).is_none()
-                && state.preferences.addable_widgets().next().is_some()
+                && !state.widget_choices(false).is_empty()
             {
                 let (x, y) = rect.center();
                 out.shape(Rect::new(x - 9., y - 1.5, 18., 3.), 1.5, WHITE);
@@ -4161,6 +4165,52 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
     }
 }
 
+fn endpoint_settings(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    draft: &crate::model::CustomTile,
+) {
+    let lang = state.preferences.language;
+    let icon = draft.icon();
+    let icon_key = crate::model::TILE_ICONS
+        .iter()
+        .find(|(id, _)| *id == icon)
+        .unwrap()
+        .1;
+    for (index, (target, label, value)) in [
+        (Target::ShortcutName, "tileName", draft.title.as_str()),
+        (Target::ShortcutUrl, "tileUrl", draft.url.as_str()),
+        (
+            Target::ShortcutMethod,
+            "requestMethod",
+            draft.method.label(),
+        ),
+        (Target::ShortcutIcon, "icon", lang.t(icon_key)),
+        (Target::SaveShortcut, "webSave", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let value = if state.text_input_active() && state.keyboard_field.target() == target {
+            state.editing_display()
+        } else {
+            value.to_string()
+        };
+        let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 520., 18.4);
+        let mark = (target == Target::ShortcutIcon).then_some(icon);
+        Row::setting(
+            target,
+            164.8 + index as f32 * 84. - state.scroll,
+            lang.t(label),
+        )
+        .value(Some(&value))
+        .icon(mark)
+        .chevron(index < 4)
+        .draw(out, state, assets);
+    }
+}
+
 fn shortcut_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let tiles = &state.preferences.custom_tiles;
@@ -4399,28 +4449,37 @@ fn empty(out: &mut Scene, state: &State, assets: &Assets, content: EmptyState<'_
 
 fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, catalog: bool) {
     // Leave room for both navigation rows on intermediate pages.
-    const PAGE: usize = 7;
+    use crate::state::WIDGET_PAGE as PAGE;
     let language = state.preferences.language;
     let widget =
         WidgetPosition::from_cell(cell).and_then(|position| state.preferences.widget_at(position));
     let mut actions = Vec::new();
+    let (offset, shortcuts) = match state.overlay {
+        Some(Overlay::WidgetCatalog {
+            offset, shortcuts, ..
+        }) => (offset, shortcuts),
+        _ => (0, false),
+    };
+    let mut total = 0;
     if catalog {
-        let offset = match state.overlay {
-            Some(Overlay::WidgetCatalog { offset, .. }) => offset,
-            _ => 0,
-        };
-        let available: Vec<_> = state.preferences.addable_widgets().collect();
+        let available = state.widget_choices(shortcuts);
+        total = available.len();
         if offset > 0 {
             actions.push((Target::WidgetPage(offset.saturating_sub(PAGE)), "", "left"));
         }
-        for &widget in available.iter().skip(offset).take(PAGE) {
-            actions.push((Target::AddWidget(widget), widget.key(), "grid"));
+        for target in available.iter().skip(offset).take(PAGE) {
+            let key = match target {
+                Target::AddWidget(widget) => widget.key(),
+                Target::NewShortcut => "newTile",
+                _ => "invokeEndpoint",
+            };
+            actions.push((target.clone(), key, "grid"));
         }
         if available.len() > offset + PAGE {
             actions.push((Target::WidgetPage(offset + PAGE), "", "right"));
         }
     } else if let Some(widget) = widget {
-        if !matches!(widget, HomeWidget::Lua(_) | HomeWidget::Shortcut(_)) {
+        if !matches!(widget, HomeWidget::Lua(_)) {
             actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
         }
         actions.push((Target::MoveWidget(widget), "move", "left"));
@@ -4471,6 +4530,8 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
     out.border(panel, 27.2, 1., c(0xffffff, 0.12));
     let title = language.t(if empty {
         "allWidgetsAdded"
+    } else if shortcuts {
+        "invokeEndpoint"
     } else if catalog {
         "addWidget"
     } else {
@@ -4508,11 +4569,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             },
         );
         let label = if let Target::WidgetPage(offset) = target {
-            format!(
-                "{} – {}",
-                offset + 1,
-                (offset + PAGE).min(state.preferences.addable_widgets().count())
-            )
+            format!("{} – {}", offset + 1, (offset + PAGE).min(total))
         } else if let Target::AddWidget(widget @ (HomeWidget::Lua(_) | HomeWidget::Shortcut(_))) =
             &target
         {
@@ -4935,6 +4992,8 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::Location => language.t("cityPostcode"),
             TextField::InputName => language.t("inputName"),
             TextField::GreetingName => language.t("name"),
+            TextField::ShortcutName => language.t("tileName"),
+            TextField::ShortcutUrl => language.t("tileUrl"),
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),

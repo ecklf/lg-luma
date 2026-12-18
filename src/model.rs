@@ -375,7 +375,7 @@ impl HomeWidget {
             Self::Crypto => "crypto",
             Self::Stocks => "stocks",
             Self::Lua(_) => "luaWidgets",
-            Self::Shortcut(_) => "shortcuts",
+            Self::Shortcut(_) => "invokeEndpoint",
             _ => unreachable!(),
         }
     }
@@ -483,7 +483,10 @@ pub struct ShortcutPlacement {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        rename = "endpoint_positions",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub shortcut_widgets: BTreeMap<u8, ShortcutPlacement>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub lua_widgets: std::collections::BTreeMap<u8, crate::widgets::Installed>,
@@ -515,6 +518,8 @@ pub struct Preferences {
     #[serde(rename = "date_position", skip_serializing)]
     pub legacy_date_position: Option<WidgetPosition>,
     pub favorites: Option<Vec<String>>,
+    // Legacy custom_tiles were app entries, not user-configured endpoint widgets.
+    #[serde(rename = "endpoints")]
     pub custom_tiles: Vec<CustomTile>,
     pub hidden: Vec<String>,
     pub background: String,
@@ -1031,19 +1036,12 @@ impl Preferences {
         self.shortcut_widgets.retain(|_, s| {
             self.custom_tiles.iter().any(|t| t.id == s.id) && known.insert(s.id.clone())
         });
-        let mut new: Vec<_> = self
+        let new: Vec<_> = self
             .custom_tiles
             .iter()
             .filter(|t| !known.contains(&t.id))
             .map(|t| t.id.clone())
             .collect();
-        // Migrate old favorites in dock order, before the other shortcuts.
-        new.sort_by_key(|id| {
-            self.favorites
-                .as_ref()
-                .and_then(|v| v.iter().position(|f| f == id))
-                .unwrap_or(usize::MAX)
-        });
         for id in new {
             let Some(slot) = (0..=u8::MAX).find(|i| !self.shortcut_widgets.contains_key(i)) else {
                 break;
@@ -1054,7 +1052,7 @@ impl Preferences {
             self.shortcut_widgets.insert(
                 slot,
                 ShortcutPlacement {
-                    enabled: free.is_some() && !self.hidden.contains(&id),
+                    enabled: free.is_some(),
                     id,
                     position: free.unwrap_or_default(),
                 },

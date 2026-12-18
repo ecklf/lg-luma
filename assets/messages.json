@@ -1,4 +1,25 @@
 {
+  "invokeEndpoint": {
+    "en": "Invoke Endpoint",
+    "de": "Endpunkt aufrufen",
+    "es": "Invocar endpoint",
+    "zh": "调用端点",
+    "zh-tw": "呼叫端點",
+    "pt": "Invocar endpoint",
+    "it": "Invoca endpoint",
+    "ru": "Вызвать конечную точку",
+    "uk": "Викликати кінцеву точку",
+    "pl": "Wywołaj punkt końcowy",
+    "fr": "Appeler un point de terminaison",
+    "vi": "Gọi điểm cuối",
+    "nl": "Eindpunt aanroepen",
+    "sv": "Anropa slutpunkt",
+    "cs": "Zavolat koncový bod",
+    "ca": "Invoca un punt final",
+    "hu": "Végpont meghívása",
+    "bg": "Извикване на крайна точка",
+    "he": "הפעלת נקודת קצה"
+  },
   "luaCopy": {
     "en": "Copy",
     "de": "Kopieren",

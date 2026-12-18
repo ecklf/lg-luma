@@ -1,7 +1,7 @@
 ---
-'lg-luma': minor
+'lg-luma': major
 ---
 
-Move webhook shortcuts from Apps and favorites into selectable Home widgets. Highlight a shortcut and press OK to run it. Existing shortcuts keep their configuration.
+Replace app-style webhook shortcuts with configurable Invoke Endpoint widgets. Old shortcuts are not imported. Recreate them under Settings → Widgets → Add widget → Invoke Endpoint.
 
-Center the add symbol in empty widget cells in Settings.
+Center the add symbol in empty widget cells and fix the Export .lua dropdown arrow on paired devices.

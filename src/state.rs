@@ -10,6 +10,7 @@ use serde::Serialize;
 use std::time::{Duration, Instant};
 
 pub const WIDGETS_SECTION: usize = 2;
+pub const WIDGET_PAGE: usize = 7;
 pub const SYSTEM_SECTION: usize = 3;
 /// Settings › Control Center › Device Pairing.
 pub const WEB_ACCESS_SETTING: usize = 17;
@@ -118,6 +119,13 @@ pub enum Target {
     WidgetReset,
     AddWidget(HomeWidget),
     WidgetPage(usize),
+    ShortcutCatalog,
+    NewShortcut,
+    ShortcutName,
+    ShortcutUrl,
+    ShortcutMethod,
+    ShortcutIcon,
+    SaveShortcut,
     HomeShortcut(String),
     ConfigureWidget(HomeWidget),
     RemoveWidget(HomeWidget),
@@ -247,6 +255,7 @@ pub enum Overlay {
         cell: usize,
     },
     WidgetCatalog {
+        shortcuts: bool,
         cell: usize,
         restore: Target,
         offset: usize,
@@ -261,6 +270,11 @@ pub enum Subpage {
     DateFormat,
     Weather,
     Shortcuts,
+    ShortcutEdit {
+        cell: usize,
+        #[serde(skip)]
+        draft: CustomTile,
+    },
     Clock,
     ClockFormat,
     TimeFormat,
@@ -284,6 +298,8 @@ pub enum Subpage {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
+    ShortcutName,
+    ShortcutUrl,
     GuestWifiSsid,
     GuestWifiPassword,
     GreetingName,
@@ -295,8 +311,10 @@ pub enum TextField {
 }
 
 impl TextField {
-    fn target(self) -> Target {
+    pub fn target(self) -> Target {
         match self {
+            TextField::ShortcutName => Target::ShortcutName,
+            TextField::ShortcutUrl => Target::ShortcutUrl,
             TextField::Location => Target::WeatherQuery,
             TextField::InputName => Target::InputRename,
             TextField::GreetingName => Target::GreetingName,
@@ -1555,7 +1573,10 @@ impl State {
     pub fn web_private(&self) -> bool {
         (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
             || self.editing_mapper()
-            || matches!(self.subpage, Some(Subpage::GuestWifi | Subpage::Shortcuts))
+            || matches!(
+                self.subpage,
+                Some(Subpage::GuestWifi | Subpage::Shortcuts | Subpage::ShortcutEdit { .. })
+            )
             || matches!(
                 self.overlay,
                 Some(
@@ -1608,6 +1629,9 @@ impl State {
                 | Target::Widget(2)
                 | Target::UploadWallpaper
                 | Target::TileEditor
+                | Target::NewShortcut
+                | Target::ShortcutCatalog
+                | Target::ConfigureWidget(HomeWidget::Shortcut(_))
                 | Target::WebAccessToggle
                 | Target::TvRemoteToggle
                 | Target::WebAccessPair
@@ -1765,17 +1789,38 @@ impl State {
         self.dirty = true;
     }
 
+    pub fn widget_choices(&self, shortcuts: bool) -> Vec<Target> {
+        let mut choices = Vec::new();
+        let can_create = self.preferences.custom_tiles.len() < crate::model::TILE_LIMIT;
+        if shortcuts && can_create {
+            choices.push(Target::NewShortcut);
+        }
+        let mut show_shortcuts = can_create;
+        for widget in self.preferences.addable_widgets() {
+            let shortcut = matches!(widget, HomeWidget::Shortcut(_));
+            show_shortcuts |= shortcut;
+            if shortcuts == shortcut {
+                choices.push(Target::AddWidget(widget));
+            }
+        }
+        if !shortcuts && show_shortcuts {
+            choices.push(Target::ShortcutCatalog);
+        }
+        choices
+    }
+
     fn open_widget_catalog(&mut self, cell: usize) {
         self.overlay = Some(Overlay::WidgetCatalog {
+            shortcuts: false,
             cell,
             offset: 0,
             restore: self.focus.clone(),
         });
         self.focus = self
-            .preferences
-            .addable_widgets()
+            .widget_choices(false)
+            .into_iter()
             .next()
-            .map_or(Target::CloseDialog, Target::AddWidget);
+            .unwrap_or(Target::CloseDialog);
         self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
     }
 
@@ -1857,6 +1902,7 @@ impl State {
                 Target::WidgetCell(self.preferences.widget_position(self.active_weather).cell())
             }
             Some(Subpage::Shortcuts) => Target::Widget(2),
+            Some(Subpage::ShortcutEdit { cell, .. }) => Target::WidgetCell(cell),
             Some(Subpage::Clock) => Target::Setting(1),
             Some(Subpage::ClockFormat) => {
                 self.subpage = Some(Subpage::Clock);
@@ -2092,6 +2138,14 @@ impl State {
         self.dirty = true;
         if self.recents_open() {
             return self.recent_direction(direction);
+        }
+        if self.overlay.is_none()
+            && matches!(self.subpage, Some(Subpage::ShortcutEdit { .. }))
+            && matches!(self.focus, Target::ShortcutMethod | Target::ShortcutIcon)
+            && matches!(direction, Direction::Left | Direction::Right)
+        {
+            self.cycle_shortcut(matches!(direction, Direction::Left));
+            return vec![];
         }
         if self.overlay.is_none()
             && self.page == Page::Settings
@@ -3289,10 +3343,10 @@ impl State {
         }
         if self.hardware_editing() {
             let mut draft = self.editing_text().to_owned();
-            let limit = if self.keyboard_field == TextField::Location {
-                120
-            } else {
-                INPUT_NAME_LIMIT
+            let limit = match self.keyboard_field {
+                TextField::Location => 120,
+                TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
+                _ => INPUT_NAME_LIMIT,
             };
             self.text_editor.insert(&mut draft, text, limit);
             self.set_editing_text(draft);
@@ -3311,10 +3365,10 @@ impl State {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
                     text.chars().filter(|c| !c.is_control()).take(
-                        (if matches!(self.keyboard_field, TextField::GuestWifiPassword) {
-                            63usize
-                        } else {
-                            INPUT_NAME_LIMIT
+                        (match self.keyboard_field {
+                            TextField::GuestWifiPassword => 63usize,
+                            TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
+                            _ => INPUT_NAME_LIMIT,
                         })
                         .saturating_sub(length),
                     ),
@@ -3361,6 +3415,8 @@ impl State {
         }
         match self.focus {
             Target::WeatherQuery => Some(TextField::Location),
+            Target::ShortcutName => Some(TextField::ShortcutName),
+            Target::ShortcutUrl => Some(TextField::ShortcutUrl),
             Target::InputRename => Some(TextField::InputName),
             Target::GreetingName => Some(TextField::GreetingName),
             Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
@@ -3382,6 +3438,16 @@ impl State {
             };
             self.keyboard_field = field;
             self.input_name = match field {
+                TextField::ShortcutName | TextField::ShortcutUrl => {
+                    let Some(Subpage::ShortcutEdit { draft, .. }) = &self.subpage else {
+                        return false;
+                    };
+                    if field == TextField::ShortcutName {
+                        draft.title.clone()
+                    } else {
+                        draft.url.clone()
+                    }
+                }
                 TextField::GuestWifiSsid => self.preferences.guest_wifi_ssid.clone(),
                 TextField::GuestWifiPassword => self.preferences.guest_wifi_password.clone(),
                 TextField::GreetingName => self.preferences.greeting_name.clone(),
@@ -3491,6 +3557,15 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if let Some(Subpage::ShortcutEdit { draft, .. }) = &mut self.subpage {
+            match self.keyboard_field {
+                TextField::ShortcutName => draft.title = clean_input_name(&self.input_name),
+                TextField::ShortcutUrl => draft.url = self.input_name.trim().to_owned(),
+                _ => {}
+            }
+            self.input_name.clear();
+            return vec![];
+        }
         if matches!(
             self.keyboard_field,
             TextField::GuestWifiSsid | TextField::GuestWifiPassword
@@ -3888,8 +3963,99 @@ impl State {
         vec![Effect::Save]
     }
 
+    fn edit_shortcut(&mut self, cell: usize, draft: CustomTile) {
+        self.overlay = None;
+        self.subpage = Some(Subpage::ShortcutEdit { cell, draft });
+        self.focus = Target::ShortcutName;
+        self.scroll = 0.;
+        self.panel_started = None;
+    }
+
+    fn cycle_shortcut(&mut self, backward: bool) {
+        use crate::model::{TILE_ICONS, TileMethod};
+        let Some(Subpage::ShortcutEdit { draft, .. }) = &mut self.subpage else {
+            return;
+        };
+        if self.focus == Target::ShortcutMethod {
+            draft.method = match draft.method {
+                TileMethod::Post => TileMethod::Get,
+                TileMethod::Get => TileMethod::Post,
+            };
+        } else {
+            let current = TILE_ICONS
+                .iter()
+                .position(|(id, _)| *id == draft.icon())
+                .unwrap_or_default();
+            let step = if backward { TILE_ICONS.len() - 1 } else { 1 };
+            draft.icon = TILE_ICONS[(current + step) % TILE_ICONS.len()].0.into();
+        }
+    }
+
+    fn save_shortcut(&mut self) -> Vec<Effect> {
+        use crate::model::{TILE_LIMIT, new_tile_id, valid_tile_url};
+        let Some(Subpage::ShortcutEdit { cell, mut draft }) = self.subpage.clone() else {
+            return vec![];
+        };
+        let lang = self.preferences.language;
+        if draft.title.is_empty() || draft.url.is_empty() {
+            self.focus = if draft.title.is_empty() {
+                Target::ShortcutName
+            } else {
+                Target::ShortcutUrl
+            };
+            self.notify(lang.t("tileIncomplete"));
+            return vec![];
+        }
+        if !draft.url.contains("://") {
+            draft.url = format!("http://{}", draft.url);
+        }
+        if !valid_tile_url(&draft.url) {
+            self.focus = Target::ShortcutUrl;
+            self.notify(lang.t("tileUrlInvalid"));
+            return vec![];
+        }
+        let new = draft.id.is_empty();
+        let tiles = &mut self.preferences.custom_tiles;
+        if new {
+            if tiles.len() >= TILE_LIMIT {
+                self.notify(lang.t("tileLimit"));
+                return vec![];
+            }
+            draft.id = new_tile_id(tiles, &draft.title);
+            tiles.push(draft.clone());
+        } else if let Some(tile) = tiles.iter_mut().find(|t| t.id == draft.id) {
+            *tile = draft.clone();
+        } else {
+            return vec![];
+        }
+        self.preferences.sanitize();
+        self.close_subpage();
+        if let Some((&slot, _)) = self
+            .preferences
+            .shortcut_widgets
+            .iter()
+            .find(|(_, s)| s.id == draft.id)
+        {
+            let widget = HomeWidget::Shortcut(slot);
+            if new && let Some(position) = WidgetPosition::from_cell(cell) {
+                self.preferences.place_widget(widget, position);
+            }
+            if self.preferences.has_widget(widget) {
+                self.focus = Target::WidgetCell(self.preferences.widget_position(widget).cell());
+            }
+        }
+        vec![Effect::Save]
+    }
+
     /// Keep widget placements across edits from either shortcut editor.
     pub fn replace_tiles(&mut self, tiles: Vec<CustomTile>) -> Vec<Effect> {
+        if let Some(Subpage::ShortcutEdit { draft, .. }) = &self.subpage
+            && !draft.id.is_empty()
+            && self.preferences.custom_tile(&draft.id) != tiles.iter().find(|t| t.id == draft.id)
+        {
+            self.finish_text_input();
+            self.close_subpage();
+        }
         self.preferences.custom_tiles = tiles;
         self.preferences.sanitize();
         self.dirty = true;
@@ -3903,6 +4069,9 @@ impl State {
             self.overlay,
             Some(Overlay::WidgetOptions { .. } | Overlay::WidgetCatalog { .. })
         ) {
+            if let Some(Overlay::WidgetCatalog { shortcuts, .. }) = &mut self.overlay {
+                *shortcuts = false;
+            }
             self.back();
         }
         self.reconcile_focus();
@@ -4319,7 +4488,7 @@ impl State {
                     .and_then(|position| self.preferences.widget_at(position))
                 {
                     self.overlay = Some(Overlay::WidgetOptions { cell });
-                    self.focus = if matches!(widget, HomeWidget::Lua(_) | HomeWidget::Shortcut(_)) {
+                    self.focus = if matches!(widget, HomeWidget::Lua(_)) {
                         Target::MoveWidget(widget)
                     } else {
                         Target::ConfigureWidget(widget)
@@ -4337,12 +4506,46 @@ impl State {
                     return vec![Effect::Save];
                 }
             }
+            Target::ShortcutCatalog => {
+                let choices = self.widget_choices(true);
+                if let Some(Overlay::WidgetCatalog {
+                    cell,
+                    shortcuts,
+                    offset,
+                    ..
+                }) = &mut self.overlay
+                {
+                    if choices == [Target::NewShortcut] {
+                        let cell = *cell;
+                        self.edit_shortcut(cell, CustomTile::default());
+                    } else if let Some(first) = choices.into_iter().next() {
+                        *shortcuts = true;
+                        *offset = 0;
+                        self.focus = first;
+                    }
+                }
+            }
+            Target::NewShortcut => {
+                if let Some(Overlay::WidgetCatalog {
+                    cell,
+                    shortcuts: true,
+                    ..
+                }) = self.overlay
+                {
+                    self.edit_shortcut(cell, CustomTile::default());
+                }
+            }
+            Target::ShortcutName => self.open_keyboard(TextField::ShortcutName),
+            Target::ShortcutUrl => self.open_keyboard(TextField::ShortcutUrl),
+            Target::ShortcutMethod | Target::ShortcutIcon => self.cycle_shortcut(false),
+            Target::SaveShortcut => return self.save_shortcut(),
             Target::WidgetPage(next) => {
-                if let Some(Overlay::WidgetCatalog { offset, .. }) = &mut self.overlay
-                    && let Some(widget) = self.preferences.addable_widgets().nth(next)
+                if let Some(Overlay::WidgetCatalog { shortcuts, .. }) = self.overlay
+                    && let Some(target) = self.widget_choices(shortcuts).into_iter().nth(next)
+                    && let Some(Overlay::WidgetCatalog { offset, .. }) = &mut self.overlay
                 {
                     *offset = next;
-                    self.focus = Target::AddWidget(widget);
+                    self.focus = target;
                 }
             }
             Target::AddWidget(widget) => {
@@ -4380,7 +4583,13 @@ impl State {
                 }
             }
             Target::ConfigureWidget(widget) => {
-                if matches!(widget, HomeWidget::Lua(_) | HomeWidget::Shortcut(_)) {
+                if let HomeWidget::Shortcut(i) = widget {
+                    if let Some(tile) = self.preferences.shortcut(i).cloned() {
+                        self.edit_shortcut(self.preferences.widget_position(widget).cell(), tile);
+                    }
+                    return vec![];
+                }
+                if matches!(widget, HomeWidget::Lua(_)) {
                     return vec![];
                 }
                 self.stock_search = Default::default();
@@ -4840,6 +5049,7 @@ impl State {
                         | Subpage::AppDrawer
                         | Subpage::Weather
                         | Subpage::Shortcuts
+                        | Subpage::ShortcutEdit { .. }
                         | Subpage::WebAccess
                         | Subpage::GuestWifi
                         | Subpage::Attributions,
@@ -5015,6 +5225,25 @@ impl State {
                 self.focus = Target::InstallUpdate;
                 self.pressed = None;
                 self.reconcile_focus();
+                return vec![];
+            }
+            if let Overlay::WidgetCatalog {
+                shortcuts: true,
+                cell,
+                restore,
+                ..
+            } = overlay
+            {
+                let offset =
+                    self.widget_choices(false).len().saturating_sub(1) / WIDGET_PAGE * WIDGET_PAGE;
+                self.overlay = Some(Overlay::WidgetCatalog {
+                    shortcuts: false,
+                    cell,
+                    restore,
+                    offset,
+                });
+                self.focus = Target::ShortcutCatalog;
+                self.pressed = None;
                 return vec![];
             }
             if let Overlay::WidgetCatalog { restore, .. } = overlay {

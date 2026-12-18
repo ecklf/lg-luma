@@ -450,7 +450,7 @@ test('Lua export downloads source at the slot limit and import opens a clean dra
     return {};
   };
   const editor = () => vm.runInContext('luaEditor()', context).children;
-  const picker = editor()[1];
+  const [picker] = editor()[1].children;
   picker.selectedIndex = 2;
   await picker.listeners.change();
   assert.deepEqual(requests[0], { action: 'export', widget: { extra_weather: 0 } });
@@ -527,6 +527,37 @@ test('one Add picker lists missing widgets and commits the typed widget only on 
       settings: { action: 'add', widget: { extra_weather: 0 }, column: 1, row: 0 },
     },
   ]);
+});
+
+test('Invoke Endpoint opens a fresh form or configures the selected endpoint by ID', () => {
+  const { context, calls, grid } = widgetHarness();
+  const tile = { id: 'custom.lamp', title: 'Lamp', method: 'POST' };
+  context.state.tiles = [tile];
+  context.state.tileLimit = 64;
+  context.state.labels.invokeEndpoint = 'Invoke Endpoint';
+  context.state.labels.configure = 'Configure';
+  const opened = [];
+  context.editEndpoint = (entry) => opened.push(entry);
+  const select = grid()[2].children[0].children[0];
+  const option = select.children.at(-1);
+  assert.equal(option.textContent, 'Invoke Endpoint');
+  select.value = option.value;
+  select.listeners.change();
+  context.selectedWidget = { shortcut: 0 };
+  context.state.widgets.push({
+    widget: context.selectedWidget,
+    shortcut: tile.id,
+    present: true,
+    column: 1,
+    row: 0,
+    width: 1,
+    height: 1,
+  });
+  const configure = grid()[2].children[0];
+  assert.equal(configure.textContent, 'Configure');
+  configure.listeners.click();
+  assert.deepEqual(opened, [undefined, tile]);
+  assert.equal(calls.length, 0);
 });
 
 test('the Add picker can cancel placement without saving', async () => {
