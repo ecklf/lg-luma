@@ -2,8 +2,7 @@
 //! TV shows the QR dialog this worker serves a small page and owns the tile list; every accepted
 //! change goes back to the launcher, which saves it like an edit made in Settings.
 use crate::companion::{
-    Request, Session, error_response, listen, local_peer, random_token, read_exact,
-    redirect_to_page, response, session,
+    Request, SESSION_TIME, Server, Session, error_response, read_exact, redirect_to_page, response,
 };
 use crate::model::{
     CustomTile, TILE_ICONS, TILE_LIMIT, TileMethod, clean_input_name, new_tile_id, valid_tile_url,
@@ -22,7 +21,6 @@ use std::{
 };
 
 const MAX_BODY: usize = 4096;
-const SESSION_TIME: Duration = Duration::from_secs(600);
 // A page load is a handful of requests; editing a dozen tiles stays well inside this.
 const SESSION_REQUEST_LIMIT: usize = 256;
 const REQUEST_TIME: Duration = Duration::from_secs(20);
@@ -239,14 +237,7 @@ fn worker(
         }
         handled = generation;
         let mut tiles = shared.lock().unwrap().tiles.clone();
-        let opened = (|| {
-            let listener = listen(loopback_only)?;
-            let token = random_token()?;
-            let address = listener.local_addr().map_err(|e| e.to_string())?;
-            let info = session(address, &token)?;
-            Ok::<_, String>((listener, token, address, info))
-        })();
-        let (listener, token, address, info) = match opened {
+        let (server, info) = match Server::open(loopback_only) {
             Ok(opened) => opened,
             Err(error) => {
                 let _ = sender.send(Event::Session(generation, Err(error)));
@@ -257,59 +248,37 @@ fn worker(
             break;
         }
         let deadline = Instant::now() + SESSION_TIME;
-        let mut requests = 0;
-        while desired.load(Ordering::Acquire) == generation
-            && Instant::now() < deadline
-            && requests < SESSION_REQUEST_LIMIT
-        {
-            match listener.accept() {
-                Ok((mut stream, peer)) => {
-                    if !local_peer(peer.ip()) {
-                        continue;
+        let valid = || desired.load(Ordering::Acquire) == generation && Instant::now() < deadline;
+        for mut stream in server.connections(valid, SESSION_REQUEST_LIMIT) {
+            let commit = |tiles: &[CustomTile]| {
+                let revision = {
+                    let mut current = shared.lock().unwrap();
+                    if !valid() {
+                        return Err("Editing session ended".into());
                     }
-                    requests += 1;
-                    let valid = || {
-                        desired.load(Ordering::Acquire) == generation && Instant::now() < deadline
-                    };
-                    let host = address.to_string();
-                    let commit = |tiles: &[CustomTile]| {
-                        let revision = {
-                            let mut current = shared.lock().unwrap();
-                            if !valid() {
-                                return Err("Editing session ended".into());
-                            }
-                            current.tiles = tiles.to_vec();
-                            current.revision += 1;
-                            current.revision
-                        };
-                        // Queue the accepted edit before replying, without holding the lock
-                        // while waiting for SDL to drain the bounded event channel.
-                        sender
-                            .send(Event::Tiles(revision, tiles.to_vec()))
-                            .map_err(|_| "Launcher stopped".to_owned())
-                    };
-                    if let Err(error) = serve(
-                        &mut stream,
-                        &host,
-                        &token,
-                        &mut tiles,
-                        &agent,
-                        valid,
-                        commit,
-                    ) {
-                        eprintln!("Luma tile editor: {error}");
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(25))
-                }
-                Err(error) => {
-                    eprintln!("Luma tile editor server: {error}");
-                    break;
-                }
+                    current.tiles = tiles.to_vec();
+                    current.revision += 1;
+                    current.revision
+                };
+                // Queue the accepted edit before replying, without holding the lock
+                // while waiting for SDL to drain the bounded event channel.
+                sender
+                    .send(Event::Tiles(revision, tiles.to_vec()))
+                    .map_err(|_| "Launcher stopped".to_owned())
+            };
+            if let Err(error) = serve(
+                &mut stream,
+                &server.host,
+                &server.token,
+                &mut tiles,
+                &agent,
+                valid,
+                commit,
+            ) {
+                eprintln!("Luma tile editor: {error}");
             }
         }
-        drop(listener);
+        drop(server);
         if sender.send(Event::Ended(generation)).is_err() {
             break;
         }
@@ -377,30 +346,7 @@ fn serve(
             json(stream, "200 OK", &listing(tiles))?;
             return Ok(false);
         }
-        let (kind, body): (&str, &[u8]) = match route {
-            "" => (
-                "text/html; charset=utf-8",
-                include_bytes!("../assets/tile-editor/index.html"),
-            ),
-            "app.css" => (
-                "text/css; charset=utf-8",
-                include_bytes!("../assets/tile-editor/app.css"),
-            ),
-            "app.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/tile-editor/app.js"),
-            ),
-            "tiles.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/tile-editor/tiles.js"),
-            ),
-            "luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
-            _ => {
-                error_response(stream, "404 Not Found", "Not found")?;
-                return Ok(false);
-            }
-        };
-        response(stream, "200 OK", kind, body)?;
+        crate::companion::serve_asset(stream, crate::bundle::Page::Tiles, route)?;
         return Ok(false);
     }
     if request.method != "POST"

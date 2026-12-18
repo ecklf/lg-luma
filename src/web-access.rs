@@ -1093,33 +1093,16 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
             }
             return refuse(stream, context, "404 Not Found", "Not found");
         }
+        if let Some(path) = route.strip_prefix('/')
+            && let Some((kind, body)) = crate::bundle::Page::Remote.asset(path)
+        {
+            return response(stream, "200 OK", kind, &body);
+        }
         let (kind, body): (&str, &[u8]) = match route.as_str() {
-            "/" => (
-                "text/html; charset=utf-8",
-                include_bytes!("../assets/web-access/index.html"),
-            ),
-            "/web.css" => (
-                "text/css; charset=utf-8",
-                include_bytes!("../assets/web-access/web.css"),
-            ),
-            // The wallpaper upload's crop math, shared with the page's own cropper.
-            "/crop.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/wallpaper-upload/crop.js"),
-            ),
             "/inter.woff2" => (
                 "font/woff2",
                 include_bytes!("../assets/fonts/inter-latin.woff2"),
             ),
-            "/app.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/web-access/app.js"),
-            ),
-            "/pip.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/web-access/pip.js"),
-            ),
-            "/luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
             "/manifest.webmanifest" => (
                 "application/manifest+json",
                 include_bytes!("../assets/web-access/manifest.webmanifest"),

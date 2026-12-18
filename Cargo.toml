@@ -22,6 +22,7 @@ fast-preview = ["dep:jpeg-encoder"]
 [dependencies]
 magic-mapper-runtime = "1.4"
 magic-mapper-core = "1"
+miniz_oxide = "0.9"
 base64 = "0.22"
 luma-tv-helper = { path = "tv-helper" }
 getrandom = "0.2"
@@ -46,12 +47,25 @@ serde_json = "1"
 time = { version = "0.3", features = ["local-offset", "formatting", "parsing"] }
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 
+[build-dependencies]
+miniz_oxide = "0.9"
+
 [profile.release]
-# Whole-program optimization reduces shipped code without using size-first
-# optimization on the renderer, image processing or glyph tessellation.
+# Whole-program optimization across the launcher and its dependencies.
 lto = "fat"
 strip = true
 codegen-units = 1
+
+# Keep latency-sensitive glyph and live preview work speed-optimized even
+# when the TV build selects the size-oriented release profile.
+[profile.release.package.lyon_tessellation]
+opt-level = 3
+
+[profile.release.package.ttf-parser]
+opt-level = 3
+
+[profile.release.package.jpeg-encoder]
+opt-level = 3
 
 # Keep on-demand glyph geometry responsive in desktop debug previews.
 [profile.dev.package.lyon_tessellation]

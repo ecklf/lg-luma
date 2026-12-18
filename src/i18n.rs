@@ -7,7 +7,7 @@ type Messages = BTreeMap<String, BTreeMap<String, String>>;
 fn messages() -> &'static Messages {
     static CATALOG: OnceLock<Messages> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/messages.json"))
+        serde_json::from_slice(&crate::bundle::translations())
             .expect("Bundled translations must be valid")
     })
 }
