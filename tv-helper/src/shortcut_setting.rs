@@ -935,6 +935,92 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn mapper_snapshot_restart_releases_local_and_shared_pauses() {
+        use std::os::unix::fs::PermissionsExt;
+
+        for (name, hook, script) in [
+            ("local", MAPPER_HOOK, "#!/bin/sh\n# another mapper\n"),
+            (
+                "shared",
+                "/var/lib/webosbrew/init.d/inputhook",
+                r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
+            ),
+        ] {
+            let host = preview(name);
+            host.put("/proc/sys/kernel/random/boot_id", "snapshot");
+            // Model trusted TV paths even when the test runner uses umask 002.
+            let run = path(&host, "/run");
+            let create_run = || {
+                fs::create_dir(&run).unwrap();
+                fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            create_run();
+            host.put(hook, script);
+            fs::set_permissions(path(&host, hook), fs::Permissions::from_mode(0o755)).unwrap();
+            let status = || ok(&host, json!("Status"))["status"].clone();
+            ok(&host, json!({"startup":status()["startup"]["digest"]}));
+            assert_eq!(status()["conflict"], "paused");
+            assert_eq!(request(&host, json!("Start"))["ok"], false);
+            // Snapshot resume replaces /run but restores the same kernel boot ID.
+            fs::remove_dir_all(&run).unwrap();
+            assert_eq!(request(&host, json!("Start"))["ok"], false);
+            create_run();
+            assert!(status()["conflict"].is_null());
+            assert_eq!(setting(&host, "status").unwrap(), reply("off"));
+            host.put("/tmp/inputhook", "running");
+            assert_eq!(request(&host, json!("Install"))["ok"], false);
+            system::remove(&host, "/tmp/inputhook").unwrap();
+            assert_eq!(ok(&host, json!("Install"))["status"]["active"], true);
+            ok(&host, json!("Stop"));
+            assert!(!system::exists(&host, hook));
+        }
+    }
+
+    #[test]
+    fn old_native_pause_still_checks_installed_app_and_daemon_lock() {
+        let host = preview("snapshot-upgrade");
+        host.put("/proc/sys/kernel/random/boot_id", "snapshot");
+        let mapper = magic_mapper_runtime::Runtime::preview(
+            path(&host, STATE),
+            host.root.join("test-helper"),
+        )
+        .unwrap();
+        mapper.install().unwrap();
+        mapper.stop().unwrap();
+        let startup = text(&host, MAPPER_HOOK).unwrap().unwrap();
+        let status = || ok(&host, json!("Status"))["status"].clone();
+        ok(&host, json!({"startup":status()["startup"]["digest"]}));
+        assert_eq!(status()["conflict"], "paused");
+        assert_eq!(request(&host, json!("Start"))["ok"], false);
+        let file = "/var/lib/webosbrew/luma-shortcut/paused/hooks.json";
+        let record = system::json(&host, file).unwrap();
+        host.put(
+            file,
+            &json!({"boot":"snapshot","scripts":record["scripts"]}).to_string(),
+        );
+        host.app(MAPPER, "runtime/mapperctl");
+        assert_eq!(status()["conflict"], "native");
+        assert_eq!(request(&host, json!("Install"))["ok"], false);
+        system::remove(&host, format!("{}/{MAPPER}/runtime/mapperctl", ROOTS[0])).unwrap();
+        let lock = File::open(path(&host, STATE).join("daemon.lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert_eq!(request(&host, json!("Start"))["ok"], false);
+        // A concurrent test can fork and retain the descriptor until exec.
+        lock.unlock().unwrap();
+        assert!(status()["conflict"].is_null());
+        assert_eq!(ok(&host, json!("Install"))["status"]["active"], true);
+        ok(&host, json!("Stop"));
+        assert_eq!(
+            text(
+                &host,
+                "/var/lib/webosbrew/luma-shortcut/paused/z-magic-mapper"
+            )
+            .unwrap(),
+            Some(startup)
+        );
+    }
+
+    #[test]
     fn mapper_busy_runtime_does_not_leave_a_restart_requirement() {
         let host = preview("shared-busy");
         host.put("/proc/sys/kernel/random/boot_id", "boot-1");

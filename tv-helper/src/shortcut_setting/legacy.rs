@@ -38,7 +38,8 @@ struct Script {
 }
 #[derive(Serialize, Deserialize)]
 struct Record {
-    boot: String,
+    #[serde(flatten)]
+    session: Session,
     scripts: Vec<Script>,
 }
 
@@ -97,6 +98,67 @@ fn boot(sys: &impl System) -> Result<String> {
         .ok_or_else(|| "Cannot identify TV boot".into())
 }
 
+// A webOS snapshot can restore the kernel's boot_id. /run is volatile
+// across those restores. Keep the original boot field for older helpers.
+const MARKER: &str = "/run/luma-mapper-paused";
+
+#[derive(Serialize, Deserialize)]
+struct Session {
+    boot: String,
+    #[serde(default)]
+    marked: Option<bool>,
+}
+
+impl Session {
+    fn begin(sys: &impl System) -> Result<Self> {
+        let boot = boot(sys)?;
+        let marked = path(sys, "/run").try_exists().map_err(|e| e.to_string())?;
+        if marked {
+            check_run(sys)?;
+            system::write(sys, MARKER, boot.as_bytes(), 0o600)?;
+        }
+        Ok(Self {
+            boot,
+            marked: Some(marked),
+        })
+    }
+
+    fn current(&self, sys: &impl System) -> Result<bool> {
+        if self.boot != boot(sys)? {
+            return Ok(false);
+        }
+        if self.marked != Some(true) {
+            return Ok(true);
+        }
+        check_run(sys)?;
+        Ok(text(sys, MARKER)?.is_some())
+    }
+}
+
+fn check_run(sys: &impl System) -> Result<()> {
+    let dir = fs::symlink_metadata(path(sys, "/run")).map_err(|e| e.to_string())?;
+    if !dir.is_dir() || dir.uid() != system::Tv.uid() || dir.mode() & 0o022 != 0 {
+        return Err("Invalid runtime directory".into());
+    }
+    Ok(())
+}
+
+// Older releases could pause the standalone native hook before uninstall.
+// Its reader always holds daemon.lock. Only for this exact hook can owner()
+// rely on the installed-app and live lock checks without a new boot ID.
+fn old_native_pause(saved: &Record) -> bool {
+    saved.session.marked.is_none()
+        && matches!(saved.scripts.as_slice(), [script] if script.name == CURRENT
+        && script.body == format!(r#"#!/bin/sh
+APP_DIR=/media/developer/apps/usr/palm/applications/{MAPPER}
+if [ ! -f "$APP_DIR/runtime/mapperctl.sh" ]; then
+  rm -f "$0"
+  exit 0
+fi
+exec /bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1
+"#))
+}
+
 fn record(sys: &impl System) -> Result<Option<Record>> {
     match fs::symlink_metadata(path(sys, PAUSED)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -137,7 +199,8 @@ const SHARED: &str = "/var/lib/webosbrew/luma-shortcut/shared-pause.json";
 
 #[derive(Serialize, Deserialize)]
 struct SharedPause {
-    boot: String,
+    #[serde(flatten)]
+    session: Session,
     name: String,
 }
 
@@ -182,7 +245,7 @@ fn outstanding_pause(sys: &impl System) -> Result<bool> {
     }
     // An external restore followed by uninstall leaves both paths empty.
     // Keep the runtime guard through removal so another pause cannot race it.
-    if boot(sys)? == saved.boot {
+    if saved.session.current(sys)? {
         return Ok(true);
     }
     system::remove(sys, SHARED)?;
@@ -194,7 +257,7 @@ fn apply_shared(sys: &impl System, action: &Action) -> Result<()> {
     if action.change == Change::Disable {
         // Persist the restart gate before moving the script, even across a crash.
         let pause = SharedPause {
-            boot: boot(sys)?,
+            session: Session::begin(sys)?,
             name: action.filename.clone(),
         };
         system::write(
@@ -227,13 +290,13 @@ pub(super) fn blocked(sys: &impl System) -> bool {
         return true;
     }
     match shared_pause(sys) {
-        Ok(Some(saved)) if boot(sys).ok().is_none_or(|id| id == saved.boot) => return true,
+        Ok(Some(saved)) if saved.session.current(sys).unwrap_or(true) => return true,
         Err(_) => return true,
         _ => (),
     }
     match record(sys) {
         Ok(None) => false,
-        Ok(Some(saved)) => boot(sys).ok().is_none_or(|id| id == saved.boot),
+        Ok(Some(saved)) => !old_native_pause(&saved) && saved.session.current(sys).unwrap_or(true),
         Err(_) => true,
     }
 }
@@ -353,7 +416,7 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
             });
             if restored {
                 if cmd.strip_prefix("pause-") == Some(code(&active)) {
-                    record.boot = boot(sys)?;
+                    record.session = Session::begin(sys)?;
                     system::write(
                         sys,
                         RECORD,
@@ -407,7 +470,7 @@ pub(super) fn dispatch(sys: &impl System, cmd: &str) -> Result<&'static str> {
                 "python"
             });
         }
-        if boot(sys)? == saved.boot {
+        if saved.session.current(sys)? {
             return Ok("paused");
         }
     }
@@ -443,7 +506,7 @@ fn pause(sys: &impl System, active: Vec<Script>) -> Result<()> {
             .map_err(|e| e.to_string())?;
     }
     let saved = Record {
-        boot: boot(sys)?,
+        session: Session::begin(sys)?,
         scripts: active,
     };
     let bytes = serde_json::to_vec(&saved).map_err(|e| e.to_string())?;
