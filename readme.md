@@ -32,8 +32,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 - Pin favorites, organize apps and switch between recent apps.
 - Arrange weather, stock and crypto widgets on Home.
-- Write or import [Lua widgets](WIDGETS.md) from a paired device, or [build one with a coding agent](#build-a-widget-with-a-coding-agent).
-- [Duplicate a built-in widget](WIDGETS.md#customize-a-built-in-widget) to change its layout or use your own Open-Meteo mirror.
+- Customize your Home screen with the [Lua Widget SDK](WIDGETS.md).
 - [Find stocks, funds and indices](#find-a-stock) by name or symbol.
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
