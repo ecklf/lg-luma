@@ -6019,6 +6019,97 @@ fn button_mapper_discovery_opens_the_pressed_override_without_saving() {
 }
 
 #[test]
+fn mapper_picker_keeps_numeric_button_ids_across_languages() {
+    use crate::button_mapper::Session;
+    use crate::i18n::Language;
+    use magic_mapper_runtime::editor::Request;
+    let s = ready();
+    let mut session = Session::default();
+    session.open();
+    let job = session.take(true).unwrap();
+    session.complete(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true,"config":{}}})),
+    );
+    let pick = |session: &mut Session, title: &str| {
+        let menu = session.snapshot(Language::En, &s.inventory);
+        let i = menu["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|row| row["title"] == title)
+            .unwrap();
+        assert!(session.command(&format!("buttons_{}_pick_{i}", menu["revision"])));
+    };
+    pick(&mut session, "Map button");
+    let job = session.take(true).unwrap();
+    session.complete(job, Ok(json!({"button":"red","code":398})));
+    pick(&mut session, "Single press");
+    pick(&mut session, "Advanced");
+    pick(&mut session, "Copy a button by name");
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        let toggle = format!(
+            "{}/{}",
+            language.t("webRemotePlay"),
+            language.t("webRemotePause")
+        );
+        for (code, title) in [
+            (113, language.t("webMute")),
+            (164, toggle.as_str()),
+            (241, language.t("inputs")),
+            (813, language.t("mapperPrevious")),
+            (814, language.t("mapperNext")),
+        ] {
+            let detail = language.format("mapperKey", &[("code", &code.to_string())]);
+            assert!(
+                menu["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["title"] == title && row["detail"] == detail),
+                "{language:?} {title}"
+            );
+        }
+    }
+    pick(&mut session, "Next");
+    let job = session.take(true).unwrap();
+    let Request::Configure(edit) = &job.request else {
+        panic!()
+    };
+    assert_eq!(edit["key"], "red");
+    assert_eq!(edit["binding"]["inputs"]["button"], "code_814");
+    let status = json!({"active":true,"installed":true,"config":{"red":edit["binding"]}});
+    session.complete(job, Ok(json!({"status":status})));
+    pick(&mut session, "Red");
+    let menu = session.snapshot(Language::Pt, &s.inventory);
+    assert_eq!(menu["rows"][0]["detail"], "Funciona como Próximo");
+}
+
+#[test]
+fn mapper_translates_each_copied_button_in_a_saved_gesture_summary() {
+    use crate::button_mapper::Session;
+    use crate::i18n::Language;
+    let s = ready();
+    let mut session = Session::default();
+    session.open();
+    let job = session.take(true).unwrap();
+    let red = json!({
+        "short":{"function":"press_button","inputs":{"button":"code_814"}},
+        "long":{"function":"press_button","inputs":{"button":"code_813"}}
+    });
+    session.complete(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true,"config":{"red":red}}})),
+    );
+    let saved = session.snapshot(Language::Pt, &s.inventory);
+    assert_eq!(
+        saved["rows"][1]["detail"],
+        "Pressão simples · Funciona como Próximo / Pressão longa · Funciona como Anterior"
+    );
+}
+
+#[test]
 fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     use crate::button_mapper::{Preview, Session};
     use magic_mapper_runtime::editor::{Op, Request};

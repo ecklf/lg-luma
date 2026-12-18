@@ -3,7 +3,7 @@
 //! the mapping store, editor requests, keyboard contents or private URL fields.
 use crate::i18n::Language;
 use luma_tv_helper::shortcut_setting::mapper::Reset;
-use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row};
+use magic_mapper_runtime::editor::{DiscoveryPrompt, Model, Op, Reply, Request, Row, describe};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -297,6 +297,25 @@ impl Session {
 
     pub fn detail(&self, m: &Model, index: usize, language: Language) -> String {
         let detail = self.raw_detail(m, index, language);
+        let row = &m.rows()[index];
+        if let Op::Edit(key) = &row.op
+            && detail == row.detail
+            && language != Language::En
+        {
+            // Read the gestures separately. Play/Pause and app names can contain slashes.
+            let binding = &m.status["config"][key];
+            let parts: Vec<_> = GESTURES
+                .iter()
+                .filter_map(|&(id, title)| {
+                    let action = binding.get(id)?;
+                    let summary = runtime_text(language, &describe(action));
+                    Some(format!("{} · {summary}", language.t(title)))
+                })
+                .collect();
+            if !parts.is_empty() {
+                return parts.join(" / ");
+            }
+        }
         if matches!(m.rows()[index].op, Op::Rules)
             && !m.busy
             && m.error.is_empty()
@@ -609,8 +628,13 @@ fn group_actions(model: &mut Model) {
     }
 }
 
+const GESTURES: [(&str, &str); 3] = [
+    ("short", "mapperSingle"),
+    ("long", "mapperLong"),
+    ("double", "mapperDouble"),
+];
+
 fn arrange_presses(model: &mut Model, discovered: Option<&str>) {
-    use magic_mapper_runtime::editor::describe;
     let Some((panel, parents)) = model.panels.split_last_mut() else {
         return;
     };
@@ -636,9 +660,7 @@ fn arrange_presses(model: &mut Model, discovered: Option<&str>) {
         _ => return,
     };
     let binding = &model.status["config"][key];
-    let split = ["short", "long", "double"]
-        .iter()
-        .any(|key| binding.get(key).is_some());
+    let split = GESTURES.iter().any(|&(key, _)| binding.get(key).is_some());
     panel.title = magic_mapper_runtime::editor::label(key);
     panel.hint = if discovered.is_some() {
         std::mem::take(&mut panel.eyebrow)
@@ -977,6 +999,9 @@ fn context_label(l: Language, part: &str) -> String {
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    if let Some(button) = s.strip_prefix("Acts like ") {
+        return l.format("mapperActsLike", &[("button", &label(l, button))]);
+    }
     if let Some(button) = s
         .strip_prefix("Often labeled ")
         .and_then(|s| s.strip_suffix(". Labels vary by remote and region."))
@@ -1028,9 +1053,6 @@ fn czech_runtime_text(l: Language, s: &str) -> String {
             return format!("{translated}{value}");
         }
     }
-    if let Some(button) = s.strip_prefix("Acts like ") {
-        return format!("Funguje jako {}", label(l, button));
-    }
     s.into()
 }
 
@@ -1052,8 +1074,15 @@ pub fn label(l: Language, s: &str) -> String {
         "Right" => "webRemoteRight",
         "Volume up" => "webRemoteVolumeUp",
         "Volume down" => "webRemoteVolumeDown",
+        "Mute" => "webMute",
+        "Inputs" => "inputs",
+        "Previous" => "mapperPrevious",
+        "Next" => "mapperNext",
         "Play" => "webRemotePlay",
         "Pause" => "webRemotePause",
+        "Play/Pause" | "Play/pause" => {
+            return format!("{}/{}", l.t("webRemotePlay"), l.t("webRemotePause"));
+        }
         "Reset to defaults" => "resetWidgets",
         "Done" => "done",
         "Cancel" => "cancel",
