@@ -313,6 +313,8 @@ fn pairs_once_and_then_changes_settings() {
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
     assert_eq!(tv_status, 200);
     assert!(tv_body.contains("test failure"));
+    let tv_status_reply: serde_json::Value = serde_json::from_str(&tv_body).unwrap();
+    assert_eq!(tv_status_reply["runtime"], settings_reply["runtime"]);
     assert_eq!(status, 200);
     assert!(body.contains("\"device\":\"Test phone\""));
 

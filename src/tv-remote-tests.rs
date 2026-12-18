@@ -318,6 +318,7 @@ fn secure_remote_prompts_registers_and_controls_over_both_tls_versions() {
         (&rustls::version::TLS12, Some("http://localhost")),
         (&rustls::version::TLS12, Some("file://")),
         (&rustls::version::TLS13, None),
+        (&rustls::version::TLS13, Some("null")),
     ] {
         let (listener, address, key) = fake_tv();
         let endpoints = Box::leak(Box::new([Endpoint {
@@ -326,7 +327,7 @@ fn secure_remote_prompts_registers_and_controls_over_both_tls_versions() {
         }]));
         let config = tls_config(protocol);
         let tv = thread::spawn(move || {
-            for attempt in [Some("http://localhost"), Some("file://")] {
+            for attempt in [Some("http://localhost"), Some("file://"), None] {
                 if attempt == origin {
                     break;
                 }
@@ -514,7 +515,12 @@ fn repeated_origin_rejection_is_bounded_and_reports_the_actual_attempts() {
     let (listener, address, key) = fake_tv();
     std::fs::write(&key, "saved-key").unwrap();
     let tv = thread::spawn(move || {
-        for expected in [Some("http://localhost"), Some("file://"), None] {
+        for expected in [
+            Some("http://localhost"),
+            Some("file://"),
+            None,
+            Some("null"),
+        ] {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             expect_native_origin(&mut reader, expected);
@@ -531,7 +537,7 @@ fn repeated_origin_rejection_is_bounded_and_reports_the_actual_attempts() {
     assert_eq!(next_status(&service), Status::Unavailable);
     let detail = service.diagnostic().unwrap();
     assert!(detail.starts_with(&format!("ws://{address}: ")));
-    for origin in ["http://localhost", "file://", "omitted"] {
+    for origin in ["http://localhost", "file://", "omitted", "null"] {
         assert!(detail.contains(&format!("Origin {origin}: registration read: Remote interface closed (code 1008: invalid origin)")));
     }
     assert!(!detail.contains("saved-key"));

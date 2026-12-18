@@ -471,6 +471,7 @@ enum LocalOrigin {
     Localhost,
     File,
     Native,
+    Null,
 }
 
 impl LocalOrigin {
@@ -481,6 +482,9 @@ impl LocalOrigin {
             // Native WebSocket clients have no browser origin. An absent
             // header is distinct from an empty header or `Origin: null`.
             Self::Native => "",
+            // LG's on-TV browser clients can use an opaque origin, serialized
+            // literally as null. This is distinct from an omitted header.
+            Self::Null => "Origin: null\r\n",
         }
     }
 
@@ -489,6 +493,7 @@ impl LocalOrigin {
             Self::Localhost => "http://localhost",
             Self::File => "file://",
             Self::Native => "omitted",
+            Self::Null => "null",
         }
     }
 }
@@ -550,7 +555,7 @@ impl Session {
         // webOS 26 can require localhost. Other gateways reject browser
         // origins. Only retry an exact origin close before any SSAP reply.
         let mut origin = LocalOrigin::Localhost;
-        let mut fallbacks = [LocalOrigin::File, LocalOrigin::Native].into_iter();
+        let mut fallbacks = [LocalOrigin::File, LocalOrigin::Native, LocalOrigin::Null].into_iter();
         trace.push_str(&format!("Origin {}: ", origin.label()));
         let mut control = start(origin)?;
         let mut first_reply = true;

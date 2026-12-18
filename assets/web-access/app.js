@@ -1395,16 +1395,18 @@ setInterval(() => {
       });
   } else if (remoteOpen) {
     call('api/tv-status')
-      .then(({ enabled, status, error }) => {
+      .then(({ enabled, status, error, runtime }) => {
         if (
           !state ||
           (state.tvRemote === status &&
             state.settings.tv_remote === enabled &&
-            state.tvRemoteError === error)
+            state.tvRemoteError === error &&
+            state.runtime === runtime)
         )
           return;
         state.tvRemote = status;
         state.tvRemoteError = error;
+        state.runtime = runtime;
         state.settings.tv_remote = enabled;
         showRemote();
       })

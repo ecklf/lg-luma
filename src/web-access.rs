@@ -1068,7 +1068,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 );
             };
             if api == "tv-status" {
-                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote, "error": shared.catalog.tv_remote_error});
+                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote, "error": shared.catalog.tv_remote_error, "runtime": shared.runtime});
                 drop(shared);
                 return json(stream, "200 OK", &status);
             }

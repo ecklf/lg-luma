@@ -1512,6 +1512,38 @@ test('remote button labels cover all TV languages', async () => {
   }
 });
 
+test('Full Control status polls refresh the runtime identity with the error', async () => {
+  const { context } = harness();
+  let poll;
+  let rendered = 0;
+  Object.assign(context, {
+    tab: 'general',
+    remoteOpen: true,
+    document: { visibilityState: 'visible' },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => ({
+      enabled: true,
+      status: 'unavailable',
+      error: 'Origin null: registration read: invalid origin',
+      runtime: 'Luma 3.22.0 · new-revision',
+    }),
+    showRemote() {
+      rendered++;
+    },
+  });
+  context.state.runtime = 'Luma 3.21.1 · old-revision';
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+  poll();
+  await new Promise(setImmediate);
+  assert.equal(context.state.runtime, 'Luma 3.22.0 · new-revision');
+  assert.equal(context.state.tvRemote, 'unavailable');
+  assert.equal(context.state.tvRemoteError, 'Origin null: registration read: invalid origin');
+  assert.equal(context.state.settings.tv_remote, true);
+  assert.equal(rendered, 1);
+});
+
 test('a passive settings poll leaves the remote button picker in place until blur', async () => {
   const { context } = harness();
   let poll;
