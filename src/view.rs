@@ -3343,7 +3343,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
 }
 
 fn mapper_prompt(out: &mut Scene, state: &State, assets: &Assets) {
-    let panel = Rect::new(650., 420., 620., 240.);
+    let panel = Rect::new(650., 400., 620., 280.);
     out.controls.clear();
     out.modal = Some(panel);
     out.shape(Rect::new(0., 0., 1920., 1080.), 0., c(0x080b12, 0.70));
@@ -3354,7 +3354,16 @@ fn mapper_prompt(out: &mut Scene, state: &State, assets: &Assets) {
     out.shape(badge, 44., c(0xffffff, 0.08));
     out.border(badge, 44., 1., c(0xffffff, 0.10));
     out.icon(assets, "remote-control", badge.inset(18.), WHITE);
-    let prompt = state.preferences.language.t("mapperPressButton");
+    let language = state.preferences.language;
+    let hint = format!("OK · {}", language.t("mapperManual"));
+    out.text(
+        &hint,
+        Rect::new(panel.x, panel.y + 211., panel.w, 32.),
+        assets.fit_text(&hint, text(22., 500, 0.), panel.w - 72.),
+        c(0xffffff, 0.75),
+        true,
+    );
+    let prompt = language.t("mapperPressButton");
     let style = assets.fit_text(prompt, text(32., 550, -0.02), panel.w - 72.);
     out.text(
         prompt,
@@ -3389,7 +3398,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     if !listening && !title.is_empty() {
         line(out, &title, 164., 26.);
     }
-    if !hint.is_empty() {
+    if !listening && !hint.is_empty() {
         line(out, &hint, 201., 20.);
     }
     if !listening && !show_rows(m) {
@@ -3443,6 +3452,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         }
         return;
     }
+
     let (pinned, start, count) = m
         .panels
         .last()
@@ -3498,19 +3508,6 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             | magic_mapper_runtime::editor::Op::App(_) => String::new(),
             _ => state.buttons.detail(m, index, language),
         };
-        if crate::button_mapper::disabled(m, index) {
-            let rect = Rect::new(640., y, 1120., 60.);
-            settings_surface(out, rect, 48.);
-            out.text(
-                format!("{title} · {detail}"),
-                Rect::new(664.2, y + 15.44, 1070., 29.12),
-                text(20.8, 550, -0.02),
-                c(0xeeeeee, 0.48),
-                false,
-            );
-            y += pitch;
-            continue;
-        }
         mapper_row(
             out,
             state,
@@ -3519,7 +3516,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             y,
             &title,
             &detail,
-            chevron(item),
+            chevron(m, item),
         );
         y += pitch;
     }

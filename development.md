@@ -1821,6 +1821,11 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
+During source discovery, OK finishes capture and opens **Choose by name** with OK selected.
+Back still cancels. Selecting an app saves through the editor’s current gesture and app rule.
+Undo keeps the previous binding local. The helper checks the full mapping digest under
+the shortcut lock so Undo cannot restore a second shortcut after reassignment. Configurable actions retain separate save and test controls.
+
 **Reset to defaults** in Remote → Settings requires a separate confirmation on either device.
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
@@ -1834,8 +1839,9 @@ checks file ownership, validates any saved scripts and decides whether Luma can 
 `Status` checks remote ownership under the helper lock. An existing native or legacy
 mapper returns a conflict instead of opening its controller. **Check again** requests a
 fresh status after the user uninstalls the other mapper. A session-only conflict requires
-a full TV restart. The uninstall prompt points to **Disable mapper** when a startup
-script can be disabled, otherwise to **Check again**. Both interfaces show the affected
+a full TV restart. While the standalone package is installed, the helper withholds startup
+actions and rejects earlier confirmations. After uninstall, **Disable at startup** appears
+only when the helper can move the leftover scripts. Both interfaces show the affected
 filenames before confirmation. The helper checks their SHA-256 fingerprint under the lock
 and moves the scripts to a private backup directory. It never runs them.
 
@@ -1856,7 +1862,7 @@ If Luma’s mapper failed to start, its recovery controls are on the Remote page
 
 `pnpm screenshots --remote` captures setup, existing-mapper, running, inactive, discovery,
 restart-required and unknown-hook states using desktop-only `LUMA_TEST_MAPPER` fixtures.
-**Map Button** waits for a key. Desktop previews accept arrows, Return, digits,
+**Map button** waits for a key. Desktop previews accept arrows, Return, digits,
 R/G/Y/B or F1–F4 for color keys, Escape to cancel, or a scripted `button:blue` press.
 TV captures use the helper, not the desktop key mapping.
 
@@ -1872,7 +1878,7 @@ The TV and paired **Settings → Remote** panels show **Open Luma with** only wh
 built-in mapper is running. Both use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
-the mapper’s `66-luma-shortcut` boot hook. Stop the mapper in **Remote → Settings** before
+the mapper’s `66-luma-shortcut` boot hook. Choose **Remote → Settings → Disable mapper** before
 testing foreground commands. Keep legacy shortcut migration tests in sync with the hook format.
 
 The optional `luma-helper shortcut MODE BUTTON` process reads 16-byte ARM32 Linux input events.

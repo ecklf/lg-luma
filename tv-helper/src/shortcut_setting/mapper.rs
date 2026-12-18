@@ -265,20 +265,47 @@ fn discover(runtime: &Runtime) -> Result<Value> {
     Err("timeout".into())
 }
 
-fn status(runtime: &Runtime, state: Value) -> Value {
-    json!({
-        "status":state,
-        "piccap":runtime.capabilities().is_ok_and(|v| v["piccap"] == true)
-    })
+fn piccap(runtime: &Runtime) -> bool {
+    runtime.capabilities().is_ok_and(|v| v["piccap"] == true)
 }
 
-fn request(sys: &impl System, command: Request) -> Result<Value> {
+pub(super) fn status(
+    runtime: &Runtime,
+    state: Value,
+    guard: super::Guard,
+    probe: impl FnOnce(&Runtime) -> bool,
+) -> Value {
+    // Resolve the shortcut under the same ownership guard, without a second
+    // trip through Homebrew Channel after the menu has appeared.
+    let mut result = json!({"status":state});
+    if state["active"] == true
+        && state["installed"] == true
+        && let Ok(shortcut) = runtime.luma_shortcut("status")
+    {
+        result["shortcut"] = shortcut["button"].clone();
+    }
+    // A slow PicCap service can outlive the caller's timeout. Other Remote
+    // reads and edits must be able to acquire the lock in the meantime.
+    drop(guard);
+    result["piccap"] = json!(probe(runtime));
+    result
+}
+
+fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value> {
     if matches!(command, Request::Uninstall) {
         return Err("Uninstall is unavailable in Luma.".into());
+    }
+    if prefetch && !system::exists(sys, super::DIR) {
+        return Ok(json!({}));
     }
     let guard = guard(sys)?;
     let hook = startup(sys)?;
     let legacy = hook == Hook::Legacy || saved(sys)? != "off" || busy(sys, WORKER)?;
+    // A normal Status can migrate an old shortcut and start grabbing input.
+    // Only the explicit Remote visit may trigger that migration.
+    if prefetch && legacy {
+        return Ok(json!({}));
+    }
     // Report ownership in the same transaction as status. Never open a
     // standalone controller or expose its configuration to the editor.
     let owner = if hook == Hook::Foreign {
@@ -294,12 +321,14 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
         if !matches!(command, Request::Status) {
             return Err(BLOCKED.into());
         }
-        let conflict = match owner {
-            Owner::Standalone => "native",
-            _ => match legacy::dispatch(sys, "diagnose")? {
-                "clear" => "blocked",
-                code => code,
-            },
+        // An installed app shares the store even with startup disabled.
+        // Resolve that first, including when legacy scripts also exist.
+        if matches!(owner, Owner::Standalone) || super::standalone_installed(sys) {
+            return Ok(json!({"status":{"conflict":"native","lumaStartup":ours}}));
+        }
+        let conflict = match legacy::dispatch(sys, "diagnose")? {
+            "clear" => "blocked",
+            code => code,
         };
         let action = legacy::startup_action(sys);
         return Ok(json!({"status":{"conflict":conflict,"lumaStartup":ours,"startup":action}}));
@@ -322,7 +351,7 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
         if !explicit && !migrate {
             if matches!(command, Request::Status) {
                 state["installed"] = json!(hook == Hook::Mapper);
-                return Ok(status(&runtime, state));
+                return Ok(status(&runtime, state, guard, piccap));
             }
             return Err(BLOCKED.into());
         }
@@ -344,7 +373,12 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
         return Err("Set up the mapper first.".into());
     }
     match command {
-        Request::Status => Ok(status(&runtime, runtime.status().map_err(|_| FAILED)?)),
+        Request::Status => Ok(status(
+            &runtime,
+            runtime.status().map_err(|_| FAILED)?,
+            guard,
+            piccap,
+        )),
         Request::Start | Request::Install => enable(sys, &runtime, None),
         Request::Stop => {
             let mut response = runtime.stop().map_err(|_| FAILED)?;
@@ -357,6 +391,15 @@ fn request(sys: &impl System, command: Request) -> Result<Value> {
             let key = v["key"].as_str().ok_or(INVALID)?;
             let previous = v.get("previous").ok_or(INVALID)?;
             let binding = v.get("binding").ok_or(INVALID)?;
+            // Undo can restore a tagged shortcut after it moved to another
+            // key. Check the whole config under the shortcut writer lock.
+            if let Some(expected) = v.get("undoDigest") {
+                check_digest(expected.as_str().ok_or(INVALID)?)?;
+                let state = runtime.status().map_err(|_| FAILED)?;
+                if state["configDigest"] != *expected {
+                    return Ok(json!({"stale":true,"status":state}));
+                }
+            }
             runtime
                 .edit(key, previous, binding)
                 .map_err(|_| FAILED.into())
@@ -454,6 +497,7 @@ impl Reset {
 #[serde(untagged, deny_unknown_fields)]
 enum Command {
     Editor(Request),
+    Prefetch { prefetch: bool },
     Startup { startup: String },
     Reset { reset: Reset },
 }
@@ -479,10 +523,15 @@ pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
     match system::root(sys)
         .and_then(|_| decode(encoded))
         .and_then(|cmd| match cmd {
-            Command::Editor(requested) => request(sys, requested),
+            Command::Editor(requested) => request(sys, requested, false),
+            Command::Prefetch { prefetch: true } => request(sys, Request::Status, true),
+            Command::Prefetch { prefetch: false } => Err(INVALID.into()),
             Command::Reset { reset } => reset.apply(sys),
             Command::Startup { startup } => {
                 let _guard = guard(sys)?;
+                if super::standalone_installed(sys) {
+                    return Err(BLOCKED.into());
+                }
                 legacy::change_startup(sys, &startup)?;
                 Ok(json!({}))
             }

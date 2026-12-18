@@ -1214,6 +1214,7 @@ function showMapperPrompt() {
     return false;
   }
   element('mapper-listening-title').textContent = panel.title;
+  element('mapper-listening-hint').textContent = panel.hint ?? '';
   if (!dialog.open) dialog.showModal();
   return true;
 }

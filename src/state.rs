@@ -763,7 +763,7 @@ impl State {
 
     pub fn open(&mut self, index: usize) {
         self.stock_search = Default::default();
-        self.buttons.model = None;
+        self.buttons.leave();
         self.weather.cancel_search();
         self.page = match index {
             1 => Page::Apps,
@@ -1291,8 +1291,10 @@ impl State {
             if self.subpage == Some(Subpage::WeatherLocation) {
                 self.weather.cancel_search();
             }
-            if self.section == REMOTE_SECTION && section != REMOTE_SECTION {
-                self.buttons.model = None;
+            if section == REMOTE_SECTION {
+                self.buttons.enter_remote();
+            } else if self.section == REMOTE_SECTION {
+                self.buttons.leave();
             }
             self.section = section;
             self.stock_search = Default::default();
@@ -1388,7 +1390,9 @@ impl State {
             if self.section == REMOTE_SECTION
                 && (section != REMOTE_SECTION || self.buttons.nested())
             {
-                self.buttons.model = None;
+                self.buttons.leave();
+            } else if section == REMOTE_SECTION {
+                self.buttons.enter_remote();
             }
             self.section = section;
             self.stock_search = Default::default();
@@ -1879,6 +1883,18 @@ impl State {
                 job.request,
                 MapperRequest::Import(_) | MapperRequest::Configure(_)
             );
+        let settings_change = matches!(job.request, MapperRequest::Settings(_));
+        let shortcut = reply
+            .as_ref()
+            .ok()
+            .and_then(|r| r["shortcut"].as_str())
+            .filter(|&value| {
+                value == "conflict"
+                    || crate::web_settings::SHORTCUT_OPTIONS
+                        .iter()
+                        .any(|&(key, _)| key == value)
+            })
+            .map(str::to_owned);
         // Leaving the originating menu cannot undo a completed reset. Invalidate
         // the other editor and shortcut even if this session has since closed.
         let current = session.complete(job, reply);
@@ -1893,8 +1909,15 @@ impl State {
                 self.web_buttons.model = None;
             }
         }
-        if refresh && self.shortcut != "busy" {
-            self.shortcut = "unknown".into();
+        if paired && (refresh || settings_change) {
+            self.buttons.discard_prefetch();
+        }
+        if self.shortcut != "busy" {
+            if refresh {
+                self.shortcut = "unknown".into();
+            } else if status && !paired && self.buttons.shortcut_visible() {
+                self.shortcut = shortcut.unwrap_or_else(|| "unknown".into());
+            }
         }
         if !paired
             && self.remote_page()
@@ -1913,7 +1936,7 @@ impl State {
         if matches!(self.overlay, Some(Overlay::MapperReset { .. })) {
             self.back();
         }
-        self.buttons.model = None;
+        self.buttons.leave();
         if self.subpage == Some(Subpage::RemoteShortcut) {
             self.close_subpage();
         }
@@ -1945,9 +1968,7 @@ impl State {
         if let Target::Choice(i) = self.focus {
             if let Some(k) = &mut m.keyboard {
                 k.focus = i.min(k.keys().len() - 1);
-            } else if crate::button_mapper::visible_rows(m).any(|index| index == i)
-                && !crate::button_mapper::disabled(m, i)
-            {
+            } else if crate::button_mapper::visible_rows(m).any(|index| index == i) {
                 m.select(i);
             } else {
                 return vec![];
@@ -2906,10 +2927,12 @@ impl State {
     }
 
     pub fn button_mapper_due(&mut self) -> Option<Effect> {
-        if !self.remote_page() || self.buttons.model.is_some() {
+        if self.page != Page::Settings
+            || self.subpage.is_some()
+            || !self.buttons.prepare(self.section == REMOTE_SECTION)
+        {
             return None;
         }
-        self.buttons.open();
         self.dirty = true;
         Some(Effect::ButtonMapper(false))
     }
@@ -2950,6 +2973,7 @@ impl State {
     }
 
     pub fn shortcut_response(&mut self, result: Result<String, String>) {
+        self.buttons.discard_prefetch();
         self.shortcut = result.unwrap_or_else(|_| "unavailable".into());
         if matches!(self.shortcut.as_str(), "blocked" | "inactive") {
             self.reset_tv_mapper();

@@ -1283,22 +1283,28 @@ test('remote button labels cover all TV languages', async () => {
     'mapperResetHint',
     'mapperResetChanged',
     'mapperSetup',
+    'mapperManual',
+    'mapperAdvanced',
+    'mapperParameters',
+    'mapperPickSave',
+    'mapperUndoChanged',
+    'mapperRegion',
+    'mapperOpen',
+    'mapperCopy',
+    'mapperDisableButton',
     'mapperStart',
     'mapperAdd',
-    'mapperBasic',
-    'mapperBasicHelp',
     'mapperPictureHelp',
     'mapperAutomationHelp',
     'mapperExperimentalHelp',
-    'mapperLongHelp',
-    'mapperDoubleHelp',
     'mapperRulesHelp',
     'mapperPressButton',
     'mapperRestore',
-    'mapperPaused',
     'mapperRestart',
-    'mapperNoScript',
-    'mapperPausedRestart',
+    'mapperInstalled',
+    'mapperStartupDetected',
+    'mapperStartupHint',
+    'mapperDisableStartup',
     'tvInput',
     'checkAgain',
     'mapperDetected',
@@ -1411,44 +1417,52 @@ test('Remote only shows controls for the current setup state and groups gestures
   system.button_mapper = { ...root, rows: [{ title: 'Set up mapper' }] };
   assert.equal(rows().length, 1);
   assert.equal(rows()[0].children[0].children[0].textContent, 'Set up mapper');
-  const hint = 'Please uninstall, then come back and disable below';
+  const hint = "Uninstall Magic Mapper to use Luma's built-in button mapping.";
   system.button_mapper = {
     ...root,
-    title: 'Magic Mapper detected',
+    title: 'Magic Mapper is installed',
     hint,
-    rows: [{ title: 'Disable mapper', detail: 'z-magic-mapper' }, { title: 'Check again' }],
+    rows: [{ title: 'Check again' }],
   };
   const conflict = rows();
-  assert.equal(conflict.length, 4);
-  assert.equal(conflict[0].children[0].textContent, 'Magic Mapper detected');
+  assert.equal(conflict.length, 3);
+  assert.equal(conflict[0].children[0].textContent, 'Magic Mapper is installed');
   assert.equal(conflict[1].textContent, hint);
-  assert.equal(conflict[2].children[0].children[0].textContent, 'Disable mapper');
-  assert.equal(conflict[3].children[0].children[0].textContent, 'Check again');
+  assert.equal(conflict[2].children[0].children[0].textContent, 'Check again');
   assert.deepEqual(calls, []);
   conflict[2].children[0].listeners.click();
   await context.queue;
   assert.equal(calls[0].body.action, 'buttons_12_pick_0');
   system.button_mapper = {
     ...root,
-    title: 'LG Input Hook · Restart required',
-    hint: 'Fully restart the TV to clear this session.',
-    rows: [{ title: 'Disable mapper', disabled: true }, { title: 'Check again' }],
+    title: 'Previous mapper startup detected',
+    hint: 'Disable it to let Luma manage your remote.',
+    rows: [{ title: 'Disable at startup' }],
+  };
+  const startup = rows();
+  assert.equal(startup.length, 3);
+  assert.equal(startup[2].children[0].children[0].textContent, 'Disable at startup');
+  system.button_mapper = {
+    ...root,
+    title: 'Restart your TV',
+    hint: 'Fully restart the TV to finish switching to Luma.',
+    rows: [{ title: 'Check again' }],
   };
   const restart = rows();
   assert.equal(restart[0].children.length, 1);
   assert.equal(restart[0].children[0].textContent, system.button_mapper.title);
   assert.equal(restart[1].textContent, system.button_mapper.hint);
-  assert.equal(restart[2].children[0].disabled, true);
-  restart[3].children[0].listeners.click();
+  assert.equal(restart.length, 3);
+  restart[2].children[0].listeners.click();
   await context.queue;
-  assert.equal(restart[2].children[0].disabled, true);
-  assert.equal(calls[1].body.action, 'buttons_12_pick_1');
+  assert.equal(calls[1].body.action, 'buttons_12_pick_0');
   system.button_mapper = {
     ...root,
     root: false,
     rows: [],
     busy: true,
     listening: true,
+    hint: 'OK · Choose by name',
     title: 'Press a button to continue',
   };
   const dialog = context.element('mapper-listening');
@@ -1463,6 +1477,7 @@ test('Remote only shows controls for the current setup state and groups gestures
   assert.equal(context.showMapperPrompt(), true);
   assert.equal(context.showMapperPrompt(), true);
   assert.equal(opens, 1);
+  assert.equal(context.element('mapper-listening-hint').textContent, 'OK · Choose by name');
   assert.equal(context.element('mapper-listening-title').textContent, 'Press a button to continue');
   const html = await fs.readFile(
     new URL('../assets/web-access/index.html', import.meta.url),
@@ -1477,11 +1492,16 @@ test('Remote only shows controls for the current setup state and groups gestures
   system.button_mapper = {
     ...root,
     shortcut: true,
-    rows: [{ title: 'Map Button' }, { title: 'Red' }, { title: 'Settings', group: true }],
+    rows: [
+      { title: 'Map button', group: true },
+      { title: 'Red' },
+      { title: 'Settings', group: true },
+    ],
   };
   const running = rows();
   assert.equal(running[0], shortcut);
-  assert.equal(running[1].children[0].children[0].textContent, 'Map Button');
+  assert.equal(running[1].children[0].children[0].textContent, 'Map button');
+  assert.match(running[1].className, /mapper-group-start/);
   assert.equal(running[2].children[0].children[0].textContent, 'Red');
   assert.doesNotMatch(running[2].className, /mapper-group-start/);
   assert.equal(running[3].children[0].children[0].textContent, 'Settings');

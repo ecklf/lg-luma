@@ -103,6 +103,15 @@ fn python_running(sys: &impl System) -> Result<bool> {
         .map_err(|e| e.to_string())
 }
 
+fn standalone_installed(sys: &impl System) -> bool {
+    // A standalone installation shares the mapping store even when its
+    // startup hook is off. Never rely on a script alone to identify the app.
+    ROOTS.into_iter().any(|root| {
+        installed(sys, root, MAPPER, "runtime/mapperctl")
+            || installed(sys, root, MAPPER, "runtime/mapperctl.py")
+    })
+}
+
 fn owner(sys: &impl System) -> Result<Owner> {
     if legacy::blocked(sys) {
         return Ok(Owner::Conflict);
@@ -110,12 +119,7 @@ fn owner(sys: &impl System) -> Result<Owner> {
     if python_running(sys)? {
         return Ok(Owner::Conflict);
     }
-    // A standalone installation shares the mapping store even when its
-    // startup hook is off. Never rely on a script alone to identify the app.
-    if ROOTS.into_iter().any(|root| {
-        installed(sys, root, MAPPER, "runtime/mapperctl")
-            || installed(sys, root, MAPPER, "runtime/mapperctl.py")
-    }) {
+    if standalone_installed(sys) {
         return Ok(Owner::Standalone);
     }
     if text(sys, MAPPER_HOOK)?.is_some() {
@@ -649,6 +653,29 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn mapper_undo_cannot_restore_a_second_luma_shortcut() {
+        let host = preview("undo");
+        assert_eq!(setting(&host, "red").unwrap(), reply("red"));
+        let shortcut = ok(&host, json!("Status"))["status"]["config"]["red"].clone();
+        let app = json!({"function":"launch_app","inputs":{"app_id":"browser"}});
+        let saved = ok(
+            &host,
+            json!({"Configure":{"key":"red","previous":shortcut,"binding":app}}),
+        );
+        let undo = json!({"Configure":{"key":"red","previous":app,"binding":shortcut,"undoDigest":saved["status"]["configDigest"]}});
+        assert_eq!(setting(&host, "green").unwrap(), reply("green"));
+        let result = ok(&host, undo.clone());
+        assert_eq!(result["stale"], true);
+        assert_eq!(result["status"]["config"]["red"], app);
+        assert_eq!(setting(&host, "status").unwrap(), reply("green"));
+        assert_eq!(setting(&host, "off").unwrap(), reply("off"));
+        let restored = ok(&host, undo);
+        assert_eq!(restored["status"]["config"]["red"], shortcut);
+        assert_eq!(setting(&host, "status").unwrap(), reply("red"));
+        ok(&host, json!("Stop"));
+    }
+
+    #[test]
     fn mapper_reset_rejects_malformed_confirmations() {
         let host = preview("reset-bad");
         let digest = "012345abcdef";
@@ -897,6 +924,30 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let status = ok(&host, json!("Status"));
         assert!(status["status"]["conflict"].is_null());
         assert_eq!(status["status"]["installed"], false);
+    }
+
+    #[test]
+    fn mapper_requires_uninstall_before_changing_leftover_startup() {
+        let host = preview("uninstall-first");
+        host.put("/proc/sys/kernel/random/boot_id", "boot-1");
+        host.put(MAPPER_HOOK, "#!/bin/sh\n# old version\n");
+        let status = || ok(&host, json!("Status"))["status"].clone();
+        let digest = status()["startup"]["digest"].clone();
+        assert!(digest.is_string());
+        // Installing the standalone app must invalidate an open confirmation,
+        // even when the script itself did not change.
+        for exe in ["runtime/mapperctl", "runtime/mapperctl.py"] {
+            host.app(MAPPER, exe);
+            let installed = status();
+            assert_eq!(installed["conflict"], "native");
+            assert!(installed["startup"].is_null());
+            assert_eq!(request(&host, json!({"startup":digest}))["ok"], false);
+            assert!(system::exists(&host, MAPPER_HOOK));
+            system::remove(&host, format!("{}/{MAPPER}/{exe}", ROOTS[0])).unwrap();
+        }
+        assert_eq!(status()["startup"]["digest"], digest);
+        ok(&host, json!({"startup":digest}));
+        assert_eq!(status()["conflict"], "paused");
     }
 
     #[test]
@@ -1237,6 +1288,38 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(setting(&host, "red").unwrap(), reply("conflict"));
         assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
         assert!(!system::exists(&host, HOOK));
+    }
+
+    #[test]
+    fn slow_piccap_probe_does_not_block_another_remote_read() {
+        let host = preview("slow-probe");
+        let runtime = mapper::connect(&host).unwrap();
+        let lock = guard(&host).unwrap();
+        // The speculative caller has timed out. Its PicCap query is still
+        // outstanding when the user enters Remote for a normal status read.
+        let result = mapper::status(&runtime, runtime.status().unwrap(), lock, |_| {
+            assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
+            false
+        });
+        assert_eq!(result["piccap"], false);
+    }
+
+    #[test]
+    fn settings_preview_leaves_legacy_shortcuts_alone_and_reads_the_live_shortcut() {
+        let host = preview("prefetch");
+        host.put(BUTTON, "red");
+        let script = hook(&helper(&host).unwrap());
+        host.put(HOOK, &script);
+        let deferred = ok(&host, json!({"prefetch":true}));
+        assert!(deferred["status"].is_null());
+        assert_eq!(text(&host, HOOK).unwrap(), Some(script));
+        assert_eq!(saved(&host).unwrap(), "red");
+        assert!(!busy(&host, &format!("{STATE}/daemon.lock")).unwrap());
+        assert_eq!(ok(&host, json!("Status"))["status"]["active"], true);
+        let live = ok(&host, json!({"prefetch":true}));
+        assert_eq!(live["status"]["active"], true);
+        assert_eq!(live["shortcut"], "red");
+        ok(&host, json!("Stop"));
     }
 
     #[test]
