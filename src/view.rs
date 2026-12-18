@@ -253,7 +253,8 @@ impl Scene {
                 | Draw::RoundedGradient(rect, ..)
                 | Draw::Shadow(rect, ..)
                 | Draw::Image(_, rect, ..)
-                | Draw::AppImage(_, rect, ..) => flip(rect),
+                | Draw::AppImage(_, rect, ..)
+                | Draw::DecodedImage(_, rect, ..) => flip(rect),
                 Draw::TintedImage(path, rect, ..) => {
                     flip(rect);
                     *path = mirrored_icon(path);
@@ -357,7 +358,8 @@ impl Scene {
                 | Draw::Shadow(_, _, _, color)
                 | Draw::Text(_, _, _, color, _)
                 | Draw::TintedImage(_, _, _, _, color)
-                | Draw::AppImage(_, _, _, color) => apply(color),
+                | Draw::AppImage(_, _, _, color)
+                | Draw::DecodedImage(_, _, color) => apply(color),
                 Draw::RoundedGradient(_, _, a, b) => {
                     apply(a);
                     apply(b);
@@ -1649,6 +1651,10 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
         if !state.preferences.has_widget(widget) {
             continue;
         }
+        if widget == HomeWidget::GoatCounter {
+            goatcounter_widget(out, state, assets, cell);
+            continue;
+        }
         if matches!(widget.kind(), HomeWidget::Crypto | HomeWidget::Stocks) {
             market_widget(out, state, assets, widget, cell);
             continue;
@@ -1756,6 +1762,101 @@ fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDate
         );
     }
     out.fade(start, 1. - state.drawer_progress(), 1.);
+}
+
+fn goatcounter_widget(out: &mut Scene, state: &State, assets: &Assets, cell: Rect) {
+    let language = state.preferences.language;
+    let config = &state.preferences.goatcounter;
+    let widget = &state.goatcounter;
+    let title = if !config.title.is_empty() {
+        config.title.as_str()
+    } else if !config.site.is_empty() {
+        &config.site
+    } else {
+        language.t("GoatCounter")
+    };
+    let total = widget
+        .reading
+        .as_ref()
+        .map(|reading| crate::goatcounter::number(reading.total))
+        .unwrap_or_else(|| {
+            language
+                .t(if widget.error.is_some() {
+                    "goatUnavailable"
+                } else if !crate::goatcounter::valid_config(
+                    &config.site,
+                    &config.title,
+                    &config.since,
+                ) {
+                    "configureInSettings"
+                } else {
+                    "goatLoading"
+                })
+                .to_owned()
+        });
+    for (label, y, height, size, centered) in [
+        (title, 0., 20., 16., false),
+        (total.as_str(), 20., 40., 34., true),
+        (language.t("goatTotal"), 60., 16., 12., true),
+        (
+            language.t(if widget.error.is_some() && widget.reading.is_some() {
+                "lastReading"
+            } else {
+                "goatDaily"
+            }),
+            78.,
+            14.,
+            10.,
+            false,
+        ),
+    ] {
+        let (label, style) = assets.fit_line(label, text(size, 500, -0.02), cell.w, 9.);
+        out.text(
+            label,
+            Rect::new(cell.x, cell.y + y, cell.w, height),
+            style,
+            WHITE,
+            centered,
+        );
+    }
+    if let Some(reading) = &widget.reading {
+        out.draw.push(Draw::DecodedImage(
+            reading.chart.clone(),
+            Rect::new(cell.x + 28., cell.y + 94., cell.w - 28., 22.),
+            WHITE,
+        ));
+        out.text(
+            crate::goatcounter::number(reading.ceiling),
+            Rect::new(cell.x, cell.y + 90., 26., 14.),
+            text(9., 450, 0.),
+            WHITE,
+            false,
+        );
+        out.text(
+            "0",
+            Rect::new(cell.x, cell.y + 108., 26., 12.),
+            text(9., 450, 0.),
+            WHITE,
+            false,
+        );
+        let dates = format!(
+            "{} / {}*",
+            reading.days.first().unwrap().day,
+            reading.days.last().unwrap().day,
+        );
+        out.text(
+            dates,
+            Rect::new(cell.x + 28., cell.y + 117., cell.w - 28., 11.),
+            text(8., 450, 0.),
+            WHITE,
+            true,
+        );
+    }
+    out.control(
+        Target::ConfigureWidget(HomeWidget::GoatCounter),
+        cell,
+        false,
+    );
 }
 
 fn market_widget(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWidget, cell: Rect) {
@@ -3260,6 +3361,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             };
             let sub = match &state.subpage {
                 Some(Subpage::Market(kind)) => language.t(kind.key()),
+                Some(Subpage::GoatCounter) => language.t("GoatCounter"),
                 Some(Subpage::Greeting) => language.t("greeting"),
                 Some(Subpage::Weather) => language.t("weather"),
                 Some(Subpage::Shortcuts) => language.t("shortcuts"),
@@ -3577,6 +3679,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             subpage,
             Subpage::WeatherLocation
                 | Subpage::Market(_)
+                | Subpage::GoatCounter
                 | Subpage::Weather
                 | Subpage::WeatherStyle
                 | Subpage::WeatherIcons
@@ -3591,6 +3694,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
         ) {
             match subpage {
                 Subpage::Market(kind) => market_settings(out, state, assets, *kind),
+                Subpage::GoatCounter => goatcounter_settings(out, state, assets),
                 Subpage::WeatherLocation => location_settings(out, state, assets),
                 Subpage::Weather => weather_settings(out, state, assets),
                 Subpage::WeatherStyle => weather_style_settings(out, state, assets),
@@ -3756,6 +3860,9 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::GuestWifi
             | Subpage::AppDrawer
             | Subpage::Market(_) => {
+                unreachable!()
+            }
+            Subpage::GoatCounter => {
                 unreachable!()
             }
             Subpage::WidgetPosition(_) => unreachable!(),
@@ -4442,6 +4549,77 @@ fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<H
         );
         out.text(label, rect.inset(12.), style, WHITE, true);
     }
+}
+
+fn goatcounter_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let config = &state.preferences.goatcounter;
+    for (index, (target, field, key, value)) in [
+        (
+            Target::GoatSite,
+            TextField::GoatSite,
+            "goatSite",
+            config.site.as_str(),
+        ),
+        (
+            Target::GoatTitle,
+            TextField::GoatTitle,
+            "name",
+            config.title.as_str(),
+        ),
+        (
+            Target::GoatSince,
+            TextField::GoatSince,
+            "goatSince",
+            config.since.as_str(),
+        ),
+        (
+            Target::GoatToken,
+            TextField::GoatToken,
+            "goatToken",
+            language.t(
+                if state.goatcounter.token_site.as_deref() == Some(config.site.as_str()) {
+                    "stateOn"
+                } else {
+                    "notSet"
+                },
+            ),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let value = if state.text_input_active() && state.keyboard_field == field {
+            state.editing_display()
+        } else {
+            value.to_owned()
+        };
+        let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 330., 18.4);
+        Row::setting(
+            target,
+            164.8 + index as f32 * 84. - state.scroll,
+            language.t(key),
+        )
+        .icon(Some("type"))
+        .value(Some(&value))
+        .chevron(true)
+        .draw(out, state, assets);
+    }
+    Row::setting(
+        Target::GoatClearToken,
+        500.8 - state.scroll,
+        language.t("clear"),
+    )
+    .icon(Some("circle-minus"))
+    .draw(out, state, assets);
+    let message = state.goatcounter.error.unwrap_or("goatSetup");
+    out.text(
+        language.t(message),
+        Rect::new(664., 604.8 - state.scroll, 1050., 180.),
+        text(20., 450, 0.),
+        c(0xf5f5f5, 0.72),
+        false,
+    );
 }
 
 fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWidget) {
@@ -5562,6 +5740,10 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Market(_) => language.t("marketSymbol"),
+            TextField::GoatSite => language.t("goatSite"),
+            TextField::GoatTitle => language.t("name"),
+            TextField::GoatSince => language.t("goatSince"),
+            TextField::GoatToken => language.t("goatToken"),
             TextField::StockSearch => language.t("stockSearch"),
         },
         Rect::new(389., 324., 1000., 44.),

@@ -16,6 +16,7 @@ mod font;
 mod font_metrics;
 mod gamepad;
 mod glass_backdrop;
+mod goatcounter;
 #[cfg(any(test, all(feature = "webos", target_os = "linux", target_arch = "arm")))]
 mod helper_lifecycle;
 mod i18n;
@@ -1146,6 +1147,13 @@ fn run() -> Result<(), String> {
     if webos && options.market_test_server.is_some() {
         return Err("Market test servers are only available in desktop builds".into());
     }
+    let goatcounter_service = goatcounter::Service::new(
+        &preferences_path,
+        options.script.is_empty()
+            && options.time.is_none()
+            && options.frames.is_none()
+            && options.screenshot.is_none(),
+    )?;
     let market_service = markets::Service::new(
         options.market_test_server.as_deref(),
         options.script.is_empty()
@@ -1706,10 +1714,12 @@ fn run() -> Result<(), String> {
         }
         while let Some((event, grant)) = web_access_service.next_event() {
             // Full Control normally forwards keys to webOS before Luma checks
-            // private screens. Keep the TV mapper keyboard local in either mode.
+            // private screens. Keep mapper and API token entry local in either mode.
             if focused
                 && visible
-                && state.editing_mapper()
+                && (state.editing_mapper()
+                    || (state.text_input_active()
+                        && state.keyboard_field == state::TextField::GoatToken))
                 && matches!(
                     &event,
                     web_access::Event::Key(_)
@@ -2116,6 +2126,15 @@ fn run() -> Result<(), String> {
             visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
+        state.dirty |= state.goatcounter.tick(
+            &goatcounter_service,
+            &state.preferences.goatcounter,
+            visible && state.page == state::Page::Home,
+            OffsetDateTime::now_utc().unix_timestamp(),
+        );
+        if let Some(key) = state.goatcounter.notice.take() {
+            state.notify(state.preferences.language.t(key));
+        }
         if std::mem::take(&mut state.update_check_requested) {
             if let Some(version) = &options.test_update_version {
                 state.update_response(Ok(
@@ -2813,6 +2832,12 @@ fn run() -> Result<(), String> {
             &state.preferences,
             state.page,
             visible,
+            OffsetDateTime::now_utc().unix_timestamp(),
+        );
+        state.dirty |= state.goatcounter.tick(
+            &goatcounter_service,
+            &state.preferences.goatcounter,
+            visible && state.page == state::Page::Home,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
         // A hardware key can dismiss LG's panel without forwarding its text.

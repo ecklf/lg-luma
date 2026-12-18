@@ -354,6 +354,7 @@ pub enum HomeWidget {
     Greeting,
     Crypto,
     Stocks,
+    GoatCounter,
     ExtraWeather(u8),
     ExtraCrypto(u8),
     ExtraStocks(u8),
@@ -369,13 +370,19 @@ impl HomeWidget {
         }
     }
 
-    pub const ALL: [Self; 4] = [Self::Greeting, Self::Weather, Self::Crypto, Self::Stocks];
+    pub const ALL: [Self; 5] = [
+        Self::Greeting,
+        Self::Weather,
+        Self::Crypto,
+        Self::Stocks,
+        Self::GoatCounter,
+    ];
 
     pub fn span(self) -> (u8, u8) {
         match self.kind() {
             Self::Greeting => (4, 1),
             Self::Weather => (2, 2),
-            Self::Crypto | Self::Stocks => (1, 1),
+            Self::Crypto | Self::Stocks | Self::GoatCounter => (1, 1),
             _ => unreachable!(),
         }
     }
@@ -386,6 +393,7 @@ impl HomeWidget {
             Self::Greeting => "greeting",
             Self::Crypto => "crypto",
             Self::Stocks => "stocks",
+            Self::GoatCounter => "GoatCounter",
             _ => unreachable!(),
         }
     }
@@ -397,11 +405,13 @@ impl HomeWidget {
                 Self::Weather => 0,
                 Self::Crypto => 0,
                 Self::Stocks => 1,
+                Self::GoatCounter => 0,
                 _ => unreachable!(),
             },
             row: match self.kind() {
                 Self::Weather => 1,
                 Self::Crypto | Self::Stocks => 2,
+                Self::GoatCounter => 3,
                 _ => 0,
             },
         }
@@ -485,6 +495,7 @@ impl WidgetPosition {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub goatcounter: crate::goatcounter::Settings,
     pub extra_crypto: Vec<crate::markets::Settings>,
     pub extra_stocks: Vec<crate::markets::Settings>,
     pub extra_weather: Vec<WeatherWidgetSettings>,
@@ -568,6 +579,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            goatcounter: crate::goatcounter::Settings::default(),
             extra_crypto: vec![],
             extra_stocks: vec![],
             extra_weather: vec![],
@@ -820,6 +832,7 @@ impl Preferences {
             HomeWidget::Weather => self.weather_position,
             HomeWidget::Crypto => self.crypto.position,
             HomeWidget::Stocks => self.stocks.position,
+            HomeWidget::GoatCounter => self.goatcounter.position,
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].position,
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].position,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].position,
@@ -832,6 +845,7 @@ impl Preferences {
             HomeWidget::Weather => self.show_weather,
             HomeWidget::Crypto => self.crypto.enabled,
             HomeWidget::Stocks => self.stocks.enabled,
+            HomeWidget::GoatCounter => self.goatcounter.enabled,
             HomeWidget::ExtraWeather(i) => self
                 .extra_weather
                 .get(usize::from(i))
@@ -870,6 +884,7 @@ impl Preferences {
             HomeWidget::Weather => self.show_weather = present,
             HomeWidget::Crypto => self.crypto.enabled = present,
             HomeWidget::Stocks => self.stocks.enabled = present,
+            HomeWidget::GoatCounter => self.goatcounter.enabled = present,
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].enabled = present,
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].enabled = present,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].enabled = present,
@@ -917,6 +932,7 @@ impl Preferences {
             HomeWidget::Weather => self.weather_position = position,
             HomeWidget::Crypto => self.crypto.position = position,
             HomeWidget::Stocks => self.stocks.position = position,
+            HomeWidget::GoatCounter => self.goatcounter.position = position,
             HomeWidget::ExtraWeather(i) => self.extra_weather[usize::from(i)].position = position,
             HomeWidget::ExtraCrypto(i) => self.extra_crypto[usize::from(i)].position = position,
             HomeWidget::ExtraStocks(i) => self.extra_stocks[usize::from(i)].position = position,

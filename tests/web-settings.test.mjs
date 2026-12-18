@@ -1689,6 +1689,43 @@ test('the Remote poll refreshes a busy mapper and discards a late listing after 
   assert.equal(context.state.system.button_mapper.revision, 14);
 });
 
+test('GoatCounter configuration sends non-secret fields only on explicit save', () => {
+  const { context } = harness();
+  const edits = [];
+  context.changeWidgets = (change) => edits.push(change);
+  Object.assign(context.state.labels, {
+    goatSite: 'Site code',
+    goatTitle: 'Name',
+    goatSince: 'Count from',
+    goatSetup: 'Enter a token on the TV',
+    save: 'Save',
+  });
+  vm.runInContext(between('function goatcounterRows(', '// Below the grid:'), context);
+  const [form, hint] = context.goatcounterRows({
+    goatcounter: { site: 'example', title: 'Visitors', since: '2025-01-01' },
+  });
+  const fields = form.children.slice(0, 3).map((row) => row.children[1]);
+  assert.equal(fields.length, 3);
+  assert.deepEqual(
+    fields.map((field) => field.value),
+    ['example', 'Visitors', '2025-01-01'],
+  );
+  assert.equal(fields[2].type, 'date');
+  fields[0].value = ' another ';
+  fields[1].value = ' Another site ';
+  assert.equal(edits.length, 0);
+  form.listeners.submit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits)), [
+    {
+      action: 'goat_counter',
+      site: 'another',
+      title: 'Another site',
+      since: '2025-01-01',
+    },
+  ]);
+  assert.equal(hint.textContent, 'Enter a token on the TV');
+});
+
 test('stock search cancels stale replies and only saves a selected listing to its widget', async () => {
   const { context } = harness();
   const searches = [];

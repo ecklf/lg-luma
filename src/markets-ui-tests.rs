@@ -7,6 +7,72 @@ use crate::{
 };
 
 #[test]
+fn goatcounter_widget_configures_masks_secrets_and_preserves_settings_on_reset() {
+    use crate::state::TextField;
+    let mut state = ready();
+    let widget = HomeWidget::GoatCounter;
+    assert!(!state.preferences.has_widget(widget));
+    state.open(2);
+    state.section = WIDGETS_SECTION;
+    state.focus = Target::WidgetAdd;
+    state.activate();
+    assert!(state.has_control(&Target::AddWidget(widget)));
+    state.pointer_focus(Target::AddWidget(widget));
+    state.activate();
+    assert_eq!(state.activate(), [Effect::Save]);
+    let anchor = state.preferences.widget_position(widget);
+    state.focus = Target::ConfigureWidget(widget);
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::GoatCounter));
+    for (field, text) in [
+        (TextField::GoatSite, " EXAMPLE "),
+        (TextField::GoatTitle, "Example visitors"),
+        (TextField::GoatSince, "2025-01-01"),
+    ] {
+        state.open_keyboard(field);
+        state.text(text);
+        assert_eq!(state.finish_text_input(), [Effect::Save]);
+    }
+    assert_eq!(state.preferences.goatcounter.site, "example");
+    state.open_keyboard(TextField::GoatToken);
+    state.text("test-private-token");
+    assert!(state.web_private());
+    assert!(!state.editing_display().contains("test-private-token"));
+    assert!(!scene(&state).draw.iter().any(|draw| matches!(
+        draw, Draw::Text(label, ..) if label.contains("test-private-token")
+    )));
+    assert!(state.finish_text_input().is_empty());
+    assert!(state.editing_text().is_empty());
+    let saved = serde_json::to_string(&state.preferences).unwrap();
+    assert!(!saved.contains("test-private-token"));
+    assert!(!saved.contains("token"));
+    let browser =
+        serde_json::to_value(crate::web_settings::WebWidget::all(&state.preferences)).unwrap();
+    let config = browser
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["widget"] == "goat_counter")
+        .unwrap();
+    assert_eq!(config["goatcounter"]["site"], "example");
+    assert_eq!(config["goatcounter"]["title"], "Example visitors");
+    assert!(!config.to_string().contains("token"));
+    assert!(
+        serde_json::from_value::<crate::web_settings::WidgetChange>(json!({
+            "action": "goat_counter", "site": "example", "title": "",
+            "since": "2025-01-01", "token": "not-accepted"
+        }))
+        .is_err()
+    );
+    state.back();
+    assert_eq!(state.focus, Target::WidgetCell(anchor.cell()));
+    state.preferences.reset_widgets();
+    assert!(!state.preferences.has_widget(widget));
+    let loaded: Preferences = serde_json::from_str(&saved).unwrap();
+    assert_eq!(state.preferences.goatcounter.site, loaded.goatcounter.site);
+}
+
+#[test]
 fn repeated_widgets_have_independent_configuration_placement_and_removal() {
     let mut state = ready();
     state.open(2);

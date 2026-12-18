@@ -2319,12 +2319,57 @@ function marketRows(entry) {
   ];
 }
 
-// Below the grid: every crypto and stocks widget, and weather widgets after the first.
+function goatcounterRows(entry) {
+  const l = state.labels;
+  const config = entry.goatcounter;
+  const form = create('form', 'stacked');
+  const fields = {};
+  for (const [key, label, type, limit] of [
+    ['site', l.goatSite, 'text', 63],
+    ['title', l.goatTitle, 'text', 48],
+    ['since', l.goatSince, 'date', 10],
+  ]) {
+    const row = create('label', 'row stacked');
+    const field = create('input', 'text-field');
+    field.type = type;
+    field.maxLength = limit;
+    field.autocomplete = 'off';
+    field.autocapitalize = 'none';
+    field.required = key !== 'title';
+    field.value = config[key];
+    field.setAttribute('aria-label', label);
+    fields[key] = field;
+    row.append(title(label), field);
+    form.append(row);
+  }
+  const save = create('button', 'pill-button strong', l.save);
+  save.type = 'submit';
+  form.append(save);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    changeWidgets({
+      action: 'goat_counter',
+      site: fields.site.value.trim(),
+      title: fields.title.value.trim(),
+      since: fields.since.value,
+    });
+  });
+  return [form, create('p', 'hint', l.goatSetup)];
+}
+
+// Below the grid: configurable widgets, and weather widgets after the first.
 function widgetCards() {
   return state.widgets
-    .filter((entry) => (entry.weather && entry.number > 1) || entry.market)
+    .filter((entry) => (entry.weather && entry.number > 1) || entry.market || entry.goatcounter)
     .map((entry) =>
-      group(widgetName(entry), ...(entry.weather ? weatherRows(entry) : marketRows(entry))),
+      group(
+        widgetName(entry),
+        ...(entry.weather
+          ? weatherRows(entry)
+          : entry.goatcounter
+            ? goatcounterRows(entry)
+            : marketRows(entry)),
+      ),
     );
 }
 

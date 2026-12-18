@@ -31,7 +31,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 ## Features
 
 - Pin favorites, organize apps and switch between recent apps.
-- Arrange weather, stock and crypto widgets on Home.
+- Arrange weather, stock, crypto, and [GoatCounter visitor](#goatcounter-visitors) widgets on Home.
 - [Find stocks, funds and indices](#find-a-stock) by name or symbol.
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.
@@ -42,6 +42,31 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - Update Luma from Settings.
 
 Available in 19 languages, including Hebrew with a right-to-left layout.
+
+## GoatCounter visitors
+
+Add GoatCounter from **Settings → Widgets → Add**. Set your hosted site code
+(`example` for `example.goatcounter.com`), an optional name, and a count-from date
+(`YYYY-MM-DD`, requested from midnight UTC). These settings and widget placement are
+also available on a paired phone or computer.
+
+Create a GoatCounter API token with **statistics** permission and enter it in the
+widget's settings on the TV. The token field starts blank and masks typed text.
+**Clear** removes the saved token. Credentials are bound to the site code, stored
+in a separate private file beside Luma's preferences, and excluded from the paired
+settings API. Changing sites requires a token for that site. Token entry blocks
+paired remote input and preview; use the TV remote or a locally connected keyboard.
+
+The total is GoatCounter's reported visitor count for the selected date range,
+including events, not a lifetime-deduplicated count of people. The chart shows up
+to the last 30 returned daily counts. The final, potentially partial day is marked
+with an asterisk and a dashed segment. Refreshes run every five minutes while Home
+is visible. A failed refresh retains the last reading with a stale label; open the
+widget settings for the error.
+
+Hosted `*.goatcounter.com` sites only; self-hosted servers and custom branding are
+not supported. Removing or resetting the widget preserves its configuration and
+credential so it can be added again; clear the token separately to revoke local use.
 
 ## Compatibility
 

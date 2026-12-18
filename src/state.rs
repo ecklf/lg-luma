@@ -85,6 +85,11 @@ pub enum Page {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Target {
     MarketSymbol(HomeWidget),
+    GoatSite,
+    GoatTitle,
+    GoatSince,
+    GoatToken,
+    GoatClearToken,
     StockSearch,
     StockResult(String),
     MarketCurrency,
@@ -249,12 +254,17 @@ pub enum Subpage {
     TextRendering,
     WebAccess,
     GuestWifi,
+    GoatCounter,
     WeatherIcons,
     Attributions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
+    GoatSite,
+    GoatTitle,
+    GoatSince,
+    GoatToken,
     GuestWifiSsid,
     GuestWifiPassword,
     GreetingName,
@@ -267,6 +277,10 @@ pub enum TextField {
 impl TextField {
     fn target(self) -> Target {
         match self {
+            TextField::GoatSite => Target::GoatSite,
+            TextField::GoatTitle => Target::GoatTitle,
+            TextField::GoatSince => Target::GoatSince,
+            TextField::GoatToken => Target::GoatToken,
             TextField::Location => Target::WeatherQuery,
             TextField::InputName => Target::InputRename,
             TextField::GreetingName => Target::GreetingName,
@@ -339,6 +353,7 @@ pub struct State {
     pub extra_weather: Vec<weather::Weather>,
     pub stock_search: crate::markets::StockSearch,
     pub markets: crate::markets::Markets,
+    pub goatcounter: crate::goatcounter::Widget,
     pub page: Page,
     pub focus: Target,
     pub inventory: Inventory,
@@ -460,6 +475,7 @@ impl State {
             panel_started: None,
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
+            goatcounter: crate::goatcounter::Widget::default(),
             stock_search: Default::default(),
             active_weather: HomeWidget::Weather,
             widget_position_cell: 0,
@@ -1492,6 +1508,7 @@ impl State {
     pub fn web_private(&self) -> bool {
         (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
             || self.editing_mapper()
+            || (self.text_input_active() && self.keyboard_field == TextField::GoatToken)
             || matches!(self.subpage, Some(Subpage::GuestWifi | Subpage::Shortcuts))
             || matches!(
                 self.overlay,
@@ -1541,6 +1558,8 @@ impl State {
                 | Target::GuestWifiSsid
                 | Target::GuestWifiPassword
                 | Target::GuestWifiClearPassword
+                | Target::GoatToken
+                | Target::GoatClearToken
                 | Target::PairingShortcut
                 | Target::Widget(2)
                 | Target::UploadWallpaper
@@ -1782,6 +1801,11 @@ impl State {
         self.panel_started = None;
         self.pointer = false;
         self.focus = match self.subpage.take() {
+            Some(Subpage::GoatCounter) => Target::WidgetCell(
+                self.preferences
+                    .widget_position(HomeWidget::GoatCounter)
+                    .cell(),
+            ),
             Some(Subpage::Market(widget) | Subpage::WidgetPosition(widget)) => {
                 Target::WidgetCell(self.preferences.widget_position(widget).cell())
             }
@@ -2322,6 +2346,13 @@ impl State {
                 Some(Subpage::Market(kind)) if kind.kind() == HomeWidget::Crypto => {
                     Some(&[Target::MarketSymbol(kind), Target::MarketCurrency])
                 }
+                Some(Subpage::GoatCounter) => Some(&[
+                    Target::GoatSite,
+                    Target::GoatTitle,
+                    Target::GoatSince,
+                    Target::GoatToken,
+                    Target::GoatClearToken,
+                ]),
                 Some(Subpage::Market(kind)) => {
                     stock_rows = std::iter::once(Target::MarketSymbol(kind))
                         .chain([Target::StockSearch])
@@ -2385,6 +2416,10 @@ impl State {
                                 | Target::WeatherStyle
                                 | Target::WeatherIcons
                                 | Target::MarketSymbol(_)
+                                | Target::GoatSite
+                                | Target::GoatTitle
+                                | Target::GoatSince
+                                | Target::GoatToken
                                 | Target::StockSearch
                                 | Target::MoveWidget(_)
                         ) =>
@@ -3106,6 +3141,10 @@ impl State {
             let mut draft = self.editing_text().to_owned();
             let limit = if self.keyboard_field == TextField::Location {
                 120
+            } else if self.keyboard_field == TextField::GoatToken {
+                512
+            } else if self.keyboard_field == TextField::GoatSite {
+                63
             } else {
                 INPUT_NAME_LIMIT
             };
@@ -3126,7 +3165,12 @@ impl State {
                 let length = self.input_name.chars().count();
                 self.input_name.extend(
                     text.chars().filter(|c| !c.is_control()).take(
-                        (if matches!(self.keyboard_field, TextField::GuestWifiPassword) {
+                        (if self.keyboard_field == TextField::GoatToken {
+                            512usize
+                        } else if matches!(
+                            self.keyboard_field,
+                            TextField::GuestWifiPassword | TextField::GoatSite
+                        ) {
                             63usize
                         } else {
                             INPUT_NAME_LIMIT
@@ -3181,6 +3225,10 @@ impl State {
             Target::GuestWifiSsid => Some(TextField::GuestWifiSsid),
             Target::GuestWifiPassword => Some(TextField::GuestWifiPassword),
             Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
+            Target::GoatSite => Some(TextField::GoatSite),
+            Target::GoatTitle => Some(TextField::GoatTitle),
+            Target::GoatSince => Some(TextField::GoatSince),
+            Target::GoatToken => Some(TextField::GoatToken),
             Target::StockSearch => Some(TextField::StockSearch),
             _ => None,
         }
@@ -3196,6 +3244,10 @@ impl State {
             };
             self.keyboard_field = field;
             self.input_name = match field {
+                TextField::GoatSite => self.preferences.goatcounter.site.clone(),
+                TextField::GoatTitle => self.preferences.goatcounter.title.clone(),
+                TextField::GoatSince => self.preferences.goatcounter.since.clone(),
+                TextField::GoatToken => String::new(),
                 TextField::GuestWifiSsid => self.preferences.guest_wifi_ssid.clone(),
                 TextField::GuestWifiPassword => self.preferences.guest_wifi_password.clone(),
                 TextField::GreetingName => self.preferences.greeting_name.clone(),
@@ -3255,7 +3307,10 @@ impl State {
     }
 
     pub fn editing_display(&self) -> String {
-        if self.keyboard_field == TextField::GuestWifiPassword {
+        if matches!(
+            self.keyboard_field,
+            TextField::GuestWifiPassword | TextField::GoatToken
+        ) {
             return format!("{}|", "•".repeat(self.editing_text().chars().count()));
         }
         if self.hardware_editing() {
@@ -3296,6 +3351,53 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if matches!(
+            self.keyboard_field,
+            TextField::GoatSite
+                | TextField::GoatTitle
+                | TextField::GoatSince
+                | TextField::GoatToken
+        ) {
+            let draft = std::mem::take(&mut self.input_name);
+            let draft = draft.trim();
+            if draft.is_empty() && self.keyboard_field != TextField::GoatTitle {
+                return vec![];
+            }
+            let config = &mut self.preferences.goatcounter;
+            match self.keyboard_field {
+                TextField::GoatSite => {
+                    let Some(site) = crate::goatcounter::site(draft) else {
+                        self.notify(self.preferences.language.t("goatInvalidConfig"));
+                        return vec![];
+                    };
+                    config.site = site;
+                }
+                TextField::GoatTitle
+                    if draft.chars().count() <= 48 && !draft.chars().any(char::is_control) =>
+                {
+                    config.title = draft.into()
+                }
+                TextField::GoatSince if crate::goatcounter::valid_config("example", "", draft) => {
+                    config.since = draft.into()
+                }
+                TextField::GoatToken => {
+                    if let (Some(site), Some(token)) = (
+                        crate::goatcounter::site(&config.site),
+                        crate::goatcounter::Token::parse(draft),
+                    ) {
+                        self.goatcounter.set_token(site, token);
+                    } else {
+                        self.notify(self.preferences.language.t("goatInvalidConfig"));
+                    }
+                    return vec![];
+                }
+                _ => {
+                    self.notify(self.preferences.language.t("goatInvalidConfig"));
+                    return vec![];
+                }
+            }
+            return vec![Effect::Save];
+        }
         if matches!(
             self.keyboard_field,
             TextField::GuestWifiSsid | TextField::GuestWifiPassword
@@ -3492,6 +3594,7 @@ impl State {
             | WidgetChange::Remove { widget }
             | WidgetChange::Weather { widget, .. }
             | WidgetChange::Market { widget, .. } => Some(*widget),
+            WidgetChange::GoatCounter { .. } => Some(HomeWidget::GoatCounter),
             WidgetChange::Reset => None,
         };
         let changed = match change {
@@ -3536,6 +3639,23 @@ impl State {
                 present
             }
             WidgetChange::Reset => self.preferences.reset_widgets(),
+            WidgetChange::GoatCounter { site, title, since } => {
+                if !crate::goatcounter::valid_config(&site, &title, &since) {
+                    self.notify(self.preferences.language.t("goatInvalidConfig"));
+                    return vec![];
+                }
+                let config = &mut self.preferences.goatcounter;
+                let site = crate::goatcounter::site(&site).unwrap();
+                let changed = (
+                    config.site.as_str(),
+                    config.title.as_str(),
+                    config.since.as_str(),
+                ) != (site.as_str(), title.as_str(), since.as_str());
+                config.site = site;
+                config.title = title;
+                config.since = since;
+                changed
+            }
             WidgetChange::Weather {
                 widget,
                 unit,
@@ -3961,6 +4081,13 @@ impl State {
                 }
             }
             Target::MarketSymbol(kind) => self.open_keyboard(TextField::Market(kind)),
+            Target::GoatSite => self.open_keyboard(TextField::GoatSite),
+            Target::GoatTitle => self.open_keyboard(TextField::GoatTitle),
+            Target::GoatSince => self.open_keyboard(TextField::GoatSince),
+            Target::GoatToken => self.open_keyboard(TextField::GoatToken),
+            Target::GoatClearToken => self
+                .goatcounter
+                .set_token(String::new(), crate::goatcounter::Token::parse("").unwrap()),
             Target::StockSearch => self.open_keyboard(TextField::StockSearch),
             Target::StockResult(symbol) => {
                 if let Some(Subpage::Market(kind)) = self.subpage
@@ -4195,12 +4322,14 @@ impl State {
                     HomeWidget::Greeting => Subpage::Greeting,
                     HomeWidget::Weather => Subpage::Weather,
                     HomeWidget::Crypto | HomeWidget::Stocks => Subpage::Market(widget),
+                    HomeWidget::GoatCounter => Subpage::GoatCounter,
                     _ => unreachable!(),
                 });
                 self.focus = match widget.kind() {
                     HomeWidget::Greeting => Target::DateToggle,
                     HomeWidget::Weather => Target::WeatherLocation,
                     HomeWidget::Crypto | HomeWidget::Stocks => Target::MarketSymbol(widget),
+                    HomeWidget::GoatCounter => Target::GoatSite,
                     _ => unreachable!(),
                 };
                 self.scroll = 0.;
@@ -4635,6 +4764,7 @@ impl State {
                     Some(
                         Subpage::WeatherLocation
                         | Subpage::Market(_)
+                        | Subpage::GoatCounter
                         | Subpage::Greeting
                         | Subpage::Clock
                         | Subpage::AppDrawer

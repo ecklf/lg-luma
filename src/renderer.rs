@@ -90,6 +90,9 @@ pub fn fingerprint(commands: &[Draw]) -> u64 {
             Draw::AppImage(image, rect, radius, tint) => {
                 format!("a{:p}{rect:?}{radius}{tint:?}", Arc::as_ptr(image))
             }
+            Draw::DecodedImage(image, rect, tint) => {
+                format!("d{:p}{rect:?}{tint:?}", Arc::as_ptr(image))
+            }
             Draw::Clip(clip) => format!("c{clip:?}"),
             Draw::EdgeFade(fade) => format!("e{fade:?}"),
         };
@@ -110,6 +113,7 @@ pub enum Draw {
     TintedImage(String, Rect, f32, bool, Color),
     /// Installed icon and its backdrop, composited before opacity and edge fading.
     AppImage(Arc<crate::app_artwork::Artwork>, Rect, f32, Color),
+    DecodedImage(Arc<crate::app_artwork::Artwork>, Rect, Color),
     Clip(Option<Rect>),
     EdgeFade(Option<[f32; 4]>),
 }
@@ -422,7 +426,7 @@ fn profile_skip(command: &Draw) -> bool {
         {
             "wallpaper"
         }
-        Draw::Image(..) | Draw::TintedImage(..) => "image",
+        Draw::Image(..) | Draw::TintedImage(..) | Draw::DecodedImage(..) => "image",
         Draw::AppImage(..) => "app",
         Draw::Shape(..) => "shape",
         Draw::Glass(..) => "glass",
@@ -2273,6 +2277,23 @@ impl Renderer {
                 }
                 Draw::AppImage(image, rect, radius, tint) => {
                     self.app_image(image, *rect, *radius, *tint)
+                }
+                Draw::DecodedImage(image, rect, tint) => {
+                    self.prepare_app_image(image);
+                    if let Some(Some(texture)) = self.textures.get_mut(&image.key) {
+                        texture.frame = self.frame;
+                        let id = texture.id;
+                        self.gradient_quad(
+                            *rect,
+                            [0., 0., 1., 1.],
+                            0.,
+                            0.,
+                            [*tint; 2],
+                            id,
+                            None,
+                            self.translucent_interior(*rect, 0.),
+                        );
+                    }
                 }
                 Draw::Clip(clip) => self.clip = *clip,
                 Draw::EdgeFade(fade) => self.fade = *fade,

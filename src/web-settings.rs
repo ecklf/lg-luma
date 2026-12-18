@@ -176,6 +176,7 @@ pub struct WebWidget {
     /// A weather widget's own settings; for the first one they are also plain settings.
     pub weather: Option<WebWeather>,
     pub market: Option<WebMarket>,
+    pub goatcounter: Option<crate::goatcounter::Settings>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -257,6 +258,8 @@ impl WebWidget {
             height,
             weather,
             market,
+            goatcounter: (widget == HomeWidget::GoatCounter)
+                .then(|| preferences.goatcounter.clone()),
         }
     }
 }
@@ -265,6 +268,11 @@ impl WebWidget {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, tag = "action", rename_all = "snake_case")]
 pub enum WidgetChange {
+    GoatCounter {
+        site: String,
+        title: String,
+        since: String,
+    },
     Move {
         widget: HomeWidget,
         column: u8,
@@ -566,6 +574,11 @@ const LABELS: &[(&str, &str)] = &[
     ("weatherIconStyle", "weatherIconStyle"),
     ("crypto", "crypto"),
     ("stocks", "stocks"),
+    ("goat_counter", "GoatCounter"),
+    ("goatSite", "goatSite"),
+    ("goatTitle", "name"),
+    ("goatSince", "goatSince"),
+    ("goatSetup", "goatSetup"),
     ("marketSymbol", "marketSymbol"),
     ("stockSearch", "stockSearch"),
     ("stockSearchFailed", "stockSearchFailed"),

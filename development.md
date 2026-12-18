@@ -81,6 +81,27 @@ and shortcut request methods. Preserve typed values when serializing choices. Th
 sleep-timer dialog retains quick segmented presets. Show a header reconnect action on network
 failure, not a positive connected/live label. Normal preview long-poll deadlines are not failures.
 
+### GoatCounter widget
+
+`src/goatcounter.rs` owns the hosted-site worker, token lifecycle, response parsing,
+and off-thread chart rasterization. No requests run in scripted/screenshot previews.
+Requests use a fixed HTTPS origin, no redirects or proxies, a 12-second timeout, and
+a 4 MiB response limit. Generation IDs discard readings after configuration/token
+changes. The total is passed through from `/api/v0/stats/total` (including events);
+only the final 30 consecutive daily samples are plotted.
+
+`preferences.goatcounter` contains no credentials. The worker atomically writes
+`preferences.goatcounter-token.json` beside the selected preferences file, using
+the existing private-file ownership/permission handling. Token Debug output is
+redacted, HTTP errors omit server bodies, and the paired settings API deliberately
+excludes token entry/readback. Token entry uses the TV's masked keyboard and blocks
+paired input and preview, including Full Control input forwarding.
+Native and paired settings share site/date validation. Tests use synthetic
+statistics and loopback HTTP only, never a real analytics account or TV.
+After `pnpm assets`, run the opt-in native capture with
+`xvfb-run -a cargo test --locked --package luma goatcounter_native_capture -- --ignored`.
+It writes synthetic Home and settings previews to `.build/goatcounter-*.png`.
+
 ## Toolchain and commands
 
 ```sh

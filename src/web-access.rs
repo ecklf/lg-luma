@@ -1679,6 +1679,16 @@ fn change_widgets(
             "Check the symbol.",
         );
     }
+    if let WidgetChange::GoatCounter { site, title, since } = &change
+        && !crate::goatcounter::valid_config(site, title, since)
+    {
+        return refuse(
+            stream,
+            context,
+            "422 Unprocessable Content",
+            "Check the hosted site code, title, and UTC start date.",
+        );
+    }
     context.send(Event::Widgets(change))?;
     // A refused placement leaves the layout as it was; wait only briefly for that case.
     let deadline = Instant::now() + Duration::from_millis(600);
