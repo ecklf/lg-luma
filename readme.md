@@ -338,9 +338,10 @@ request method (POST or GET) and icon, then save. On Home, highlight the 1×1
 widget and press **OK** to send the request once. To edit it, select the widget
 in the Settings grid and choose **Configure**.
 
-You can also use **Widgets → Shortcuts** on a paired device or scan the QR code
-under **Settings → Widgets → Shortcuts → Configure**. Removing a widget from Home
-keeps its configuration under **Shortcuts**. Old app-style shortcuts are not
+Use the same **Add widget → Invoke Endpoint** menu on a paired device, or select
+**Edit on phone or computer** in the TV's endpoint editor to scan a QR code.
+Removing a widget from Home keeps its configuration under **Invoke Endpoint**.
+Old app-style shortcuts are not
 imported. Recreate any you want to keep as Invoke Endpoint widgets.
 
 ### Remote button shortcut (experimental)

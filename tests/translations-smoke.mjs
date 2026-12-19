@@ -223,8 +223,7 @@ try {
     contains(keyboard, key, 'zh');
   const widgetSettings = await scenario('zh-widget-manager', widgetsPage);
   assert.equal(widgetSettings.focus, 'WidgetAdd');
-  for (const key of ['widgets', 'addWidget', 'resetWidgets', 'shortcuts'])
-    contains(widgetSettings, key, 'zh');
+  for (const key of ['widgets', 'addWidget', 'resetWidgets']) contains(widgetSettings, key, 'zh');
   const weatherSettings = await scenario('zh-weather-settings', weatherPage);
   assert.equal(weatherSettings.subpage, 'Weather');
   assert.equal(weatherSettings.focus, 'WeatherLocation');
@@ -455,8 +454,7 @@ try {
   contains(hungarianSettings, 'language', 'hu');
   const hungarianWidgets = await scenario('hu-widget-manager', widgetsPage);
   assert.equal(hungarianWidgets.focus, 'WidgetAdd');
-  for (const key of ['widgets', 'addWidget', 'resetWidgets', 'shortcuts'])
-    contains(hungarianWidgets, key, 'hu');
+  for (const key of ['widgets', 'addWidget', 'resetWidgets']) contains(hungarianWidgets, key, 'hu');
   const hungarianWeather = await scenario(
     'hu-weather',
     `${location},type:Bécs,back,enter,await-search,down,enter,home,await-weather`,

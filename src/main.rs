@@ -3302,7 +3302,10 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
             Greeting,
             DateFormat,
             Weather,
-            Shortcuts,
+            ShortcutEdit {
+                cell: 0,
+                draft: Default::default(),
+            },
             WeatherLocation,
             Temperature,
             WeatherStyle,

@@ -880,7 +880,6 @@ function wallpapers() {
       remove.type = 'button';
       remove.title = strings.deletePhoto;
       remove.setAttribute('aria-label', strings.deletePhoto);
-      remove.textContent = '×';
       remove.addEventListener('click', () => {
         const id = background.id;
         pendingRemoval.add(id);
@@ -2047,33 +2046,6 @@ function editEndpoint(tile) {
   document.querySelector('.tile-editor input')?.focus();
 }
 
-function tileRows() {
-  const l = state.labels;
-  const rows = [];
-  if (!state.tiles.length && editingTile !== 'new') rows.push(create('p', 'hint', l.noTiles));
-  for (const tile of state.tiles) {
-    if (editingTile === tile.id) {
-      rows.push(tileEditor());
-      continue;
-    }
-    const row = create('button', 'row tile-row');
-    row.type = 'button';
-    const text = create('span', 'tile-text');
-    text.append(create('span', 'title', tile.title), create('span', 'muted', tile.method));
-    row.append(tileGlyph(tile.icon), text);
-    row.addEventListener('click', () => editEndpoint(tile));
-    rows.push(row);
-  }
-  if (editingTile === 'new') rows.push(tileEditor());
-  else if (state.tiles.length < state.tileLimit) {
-    const add = create('button', 'pill-button add-tile', l.addTile);
-    add.type = 'button';
-    add.addEventListener('click', () => editEndpoint());
-    rows.push(add);
-  }
-  return rows;
-}
-
 /* ---------- Widget layout ---------- */
 
 // The Home grid as on the TV: drag a widget to a free spot, or pick it and then a spot.
@@ -2775,16 +2747,16 @@ function widgetGrid() {
     board.append(block);
   }
   const actions = create('div', 'tile-actions widget-actions');
-  if (selected?.present) {
-    if (selected.shortcut) {
-      const tile = state.tiles.find((item) => item.id === selected.shortcut);
-      if (tile) {
-        const configure = create('button', 'pill-button', l.configure);
-        configure.type = 'button';
-        configure.addEventListener('click', () => editEndpoint(tile));
-        actions.append(configure);
-      }
+  if (selected?.shortcut) {
+    const tile = state.tiles.find((item) => item.id === selected.shortcut);
+    if (tile) {
+      const configure = create('button', 'pill-button', l.configure);
+      configure.type = 'button';
+      configure.addEventListener('click', () => editEndpoint(tile));
+      actions.append(configure);
     }
+  }
+  if (selected?.present) {
     const remove = create('button', 'pill-button danger', l.removeWidget);
     remove.type = 'button';
     remove.addEventListener('click', () => {
@@ -2944,10 +2916,11 @@ function sections() {
       : {}),
     background: () => [
       group(null, wallpapers()),
-      group(null, gradientRow(), toggleRow('wallpaper_cycle', l.wallpaperCycle)),
+      group(null, gradientRow(), pickerRow('wallpaper_cycle', l.wallpaperCycle)),
     ],
     widgets: () => [
       group(l.widgetPosition, widgetGrid()),
+      ...(editingTile ? [group(l.invokeEndpoint, tileEditor())] : []),
       group(l.luaWidgets, luaEditor()),
       group(
         l.greeting,
@@ -2968,7 +2941,6 @@ function sections() {
           : []),
       ),
       ...widgetCards(),
-      group(l.shortcuts, ...tileRows()),
     ],
     remote: () => [buttonMapperSection()],
     system: systemSection,

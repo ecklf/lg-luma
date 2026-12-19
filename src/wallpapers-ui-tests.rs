@@ -85,6 +85,7 @@ fn upload_sits_left_of_rotation_and_both_remain_fixed_in_every_language() {
         assert!(upload.x >= 640., "{}: {}", language.code(), upload.x);
         assert_eq!(upload.x + upload.w + 20., gradient.x);
         assert_eq!(gradient.x + gradient.w + 20., cycle.x);
+        assert_eq!(gradient.w, cycle.w);
         assert_eq!(cycle.y, upload.y);
         state.scroll = 500.;
         let after = ltr_controls(&state);

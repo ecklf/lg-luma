@@ -1048,8 +1048,8 @@ fn settings_header_moves_between_controls_without_switching_pages() {
 fn greeting_configuration_offers_date_and_name_options() {
     let mut state = ready();
     state.open(2);
-    state.focus = Target::Widget(0);
-    assert!(state.navigate(Direction::Right).is_empty());
+    state.focus = Target::ConfigureWidget(crate::model::HomeWidget::Greeting);
+    assert!(state.activate().is_empty());
     assert_eq!(state.subpage, Some(crate::state::Subpage::Greeting));
     assert_eq!(state.focus, Target::DateToggle);
     state.navigate(Direction::Down);
@@ -1116,7 +1116,7 @@ fn legacy_greeting_names_are_restored_and_saved() {
         "Ana"
     );
     state.open(2);
-    state.focus = Target::Widget(0);
+    state.focus = Target::ConfigureWidget(crate::model::HomeWidget::Greeting);
     state.activate();
     let page = scene(&state);
     for expected in ["Ana", "Name", "Clear name"] {
@@ -2115,7 +2115,7 @@ fn weather_location_keyboard_back_and_sidebar_routes_restore_focus() {
 fn weather_units_save_without_replacing_celsius_cache_and_removal_keeps_city() {
     let mut state = ready();
     state.open(2);
-    state.focus = Target::Widget(1);
+    state.focus = Target::ConfigureWidget(crate::model::HomeWidget::Weather);
     state.activate();
     let place = crate::weather::Location {
         name: "Vienna".into(),
@@ -2179,7 +2179,7 @@ fn home_weather_setup_returns_through_the_widgets_weather_parent() {
 fn removing_weather_location_clears_cache_and_cancels_pending_results() {
     let mut state = ready();
     state.open(2);
-    state.focus = Target::Widget(1);
+    state.focus = Target::ConfigureWidget(crate::model::HomeWidget::Weather);
     state.activate();
     state.focus = Target::WeatherLocation;
     state.activate();
@@ -2295,8 +2295,8 @@ fn remote_can_select_and_restore_every_language() {
 }
 
 #[test]
-fn settings_order_language_sort_and_shortcut_empty_card() {
-    use crate::{i18n::Language, renderer::Draw, state::Subpage};
+fn settings_order_and_language_sort() {
+    use crate::i18n::Language;
     assert!(
         Language::ALL
             .windows(2)
@@ -2317,24 +2317,6 @@ fn settings_order_language_sort_and_shortcut_empty_card() {
         .find(|control| control.target == Target::Setting(2))
         .unwrap();
     assert!(language.rect.y < motion.rect.y);
-    state.subpage = Some(Subpage::Shortcuts);
-    let empty = scene(&state);
-    assert!(empty.draw.iter().any(|draw| matches!(draw,
-        Draw::Glass(rect, radius, color) if rect.x == 640. && rect.y == 248.8 && rect.h == 220.
-            && *radius == 20. && color[3] == 0.96
-    )));
-    assert!(empty.draw.iter().any(|draw| matches!(draw,
-        Draw::Text(label, _, style, ..) if label == state.preferences.language.t("noTiles") && style.size == 24.
-    )));
-    assert!(empty.draw.iter().any(|draw| matches!(draw,
-        Draw::Text(label, ..) if label == "Press Configure to add your first shortcut."
-    )));
-    assert!(
-        empty
-            .controls
-            .iter()
-            .any(|control| control.target == Target::TileEditor)
-    );
 }
 
 #[test]
@@ -2953,23 +2935,11 @@ fn custom_tiles_are_sanitized_and_get_stable_unique_ids() {
 }
 
 #[test]
-fn shortcut_settings_offer_qr_editing_and_a_test_remove_popup() {
-    use crate::state::{Subpage, WIDGETS_SECTION};
+fn endpoint_settings_offer_qr_editing_and_a_test_remove_popup() {
     let mut state = ready();
     state.preferences.reduced_motion = true;
     state.open(2);
-    state.focus = Target::Widget(2);
-    state.activate();
-    assert_eq!(state.section, WIDGETS_SECTION);
-    assert_eq!(state.subpage, Some(Subpage::Shortcuts));
-    assert_eq!(
-        controls(&state)
-            .into_iter()
-            .filter(|c| c.scrollable)
-            .map(|c| c.target)
-            .collect::<Vec<_>>(),
-        vec![Target::TileEditor]
-    );
+    state.section = crate::state::WIDGETS_SECTION;
     let tile = crate::model::CustomTile {
         id: "custom.lamp".into(),
         title: "Lamp".into(),
@@ -2977,33 +2947,15 @@ fn shortcut_settings_offer_qr_editing_and_a_test_remove_popup() {
         ..Default::default()
     };
     assert_eq!(state.replace_tiles(vec![tile.clone()]), vec![Effect::Save]);
-    assert_eq!(state.subpage, Some(Subpage::Shortcuts));
-    assert!(!state.text_input_active());
-    assert_eq!(
-        controls(&state)
-            .into_iter()
-            .filter(|c| c.scrollable)
-            .map(|c| c.target)
-            .collect::<Vec<_>>(),
-        vec![Target::Tile(tile.id.clone()), Target::TileEditor]
-    );
-    assert_eq!(
-        state.hit_test(&controls(&state), 800., 280.),
-        Some(Target::Tile(tile.id.clone()))
-    );
-    let page = scene(&state);
-    assert!(page.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Text(label, _, _, color, _) if label == "Lamp" && color[3] == 0.73)));
-    assert!(page.draw.iter().any(|draw| matches!(draw,
-        crate::renderer::Draw::Glass(rect, radius, color)
-            if rect.x == 640. && rect.h == 90.7 && *radius == 20. && color[3] == 0.96
-    )));
-    assert!(
-        !page
-            .controls
-            .iter()
-            .any(|control| matches!(control.target, Target::TileRemove(_)))
-    );
-    assert!(!page.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::TintedImage(path, rect, ..) if path.ends_with("right.lvec") && rect.x >= 640.)));
+    let cell = state
+        .preferences
+        .widget_position(crate::model::HomeWidget::Shortcut(0))
+        .cell();
+    state.focus = Target::WidgetCell(cell);
+    state.activate();
+    state.activate();
+    assert!(state.has_control(&Target::TileEditor));
+    state.focus = Target::TileEditor;
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Tile(tile.id.clone()));
     state.activate();
@@ -3038,16 +2990,13 @@ fn shortcut_settings_offer_qr_editing_and_a_test_remove_popup() {
             .contains(&tile.id)
     );
     assert!(!state.inventory.apps.iter().any(|app| app.id == tile.id));
-    assert_eq!(state.subpage, Some(Subpage::Shortcuts));
-    assert_eq!(state.focus, Target::TileEditor);
-    state.back();
     assert_eq!(state.subpage, None);
-    assert_eq!(state.focus, Target::Widget(2));
+    assert_eq!(state.focus, Target::WidgetCell(cell));
 }
 
 #[test]
 fn widgets_group_existing_settings_and_restore_each_parent_without_changing_preferences() {
-    use crate::state::{SECTION_COUNT, Subpage, WIDGETS_SECTION};
+    use crate::state::{SECTION_COUNT, WIDGETS_SECTION};
     let mut state = ready();
     state.preferences.reduced_motion = true;
     state.preferences.show_weather = false;
@@ -3077,22 +3026,8 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
     assert_eq!(state.focus, Target::Sidebar(WIDGETS_SECTION));
     state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::WidgetAdd);
-    let widget_order: Vec<_> = controls(&state)
-        .into_iter()
-        .filter_map(|control| match control.target {
-            Target::Widget(index) => Some(index),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(widget_order, [2]);
-    for (index, subpage) in [Subpage::Shortcuts].into_iter().enumerate() {
-        state.focus = Target::Widget(index + 2);
-        state.activate();
-        assert_eq!(state.subpage, Some(subpage));
-        state.back();
-        assert!(state.subpage.is_none());
-        assert_eq!(state.focus, Target::Widget(index + 2));
-    }
+    assert!(!state.has_control(&Target::TileEditor));
+    state.navigate(Direction::Left);
     state.navigate(Direction::Left);
     assert_eq!(state.focus, Target::Sidebar(WIDGETS_SECTION));
     assert_eq!(serde_json::to_value(&state.preferences).unwrap(), saved);
@@ -3107,8 +3042,7 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
 }
 
 #[test]
-fn companion_removal_updates_the_shortcut_list_on_close() {
-    use crate::state::Subpage;
+fn companion_removal_closes_the_deleted_endpoint_editor() {
     let mut state = ready();
     let tile = crate::model::CustomTile {
         id: "custom.lamp".into(),
@@ -3118,23 +3052,22 @@ fn companion_removal_updates_the_shortcut_list_on_close() {
     };
     state.replace_tiles(vec![tile.clone()]);
     state.open(2);
-    state.focus = Target::Widget(2);
+    state.section = crate::state::WIDGETS_SECTION;
+    let cell = state
+        .preferences
+        .widget_position(crate::model::HomeWidget::Shortcut(0))
+        .cell();
+    state.focus = Target::WidgetCell(cell);
     state.activate();
+    state.activate();
+    assert!(state.has_control(&Target::TileEditor));
+    state.focus = Target::TileEditor;
     state.activate();
     assert!(matches!(state.overlay, Some(Overlay::TileEditor)));
     state.replace_tiles(vec![]);
-    assert_eq!(state.subpage, Some(Subpage::Shortcuts));
-    assert_eq!(state.focus, Target::CloseDialog);
-    state.back();
-    assert_eq!(state.focus, Target::TileEditor);
-    assert!(
-        !state
-            .preferences
-            .favorites(&state.inventory.apps)
-            .contains(&tile.id)
-    );
-    state.back();
-    assert_eq!(state.focus, Target::Widget(2));
+    assert!(state.overlay.is_none());
+    assert_eq!(state.subpage, None);
+    assert_eq!(state.focus, Target::WidgetCell(cell));
 }
 
 #[test]
@@ -3153,14 +3086,8 @@ fn widgets_are_localized_without_legacy_sidebar_entries() {
                 .count(),
             crate::state::SECTION_COUNT
         );
-        assert_eq!(
-            page.controls
-                .iter()
-                .filter(|c| matches!(c.target, Target::Widget(_)))
-                .count(),
-            1
-        );
-        for key in ["widgets", "weather", "shortcuts", "inputs", "greeting"] {
+        assert!(!page.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Text(label,..) if label == language.t("shortcuts"))));
+        for key in ["widgets", "weather", "addWidget", "inputs", "greeting"] {
             assert!(page.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Text(label, ..) if label == language.t(key))), "{key}/{language:?}");
         }
         state.pointer_focus(Target::Sidebar(0));
@@ -3169,7 +3096,7 @@ fn widgets_are_localized_without_legacy_sidebar_entries() {
 }
 
 #[test]
-fn shortcut_list_scroll_and_pointer_focus_preserve_control_positions() {
+fn endpoint_editor_pointer_focus_preserves_control_positions() {
     let mut state = ready();
     state.replace_tiles(
         (0..20)
@@ -3182,13 +3109,16 @@ fn shortcut_list_scroll_and_pointer_focus_preserve_control_positions() {
             .collect(),
     );
     state.open(2);
-    state.focus = Target::Widget(2);
+    state.section = crate::state::WIDGETS_SECTION;
+    let cell = state
+        .preferences
+        .widget_position(crate::model::HomeWidget::Shortcut(0))
+        .cell();
+    state.focus = Target::WidgetCell(cell);
     state.activate();
-    for _ in 0..20 {
-        state.navigate(Direction::Down);
-    }
-    assert_eq!(state.focus, Target::Tile("custom.tile-19".into()));
-    assert!(state.scroll > 0.);
+    state.activate();
+    assert!(state.has_control(&Target::TileEditor));
+    state.focus = Target::TileEditor;
     let before: Vec<_> = controls(&state)
         .iter()
         .map(|c| (c.target.clone(), c.rect.y))
@@ -3479,7 +3409,7 @@ fn greeting_date_settings_persist_and_restore_parent_focus() {
     assert_eq!(legacy.date_format, DateFormat::Localized);
     let mut state = ready();
     state.open(2);
-    state.focus = Target::Widget(0);
+    state.focus = Target::ConfigureWidget(crate::model::HomeWidget::Greeting);
     state.activate();
     assert_eq!(state.subpage, Some(Subpage::Greeting));
     assert_eq!(state.focus, Target::DateToggle);
@@ -3982,8 +3912,14 @@ fn shortcut_tiles_open_a_modal_editor_for_another_device() {
     let mut state = ready();
     state.preferences.reduced_motion = true;
     state.open(2);
-    state.focus = Target::Widget(2);
+    state.section = WIDGETS_SECTION;
+    state.focus = Target::WidgetAdd;
     state.activate();
+    state.focus = Target::ShortcutCatalog;
+    state.activate();
+    for _ in 0..5 {
+        state.navigate(Direction::Down);
+    }
     assert_eq!(state.focus, Target::TileEditor);
     assert!(state.activate().is_empty());
     assert!(matches!(state.overlay, Some(Overlay::TileEditor)));
@@ -4221,7 +4157,10 @@ fn web_access_remote_respects_tv_only_controls() {
         state.focus,
         Target::Setting(crate::state::WEB_ACCESS_SETTING)
     );
-    state.subpage = Some(crate::state::Subpage::Shortcuts);
+    state.subpage = Some(crate::state::Subpage::ShortcutEdit {
+        cell: 0,
+        draft: Default::default(),
+    });
     assert!(state.web_private());
 }
 

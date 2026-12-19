@@ -659,6 +659,10 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .iter()
             .map(|item| choice(item, item))
             .collect::<Vec<_>>(),
+        "wallpaper_cycle": [
+            {"value":true,"label":t("stateOn")},
+            {"value":false,"label":t("stateOff")}
+        ],
         // One row for the two gradient settings, in the TV's order: on, subtle, off.
         "gradient": [
             choice("on", t("stateOn")),
