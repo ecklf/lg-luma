@@ -1754,8 +1754,11 @@ fn edit_lua(
             if sample.len() > 65536 {
                 return invalid(stream, "JSON > 64 KiB");
             }
-            let Ok(data) = serde_json::from_str(if sample.is_empty() { "null" } else { &sample })
-            else {
+            let Ok(data) = serde_json::from_str::<serde_json::Value>(if sample.is_empty() {
+                "null"
+            } else {
+                &sample
+            }) else {
                 return invalid(stream, "Invalid sample JSON");
             };
             let now = time::OffsetDateTime::now_local()
@@ -1774,7 +1777,18 @@ fn edit_lua(
             } else {
                 crate::widgets::Snapshot::defaults(&context.shared.lock().unwrap().settings)
             };
-            return match input.render(&source, now, (!sample.is_empty()).then_some(&data)) {
+            let (primary, feeds) = if source.feeds.is_empty() || sample.is_empty() {
+                (
+                    (!sample.is_empty()).then_some(&data),
+                    &serde_json::Value::Null,
+                )
+            } else {
+                let Some(feeds) = data.get("feeds").filter(|feeds| feeds.is_object()) else {
+                    return invalid(stream, r#"Expected {"feeds":{...},"data":...}"#);
+                };
+                (data.get("data"), feeds)
+            };
+            return match input.render_with_feeds(&source, now, primary, feeds) {
                 Ok((manifest, rows)) => json(
                     stream,
                     "200 OK",

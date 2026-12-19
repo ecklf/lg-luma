@@ -2411,6 +2411,10 @@ function luaSkill(button) {
 }
 
 function luaPreview(result) {
+  const tint = (element, color) => {
+    if (color?.startsWith('#')) element.style.color = color;
+    else if (color) element.className += ` lua-${color}`;
+  };
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
   card.append(create('small', 'hint', `${name} · ${width} × ${height}`));
@@ -2418,12 +2422,15 @@ function luaPreview(result) {
     if ('progress' in row) {
       const progress = create('progress');
       progress.value = row.progress;
+      tint(progress, row.color);
+      progress.style.accentColor = 'currentColor';
       card.append(progress);
     } else if (row.row) {
       const line = create('div', 'lua-line');
       for (const item of row.row.items) {
         const label = item.kind === 'spacer' ? '' : item.value;
-        const value = create('span', `lua-${item.color}`, label);
+        const value = create('span', '', label);
+        tint(value, item.color);
         value.style.fontSize = `${Math.min(40, item.size)}px`;
         value.style.fontWeight = String(item.weight);
         value.style.opacity = String(item.opacity);
@@ -2432,6 +2439,7 @@ function luaPreview(result) {
       card.append(line);
     } else if (row.bars || row.sparkline) {
       const bars = create('div', 'lua-bars');
+      tint(bars, row.color);
       for (const value of row.bars ?? row.sparkline) {
         const bar = create('span');
         bar.style.height = `${Math.max(2, value * 100)}%`;
@@ -2497,13 +2505,13 @@ function luaEditor() {
   };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, code) => {
+    const open = async (revision, code, copy = false) => {
       const examples = await call('api/lua', { action: 'examples' });
       const source = revision
         ? (await call('api/lua', { action: 'read', revision })).source
         : { code: code ?? examples.clock, settings: '{}', url: '', lan: false };
       if (!state) return;
-      luaDraft = { revision, examples, source, sample: '' };
+      luaDraft = { revision, examples, source, sample: '', copy };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
@@ -2519,21 +2527,22 @@ function luaEditor() {
           entry.market ||
           entry.widget === 'greeting'),
     );
-    if (choices.length) {
+    const addPicker = (entries, label, customize) => {
+      if (!entries.length) return;
       const picker = create('select');
-      const label = `${l.luaExport} .lua`;
       picker.setAttribute('aria-label', label);
       picker.append(create('option', '', label));
-      for (const entry of choices)
+      for (const entry of entries)
         picker.append(create('option', '', widgetName(entry) + (entry.lua ? ' · Lua' : '')));
       picker.addEventListener('change', async () => {
-        const entry = choices[picker.selectedIndex - 1];
+        const entry = entries[picker.selectedIndex - 1];
         if (!entry) return;
         picker.disabled = true;
         try {
           const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
           const { code } = await call('api/lua', { action: 'export', ...target });
-          downloadLua(widgetName(entry), code);
+          if (customize) await open(null, code, true);
+          else downloadLua(widgetName(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
           else message(error.message, true);
@@ -2545,7 +2554,13 @@ function luaEditor() {
       const control = create('span', 'select-control');
       control.append(picker);
       box.append(control);
-    }
+    };
+    addPicker(choices, `${l.luaExport} .lua`, false);
+    addPicker(
+      choices.filter((entry) => !entry.lua),
+      l.luaCustomize,
+      true,
+    );
     box.append(luaSkill(button));
     return box;
   }
@@ -2572,7 +2587,7 @@ function luaEditor() {
     source.code = code;
     if (luaDraft === draft) render();
   });
-  if (!revision) {
+  if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
       [
@@ -2621,7 +2636,17 @@ function luaEditor() {
   });
   local.prepend(lan);
   box.append(local);
-  field(l.luaSample, draft, 'sample', 3);
+  draft.feeds ??= source.feeds ? JSON.stringify(source.feeds, null, 2) : '';
+  field('ctx.feeds · JSON · GET', draft, 'feeds', 2).placeholder =
+    '{"calendar":{"url":"https://…"}}';
+  const sample = field(l.luaSample, draft, 'sample', 3);
+  sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
+  const configuredSource = () => {
+    const configured = { ...source };
+    if (draft.feeds.trim()) configured.feeds = JSON.parse(draft.feeds);
+    else delete configured.feeds;
+    return configured;
+  };
   const result = create('div');
   result.setAttribute('aria-live', 'polite');
   const close = () => {
@@ -2640,7 +2665,11 @@ function luaEditor() {
   actions.append(
     button(strings.preview, async () => {
       try {
-        const reply = await call('api/lua', { action: 'preview', source, sample: draft.sample });
+        const reply = await call('api/lua', {
+          action: 'preview',
+          source: configuredSource(),
+          sample: draft.sample,
+        });
         result.replaceChildren(luaPreview(reply));
       } catch (error) {
         if (error instanceof PairingNeeded) throw error;
@@ -2664,7 +2693,16 @@ function luaEditor() {
     );
   }
   actions.append(
-    button(l.save, () => update({ action: 'save', source, previous: revision }), 'strong'),
+    button(
+      l.save,
+      () =>
+        update({
+          action: 'save',
+          source: configuredSource(),
+          previous: revision,
+        }),
+      'strong',
+    ),
   );
   box.append(result, actions);
   return box;

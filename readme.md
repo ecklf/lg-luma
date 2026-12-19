@@ -477,7 +477,8 @@ On a [paired phone or computer](#device-pairing-web-access), open **Widgets → 
 Choose the generated file, paste the sample JSON and select **Preview**. For a live feed,
 enter the URL under **JSON · GET**, then **Save**. Offline widgets need no URL.
 
-Use **Export .lua** to share a script or [customize a built-in widget](WIDGETS.md#customize-a-built-in-widget).
+Use **Export .lua** to share a script. Choose **Customize a copy** to
+[adapt a built-in widget](WIDGETS.md#customize-a-built-in-widget) as a separate Lua widget.
 
 ### Control Center and guest Wi-Fi
 

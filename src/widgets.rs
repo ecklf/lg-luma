@@ -164,7 +164,27 @@ struct Job {
     input: Option<Snapshot>,
     revision: String,
     next: Instant,
-    result: Option<mpsc::Receiver<Option<Vec<Line>>>>,
+    feeds: FeedCache,
+    result: Option<mpsc::Receiver<(FeedCache, Option<Vec<Line>>)>>,
+}
+
+#[derive(Default)]
+struct FeedCache {
+    data: Value,
+    stale: bool,
+}
+
+impl FeedCache {
+    fn refresh(&mut self, source: &Source, network: bool) {
+        self.stale = false;
+        for (name, feed) in &source.feeds {
+            if let Some(data) = network.then(|| feed.fetch().ok()).flatten() {
+                self.data[name] = data;
+            } else {
+                self.stale = true;
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -188,7 +208,7 @@ impl Scheduler {
             let current = prefs
                 .lua_widgets
                 .get(i)
-                .is_some_and(|s| s.revision == job.revision);
+                .is_some_and(|s| s.revision == job.revision && (s.enabled || job.result.is_some()));
             if !current {
                 state.lua_cards.remove(i);
             }
@@ -207,18 +227,20 @@ impl Scheduler {
                 input: None,
                 revision: installed.revision.clone(),
                 next: at,
+                feeds: FeedCache::default(),
                 result: None,
             });
             if let Some(receiver) = &job.result {
-                let rows = match receiver.try_recv() {
+                let (feeds, rows) = match receiver.try_recv() {
                     Ok(result) => result,
-                    Err(mpsc::TryRecvError::Disconnected) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => (FeedCache::default(), None),
                     Err(mpsc::TryRecvError::Empty) => continue,
                 };
                 job.result = None;
                 running -= 1;
                 let card = state.lua_cards.entry(i).or_default();
-                card.failed = rows.is_none();
+                card.failed = rows.is_none() || feeds.stale;
+                job.feeds = feeds;
                 if let Some(rows) = rows {
                     card.rows = rows;
                 }
@@ -246,27 +268,39 @@ impl Scheduler {
             let refresh = i64::from(script.manifest.refresh);
             // Offline clocks align to the next minute. Network feeds must wait a
             // full interval even when installed just before a minute boundary.
-            let delay = if script.source.url.is_empty() {
-                refresh - now.unix_timestamp().rem_euclid(refresh)
-            } else {
-                refresh
-            };
-            job.next = at + Duration::from_secs(delay as u64);
+            let due = at >= job.next;
+            if due {
+                let delay = if script.source.url.is_empty() && script.source.feeds.is_empty() {
+                    refresh - now.unix_timestamp().rem_euclid(refresh)
+                } else {
+                    refresh
+                };
+                job.next = at + Duration::from_secs(delay as u64);
+            }
+            let mut feeds = std::mem::take(&mut job.feeds);
             let _ = std::thread::Builder::new()
                 .name("luma-widget".into())
                 .spawn(move || {
                     let source = &script.source;
+                    if due {
+                        feeds.refresh(source, network);
+                    }
                     let rows = (network || source.url.is_empty())
                         .then(|| luma_widget_runtime::fetch(source).ok())
                         .flatten()
                         .and_then(|data| {
                             input
-                                .render(source, now, (!source.url.is_empty()).then_some(&data))
+                                .render_with_feeds(
+                                    source,
+                                    now,
+                                    (!source.url.is_empty()).then_some(&data),
+                                    &feeds.data,
+                                )
                                 .ok()
                         })
                         .filter(|(manifest, _)| *manifest == script.manifest)
                         .map(|(_, rows)| rows);
-                    let _ = send.send(rows);
+                    let _ = send.send((feeds, rows));
                 });
         }
         dirty
@@ -277,6 +311,37 @@ impl Scheduler {
 mod tests {
     use super::*;
     use crate::model::Preferences;
+
+    #[test]
+    fn saving_a_copy_keeps_the_original_in_place() {
+        let path = std::env::temp_dir().join(format!("luma-fork-{}.json", std::process::id()));
+        let mut state = State::new(Preferences {
+            greeting_name: "Mira".into(),
+            ..Default::default()
+        });
+        let original = HomeWidget::Greeting;
+        let position = state.preferences.widget_position(original);
+        let source = Source {
+            code: include_str!("../assets/widgets/greeting.lua").into(),
+            ..Default::default()
+        };
+        let save = Edit::Save {
+            previous: None,
+            widget: Box::new(Installed {
+                revision: "12345678".into(),
+                manifest: source.inspect().unwrap(),
+                source,
+                enabled: true,
+                position: Default::default(),
+            }),
+        };
+        edit(&mut state, save, &path).unwrap();
+        let stored = crate::storage::load(&path).unwrap();
+        assert_eq!(stored.widget_at(position), Some(original));
+        assert!(stored.lua_widgets.contains_key(&0));
+        assert_eq!(stored.greeting_name, "Mira");
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn library_survives_reload_and_rejects_oversized_edits_atomically() {

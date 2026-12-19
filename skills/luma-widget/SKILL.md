@@ -37,8 +37,10 @@ below; resolve links relative to this file.
 
 ## Preview and install
 
-On the paired device, open **Widgets → Lua widgets → Import .lua**. Select the file,
-fill in settings and sample data, then select **Preview**.
+On the paired device, open **Widgets → Lua widgets → Import .lua** or use
+**Customize a copy** to start a separate widget from bundled source.
+Configure supplementary URLs separately in **ctx.feeds · JSON · GET**.
+Fill in settings and sample data, then select **Preview**.
 Preview uses the TV's restricted VM and sample data without fetching the URL.
 Check the output and any errors before saving. Enter the live feed separately,
 select **Save**, then check the native layout on Home. If the grid is full,

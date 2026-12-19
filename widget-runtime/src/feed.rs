@@ -1,4 +1,4 @@
-//! A single owner-selected, immutable GET. No Lua-supplied URLs or headers.
+//! Owner-selected, immutable GETs. No Lua-supplied URLs or headers.
 use serde_json::Value;
 use std::{
     net::{IpAddr, Ipv4Addr},
@@ -90,6 +90,15 @@ pub fn fetch(source: &super::Source) -> Result<Value, &'static str> {
         return Ok(Value::Null);
     }
     request(&source.url, CheckedResolver(source.lan))
+}
+
+impl super::Feed {
+    pub fn fetch(&self) -> Result<Value, &'static str> {
+        if self.url.is_empty() || !validate_url(&self.url, self.lan) {
+            return Err("Invalid feed");
+        }
+        request(&self.url, CheckedResolver(self.lan))
+    }
 }
 
 fn request(url: &str, resolver: impl Resolver) -> Result<Value, &'static str> {

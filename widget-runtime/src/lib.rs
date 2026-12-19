@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     cell::Cell,
+    collections::BTreeMap,
     time::{Duration, Instant},
 };
 
@@ -20,6 +21,16 @@ pub struct Source {
     pub url: String,
     pub lan: bool,
     pub settings: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub feeds: BTreeMap<String, Feed>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feed {
+    pub url: String,
+    #[serde(default)]
+    pub lan: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,10 +60,21 @@ pub enum Line {
     Text(String),
     Headline(String),
     Caption(String),
+    Row(Row),
+    #[serde(untagged)]
+    Chart {
+        #[serde(flatten)]
+        series: Series,
+        color: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Series {
     Progress(f32),
     Bars(Vec<f32>),
     Sparkline(Vec<f32>),
-    Row(Row),
 }
 
 struct Program {
@@ -125,11 +147,21 @@ impl Source {
             && self.code.len() <= 32768
             && self.settings.len() <= 4096
             && validate_url(&self.url, self.lan)
+            && self.feeds.len() <= 3
+            && self.feeds.iter().all(|(name, feed)| {
+                (1..=32).contains(&name.len())
+                    && name.as_bytes()[0].is_ascii_alphabetic()
+                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    && !feed.url.is_empty()
+                    && validate_url(&feed.url, feed.lan)
+            })
     }
 
     fn program(&self) -> mlua::Result<Program> {
         if !self.bounded() {
-            return Err(invalid("Check Lua size, settings and feed URL"));
+            return Err(invalid(
+                "Check Lua size, settings and feed URLs (up to 3 named feeds)",
+            ));
         }
         let settings = serde_json::from_str::<Value>(if self.settings.is_empty() {
             "{}"
@@ -238,20 +270,28 @@ impl Program {
                 "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),
                 "text" => Line::Text(label(row.raw_get(2)?, 96)?),
                 "row" => Line::Row(Row::parse(row.raw_get(2)?)?),
-                "progress" => Line::Progress(fraction(row.raw_get(2)?)?),
-                kind @ ("bars" | "sparkline") => {
-                    let values: Table = row.raw_get(2)?;
-                    if !(1..=32).contains(&values.raw_len()) {
-                        return Err(invalid("Expected 1..32 bars"));
-                    }
-                    let samples = (1..=values.raw_len())
-                        .map(|i| fraction(values.raw_get(i)?))
-                        .collect::<mlua::Result<_>>()?;
-                    if kind == "bars" {
-                        Line::Bars(samples)
+                kind @ ("progress" | "bars" | "sparkline") => {
+                    let color = match row.raw_get::<Option<Table>>(3)? {
+                        Some(options) => layout::color(&options)?,
+                        None => "white".into(),
+                    };
+                    let series = if kind == "progress" {
+                        Series::Progress(fraction(row.raw_get(2)?)?)
                     } else {
-                        Line::Sparkline(samples)
-                    }
+                        let values: Table = row.raw_get(2)?;
+                        if !(1..=32).contains(&values.raw_len()) {
+                            return Err(invalid("Expected 1..32 bars"));
+                        }
+                        let samples = (1..=values.raw_len())
+                            .map(|i| fraction(values.raw_get(i)?))
+                            .collect::<mlua::Result<_>>()?;
+                        if kind == "bars" {
+                            Series::Bars(samples)
+                        } else {
+                            Series::Sparkline(samples)
+                        }
+                    };
+                    Line::Chart { series, color }
                 }
                 _ => return Err(invalid("Unknown row type")),
             });

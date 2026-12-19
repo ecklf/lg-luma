@@ -26,6 +26,11 @@ return {
 - `ctx.settings`: JSON object, default `{}`. Example: `{"title":"Weekend in"}`.
 - `ctx.data`: provider data, parsed [feed](networking.md) or sample JSON. Arrays start at 1.
   Check types before indexing; JSON null need not behave like Lua `nil`.
+- `ctx.feeds`: supplementary responses keyed by the owner's feed names. A
+  missing reading may be absent. Keep provider content useful without it.
+- `ctx.locale.language`: Luma interface language code, e.g. `cs`.
+  `ctx.format.isoDate()` and `ctx.format.monthDay()` return local `YYYY-MM-DD`
+  and `MM-DD` strings for date-keyed data.
 
 ## Read-only providers
 

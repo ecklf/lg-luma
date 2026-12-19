@@ -276,8 +276,15 @@ fn pairs_once_and_then_changes_settings() {
         assert!(!body.contains("Mira"));
         let export: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(export.as_object().unwrap().len(), 1);
-        let preview =
-            serde_json::json!({"action":"preview","source":{"code":export["code"]},"sample":""});
+        let code = export["code"].as_str().unwrap().replace(
+            "ctx.format.date()",
+            r#"ctx.format.isoDate() .. " " .. ctx.format.monthDay() .. " " .. ctx.locale.language .. " " .. ctx.feeds.calendar.name_day"#,
+        );
+        let preview = serde_json::json!({
+            "action":"preview",
+            "source":{"code":code,"feeds":{"calendar":{"url":"https://example.invalid/calendar"}}},
+            "sample":r#"{"feeds":{"calendar":{"name_day":"Štěpán"}}}"#
+        });
         let cookie = cookie.clone();
         let browser = thread::spawn(move || post("/api/lua", &cookie, &preview.to_string()));
         let (manifest, reply) = loop {
@@ -293,6 +300,7 @@ fn pairs_once_and_then_changes_settings() {
         let (status, _, card) = browser.join().unwrap();
         assert_eq!(status, 200);
         assert!(card.contains("Mira"));
+        assert!(card.contains("Štěpán"));
         service.shared.lock().unwrap().catalog.widgets.clear();
     }
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);

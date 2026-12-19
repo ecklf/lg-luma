@@ -1,6 +1,6 @@
 # JSON feeds and preview fixtures
 
-Luma performs one read-only GET per refresh from a fixed owner-entered URL.
+Luma performs one read-only GET per configured URL per widget refresh.
 Lua receives `ctx.data`, never a network client. Settings cannot interpolate
 URL parameters. Leave the URL empty and LAN off for offline widgets.
 
@@ -8,14 +8,35 @@ URL parameters. Leave the URL empty and LAN off for offline widgets.
   use a literal private IPv4 address over HTTP or HTTPS.
 - Maximum 2048-byte ASCII URL, 64 KiB JSON response, five-second timeout.
   No redirects, proxies, embedded credentials, custom headers or POSTs.
-- Paired devices can read source, URL and settings. For authentication,
-  multiple sources or dynamic queries, have an owner-controlled service
+- Paired devices can read source, URLs and settings. For authentication
+  or dynamic queries, have an owner-controlled service
   expose only the required fields. Keep credentials on that service.
 - Preview uses sample JSON only. A failed refresh marks the previous good
   card stale for the current launcher session. Save validates the manifest;
   preview the render function separately.
 
-When a URL or sample is supplied it replaces native provider data. A Weather
+## Supplementary feeds
+
+Leave the primary URL empty to keep native `ctx.data`. In **ctx.feeds · JSON · GET**
+enter up to three named sources, each with its own LAN permission:
+
+```json
+{
+  "calendar": { "url": "https://example.org/calendar.json" },
+  "lights": { "url": "http://192.168.1.10/status", "lan": true }
+}
+```
+
+Names start with an ASCII letter and contain up to 32 ASCII letters, digits
+or underscores. With named feeds configured, preview with
+`{"feeds":{"calendar":{"name_day":"Ada"},"lights":{"on":3}}}`. An optional
+top-level `data` replaces `ctx.data` in the preview. Lua reads
+`ctx.feeds.calendar` and `ctx.feeds.lights`. Guard missing data. If a request
+fails, its previous response is retained and the card is marked stale.
+
+## Primary feed
+
+A primary URL or a plain sample without named feeds replaces native provider data. A Weather
 copy also understands Open-Meteo `current` data. Request
 `current=temperature_2m,weather_code,is_day` in Celsius and preview with
 `{"current":{"temperature_2m":14.2,"weather_code":2,"is_day":1}}`. Luma

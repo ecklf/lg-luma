@@ -4,6 +4,30 @@ use super::{invalid, label};
 use mlua::{Result, Table};
 use serde::Serialize;
 
+pub(super) fn color(options: &Table) -> Result<String> {
+    let value = options
+        .raw_get::<Option<String>>("color")?
+        .unwrap_or_else(|| "white".into());
+    if matches!(value.as_str(), "white" | "secondary" | "danger" | "success") {
+        return Ok(value);
+    }
+    if let Some(hex) = value.strip_prefix('#')
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        match hex.as_bytes() {
+            &[r, g, b] => {
+                let (r, g, b) = (r as char, g as char, b as char);
+                return Ok(format!("#{r}{r}{g}{g}{b}{b}"));
+            }
+            _ if matches!(hex.len(), 6 | 8) => return Ok(value),
+            _ => {}
+        }
+    }
+    Err(invalid(
+        "Expected a theme color, #RGB, #RRGGBB or #RRGGBBAA",
+    ))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Row {
     pub top: Option<f32>,
@@ -102,19 +126,15 @@ impl Span {
             }
             _ => return Err(invalid("Unknown row item or icon")),
         };
-        let color = t
-            .raw_get::<Option<String>>("color")?
-            .unwrap_or_else(|| "white".into());
+        let color = color(t)?;
         let icons = t
             .raw_get::<Option<String>>("icons")?
             .unwrap_or_else(|| "kuankuan".into());
-        if !matches!(color.as_str(), "white" | "secondary" | "danger" | "success")
-            || !matches!(
-                icons.as_str(),
-                "kuankuan" | "lucide" | "kickstand" | "breezy"
-            )
-        {
-            return Err(invalid("Unknown color or icon set"));
+        if !matches!(
+            icons.as_str(),
+            "kuankuan" | "lucide" | "kickstand" | "breezy"
+        ) {
+            return Err(invalid("Unknown icon set"));
         }
         let size = number(t, "size", 10., 144.)?.unwrap_or(default_size);
         Ok(Self {
