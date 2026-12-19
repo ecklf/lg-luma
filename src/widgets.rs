@@ -16,7 +16,8 @@ use std::{
 };
 use time::OffsetDateTime;
 
-pub const LIMIT: u8 = 4;
+const LIBRARY_BYTES: usize = 1024 * 1024;
+const MAX_REFRESHES: usize = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Installed {
@@ -108,7 +109,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
                 widget.enabled = old.enabled;
                 i
             } else {
-                (0..LIMIT)
+                (0..=u32::MAX)
                     .find(|i| !prefs.lua_widgets.contains_key(i))
                     .ok_or("Reload the page.")?
             };
@@ -130,6 +131,13 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
                 next.set_widget_present(kind, false);
             }
         }
+        let library =
+            serde_json::to_vec(&next.lua_widgets).map_err(|_| "Could not save settings.")?;
+        if library.len() > LIBRARY_BYTES {
+            return Err(
+                "Lua widget storage is full (1 MiB). Remove a widget or shorten its source.",
+            );
+        }
     } else {
         next.lua_widgets.remove(&index);
     }
@@ -150,7 +158,7 @@ pub struct Card {
     pub rows: Vec<Line>,
     pub failed: bool,
 }
-pub type Cards = BTreeMap<u8, Card>;
+pub type Cards = BTreeMap<u32, Card>;
 
 struct Job {
     input: Option<Snapshot>,
@@ -161,7 +169,7 @@ struct Job {
 
 #[derive(Default)]
 pub struct Scheduler {
-    jobs: BTreeMap<u8, Job>,
+    jobs: BTreeMap<u32, Job>,
 }
 
 impl Scheduler {
@@ -186,7 +194,15 @@ impl Scheduler {
             }
             current
         });
+        let mut running = self
+            .jobs
+            .values()
+            .filter(|job| job.result.is_some())
+            .count();
         for (&i, installed) in &prefs.lua_widgets {
+            if !installed.enabled && !self.jobs.contains_key(&i) {
+                continue;
+            }
             let job = self.jobs.entry(i).or_insert_with(|| Job {
                 input: None,
                 revision: installed.revision.clone(),
@@ -200,6 +216,7 @@ impl Scheduler {
                     Err(mpsc::TryRecvError::Empty) => continue,
                 };
                 job.result = None;
+                running -= 1;
                 let card = state.lua_cards.entry(i).or_default();
                 card.failed = rows.is_none();
                 if let Some(rows) = rows {
@@ -207,7 +224,7 @@ impl Scheduler {
                 }
                 dirty = true;
             }
-            if !visible || !installed.enabled {
+            if !visible || !installed.enabled || running >= MAX_REFRESHES {
                 continue;
             }
             if at < job.next && installed.manifest.provider.is_none() {
@@ -225,6 +242,7 @@ impl Scheduler {
             let script = installed.clone();
             let (send, receive) = mpsc::sync_channel(1);
             job.result = Some(receive);
+            running += 1;
             let refresh = i64::from(script.manifest.refresh);
             // Offline clocks align to the next minute. Network feeds must wait a
             // full interval even when installed just before a minute boundary.
@@ -259,6 +277,58 @@ impl Scheduler {
 mod tests {
     use super::*;
     use crate::model::Preferences;
+
+    #[test]
+    fn library_survives_reload_and_rejects_oversized_edits_atomically() {
+        let path = std::env::temp_dir().join(format!("luma-library-{}.json", std::process::id()));
+        let mut state = State::new(Preferences::default());
+        let source = Source {
+            code: include_str!("../skills/luma-widget/examples/clock.lua").into(),
+            ..Source::default()
+        };
+        let mut widget = Installed {
+            revision: String::new(),
+            manifest: source.inspect().unwrap(),
+            source,
+            enabled: true,
+            position: Default::default(),
+        };
+        for i in 0..6 {
+            widget.revision = format!("{i:08}");
+            edit(
+                &mut state,
+                Edit::Save {
+                    previous: None,
+                    widget: Box::new(widget.clone()),
+                },
+                &path,
+            )
+            .unwrap();
+        }
+        let prefs = crate::storage::load(&path).unwrap();
+        assert_eq!(prefs.lua_widgets.len(), 6);
+        assert_eq!(prefs.lua_widgets[&5].revision, "00000005");
+
+        widget.source.code.push_str(&" ".repeat(32_000));
+        for i in 6..38 {
+            widget.revision = format!("{i:08}");
+            state.preferences.lua_widgets.insert(i, widget.clone());
+        }
+        let before = state.preferences.lua_widgets.len();
+        widget.revision = "00000038".into();
+        let result = edit(
+            &mut state,
+            Edit::Save {
+                previous: None,
+                widget: Box::new(widget),
+            },
+            &path,
+        );
+        assert!(result.unwrap_err().contains("storage is full"));
+        assert_eq!(state.preferences.lua_widgets.len(), before);
+        assert_eq!(crate::storage::load(&path).unwrap().lua_widgets.len(), 6);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn install_reload_hide_and_uninstall() {
