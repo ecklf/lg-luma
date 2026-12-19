@@ -450,6 +450,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "luma-native-probe"
+version = "0.0.1"
+dependencies = [
+ "gl",
+ "libc",
+ "sdl2",
+]
+
+[[package]]
 name = "luma-tv-helper"
 version = "0.1.0"
 dependencies = [

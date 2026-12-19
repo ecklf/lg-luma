@@ -1,0 +1,11 @@
+[package]
+name = "luma-native-probe"
+version = "0.0.1"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+gl = "0.14"
+libc = "0.2"
+sdl2 = "0.38"

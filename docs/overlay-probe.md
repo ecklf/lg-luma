@@ -64,7 +64,32 @@ pnpm exec ares-launch --device tv --close com.ecklf.luma.overlayprobe
 pnpm exec ares-install --device tv --remove com.ecklf.luma.overlayprobe
 ```
 
-If this passes, the next experiment is a per-window overlay role in our pinned
-SDL-webOS backend, EGL transparency, and a transparent native draw path. The
-current Luma renderer clears opaque and draws wallpaper. Neither that renderer
-nor the existing Recent apps interaction is changed by this probe.
+## Compare with native Rust and SDL
+
+The second probe has its own ID, `com.ecklf.luma.nativeprobe`. It can coexist
+with the QML probe and your installed Luma. No launcher update is required.
+On Linux, use the project's `nix develop` shell, install dependencies with
+`pnpm install --frozen-lockfile` and run `pnpm sdk` once if needed.
+
+```sh
+pnpm probe:native
+pnpm exec ares-install --device tv .build/native-overlay/com.ecklf.luma.nativeprobe_0.0.1_arm.ipk
+# Start playback first, then launch from the computer:
+pnpm exec ares-launch --device tv com.ecklf.luma.nativeprobe
+```
+
+Repeat the playback and focus checks above. Look for three cards marked with
+one, two and three white squares on a translucent lower panel. Left and Right
+move the blue highlight. OK, Back, a card click or a 20-second timeout exits
+the native process. Each launch starts fresh, so only QML tests warm reveal.
+To remove the native probe:
+
+```sh
+pnpm exec ares-install --device tv --remove com.ecklf.luma.nativeprobe
+```
+
+The build downloads checksum-pinned SDL-webOS source with the window-type
+hint, builds it with the standard SDL ABI and packages it only with this probe.
+The probe requests an overlay and an EGL alpha channel and draws with GLES2.
+Record black backgrounds, focus loss and playback changes separately for each
+source. Neither probe changes Luma’s renderer or Recent apps behavior.
