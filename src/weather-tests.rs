@@ -90,6 +90,56 @@ fn api_readings_and_conditions_cover_invalid_data_and_night() {
 }
 
 #[test]
+fn extended_forecast_upgrades_a_fresh_cache_only_for_active_subscribers() {
+    let mut prefs = preferences();
+    let mut weather = Weather {
+        cache: Some(cache(1000)),
+        ..Default::default()
+    };
+    let source = luma_widget_runtime::Source {
+        code: include_str!("../skills/luma-widget/examples/adaptive-weather.lua").into(),
+        ..Default::default()
+    };
+    prefs.lua_widgets.insert(
+        0,
+        crate::widgets::Installed {
+            manifest: source.inspect().unwrap(),
+            source,
+            enabled: false,
+            position: Default::default(),
+            revision: "12345678".into(),
+        },
+    );
+    assert!(weather.sync(&prefs, true, 1001).0.is_none());
+    prefs.lua_widgets.get_mut(&0).unwrap().enabled = true;
+    assert!(weather.sync(&prefs, false, 1002).0.is_none());
+    let Some(Command::Extended { id, location }) = weather.sync(&prefs, true, 1003).0 else {
+        panic!()
+    };
+    assert!(
+        !weather
+            .accept_response(id + 1, &location.key(), Ok((reading(), json!({}))), 1004)
+            .0
+    );
+    assert!(weather.details.is_none());
+    assert!(
+        weather
+            .accept_response(
+                id,
+                &location.key(),
+                Ok((reading(), json!({"daily":[]}))),
+                1004
+            )
+            .0
+    );
+    assert!(weather.details.is_some());
+    assert!(weather.sync(&prefs, true, 1005).0.is_none());
+    prefs.lua_widgets.clear();
+    assert!(weather.sync(&prefs, true, 1006).0.is_none());
+    assert!(weather.details.is_none());
+}
+
+#[test]
 fn cache_reuse_and_units_do_not_trigger_another_request() {
     let mut weather = Weather {
         cache: Some(cache(1000)),

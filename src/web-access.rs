@@ -1680,6 +1680,9 @@ fn edit_lua(
     #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
     enum Command {
         Examples,
+        Inspect {
+            code: String,
+        },
         Export {
             widget: Option<HomeWidget>,
             revision: Option<String>,
@@ -1743,11 +1746,23 @@ fn edit_lua(
                 "200 OK",
                 &serde_json::json!({
                     "clock": include_str!("../skills/luma-widget/examples/clock.lua"),
+                    "outlook": include_str!("../skills/luma-widget/examples/adaptive-weather.lua"),
+                    "icons": luma_widget_runtime::ICONS,
                     "forecast": include_str!("../skills/luma-widget/examples/forecast.lua"),
                     "watchlist": include_str!("../skills/luma-widget/examples/watchlist.lua"),
                     "sdk": include_str!("../examples/widgets/prompt.txt"),
                 }),
             );
+        }
+        Command::Inspect { code } => {
+            let source = Source {
+                code,
+                ..Default::default()
+            };
+            return match source.inspect() {
+                Ok(manifest) => json(stream, "200 OK", &serde_json::json!(manifest)),
+                Err(error) => invalid(stream, &error),
+            };
         }
         Command::Preview { source, sample } => {
             // Preview runs entirely on this paired HTTP worker, never contacts a feed.

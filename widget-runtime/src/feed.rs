@@ -93,6 +93,18 @@ pub fn fetch(source: &super::Source) -> Result<Value, &'static str> {
 }
 
 impl super::Feed {
+    pub fn image_bytes(&self) -> Result<Vec<u8>, &'static str> {
+        if self.url.is_empty() || !validate_url(&self.url, self.lan) {
+            return Err("Invalid image URL");
+        }
+        download(
+            &self.url,
+            CheckedResolver(self.lan),
+            "image/png,image/jpeg,image/webp",
+            512 * 1024,
+        )
+    }
+
     pub fn fetch(&self) -> Result<Value, &'static str> {
         if self.url.is_empty() || !validate_url(&self.url, self.lan) {
             return Err("Invalid feed");
@@ -102,6 +114,16 @@ impl super::Feed {
 }
 
 fn request(url: &str, resolver: impl Resolver) -> Result<Value, &'static str> {
+    let bytes = download(url, resolver, "application/json", 64 * 1024)?;
+    serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")
+}
+
+fn download(
+    url: &str,
+    resolver: impl Resolver,
+    accept: &str,
+    limit: u64,
+) -> Result<Vec<u8>, &'static str> {
     let config = ureq::Agent::config_builder()
         .proxy(None)
         .ip_family(ureq::config::IpFamily::Ipv4Only)
@@ -111,19 +133,18 @@ fn request(url: &str, resolver: impl Resolver) -> Result<Value, &'static str> {
     let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), resolver);
     let mut reply = agent
         .get(url)
-        .header("Accept", "application/json")
+        .header("Accept", accept)
         .call()
         .map_err(|_| "Feed unavailable")?;
     if !reply.status().is_success() {
         return Err("Feed unavailable");
     }
-    let bytes = reply
+    reply
         .body_mut()
         .with_config()
-        .limit(64 * 1024)
+        .limit(limit)
         .read_to_vec()
-        .map_err(|_| "Feed too large or incomplete")?;
-    serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")
+        .map_err(|_| "Feed too large or incomplete")
 }
 
 #[cfg(test)]

@@ -9,6 +9,83 @@ fn widget(code: &str) -> Source {
 }
 
 #[test]
+fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/adaptive-weather.lua"
+    ));
+    let data = json!({"formatted":"8°C","forecast":{"daily":[{"time":"2026-12-19","temperature_2m_min":3,"temperature_2m_max":9,"precipitation_sum":2.5}]}});
+    let (manifest, compact) = source.run(&json!({}), &data).unwrap();
+    assert_eq!(manifest.sizes, [[1, 1], [2, 1], [2, 2]]);
+    assert!(matches!(compact[1], Line::Headline(_)));
+    source.size = Some([2, 1]);
+    let (_, wide) = source.run(&json!({}), &data).unwrap();
+    assert!(serde_json::to_string(&wide).unwrap().contains("2.5 mm"));
+    source.size = Some([2, 2]);
+    source.settings = r#"{"rain":false,"label":"Prague"}"#.into();
+    let (_, large) = source.run(&json!({}), &data).unwrap();
+    let rendered = serde_json::to_string(&large).unwrap();
+    assert_eq!(large.len(), 2);
+    assert!(rendered.contains("Prague") && !rendered.contains("2.5 mm"));
+    source.size = Some([3, 1]);
+    assert!(source.inspect().is_err());
+    source.size = None;
+    for bad in [r#"{"rain":1}"#, r#"{"accent":"red"}"#] {
+        source.settings = bad.into();
+        assert!(source.inspect().is_err());
+    }
+}
+
+#[test]
+fn malformed_size_lists_cannot_select_an_invalid_footprint() {
+    for sizes in ["{}", "{{1,1},{1,1}}", "{{1.5,1}}", "{{5,1}}", "{{1,3}}"] {
+        let code = format!(
+            "return {{name='Size', sizes={sizes},render=function()return ui.card{{ui.text('x')}}end}}"
+        );
+        assert!(widget(&code).inspect().is_err(), "{sizes}");
+    }
+}
+
+#[test]
+fn configuration_ranges_and_options_are_enforced() {
+    let mut source = widget(
+        r#"return {name="Test",size={1,1},settings={
+        {type="date",label="Date",key="date",default="2024-02-29"},
+        {type="url",label="URL",key="url",default="https://example.org"},
+        {type="number",label="Days",key="days",min=1,max=7,default=3},
+        {type="select",label="Mode",key="mode",options={"A","B"},default="A"}
+    },render=function(ctx)return ui.card{ui.text(ctx.settings.mode)} end}"#,
+    );
+    assert_eq!(
+        source.run(&json!({}), &Value::Null).unwrap().1[0],
+        Line::Text("A".into())
+    );
+    for bad in [
+        r#"{"date":"2025-02-29"}"#,
+        r#"{"url":"file:///tmp/x"}"#,
+        r#"{"days":8}"#,
+        r#"{"mode":"C"}"#,
+    ] {
+        source.settings = bad.into();
+        assert!(source.inspect().is_err());
+    }
+}
+
+#[test]
+fn nested_layouts_are_bounded_and_icon_names_come_from_assets() {
+    let mut source = widget(
+        r#"return {name="Layout",size={2,1},render=function()
+        return ui.card{ui.stack{ui.image("poster"),ui.badge("LIVE")},ui.divider(),ui.lineChart({0,1})}
+    end}"#,
+    );
+    assert!(source.run(&Value::Null, &Value::Null).is_ok());
+    assert!(luma_widget_runtime::ICONS.contains(&"wifi"));
+    source.code =
+        "return {name='x',size={1,1},render=function() local t={} t[1]={'stack',t} return t end}"
+            .into();
+    assert!(source.run(&Value::Null, &Value::Null).is_err());
+}
+
+#[test]
 fn example_widgets_accept_mock_data() {
     let time = json!({"hour":9,"minute":4,"unix":60});
     let (_, clock) = widget(include_str!("../../skills/luma-widget/examples/clock.lua"))

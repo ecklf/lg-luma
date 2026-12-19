@@ -44,6 +44,16 @@ derives the localized condition, icon and formatted temperature. The source
 widget's location label and unit still apply. For daily forecasts use the
 raw feed example below without a provider.
 
+## Images
+
+Configure up to two named images under **ui.image · JSON · GET**, e.g.
+`{"poster":{"url":"https://example.org/poster.jpg"}}`. Names and LAN
+permissions follow the feed rules. Use `ui.image("poster")` in Lua. URLs
+cannot come from Lua or feed responses. The TV accepts PNG, JPEG and WebP
+up to 512 KiB and 1024×1024 per image. It decodes thumbnails up to 320×280
+off the UI thread, retains the last good image on error and shows a placeholder
+until available. Preview does not fetch images.
+
 ## Forecast example
 
 For [forecast.lua](../examples/forecast.lua), replace the example host and

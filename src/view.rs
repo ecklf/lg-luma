@@ -2573,6 +2573,11 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 _ => None,
             };
             let sub = match &state.subpage {
+                Some(Subpage::Lua(id)) => state
+                    .preferences
+                    .lua_widgets
+                    .get(id)
+                    .map_or(language.t("luaWidgets"), |w| w.manifest.name.as_str()),
                 Some(Subpage::Market(kind)) => language.t(kind.key()),
                 Some(Subpage::Greeting) => language.t("greeting"),
                 Some(Subpage::Weather) => language.t("weather"),
@@ -2933,6 +2938,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::Attributions
                 | Subpage::ShortcutEdit { .. }
                 | Subpage::Greeting
+                | Subpage::Lua(_)
                 | Subpage::Clock
                 | Subpage::WebAccess
                 | Subpage::GuestWifi
@@ -2948,6 +2954,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::Attributions => attributions(out, state, assets),
                 Subpage::ShortcutEdit { draft, .. } => endpoint_settings(out, state, assets, draft),
                 Subpage::Greeting => greeting_settings(out, state, assets),
+                Subpage::Lua(id) => lua_settings(out, state, assets, *id),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
@@ -3101,6 +3108,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::Attributions
             | Subpage::ShortcutEdit { .. }
             | Subpage::Greeting
+            | Subpage::Lua(_)
             | Subpage::Clock
             | Subpage::WebAccess
             | Subpage::GuestWifi
@@ -3918,6 +3926,38 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
     }
 }
 
+fn lua_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32) {
+    let Some(w) = state.preferences.lua_widgets.get(&id) else {
+        return;
+    };
+    let l = state.preferences.language;
+    let mut y = 164.8 - state.scroll;
+    if w.manifest.sizes.len() > 1 {
+        let value = format!("{} × {}", w.manifest.width, w.manifest.height);
+        Row::setting(Target::LuaSize(id), y, l.t("widgetSize"))
+            .value(Some(&value))
+            .chevron(true)
+            .draw(out, state, assets);
+        y += 84.;
+    }
+    let settings = w.values();
+    for (i, field) in w.manifest.settings.iter().enumerate() {
+        let value = if state.text_input_active() && state.keyboard_field == TextField::Lua(id, i) {
+            state.editing_display()
+        } else if let Some(on) = field.value(&settings).as_bool() {
+            l.t(if on { "stateOn" } else { "stateOff" }).to_owned()
+        } else {
+            w.value_text(i)
+        };
+        let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 170., 18.4);
+        Row::setting(Target::LuaField(id, i), y, &field.label)
+            .value(Some(&value))
+            .chevron(field.editable())
+            .draw(out, state, assets);
+        y += 84.;
+    }
+}
+
 fn greeting_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let editing = state.text_input_active() && state.keyboard_field == TextField::GreetingName;
@@ -4413,7 +4453,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             actions.push((Target::WidgetPage(offset + PAGE), "", "right"));
         }
     } else if let Some(widget) = widget {
-        if !matches!(widget, HomeWidget::Lua(_)) {
+        if crate::widgets::configurable(&state.preferences, widget) {
             actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
         }
         actions.push((Target::MoveWidget(widget), "move", "left"));
@@ -4923,6 +4963,12 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
     out.border(panel, 27.2, 1., c(0xffffff, 0.12));
     out.text(
         match state.keyboard_field {
+            TextField::Lua(id, i) => state
+                .preferences
+                .lua_widgets
+                .get(&id)
+                .and_then(|w| w.manifest.settings.get(i))
+                .map_or(language.t("luaWidgets"), |f| f.label.as_str()),
             TextField::Location => language.t("cityPostcode"),
             TextField::InputName => language.t("inputName"),
             TextField::GreetingName => language.t("name"),

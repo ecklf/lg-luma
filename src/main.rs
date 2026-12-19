@@ -901,7 +901,7 @@ fn weather_tick(
                 state.dirty |= state.weather.accept_search(id, result)
             }
             weather_service::Response::Forecast { id, key, result } => {
-                let (changed, command) = state.weather.accept_forecast(id, &key, result, now);
+                let (changed, command) = state.weather.accept_response(id, &key, result, now);
                 state.dirty |= changed;
                 if let Some(command) = command {
                     service.send(command);
@@ -941,6 +941,10 @@ fn weather_tick(
             continue;
         };
         let weather = &mut state.extra_weather[index];
+        weather.set_extended(widgets::extended(
+            &state.preferences,
+            model::HomeWidget::ExtraWeather(index as u8),
+        ));
         let (command, changed) =
             weather.sync_widget(config, visible && state.page == state::Page::Home, now);
         state.dirty |= changed;
@@ -950,7 +954,7 @@ fn weather_tick(
         }
         while let Ok(response) = service.receiver.try_recv() {
             if let weather_service::Response::Forecast { id, key, result } = response {
-                let (changed, command) = weather.accept_forecast(id, &key, result, now);
+                let (changed, command) = weather.accept_response(id, &key, result, now);
                 state.dirty |= changed;
                 if let Some(command) = command {
                     service.send(command);

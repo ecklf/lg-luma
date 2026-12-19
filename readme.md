@@ -32,7 +32,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 
 - Pin favorites, organize apps and switch between recent apps.
 - Arrange weather, stock and crypto widgets on Home.
-- Customize your Home screen with the [Lua Widget SDK](WIDGETS.md).
+- Build [Lua widgets](WIDGETS.md) with selectable sizes, settings, images and forecasts.
 - [Find stocks, funds and indices](#find-a-stock) by name or symbol.
 - Upload photos and rotate them as backgrounds.
 - [Remap buttons](#remap-buttons) on your remote to launch apps or run actions.

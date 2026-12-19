@@ -4,6 +4,8 @@ use super::{invalid, label};
 use mlua::{Result, Table};
 use serde::Serialize;
 
+pub const ICONS: &[&str] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+
 pub(super) fn color(options: &Table) -> Result<String> {
     let value = options
         .raw_get::<Option<String>>("color")?
@@ -92,14 +94,9 @@ impl Span {
             "text" => 24.,
             "caption" => 18.,
             "headline" => 48.,
-            "icon"
-                if matches!(
-                    value.as_str(),
-                    "market-up" | "market-down" | "heart" | "grid" | "settings"
-                ) =>
-            {
-                18.
-            }
+            "icon" if ICONS.binary_search(&value.as_str()).is_ok() => 18.,
+            "badge" => 16.,
+            "image" => 64.,
             "weather"
                 if matches!(
                     value.as_str(),

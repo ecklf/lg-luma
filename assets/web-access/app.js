@@ -2418,25 +2418,36 @@ function luaPreview(result) {
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
   card.append(create('small', 'hint', `${name} · ${width} × ${height}`));
-  for (const row of result.rows) {
-    if ('progress' in row) {
+  const appendRow = (parent, row) => {
+    if (row.layout) {
+      const { kind, columns, gap, items } = row.layout;
+      const group = create('div', `lua-layout lua-${kind}`);
+      group.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`;
+      group.style.gap = `${gap}px`;
+      for (const item of items) appendRow(group, item);
+      parent.append(group);
+    } else if (row.divider) {
+      const divider = create('hr', 'lua-divider');
+      tint(divider, row.divider);
+      parent.append(divider);
+    } else if ('progress' in row) {
       const progress = create('progress');
       progress.value = row.progress;
       tint(progress, row.color);
       progress.style.accentColor = 'currentColor';
-      card.append(progress);
+      parent.append(progress);
     } else if (row.row) {
       const line = create('div', 'lua-line');
       for (const item of row.row.items) {
         const label = item.kind === 'spacer' ? '' : item.value;
-        const value = create('span', '', label);
+        const value = create('span', `lua-item-${item.kind}`, label);
         tint(value, item.color);
         value.style.fontSize = `${Math.min(40, item.size)}px`;
         value.style.fontWeight = String(item.weight);
         value.style.opacity = String(item.opacity);
         line.append(value);
       }
-      card.append(line);
+      parent.append(line);
     } else if (row.bars || row.sparkline) {
       const bars = create('div', 'lua-bars');
       tint(bars, row.color);
@@ -2446,9 +2457,9 @@ function luaPreview(result) {
         if (row.sparkline) bar.className = 'lua-point';
         bars.append(bar);
       }
-      card.append(bars);
+      parent.append(bars);
     } else {
-      card.append(
+      parent.append(
         create(
           'div',
           row.headline ? 'lua-number' : row.caption ? 'hint' : '',
@@ -2456,8 +2467,72 @@ function luaPreview(result) {
         ),
       );
     }
-  }
+  };
+  for (const row of result.rows) appendRow(card, row);
   return card;
+}
+
+function luaSettings(draft, holder, raw) {
+  const { source, manifest } = draft;
+  holder.replaceChildren();
+  if (!manifest) return;
+  const sizes = manifest.sizes ?? [];
+  if (sizes.length > 1) {
+    const selected = sizes.findIndex(([w, h]) => source.size?.[0] === w && source.size?.[1] === h);
+    holder.append(
+      choiceControl(
+        state.labels.widgetSize,
+        'lua-size',
+        sizes.map(([w, h], i) => ({ label: `${w} × ${h}`, value: i })),
+        Math.max(0, selected),
+        (i) => {
+          source.size = sizes[i];
+        },
+      ),
+    );
+  }
+  let settings;
+  try {
+    settings = JSON.parse(source.settings || '{}');
+  } catch {
+    return;
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return;
+  for (const field of manifest.settings ?? []) {
+    const { key, label, type } = field;
+    const value = Object.hasOwn(settings, key) ? settings[key] : field.default;
+    const change = (next) => {
+      settings[key] = next;
+      raw.value = source.settings = JSON.stringify(settings);
+    };
+    if (type === 'boolean') holder.append(switchControl(label, value, change));
+    else if (type === 'select')
+      holder.append(
+        choiceControl(
+          label,
+          `lua-${key}`,
+          field.options.map((option) => ({ label: option, value: option })),
+          value,
+          change,
+        ),
+      );
+    else {
+      const wrap = create('label', 'lua-field', label);
+      const input = create('input', 'text-field');
+      input.type = type;
+      if (type === 'number') {
+        input.min = String(field.min);
+        input.max = String(field.max);
+        input.step = 'any';
+      }
+      input.value = value;
+      input.addEventListener('input', () =>
+        change(type === 'number' ? input.valueAsNumber : input.value),
+      );
+      wrap.append(input);
+      holder.append(wrap);
+    }
+  }
 }
 
 function luaEditor() {
@@ -2507,11 +2582,15 @@ function luaEditor() {
     const installed = state.widgets.filter((entry) => entry.lua);
     const open = async (revision, code, copy = false) => {
       const examples = await call('api/lua', { action: 'examples' });
-      const source = revision
-        ? (await call('api/lua', { action: 'read', revision })).source
-        : { code: code ?? examples.clock, settings: '{}', url: '', lan: false };
+      const saved = revision ? await call('api/lua', { action: 'read', revision }) : null;
+      const source = saved?.source ?? {
+        code: code ?? examples.clock,
+        settings: '{}',
+        url: '',
+        lan: false,
+      };
       if (!state) return;
-      luaDraft = { revision, examples, source, sample: '', copy };
+      luaDraft = { revision, examples, source, sample: '', copy, manifest: saved?.manifest };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
@@ -2585,11 +2664,29 @@ function luaEditor() {
   const templates = create('div', 'tile-actions');
   importFile(templates, (code) => {
     source.code = code;
+    delete source.size;
+    draft.manifest = undefined;
     if (luaDraft === draft) render();
   });
   if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
+      [
+        'outlook',
+        `${l.weather} · 1×1 / 2×1 / 2×2`,
+        JSON.stringify({
+          location: 'Prague',
+          formatted: '14°C',
+          forecast: {
+            daily: [0, 1, 2].map((i) => ({
+              time: `2026-04-0${i + 1}`,
+              temperature_2m_min: 5 + i,
+              temperature_2m_max: 14 + i,
+              precipitation_sum: i * 0.5,
+            })),
+          },
+        }),
+      ],
       [
         'forecast',
         'Open-Meteo',
@@ -2610,6 +2707,8 @@ function luaEditor() {
       templates.append(
         button(label, () => {
           source.code = examples[key];
+          delete source.size;
+          draft.manifest = undefined;
           draft.sample = sample;
           render();
         }),
@@ -2621,10 +2720,34 @@ function luaEditor() {
     create('summary', '', 'Lua SDK · AI'),
     luaSkill(button),
     create('p', 'hint', examples.sdk),
+    create('p', 'hint', `ui.icon · ${examples.icons?.join(', ') ?? ''}`),
   );
   box.append(help);
-  field('Lua 5.4', source, 'code', 12);
-  field(`${l.settings} · JSON`, source, 'settings', 2);
+  const codeInput = field('Lua 5.4', source, 'code', 12);
+  const controls = create('div', 'lua-settings');
+  box.append(controls);
+  const raw = field(`${l.settings} · JSON`, source, 'settings', 2);
+  const showSettings = () => luaSettings(draft, controls, raw);
+  raw.addEventListener('input', showSettings);
+  const inspect = async () => {
+    const code = source.code;
+    try {
+      const manifest = await call('api/lua', { action: 'inspect', code });
+      if (luaDraft !== draft || code !== source.code) return;
+      draft.manifest = manifest;
+      if (
+        source.size &&
+        !manifest.sizes?.some(([w, h]) => source.size[0] === w && source.size[1] === h)
+      )
+        delete source.size;
+      showSettings();
+    } catch (error) {
+      if (error instanceof PairingNeeded) startPairing(error.message);
+    }
+  };
+  codeInput.addEventListener('change', inspect);
+  if (draft.manifest) showSettings();
+  else if (source.code.includes('sizes') || source.code.includes('settings')) void inspect();
   const url = field('JSON · GET', source, 'url');
   url.placeholder = 'https://…';
   const local = create('label', '', 'LAN · HTTP(S) · IPv4');
@@ -2639,12 +2762,16 @@ function luaEditor() {
   draft.feeds ??= source.feeds ? JSON.stringify(source.feeds, null, 2) : '';
   field('ctx.feeds · JSON · GET', draft, 'feeds', 2).placeholder =
     '{"calendar":{"url":"https://…"}}';
+  draft.images ??= source.images ? JSON.stringify(source.images, null, 2) : '';
+  field('ui.image · JSON · GET', draft, 'images', 2).placeholder = '{"poster":{"url":"https://…"}}';
   const sample = field(l.luaSample, draft, 'sample', 3);
   sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
   const configuredSource = () => {
     const configured = { ...source };
     if (draft.feeds.trim()) configured.feeds = JSON.parse(draft.feeds);
     else delete configured.feeds;
+    if (draft.images.trim()) configured.images = JSON.parse(draft.images);
+    else delete configured.images;
     return configured;
   };
   const result = create('div');
@@ -2670,6 +2797,8 @@ function luaEditor() {
           source: configuredSource(),
           sample: draft.sample,
         });
+        draft.manifest = reply.manifest;
+        showSettings();
         result.replaceChildren(luaPreview(reply));
       } catch (error) {
         if (error instanceof PairingNeeded) throw error;

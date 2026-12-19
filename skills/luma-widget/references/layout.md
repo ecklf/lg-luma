@@ -36,7 +36,8 @@ return ui.column {
   Hex alpha multiplies opacity. `ui.number` accepts text options. Pass a color
   to charts as the second argument, e.g. `ui.bars({0.2,0.8}, {color="#60A5FA"})`.
 - `ui.spacer(width)` takes 1–512 logical pixels. `ui.icon(name, options)`
-  accepts `market-up`, `market-down`, `heart`, `grid`, `settings`.
+  accepts the names of all bundled UI icons, without `.svg`. The editor's
+  **Lua SDK · AI** section lists them, e.g. `thermometer`, `wifi`, `clock`.
 - `ui.weatherIcon(name, {size=32, icons="kuankuan"})` accepts `sun`, `moon`,
   `partly-cloudy`, `partly-cloudy-night`, `cloud`, `fog`, `drizzle`, `rain`,
   `snow`, `storm`. Sets: `kuankuan`, `lucide`, `kickstand`, `breezy`.
@@ -46,4 +47,17 @@ return ui.column {
   rows can share a card. Check that they fit the chosen footprint.
 
 Use a 1×1 card for one reading and a 2×1 card for a wider forecast. There is
-no HTML, arbitrary image loading or script-controlled interaction.
+no HTML or script-controlled interaction.
+
+## Composing layouts
+
+Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to six
+items in row-major order. Columns default to the number of items. Use
+`ui.column {...}` in a cell for equal-height rows. `ui.stack {...}` draws
+layers in order in the same space. Children are clipped to their cells.
+Limit nesting to three levels and 32 layout nodes in total.
+
+`ui.badge("LIVE",{color="danger"})` draws a tinted pill. `ui.divider()`
+draws a thin horizontal line centered in its row. `ui.lineChart(values,options)`
+uses sparkline fractions. `ui.image("poster",{width=80,height=120})` fits
+a [configured image](networking.md) inside the rectangle.
