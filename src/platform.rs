@@ -245,6 +245,8 @@ pub enum ButtonJob {
 }
 
 pub enum Request {
+    ChooserStatus,
+    OpenHomeChooser,
     Refresh,
     RefreshInputs,
     Launch(String),
@@ -257,6 +259,7 @@ pub enum Request {
     },
 }
 pub enum Response {
+    ChooserOpened(Result<(), String>),
     Inventory(Result<(Inventory, Option<String>), String>),
     Clock(Option<bool>),
     Inputs(Result<Vec<Input>, String>),
@@ -386,6 +389,7 @@ impl Platform {
             let mut desktop_inventory = demo_inventory();
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
+            let mut input_params = std::collections::HashMap::new();
             let mut desktop_recents = if webos {
                 vec![]
             } else {
@@ -393,12 +397,31 @@ impl Platform {
             };
             while let Ok(request) = requests.recv() {
                 let response = match request {
+                    Request::ChooserStatus => {
+                        if webos {
+                            crate::home_chooser::refresh_status();
+                        }
+                        continue;
+                    }
+                    Request::OpenHomeChooser => Response::ChooserOpened(if webos {
+                        call(
+                            "luna://com.webos.applicationManager/launch",
+                            crate::home_chooser::request_payload(),
+                        )
+                        .map(|_| ())
+                    } else {
+                        Ok(())
+                    }),
                     Request::Recent {
                         generation,
                         command,
                     } => {
                         let result = if webos {
-                            recent_call(&command).and_then(|reply| {
+                            let params = match &command {
+                                crate::recents::Command::Launch(id) => input_params.get(id),
+                                _ => None,
+                            };
+                            recent_call(&command, params).and_then(|reply| {
                                 if command == crate::recents::Command::List {
                                     crate::recents::normalize(&reply).map(Some)
                                 } else {
@@ -510,7 +533,7 @@ impl Platform {
                             } else {
                                 call(
                                     "luna://com.webos.applicationManager/launch",
-                                    json!({"id": id}),
+                                    launch_payload(&id, input_params.get(&id)),
                                 )
                                 .map(|_| ())
                             }
@@ -532,6 +555,22 @@ impl Platform {
                         },
                     },
                 };
+                match &response {
+                    Response::Inventory(Ok((inventory, None))) => {
+                        input_params = inventory
+                            .inputs
+                            .iter()
+                            .map(|input| (input.id.clone(), input.params.clone()))
+                            .collect();
+                    }
+                    Response::Inputs(Ok(inputs)) => {
+                        input_params = inputs
+                            .iter()
+                            .map(|input| (input.id.clone(), input.params.clone()))
+                            .collect();
+                    }
+                    _ => {}
+                }
                 if responses.send(response).is_err() {
                     break;
                 }
@@ -872,6 +911,16 @@ fn inventory_read(uri: &str, field: &str) -> Result<Value, String> {
 }
 
 fn inventory_read_with_payload(uri: &str, field: &str, payload: Value) -> Result<Value, String> {
+    let chooser = match (uri, field) {
+        ("luna://com.webos.applicationManager/listApps", "apps") => crate::home_chooser::apps(),
+        ("luna://com.webos.service.eim/getAllInputStatus", "devices") => {
+            crate::home_chooser::inputs()
+        }
+        _ => None,
+    };
+    if let Some(value) = chooser {
+        return Ok(value);
+    }
     // In place of LG's Home, Luma holds LG Home's LS2 role and asks sam/EIM itself: an early
     // root integration can bring this Home up long before Homebrew's service starts (~21 s vs
     // ~51 s into a cold boot). A refused call answers at once and falls back below.
@@ -1129,8 +1178,14 @@ fn tv_clock() -> Option<bool> {
     clock
 }
 
-fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
-    let (uri, payload) = command.request()?;
+fn recent_call(
+    command: &crate::recents::Command,
+    input_params: Option<&Value>,
+) -> Result<Value, String> {
+    let (uri, mut payload) = command.request()?;
+    if let Some(params) = input_params {
+        payload["params"] = params.clone();
+    }
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
     // of mutations after an ambiguous timeout. LG owns close/keep-alive policy.
@@ -1201,6 +1256,14 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
         };
         let live = id == "com.webos.app.livetv";
         let visible = entry.get("visible");
+        let system = entry
+            .get("systemApp")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                ["com.webos.", "com.palm.", "com.lge."]
+                    .iter()
+                    .any(|prefix| id.starts_with(prefix))
+            });
         if id == APP_ID
             || id == "com.luma.native"
             || id == "com.luma.launcher"
@@ -1210,11 +1273,7 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
             || id.starts_with("com.webos.app.externalinput.")
             || (!live && entry["noDisplay"] == true)
             || (!live && (visible == Some(&json!(false)) || visible == Some(&json!("false"))))
-            || (!live
-                && ["com.webos.", "com.palm.", "com.lge."]
-                    .iter()
-                    .any(|prefix| id.starts_with(prefix))
-                && visible != Some(&json!(true)))
+            || (!live && system && visible != Some(&json!(true)))
             || !seen.insert(id)
         {
             continue;
@@ -1273,6 +1332,7 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         let port = format!("{kind} {number}");
         let hdmi = kind == "HDMI";
         inputs.push(Input {
+            params: input_launch_params(entry)?,
             id: id.into(),
             title: title(entry.get("label").and_then(Value::as_str), &port),
             port,
@@ -1288,6 +1348,64 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         });
     }
     Ok(inputs)
+}
+
+fn input_launch_params(entry: &Value) -> Result<Value, String> {
+    if let Some(params) = entry.get("params") {
+        if !params.is_object() || params.to_string().len() > 4096 {
+            return Err("Invalid input launch parameters".into());
+        }
+        return Ok(params.clone());
+    }
+    // Legacy EIM reads do not have Home Chooser's normalized params field.
+    Ok(
+        match entry
+            .get("uniqueId")
+            .filter(|id| id.is_number() || id.is_string())
+        {
+            Some(id) => {
+                json!({"id": id, "value": id.as_str().map(str::to_owned).unwrap_or_else(|| id.to_string())})
+            }
+            None => json!({}),
+        },
+    )
+}
+
+fn launch_payload(id: &str, params: Option<&Value>) -> Value {
+    match params {
+        Some(params) => json!({"id": id, "params": params}),
+        None => json!({"id": id}),
+    }
+}
+
+#[cfg(test)]
+mod input_launch_tests {
+    use super::*;
+
+    #[test]
+    fn chooser_input_parameters_reach_the_platform_launch_unchanged() {
+        let params = json!({"id": 145, "value": "145"});
+        let raw =
+            json!([{"appId": "com.webos.app.hdmi1", "id": "HDMI_1", "port": 1, "params": params}]);
+        let input = normalize_inputs(&raw).unwrap().remove(0);
+        assert_eq!(input.params, params);
+        assert_eq!(
+            launch_payload(&input.id, Some(&input.params)),
+            json!({"id": "com.webos.app.hdmi1", "params": params})
+        );
+        assert_eq!(launch_payload("netflix", None), json!({"id": "netflix"}));
+    }
+
+    #[test]
+    fn legacy_unique_device_ids_follow_input_picker_semantics() {
+        assert_eq!(
+            input_launch_params(&json!({"uniqueId": 25})).unwrap(),
+            json!({"id": 25, "value": "25"})
+        );
+        assert_eq!(input_launch_params(&json!({})).unwrap(), json!({}));
+        assert!(input_launch_params(&json!({"params": null})).is_err());
+        assert!(input_launch_params(&json!({"params": {"value": "x".repeat(5000)}})).is_err());
+    }
 }
 
 #[cfg(test)]

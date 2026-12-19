@@ -171,7 +171,11 @@ Available in 19 languages.
 ## Installation
 
 > [!IMPORTANT]
-> Enabling **Quick Start+** (if available) is recommended.
+> This API-enabled release requires [Home Chooser](https://github.com/webosbrew/home-chooser/)
+> to be installed and opened once before installing or updating Luma. Its setup registers the
+> applications permission requested by Luma. If installation reports `Not allowed permission is
+> used`, open Home Chooser and reinstall Luma. Enabling **Quick Start+** (if available) is also
+> recommended.
 
 ### Homebrew Channel
 
@@ -208,6 +212,9 @@ your default Home application.
 
 1. Install Home Chooser from Homebrew Channel and open it once to finish its root setup.
 2. Install or update Luma, then open Home Chooser, select **Luma**, and confirm. Press Home to try it.
+
+You can also open **Settings → System → Home Chooser** in Luma for setup guidance or to request
+using Luma as Home. Home Chooser asks you to confirm the change.
 
 <details>
 <summary>Old methods</summary>
