@@ -496,6 +496,41 @@ impl WidgetPosition {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub enum ScreensaverTimer {
+    #[serde(rename = "3")]
+    Three,
+    #[serde(rename = "10")]
+    Ten,
+    #[serde(rename = "20")]
+    Twenty,
+    #[default]
+    #[serde(rename = "30")]
+    Thirty,
+}
+
+impl ScreensaverTimer {
+    pub const ALL: [Self; 4] = [Self::Three, Self::Ten, Self::Twenty, Self::Thirty];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Three => "screenSaverTimer3",
+            Self::Ten => "screenSaverTimer10",
+            Self::Twenty => "screenSaverTimer20",
+            Self::Thirty => "screenSaverTimer30",
+        }
+    }
+
+    pub fn api_value(self) -> &'static str {
+        match self {
+            Self::Three => "3",
+            Self::Ten => "10",
+            Self::Twenty => "20",
+            Self::Thirty => "30",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ShortcutPlacement {
     pub id: String,
@@ -606,6 +641,7 @@ pub struct Preferences {
     pub guest_wifi_password: String,
     /// Device Pairing › Full Control, through the TV's remote-app interface.
     pub tv_remote: bool,
+    pub screensaver_timer: ScreensaverTimer,
 }
 
 impl Default for Preferences {
@@ -676,6 +712,7 @@ impl Default for Preferences {
             guest_wifi_ssid: String::new(),
             guest_wifi_password: String::new(),
             tv_remote: false,
+            screensaver_timer: ScreensaverTimer::default(),
         }
     }
 }

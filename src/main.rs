@@ -478,6 +478,20 @@ impl EffectServices<'_> {
                     }
                 }
                 Effect::TvInput(request) => self.platform.send(Request::TvInput(request)),
+                Effect::ScreensaverTimer(value) => {
+                    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+                    std::thread::spawn(move || {
+                        let _ = crate::luna::call(
+                            "luna://com.webos.settingsservice/setSystemSettings",
+                            &serde_json::json!({
+                                "category": "option",
+                                "settings": { "screenSaverTimer": value }
+                            }),
+                        );
+                    });
+                    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+                    let _ = value;
+                }
             }
         }
         true

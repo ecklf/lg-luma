@@ -9,8 +9,9 @@ use crate::{
     state::{
         APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
         DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_HEIGHT, HOME_TILE_PITCH,
-        HOME_TILE_WIDTH, INPUTS_SECTION, KEYS, Overlay, Page, Rect, SETTINGS_MARGIN,
-        SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        HOME_TILE_WIDTH, INPUTS_SECTION, KEYS, Overlay, Page, Rect, SCREENSAVER_TIMER_SETTING,
+        SETTINGS_MARGIN, SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State,
+        Subpage, TV_INPUT_ROW,
         Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::Unit,
@@ -2641,6 +2642,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
                 Some(Subpage::AppSwitcher) => language.t("appSwitcher"),
+                Some(Subpage::ScreensaverTimer) => language.t("screenSaverTimer"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WallpaperRotation) => language.t("wallpaperCycle"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
@@ -3266,6 +3268,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
+            Subpage::ScreensaverTimer => crate::model::ScreensaverTimer::ALL
+                .into_iter()
+                .map(|timer| {
+                    (
+                        language.t(timer.label_key()),
+                        None,
+                        timer == state.preferences.screensaver_timer,
+                    )
+                })
+                .collect(),
             Subpage::TextRendering => crate::text_rendering::TextRendering::ALL
                 .into_iter()
                 .map(|mode| {
@@ -3384,6 +3396,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         language.t("stateOff")
                     }),
                     false,
+                ),
+                (
+                    SCREENSAVER_TIMER_SETTING,
+                    "screenSaverTimer",
+                    "clock",
+                    Some(language.t(state.preferences.screensaver_timer.label_key())),
+                    true,
                 ),
             ]
             .into_iter()

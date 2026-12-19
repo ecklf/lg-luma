@@ -52,6 +52,7 @@ pub const APP_SWITCHER_SETTING: usize = 22;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
+pub const SCREENSAVER_TIMER_SETTING: usize = 21;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -330,6 +331,7 @@ pub enum Subpage {
     WebAccess,
     GuestWifi,
     WeatherIcons,
+    ScreensaverTimer,
     Attributions,
 }
 
@@ -409,6 +411,7 @@ pub enum Effect {
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
     UpdateDownload(String),
+    ScreensaverTimer(String),
 }
 
 pub const KEYS: [&str; 40] = [
@@ -2032,6 +2035,7 @@ impl State {
                 self.subpage = Some(Subpage::AppDrawer);
                 Target::Setting(15)
             }
+            Some(Subpage::ScreensaverTimer) => Target::Setting(SCREENSAVER_TIMER_SETTING),
             Some(Subpage::WebAccess) => Target::Setting(WEB_ACCESS_SETTING),
             Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
@@ -2749,6 +2753,7 @@ impl State {
                         | Subpage::AppDrawerStyle,
                     ) => 2,
                     Some(Subpage::SwitcherStyle) => crate::model::SwitcherStyle::ALL.len(),
+                    Some(Subpage::ScreensaverTimer) => crate::model::ScreensaverTimer::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
@@ -5145,6 +5150,18 @@ impl State {
                         self.animate_panel();
                         return vec![];
                     }
+                    SCREENSAVER_TIMER_SETTING => {
+                        self.subpage = Some(Subpage::ScreensaverTimer);
+                        self.focus = Target::Choice(
+                            crate::model::ScreensaverTimer::ALL
+                                .iter()
+                                .position(|&x| x == self.preferences.screensaver_timer)
+                                .unwrap_or(3),
+                        );
+                        self.scroll = 0.;
+                        self.animate_panel();
+                        return vec![];
+                    }
                     _ => return vec![Effect::Reload],
                 }
                 return vec![Effect::Save];
@@ -5275,6 +5292,14 @@ impl State {
                     }
                     Some(Subpage::AppSorting) => {
                         self.preferences.app_sorting = crate::model::AppSorting::ALL[index.min(1)];
+                    }
+                    Some(Subpage::ScreensaverTimer) => {
+                        let timer = crate::model::ScreensaverTimer::ALL[index.min(3)];
+                        self.preferences.screensaver_timer = timer;
+                        return vec![
+                            Effect::Save,
+                            Effect::ScreensaverTimer(timer.api_value().into()),
+                        ];
                     }
                     Some(Subpage::ClockFormat) => {
                         self.preferences.clock_hour_24 = crate::model::CLOCK_FORMATS[index].0;
