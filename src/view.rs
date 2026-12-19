@@ -779,6 +779,7 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
             false,
         );
     }
+    let content_start = out.draw.len();
     let viewport = state.content_viewport();
     let main_bottom = viewport.y + viewport.h;
     if state.page == Page::Home {
@@ -938,6 +939,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
     }
     if let Some((notice, _)) = &state.notice {
         toast(&mut out, state, assets, notice);
+    }
+    if state.ambient > 0. {
+        out.fade(content_start, 1. - state.ambient, 1.);
     }
     out
 }
