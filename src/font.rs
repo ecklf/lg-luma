@@ -7,6 +7,15 @@ use geometry::lyon_tessellation::{
 use luma_vector_geometry::{self as geometry, Vertex};
 use owned_ttf_parser::{AsFaceRef, GlyphId, OutlineBuilder, OwnedFace};
 
+mod hinting;
+use hinting::Hints;
+
+#[derive(Default)]
+pub struct GlyphGeometry {
+    pub vertices: Vec<Vertex>,
+    pub hints: Hints,
+}
+
 pub struct Font {
     face: OwnedFace,
 }
@@ -67,7 +76,7 @@ impl Font {
         None
     }
 
-    pub fn geometry(&self, character: char) -> Result<Vec<Vertex>, String> {
+    pub fn geometry(&self, character: char, primary: bool) -> Result<GlyphGeometry, String> {
         let face = self.face.as_face_ref();
         let mut outline = GlyphOutline {
             builder: Path::builder(),
@@ -75,15 +84,30 @@ impl Font {
             open: false,
         };
         let glyph = GlyphId(self.lookup_glyph_index(character));
-        if face.outline_glyph(glyph, &mut outline).is_none() {
-            return Ok(Vec::new());
-        }
+        let Some(bounds) = face.outline_glyph(glyph, &mut outline) else {
+            return Ok(GlyphGeometry::default());
+        };
         if outline.open {
             outline.builder.end(true);
         }
+        let path = outline.builder.build();
+        // Inter's alignment zones don't describe the fallback scripts. In particular,
+        // don't try to fit individual strokes of a dense CJK ideograph.
+        let hints = if primary && character.is_alphanumeric() {
+            let em = |units: i16| f32::from(units) * outline.scale;
+            Hints::from_path(
+                &path,
+                em(bounds.y_max),
+                face.x_height().map(em),
+                face.capital_height().map(em),
+            )
+        } else {
+            Hints::default()
+        };
         // Flatten at subpixel precision for glyphs up to 256 physical px/em,
         // covering the current 1080p and 4K typography with the same geometry.
-        geometry::tessellate(&outline.builder.build(), 0.15 / 256., FillRule::NonZero)
+        let vertices = geometry::tessellate(&path, 0.15 / 256., FillRule::NonZero)?;
+        Ok(GlyphGeometry { vertices, hints })
     }
 }
 
