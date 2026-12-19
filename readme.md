@@ -478,7 +478,7 @@ Choose the generated file, paste the sample JSON and select **Preview**. For a l
 enter the URL under **JSON · GET**, then **Save**. Offline widgets need no URL.
 
 Use **Export .lua** to share a script. Choose **Customize a copy** to
-[adapt a built-in widget](WIDGETS.md#customize-a-built-in-widget) and optionally use its grid position.
+[adapt a built-in widget](WIDGETS.md#customize-a-built-in-widget) as a separate Lua widget.
 
 ### Control Center and guest Wi-Fi
 

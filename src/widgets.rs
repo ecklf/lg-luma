@@ -62,7 +62,6 @@ pub enum Edit {
     Read(String),
     Save {
         previous: Option<String>,
-        replace: Option<HomeWidget>,
         widget: Box<Installed>,
     },
     Delete(String),
@@ -93,29 +92,15 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     {
         return Err("Busy");
     }
-    let mut next = prefs.clone();
     let (index, replacement) = match edit {
         Edit::Read(_) | Edit::Export(_) => unreachable!(),
         Edit::Delete(id) => (find(&id)?, None),
         Edit::Save {
             previous,
-            replace,
             mut widget,
         } => {
             if !providers::valid_binding(prefs, &widget.manifest) {
                 return Err("Reload the page.");
-            }
-            if let Some(original) = replace {
-                if previous.is_some()
-                    || providers::binding(&widget.manifest) != Some(original)
-                    || !prefs.has_widget(original)
-                    || prefs.widget_span(original)
-                        != (widget.manifest.width, widget.manifest.height)
-                {
-                    return Err("Check the original widget, provider and size.");
-                }
-                widget.position = prefs.widget_position(original);
-                next.set_widget_present(original, false);
             }
             let i = if let Some(id) = previous {
                 let i = find(&id)?;
@@ -131,6 +116,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
             (i, Some(*widget))
         }
     };
+    let mut next = prefs.clone();
     if let Some(widget) = replacement {
         let kind = HomeWidget::Lua(index);
         let position = widget.position;
@@ -327,7 +313,7 @@ mod tests {
     use crate::model::Preferences;
 
     #[test]
-    fn fork_replaces_only_the_matching_original_and_preserves_its_data() {
+    fn saving_a_copy_keeps_the_original_in_place() {
         let path = std::env::temp_dir().join(format!("luma-fork-{}.json", std::process::id()));
         let mut state = State::new(Preferences {
             greeting_name: "Mira".into(),
@@ -339,26 +325,21 @@ mod tests {
             code: include_str!("../assets/widgets/greeting.lua").into(),
             ..Default::default()
         };
-        let save = |target| Edit::Save {
+        let save = Edit::Save {
             previous: None,
-            replace: Some(target),
             widget: Box::new(Installed {
                 revision: "12345678".into(),
                 manifest: source.inspect().unwrap(),
-                source: source.clone(),
+                source,
                 enabled: true,
                 position: Default::default(),
             }),
         };
-        assert!(edit(&mut state, save(HomeWidget::Weather), &path).is_err());
-        assert!(state.preferences.has_widget(original));
-        edit(&mut state, save(original), &path).unwrap();
-        assert!(edit(&mut state, save(original), &path).is_err());
+        edit(&mut state, save, &path).unwrap();
         let stored = crate::storage::load(&path).unwrap();
-        assert_eq!(stored.widget_at(position), Some(HomeWidget::Lua(0)));
-        assert!(stored.addable_widgets().any(|w| w == original));
+        assert_eq!(stored.widget_at(position), Some(original));
+        assert!(stored.lua_widgets.contains_key(&0));
         assert_eq!(stored.greeting_name, "Mira");
-        assert!(subscribed(&stored, original));
         std::fs::remove_file(path).unwrap();
     }
 
@@ -383,7 +364,6 @@ mod tests {
                 &mut state,
                 Edit::Save {
                     previous: None,
-                    replace: None,
                     widget: Box::new(widget.clone()),
                 },
                 &path,
@@ -405,7 +385,6 @@ mod tests {
             &mut state,
             Edit::Save {
                 previous: None,
-                replace: None,
                 widget: Box::new(widget),
             },
             &path,
@@ -436,7 +415,6 @@ mod tests {
             &mut state,
             Edit::Save {
                 previous: None,
-                replace: None,
                 widget,
             },
             &path,

@@ -2505,13 +2505,13 @@ function luaEditor() {
   };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, code, original) => {
+    const open = async (revision, code, copy = false) => {
       const examples = await call('api/lua', { action: 'examples' });
       const source = revision
         ? (await call('api/lua', { action: 'read', revision })).source
         : { code: code ?? examples.clock, settings: '{}', url: '', lan: false };
       if (!state) return;
-      luaDraft = { revision, examples, source, sample: '', original };
+      luaDraft = { revision, examples, source, sample: '', copy };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
@@ -2541,7 +2541,7 @@ function luaEditor() {
         try {
           const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
           const { code } = await call('api/lua', { action: 'export', ...target });
-          if (customize) await open(null, code, entry);
+          if (customize) await open(null, code, true);
           else downloadLua(widgetName(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
@@ -2587,7 +2587,7 @@ function luaEditor() {
     source.code = code;
     if (luaDraft === draft) render();
   });
-  if (!revision && !draft.original) {
+  if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
       [
@@ -2647,17 +2647,6 @@ function luaEditor() {
     else delete configured.feeds;
     return configured;
   };
-  if (draft.original?.present) {
-    const label = create('label', '', `${l.luaReplace} · ${widgetName(draft.original)}`);
-    const replace = create('input');
-    replace.type = 'checkbox';
-    replace.checked = draft.replace ?? false;
-    replace.addEventListener('change', () => {
-      draft.replace = replace.checked;
-    });
-    label.prepend(replace);
-    box.append(label);
-  }
   const result = create('div');
   result.setAttribute('aria-live', 'polite');
   const close = () => {
@@ -2711,7 +2700,6 @@ function luaEditor() {
           action: 'save',
           source: configuredSource(),
           previous: revision,
-          replace: draft.replace ? draft.original.widget : undefined,
         }),
       'strong',
     ),

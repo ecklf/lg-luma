@@ -29,10 +29,8 @@ your widget. Review the result before saving.
 ## Customize a built-in widget
 
 Under **Widgets → Lua widgets → Customize a copy**, select Greeting, Weather,
-Stocks or Crypto. Edit the draft, preview it and save. To put the copy in the
-original's place, check **Hide the original and use its position**. Keep the
-same provider, instance and size for this option. The original stays available
-in **Add widget**. The copy shares provider settings but its Lua source is independent.
+Stocks or Crypto. Edit the draft, preview it and save as a separate widget.
+The copy shares provider settings but its Lua source is independent.
 
 To share code, choose **Export .lua** and select a built-in or installed widget. The download
 contains only the script, including any comments you wrote. Feed URL, LAN

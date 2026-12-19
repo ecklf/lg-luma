@@ -248,8 +248,8 @@ scripts keeps custom HTTP latency out of built-in rendering. The launcher owns p
 weather setup focus and actions. An enabled imported widget subscribes to its source provider
 even if the original card is hidden. A primary URL replaces the provider. Up to three
 supplementary GETs share the widget interval and preserve the provider. Provider-only
-updates reuse cached supplementary data. The paired editor can fork bundled source,
-atomically hiding the original on save if provider, instance and dimensions match.
+updates reuse cached supplementary data. The paired editor can open bundled source
+as a new draft and save it as a separate widget.
 The paired editor exports only Lua source, using a revision for installed scripts and
 a widget ID for built-ins. Imports stay in the browser until preview or save.
 `/api/lua` uses the existing paired-device authorization and write header. Authoring is

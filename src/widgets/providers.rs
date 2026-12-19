@@ -75,7 +75,7 @@ pub struct Snapshot {
     data: Data,
 }
 
-pub(super) fn binding(manifest: &Manifest) -> Option<HomeWidget> {
+fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     let n = manifest.instance;
     Some(match manifest.provider {
         None => return None,

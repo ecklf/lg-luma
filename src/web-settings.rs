@@ -536,7 +536,6 @@ const LABELS: &[(&str, &str)] = &[
     ("luaImport", "luaImport"),
     ("luaExport", "luaExport"),
     ("luaCustomize", "luaCustomize"),
-    ("luaReplace", "luaReplace"),
     ("luaCopy", "luaCopy"),
     ("luaHint", "luaHint"),
     ("luaSample", "luaSample"),

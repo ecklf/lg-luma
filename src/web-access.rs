@@ -1694,7 +1694,6 @@ fn edit_lua(
         Save {
             source: Source,
             previous: Option<String>,
-            replace: Option<HomeWidget>,
         },
         Delete {
             revision: String,
@@ -1800,18 +1799,13 @@ fn edit_lua(
         }
         Command::Read { revision } => Edit::Read(revision),
         Command::Delete { revision } => Edit::Delete(revision),
-        Command::Save {
-            source,
-            previous,
-            replace,
-        } => {
+        Command::Save { source, previous } => {
             let manifest = match source.inspect() {
                 Ok(m) => m,
                 Err(error) => return invalid(stream, &error),
             };
             Edit::Save {
                 previous,
-                replace,
                 widget: Box::new(Installed {
                     revision: crate::companion::random_token()?,
                     manifest,

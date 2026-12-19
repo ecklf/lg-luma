@@ -478,7 +478,7 @@ test('Lua export downloads source and import opens a clean draft with four widge
   });
 });
 
-test('Customize opens an unsaved provider copy and only replaces the original on request', async () => {
+test('Customize saves a separate provider copy without targeting the original', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
   const requests = [];
@@ -494,15 +494,11 @@ test('Customize opens an unsaved provider copy and only replaces the original on
   await picker.listeners.change();
   assert.deepEqual(requests, [{ action: 'export', widget: 'weather' }, { action: 'examples' }]);
   const fields = editor();
-  const replace = fields.at(-3).children[0];
-  assert.equal(replace.checked, false);
-  replace.checked = true;
-  replace.listeners.change();
-  const feeds = fields.at(-5).children[0];
+  const feeds = fields.at(-4).children[0];
   feeds.value = '{"rain":{"url":"https://example.org/rain"}}';
   feeds.listeners.input();
   await fields.at(-1).children.at(-1).listeners.click();
-  assert.equal(requests.at(-1).replace, 'weather');
+  assert.ok(!('replace' in requests.at(-1)));
   assert.equal(requests.at(-1).previous, null);
   assert.equal(requests.at(-1).source.code, 'return {provider="weather"}');
   assert.equal(requests.at(-1).source.feeds.rain.url, 'https://example.org/rain');
