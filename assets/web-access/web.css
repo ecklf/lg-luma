@@ -2082,6 +2082,37 @@ select {
   min-width: 0;
   user-select: text;
 }
+.lua-layout {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+}
+.lua-stack > * {
+  grid-area: 1 / 1;
+}
+.lua-divider {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid currentColor;
+}
+.lua-item-badge,
+.lua-item-image {
+  border-radius: 12px;
+  padding: 3px 10px;
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.lua-settings {
+  display: grid;
+  gap: 12px;
+}
+.lua-settings:empty {
+  display: none;
+}
+.lua-settings input[type='color'] {
+  height: 44px;
+  padding: 4px;
+  cursor: pointer;
+}
 .lua-preview {
   display: grid;
   padding: 18px;

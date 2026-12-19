@@ -1,18 +1,28 @@
 local function row(items) return {"row", items} end
+local function normalize(line)
+    local kind = line[1]
+    if type(kind) == "table" then return {"column", line} end
+    if (line[3] and kind ~= "sparkline" and kind ~= "progress" and kind ~= "bars")
+        or kind == "icon" or kind == "weather" or kind == "spacer"
+        or kind == "badge" or kind == "image" then return row {line} end
+    return line
+end
 local function column(rows)
     local result = {}
     for i, line in ipairs(rows) do
         if i > 6 then error("Too many rows") end
-        if (line[3] and line[1] ~= "sparkline" and line[1] ~= "progress" and line[1] ~= "bars")
-            or line[1] == "icon" or line[1] == "weather" or line[1] == "spacer" then
-            line = row {line}
-        end
-        result[i] = line
+        result[i] = normalize(line)
     end
     return result
 end
 return {
     card = column, column = column, row = row,
+    grid = function(items) return {"grid", column(items), columns=items.columns, gap=items.gap} end,
+    stack = function(items) return {"stack", column(items)} end,
+    divider = function(options) return {"divider", options or {}} end,
+    badge = function(value, options) return {"badge", tostring(value), options} end,
+    image = function(name, options) return {"image", name, options} end,
+    lineChart = function(values, options) return {"sparkline", values, options} end,
     spacer = function(width) return {"spacer", width} end,
     icon = function(name, options) return {"icon", name, options} end,
     weatherIcon = function(name, options) return {"weather", name, options} end,

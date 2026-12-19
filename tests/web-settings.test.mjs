@@ -478,6 +478,52 @@ test('Lua export downloads source and import opens a clean draft with four widge
   });
 });
 
+test('Lua settings edit the selected footprint and typed values without dropping other settings', () => {
+  const { context } = widgetHarness();
+  vm.runInContext(
+    between('function switchControl(', 'function selectControl(') +
+      between('let luaDraft;', '// Below the grid:'),
+    context,
+  );
+  context.draft = {
+    source: { settings: '{"other":42}' },
+    manifest: {
+      sizes: [
+        [1, 1],
+        [2, 1],
+      ],
+      settings: [
+        { type: 'boolean', label: 'Rain', key: 'rain', default: true },
+        { type: 'number', label: 'Days', key: 'days', default: 3, min: 1, max: 4 },
+        { type: 'select', label: 'Mode', key: 'mode', default: 'A', options: ['A', 'B'] },
+      ],
+    },
+  };
+  const controls = vm.runInContext(
+    "const holder=create('div'); luaSettings(draft,holder,create('textarea')); holder.children",
+    context,
+  );
+  const [size, rain, days, mode] = controls;
+  const select = size.children[1].children[0];
+  select.value = '1';
+  select.listeners.change();
+  assert.deepEqual(context.draft.source.size, [2, 1]);
+  const toggle = rain.children[1].children[0];
+  toggle.checked = false;
+  toggle.listeners.change();
+  days.children[0].valueAsNumber = 2;
+  days.children[0].listeners.input();
+  const choice = mode.children[1].children[0];
+  choice.value = '"B"';
+  choice.listeners.change();
+  assert.deepEqual(JSON.parse(context.draft.source.settings), {
+    rain: false,
+    days: 2,
+    mode: 'B',
+    other: 42,
+  });
+});
+
 test('Customize saves a separate provider copy without targeting the original', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
@@ -494,7 +540,7 @@ test('Customize saves a separate provider copy without targeting the original', 
   await picker.listeners.change();
   assert.deepEqual(requests, [{ action: 'export', widget: 'weather' }, { action: 'examples' }]);
   const fields = editor();
-  const feeds = fields.at(-4).children[0];
+  const feeds = fields.at(-5).children[0];
   feeds.value = '{"rain":{"url":"https://example.org/rain"}}';
   feeds.listeners.input();
   await fields.at(-1).children.at(-1).listeners.click();

@@ -26,6 +26,43 @@ For AI-assisted writing, [install the luma-widget agent skill](readme.md#build-a
 or copy the [SDK prompt](examples/widgets/prompt.txt) from the editor and describe
 your widget. Review the result before saving.
 
+## Offer multiple sizes and controls
+
+Try **Widgets → Lua widgets → Add widget → Weather · 1×1 / 2×1 / 2×2**.
+Choose a size, change the controls, then preview. The [example](skills/luma-widget/examples/adaptive-weather.lua)
+shows the current temperature at 1×1, adds today's range at 2×1, and includes
+two more days at 2×2. Its sample data stays in the editor. Set the first
+Weather widget's location to receive live forecasts.
+
+```lua
+return {
+    name = "Clock", sizes = {{1, 1}, {2, 1}}, refresh = 60,
+    settings = {
+        {key="accent", type="color", label="Accent", default="#60A5FA"},
+        {key="date", type="boolean", label="Show date", default=true}
+    },
+    render = function(ctx)
+        local clock = ui.number(string.format("%02d:%02d", ctx.time.hour, ctx.time.minute),
+                                {color=ctx.settings.accent})
+        if ctx.size.width == 2 and ctx.settings.date then
+            return ui.card {clock, ui.text(ctx.format.date())}
+        end
+        return ui.card {clock}
+    end
+}
+```
+
+The first size is the default. On TV, select an installed card under **Settings →
+Widgets → Configure**. Press OK on Size to cycle through declared sizes that fit.
+Luma keeps the current anchor if possible, otherwise moves the card to free space.
+If no alternative fits, the layout stays unchanged. On the paired page, open the
+installed widget by name, choose a size and save. Each installation keeps its own
+selection and overrides. Export shares the supported sizes and defaults only.
+
+The [settings reference](skills/luma-widget/references/api.md) covers text,
+numbers, switches, lists, color, date and URL fields. Set `forecast=true` with
+`provider="weather"` to get `ctx.data.forecast` while the widget is active.
+
 ## Customize a built-in widget
 
 Under **Widgets → Lua widgets → Customize a copy**, select Greeting, Weather,
@@ -129,6 +166,13 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.progress(fraction)` or `ui.bars({0.1, 0.6, 1})` (1–32 values from 0 to 1)
 - `ui.sparkline({0.1, 0.6, 1})` for a trend
 - `ui.row {ui.icon("heart"), ui.text("Favorites", {size=22, weight=600})}`
+- `ui.grid {columns=2, ui.text("Left"), ui.badge("LIVE")}` for equal-width cells
+- `ui.stack {ui.image("poster"), ui.badge("NEW")}` to layer content in order
+- `ui.divider({color="#FFFFFF40"})` and `ui.lineChart({0, 0.4, 1})`
+
+Use the **ui.image · JSON · GET** field for up to two owner-selected image
+URLs, e.g. `{"poster":{"url":"https://example.org/poster.jpg"}}`.
+The preview displays names without downloading images. See the [limits](skills/luma-widget/references/networking.md).
 
 Text, numbers, icons and charts accept `{color="#RGB"}`, `#RRGGBB` or
 `#RRGGBBAA` in addition to the theme colors. For example, `ui.progress(0.7, {color="#60A5FA"})`.

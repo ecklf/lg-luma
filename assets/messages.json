@@ -62,6 +62,27 @@
     "bg": "Импортиране",
     "he": "ייבוא"
   },
+  "luaSettingError": {
+    "en": "Check the value or available widget space.",
+    "de": "Wert oder verfügbaren Platz prüfen.",
+    "es": "Comprueba el valor o el espacio disponible.",
+    "zh": "请检查输入值或可用空间。",
+    "zh-tw": "請檢查輸入值或可用空間。",
+    "pt": "Verifique o valor ou o espaço disponível.",
+    "it": "Controlla il valore o lo spazio disponibile.",
+    "ru": "Проверьте значение или свободное место.",
+    "uk": "Перевірте значення або вільне місце.",
+    "pl": "Sprawdź wartość lub dostępne miejsce.",
+    "fr": "Vérifiez la valeur ou l’espace disponible.",
+    "vi": "Kiểm tra giá trị hoặc chỗ trống.",
+    "nl": "Controleer de waarde of beschikbare ruimte.",
+    "sv": "Kontrollera värdet eller ledigt utrymme.",
+    "cs": "Zkontrolujte hodnotu nebo volné místo.",
+    "ca": "Comprova el valor o l’espai disponible.",
+    "hu": "Ellenőrizze az értéket vagy a szabad helyet.",
+    "bg": "Проверете стойността или свободното място.",
+    "he": "יש לבדוק את הערך או את המקום הפנוי."
+  },
   "luaCustomize": {
     "en": "Customize a copy",
     "de": "Kopie anpassen",

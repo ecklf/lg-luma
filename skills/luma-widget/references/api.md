@@ -32,6 +32,31 @@ return {
   `ctx.format.isoDate()` and `ctx.format.monthDay()` return local `YYYY-MM-DD`
   and `MM-DD` strings for date-keyed data.
 
+## Size variants and settings
+
+Use `sizes={{1,1},{2,1},{2,2}}` instead of `size` to offer up to eight
+unique footprints. The first is the default. Branch on `ctx.size.width` and
+`ctx.size.height` in grid cells. Preview every size with the same settings.
+See [adaptive-weather.lua](../examples/adaptive-weather.lua).
+
+Declare `settings` as an array of 1–12 entries. Each needs a unique `key`
+(ASCII letter, then letters, digits or underscores, 32 bytes total), a
+single-line `label` (48 characters), `type` and a valid scalar `default`.
+Read the current typed values from `ctx.settings`. Unset values use defaults.
+
+| Type      | Example                          | TV interaction                                 |
+| --------- | -------------------------------- | ---------------------------------------------- |
+| `boolean` | `default=true`                   | Toggle                                         |
+| `select`  | `options={"A","B"}, default="A"` | Cycle 1–16 distinct strings                    |
+| `number`  | `min=1, max=7, default=3`        | Type a number within inclusive limits          |
+| `text`    | `default="Kitchen"`              | Single line, up to 128 characters              |
+| `color`   | `default="#60A5FA"`              | Enter six-digit hex with `#`                   |
+| `date`    | `default="2026-01-31"`           | Enter `YYYY-MM-DD` or clear                    |
+| `url`     | `default=""`                     | Public HTTPS URL or empty, passed as text only |
+
+Keep private details out of defaults. URL settings never initiate requests.
+Feed and image destinations are configured separately by the owner.
+
 ## Read-only providers
 
 Set `provider` alongside `name` and `size`. Leave the URL and preview sample
@@ -43,6 +68,19 @@ the original settings and service, including when the original is hidden.
 - `weather`: `style` (`one_line`, `compact`, `standard`, `no_icon`), `small`,
   `icons`, `show_location`, optional `location` label, `loading`, `failed`.
   A reading adds `temperature` (Celsius), `formatted`, `icon` and `condition`.
+  Configured locations include `latitude` and `longitude`. Set `forecast=true`
+  in the manifest to request additional data on visible Home. Keep the primary
+  feed URL empty. Guard `ctx.data.forecast` and all optional values, including
+  when previewing before a reading is cached. Use the location's local ISO time.
+  - `current`: `temperature_2m` (°C), `weather_code`, `relative_humidity_2m`
+    (%), `wind_speed_10m` (km/h), `uv_index`.
+  - `hourly`: up to 24 rows with `time`, the current fields, `precipitation`
+    (mm) and `precipitation_probability` (%).
+  - `daily`: up to four rows with `time`, `temperature_2m_min`,
+    `temperature_2m_max`, `weather_code`, `precipitation_sum` (mm), `sunrise`,
+    `sunset` and `uv_index_max`.
+  - `minutely_15`: up to twelve rows with `time` and `precipitation` (mm).
+    Resolution depends on regional forecast availability.
 - `stocks` or `crypto`: `kind`, `symbol`, `configured`, `failed`. A quote adds
   `price`, `currency`, `formatted`, `age` and optionally `change` (percent).
 

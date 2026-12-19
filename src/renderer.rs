@@ -1058,7 +1058,11 @@ impl Renderer {
     /// The interior of an app face or image that completely covers earlier draws.
     fn opaque_cover(&self, next: Option<&Draw>) -> Option<Rect> {
         let (rect, radius) = match next? {
-            Draw::AppImage(_, rect, radius, tint) if tint[3] >= 1. => (*rect, *radius),
+            Draw::AppImage(image, rect, radius, tint)
+                if tint[3] >= 1. && !image.key.starts_with("widget-image:") =>
+            {
+                (*rect, *radius)
+            }
             Draw::Image(path, rect, radius, false)
             | Draw::TintedImage(path, rect, radius, false, [_, _, _, 1.])
                 if !path.ends_with(".lvec")
@@ -1998,6 +2002,10 @@ impl Renderer {
         tint: Color,
     ) {
         self.prepare_app_image(image);
+        if image.key.starts_with("widget-image:") {
+            self.image(&image.key, rect, radius, true, tint);
+            return;
+        }
         let Some(Some(texture)) = self.textures.get_mut(&image.key) else {
             return;
         };

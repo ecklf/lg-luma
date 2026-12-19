@@ -263,6 +263,16 @@ JSON or an existing provider snapshot and the companion renders the rows approxi
 Scripted and capture runs disable custom
 feed requests. Run `cargo test -p luma-widget-runtime` for the offline SDK fixtures.
 
+`widget-runtime/src/config.rs` validates size lists and typed settings. The TV
+edits the persisted manifest's values and selected footprint without evaluating
+Lua on SDL. The paired editor inspects source on its HTTP worker. Widget revisions
+invalidate stale edits and renders. The native weather worker requests bounded
+forecast intervals only for active subscribers to that location. Extended fields
+stay in memory while the regular Celsius reading retains its existing disk cache.
+The widget worker decodes owner-configured images and shares thumbnails with
+the renderer for upload. `widget-runtime/build.rs` derives allowed icon names
+from the SVG source directory.
+
 ### Market price widgets
 
 `crypto` and `stocks` preferences hold `enabled`, `symbol`, `currency`, and `position`.

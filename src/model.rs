@@ -1155,6 +1155,12 @@ impl Preferences {
         self.extra_stocks.truncate(HOME_GRID_CELLS);
         self.extra_weather.truncate(HOME_GRID_CELLS);
         self.lua_widgets.retain(|_, s| s.valid());
+        for widget in self.lua_widgets.values_mut() {
+            let m = &mut widget.manifest;
+            if m.sizes.is_empty() {
+                m.sizes.push([m.width, m.height]);
+            }
+        }
         for config in &mut self.extra_crypto {
             config.sanitize(HomeWidget::Crypto);
         }

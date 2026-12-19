@@ -16,7 +16,9 @@ below; resolve links relative to this file.
    in the paired editor. Preserve the `provider` and `instance` unless changing
    the data source. Otherwise choose a starting point: [offline clock](examples/clock.lua),
    [three-day forecast](examples/forecast.lua) or [rotating watchlist](examples/watchlist.lua).
-   Adapt it to the request. Keep `name`, `size` and `refresh` constant.
+   Adapt it to the request. Keep the manifest constant. Offer `sizes` and
+   typed `settings` when useful. [Adaptive weather](examples/adaptive-weather.lua)
+   shows three footprints, native forecast data and user-selectable options.
 3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
    read-only provider when it has the needed data. For external data, read
    [networking](references/networking.md). Use a supplied JSON sample or a
@@ -25,7 +27,7 @@ below; resolve links relative to this file.
 4. Write the file. Guard optional fields, empty arrays and division by zero.
    For unusable feed data, fail with `assert` so Luma can keep the last good
    result. Use an explicit empty-state card for valid empty results.
-5. Check every return path against the row, text and numeric limits. Supply
+5. Check every declared size against the row, text and numeric limits. Supply
    preview data for normal and empty states. If working in the Luma repository,
    exercise changed bundled examples with `cargo test -p luma-widget-runtime`.
    That suite does not automatically test arbitrary new files. Never run

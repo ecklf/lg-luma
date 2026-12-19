@@ -267,6 +267,56 @@ fn widget_add_is_atomic_cancellable_and_rejects_invalid_placements() {
 }
 
 #[test]
+fn lua_widget_configuration_resizes_without_hiding_and_preserves_settings() {
+    use crate::model::{HomeWidget, WidgetPosition};
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::WIDGETS_SECTION;
+    let source = luma_widget_runtime::Source {
+        code: include_str!("../skills/luma-widget/examples/adaptive-weather.lua").into(),
+        ..Default::default()
+    };
+    state.preferences.lua_widgets.insert(
+        0,
+        crate::widgets::Installed {
+            manifest: source.inspect().unwrap(),
+            source,
+            enabled: true,
+            position: WidgetPosition { column: 5, row: 3 },
+            revision: "12345678".into(),
+        },
+    );
+    state.focus = Target::WidgetCell(23);
+    state.activate();
+    assert_eq!(state.focus, Target::ConfigureWidget(HomeWidget::Lua(0)));
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::Lua(0)));
+    assert_eq!(state.focus, Target::LuaSize(0));
+    scene(&state).require_control(&state.focus);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    let w = &state.preferences.lua_widgets[&0];
+    assert_eq!(w.source.size, Some([2, 1]));
+    assert_eq!(w.source.inspect().unwrap(), w.manifest);
+    assert!(w.enabled && w.position.column < 5);
+    let cell = w.position.cell();
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::LuaField(0, 0));
+    state.navigate(Direction::Down);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(state.preferences.lua_widgets[&0].values()["rain"], false);
+    state.navigate(Direction::Down);
+    state.activate();
+    state.text("Prague");
+    state.finish_text_input();
+    assert_eq!(
+        state.preferences.lua_widgets[&0].values()["label"],
+        "Prague"
+    );
+    state.back();
+    assert_eq!(state.focus, Target::WidgetCell(cell));
+}
+
+#[test]
 fn widget_configuration_has_no_visibility_or_position_rows() {
     use crate::model::HomeWidget;
     let mut state = ready();
