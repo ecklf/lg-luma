@@ -765,14 +765,16 @@ test('Remote navigation works without video and narrow screens require an explic
   assert.equal(elements.get('preview-panel').hidden, true);
   assert.equal(arrow.disabled, false, 'navigation remains usable with the preview off');
   context.state.settings.tv_remote = true;
+  context.state.runtime = 'Luma 3.21.1 · abcdef1234\nexe: /usr/bin/com.webos.app.home';
   context.state.tvRemote = 'unavailable';
   context.state.tvRemoteError = 'wss://127.0.0.1:3001: connect/upgrade: refused';
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, false);
   assert.match(elements.get('tv-remote-error').textContent, /connect\/upgrade/);
+  assert.match(elements.get('tv-remote-error').textContent, /abcdef1234/);
   context.state.settings.tv_remote = false;
   vm.runInContext('showRemote()', context);
-  assert.equal(elements.get('tv-remote-error').hidden, true);
+  assert.equal(elements.get('tv-remote-error').textContent, context.state.runtime);
   context.previewError = 'Display capture helper failed: permission denied';
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, false);
@@ -1554,6 +1556,38 @@ test('remote button labels cover all TV languages', async () => {
         assert.ok(catalog[key][lang].includes(off));
     }
   }
+});
+
+test('Full Control status polls refresh the runtime identity with the error', async () => {
+  const { context } = harness();
+  let poll;
+  let rendered = 0;
+  Object.assign(context, {
+    tab: 'general',
+    remoteOpen: true,
+    document: { visibilityState: 'visible' },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => ({
+      enabled: true,
+      status: 'unavailable',
+      error: 'Origin null: registration read: invalid origin',
+      runtime: 'Luma 3.22.0 · new-revision',
+    }),
+    showRemote() {
+      rendered++;
+    },
+  });
+  context.state.runtime = 'Luma 3.21.1 · old-revision';
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+  poll();
+  await new Promise(setImmediate);
+  assert.equal(context.state.runtime, 'Luma 3.22.0 · new-revision');
+  assert.equal(context.state.tvRemote, 'unavailable');
+  assert.equal(context.state.tvRemoteError, 'Origin null: registration read: invalid origin');
+  assert.equal(context.state.settings.tv_remote, true);
+  assert.equal(rendered, 1);
 });
 
 test('a passive settings poll leaves the remote button picker in place until blur', async () => {

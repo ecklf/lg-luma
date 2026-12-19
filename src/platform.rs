@@ -214,27 +214,64 @@ pub fn install_dir() -> Result<std::path::PathBuf, String> {
 }
 
 pub fn redirect_to_home() -> Result<bool, String> {
+    thread::spawn(redirect_launch)
+        .join()
+        .map_err(|_| "Home launch worker failed".to_string())?
+}
+
+fn redirect_launch() -> Result<bool, String> {
+    let Some(target) = launch_target(|file| std::fs::read_to_string(file).ok(), host_home_target)
+    else {
+        return Ok(false);
+    };
+    call(
+        "luna://com.webos.applicationManager/launch",
+        json!({"id":target}),
+    )?;
+    Ok(true)
+}
+
+fn launch_target(
+    read: impl Fn(&str) -> Option<String>,
+    host: impl FnOnce() -> Option<String>,
+) -> Option<String> {
     // The root-only integration mounts this marker with its native Home
     // manifest, or writes it to /var/run on webOS 5/6, where it mounts this
     // executable over LG's (a tile's jail sees /usr/bin without that mount).
     // A normal tile launch then opens that same instance instead of starting
     // a second renderer writing the same preferences.
-    let marked = |file| std::fs::read_to_string(file).is_ok_and(|marker| marker.trim() == APP_ID);
-    if marked("/usr/palm/applications/com.webos.app.home/.luma-home")
-        || marked("/var/run/luma-home")
-    {
-        thread::spawn(|| {
-            call(
-                "luna://com.webos.applicationManager/launch",
-                json!({"id": std::fs::read_to_string("/var/run/luma-home-target").ok()
-                    .filter(|id| is_home_id(id.trim())).map(|id| id.trim().to_owned()).unwrap_or_else(|| HOME_ID.into())}),
-            )
-        })
-        .join()
-        .map_err(|_| "Home launch worker failed".to_string())??;
-        return Ok(true);
-    }
-    Ok(false)
+    let marked = |file| read(file).is_some_and(|marker| marker.trim() == APP_ID);
+    let target = if marked("/var/run/luma-home") {
+        read("/var/run/luma-home-target").unwrap_or_else(|| HOME_ID.into())
+    } else if marked("/usr/palm/applications/com.webos.app.home/.luma-home") {
+        HOME_ID.into()
+    } else if marked("/usr/palm/applications/com.webos.app.fullhome/.luma-home") {
+        FULL_HOME_ID.into()
+    } else {
+        host()?
+    };
+    is_home_id(target.trim()).then(|| target.trim().to_owned())
+}
+
+fn host_home_target() -> Option<String> {
+    // An EIM launch can be jailed with a private /var/run. Check the
+    // host's live marker, not a possibly inactive saved Home configuration.
+    let command = format!(
+        r#"if [ "$(cat /var/run/luma-home 2>/dev/null)" = "{APP_ID}" ]; then cat /var/run/luma-home-target; fi"#
+    );
+    let uri = "luna://org.webosbrew.hbchannel.service/exec";
+    let payload = json!({"command":command});
+    // Don't hold up an ordinary tile launch for a full inventory timeout.
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    let reply =
+        crate::luna::call_with_timeout(uri, &payload, std::time::Duration::from_millis(800));
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let reply = raw_call(uri, &payload);
+    Some(
+        reply.and_then(checked_response).ok()?["stdoutString"]
+            .as_str()?
+            .to_owned(),
+    )
 }
 
 // These operations share the TV helper's nonblocking shortcut lock. Keep
@@ -1514,6 +1551,28 @@ mod home_identity_tests {
         );
         assert_eq!(home_identity(None, None), HOME_ID);
     }
+    #[test]
+    fn jailed_input_launch_uses_only_a_recognized_host_home_target() {
+        for id in [HOME_ID, FULL_HOME_ID] {
+            assert_eq!(
+                launch_target(|_| None, || Some(format!("{id}\n"))).as_deref(),
+                Some(id)
+            );
+        }
+        for target in ["", APP_ID, "another.app", "com.webos.app.home\nextra"] {
+            assert_eq!(launch_target(|_| None, || Some(target.into())), None);
+        }
+        assert_eq!(launch_target(|_| None, || None), None);
+        assert_eq!(
+            launch_target(
+                |path| (path == "/var/run/luma-home").then(|| APP_ID.into()),
+                || panic!("local marker should win")
+            )
+            .as_deref(),
+            Some(HOME_ID)
+        );
+    }
+
     #[test]
     fn both_home_variants_are_hidden_from_application_inventory() {
         let raw = json!([{"id":HOME_ID,"title":"Home","visible":true}, {"id":FULL_HOME_ID,"title":"Home","visible":true}]);

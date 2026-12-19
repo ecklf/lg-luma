@@ -116,7 +116,7 @@ fn one_address_cannot_take_every_connection() {
 fn an_older_settings_revision_never_replaces_a_newer_one() {
     let weather = crate::weather_service::Client::new(None).unwrap();
     let path = std::env::temp_dir().join(format!("luma-web-order-{}.json", std::process::id()));
-    let mut service = Service::new(path, true, weather, None).unwrap();
+    let mut service = Service::new(path, None, true, weather, None).unwrap();
     assert!(service.newer(2));
     assert!(!service.newer(1));
     assert!(!service.newer(2));
@@ -129,7 +129,8 @@ fn pairs_once_and_then_changes_settings() {
     let path = std::env::temp_dir().join(format!("luma-web-devices-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let weather = crate::weather_service::Client::new(None).unwrap();
-    let mut service = Service::new(path.clone(), true, weather, None).unwrap();
+    let prefs = std::path::Path::new("/media/internal/.com.ecklf.luma/preferences.json");
+    let mut service = Service::new(path.clone(), Some(prefs), true, weather, None).unwrap();
     let settings = Settings::of(&crate::model::Preferences {
         web_access: true,
         ..Default::default()
@@ -179,6 +180,7 @@ fn pairs_once_and_then_changes_settings() {
     let (status, _, body) = get("/api/settings", "");
     assert_eq!(status, 401);
     assert!(body.contains("\"pair\":true"));
+    assert!(!body.contains("preferences.json"));
     let (status, _, body) = get("/api/tv-status", "");
     assert_eq!(status, 401);
     assert!(!body.contains("test failure"));
@@ -251,6 +253,11 @@ fn pairs_once_and_then_changes_settings() {
     assert!(service.devices()[0].verified);
     assert!(!load_devices(&path)[0].verified);
     assert!(body.contains("test failure"));
+    let settings_reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let runtime = settings_reply["runtime"].as_str().unwrap();
+    assert!(runtime.contains(env!("CARGO_PKG_VERSION")));
+    assert!(runtime.contains(prefs.to_str().unwrap()));
+    assert!(runtime.contains(std::env::current_exe().unwrap().to_str().unwrap()));
     let preview = serde_json::json!({
         "action": "preview",
         "source": {"code":include_str!("../skills/luma-widget/examples/forecast.lua"),"url":"https://mirror.invalid/forecast"},
@@ -306,6 +313,8 @@ fn pairs_once_and_then_changes_settings() {
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
     assert_eq!(tv_status, 200);
     assert!(tv_body.contains("test failure"));
+    let tv_status_reply: serde_json::Value = serde_json::from_str(&tv_body).unwrap();
+    assert_eq!(tv_status_reply["runtime"], settings_reply["runtime"]);
     assert_eq!(status, 200);
     assert!(body.contains("\"device\":\"Test phone\""));
 

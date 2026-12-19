@@ -1406,9 +1406,10 @@ after 6 s, because SAM can accept the first launch right after the old process s
 starting anything; otherwise the mount is removed again. A mount whose source is Luma's executable
 counts as its own also after a package update (`//deleted`) and is replaced; any other mount over
 LG's executable is refused. `disable` unmounts (lazily while Home runs), stops Luma and reopens LG
-Home if Home was in front. While mounted, `/var/run/luma-home` names Luma, so a normal
-tile launch redirects to the Home instance: the tile's jail sees `/usr/bin` without the mount but
-shares `/var/run`, which is volatile like the mount itself. LG's file stays underneath, and a cold boot
+Home if Home was in front. While mounted, `/var/run/luma-home` names Luma, so tile and TV Input
+launches can redirect to the Home instance. If the jail cannot see a local marker, Luma asks
+Homebrew Channel to check the host's runtime marker and target, with an 800 ms timeout.
+Only LG's Home and Full Home IDs are accepted. LG's file stays underneath, and a cold boot
 without the hook gives LG's Home back. Verified on an LG 49UN7100
 (webOS 5): Home key to Luma in about 0.4 s instead of a restart of about 2 s.
 
@@ -1797,19 +1798,30 @@ or when web access or whole-TV control is disabled. Desktop tests use mock socke
 self-signed TLS 1.2/1.3, the Allow prompt, legacy fallback and authorization refusal. Verify the
 real LG prompt and control in another app manually on the TV. Display capture is a separate
 privileged helper operation, not an SSAP request, and cannot bypass protected video restrictions.
-Both control and pointer WebSocket upgrades explicitly send `Origin: http://localhost` for the
+Control WebSocket upgrades first send `Origin: http://localhost` for the
 native on-device client. The gateway source supplied from an LG C5 running webOS 26 explicitly
 allows HTTP(S) localhost origins but blocks `Origin: null` from local clients; an absent header
 also produced `1008: invalid origin` on that TV. This does not replace SSAP registration or the
 owner's Allow prompt. Compatibility with the source policy is not proof of successful TV pairing.
-Plain and TLS mock gateways require this header on both sockets.
+If the gateway closes with `1008: invalid origin` before any registration reply, retry with
+`Origin: file://`, then omit the header as a native WebSocket client, and finally send the literal
+`Origin: null` used by opaque-origin LG browser clients if the same rejection recurs. Each mode is
+tried once per loopback transport per connection attempt. Use the accepted mode for the pointer
+socket too. A prompt or denial stops fallback. Connection failures report each attempted origin
+with its result, including when a later upgrade fails.
+When testing a manually installed update with executable Home takeover,
+cold boot the TV so the bind mount picks up the new executable before checking the Allow prompt.
 The user-facing switches are **Remote Access** and **Full Control** on both native and companion
 settings. Preference/API keys remain `web_access` and `tv_remote`. When Full Control fails, the
 top-right information dialog shows a bounded diagnostic with connection/registration/pointer
 stages and attempted local endpoints, plus WebSocket close codes and reasons when provided by
 the TV. Saved client keys and terminal control codes are removed
-before diagnostics reach the page or logs. Diagnostics clear when disabled or connected, and
-only paired requests can fetch them.
+before diagnostics reach the page or logs. Connection errors clear when disabled or connected.
+The paired information dialog also shows the running binary's version and build revision,
+plus executable and preferences paths on a TV using standard storage. Full Control status polls
+refresh that identity with the error, so both describe the same responding process. Compare these
+after opening Home and TV Inputs to identify which process serves the page. Only paired requests
+can fetch these details.
 
 The mobile guide uses local storage for dismissal only. The manifest starts at `/`, without
 the pairing fragment or credentials. The 180, 192 and 512 px PNG icons for mobile launchers

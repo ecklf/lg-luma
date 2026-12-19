@@ -10,6 +10,9 @@ if [ ! -x "$WEBOS_NDK/$COMPILER" ]; then
   printf '%s\n' 'Run `pnpm sdk` to install the local SDK, or correct your WEBOS_NDK override.' >&2
   exit 1
 fi
+# Identify the binary serving the paired page, even after an in-place update.
+LUMA_REVISION=$(git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null || echo local)
+export LUMA_REVISION
 WEBOS_NDK=$(realpath "$WEBOS_NDK")
 CC="$WEBOS_NDK/$COMPILER"
 SYSROOT=$("$CC" -print-sysroot)

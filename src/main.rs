@@ -1224,6 +1224,7 @@ fn run() -> Result<(), String> {
     )?;
     let mut web_access_service = web_access::Service::new(
         preferences_path.with_file_name("web-devices.json"),
+        (webos && options.preferences.is_none()).then_some(preferences_path.as_path()),
         !webos && !options.script.is_empty(),
         weather_service::Client::new(options.weather_test_server.as_deref())?,
         market_service.search.clone(),

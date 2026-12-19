@@ -2157,6 +2157,8 @@ select {
   border-radius: 3px;
 }
 .tv-remote-error {
+  max-height: 36vh;
+  overflow: auto;
   margin: 20px 0 0;
   padding: 14px;
   border: 1px solid var(--hairline);
