@@ -2507,10 +2507,8 @@ function luaEditor() {
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
-    if (installed.length < state.luaLimit) {
-      actions.append(button(l.addWidget, () => open(null)));
-      importFile(actions, (code) => open(null, code));
-    }
+    actions.append(button(l.addWidget, () => open(null)));
+    importFile(actions, (code) => open(null, code));
     box.append(actions);
     const choices = state.widgets.filter(
       (entry) =>

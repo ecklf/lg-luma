@@ -237,8 +237,9 @@ change card sizes or hit regions. The preference is stored as `show_drawer_app_n
 
 See [Widget SDK v1](WIDGETS.md) for the contract and examples. `widget-runtime` embeds
 vendored Lua 5.4 through mlua. It owns the restricted environment, feed policy and row
-validation. `src/widgets.rs` persists up to four slots in preferences, checks edit revisions
-and dispatches visible Home work off SDL. `src/view/widget_layout.rs` consumes only
+validation. `src/widgets.rs` budgets 1 MiB of compact JSON for installed widgets in preferences,
+checks edit revisions and schedules up to four concurrent Home refreshes off SDL.
+`src/view/widget_layout.rs` consumes only
 validated rows. Greeting, Weather (including style previews), Stocks and Crypto use
 the same sandbox and layout primitives as installed scripts. `assets/widgets/markets.lua`
 is shared between both quote types. `src/widgets/providers.rs` captures provider state,

@@ -31,8 +31,7 @@ your widget. Review the result before saving.
 Greeting, Weather, Stocks and Crypto use this SDK. Under **Widgets → Lua widgets**
 choose **Export .lua** and select a built-in or installed widget. The download
 contains only the script, including any comments you wrote. Feed URL, LAN
-permission, settings and sample JSON are not bundled. You can export even when
-all four custom slots are full.
+permission, settings and sample JSON are not bundled.
 
 Edit or share the file, then choose **Import .lua** to open a new draft.
 Review the source, supply settings and any feed URL, preview and save. To
@@ -104,7 +103,8 @@ for named colors, weather icons, positioned rows and font fitting.
 Use short single-line labels (96 characters maximum). Luma fits text to the
 available width. The preview shows content; final typography comes from the TV.
 
-Up to four installed widgets. Source is limited to 32 KiB and settings to 4 KiB.
+Installed widgets share 1 MiB of storage, including metadata and hidden widgets.
+Source is limited to 32 KiB and settings to 4 KiB per widget.
 The in-process Lua VM has a 2 MiB allocation limit and checks instruction and
 elapsed-time budgets every 1,000 instructions (about 200,000 instructions or
 50 ms). These are cooperative limits, not process isolation. Available functions:

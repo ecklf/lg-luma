@@ -389,7 +389,6 @@ function widgetHarness() {
 test('Lua editor previews sample data without saving it or executing browser code', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
-  context.state.luaLimit = 4;
   const requests = [];
   context.call = async (route, body) => {
     requests.push({ route, ...structuredClone(body) });
@@ -416,10 +415,9 @@ test('Lua editor previews sample data without saving it or executing browser cod
   assert.equal(editor()[0].children[0].textContent, 'Test');
 });
 
-test('Lua export downloads source at the slot limit and import opens a clean draft', async () => {
+test('Lua export downloads source and import opens a clean draft with four widgets installed', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
-  context.state.luaLimit = 1;
   context.state.widgets[1].present = true;
   context.state.widgets.push({
     widget: { lua: 0 },
@@ -459,7 +457,12 @@ test('Lua export downloads source at the slot limit and import opens a clean dra
   assert.deepEqual(requests[1], { action: 'export', revision: 'abcdefgh' });
   assert.equal(download, 'My-Clock.lua');
   assert.equal(await blob.text(), 'return {}');
-  context.state.luaLimit = 4;
+  for (let i = 1; i < 4; i++) {
+    context.state.widgets.push({
+      widget: { lua: i },
+      lua: { name: `Clock ${i}`, revision: `abcdefg${i}` },
+    });
+  }
   const file = editor()[0].children.find((node) => node.type === 'file');
   file.isConnected = true;
   file.files = [blob];
@@ -478,7 +481,6 @@ test('Lua export downloads source at the slot limit and import opens a clean dra
 test('skill installation command can be copied on HTTPS or selected on local HTTP', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
-  context.state.luaLimit = 4;
   const [field, copy] = vm.runInContext('luaEditor()', context).children.at(-1)
     .children[1].children;
   let selected = false;
