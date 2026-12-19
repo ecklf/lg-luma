@@ -9,7 +9,8 @@ scripts in `tests/`. There is no React/JSX/browser application. Read `developmen
 
 Use pnpm, Oxlint and Oxfmt for build tools; Cargo/rustfmt/Clippy for Rust. `nix develop` supplies
 pinned Rust 1.93, ARMv7 std, Node 24, pnpm 10.34.5, SDL2, woff2 and Python/fontTools. The webOS
-SDK is separate: `pnpm sdk`, then set `WEBOS_NDK` to `.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot`.
+SDK is separate: run `pnpm sdk` once. Nix and the ARM build detect it automatically unless
+`WEBOS_NDK` points to a custom SDK.
 
 ```sh
 pnpm install --frozen-lockfile

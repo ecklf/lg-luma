@@ -497,9 +497,11 @@ From the repository root, with Nix flakes enabled:
 nix develop
 pnpm install --frozen-lockfile
 pnpm sdk
-export WEBOS_NDK="$PWD/.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot"
 pnpm run package
 ```
+
+Run `pnpm sdk` once per checkout. The build finds it automatically, even if you installed it
+in the current Nix shell. Set `WEBOS_NDK` only to use a different SDK.
 
 The first native runtime preparation also downloads a
 checksum-pinned SDL-webOS library; both downloads are cached under `.build/`.

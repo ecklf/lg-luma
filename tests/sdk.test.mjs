@@ -5,13 +5,43 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 
+const root = path.resolve(import.meta.dirname, '..');
+const sdkName = 'arm-webos-linux-gnueabi_sdk-buildroot';
+
+test('ARM build finds the local SDK and respects explicit WEBOS_NDK overrides', async (t) => {
+  const scratch = path.join(root, '.build');
+  await fs.mkdir(scratch, { recursive: true });
+  const directory = await fs.mkdtemp(path.join(scratch, 'sdk-build-test-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const script = path.join(directory, 'tools/build-webos.sh');
+  await fs.mkdir(path.dirname(script));
+  await fs.copyFile(path.join(root, 'tools/build-webos.sh'), script);
+  const build = (sdk) =>
+    spawnSync('sh', [script], { encoding: 'utf8', env: { ...process.env, WEBOS_NDK: sdk } });
+
+  const missing = build();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /pnpm sdk/);
+
+  // Stop at the compiler's sysroot probe, before downloading SDL or running Cargo.
+  const local = path.join(directory, '.build/toolchain', sdkName);
+  const custom = path.join(directory, 'custom');
+  for (const sdk of [local, custom]) {
+    const compiler = path.join(sdk, 'bin/arm-webos-linux-gnueabi-gcc');
+    await fs.mkdir(path.dirname(compiler), { recursive: true });
+    await fs.writeFile(compiler, '#!/bin/sh\necho "$0" >&2\nexit 42\n', { mode: 0o755 });
+    const result = build(sdk === local ? undefined : custom);
+    assert.equal(result.status, 42, result.stderr);
+    assert.equal(result.stderr.trim(), await fs.realpath(compiler));
+  }
+  assert.equal(build(path.join(directory, 'missing')).status, 1);
+});
+
 test('SDK setup retries a transient 403 and reuses the installed toolchain', async (t) => {
-  const root = path.resolve(import.meta.dirname, '..');
   const scratch = path.join(root, '.build');
   await fs.mkdir(scratch, { recursive: true });
   const directory = await fs.mkdtemp(path.join(scratch, 'sdk-test-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const sdkName = 'arm-webos-linux-gnueabi_sdk-buildroot';
   const sdk = path.join(directory, 'fixture', sdkName);
   await fs.mkdir(path.join(sdk, 'bin'), { recursive: true });
   await fs.writeFile(path.join(sdk, 'bin/arm-webos-linux-gnueabi-gcc'), 'fixture');
