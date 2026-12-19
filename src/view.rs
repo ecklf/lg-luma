@@ -951,6 +951,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     if let Some((notice, _)) = &state.notice {
         toast(&mut out, state, assets, notice);
     }
+    if state.ambient > 0. {
+        out.fade(content_start, 1. - state.ambient, 1.);
+    }
     out
 }
 
