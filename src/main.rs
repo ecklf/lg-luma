@@ -1033,6 +1033,27 @@ fn next_prewarm(
     prewarm.pop()
 }
 
+#[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+fn lifecycle_sender(
+    sender: sdl2::event::EventSender,
+    event_type: u32,
+) -> impl Fn(platform::Lifecycle) {
+    move |lifecycle| {
+        let code = match lifecycle {
+            platform::Lifecycle::Relaunch => 1,
+            platform::Lifecycle::Close => 2,
+        };
+        let _ = sender.push_event(Event::User {
+            timestamp: 0,
+            window_id: 0,
+            type_: event_type,
+            code,
+            data1: std::ptr::null_mut(),
+            data2: std::ptr::null_mut(),
+        });
+    }
+}
+
 fn run() -> Result<(), String> {
     let startup = Instant::now();
     // In place of LG's Home, before parsing, so option errors are kept too.
@@ -1102,6 +1123,36 @@ fn run() -> Result<(), String> {
     let local_offset = OffsetDateTime::now_local()
         .map(|now| now.offset())
         .unwrap_or(time::UtcOffset::UTC);
+    let sdl = sdl2::init()?;
+    let mut events = sdl.event_pump()?;
+    // Home Chooser's webOS 6–9 gate waits only three seconds for SAM to launch us
+    // when the last app closes. SDL_Init loads libhelpers. Register as soon as the
+    // event queue is live, before loading assets, starting widgets or creating GL.
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    let ordinary_event = if webos && !options.webos_home {
+        let subsystem = sdl.event()?;
+        // SAFETY: registers one SDL user event type before any are pushed.
+        let event_type = unsafe { subsystem.register_event()? };
+        let push = lifecycle_sender(subsystem.event_sender(), event_type);
+        match helper_lifecycle::subscribe(move |message| {
+            eprintln!("Luma lifecycle (shared libhelpers): {message}");
+            if let Some(lifecycle) = platform::Lifecycle::from_reply(&message) {
+                push(lifecycle);
+            }
+        }) {
+            Ok(()) => {
+                startup_stage("registerApp submitted");
+                eprintln!("Luma lifecycle: registerApp submitted on SDL/libhelpers connection");
+                Some(event_type)
+            }
+            Err(error) => {
+                eprintln!("Luma lifecycle: {error}; continuing without registration");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let root = match options.assets.clone() {
         Some(root) => root,
         None if webos => platform::install_dir()?.join("assets"),
@@ -1228,7 +1279,7 @@ fn run() -> Result<(), String> {
     }
     startup_stage("preferences and workers");
 
-    // The first scene's images need no GL context: decode them on other cores while SDL,
+    // The first scene's images need no GL context: decode them on other cores while video,
     // the window and the shaders start, instead of serially before the first frame.
     {
         let now = options
@@ -1262,7 +1313,6 @@ fn run() -> Result<(), String> {
         }
         preload::start(paths, 3);
     }
-    let sdl = sdl2::init()?;
     // Controller initialization must not prevent remote-only use on older TVs.
     let mut gamepads = gamepad::Gamepads::new(&sdl)
         .map_err(|error| eprintln!("Luma controllers unavailable: {error}"))
@@ -1417,7 +1467,6 @@ fn run() -> Result<(), String> {
     let mut startup_inventory_reported = false;
     let mut captured = None;
     let mut last_drawable = None;
-    let mut events = sdl.event_pump()?;
     // App lifecycle: sam sends "relaunch" (bring the running Luma to the front) instead of
     // killing and restarting it, and "close" when it wants Luma to exit. `end_registration`
     // drops a staged Home's registration (webOS 10/11) if a relaunch did not reach the front.
@@ -1425,53 +1474,20 @@ fn run() -> Result<(), String> {
     #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
     let (lifecycle_event, end_registration): (Option<u32>, Option<EndRegistration>) = (None, None);
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-    let (lifecycle_event, end_registration): (Option<u32>, Option<EndRegistration>) = if webos {
+    let (lifecycle_event, end_registration): (Option<u32>, Option<EndRegistration>) = if webos
+        && options.webos_home
+    {
         let subsystem = sdl.event()?;
         // SAFETY: registers one SDL user event type before any are pushed.
         let event_type = unsafe { subsystem.register_event()? };
-        let pusher = move |sender: sdl2::event::EventSender| {
-            move |lifecycle: platform::Lifecycle| {
-                let code = match lifecycle {
-                    platform::Lifecycle::Relaunch => 1,
-                    platform::Lifecycle::Close => 2,
-                };
-                let _ = sender.push_event(Event::User {
-                    timestamp: 0,
-                    window_id: 0,
-                    type_: event_type,
-                    code,
-                    data1: std::ptr::null_mut(),
-                    data2: std::ptr::null_mut(),
-                });
-            }
-        };
         // SAFETY: geteuid has no preconditions.
         let as_root = unsafe { libc::geteuid() } == 0;
-        if !options.webos_home {
-            // SDL/libhelpers already owns APP_ID on LS2, even with SDL automatic lifecycle
-            // registration disabled. Share that connection rather than LSRegister it again.
-            let push = pusher(subsystem.event_sender());
-            match helper_lifecycle::subscribe(move |message| {
-                eprintln!("Luma lifecycle (shared libhelpers): {message}");
-                if let Some(lifecycle) = platform::Lifecycle::from_reply(&message) {
-                    push(lifecycle);
-                }
-            }) {
-                Ok(()) => {
-                    eprintln!("Luma lifecycle: registerApp submitted on SDL/libhelpers connection");
-                    (Some(event_type), None)
-                }
-                Err(error) => {
-                    eprintln!("Luma lifecycle: {error}; continuing without registration");
-                    (None, None)
-                }
-            }
-        } else if let Some(app_id) =
+        if let Some(app_id) =
             platform::direct_lifecycle_id(options.webos_home, platform::runs_as_lg_home())
         {
             // In place of LG's Home executable (webOS 5/6), its path-bound role allows
             // the LG Home identity on Luma's own lifecycle-v2 connection.
-            let push = pusher(subsystem.event_sender());
+            let push = lifecycle_sender(subsystem.event_sender(), event_type);
             luna::subscribe(
                 Some(app_id),
                 "luna://com.webos.applicationManager/registerApp",
@@ -1510,8 +1526,8 @@ fn run() -> Result<(), String> {
             // LG's app-ID based Home role, which Luma's connection cannot claim. Hold the
             // registration as that app through `luna-send -a`; sam then expects lifecycle v1.
             // This does not wait for sam: until it answers, Home is simply unregistered.
-            let push = pusher(subsystem.event_sender());
-            let close = pusher(subsystem.event_sender());
+            let push = lifecycle_sender(subsystem.event_sender(), event_type);
+            let close = lifecycle_sender(subsystem.event_sender(), event_type);
             match luna::subscribe_as_app(
                 platform::home_id(),
                 "luna://com.webos.applicationManager/registerNativeApp",
@@ -1542,7 +1558,7 @@ fn run() -> Result<(), String> {
             }
         }
     } else {
-        (None, None)
+        (ordinary_event, None)
     };
     // Whether a staged Home's relaunch reached the front; see platform::ForegroundCheck.
     let mut foreground = platform::ForegroundCheck::default();

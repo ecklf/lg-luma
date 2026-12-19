@@ -1278,6 +1278,11 @@ Home Chooser uses this distinction for its empty-screen policy. Back must not ex
 app-named LS2 connection. Disabling SDL automatic lifecycle registration does not release that
 bus name, so Luma must not open a second connection claiming it. SDL automatic lifecycle
 registration is disabled before video initialization to avoid competing subscriptions.
+For normal launches, submit registration as soon as SDL's event queue is ready, before assets,
+widgets and graphics initialization. On webOS 6–9, Home Chooser 0.3.0's
+[home gate](https://github.com/webosbrew/home-chooser/blob/v0.3.0/docs/home-gate.md) falls back
+to LG Home if the launch fails or takes over three seconds. Test Back from the last app both
+with Luma still running and after webOS has reclaimed it, separately from pressing Home.
 On `relaunch`, Luma returns to its Home scene, restores/shows/raises the existing window and
 refreshes inventory; on `close` it exits. Submission is nonblocking, and a submission failure is
 logged rather than aborting before the first frame. Every reply is logged with
