@@ -62,6 +62,7 @@ pub enum Edit {
     Read(String),
     Save {
         previous: Option<String>,
+        replace: Option<HomeWidget>,
         widget: Box<Installed>,
     },
     Delete(String),
@@ -92,15 +93,29 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     {
         return Err("Busy");
     }
+    let mut next = prefs.clone();
     let (index, replacement) = match edit {
         Edit::Read(_) | Edit::Export(_) => unreachable!(),
         Edit::Delete(id) => (find(&id)?, None),
         Edit::Save {
             previous,
+            replace,
             mut widget,
         } => {
             if !providers::valid_binding(prefs, &widget.manifest) {
                 return Err("Reload the page.");
+            }
+            if let Some(original) = replace {
+                if previous.is_some()
+                    || providers::binding(&widget.manifest) != Some(original)
+                    || !prefs.has_widget(original)
+                    || prefs.widget_span(original)
+                        != (widget.manifest.width, widget.manifest.height)
+                {
+                    return Err("Check the original widget, provider and size.");
+                }
+                widget.position = prefs.widget_position(original);
+                next.set_widget_present(original, false);
             }
             let i = if let Some(id) = previous {
                 let i = find(&id)?;
@@ -116,7 +131,6 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
             (i, Some(*widget))
         }
     };
-    let mut next = prefs.clone();
     if let Some(widget) = replacement {
         let kind = HomeWidget::Lua(index);
         let position = widget.position;
@@ -164,7 +178,27 @@ struct Job {
     input: Option<Snapshot>,
     revision: String,
     next: Instant,
-    result: Option<mpsc::Receiver<Option<Vec<Line>>>>,
+    feeds: FeedCache,
+    result: Option<mpsc::Receiver<(FeedCache, Option<Vec<Line>>)>>,
+}
+
+#[derive(Default)]
+struct FeedCache {
+    data: Value,
+    stale: bool,
+}
+
+impl FeedCache {
+    fn refresh(&mut self, source: &Source, network: bool) {
+        self.stale = false;
+        for (name, feed) in &source.feeds {
+            if let Some(data) = network.then(|| feed.fetch().ok()).flatten() {
+                self.data[name] = data;
+            } else {
+                self.stale = true;
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -188,7 +222,7 @@ impl Scheduler {
             let current = prefs
                 .lua_widgets
                 .get(i)
-                .is_some_and(|s| s.revision == job.revision);
+                .is_some_and(|s| s.revision == job.revision && (s.enabled || job.result.is_some()));
             if !current {
                 state.lua_cards.remove(i);
             }
@@ -207,18 +241,20 @@ impl Scheduler {
                 input: None,
                 revision: installed.revision.clone(),
                 next: at,
+                feeds: FeedCache::default(),
                 result: None,
             });
             if let Some(receiver) = &job.result {
-                let rows = match receiver.try_recv() {
+                let (feeds, rows) = match receiver.try_recv() {
                     Ok(result) => result,
-                    Err(mpsc::TryRecvError::Disconnected) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => (FeedCache::default(), None),
                     Err(mpsc::TryRecvError::Empty) => continue,
                 };
                 job.result = None;
                 running -= 1;
                 let card = state.lua_cards.entry(i).or_default();
-                card.failed = rows.is_none();
+                card.failed = rows.is_none() || feeds.stale;
+                job.feeds = feeds;
                 if let Some(rows) = rows {
                     card.rows = rows;
                 }
@@ -246,27 +282,39 @@ impl Scheduler {
             let refresh = i64::from(script.manifest.refresh);
             // Offline clocks align to the next minute. Network feeds must wait a
             // full interval even when installed just before a minute boundary.
-            let delay = if script.source.url.is_empty() {
-                refresh - now.unix_timestamp().rem_euclid(refresh)
-            } else {
-                refresh
-            };
-            job.next = at + Duration::from_secs(delay as u64);
+            let due = at >= job.next;
+            if due {
+                let delay = if script.source.url.is_empty() && script.source.feeds.is_empty() {
+                    refresh - now.unix_timestamp().rem_euclid(refresh)
+                } else {
+                    refresh
+                };
+                job.next = at + Duration::from_secs(delay as u64);
+            }
+            let mut feeds = std::mem::take(&mut job.feeds);
             let _ = std::thread::Builder::new()
                 .name("luma-widget".into())
                 .spawn(move || {
                     let source = &script.source;
+                    if due {
+                        feeds.refresh(source, network);
+                    }
                     let rows = (network || source.url.is_empty())
                         .then(|| luma_widget_runtime::fetch(source).ok())
                         .flatten()
                         .and_then(|data| {
                             input
-                                .render(source, now, (!source.url.is_empty()).then_some(&data))
+                                .render_with_feeds(
+                                    source,
+                                    now,
+                                    (!source.url.is_empty()).then_some(&data),
+                                    &feeds.data,
+                                )
                                 .ok()
                         })
                         .filter(|(manifest, _)| *manifest == script.manifest)
                         .map(|(_, rows)| rows);
-                    let _ = send.send(rows);
+                    let _ = send.send((feeds, rows));
                 });
         }
         dirty
@@ -277,6 +325,42 @@ impl Scheduler {
 mod tests {
     use super::*;
     use crate::model::Preferences;
+
+    #[test]
+    fn fork_replaces_only_the_matching_original_and_preserves_its_data() {
+        let path = std::env::temp_dir().join(format!("luma-fork-{}.json", std::process::id()));
+        let mut state = State::new(Preferences {
+            greeting_name: "Mira".into(),
+            ..Default::default()
+        });
+        let original = HomeWidget::Greeting;
+        let position = state.preferences.widget_position(original);
+        let source = Source {
+            code: include_str!("../assets/widgets/greeting.lua").into(),
+            ..Default::default()
+        };
+        let save = |target| Edit::Save {
+            previous: None,
+            replace: Some(target),
+            widget: Box::new(Installed {
+                revision: "12345678".into(),
+                manifest: source.inspect().unwrap(),
+                source: source.clone(),
+                enabled: true,
+                position: Default::default(),
+            }),
+        };
+        assert!(edit(&mut state, save(HomeWidget::Weather), &path).is_err());
+        assert!(state.preferences.has_widget(original));
+        edit(&mut state, save(original), &path).unwrap();
+        assert!(edit(&mut state, save(original), &path).is_err());
+        let stored = crate::storage::load(&path).unwrap();
+        assert_eq!(stored.widget_at(position), Some(HomeWidget::Lua(0)));
+        assert!(stored.addable_widgets().any(|w| w == original));
+        assert_eq!(stored.greeting_name, "Mira");
+        assert!(subscribed(&stored, original));
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn library_survives_reload_and_rejects_oversized_edits_atomically() {
@@ -299,6 +383,7 @@ mod tests {
                 &mut state,
                 Edit::Save {
                     previous: None,
+                    replace: None,
                     widget: Box::new(widget.clone()),
                 },
                 &path,
@@ -320,6 +405,7 @@ mod tests {
             &mut state,
             Edit::Save {
                 previous: None,
+                replace: None,
                 widget: Box::new(widget),
             },
             &path,
@@ -350,6 +436,7 @@ mod tests {
             &mut state,
             Edit::Save {
                 previous: None,
+                replace: None,
                 widget,
             },
             &path,

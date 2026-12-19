@@ -1,9 +1,17 @@
 local ctx, host = ...
 if type(host) ~= "table" then host = {} end
 ctx.theme = {text="white", secondary="secondary", success="success", danger="danger"}
+ctx.feeds = type(host.feeds) == "table" and host.feeds or {}
+ctx.locale = {language=host.language or "en"}
 ctx.i18n = function(key) return (host.labels or {})[key] or key end
 ctx.format = {
     date = function() return host.date end,
+    isoDate = function()
+        return string.format("%04d-%02d-%02d", ctx.time.year, ctx.time.month, ctx.time.day)
+    end,
+    monthDay = function()
+        return string.format("%02d-%02d", ctx.time.month, ctx.time.day)
+    end,
     temperature = function(celsius)
         local v = host.fahrenheit and celsius * 9 / 5 + 32 or celsius
         return math.floor(v + 0.5) .. (host.fahrenheit and "°F" or "°C")

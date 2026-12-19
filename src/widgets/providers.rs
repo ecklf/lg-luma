@@ -75,7 +75,7 @@ pub struct Snapshot {
     data: Data,
 }
 
-fn binding(manifest: &Manifest) -> Option<HomeWidget> {
+pub(super) fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     let n = manifest.instance;
     Some(match manifest.provider {
         None => return None,
@@ -212,6 +212,16 @@ impl Snapshot {
         now: OffsetDateTime,
         feed: Option<&Value>,
     ) -> Result<(Manifest, Vec<Line>), String> {
+        self.render_with_feeds(source, now, feed, &json!({}))
+    }
+
+    pub fn render_with_feeds(
+        &self,
+        source: &Source,
+        now: OffsetDateTime,
+        feed: Option<&Value>,
+        feeds: &Value,
+    ) -> Result<(Manifest, Vec<Line>), String> {
         let l = self.language;
         let mut data = match &self.data {
             Data::None => Value::Null,
@@ -300,7 +310,8 @@ impl Snapshot {
         ] {
             labels[key] = json!(l.t(key));
         }
-        let context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit});
+        let context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
+            "language":l.code(),"feeds":feeds});
         source.run_with(&clock(now), &data, &context)
     }
 }

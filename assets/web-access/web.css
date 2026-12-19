@@ -2100,6 +2100,10 @@ select {
   flex-wrap: wrap;
   gap: 8px;
 }
+.lua-white,
+.lua-secondary {
+  color: #f5f5f5;
+}
 .lua-success {
   color: #32d583;
 }

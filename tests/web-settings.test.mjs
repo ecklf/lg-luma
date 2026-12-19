@@ -478,6 +478,36 @@ test('Lua export downloads source and import opens a clean draft with four widge
   });
 });
 
+test('Customize opens an unsaved provider copy and only replaces the original on request', async () => {
+  const { context } = widgetHarness();
+  vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'export') return { code: 'return {provider="weather"}' };
+    if (body.action === 'save') return { widgets: [] };
+    return {};
+  };
+  const editor = () => vm.runInContext('luaEditor()', context).children;
+  const [picker] = editor()[2].children;
+  picker.selectedIndex = 1;
+  await picker.listeners.change();
+  assert.deepEqual(requests, [{ action: 'export', widget: 'weather' }, { action: 'examples' }]);
+  const fields = editor();
+  const replace = fields.at(-3).children[0];
+  assert.equal(replace.checked, false);
+  replace.checked = true;
+  replace.listeners.change();
+  const feeds = fields.at(-5).children[0];
+  feeds.value = '{"rain":{"url":"https://example.org/rain"}}';
+  feeds.listeners.input();
+  await fields.at(-1).children.at(-1).listeners.click();
+  assert.equal(requests.at(-1).replace, 'weather');
+  assert.equal(requests.at(-1).previous, null);
+  assert.equal(requests.at(-1).source.code, 'return {provider="weather"}');
+  assert.equal(requests.at(-1).source.feeds.rain.url, 'https://example.org/rain');
+});
+
 test('skill installation command can be copied on HTTPS or selected on local HTTP', async () => {
   const { context } = widgetHarness();
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);

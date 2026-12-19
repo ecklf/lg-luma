@@ -1,5 +1,24 @@
 use super::*;
-use luma_widget_runtime::{Line, Row as LayoutRow, Span};
+use luma_widget_runtime::{Line, Row as LayoutRow, Series, Span};
+
+fn widget_color(name: &str, opacity: f32) -> [f32; 4] {
+    match name {
+        "secondary" => c(0xf5f5f5, opacity),
+        "success" => c(0x32d583, opacity),
+        "danger" => c(0xf97066, opacity),
+        _ => {
+            if let Some(hex) = name.strip_prefix('#')
+                && let Ok(value) = u32::from_str_radix(hex, 16)
+            {
+                if hex.len() == 8 {
+                    return c(value >> 8, opacity * (value & 255) as f32 / 255.);
+                }
+                return c(value, opacity);
+            }
+            [WHITE[0], WHITE[1], WHITE[2], opacity]
+        }
+    }
+}
 
 pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let start = out.draw.len();
@@ -188,12 +207,7 @@ fn paint_row(out: &mut Scene, assets: &Assets, cell: Rect, row: &LayoutRow, y: f
         if space < 2. || top >= cell.y + cell.h {
             break;
         }
-        let color = match s.color.as_str() {
-            "secondary" => c(0xf5f5f5, s.opacity),
-            "success" => c(0x32d583, s.opacity),
-            "danger" => c(0xf97066, s.opacity),
-            _ => [WHITE[0], WHITE[1], WHITE[2], s.opacity],
-        };
+        let color = widget_color(&s.color, s.opacity);
         let size = (s.size - shrink).max(s.min);
         let rect = Rect::new(x, top, size, size);
         let advance = match s.kind.as_str() {
@@ -268,39 +282,49 @@ fn paint(out: &mut Scene, assets: &Assets, cell: Rect, rows: &[Line], stale: boo
                 };
                 paint_row(out, assets, cell, row, top);
             }
-            Line::Sparkline(values) => {
-                let step = (cell.w - 4.) / (values.len().saturating_sub(1).max(1) as f32);
-                for (i, &v) in values.iter().enumerate() {
-                    let prev = values[i.saturating_sub(1)];
-                    let dots = if i == 0 {
-                        1
-                    } else {
-                        (96 / (values.len() - 1)).max(1)
-                    };
-                    for j in 1..=dots {
-                        let t = j as f32 / dots as f32;
-                        let x = cell.x + (i as f32 - 1. + t) * step;
-                        let y = y + (1. - (prev + (v - prev) * t)) * (height - 4.);
-                        out.shape(Rect::new(x, y, 4., 4.), 2., WHITE);
+            Line::Chart { series, color } => {
+                let color = widget_color(color, 1.);
+                match series {
+                    Series::Sparkline(values) => {
+                        let step = (cell.w - 4.) / (values.len().saturating_sub(1).max(1) as f32);
+                        for (i, &v) in values.iter().enumerate() {
+                            let prev = values[i.saturating_sub(1)];
+                            let dots = if i == 0 {
+                                1
+                            } else {
+                                (96 / (values.len() - 1)).max(1)
+                            };
+                            for j in 1..=dots {
+                                let t = j as f32 / dots as f32;
+                                let x = cell.x + (i as f32 - 1. + t) * step;
+                                let y = y + (1. - (prev + (v - prev) * t)) * (height - 4.);
+                                out.shape(Rect::new(x, y, 4., 4.), 2., color);
+                            }
+                        }
                     }
-                }
-            }
-            Line::Progress(fraction) => {
-                let bar = Rect::new(cell.x, y + height / 2. - 4., cell.w, 8.);
-                out.shape(bar, 4., c(0xffffff, 0.25));
-                if *fraction > 0. {
-                    out.shape(Rect::new(bar.x, bar.y, bar.w * fraction, bar.h), 4., WHITE);
-                }
-            }
-            Line::Bars(values) => {
-                let step = cell.w / values.len() as f32;
-                for (i, value) in values.iter().enumerate() {
-                    let h = ((height - 8.) * value).max(1.);
-                    out.shape(
-                        Rect::new(cell.x + i as f32 * step, y + height - 4. - h, step - 4., h),
-                        2.,
-                        WHITE,
-                    );
+                    Series::Progress(fraction) => {
+                        let bar = Rect::new(cell.x, y + height / 2. - 4., cell.w, 8.);
+                        out.shape(bar, 4., c(0xffffff, 0.25));
+                        if *fraction > 0. {
+                            out.shape(Rect::new(bar.x, bar.y, bar.w * fraction, bar.h), 4., color);
+                        }
+                    }
+                    Series::Bars(values) => {
+                        let step = cell.w / values.len() as f32;
+                        for (i, value) in values.iter().enumerate() {
+                            let h = ((height - 8.) * value).max(1.);
+                            out.shape(
+                                Rect::new(
+                                    cell.x + i as f32 * step,
+                                    y + height - 4. - h,
+                                    step - 4.,
+                                    h,
+                                ),
+                                2.,
+                                color,
+                            );
+                        }
+                    }
                 }
             }
             Line::Headline(label) | Line::Caption(label) | Line::Text(label) => {

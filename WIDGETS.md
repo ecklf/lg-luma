@@ -28,8 +28,13 @@ your widget. Review the result before saving.
 
 ## Customize a built-in widget
 
-Greeting, Weather, Stocks and Crypto use this SDK. Under **Widgets → Lua widgets**
-choose **Export .lua** and select a built-in or installed widget. The download
+Under **Widgets → Lua widgets → Customize a copy**, select Greeting, Weather,
+Stocks or Crypto. Edit the draft, preview it and save. To put the copy in the
+original's place, check **Hide the original and use its position**. Keep the
+same provider, instance and size for this option. The original stays available
+in **Add widget**. The copy shares provider settings but its Lua source is independent.
+
+To share code, choose **Export .lua** and select a built-in or installed widget. The download
 contains only the script, including any comments you wrote. Feed URL, LAN
 permission, settings and sample JSON are not bundled.
 
@@ -75,6 +80,33 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
   `ui.number(ctx.data.lights)` in a card. Keep Home Assistant credentials on
   your server. Widgets cannot trigger scenes or send commands.
 
+### Combine native data with named feeds
+
+Leave the main URL empty to keep the provider. Under **ctx.feeds · JSON · GET**,
+configure up to three additional feeds, for example:
+
+```json
+{ "calendar": { "url": "https://example.org/calendar.json" } }
+```
+
+Replace the example URL with your own. For a Greeting copy, try this sample
+in **Sample JSON for preview**: `{"feeds":{"calendar":{"name_day":"Štěpán"}}}`.
+Replace `ctx.format.date()` in the copied `ui.text` call with `date` and insert
+these lines at the start of `render`:
+
+```lua
+local date = ctx.format.date()
+local calendar = ctx.feeds.calendar
+if type(calendar) == "table" and type(calendar.name_day) == "string" then
+    date = date .. " · " .. calendar.name_day
+end
+```
+
+For Weather, use a `rain` feed and read `ctx.feeds.rain` alongside
+`ctx.data.formatted`. Feed URLs are fixed, so choose coordinates matching the
+provider. Named feeds refresh on the widget's schedule and keep the last
+successful response during outages. See [feed options and previews](skills/luma-widget/references/networking.md).
+
 Public feeds require HTTPS and public IPv4 addresses. LAN mode requires a
 literal private IPv4 address and allows HTTP or HTTPS. No redirects, proxies
 or custom headers. Responses are limited to 64 KiB with a five-second timeout.
@@ -88,6 +120,9 @@ by 1–2 rows), optional `refresh` (60–86400 seconds, default 300), and
 `render(ctx)`. Each refresh starts fresh. JSON arrays start at index 1.
 `ctx.settings` is a JSON object; `ctx.time` contains `year`, `month`, `day`,
 `weekday` (Monday = 1), `hour`, `minute` and Unix seconds as `unix`.
+`ctx.locale.language` is Luma's language code. `ctx.format.date()` uses the
+configured date format, `ctx.format.isoDate()` returns `YYYY-MM-DD` and
+`ctx.format.monthDay()` returns `MM-DD` for recurring events.
 
 Return `ui.card { ... }` with one to three lines per grid row:
 
@@ -96,6 +131,9 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.progress(fraction)` or `ui.bars({0.1, 0.6, 1})` (1–32 values from 0 to 1)
 - `ui.sparkline({0.1, 0.6, 1})` for a trend
 - `ui.row {ui.icon("heart"), ui.text("Favorites", {size=22, weight=600})}`
+
+Text, numbers, icons and charts accept `{color="#RGB"}`, `#RRGGBB` or
+`#RRGGBBAA` in addition to the theme colors. For example, `ui.progress(0.7, {color="#60A5FA"})`.
 
 `ui.column` is an alias for `ui.card`. See [layout options](skills/luma-widget/references/layout.md)
 for named colors, weather icons, positioned rows and font fitting.

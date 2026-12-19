@@ -1,5 +1,5 @@
 use luma_widget_runtime::{Line, Source, validate_url};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn widget(code: &str) -> Source {
     Source {
@@ -57,6 +57,8 @@ fn rich_rows_validate_untrusted_layout_and_asset_names() {
         "ui.text('x',{size=0/0})",
         "ui.spacer(-1)",
         "ui.text('x',{color='red'})",
+        "ui.text('x',{color='#1234'})",
+        "ui.icon('heart',{color='#00gg00'})",
         "ui.row{ui.text('nested')}",
     ] {
         let code = format!(
@@ -67,7 +69,55 @@ fn rich_rows_validate_untrusted_layout_and_asset_names() {
     let (_,rows)=widget("return {name='row',size={1,1},render=function(ctx) return ui.column{ui.row{ui.icon('heart'),ui.spacer(8),ui.text(ctx.format.temperature(-1.5),{color=ctx.theme.success})},ui.sparkline({0,0.5,1})} end}")
         .run(&time,&time).unwrap();
     assert!(matches!(&rows[0],Line::Row(row) if row.items[2].value=="-1°C"));
-    assert!(matches!(&rows[1],Line::Sparkline(values) if values.len()==3));
+    assert_eq!(
+        serde_json::to_value(&rows[1]).unwrap(),
+        json!({"sparkline":[0.0,0.5,1.0],"color":"white"})
+    );
+}
+
+#[test]
+fn colors_are_validated_and_shared_by_text_icons_and_charts() {
+    let script = widget(
+        r##"return {name="Colors", size={2,2}, render=function()
+        return ui.card{
+            ui.row{ui.text("label",{color="#ABC"}),ui.icon("heart",{color="#654321"})},
+            ui.number(12,{color="#01020380",opacity=0.5}),
+            ui.progress(0.5,{color="#a00"}), ui.bars({0,1},{color="success"}),
+            ui.sparkline({1,0},{color="#aabbccdd"})
+        }
+    end}"##,
+    );
+    let (_, rows) = script.run(&json!({}), &Value::Null).unwrap();
+    let rows = serde_json::to_value(rows).unwrap();
+    assert_eq!(rows[0]["row"]["items"][0]["color"], "#AABBCC");
+    assert_eq!(rows[0]["row"]["items"][1]["color"], "#654321");
+    assert_eq!(rows[1]["row"]["items"][0]["color"], "#01020380");
+    assert_eq!(rows[2]["color"], "#aa0000");
+    assert_eq!(rows[3]["color"], "success");
+    assert_eq!(rows[4]["color"], "#aabbccdd");
+    let invalid = widget(&script.code.replace("#a00", "#a00;"));
+    assert!(invalid.run(&json!({}), &Value::Null).is_err());
+}
+
+#[test]
+fn named_feeds_validate_each_target_independently() {
+    let mut source = widget(include_str!("../../skills/luma-widget/examples/clock.lua"));
+    let lan = luma_widget_runtime::Feed {
+        url: "http://192.168.1.10/state".into(),
+        lan: true,
+    };
+    source.feeds.insert("lights".into(), lan.clone());
+    assert!(source.inspect().is_ok());
+    source.feeds.get_mut("lights").unwrap().lan = false;
+    assert!(source.inspect().is_err());
+    source.feeds.clear();
+    source.feeds.insert("bad name".into(), lan.clone());
+    assert!(source.inspect().is_err());
+    source.feeds.clear();
+    for key in ["one", "two", "three", "four"] {
+        source.feeds.insert(key.into(), lan.clone());
+    }
+    assert!(source.inspect().is_err());
 }
 
 #[test]

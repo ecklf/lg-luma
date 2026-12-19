@@ -31,8 +31,10 @@ return ui.column {
 
 - Text options: `size` 10–144, `weight` 100–900, `min` 8–144, `tracking`
   −0.1–0.2, `leading` 1–2, `opacity` 0–1, `color` (`white`, `secondary`,
-  `danger`, `success`), `width`, `height`, `offset` (vertical), `wrap`.
+  `danger`, `success`, `#RGB`, `#RRGGBB` or `#RRGGBBAA`), `width`, `height`, `offset` (vertical), `wrap`.
   `ctx.theme.text`, `.secondary`, `.success` and `.danger` are color names.
+  Hex alpha multiplies opacity. `ui.number` accepts text options. Pass a color
+  to charts as the second argument, e.g. `ui.bars({0.2,0.8}, {color="#60A5FA"})`.
 - `ui.spacer(width)` takes 1–512 logical pixels. `ui.icon(name, options)`
   accepts `market-up`, `market-down`, `heart`, `grid`, `settings`.
 - `ui.weatherIcon(name, {size=32, icons="kuankuan"})` accepts `sun`, `moon`,
