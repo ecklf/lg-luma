@@ -1,5 +1,11 @@
 # lg-luma
 
+## 3.24.0
+
+### Minor Changes
+
+- 0cf3c84: Let Lua widgets offer multiple sizes and settings on the TV and paired devices. Add opt-in weather forecasts, grids, layered layouts, images, badges, dividers, line charts and the complete UI icon set.
+
 ## 3.23.0
 
 ### Minor Changes
