@@ -57,4 +57,4 @@ const relocated = spawnSync('sh', [path.join(sdk, 'relocate-sdk.sh')], {
 });
 if (relocated.error) throw relocated.error;
 if (relocated.status !== 0) throw new Error('webOS SDK relocation failed.');
-console.log(`webOS SDK ready. Set WEBOS_NDK=${sdk}`);
+console.log(`webOS SDK ready at ${sdk}`);

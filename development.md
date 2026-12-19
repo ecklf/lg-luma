@@ -104,7 +104,7 @@ including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation i
 | `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed         |
 | `pnpm sdk`                | Download/relocate a pinned host webOS SDK                  |
 | `pnpm runtime`            | Prepare checksum-pinned SDL-webOS                          |
-| `pnpm build`              | Release ARM cross-build using `WEBOS_NDK`                  |
+| `pnpm build`              | Release ARM cross-build using the webOS SDK                |
 | `pnpm run package`        | Assets, cross-build, IPK verification and Homebrew feed    |
 | `pnpm deploy --device tv` | Build/install/launch through an ares device profile        |
 | `pnpm check`              | Oxlint and workspace Clippy, without executing tests       |
@@ -114,6 +114,11 @@ including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation i
 | `pnpm test:smoke`         | Desktop rendering, mocked weather and localization checks  |
 | `pnpm changeset`          | Add a release note and requested version bump to a PR      |
 | `pnpm version:check`      | Check synchronized app release versions                    |
+
+For TV builds, run `pnpm sdk` once per checkout. `nix develop` exports `WEBOS_NDK` when it
+finds the local compiler. The build also checks `.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot`
+itself, so installing the SDK does not require restarting the shell. An explicit `WEBOS_NDK`
+takes precedence in both cases.
 
 The TV target is ARMv7 **soft-float calling convention**, `gnueabi`, not `gnueabihf`. Codegen
 uses the NDK's Cortex-A9/VFP baseline with NEON disabled for Rust code. Hardware floating point
@@ -147,7 +152,7 @@ legacy `kern` tables and glyph outlines remain available, including variable-fon
 The renderer does not use glyph names or the optional OpenType/Apple shaping tables.
 
 Compare sizes using the same pinned toolchain, target, features and build environment on
-both revisions. For TV measurements, run `pnpm build` with `WEBOS_NDK` set, then measure
+both revisions. For TV measurements, run `pnpm build`, then measure
 `target/armv7-unknown-linux-gnueabi/release/luma` and its siblings `luma-helper` and `luma-early` in bytes.
 For a speed comparison on TV, rebuild with `CARGO_PROFILE_RELEASE_OPT_LEVEL=3 pnpm build`
 and compare frame pacing, first use of new glyphs and companion preview latency.

@@ -2,11 +2,16 @@
 set -eu
 
 # Use the webOS NDK's ARM soft-float ABI and sysroot for Rust AND SDL linking.
-: "${WEBOS_NDK:?Set WEBOS_NDK to the extracted and relocated webOS native toolchain}"
 ROOT=$(dirname "$(dirname "$(realpath "$0")")")
+: "${WEBOS_NDK:=$ROOT/.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot}"
+COMPILER=bin/arm-webos-linux-gnueabi-gcc
+if [ ! -x "$WEBOS_NDK/$COMPILER" ]; then
+  printf 'Missing webOS compiler: %s\n' "$WEBOS_NDK/$COMPILER" >&2
+  printf '%s\n' 'Run `pnpm sdk` to install the local SDK, or correct your WEBOS_NDK override.' >&2
+  exit 1
+fi
 WEBOS_NDK=$(realpath "$WEBOS_NDK")
-CC="$WEBOS_NDK/bin/arm-webos-linux-gnueabi-gcc"
-[ -x "$CC" ] || { printf '%s\n' "Missing webOS compiler: $CC" >&2; exit 1; }
+CC="$WEBOS_NDK/$COMPILER"
 SYSROOT=$("$CC" -print-sysroot)
 # Some relocated macOS SDKs report a nonexistent compiler-relative sysroot.
 if [ ! -f "$SYSROOT/usr/include/stdint.h" ]; then
