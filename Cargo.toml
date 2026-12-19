@@ -9,7 +9,13 @@ license = "MIT"
 description = "A remote-first native launcher for rooted LG webOS TVs"
 
 [workspace]
-members = ["vector-geometry", "tools/vector-assets", "tv-helper", "widget-runtime"]
+members = [
+  "vector-geometry",
+  "tools/vector-assets",
+  "tv-helper",
+  "widget-runtime",
+  "tools/overlay-probe",
+]
 resolver = "3"
 
 [features]

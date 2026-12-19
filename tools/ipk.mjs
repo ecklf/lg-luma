@@ -182,6 +182,35 @@ export function normalizeAndVerifyPackage(bytes, manifest) {
   for (const file of vectorFiles) {
     if (!validMesh(file.data)) throw new Error(`Invalid packaged vector geometry: ${file.name}`);
   }
+  return normalizeModes(archive, member, tar, owned, manifest);
+}
+
+export function normalizeProbePackage(bytes, manifest) {
+  const archive = members(bytes);
+  const member = archive.find((entry) => entry.name === 'data.tar.gz');
+  const control = archive.find((entry) => entry.name === 'control.tar.gz');
+  const metadata = entries(gunzipSync(control.data)).find(
+    (file) => file.name.replace(/^\.\//, '') === 'control',
+  );
+  if (!metadata || !/^Architecture: arm\s*$/m.test(metadata.data.toString()))
+    throw new Error('Expected an ARM probe package');
+  const tar = gunzipSync(member.data);
+  const owned = entries(tar).filter((file) => file.name.split('/').includes(manifest.id));
+  for (const name of [
+    manifest.main,
+    'lib/libSDL2-2.0.so.0',
+    'SDL2.txt',
+    'LICENSE',
+    'appinfo.json',
+    manifest.icon,
+  ]) {
+    if (!owned.some((file) => file.name.endsWith(`/${manifest.id}/${name}`) && file.data.length))
+      throw new Error(`Missing probe file: ${name}`);
+  }
+  return normalizeModes(archive, member, tar, owned, manifest);
+}
+
+function normalizeModes(archive, member, tar, owned, manifest) {
   for (const file of owned) {
     if (file.name.endsWith('.ai') || /\/font(?:-(?:cjk|kr)-(?:400|500))?\.ttf$/.test(file.name))
       throw new Error(`Unexpected build-only asset: ${file.name}`);
