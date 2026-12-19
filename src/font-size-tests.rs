@@ -1,4 +1,4 @@
-use super::physical_font_size;
+use super::{RenderStats, Size, physical_font_size};
 
 #[test]
 fn fractional_1080p_sizes_use_whole_physical_pixels() {
@@ -35,6 +35,23 @@ fn comparison_override_retains_original_sizes() {
 fn effective_size_distinguishes_density_dependent_run_cache_entries() {
     let size_key = |scale| physical_font_size(18.6, scale, true).to_bits();
     assert_ne!(size_key(1.), size_key(2.));
-    // Equal effective logical sizes may safely reuse geometry across densities.
+    // The same logical size can require different hinted positions.
     assert_eq!(size_key(1.), size_key(0.5));
+}
+
+#[test]
+fn hinted_run_keys_separate_drawable_grids_not_letterbox_margins() {
+    let grid = |target, size| {
+        let mut stats = RenderStats::new(target);
+        stats.font_hinting = true;
+        stats.hint_grid(size)
+    };
+    let hd = grid(Size::HD, 18.);
+    assert_eq!(hd, Some([1920, 1080]));
+    assert_eq!(hd, grid(Size::new(1920, 1200), 18.));
+    assert_ne!(hd, grid(Size::new(3840, 2160), 18.));
+    assert_eq!(grid(Size::new(1024, 576), 18.), None);
+    let mut stats = RenderStats::new(Size::HD);
+    stats.font_hinting = false;
+    assert_eq!(stats.hint_grid(18.), None);
 }

@@ -2,7 +2,7 @@
 //! SDL only supplies the context. No browser, LVGL or Qt runtime.
 use crate::bidi::{is_hebrew, is_rtl, visual_line};
 use crate::{
-    font::Font,
+    font::{Font, GlyphGeometry},
     raster::{Size, Viewport},
     state::Rect,
     vector,
@@ -22,6 +22,7 @@ pub const WHITE: Color = [0.96, 0.96, 0.96, 1.];
 #[cfg(test)]
 #[path = "font-size-tests.rs"]
 mod font_size_tests;
+const TEXT_FRINGE: f32 = 0.5;
 const GLYPH_GEOMETRY_BUDGET: usize = 8 * 1024 * 1024;
 const TEXT_GEOMETRY_BUDGET: usize = 32 * 1024 * 1024;
 const TEXT_RUN_LIMIT: usize = 512;
@@ -131,7 +132,7 @@ impl Drop for Texture {
 }
 
 struct Glyph {
-    geometry: Vec<luma_vector_geometry::Vertex>,
+    geometry: GlyphGeometry,
     frame: u64,
 }
 
@@ -141,6 +142,8 @@ struct TextKey {
     weight: u16,
     // Logical size, tracking, line height, available width and height.
     layout: [u32; 5],
+    // Hinted positions depend on both physical axes even at equal logical sizes.
+    hint_grid: Option<[i32; 2]>,
     flags: u8,
 }
 
@@ -170,6 +173,7 @@ pub struct RenderStats {
     pub viewport: Viewport,
     pub font_antialiasing: &'static str,
     pub font_size_snapping: bool,
+    pub font_hinting: bool,
     pub multisample_samples: u32,
     pub max_logical_font_px: f32,
     pub max_physical_font_px: f32,
@@ -199,6 +203,13 @@ pub struct RenderStats {
     pub redrawn_fraction: f64,
 }
 impl RenderStats {
+    fn hint_grid(&self, size: f32) -> Option<[i32; 2]> {
+        let viewport = self.viewport;
+        // Below 12 px a half-pixel adjustment can crowd the counters and accents.
+        (self.font_hinting && size * viewport.text_scale() >= 12.)
+            .then_some([viewport.width, viewport.height])
+    }
+
     fn new(target: Size) -> Self {
         Self {
             glass_surfaces: 0,
@@ -207,6 +218,7 @@ impl RenderStats {
             viewport: Viewport::new(target),
             font_antialiasing: "vector grayscale coverage",
             font_size_snapping: std::env::var("LUMA_FONT_SIZE_SNAP").as_deref() != Ok("0"),
+            font_hinting: std::env::var("LUMA_FONT_HINTING").as_deref() != Ok("0"),
             multisample_samples: 0,
             max_logical_font_px: 0.,
             max_physical_font_px: 0.,
@@ -822,11 +834,11 @@ impl Renderer {
         }
     }
 
-    fn glyph(&mut self, c: char, font: u16) -> Result<&[luma_vector_geometry::Vertex], String> {
+    fn glyph(&mut self, c: char, font: u16) -> Result<&GlyphGeometry, String> {
         let key = (c, font);
         if !self.glyphs.contains_key(&key) {
             let started = Instant::now();
-            let geometry = self.fonts[&font].geometry(c)?;
+            let geometry = self.fonts[&font].geometry(c, font < 2000)?;
             self.stats.glyph_ms += started.elapsed().as_secs_f64() * 1000.;
             self.glyphs.insert(
                 key,
@@ -854,8 +866,10 @@ impl Renderer {
     }
 
     fn trim_text_geometry(&mut self) {
-        let glyph_bytes =
-            |glyph: &Glyph| glyph.geometry.len() * size_of::<luma_vector_geometry::Vertex>();
+        let glyph_bytes = |glyph: &Glyph| {
+            glyph.geometry.vertices.len() * size_of::<luma_vector_geometry::Vertex>()
+                + glyph.geometry.hints.bytes()
+        };
         let mut bytes: usize = self.glyphs.values().map(glyph_bytes).sum();
         if bytes > GLYPH_GEOMETRY_BUDGET || self.glyphs.len() > 4096 {
             let mut old: Vec<_> = self
@@ -1551,6 +1565,7 @@ impl Renderer {
                 rect.w.to_bits(),
                 rect.h.to_bits(),
             ],
+            hint_grid: self.stats.hint_grid(size_f),
             flags: u8::from(style.align_right)
                 | (u8::from(centered) << 1)
                 | (u8::from(self.stats.multisample_samples > 1) << 2)
@@ -1570,7 +1585,8 @@ impl Renderer {
                 && let Some([left, right, offset]) = run.x_extent
             {
                 let sx = self.stats.viewport.width as f32 / 1920.;
-                let padding = (2. + offset * (0.5 + 2. * self.text_embolden.abs())) / sx.max(0.001);
+                let padding =
+                    (2. + offset * (TEXT_FRINGE + 2. * self.text_embolden.abs())) / sx.max(0.001);
                 bounds.x = rect.x + left - padding;
                 bounds.w = right - left + 2. * padding;
             }
@@ -1754,13 +1770,27 @@ impl Renderer {
         let mut missing_glyphs = 0;
         let mut failures = 0;
         let multisampled = self.stats.multisample_samples > 1;
+        let hint_scale = key
+            .hint_grid
+            .map(|[w, h]| [w as f32 / 1920., h as f32 / 1080.]);
+        let (fringe, bold) = if multisampled {
+            (1., 0.) // Sample coverage of the unexpanded fill.
+        } else {
+            (
+                TEXT_FRINGE,
+                embolden(size_f * viewport.text_scale(), self.text_embolden),
+            )
+        };
         for (c, x, baseline, selected) in placed {
             if self.fonts[&selected].lookup_glyph_index(c) == 0 && !c.is_whitespace() {
                 missing_glyphs += 1;
             }
             match self.glyph(c, selected) {
                 Ok(geometry) => {
-                    for triangle in geometry.chunks_exact(3) {
+                    let (shift, y_size) = hint_scale.map_or((0., size_f), |scale| {
+                        geometry.hints.fit(size_f, scale, fringe, bold)
+                    });
+                    for triangle in geometry.vertices.chunks_exact(3) {
                         // True sample coverage needs only the original fill.
                         // Exclude the boundary fringe, not just its alpha.
                         if multisampled && triangle.iter().any(|vertex| vertex.coverage < 1.) {
@@ -1768,8 +1798,8 @@ impl Renderer {
                         }
                         for vertex in triangle {
                             vertices.extend_from_slice(&[
-                                vertex.position.x * size_f,
-                                vertex.position.y * size_f,
+                                vertex.position.x * size_f + shift,
+                                vertex.position.y * y_size,
                                 if multisampled { 0. } else { vertex.offset[0] },
                                 if multisampled { 0. } else { vertex.offset[1] },
                                 x,
@@ -2664,7 +2694,7 @@ impl Renderer {
                 let fringe = if self.stats.multisample_samples > 1 {
                     0.
                 } else {
-                    0.5
+                    TEXT_FRINGE
                 };
                 if state.fringe != Some(fringe) {
                     gl::Uniform1f(uniform_location(program, c"u_fringe".as_ptr()), fringe);

@@ -98,6 +98,30 @@ try {
   assert.ok(home.ui_text.some((value) => value.startsWith('Good evening')));
   assert.ok(home.render.capture.glass_surfaces >= 3);
   assert.equal(home.render.capture.font_size_snapping, true);
+  assert.equal(home.render.capture.font_hinting, true);
+  assert.equal(home.render.last_presented.font_hinting, true);
+  const unhinted = await scenario('home-unhinted', 'home', [], 90, { LUMA_FONT_HINTING: '0' });
+  assert.equal(unhinted.render.capture.font_hinting, false);
+  assert.equal(unhinted.render.last_presented.font_hinting, false);
+  assert.deepEqual(unhinted.ui_text, home.ui_text);
+  assert.equal(unhinted.render.capture.text_triangles, home.render.capture.text_triangles);
+  // Only the HDMI 1 label, not its icon or glass rim. A sharper vertical stroke
+  // concentrates the same light in fewer partially covered pixel columns.
+  const labelPixels = async (name) => {
+    const pixels = await sharp(path.join(out, `${name}.png`))
+      .extract({ left: 134, top: 68, width: 68, height: 24 })
+      .greyscale()
+      .raw()
+      .toBuffer();
+    return {
+      partial: pixels.filter((v) => v > 55 && v < 220).length,
+      ink: pixels.reduce((sum, v) => sum + v - pixels[0], 0),
+    };
+  };
+  const before = await labelPixels('home-unhinted');
+  const after = await labelPixels('home');
+  assert.ok(after.partial < before.partial, 'Stem hinting should reduce soft edge pixels');
+  assert.ok(Math.abs(after.ink - before.ink) < before.ink * 0.1, 'Keep the label weight');
   const fractionalHome = await scenario('home-fractional-fonts', 'home', [], 90, {
     LUMA_FONT_SIZE_SNAP: '0',
   });

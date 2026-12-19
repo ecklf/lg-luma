@@ -1060,8 +1060,7 @@ such as Hulu, Joyn and Plex closer to the visual weight of Apple TV, YouTube, Da
 Text reads the bundled TTF's advances, kerning and line metrics lazily. Only needed glyph outlines
 are tessellated in font-em coordinates. Complete text runs are cached in static GPU buffers,
 independent of position/color, avoiding a draw call per letter. Font em sizes round down to whole
-physical pixels before computing metrics, wrapping and outline scaling; the effective logical
-size keys the run cache, including across drawable-density changes. Rounding down preserves
+physical pixels before computing metrics, wrapping and outline scaling. Rounding down preserves
 the view's fitted text bounds; optical-font selection remains unchanged. `LUMA_FONT_SIZE_SNAP=0`
 restores fractional sizes for comparison; diagnostics expose `font_size_snapping`. CJK fonts open
 only when needed. Each Chinese and Korean weight is a checksummed Zstandard frame containing
@@ -1076,17 +1075,26 @@ MSAA mode requests 4× MSAA, with 2×/single-sample fallbacks if EGL rejects a c
 Analytic mode requests a single-sample window. Multisampled text draws
 intact glyph fills without inward offsets/fringe triangles, which can cross on very thin
 small-text strokes. Single-sample targets use a narrower half-pixel boundary fringe. Glyph
-origins/baselines are pixel-aligned per drawable axis. There is no LCD subpixel rendering, font
-hinting or complex-script shaping. Inspect `multisample_samples` and `font_antialiasing`:
-offscreen captures can be single-sample while the actual window uses MSAA.
+origins/baselines are pixel-aligned per drawable axis. There is no LCD subpixel rendering or
+complex-script shaping. Inspect `multisample_samples` and `font_antialiasing`: offscreen
+captures can be single-sample while the actual window uses MSAA.
 
-For issue #139, compare default sizing with `LUMA_FONT_SIZE_SNAP=0` on the same TV at
-1920×1080, with identical preferences, time, background and text-rendering mode. Restart
-between runs, retain diagnostics (Luma version, drawable size and actual
-`last_presented.multisample_samples`), and use compositor captures or matched panel photos.
-Inspect the greeting stems and small date at native size and nearest-neighbour enlargement.
-Whole-pixel em sizing is not stem hinting and does not guarantee integer-width stems or
-resolve icon filtering; desktop renders do not establish a TV sharpness improvement.
+Inter letters and digits at 12 physical pixels per em and above get light hinting. On first use
+`src/font/hinting.rs` measures long straight edges and identifies the x-height or cap height
+on the original outline. When building a run, the renderer shifts each glyph horizontally by
+at most half a physical pixel to reduce partial coverage on those edges. It also fits the
+letter height relative to the snapped baseline. Both adjustments account for the active
+coverage filter and any analytic emboldening. They leave advances, wrapping, kerning and the
+shared glyph mesh unchanged. Hinted GPU runs include both viewport dimensions in their cache
+key. Smaller text and fallback fonts keep the original outlines.
+
+For matched comparisons, `LUMA_FONT_HINTING=0` disables only grid fitting; diagnostics expose
+`font_hinting`. To test whole-pixel sizing separately (#139), keep hinting fixed and vary
+`LUMA_FONT_SIZE_SNAP`. Restart between runs on the same TV at 1920×1080, with identical
+preferences, time, background and text-rendering mode. Retain diagnostics (Luma version,
+drawable size and actual `last_presented.multisample_samples`) and use compositor captures or
+matched panel photos. Inspect the greeting stems, small date and Settings labels at native size
+and nearest-neighbour enlargement. Desktop renders do not establish TV sharpness.
 
 Glyph geometry has an 8 MiB/4096-entry CPU cache target and text runs a 32 MiB/512-entry GPU
 target. Eviction preserves the current frame, which can temporarily exceed those targets.
