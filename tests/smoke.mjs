@@ -442,8 +442,8 @@ try {
   assert.ok(widgets.ui_text.includes('Add widget'));
   assert.ok(widgets.ui_text.includes('Reset to defaults'));
   assert.ok(widgets.ui_text.includes('Widgets'));
-  for (const title of ['Weather', 'Shortcuts', 'Inputs'])
-    assert.ok(widgets.ui_text.includes(title));
+  assert.ok(!widgets.ui_text.includes('Shortcuts'));
+  for (const title of ['Weather', 'Inputs']) assert.ok(widgets.ui_text.includes(title));
   assert.ok(widgets.ui_text.includes('Greeting'));
   assert.ok(!widgets.ui_text.includes('Date'));
 
@@ -735,7 +735,7 @@ try {
   assert.equal(msaa.render.text_rendering.mode, 'msaa');
   assert.equal(msaa.render.text_rendering.embolden, 0);
   // Companion HTTP writes are covered by loopback Rust tests. Seed its persisted result
-  // here to render the TV's read-only detail/removal flow without a TV keyboard editor.
+  // here to exercise Configure on a placed endpoint.
   const beforeShortcut = JSON.parse(await fs.readFile(preferences, 'utf8'));
   await fs.writeFile(
     preferences,
@@ -752,10 +752,13 @@ try {
       favorites: [...beforeShortcut.favorites, 'custom.sandmann'],
     }),
   );
-  const shortcutsPage = `${widgetsPage},left,left,enter`;
+  const shortcutHome = await scenario('shortcut-home', 'home');
+  assert.ok(shortcutHome.ui_text.includes('Sandmann'));
+  const { column, row } = shortcutHome.preferences.endpoint_positions[0].position;
+  const shortcutsPage = `${widgetsPage},down${',right'.repeat(column)}${',down'.repeat(row)},enter,enter${',down'.repeat(5)}`;
   const shortcut = await scenario('shortcut-settings', shortcutsPage);
   assert.equal(shortcut.focus, 'TileEditor');
-  assert.equal(shortcut.subpage, 'Shortcuts');
+  assert.ok(shortcut.ui_text.includes('Invoke Endpoint'));
   assert.deepEqual(shortcut.preferences.endpoints, [
     {
       id: 'custom.sandmann',
@@ -767,22 +770,13 @@ try {
   assert.ok(!shortcut.preferences.favorites.includes('custom.sandmann'));
   assert.ok(!shortcut.inventory.some((app) => app.id === 'custom.sandmann'));
   assert.equal(shortcut.preferences.endpoint_positions[0].enabled, true);
-  const shortcutHome = await scenario('shortcut-home', 'home');
-  assert.ok(shortcutHome.ui_text.includes('Sandmann'));
-  assert.ok(shortcut.ui_text.includes('Configure'));
+  assert.ok(shortcut.ui_text.includes('Edit on phone or computer'));
   assert.ok(shortcut.ui_text.includes('Sandmann'));
   assert.ok(
     !shortcut.ui_text.includes('Type names and addresses there instead of with the remote'),
   );
   assert.ok(!shortcut.ui_text.includes('Add shortcut'));
-  assert.ok(!shortcut.ui_text.includes('Request method'));
-  // Scenarios share one preferences file, so the tile is removed again here.
-  const removed = await scenario('shortcut-removed', `${shortcutsPage},down,enter,down,enter`);
-  assert.equal(removed.focus, 'TileEditor');
-  assert.equal(removed.subpage, 'Shortcuts');
-  assert.deepEqual(removed.preferences.endpoints, []);
-  assert.ok(!removed.preferences.favorites.includes('custom.sandmann'));
-  assert.ok(!removed.inventory.some((app) => app.id === 'custom.sandmann'));
+  assert.ok(shortcut.ui_text.includes('Request method'));
   const tileEditorOpen = `${shortcutsPage},enter,await-tile-editor`;
   const tileEditor = await scenario('tile-editor', tileEditorOpen);
   assert.equal(tileEditor.modal, true);
@@ -798,6 +792,12 @@ try {
   const tileEditorClosed = await scenario('tile-editor-closed', `${tileEditorOpen},back`);
   assert.equal(tileEditorClosed.modal, false);
   assert.equal(tileEditorClosed.focus, 'TileEditor');
+  const removed = await scenario('shortcut-removed', `${shortcutsPage},down,enter,down,enter`);
+  assert.deepEqual(removed.focus, { WidgetCell: row * 6 + column });
+  assert.equal(removed.subpage, null);
+  assert.deepEqual(removed.preferences.endpoints, []);
+  assert.ok(!removed.preferences.favorites.includes('custom.sandmann'));
+  assert.ok(!removed.inventory.some((app) => app.id === 'custom.sandmann'));
   // Favourites stay inside their glass card: the space beside it is no pointer target.
   const edgeFavorites = [
     'netflix',

@@ -519,7 +519,7 @@ App cards on Home, in the drawer, and in Settings → Apps are artwork-only, wit
 or App names setting. Legacy `show_names`, `show_home_names`, and `show_app_names` preferences
 are ignored and are not written back. App titles remain available in the management popup.
 **Settings → Widgets** opens the placement manager. Select Weather and choose Configure for its
-settings; **Shortcuts** has a pill at the top left. **Settings → Inputs** is directly below Apps
+settings. **Settings → Inputs** is directly below Apps
 in the sidebar. Weather location and temperature choices return to Weather; Back from a widget
 returns to its grid cell. Input visibility/naming choices return to the Inputs list, then its sidebar entry.
 Existing greeting, weather, shortcut and input preferences are unchanged. Scrollable Settings lists
@@ -895,7 +895,7 @@ checks do not establish webOS jail networking permissions or TV/browser behavior
 
 ## Shortcut editing on a phone or computer
 
-**Settings → Widgets → Shortcuts → Configure** opens the same QR modal as the wallpaper
+**Edit on phone or computer** inside **Invoke Endpoint** opens the same QR modal as the wallpaper
 upload, served by its own worker (`src/tile-editor.rs`). Both share `src/companion.rs`: interface
 choice, token, QR code, request parsing, Host/Origin checks and security headers are identical,
 including the ten-minute lifetime and invalidation on close, focus loss, hiding or exit. A page load
@@ -909,8 +909,8 @@ the preference validation rules (`clean_input_name`, `valid_tile_url`, `TILE_ICO
 `new_tile_id`).
 Creation and editing are available on this page, in the paired Widgets editor and
 on the TV through **Add widget → Invoke Endpoint** or a placed widget's **Configure** action.
-The TV lists saved shortcuts as selectable description rows matching HDMI settings. Pressing one
-opens a popup with **Test shortcut** and **Remove shortcut**; Back returns to the same row.
+The TV's **Configure** screen for an existing endpoint includes a popup with
+**Test shortcut** and **Remove shortcut**. Back returns to the same row.
 Each shortcut has a native 1×1 Home widget. Its stable slot references the shortcut ID,
 so changing its title or URL preserves placement. Focus never sends a request. OK on a
 focused shortcut dispatches the webhook off the SDL thread. Lua cannot run or export it.

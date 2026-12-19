@@ -113,7 +113,6 @@ pub enum Target {
     Input(String),
     Sidebar(usize),
     Setting(usize),
-    Widget(usize),
     WidgetCell(usize),
     WidgetAdd,
     WidgetReset,
@@ -269,7 +268,6 @@ pub enum Subpage {
     Greeting,
     DateFormat,
     Weather,
-    Shortcuts,
     ShortcutEdit {
         cell: usize,
         #[serde(skip)]
@@ -1575,7 +1573,7 @@ impl State {
             || self.editing_mapper()
             || matches!(
                 self.subpage,
-                Some(Subpage::GuestWifi | Subpage::Shortcuts | Subpage::ShortcutEdit { .. })
+                Some(Subpage::GuestWifi | Subpage::ShortcutEdit { .. })
             )
             || matches!(
                 self.overlay,
@@ -1626,7 +1624,6 @@ impl State {
                 | Target::GuestWifiPassword
                 | Target::GuestWifiClearPassword
                 | Target::PairingShortcut
-                | Target::Widget(2)
                 | Target::UploadWallpaper
                 | Target::TileEditor
                 | Target::NewShortcut
@@ -1901,7 +1898,6 @@ impl State {
             Some(Subpage::Weather) => {
                 Target::WidgetCell(self.preferences.widget_position(self.active_weather).cell())
             }
-            Some(Subpage::Shortcuts) => Target::Widget(2),
             Some(Subpage::ShortcutEdit { cell, .. }) => Target::WidgetCell(cell),
             Some(Subpage::Clock) => Target::Setting(1),
             Some(Subpage::ClockFormat) => {
@@ -2171,9 +2167,7 @@ impl State {
                     Target::Sidebar(WIDGETS_SECTION)
                 }
                 Direction::Up if index < HOME_GRID_COLUMNS => {
-                    if index % HOME_GRID_COLUMNS == 0 {
-                        Target::Widget(2)
-                    } else if index % HOME_GRID_COLUMNS == 1 {
+                    if index < HOME_GRID_COLUMNS / 2 {
                         Target::WidgetReset
                     } else {
                         Target::WidgetAdd
@@ -2188,16 +2182,11 @@ impl State {
             && self.page == Page::Settings
             && self.section == WIDGETS_SECTION
             && self.subpage.is_none()
-            && matches!(
-                self.focus,
-                Target::WidgetAdd | Target::WidgetReset | Target::Widget(2)
-            )
+            && matches!(self.focus, Target::WidgetAdd | Target::WidgetReset)
         {
             let target = match direction {
                 Direction::Left if self.focus == Target::WidgetAdd => Target::WidgetReset,
-                Direction::Left if self.focus == Target::WidgetReset => Target::Widget(2),
                 Direction::Left => Target::Sidebar(WIDGETS_SECTION),
-                Direction::Right if self.focus == Target::Widget(2) => Target::WidgetReset,
                 Direction::Right => Target::WidgetAdd,
                 Direction::Up => Target::SettingsMenu,
                 Direction::Down => Target::WidgetCell(0),
@@ -2693,7 +2682,6 @@ impl State {
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
                     | Target::WeatherStyle
-                    | Target::Widget(_)
                     | Target::MoveWidget(_)
             ) || (self.focus == Target::Setting(3)
                 && self.section == INPUTS_SECTION
@@ -2707,8 +2695,7 @@ impl State {
                 self.focus,
                 Target::Setting(
                     0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING | REMOTE_SHORTCUT_ROW
-                ) | Target::Widget(_)
-                    | Target::MoveWidget(_)
+                ) | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
@@ -4053,7 +4040,11 @@ impl State {
             && !draft.id.is_empty()
             && self.preferences.custom_tile(&draft.id) != tiles.iter().find(|t| t.id == draft.id)
         {
-            self.finish_text_input();
+            if matches!(self.overlay, Some(Overlay::TileEditor)) {
+                self.tile_editor = None;
+            }
+            self.overlay = None;
+            self.input_name.clear();
             self.close_subpage();
         }
         self.preferences.custom_tiles = tiles;
@@ -4075,21 +4066,6 @@ impl State {
             self.back();
         }
         self.reconcile_focus();
-        if let Target::Tile(id) | Target::TileRemove(id) | Target::TileTest(id) = &self.focus
-            && self.preferences.custom_tile(id).is_none()
-        {
-            if matches!(
-                &self.overlay,
-                Some(Overlay::Options {
-                    restore: Target::Tile(_),
-                    ..
-                })
-            ) {
-                self.overlay = None;
-                self.panel_started = None;
-            }
-            self.focus = Target::TileEditor;
-        }
         vec![Effect::Save]
     }
 
@@ -4616,20 +4592,6 @@ impl State {
                 self.scroll = 0.;
                 self.panel_started = None;
             }
-            Target::Widget(index) => {
-                self.active_weather = HomeWidget::Weather;
-                let (subpage, focus) = match index {
-                    0 => (Subpage::Greeting, Target::DateToggle),
-                    1 => (Subpage::Weather, Target::WeatherLocation),
-                    2 => (Subpage::Shortcuts, Target::TileEditor),
-                    _ => return vec![],
-                };
-                self.section = WIDGETS_SECTION;
-                self.subpage = Some(subpage);
-                self.focus = focus;
-                self.scroll = 0.;
-                self.animate_panel();
-            }
             Target::MoveWidget(widget) => {
                 self.overlay = None;
                 let position = self.preferences.widget_position(widget);
@@ -4697,10 +4659,7 @@ impl State {
                             .language
                             .format("tileRemoved", &[("tile", &tile.title)]),
                     );
-                    self.subpage = Some(Subpage::Shortcuts);
-                    self.panel_started = None;
-                    self.scroll = 0.;
-                    self.focus = Target::TileEditor;
+                    self.close_subpage();
                     return vec![Effect::Save];
                 }
             }
@@ -5048,7 +5007,6 @@ impl State {
                         | Subpage::Clock
                         | Subpage::AppDrawer
                         | Subpage::Weather
-                        | Subpage::Shortcuts
                         | Subpage::ShortcutEdit { .. }
                         | Subpage::WebAccess
                         | Subpage::GuestWifi

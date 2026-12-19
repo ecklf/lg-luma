@@ -55,7 +55,7 @@ fn inputs_have_their_own_sidebar_section_directly_below_apps() {
     assert!(
         !controls(&state)
             .iter()
-            .any(|control| matches!(control.target, Target::Widget(3) | Target::InputMode(_)))
+            .any(|control| matches!(control.target, Target::InputMode(_)))
     );
 }
 
@@ -81,30 +81,19 @@ fn widget_toolbar_pills_are_fixed_ordered_and_remote_and_pointer_accessible() {
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::WidgetCell(0));
     state.navigate(Direction::Up);
-    assert_eq!(state.focus, Target::Widget(2));
-    state.activate();
-    assert_eq!(state.subpage, Some(Subpage::Shortcuts));
-    state.back();
-    assert_eq!(state.focus, Target::Widget(2));
-    state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::WidgetReset);
     for language in crate::i18n::Language::ALL {
         state.preferences.language = language;
         let rendered = ltr_scene(&state);
         let reset = rendered.require_control(&Target::WidgetReset);
         let add = rendered.require_control(&Target::WidgetAdd);
-        let shortcuts = rendered.require_control(&Target::Widget(2));
-        assert_eq!(
-            (shortcuts.rect.x, shortcuts.rect.y, shortcuts.rect.h),
-            (640., 164.8, 64.)
-        );
-        assert!(shortcuts.rect.x + shortcuts.rect.w + 20. <= reset.rect.x);
+        assert!(!state.has_control(&Target::TileEditor));
         assert_eq!((reset.rect.y, reset.rect.h), (164.8, 64.));
         assert!(reset.rect.x >= 640.);
         assert!(reset.rect.x + reset.rect.w + 20. <= add.rect.x);
         assert_eq!(add.rect.x + add.rect.w, 1760.);
-        assert!(!shortcuts.scrollable && !reset.scrollable && !add.scrollable);
-        for control in [shortcuts, reset, add] {
+        assert!(!reset.scrollable && !add.scrollable);
+        for control in [reset, add] {
             let (x, y) = control.rect.center();
             assert_eq!(
                 state.hit_test(&rendered.controls, x, y),
@@ -113,7 +102,7 @@ fn widget_toolbar_pills_are_fixed_ordered_and_remote_and_pointer_accessible() {
         }
         state.scroll = 100.;
         let scrolled = ltr_scene(&state);
-        for control in [shortcuts, reset, add] {
+        for control in [reset, add] {
             let next = scrolled.require_control(&control.target);
             assert_eq!((next.rect.x, next.rect.y), (control.rect.x, control.rect.y));
         }
