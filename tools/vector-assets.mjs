@@ -10,6 +10,17 @@ const sources = path.join(root, '.build/vector-sources');
 export async function generateVectorAssets() {
   await fs.mkdir(sources, { recursive: true });
   const assets = [];
+  if (process.env.LUMA_PROBE_ASSETS === '1') {
+    for (const name of ['ribbon-tile', 'ribbon-focus', 'ribbon-gear']) {
+      assets.push({
+        source: path.join(root, 'tools/overlay-probe', `${name}.svg`),
+        output: path.join(out, 'ui-icons', `${name}.lvec`),
+        monochrome: true,
+        trim: false,
+        reference_size: 256,
+      });
+    }
+  }
   for (const file of await fs.readdir(path.join(root, 'assets/logos'))) {
     if (!file.endsWith('.svg')) continue;
     const name = path.parse(file).name;

@@ -27,6 +27,9 @@ mod keyboard_devices;
 mod luna;
 mod markets;
 mod model;
+#[cfg(feature = "native-probe")]
+#[path = "../tools/overlay-probe/src/main.rs"]
+mod native_probe;
 mod platform;
 mod preload;
 mod raster;
@@ -1059,6 +1062,13 @@ fn lifecycle_sender(
 }
 
 fn run() -> Result<(), String> {
+    #[cfg(feature = "native-probe")]
+    if std::env::current_exe().is_ok_and(|p| p.ends_with("luma-native-probe"))
+        || (!cfg!(target_arch = "arm")
+            && std::env::args().nth(1).as_deref() == Some("--native-probe"))
+    {
+        return native_probe::run();
+    }
     let startup = Instant::now();
     // In place of LG's Home, before parsing, so option errors are kept too.
     #[cfg(all(feature = "webos", unix))]

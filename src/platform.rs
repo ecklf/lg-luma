@@ -844,7 +844,7 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
-fn call(uri: &str, payload: Value) -> Result<Value, String> {
+pub(crate) fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
         .map_err(|error| {
@@ -1129,7 +1129,7 @@ fn tv_clock() -> Option<bool> {
     clock
 }
 
-fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
+pub(crate) fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, payload) = command.request()?;
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries

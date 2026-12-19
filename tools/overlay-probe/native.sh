@@ -35,5 +35,12 @@ cmake --build "$out/build" --target SDL2 --parallel "${JOBS:-4}"
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER="$cc"
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_RUSTFLAGS="-C target-cpu=cortex-a9 -C target-feature=+thumb-mode,-neon,-soft-float -C link-arg=--sysroot=$sysroot -C link-arg=-Wl,-rpath,\$ORIGIN/lib -L native=$out/build"
 export CARGO_TARGET_DIR="$out/target"
-cargo build --locked --release --target armv7-unknown-linux-gnueabi -p luma-native-probe
+export CC_armv7_unknown_linux_gnueabi="$cc"
+export AR_armv7_unknown_linux_gnueabi="$ndk/bin/arm-webos-linux-gnueabi-ar"
+export CFLAGS_armv7_unknown_linux_gnueabi="--sysroot=$sysroot"
+export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_SYSROOT_DIR=/ PKG_CONFIG_LIBDIR="$out/pkgconfig"
+mkdir -p "$PKG_CONFIG_LIBDIR"
+printf 'Name: sdl2\nDescription: SDL-webOS overlay\nVersion: 2.30.12\nLibs: -L%s/build -lSDL2\n' "$out" > "$PKG_CONFIG_LIBDIR/sdl2.pc"
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+cargo build --locked --release --target armv7-unknown-linux-gnueabi -p luma -p luma-tv-helper --bin luma --bin luma-helper --features webos,native-probe
 node tools/overlay-probe/package-native.mjs "$src"

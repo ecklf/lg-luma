@@ -9,17 +9,12 @@ license = "MIT"
 description = "A remote-first native launcher for rooted LG webOS TVs"
 
 [workspace]
-members = [
-  "vector-geometry",
-  "tools/vector-assets",
-  "tv-helper",
-  "widget-runtime",
-  "tools/overlay-probe",
-]
+members = ["vector-geometry", "tools/vector-assets", "tv-helper", "widget-runtime"]
 resolver = "3"
 
 [features]
 default = ["fast-preview"]
+native-probe = []
 webos = ["dep:libc", "luma-tv-helper/webos"]
 # Encodes the companion page's live preview with jpeg-encoder, about 2.4x faster on the TV
 # (87 instead of 210 ms per 1024x576 frame). Without it, image's own encoder is used.

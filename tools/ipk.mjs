@@ -198,6 +198,11 @@ export function normalizeProbePackage(bytes, manifest) {
   const owned = entries(tar).filter((file) => file.name.split('/').includes(manifest.id));
   for (const name of [
     manifest.main,
+    'luma-helper',
+    'assets/ui-icons/ribbon-tile.lvec',
+    'assets/ui-icons/ribbon-focus.lvec',
+    'assets/ui-icons/luma-mark.lvec',
+    'assets/font-400.ttf',
     'lib/libSDL2-2.0.so.0',
     'SDL2.txt',
     'LICENSE',

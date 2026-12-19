@@ -32,16 +32,23 @@ fn same_executable(a: &Path, b: &Path) -> bool {
 }
 
 fn owns_executable(directory: &Path, executable: &Path) -> bool {
-    if !directory.join("assets").is_dir() || !same_executable(&directory.join("luma"), executable) {
+    let (main, id) = ("luma", super::APP_ID);
+    #[cfg(feature = "native-probe")]
+    let (main, id) = if executable.ends_with("luma-native-probe") {
+        ("luma-native-probe", crate::native_probe::ID)
+    } else {
+        (main, id)
+    };
+    if !directory.join("assets").is_dir() || !same_executable(&directory.join(main), executable) {
         return false;
     }
     let manifest = fs::read(directory.join("appinfo.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
     manifest.is_some_and(|manifest| {
-        manifest.get("id").and_then(serde_json::Value::as_str) == Some(super::APP_ID)
+        manifest.get("id").and_then(serde_json::Value::as_str) == Some(id)
             && manifest.get("type").and_then(serde_json::Value::as_str) == Some("native")
-            && manifest.get("main").and_then(serde_json::Value::as_str) == Some("luma")
+            && manifest.get("main").and_then(serde_json::Value::as_str) == Some(main)
     })
 }
 

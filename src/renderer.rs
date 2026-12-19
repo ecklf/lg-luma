@@ -547,6 +547,8 @@ impl PaintPrograms {
 }
 
 pub struct Renderer {
+    #[cfg(feature = "native-probe")]
+    pub transparent: bool,
     /// Bakes resting glass interiors for the current backdrop (glass-bake.frag), or 0.
     glass_bake_program: GLuint,
     /// The baked interior and the (backdrop texture, drawable size, viewport) it was made for.
@@ -759,6 +761,8 @@ impl Renderer {
         }
         let white = texture(1, 1, &[255; 4]);
         Ok(Self {
+            #[cfg(feature = "native-probe")]
+            transparent: false,
             program,
             glass_bake_program,
             glass_interior: None,
@@ -2380,6 +2384,10 @@ impl Renderer {
             gl::Viewport(0, 0, width as i32, height as i32);
             scissor(damage);
             gl::ClearColor(0.04, 0.04, 0.05, 1.);
+            #[cfg(feature = "native-probe")]
+            if self.transparent {
+                gl::ClearColor(0., 0., 0., 0.);
+            }
             gl::Clear(gl::COLOR_BUFFER_BIT);
             gl::Viewport(vx, vy, vw, vh);
             if self.vao != 0 {

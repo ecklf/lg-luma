@@ -10,14 +10,14 @@ const out = path.resolve('.build/native-overlay');
 const stage = path.join(out, 'app');
 const manifest = {
   id: 'com.ecklf.luma.nativeprobe',
-  version: '0.0.1',
+  version: '0.0.5',
   vendor: 'Luma',
   type: 'native',
   main: 'luma-native-probe',
   title: 'Luma Native Overlay Probe',
   icon: 'icon.png',
   noSplashOnLaunch: true,
-  requiredACG: [],
+  requiredACG: ['application.launcher', 'application.query', 'lunabus.query'],
   resolution: '1920x1080',
 };
 const lib = 'libSDL2-2.0.so.0';
@@ -32,10 +32,34 @@ await fs.copyFile('license', path.join(stage, 'LICENSE'));
 await fs.writeFile(path.join(stage, 'appinfo.json'), JSON.stringify(manifest));
 await sharp('assets/app-icon.svg').resize(80, 80).png().toFile(path.join(stage, manifest.icon));
 await fs.copyFile(
-  path.join(out, 'target/armv7-unknown-linux-gnueabi/release', manifest.main),
+  path.join(out, 'target/armv7-unknown-linux-gnueabi/release/luma'),
   path.join(stage, manifest.main),
 );
 await fs.chmod(path.join(stage, manifest.main), 0o755);
+await fs.copyFile(
+  path.join(out, 'target/armv7-unknown-linux-gnueabi/release/luma-helper'),
+  path.join(stage, 'luma-helper'),
+);
+await fs.cp('assets/licenses', path.join(stage, 'licenses'), { recursive: true });
+const assets = path.join(stage, 'assets');
+await fs.mkdir(path.join(assets, 'ui-icons'), { recursive: true });
+for (const name of await fs.readdir('.build/assets')) {
+  if (name.startsWith('font-') || name === 'logos')
+    await fs.cp(path.join('.build/assets', name), path.join(assets, name), { recursive: true });
+}
+for (const name of [
+  'luma-mark',
+  'wifi',
+  'input-hdmi',
+  'ribbon-gear',
+  'ribbon-tile',
+  'ribbon-focus',
+]) {
+  await fs.copyFile(
+    `.build/assets/ui-icons/${name}.lvec`,
+    path.join(assets, 'ui-icons', `${name}.lvec`),
+  );
+}
 execFileSync(
   process.execPath,
   ['node_modules/@webos-tools/cli/bin/ares-package.js', stage, '--outdir', out, '--no-minify'],
