@@ -1,5 +1,22 @@
 # lg-luma
 
+## 3.25.0
+
+### Minor Changes
+
+- bab9420: Replace the Recent apps carousel with a dock that also opens Inputs, Network and TV settings. Press Down to cycle through tvOS, Wings and Cover Flow.
+
+  Choose **Settings → Remote → Open App Switcher with** on the TV or paired device. This replaces the local Back preference. New mapper setups default to a long Back press. Existing mappings stay unchanged.
+
+- 1091e60: Introduce the App Switcher with a one-time What’s New guide after upgrading. Select Finish to remember the guide and installed version. Replay it or turn off future introductions in Settings → System on the TV or a paired device.
+
+### Patch Changes
+
+- a593502: Keep the software update card first in Settings → System on the TV and paired devices. Clarify that Back (Long press) is an example App Switcher shortcut and animate the What’s new page indicators in place.
+- ab5e70b: Check for an active Luma Home when opening Luma from TV Inputs.
+
+  Retry Full Control registration with compatible local origins, including an opaque `null` origin, when the TV rejects localhost before showing the Allow prompt. Keep the running build identity attached to Full Control diagnostics.
+
 ## 3.24.0
 
 ### Minor Changes
