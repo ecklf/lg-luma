@@ -200,30 +200,47 @@ fn paint_row(
 ) {
     let mut x = cell.x + row.left;
     let right = cell.x + cell.w;
+    let fixed = |s: &Span| matches!(s.kind.as_str(), "icon" | "weather" | "spacer");
+    let mut reserved = 0.;
     let mut shrink = 0.;
     if row.fit {
-        // Shrink a shared baseline together before truncating the last label.
-        let limit = row.items.iter().map(|s| s.size - s.min).fold(0., f32::max);
+        // Reserve icons and gaps even when the last label needs an ellipsis.
+        reserved = row
+            .items
+            .iter()
+            .filter(|s| fixed(s))
+            .map(|s| s.size)
+            .sum::<f32>()
+            + row.gap * (row.items.len() - 1) as f32;
+        let labels = row.items.iter().filter(|s| !fixed(s));
+        let limit = labels.clone().map(|s| s.size - s.min).fold(0., f32::max);
         while shrink < limit {
-            let width = row
-                .items
-                .iter()
+            let width = labels
+                .clone()
                 .map(|s| assets.width(&s.value, font(s, (s.size - shrink).max(s.min))) + 2.)
                 .sum::<f32>();
-            if width + row.gap * (row.items.len() - 1) as f32 <= right - x {
+            if width <= right - x - reserved {
                 break;
             }
             shrink += 1.;
         }
     }
-    for s in &row.items {
+    for (i, s) in row.items.iter().enumerate() {
+        if row.fit && i > 0 {
+            reserved -= row.gap;
+        }
+        let size = if row.fit && fixed(s) {
+            reserved -= s.size;
+            s.size
+        } else {
+            (s.size - shrink).max(s.min)
+        };
         let top = y + s.offset;
-        let space = right - x;
+        let space = right - x - reserved;
         if space < 2. || top >= cell.y + cell.h {
             break;
         }
         let color = widget_color(&s.color, s.opacity);
-        let size = (s.size - shrink).max(s.min);
         let rect = Rect::new(x, top, size, size);
         let advance = match s.kind.as_str() {
             "spacer" => size,
@@ -297,8 +314,13 @@ fn paint_row(
                             1.
                         }
                 });
-                let advance = assets.width(&label, style) + if row.fit { 2. } else { 0. };
-                let width = if row.fit { advance.min(width) } else { width };
+                let advance = assets.width(&label, style);
+                let advance = if row.fit {
+                    (advance + 2.).min(width)
+                } else {
+                    advance
+                };
+                let width = if row.fit { advance } else { width };
                 out.text(label, Rect::new(x, top, width, h), style, color, false);
                 advance
             }

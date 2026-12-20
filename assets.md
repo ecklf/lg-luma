@@ -17,8 +17,8 @@
   Hebrew-only regular/medium subsets (wdth pinned at 100) are renamed Luma HE.
 - Lucide interface icons (including the Back symbol shared with the paired remote):
   exported standalone SVG sources in `assets/ui-icons/`, ISC license
-  bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg` and the small
-  `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
+  bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg`, `wifi-off.svg` and
+  the small `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
   the brand marks belong to Sony/Apple. The Shield and Xbox input icons are the NVIDIA eye and Xbox logo from Simple
   Icons (CC0); the marks belong to NVIDIA and Microsoft. The Steam input icon is from
   [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/steam.svg)
