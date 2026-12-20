@@ -1512,6 +1512,34 @@ names and saved city names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+## What’s New guides
+
+An existing preferences file without a `whats_new` field predates the first guide. A new
+installation starts at the current edition without a confirmation. The first visible TV
+launcher startup offers the current guide if its edition is newer; a hidden Home preload
+waits for foreground activation and a switcher-only launch never runs the guide. **Exit**
+on the first page or Back on any page opens a finish confirmation with **Cancel** focused.
+Cancel or another Back resumes the same page. **Finish** in the dialog or on the final page
+saves `whats_new.edition` and
+`whats_new.confirmed_version` (the running binary version) together for an unseen guide.
+**Settings → System → What’s new** replays the current guide even on a fresh installation.
+Finishing a replay returns to its System row. **Show What’s New after updates**
+(`show_whats_new`, default on) controls only automatic startup, not software update checks.
+Paired devices can toggle it and read the same slides locally through `GET /api/whats-new`.
+A paired replay does not interrupt the TV or edit its local acknowledgement. The guide
+never uninstalls apps, starts the mapper or changes a shortcut.
+
+To publish a new guide, replace `SLIDES` and increment `EDITION` in `src/whats_new.rs`.
+Use bundled message keys, replace obsolete images in `assets/whats-new/` and run `pnpm assets`.
+Do not increment the edition for routine app releases. Preview an upgrade on desktop with an
+isolated existing preferences file (a missing file simulates a clean install):
+
+```sh
+preview=$(mktemp -d)
+printf '{}\n' > "$preview/preferences.json"
+pnpm dev --test-whats-new --preferences "$preview/preferences.json"
+```
+
 ## Update availability
 
 On interactive desktop or TV startup a separate worker checks

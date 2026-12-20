@@ -75,11 +75,73 @@ try {
     );
     return state;
   };
+  // An existing installation with no guide receipt is upgrading. Only Finish
+  // should write the receipt; use the same file across launches.
+  const guide = ['--test-whats-new'];
+  const whatsNewRow = 'settings,down,down,down,down,down,down,down,right';
+  const intro = await scenario('whats-new', 'wait', guide, 24);
+  assert.equal(intro.modal, true);
+  assert.ok(intro.ui_text.includes('Recent apps, now in any app.'));
+  assert.ok(intro.ui_text.some((line) => line.includes('Press Right')));
+  assert.ok(intro.ui_text.includes('Exit'));
+  const exitPrompt = await scenario('whats-new-exit', 'left,enter', guide, 32);
+  assert.equal(exitPrompt.focus, 'CloseDialog');
+  assert.ok(exitPrompt.ui_text.includes('Finish What’s New?'));
+  const signOff = await scenario('whats-new-thanks', 'right,enter,right', guide, 42);
+  assert.equal(signOff.focus, 'WhatsNewFinish');
+  assert.ok(signOff.ui_text.includes('Thanks for using Luma.'));
+  assert.ok(signOff.ui_text.includes('Finish'));
+  const replayHint = signOff.ui_text.find((line) =>
+    line.includes('Settings › System › What’s new'),
+  );
+  assert.ok(replayHint);
+  const finishPrompt = await scenario('whats-new-confirm', 'right,back', guide, 32);
+  assert.equal(finishPrompt.focus, 'CloseDialog');
+  assert.ok(finishPrompt.ui_text.includes('Cancel'));
+  assert.ok(finishPrompt.ui_text.includes(replayHint));
+  const resumed = await scenario('whats-new-resumed', 'right,back,enter', guide, 32);
+  assert.deepEqual(resumed.focus, { WhatsNewNext: 2 });
+  assert.equal(JSON.parse(await fs.readFile(preferences, 'utf8')).whats_new, undefined);
+  const guideFinished = await scenario('whats-new-finished', 'right,enter,right,enter', guide, 42);
+  assert.equal(guideFinished.modal, false);
+  assert.equal(
+    guideFinished.preferences.whats_new.confirmed_version,
+    JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version,
+  );
+  assert.equal((await scenario('whats-new-dismissed', 'wait', guide, 24)).modal, false);
+  await fs.writeFile(preferences, '{}');
+  const earlyFinish = await scenario('whats-new-early', 'right,back,right,enter', guide, 42);
+  assert.equal(earlyFinish.modal, false);
+  assert.deepEqual(earlyFinish.preferences.whats_new, guideFinished.preferences.whats_new);
+  await fs.rm(preferences);
+  const freshGuide = await scenario('whats-new-fresh', 'wait', guide, 24);
+  assert.equal(freshGuide.modal, false);
+  assert.equal(freshGuide.preferences.whats_new.confirmed_version, undefined);
+  assert.equal((await scenario('whats-new-fresh-again', 'wait', guide, 24)).modal, false);
+  await fs.writeFile(preferences, '{}');
+  // Simulate an opt-out before the upgrade, without confirming this edition.
+  const optOut = await scenario('whats-new-off', `${whatsNewRow},down,enter`, [], 52);
+  assert.equal(optOut.preferences.show_whats_new, false);
+  assert.equal((await scenario('whats-new-skipped', 'wait', guide, 24)).modal, false);
+  const replay = await scenario('whats-new-replay', `${whatsNewRow},enter`, guide, 52);
+  assert.equal(replay.modal, true);
+  assert.ok(replay.ui_text.includes('Recent apps, now in any app.'));
+  const replayReturn = await scenario(
+    'whats-new-return',
+    `${whatsNewRow},enter,right,right,right,enter`,
+    guide,
+    60,
+  );
+  assert.equal(replayReturn.page, 'Settings');
+  assert.equal(replayReturn.focus, 'WhatsNew');
+  assert.equal(replayReturn.modal, false);
+  assert.equal(replayReturn.preferences.show_whats_new, false);
+  await fs.writeFile(preferences, '{}');
   const manageApps = 'settings,down,down,enter';
   const backgroundsPage = 'settings,down,down,down,down,enter';
   const widgetsPage = 'settings,down,down,down,down,down,enter';
   const remoteButton = 'settings,down,down,down,down,down,down,right';
-  const systemPage = 'settings,down,down,down,down,down,down,down,right';
+  const systemPage = `${whatsNewRow},down,down`;
   const home = await scenario('home', 'home', ['--time', '2026-10-21T20:41:00+02:00']);
   assert.deepEqual(home.focus, { App: 'netflix' });
   assert.ok(!home.ui_text.includes('Favorites'));
@@ -620,11 +682,14 @@ try {
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
   assert.ok(system.ui_text.includes('Show as TV input (older webOS versions)'));
-  assert.ok(!system.ui_text.includes('On'));
+  assert.ok(system.ui_text.includes('Show What’s New after updates'));
+  assert.ok(system.ui_text.includes('On'));
+  assert.ok(system.ui_text.includes('Off'));
   // Desktop previews keep the registration in memory, so the row can be toggled safely.
   const tvInput = await scenario('tv-input', `${systemPage},down,down,down,down,enter`);
   assert.deepEqual(tvInput.focus, { Setting: 18 });
-  assert.ok(tvInput.ui_text.includes('On'));
+  assert.equal(tvInput.ui_text.filter((label) => label === 'On').length, 2);
+  assert.ok(!tvInput.ui_text.includes('Off'));
   const updatePreview = await scenario('update-preview', systemPage, [
     '--test-update-version',
     '99.0.0',

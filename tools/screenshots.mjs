@@ -59,7 +59,7 @@ const weatherConfiguration = (name) => ({
     : {}),
 });
 const widgetsPage = 'settings,down,down,down,down,down,right';
-const systemPage = 'settings,down,down,down,down,down,down,down,right';
+const updateRow = 'settings,down,down,down,down,down,down,down,right,down,down';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
 const webPage = 'settings,down,right,enter';
 const remotePage = 'settings,down,down,down,down,down,down,right';
@@ -103,7 +103,7 @@ const captures = weatherIconPreviews
       ['weather-style-no-icon', 'home'],
       ['weather-style-picker', `${weatherPage},down,down,enter`],
       ['weather-setup', 'home,up,down'],
-      ['attributions', `${systemPage},down,down,down,down,down,down,enter`],
+      ['attributions', `${updateRow},down,down,down,down,down,down,enter`],
     ]
   : widgetPreviews
     ? [
@@ -139,7 +139,7 @@ const captures = weatherIconPreviews
             ['weather-setup', 'home,up,down'],
             ['apps', 'apps,down'],
             ['settings', 'settings'],
-            ['update-card', systemPage],
+            ['update-card', updateRow],
             ['inputs', 'home,up'],
             ['clock-menu', 'home,up,right,right,enter'],
             ['manage-apps', 'settings,down,down,enter'],

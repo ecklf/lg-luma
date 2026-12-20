@@ -14,6 +14,9 @@ use std::{
 #[path = "recents-tests.rs"]
 mod recent_tests;
 
+#[path = "whats-new-tests.rs"]
+mod whats_new_tests;
+
 #[path = "wallpapers-ui-tests.rs"]
 mod wallpaper_tests;
 
@@ -1413,16 +1416,20 @@ fn system_version_is_inside_the_update_status_card_without_a_separate_row() {
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Glass(rect, _, color)
-            if rect.x == 640. && rect.y == 164.8 && rect.w == 1120. && rect.h == 220. && color[3] == 0.96
+            if rect.x == 640. && rect.y == 316.8 && rect.w == 1120. && rect.h == 220. && color[3] == 0.96
     )));
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Text(label, _, style, color, _)
             if label == "Current version: test" && style.size == 20.8 && style.weight == 450 && color[3] == 0.73
     )));
-    assert_eq!(state.hit_test(&system.controls, 900., 200.), None);
+    assert_eq!(state.hit_test(&system.controls, 900., 352.), None);
     state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
     state.direction(Direction::Right, &system.controls);
+    assert_eq!(state.focus, Target::WhatsNew);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WhatsNewAutomatic);
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::CheckUpdates);
 }
 
@@ -1443,6 +1450,10 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     assert_eq!(state.focus, Target::Sidebar(crate::state::SYSTEM_SECTION));
     assert_eq!(state.section, crate::state::SYSTEM_SECTION);
     state.navigate(Direction::Right);
+    assert_eq!(state.focus, Target::WhatsNew);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WhatsNewAutomatic);
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::CheckUpdates);
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Setting(7));
@@ -3463,6 +3474,10 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
         }
         state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
         state.direction(inward(&state), &rendered.controls);
+        assert_eq!(state.focus, Target::WhatsNew);
+        state.direction(Direction::Down, &rendered.controls);
+        assert_eq!(state.focus, Target::WhatsNewAutomatic);
+        state.direction(Direction::Down, &rendered.controls);
         assert_eq!(state.focus, Target::InstallUpdate);
         assert_eq!(
             state.activate(),
@@ -3517,14 +3532,14 @@ fn update_card_keeps_status_surface_and_button_only_action() {
                     control.rect.w,
                     control.rect.h
                 ),
-                (664., 296.8, 1072., 64.)
+                (664., 448.8, 1072., 64.)
             );
             let surfaces: Vec<_> = rendered
                 .draw
                 .iter()
                 .filter_map(|draw| match draw {
                     Draw::Glass(rect, _, color) | Draw::Shape(rect, _, 0., color)
-                        if crate::state::Rect::new(640., 164.8, 1120., 220.)
+                        if crate::state::Rect::new(640., 316.8, 1120., 220.)
                             .contains(rect.x, rect.y) =>
                     {
                         Some((rect, color))
@@ -3541,11 +3556,11 @@ fn update_card_keeps_status_surface_and_button_only_action() {
             assert_eq!(surfaces[0].1[3], 0.96);
             assert_eq!(surfaces[1].0.h, control.rect.h);
             assert_eq!(surfaces[1].1[3], if focused { 1. } else { 0.96 });
-            for (x, y) in [(650., 175.), (1200., 275.), (1750., 375.)] {
+            for (x, y) in [(650., 327.), (1200., 427.), (1750., 527.)] {
                 assert_eq!(state.hit_test(&rendered.controls, x, y), None);
             }
             assert_eq!(
-                state.hit_test(&rendered.controls, 1000., 328.),
+                state.hit_test(&rendered.controls, 1000., 480.),
                 Some(target)
             );
         }

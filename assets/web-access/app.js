@@ -1312,9 +1312,145 @@ function showMapperPrompt() {
   return true;
 }
 
+// A replay belongs to this browser, not the TV. Keep it outside the settings
+// rows (replaced by polls) and the dialogs that require Full Control.
+async function replayWhatsNew() {
+  if (!state || element('whats-new-dialog')?.open) return;
+  const l = state.labels;
+  const dialog = create('dialog', 'whats-new');
+  dialog.id = 'whats-new-dialog';
+  dialog.lang = document.documentElement.lang;
+  dialog.dir = document.documentElement.dir;
+  dialog.setAttribute('aria-label', l.whatsNew);
+  const header = create('div', 'pairing-info-header');
+  const caption = create('span', 'muted', l.pleaseWait);
+  const close = create('button', 'pill-button', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', l.close);
+  let back = () => dialog.close();
+  close.addEventListener('click', () => back());
+  header.append(caption, close);
+  const content = create('div', 'whats-new-slide');
+  content.setAttribute('aria-live', 'polite');
+  content.setAttribute('aria-atomic', 'true');
+  dialog.append(header, content);
+  const controller = new AbortController();
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    dialog.remove();
+    if (state) element('whats-new-open')?.focus();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+
+  try {
+    const guide = await call('api/whats-new', undefined, controller.signal);
+    if (!dialog.open) return;
+    if (!guide?.slides?.length) throw new Error(strings.offline);
+    const { slides, version } = guide;
+    const actions = create('div', 'pairing-info-actions');
+    const previous = create('button', 'pill-button', l.whatsNewPrevious);
+    const next = create('button', 'pill-button strong');
+    previous.type = next.type = 'button';
+    actions.append(previous, next);
+    dialog.append(actions);
+    let page = 0;
+    function display(index) {
+      const slide = slides[index];
+      if (!slide) return;
+      page = index;
+      const last = page === slides.length - 1;
+      caption.dir = page === 0 ? dialog.dir : 'ltr';
+      caption.textContent =
+        page === 0 ? `${l.whatsNew} · ${version}` : `${page + 1} / ${slides.length}`;
+      close.classList.toggle('whats-new-exit', page === 0);
+      close.setAttribute('aria-label', page === 0 ? l.whatsNewExit : l.close);
+      close.textContent = page === 0 ? l.whatsNewExit : '×';
+      if (page === 0) close.prepend(element('key-back').querySelector('svg').cloneNode(true));
+      const parts = [create('h2', '', slide.title)];
+      if (slide.body) parts.push(create('p', '', slide.body));
+      if (slide.note) parts.push(create('p', 'muted', slide.note));
+      if (slide.credit) parts.push(create('p', 'whats-new-credit', slide.credit));
+      if (slide.image) {
+        const url = new URL(slide.image, location.href);
+        if (url.origin === location.origin) {
+          const image = create('img');
+          image.alt = '';
+          image.src = url.href;
+          image.width = last ? 268 : 640;
+          image.height = last ? 146 : 360;
+          parts.push(image);
+        }
+      }
+      content.classList.toggle('sign-off', last);
+      content.replaceChildren(...parts);
+      content.scrollTop = 0;
+      previous.hidden = page === 0;
+      next.textContent = last ? l.whatsNewFinish : l.whatsNewNext;
+      if (page === 0) next.focus();
+    }
+    previous.addEventListener('click', () => display(page - 1));
+    next.addEventListener('click', () =>
+      page === slides.length - 1 ? dialog.close() : display(page + 1),
+    );
+    dialog.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      // Repeated Escape presses can otherwise force a non-cancelable native close.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!event.repeat) back();
+        return;
+      }
+      if (content.hidden || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      const forward = dialog.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      display(page + (event.key === forward ? 1 : -1));
+    });
+    display(0);
+
+    // Escape and native Back request a close. Keep the slide intact while we ask;
+    // an explicit Finish or loss of pairing still closes the dialog directly.
+    const question = create('div', 'whats-new-slide');
+    question.hidden = true;
+    const hint = create('p', 'muted', guide.replayHint);
+    hint.id = 'whats-new-replay-hint';
+    const choices = create('div', 'pairing-info-actions');
+    const cancel = create('button', 'pill-button strong', l.cancel);
+    const finish = create('button', 'pill-button', l.whatsNewFinish);
+    cancel.type = finish.type = 'button';
+    cancel.setAttribute('aria-describedby', hint.id);
+    choices.append(cancel, finish);
+    question.append(create('h2', '', guide.finishTitle), hint, choices);
+    dialog.append(question);
+    back = () => {
+      const ask = question.hidden;
+      header.hidden = content.hidden = actions.hidden = ask;
+      question.hidden = !ask;
+      dialog.setAttribute('aria-label', ask ? guide.finishTitle : l.whatsNew);
+      (ask ? cancel : next).focus();
+    };
+    cancel.addEventListener('click', back);
+    finish.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      back();
+    });
+  } catch (error) {
+    if (!dialog.open) return;
+    if (error instanceof PairingNeeded) return startPairing(error.message);
+    caption.textContent = l.whatsNew;
+    content.append(create('p', 'pairing-info-error', error.message));
+  }
+}
+
 function systemSection() {
   const l = state.labels;
   const system = state.system;
+  const replay = create('button', 'row action-row', l.whatsNew);
+  replay.id = 'whats-new-open';
+  replay.type = 'button';
+  replay.setAttribute('aria-haspopup', 'dialog');
+  replay.addEventListener('click', replayWhatsNew);
   const update = create('div', 'row stacked update-card');
   update.append(
     create('span', 'title', system.update_title),
@@ -1350,6 +1486,7 @@ function systemSection() {
   tvInput.querySelector('input').disabled = ['unknown', 'busy'].includes(system.tv_input);
 
   return [
+    group(null, replay, toggleRow('show_whats_new', l.whatsNewAutomatic)),
     group(null, update),
     group(
       null,
@@ -3199,9 +3336,11 @@ function render() {
   if (!homeGuideDismissed || tab === 'system') {
     const guide = homeScreenGuide();
     if (guide && homeGuideDismissed) rows.push(guide);
-    else if (guide) rows.unshift(guide);
+    else if (guide) rows.splice(tab === 'system' ? 1 : 0, 0, guide);
   }
+  const replayFocused = document.activeElement?.id === 'whats-new-open';
   element('sections').replaceChildren(...rows);
+  if (replayFocused) element('whats-new-open')?.focus({ preventScroll: true });
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
   element('pairing-info-open').setAttribute('aria-label', state.labels.webAccess);
@@ -3217,9 +3356,13 @@ function render() {
 function show(view) {
   element('view-toggle').hidden = view !== 'app';
   element('pairing-info-open').hidden = view !== 'app';
-  if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
-  if (view !== 'app') closeRemoteDialogs();
-  if (view !== 'app') closeInputs();
+  if (view !== 'app') {
+    if (element('pairing-info').open) element('pairing-info').close();
+    const replay = element('whats-new-dialog');
+    if (replay?.open) replay.close();
+    closeRemoteDialogs();
+    closeInputs();
+  }
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }
@@ -3256,7 +3399,13 @@ function changeMany(values) {
     if (!state) return;
     message(strings.saving, false, true);
     try {
-      const explicit = ['tv_remote', 'web_access', 'guest_wifi', 'hour_24'].includes(key);
+      const explicit = [
+        'tv_remote',
+        'web_access',
+        'guest_wifi',
+        'hour_24',
+        'show_whats_new',
+      ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);
       if (key === 'web_access' && !result.settings.web_access) {

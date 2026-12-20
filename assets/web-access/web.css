@@ -458,7 +458,8 @@ select {
   color: var(--focus-ink);
 }
 .remote svg,
-.remote-dialog svg {
+.remote-dialog svg,
+.whats-new-exit svg {
   width: 21px;
   height: 21px;
   fill: none;
@@ -480,7 +481,9 @@ select {
   cursor: default;
 }
 .remote button:focus-visible,
-.remote-dialog button:focus-visible {
+.remote-dialog button:focus-visible,
+.whats-new button:focus-visible,
+#whats-new-open:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -2000,7 +2003,8 @@ select {
   background: var(--glass-strong);
 }
 .pairing-info,
-.remote-dialog {
+.remote-dialog,
+.whats-new {
   width: min(440px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
@@ -2011,8 +2015,73 @@ select {
   color: var(--ink);
 }
 .pairing-info::backdrop,
-.remote-dialog::backdrop {
+.remote-dialog::backdrop,
+.whats-new::backdrop {
   background: rgba(0, 0, 0, 0.65);
+}
+.whats-new[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(580px, calc(100% - 32px));
+  padding: clamp(16px, 4vw, 24px);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.whats-new .pairing-info-header {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.whats-new .pill-button {
+  min-height: 44px;
+}
+.whats-new .pairing-info-header button:not(.whats-new-exit) {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  font-size: 22px;
+}
+.whats-new-exit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.whats-new[dir='rtl'] .whats-new-exit svg {
+  transform: scaleX(-1);
+}
+.whats-new button:hover,
+#whats-new-open:hover {
+  filter: brightness(1.18);
+}
+.whats-new-slide {
+  grid-row: 2;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  line-height: 1.5;
+}
+.whats-new-slide h2 {
+  margin: 12px 0 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.whats-new-slide p {
+  margin: 14px 0 0;
+}
+.whats-new-slide img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 20px auto 0;
+  border-radius: 10px;
+}
+.whats-new-slide.sign-off,
+.whats-new-credit {
+  text-align: center;
+}
+.whats-new-credit {
+  font-size: 14px;
 }
 .pairing-info-header {
   display: flex;

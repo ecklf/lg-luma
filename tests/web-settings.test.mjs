@@ -208,7 +208,7 @@ function harness(confirm = () => true) {
     },
     querySelector(selector) {
       if (selector === 'button') return this.children.find((child) => child.type === 'button');
-      if (selector === 'select') return this.children[1].children[0];
+      if (selector === 'select' || selector === 'input') return this.children[1].children[0];
       return this.children.find((child) => child.attributes['aria-current'] === 'page');
     },
     querySelectorAll(selector) {
@@ -1335,6 +1335,244 @@ test('unpair failures remain visible inside the dialog and allow retry', async (
   assert.equal(elements.get('pairing-info-error').hidden, false);
   assert.equal(elements.get('pairing-info-error').textContent, 'Try again');
   assert.equal(elements.get('forget').disabled, false);
+});
+
+function whatsNewHarness(lang = 'en') {
+  const { context, calls, elements, documentListeners } = pairingDialogHarness();
+  const replayHint = 'You can view this guide again in Settings › System › What’s new.';
+  const guide = {
+    version: '3.25.0',
+    finishTitle: 'Finish What’s New?',
+    replayHint,
+    slides: [
+      {
+        title: 'Recent apps',
+        body: 'Switch apps',
+        note: 'Setup required',
+        image: 'api/whats-new/0',
+      },
+      {
+        title: 'Mapping',
+        body: 'Back up',
+        note: 'Restart',
+        credit: 'Thanks to Afonso Jorge Ramos for implementing button mapping.',
+        image: null,
+      },
+      { title: 'Setup', body: 'Choose Back', note: null, image: null },
+      { title: 'Thanks', body: null, note: replayHint, image: 'api/whats-new/3' },
+    ],
+  };
+  Object.assign(context.state.labels, {
+    whatsNew: 'What’s new',
+    whatsNewAutomatic: 'Show What’s New after updates',
+    whatsNewNext: 'Next',
+    whatsNewPrevious: 'Previous',
+    whatsNewExit: lang === 'he' ? 'יציאה' : 'Exit',
+    whatsNewFinish: 'Finish',
+    cancel: 'Cancel',
+    close: 'Close',
+  });
+  context.state.system = { tv_input: 'on' };
+  context.state.settings.show_whats_new = true;
+  context.element('key-back').querySelector = (selector) => {
+    assert.equal(selector, 'svg');
+    return { cloneNode: () => ({ icon: 'back' }) };
+  };
+  context.document.documentElement = {};
+  context.document.visibilityState = 'visible';
+  context.document.body.append = (dialog) => {
+    dialog.remove = () => elements.delete(dialog.id);
+  };
+  const section = context.element('sections');
+  const rows = () => section.children[0].children[0].children;
+  const dialog = () => elements.get('whats-new-dialog');
+  context.document.querySelector = (selector) => selector === 'dialog[open]' && dialog()?.open;
+  const { element, call } = context;
+  let poll;
+  Object.assign(context, {
+    URL,
+    AbortController,
+    location: new URL('http://luma.test/'),
+    PairingNeeded: class extends Error {},
+    navigator: { userAgent: 'Android' },
+    matchMedia: () => ({ matches: false }),
+    strings: { lang, pairedAs: 'Paired as {device}' },
+    tab: 'system',
+    homeGuideDismissed: false,
+    remoteOpen: false,
+    cancelStockSearch: undefined,
+    showMapperPrompt: () => false,
+    sections: () => ({ system: context.systemSection }),
+    renderCategories() {},
+    showRemote() {},
+    choiceRow: () => ({}),
+    element: (id) => (id === 'whats-new-open' ? rows()[0] : element(id)),
+    setInterval(callback) {
+      poll = callback;
+    },
+    async call(route, body) {
+      if (body !== undefined) return call(route, body);
+      calls.push({ route });
+      return route === 'api/settings' ? { ...context.state } : guide;
+    },
+    apply(result) {
+      context.state = result;
+      context.render();
+    },
+  });
+  vm.runInContext(
+    between('// On a computer the keyboard works too', '/* ---------- Controls') +
+      between('function switchControl(', 'function choiceControl(') +
+      between('function homeScreenGuide()', 'let shortcutAsked') +
+      between('async function replayWhatsNew()', 'function controlCenterSection(') +
+      between('// Follow system tasks', '/* ---------- Own photos') +
+      between('function render()', 'function show(view)'),
+    context,
+  );
+  context.render();
+  return { context, calls, section, rows, dialog, guide, poll, documentListeners };
+}
+
+test('System starts with local replay and the explicit post-update switch before the mobile tip', async () => {
+  const { section, rows, calls, context } = whatsNewHarness();
+  const [replay, automatic] = rows();
+  assert.equal(replay.textContent, 'What’s new');
+  assert.equal(replay.attributes['aria-haspopup'], 'dialog');
+  assert.equal(section.children[1].className, 'row home-guide');
+  assert.equal(calls.length, 0);
+  const input = automatic.querySelector('input');
+  assert.equal(input.attributes['aria-label'], 'Show What’s New after updates');
+  assert.equal(input.checked, true);
+  input.checked = false;
+  input.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=show_whats_new');
+  assert.equal(calls[0].settings.show_whats_new, false);
+  assert.equal(rows()[1].querySelector('input').checked, false);
+  assert.equal(rows()[0].textContent, 'What’s new');
+});
+
+test('replay survives a System poll, reads one guide and returns focus to the new trigger', async () => {
+  const { context, calls, rows, dialog, guide, poll } = whatsNewHarness();
+  const trigger = rows()[0];
+  await trigger.listeners.click();
+  const [header, content, actions] = dialog().children;
+  const [previous, next] = actions.children;
+  assert.equal(dialog().attributes['aria-label'], 'What’s new');
+  assert.equal(content.attributes['aria-live'], 'polite');
+  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
+  assert.equal(content.children.at(-1).src, 'http://luma.test/api/whats-new/0');
+  assert.equal(previous.hidden, true);
+  assert.equal(context.document.activeElement, next);
+  next.listeners.click();
+  poll();
+  await new Promise(setImmediate);
+  assert.notEqual(trigger, rows()[0]);
+  assert.equal(dialog().open, true);
+  assert.equal(header.children[0].textContent, '2 / 4');
+  assert.deepEqual(
+    content.children.map((child) => child.textContent),
+    ['Mapping', 'Back up', 'Restart', guide.slides[1].credit],
+  );
+  assert.equal(content.children.at(-1).className, 'whats-new-credit');
+  previous.listeners.click();
+  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
+  next.listeners.click();
+  next.listeners.click();
+  assert.deepEqual(
+    content.children.map((child) => child.textContent),
+    ['Setup', 'Choose Back'],
+  );
+  next.listeners.click();
+  assert.equal(content.children.length, 3);
+  assert.equal(content.children[1].textContent, guide.replayHint);
+  assert.equal(content.children[2].src, 'http://luma.test/api/whats-new/3');
+  assert.equal(next.textContent, 'Finish');
+  next.listeners.click();
+  assert.equal(dialog(), undefined);
+  assert.equal(context.document.activeElement, rows()[0]);
+  assert.deepEqual(calls, [{ route: 'api/whats-new' }, { route: 'api/settings' }]);
+});
+
+test('replay mirrors arrows and confirms native Back without sending TV keys', async () => {
+  for (const lang of ['en', 'he']) {
+    const { context, calls, rows, dialog, guide, documentListeners } = whatsNewHarness(lang);
+    await rows()[0].listeners.click();
+    context.remoteOpen = true;
+    const key = (name) => {
+      let prevented = false;
+      const event = { key: name, preventDefault: () => (prevented = true) };
+      dialog().listeners.keydown(event);
+      documentListeners.keydown(event);
+      return prevented;
+    };
+    const back = () => {
+      let prevented = false;
+      dialog().listeners.cancel({ preventDefault: () => (prevented = true) });
+      assert.equal(prevented, true);
+    };
+    const [header, content, actions, question] = dialog().children;
+    const [cancel, finish] = question.children[2].children;
+    const forward = lang === 'he' ? 'ArrowLeft' : 'ArrowRight';
+    const exit = header.children[1];
+    assert.equal(exit.textContent, context.state.labels.whatsNewExit);
+    assert.equal(exit.attributes['aria-label'], exit.textContent);
+    assert.equal(exit.children[0].icon, 'back');
+    assert.equal(key(forward), true);
+    assert.equal(exit.textContent, '×');
+    assert.equal(exit.attributes['aria-label'], 'Close');
+    assert.equal(header.children[0].dir, 'ltr', 'progress keeps the current page before the total');
+    const mapping = content.children[0];
+    assert.equal(mapping.textContent, 'Mapping');
+    back();
+    assert.equal(question.hidden, false);
+    assert.equal(question.children[0].textContent, guide.finishTitle);
+    assert.equal(question.children[1].textContent, guide.replayHint);
+    assert.equal(content.hidden && actions.hidden, true);
+    assert.equal(cancel.textContent, 'Cancel');
+    assert.equal(context.document.activeElement, cancel);
+    key(forward);
+    back();
+    assert.equal(question.hidden, true);
+    assert.equal(content.hidden, false);
+    assert.equal(content.children[0], mapping, 'resume the same slide, without a reload');
+    key(lang === 'he' ? 'ArrowRight' : 'ArrowLeft');
+    assert.equal(header.children[0].dir, lang === 'he' ? 'rtl' : 'ltr');
+    assert.equal(content.children[0].textContent, 'Recent apps');
+    assert.equal(exit.textContent, context.state.labels.whatsNewExit);
+    exit.listeners.click();
+    assert.equal(context.document.activeElement, cancel);
+    cancel.listeners.click();
+    assert.equal(question.hidden, true);
+    assert.equal(context.document.activeElement, actions.children[1]);
+    for (const hidden of [false, true, false]) {
+      assert.equal(key('Escape'), true);
+      assert.equal(question.hidden, hidden);
+    }
+    assert.equal(finish.textContent, 'Finish');
+    finish.listeners.click();
+    assert.equal(dialog(), undefined);
+    assert.equal(context.document.activeElement, rows()[0]);
+    assert.deepEqual(calls, [{ route: 'api/whats-new' }]);
+  }
+});
+
+test('unpairing closes replay and discards an outstanding guide response', async () => {
+  const { context, rows, dialog, guide } = whatsNewHarness();
+  let respond, request;
+  context.call = (_route, _body, signal) =>
+    new Promise((resolve) => {
+      request = signal;
+      respond = resolve;
+    });
+  const pending = rows()[0].listeners.click();
+  const content = dialog().children[1];
+  context.startPairing();
+  assert.equal(request.aborted, true);
+  respond(guide);
+  await pending;
+  assert.equal(dialog(), undefined);
+  assert.equal(content.children.length, 0);
 });
 
 test('Control Center groups the three non-secret switches, not credential fields', () => {

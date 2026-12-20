@@ -462,6 +462,11 @@ pub struct ShortcutPlacement {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    // A missing field in an existing file predates the first guide. A new
+    // installation starts at the current edition without acknowledging it.
+    #[serde(default)]
+    pub whats_new: crate::whats_new::Receipt,
+    pub show_whats_new: bool,
     #[serde(
         rename = "endpoint_positions",
         skip_serializing_if = "BTreeMap::is_empty"
@@ -553,6 +558,8 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            whats_new: crate::whats_new::Receipt::fresh(),
+            show_whats_new: true,
             extra_crypto: vec![],
             extra_stocks: vec![],
             lua_widgets: Default::default(),

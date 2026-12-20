@@ -366,6 +366,16 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
 
 ## Feature setup
 
+### What’s new
+
+After upgrading, the **What’s new** guide introduces the [App Switcher](#app-switcher).
+Use **Left** and **Right** to review the steps or **OK** to advance. Select **Exit** on the
+first page or press **Back** on any page to finish early. **Cancel** returns to the same page.
+**Finish** marks the guide as read without changing your remote settings.
+
+Replay it in **Settings → System → What’s new** on the TV or a paired device. Turn off
+**Show What’s New after updates** to skip future guides without disabling update checks.
+
 ### Remap buttons
 
 On the TV or a [paired device](#device-pairing-web-access), open **Settings → Remote** and select
@@ -400,11 +410,11 @@ Use Back to return to Settings.
 **Open Luma with** and **Open App Switcher with**. It turns the Magic Remote pointer on and IR input off. The mapper
 stays enabled and your exported backup is kept.
 
-If Magic Mapper is installed, back up your mappings, uninstall it, then return to
-**Remote** and select **Check again**. If a previous mapper still starts at boot,
-choose **Disable at startup**, review the filenames and confirm. Luma backs up
-the scripts without uninstalling apps. **Restore at startup** is available for
-eligible legacy backups.
+Luma includes its own button mapper. If you use a third-party mapper such as LG Input Hook,
+back up your mappings, uninstall the old mapper, then return to **Remote** and select
+**Check again**. If a previous mapper still starts at boot, choose **Disable at startup**,
+review the filenames and confirm. Luma backs up the scripts without uninstalling apps.
+**Restore at startup** is available for eligible legacy backups.
 
 If Luma asks for a restart, fully restart the TV to end the current session.
 Standby is not enough. Once the other mapper is gone, choose **Set up mapper**.

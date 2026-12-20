@@ -60,6 +60,7 @@ mod webhook;
 #[cfg(all(feature = "webos", any(target_os = "linux", test)))]
 #[path = "webos-compat.rs"]
 mod webos_compat;
+mod whats_new;
 mod widgets;
 
 #[cfg(test)]
@@ -101,6 +102,7 @@ struct Options {
     profile_frames: Option<usize>,
     weather_test_server: Option<String>,
     test_extra_apps: usize,
+    test_whats_new: bool,
     test_update_version: Option<String>,
 }
 
@@ -155,9 +157,13 @@ impl Options {
                     "\n  --test-extra-apps N  Explicit scroll preview with up to 300 non-launchable extra cards; separate preferences"
                 );
                 println!(
-                    "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION"
+                    "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION\n  --test-whats-new  Check the upgrade guide with isolated --preferences on desktop"
                 );
                 std::process::exit(0);
+            }
+            if arg == "--test-whats-new" {
+                result.test_whats_new = true;
+                continue;
             }
             if arg == "--fullscreen" {
                 result.fullscreen = true;
@@ -212,6 +218,9 @@ impl Options {
                 "--script" => result.script = value.split(',').map(str::to_owned).collect(),
                 _ => return Err(format!("Unknown option: {arg}")),
             }
+        }
+        if result.test_whats_new && result.preferences.is_none() {
+            return Err("--test-whats-new requires an isolated --preferences path".into());
         }
         if result.test_update_version.is_none() {
             result.test_update_version = std::env::var("LUMA_TEST_UPDATE_VERSION").ok();
@@ -1120,6 +1129,13 @@ fn run() -> Result<(), String> {
         preload::set_image_cache(directory.join("image-cache"));
     }
     let mut state = State::new(initial_preferences);
+    // Switcher-only launches already returned above. A preloaded Home must wait
+    // for its first visible launch, respecting any changes made during preload.
+    let check_guide = (webos || options.test_whats_new) && options.test_extra_apps == 0;
+    let mut guide_pending = check_guide && options.start_hidden();
+    if check_guide && !options.start_hidden() && state.whats_new_due() {
+        state.show_whats_new(0);
+    }
     let keyboard_devices = keyboard_devices::Devices::new(webos);
     if let Some(version) = &options.test_update_version {
         eprintln!(
@@ -1198,6 +1214,10 @@ fn run() -> Result<(), String> {
         webhook: &webhook_service,
         updates: &updates,
     };
+    if check_guide && !preferences_path.exists() {
+        // Remember a clean install even if the owner never changes a setting.
+        services.apply([Effect::Save], &mut state);
+    }
     services.apply([Effect::Refresh], &mut state);
     let mut tv_clock_refresh = TvClockRefresh::default();
     if tv_clock_refresh.request(
@@ -1646,6 +1666,7 @@ fn run() -> Result<(), String> {
             focused && visible && matches!(state.overlay, Some(Overlay::WebAccessPair)),
             &web_settings::Settings::of(&state.preferences),
             &web_settings::Catalog {
+                assets_root: assets.root.clone(),
                 backgrounds: web_backgrounds(&state, &assets),
                 library: web_library(&state),
                 inputs: web_inputs(&state),
@@ -2003,7 +2024,9 @@ fn run() -> Result<(), String> {
                         );
                         inventory_retry = Some(Instant::now() + delay);
                     } else if initial_focus {
-                        state.focus = state.first_content();
+                        if !state.showing_whats_new() {
+                            state.focus = state.first_content();
+                        }
                         initial_focus = false;
                     }
                 }
@@ -2062,13 +2085,14 @@ fn run() -> Result<(), String> {
             };
             state.notify(state.preferences.language.format(key, &[("tile", &title)]));
         }
+        let page_visible = visible && !state.showing_whats_new();
         weather_tick(
             &mut state,
             &weather_service,
             &mut extra_weather_services,
-            visible,
+            page_visible,
         );
-        if visible {
+        if page_visible {
             state.dirty |= state.stock_search.tick(market_service.search.as_ref());
         }
         state.dirty |= state.builtin_cards.poll();
@@ -2076,10 +2100,10 @@ fn run() -> Result<(), String> {
             &market_service,
             &state.preferences,
             state.page,
-            visible,
+            page_visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
-        state.dirty |= lua_widgets.tick(&mut state, now, visible, widget_network);
+        state.dirty |= lua_widgets.tick(&mut state, now, page_visible, widget_network);
         if std::mem::take(&mut state.update_check_requested) {
             if let Some(version) = &options.test_update_version {
                 state.update_response(Ok(
@@ -2651,6 +2675,9 @@ fn run() -> Result<(), String> {
                 }
                 _ => {}
             }
+            if visible && std::mem::take(&mut guide_pending) && state.whats_new_due() {
+                state.show_whats_new(0);
+            }
             feedback.sync(state.preferences.ui_sounds, focused && visible);
             if state.preferences.ui_sounds
                 && focused
@@ -2775,17 +2802,18 @@ fn run() -> Result<(), String> {
         if input_refresh.due(Instant::now(), inputs_active) {
             platform.send(Request::RefreshInputs);
         }
+        let page_visible = visible && !state.showing_whats_new();
         weather_tick(
             &mut state,
             &weather_service,
             &mut extra_weather_services,
-            visible,
+            page_visible,
         );
         state.dirty |= state.markets.tick(
             &market_service,
             &state.preferences,
             state.page,
-            visible,
+            page_visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
         // A hardware key can dismiss LG's panel without forwarding its text.
@@ -2973,7 +3001,7 @@ fn run() -> Result<(), String> {
                 damage::bounds,
             );
         }
-        if std::mem::take(&mut drawer_artwork_due) {
+        if !state.showing_whats_new() && std::mem::take(&mut drawer_artwork_due) {
             let page = std::mem::replace(&mut state.page, state::Page::Apps);
             let visibility = std::mem::replace(&mut state.drawer_visibility, 1.);
             let section = state.section;
