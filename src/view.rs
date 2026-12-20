@@ -3409,28 +3409,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
         crate::state::REMOTE_SECTION => button_mapper(out, state, assets),
         SYSTEM_SECTION => {
             let start = out.draw.len();
-            let top = 164.8 - s;
-            Row::new(
-                Target::WhatsNew,
-                Rect::new(640., top, 1120., 60.),
-                language.t("whatsNew"),
-            )
-            .icon(Some("sparkles"))
-            .chevron(true)
-            .draw(out, state, assets);
-            Row::new(
-                Target::WhatsNewAutomatic,
-                Rect::new(640., top + 72., 1120., 60.),
-                language.t("whatsNewAutomatic"),
-            )
-            .icon(Some("panels-top-left"))
-            .value(Some(language.t(if state.preferences.show_whats_new {
-                "stateOn"
-            } else {
-                "stateOff"
-            })))
-            .draw(out, state, assets);
-            let rect = Rect::new(640., top + 152., 1120., 220.);
+            let rect = Rect::new(640., 164.8 - s, 1120., 220.);
             let title = update_title(state);
             settings_surface(out, rect, 20.);
             out.text(
@@ -3448,11 +3427,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 false,
             );
             Row::new(
-                if state.available_update.is_some() {
-                    Target::InstallUpdate
-                } else {
-                    Target::CheckUpdates
-                },
+                state.update_target(),
                 Rect::new(rect.x + 24., rect.y + 132., rect.w - 48., 64.),
                 &update_value(state),
             )
@@ -3462,16 +3437,35 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 "refresh"
             }))
             .draw(out, state, assets);
-            for (position, (index, title, icon, value, chevron)) in [
+            let mut y = rect.y + rect.h + 24.;
+            for (target, title, icon, value, chevron) in [
                 (
-                    7,
+                    Target::WhatsNew,
+                    language.t("whatsNew"),
+                    "sparkles",
+                    None,
+                    true,
+                ),
+                (
+                    Target::WhatsNewAutomatic,
+                    language.t("whatsNewAutomatic"),
+                    "bell",
+                    Some(language.t(if state.preferences.show_whats_new {
+                        "stateOn"
+                    } else {
+                        "stateOff"
+                    })),
+                    false,
+                ),
+                (
+                    Target::Setting(7),
                     language.t("textRendering"),
                     "type",
                     Some(language.t(state.preferences.text_rendering.label_key())),
                     true,
                 ),
                 (
-                    3,
+                    Target::Setting(3),
                     language.t(if state.loading {
                         "refreshNotice"
                     } else {
@@ -3481,9 +3475,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     None,
                     false,
                 ),
-                (9, language.t("resetIconCache"), "refresh", None, false),
                 (
-                    TV_INPUT_ROW,
+                    Target::Setting(9),
+                    language.t("resetIconCache"),
+                    "refresh",
+                    None,
+                    false,
+                ),
+                (
+                    Target::Setting(TV_INPUT_ROW),
                     language.t("tvInput"),
                     "tv-input",
                     match state.tv_input {
@@ -3494,35 +3494,31 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     },
                     false,
                 ),
-                (5, language.t("quitApp"), "power", None, false),
-                (16, language.t("attributions"), "copyright", None, false),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                Row::new(
-                    if index == 16 {
-                        Target::Attributions
-                    } else {
-                        Target::Setting(index)
-                    },
-                    Rect::new(
-                        640.,
-                        rect.y
-                            + rect.h
-                            + 24.
-                            + position as f32 * 72.
-                            + if position > 0 { 16. } else { 0. }
-                            + if position > 3 { 16. } else { 0. },
-                        1120.,
-                        60.,
-                    ),
-                    title,
-                )
-                .icon(Some(icon))
-                .value(value)
-                .chevron(chevron)
-                .draw(out, state, assets);
+                (
+                    Target::Setting(5),
+                    language.t("quitApp"),
+                    "power",
+                    None,
+                    false,
+                ),
+                (
+                    Target::Attributions,
+                    language.t("attributions"),
+                    "copyright",
+                    None,
+                    false,
+                ),
+            ] {
+                // Start a new group for text rendering, maintenance and quitting.
+                if matches!(target, Target::Setting(7 | 3 | 5)) {
+                    y += 16.;
+                }
+                Row::new(target, Rect::new(rect.x, y, rect.w, 60.), title)
+                    .icon(Some(icon))
+                    .value(value)
+                    .chevron(chevron)
+                    .draw(out, state, assets);
+                y += 72.;
             }
             group_row_surfaces(&mut out.draw[start..]);
         }

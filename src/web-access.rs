@@ -1182,6 +1182,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 include_bytes!("../assets/web-access/icon-512.png"),
             ),
             // Luma's own interface icons for the page's buttons.
+            "/icon/bell.svg" => (
+                "image/svg+xml",
+                include_bytes!("../assets/ui-icons/bell.svg"),
+            ),
             "/icon/heart.svg" => (
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/heart.svg"),

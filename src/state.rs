@@ -223,7 +223,7 @@ pub struct Control {
 pub enum Overlay {
     WhatsNew {
         page: usize,
-        indicator_from: f32,
+        indicator_from: crate::whats_new::Indicators,
         confirming: bool,
     },
     UpdateConfirmation {
@@ -596,6 +596,14 @@ impl State {
         self.dirty = true;
     }
 
+    pub fn update_target(&self) -> Target {
+        if self.available_update.is_some() {
+            Target::InstallUpdate
+        } else {
+            Target::CheckUpdates
+        }
+    }
+
     pub fn update_response(&mut self, result: Result<Option<String>, String>) {
         match result {
             Ok(latest) => {
@@ -612,11 +620,7 @@ impl State {
             }
         }
         if matches!(self.focus, Target::CheckUpdates | Target::InstallUpdate) {
-            let target = if self.available_update.is_some() {
-                Target::InstallUpdate
-            } else {
-                Target::CheckUpdates
-            };
+            let target = self.update_target();
             if self.focus != target {
                 self.focus = target;
                 self.pressed = None;
@@ -1843,7 +1847,7 @@ impl State {
                 .map_or(Target::Sidebar(APPS_SECTION), |app| {
                     Target::App(app.id.clone())
                 }),
-            SYSTEM_SECTION => Target::WhatsNew,
+            SYSTEM_SECTION => self.update_target(),
             REMOTE_SECTION if self.buttons.shortcut_visible() => {
                 Target::Setting(REMOTE_SHORTCUT_ROW)
             }
@@ -2787,10 +2791,12 @@ impl State {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
-            if (matches!(self.focus, Target::Setting(1) | Target::WhatsNew)
-                || (self.section == CONTROL_CENTER_SECTION
-                    && self.subpage.is_none()
-                    && self.focus == Target::Setting(WEB_ACCESS_SETTING))
+            if (matches!(
+                self.focus,
+                Target::Setting(1) | Target::CheckUpdates | Target::InstallUpdate
+            ) || (self.section == CONTROL_CENTER_SECTION
+                && self.subpage.is_none()
+                && self.focus == Target::Setting(WEB_ACCESS_SETTING))
                 || self.focus == Target::GuestWifiToggle)
                 && matches!(direction, Direction::Up)
             {
@@ -5332,7 +5338,7 @@ impl State {
             } else {
                 self.overlay = Some(Overlay::WhatsNew {
                     page,
-                    indicator_from: page as f32,
+                    indicator_from: crate::whats_new::Indicators::at(page),
                     confirming: true,
                 });
                 self.focus = Target::CloseDialog;

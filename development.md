@@ -1523,7 +1523,7 @@ Cancel or another Back resumes the same page. **Finish** in the dialog or on the
 saves `whats_new.edition` and
 `whats_new.confirmed_version` (the running binary version) together for an unseen guide.
 **Settings → System → What’s new** replays the current guide even on a fresh installation.
-Finishing a replay returns to its System row. **Show What’s New after updates**
+Finishing a replay returns to its System row. **Show What’s new updates**
 (`show_whats_new`, default on) controls only automatic startup, not software update checks.
 Paired devices can toggle it and read the same slides locally through `GET /api/whats-new`.
 A paired replay does not interrupt the TV or edit its local acknowledgement. The guide

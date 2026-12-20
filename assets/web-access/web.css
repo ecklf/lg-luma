@@ -1458,6 +1458,14 @@ select {
   cursor: pointer;
   transition: background 0.2s;
 }
+#whats-new-updates {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+#whats-new-updates::before {
+  content: '';
+  --icon: url('icon/bell.svg');
+}
+#whats-new-updates::before,
 .glyph {
   width: 18px;
   height: 18px;

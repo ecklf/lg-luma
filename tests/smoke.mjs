@@ -78,7 +78,9 @@ try {
   // An existing installation with no guide receipt is upgrading. Only Finish
   // should write the receipt; use the same file across launches.
   const guide = ['--test-whats-new'];
-  const whatsNewRow = 'settings,down,down,down,down,down,down,down,right';
+  const systemPage = 'settings,down,down,down,down,down,down,down,right';
+  const whatsNewRow = `${systemPage},down`;
+  const textRenderingRow = `${whatsNewRow},down,down`;
   const intro = await scenario('whats-new', 'wait', guide, 24);
   assert.equal(intro.modal, true);
   assert.ok(intro.ui_text.includes('Recent apps, now in any app.'));
@@ -91,10 +93,9 @@ try {
   assert.equal(signOff.focus, 'WhatsNewFinish');
   assert.ok(signOff.ui_text.includes('Thanks for using Luma.'));
   assert.ok(signOff.ui_text.includes('Finish'));
-  const replayHint = signOff.ui_text.find((line) =>
-    line.includes('Settings › System › What’s new'),
-  );
-  assert.ok(replayHint);
+  assert.ok(!signOff.ui_text.includes('OK'));
+  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
+  assert.ok(signOff.ui_text.includes(replayHint));
   const finishPrompt = await scenario('whats-new-confirm', 'right,back', guide, 32);
   assert.equal(finishPrompt.focus, 'CloseDialog');
   assert.ok(finishPrompt.ui_text.includes('Cancel'));
@@ -141,7 +142,6 @@ try {
   const backgroundsPage = 'settings,down,down,down,down,enter';
   const widgetsPage = 'settings,down,down,down,down,down,enter';
   const remoteButton = 'settings,down,down,down,down,down,down,right';
-  const systemPage = `${whatsNewRow},down,down`;
   const home = await scenario('home', 'home', ['--time', '2026-10-21T20:41:00+02:00']);
   assert.deepEqual(home.focus, { App: 'netflix' });
   assert.ok(!home.ui_text.includes('Favorites'));
@@ -650,7 +650,9 @@ try {
   assert.ok(returned.ui_text.includes('Search apps · NeTf'));
   assert.deepEqual(returned.focus, { Choice: 0 });
 
-  const quitRow = `${systemPage},down,down,down,down,down`;
+  const resetIconsRow = `${textRenderingRow},down,down`;
+  const tvInputRow = `${resetIconsRow},down`;
+  const quitRow = `${tvInputRow},down`;
   const system = await scenario('system-settings', quitRow);
   assert.ok(!system.ui_text.includes('Open Luma with'));
   assert.ok(!system.ui_text.includes('Button Mapper'));
@@ -678,15 +680,15 @@ try {
   const creditsBack = await scenario('attributions-back', `${attributionPage},down,back`);
   assert.equal(creditsBack.subpage, null);
   assert.equal(creditsBack.focus, 'Attributions');
-  const resetIcons = await scenario('reset-icon-cache', `${systemPage},down,down,down,enter`);
+  const resetIcons = await scenario('reset-icon-cache', `${resetIconsRow},enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
   assert.ok(system.ui_text.includes('Show as TV input (older webOS versions)'));
-  assert.ok(system.ui_text.includes('Show What’s New after updates'));
+  assert.ok(system.ui_text.includes('Show What’s new updates'));
   assert.ok(system.ui_text.includes('On'));
   assert.ok(system.ui_text.includes('Off'));
   // Desktop previews keep the registration in memory, so the row can be toggled safely.
-  const tvInput = await scenario('tv-input', `${systemPage},down,down,down,down,enter`);
+  const tvInput = await scenario('tv-input', `${tvInputRow},enter`);
   assert.deepEqual(tvInput.focus, { Setting: 18 });
   assert.equal(tvInput.ui_text.filter((label) => label === 'On').length, 2);
   assert.ok(!tvInput.ui_text.includes('Off'));
@@ -728,7 +730,6 @@ try {
   assert.ok(latestPreview.ui_text.includes('Check again'));
   assert.ok(latestPreview.ui_text.includes(`Current version: ${currentVersion}`));
   assert.ok(!latestPreview.ui_text.some((label) => label.startsWith('Luma v')));
-  const textRenderingRow = `${systemPage},down`;
   const textRenderingFocus = await scenario('text-rendering-focus', textRenderingRow);
   assert.deepEqual(textRenderingFocus.focus, { Setting: 7 });
   assert.equal(textRenderingFocus.subpage, null);

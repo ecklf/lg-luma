@@ -323,6 +323,11 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(settings_reply["settings"]["show_whats_new"], true);
     assert!(settings_reply["settings"].get("whats_new").is_none());
     assert_eq!(settings_reply["labels"]["whatsNew"], "What’s new");
+    assert_eq!(
+        settings_reply["labels"]["whatsNewAutomatic"],
+        "Show What’s new updates"
+    );
+    assert_eq!(get("/icon/bell.svg", "").0, 200);
     assert_eq!(get("/api/whats-new", "").0, 401);
     assert_eq!(get("/api/whats-new/0", "").0, 401);
     let (status, _, body) = get("/api/whats-new", &cookie);
@@ -336,18 +341,22 @@ fn pairs_once_and_then_changes_settings() {
         settings.language.t("whatsNewFinishTitle")
     );
     assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
-    assert!(
-        slides[1]["credit"]
-            .as_str()
+    assert_eq!(
+        slides[1]["credit"],
+        "Thanks to Afonso Jorge Ramos for the underlying API."
+    );
+    assert_eq!(
+        slides[2]["body"],
+        crate::whats_new::SLIDES[2]
+            .localized(settings.language)
+            .body
             .unwrap()
-            .contains("Afonso Jorge Ramos")
     );
     assert!(slides[2]["image"].is_null());
-    assert!(
-        guide["replayHint"]
-            .as_str()
-            .unwrap()
-            .contains("Settings › System › What’s new")
+    assert!(slides[2]["note"].is_null());
+    assert_eq!(
+        guide["replayHint"],
+        "You can revisit this update summary in Settings › System › What’s new."
     );
     for (i, slide) in slides.iter().enumerate() {
         assert_eq!(
