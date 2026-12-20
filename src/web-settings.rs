@@ -25,6 +25,9 @@ pub struct Settings {
     pub smooth_drawer_fade: bool,
     pub reduced_motion: bool,
     pub ui_sounds: bool,
+    /// Older paired pages omit this switch. Only explicit edits may change it.
+    #[serde(default)]
+    pub show_whats_new: Option<bool>,
     pub show_date: bool,
     pub date_format: DateFormat,
     /// The greeting's name; empty greets without one.
@@ -65,6 +68,7 @@ impl Settings {
             smooth_drawer_fade: preferences.smooth_drawer_fade,
             reduced_motion: preferences.reduced_motion,
             ui_sounds: preferences.ui_sounds,
+            show_whats_new: Some(preferences.show_whats_new),
             show_date: preferences.show_date,
             date_format: preferences.date_format,
             greeting_name: preferences.greeting_name.clone(),
@@ -148,6 +152,8 @@ pub struct InputChange {
 /// Everything besides plain settings the page lists, kept current by the launcher.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
+    /// Local only: resolve bundled guide screenshots without exposing a filesystem path.
+    pub assets_root: PathBuf,
     pub backgrounds: Vec<Background>,
     pub library: Library,
     pub inputs: Vec<WebInput>,
@@ -348,6 +354,10 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("home", "webHomeKey"),
 ];
 
+pub fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
+    format!("{} ({})", language.t(button), language.t(press))
+}
+
 pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
     use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
     let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
@@ -357,10 +367,7 @@ pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)
         for &(gesture, press) in GESTURES {
             let key = format!("{button}_{gesture}");
             if valid(&key) {
-                options.push((
-                    key,
-                    format!("{} ({})", language.t(label), language.t(press)),
-                ));
+                options.push((key, switcher_label(language, label, press)));
             }
         }
     }
@@ -560,6 +567,12 @@ const LABELS: &[(&str, &str)] = &[
     ("luaSample", "luaSample"),
     ("delete", "delete"),
     ("system", "system"),
+    ("whatsNew", "whatsNew"),
+    ("whatsNewAutomatic", "whatsNewAutomatic"),
+    ("whatsNewPrevious", "whatsNewPrevious"),
+    ("whatsNewNext", "whatsNewNext"),
+    ("whatsNewFinish", "whatsNewFinish"),
+    ("whatsNewExit", "whatsNewExit"),
     ("remote", "webRemote"),
     ("clock", "clock"),
     ("clockFormat", "clockFormat"),

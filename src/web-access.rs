@@ -369,6 +369,9 @@ impl Service {
         self.language
             .store(settings.language.index(), Ordering::Relaxed);
         let mut shared = self.shared.lock().unwrap();
+        if shared.catalog.assets_root != catalog.assets_root {
+            shared.catalog.assets_root.clone_from(&catalog.assets_root);
+        }
         // A change from the page stays visible until the launcher has applied it.
         if shared.catalog.backgrounds != catalog.backgrounds {
             shared.catalog.backgrounds = catalog.backgrounds.clone();
@@ -1086,6 +1089,35 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                     &device_cookie(&device.id, key),
                     body.to_string().as_bytes(),
                 );
+            }
+            if api == "whats-new" {
+                let language = shared.settings.language;
+                drop(shared);
+                return json(stream, "200 OK", &crate::whats_new::web_guide(language));
+            }
+            if let Some(index) = api.strip_prefix("whats-new/") {
+                use crate::whats_new::{SLIDES, Visual};
+                // Resolve only a slide index, never a filename supplied by the browser.
+                let slide = index.parse::<usize>().ok().and_then(|i| SLIDES.get(i));
+                let root = shared.catalog.assets_root.clone();
+                drop(shared);
+                match slide.map(|s| &s.visual) {
+                    Some(Visual::Screenshot(path)) => {
+                        if let Ok(bytes) = std::fs::read(root.join(path)) {
+                            return response(stream, "200 OK", "image/jpeg", &bytes);
+                        }
+                    }
+                    Some(Visual::SignOff) => {
+                        return response(
+                            stream,
+                            "200 OK",
+                            "image/svg+xml",
+                            include_bytes!("../assets/ui-icons/signature.svg"),
+                        );
+                    }
+                    _ => {}
+                }
+                return refuse(stream, context, "404 Not Found", "Not found");
             }
             if let Some(id) = api.strip_prefix("thumbnail/") {
                 // Only files from the catalog; the id is never used as a path.
@@ -2554,6 +2586,13 @@ fn save(
             "These settings are not valid. Reload the page.",
         );
     };
+    // A cached or stale page cannot re-enable automatic guides on an unrelated edit.
+    if request.target != "/api/settings?change=show_whats_new" {
+        next.show_whats_new = shared.settings.show_whats_new;
+    } else if next.show_whats_new.is_none() {
+        drop(shared);
+        return reload_required(stream, context);
+    }
     // A cached page's old boolean default must not pin an automatic clock.
     if request.target != "/api/settings?change=hour_24" {
         next.hour_24 = shared.settings.hour_24;

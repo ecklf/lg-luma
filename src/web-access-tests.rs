@@ -143,6 +143,7 @@ fn pairs_once_and_then_changes_settings() {
         thumbnail: thumbnail.clone(),
     }];
     let catalog = Catalog {
+        assets_root: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"),
         backgrounds,
         tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
         inputs: vec![crate::web_settings::WebInput {
@@ -317,6 +318,52 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(tv_status_reply["runtime"], settings_reply["runtime"]);
     assert_eq!(status, 200);
     assert!(body.contains("\"device\":\"Test phone\""));
+
+    // Replay is read-only, localized, and never exposes the TV's acknowledgement.
+    assert_eq!(settings_reply["settings"]["show_whats_new"], true);
+    assert!(settings_reply["settings"].get("whats_new").is_none());
+    assert_eq!(settings_reply["labels"]["whatsNew"], "What’s new");
+    assert_eq!(get("/api/whats-new", "").0, 401);
+    assert_eq!(get("/api/whats-new/0", "").0, 401);
+    let (status, _, body) = get("/api/whats-new", &cookie);
+    assert_eq!(status, 200);
+    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(guide["version"], crate::update::CURRENT);
+    let slides = guide["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    assert_eq!(
+        guide["finishTitle"],
+        settings.language.t("whatsNewFinishTitle")
+    );
+    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
+    assert!(
+        slides[1]["credit"]
+            .as_str()
+            .unwrap()
+            .contains("Afonso Jorge Ramos")
+    );
+    assert!(slides[2]["image"].is_null());
+    assert!(
+        guide["replayHint"]
+            .as_str()
+            .unwrap()
+            .contains("Settings › System › What’s new")
+    );
+    for (i, slide) in slides.iter().enumerate() {
+        assert_eq!(
+            slide["title"],
+            settings.language.t(crate::whats_new::SLIDES[i].title)
+        );
+        if let Some(image) = slide["image"].as_str() {
+            let (status, headers, bytes) = get(&format!("/{image}"), &cookie);
+            assert_eq!(status, 200);
+            assert!(headers.contains("Content-Type: image/"));
+            assert!(!bytes.is_empty());
+        }
+    }
+    assert_eq!(get("/api/whats-new/1", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/9999", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/../preferences.json", &cookie).0, 404);
 
     // Pictures need pairing too: a custom wallpaper can be a private photo.
     assert_eq!(get("/api/thumbnail/dunes", "").0, 401);
@@ -657,6 +704,25 @@ fn pairs_once_and_then_changes_settings() {
         service.receiver.try_recv().is_err(),
         "legacy save is a no-op"
     );
+
+    // Only an explicit, boolean opt-out may change automatic guide display.
+    let route = "/api/settings?change=show_whats_new";
+    legacy.as_object_mut().unwrap().remove("show_whats_new");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["show_whats_new"] = serde_json::json!("false");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["show_whats_new"] = serde_json::json!(false);
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected automatic guide opt-out")
+    };
+    assert_eq!(updated.show_whats_new, Some(false));
+    service.acknowledge(revision);
+    legacy["show_whats_new"] = serde_json::json!(true);
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"show_whats_new\":false"));
+    assert!(service.receiver.try_recv().is_err());
 
     // The sharing switch does not open a write path for private credentials.
     for key in ["guest_wifi_ssid", "guest_wifi_password"] {

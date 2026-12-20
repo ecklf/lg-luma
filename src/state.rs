@@ -106,6 +106,13 @@ pub enum Target {
     InstallUpdate,
     ConfirmUpdate,
     CheckUpdates,
+    WhatsNew,
+    WhatsNewAutomatic,
+    WhatsNewPage(usize),
+    WhatsNewNext(usize),
+    WhatsNewPrevious,
+    WhatsNewExit,
+    WhatsNewFinish,
     App(String),
     DockApp(String),
     Input(String),
@@ -214,6 +221,11 @@ pub struct Control {
 
 #[derive(Clone, Debug)]
 pub enum Overlay {
+    WhatsNew {
+        page: usize,
+        indicator_from: f32,
+        confirming: bool,
+    },
     UpdateConfirmation {
         version: String,
     },
@@ -679,9 +691,12 @@ impl State {
         }
         if let Some(start) = self.panel_started {
             self.dirty = true;
-            let duration = if self.overlay.is_some() { 120 } else { 150 };
-            if self.preferences.reduced_motion || start.elapsed() >= Duration::from_millis(duration)
-            {
+            let duration = match self.overlay {
+                Some(Overlay::WhatsNew { .. }) => crate::whats_new::INDICATOR_DURATION,
+                Some(_) => Duration::from_millis(120),
+                None => Duration::from_millis(150),
+            };
+            if self.preferences.reduced_motion || start.elapsed() >= duration {
                 self.panel_started = None;
             }
         }
@@ -1828,8 +1843,7 @@ impl State {
                 .map_or(Target::Sidebar(APPS_SECTION), |app| {
                     Target::App(app.id.clone())
                 }),
-            SYSTEM_SECTION if self.available_update.is_some() => Target::InstallUpdate,
-            SYSTEM_SECTION => Target::CheckUpdates,
+            SYSTEM_SECTION => Target::WhatsNew,
             REMOTE_SECTION if self.buttons.shortcut_visible() => {
                 Target::Setting(REMOTE_SHORTCUT_ROW)
             }
@@ -2152,6 +2166,15 @@ impl State {
         };
         self.pointer = false;
         self.dirty = true;
+        if let Some(Overlay::WhatsNew {
+            page,
+            confirming: false,
+            ..
+        }) = self.overlay
+        {
+            self.navigate_whats_new(page, direction);
+            return vec![];
+        }
         if self.overlay.is_none()
             && matches!(self.subpage, Some(Subpage::ShortcutEdit { .. }))
             && matches!(self.focus, Target::ShortcutMethod | Target::ShortcutIcon)
@@ -2735,6 +2758,7 @@ impl State {
                     | Target::WeatherTemperature
                     | Target::WeatherStyle
                     | Target::Attributions
+                    | Target::WhatsNew
                     | Target::GuestWifiSettings
             ) && matches!(direction, Direction::Right)
             {
@@ -2747,7 +2771,9 @@ impl State {
                 self.close_subpage();
                 return vec![];
             }
-            if matches!(self.focus, Target::Setting(_)) && matches!(direction, Direction::Right) {
+            if matches!(self.focus, Target::Setting(_) | Target::WhatsNewAutomatic)
+                && matches!(direction, Direction::Right)
+            {
                 return vec![];
             }
             if let Target::InputMode(id) = &self.focus
@@ -2761,7 +2787,7 @@ impl State {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
-            if (self.focus == Target::Setting(1)
+            if (matches!(self.focus, Target::Setting(1) | Target::WhatsNew)
                 || (self.section == CONTROL_CENTER_SECTION
                     && self.subpage.is_none()
                     && self.focus == Target::Setting(WEB_ACCESS_SETTING))
@@ -4011,6 +4037,9 @@ impl State {
         preferences.show_drawer_app_names = settings.show_drawer_app_names;
         preferences.reduced_motion = settings.reduced_motion;
         preferences.ui_sounds = settings.ui_sounds;
+        if let Some(show) = settings.show_whats_new {
+            preferences.show_whats_new = show;
+        }
         preferences.show_date = settings.show_date;
         preferences.date_format = settings.date_format;
         preferences.greeting_name = settings.greeting_name;
@@ -4240,6 +4269,12 @@ impl State {
     }
 
     pub fn activate(&mut self) -> Vec<Effect> {
+        if let Some(Overlay::WhatsNew {
+            page, confirming, ..
+        }) = self.overlay
+        {
+            return self.activate_whats_new(page, confirming);
+        }
         if self.moving.take().is_some() {
             // Order was saved at every move. A fresh OK release finishes the
             // mode and keeps the selected favorite, rather than launching it.
@@ -4478,6 +4513,11 @@ impl State {
                 );
                 self.scroll = 0.;
                 self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+            }
+            Target::WhatsNew => self.show_whats_new(0),
+            Target::WhatsNewAutomatic => {
+                self.preferences.show_whats_new = !self.preferences.show_whats_new;
+                return vec![Effect::Save];
             }
             Target::Attributions => {
                 self.subpage = Some(Subpage::Attributions);
@@ -5283,6 +5323,25 @@ impl State {
     pub fn back(&mut self) -> Vec<Effect> {
         self.pointer = false;
         self.dirty = true;
+        if let Some(Overlay::WhatsNew {
+            page, confirming, ..
+        }) = self.overlay
+        {
+            if confirming {
+                self.show_whats_new(page);
+            } else {
+                self.overlay = Some(Overlay::WhatsNew {
+                    page,
+                    indicator_from: page as f32,
+                    confirming: true,
+                });
+                self.focus = Target::CloseDialog;
+                self.hover = None;
+                self.pressed = None;
+                self.panel_started = None;
+            }
+            return vec![];
+        }
         if self.moving.take().is_some() {
             return vec![];
         }

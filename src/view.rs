@@ -731,7 +731,17 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     out
 }
 
+mod whats_new;
+
 fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
+    if let Some(Overlay::WhatsNew {
+        page,
+        indicator_from,
+        confirming,
+    }) = state.overlay
+    {
+        return whats_new::scene(state, assets, page, indicator_from, confirming);
+    }
     let mut out = Scene::new();
     if let Some((previous, start)) = &state.previous_background {
         out.image(
@@ -886,7 +896,8 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
                     starting: "guestWifiInvalid",
                 },
             ),
-            Overlay::SystemKeyboard
+            Overlay::WhatsNew { .. }
+            | Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
             | Overlay::Inputs
             | Overlay::Settings => {}
@@ -3398,7 +3409,28 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
         crate::state::REMOTE_SECTION => button_mapper(out, state, assets),
         SYSTEM_SECTION => {
             let start = out.draw.len();
-            let rect = Rect::new(640., 164.8 - s, 1120., 220.);
+            let top = 164.8 - s;
+            Row::new(
+                Target::WhatsNew,
+                Rect::new(640., top, 1120., 60.),
+                language.t("whatsNew"),
+            )
+            .icon(Some("sparkles"))
+            .chevron(true)
+            .draw(out, state, assets);
+            Row::new(
+                Target::WhatsNewAutomatic,
+                Rect::new(640., top + 72., 1120., 60.),
+                language.t("whatsNewAutomatic"),
+            )
+            .icon(Some("panels-top-left"))
+            .value(Some(language.t(if state.preferences.show_whats_new {
+                "stateOn"
+            } else {
+                "stateOff"
+            })))
+            .draw(out, state, assets);
+            let rect = Rect::new(640., top + 152., 1120., 220.);
             let title = update_title(state);
             settings_surface(out, rect, 20.);
             out.text(
@@ -3476,11 +3508,12 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     },
                     Rect::new(
                         640.,
-                        408.8
+                        rect.y
+                            + rect.h
+                            + 24.
                             + position as f32 * 72.
                             + if position > 0 { 16. } else { 0. }
-                            + if position > 3 { 16. } else { 0. }
-                            - s,
+                            + if position > 3 { 16. } else { 0. },
                         1120.,
                         60.,
                     ),
@@ -4756,13 +4789,21 @@ fn update_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
         );
         y += height + 20.;
     }
-    for (index, (target, key)) in [
-        (Target::CloseDialog, "close"),
-        (Target::ConfirmUpdate, "homeChooserUpgradeConfirm"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    confirmation_actions(
+        out,
+        state,
+        panel,
+        [
+            (Target::CloseDialog, "close"),
+            (Target::ConfirmUpdate, "homeChooserUpgradeConfirm"),
+        ],
+    );
+}
+
+fn confirmation_actions(out: &mut Scene, state: &State, panel: Rect, actions: [(Target, &str); 2]) {
+    let language = state.preferences.language;
+    let width = panel.w;
+    for (index, (target, key)) in actions.into_iter().enumerate() {
         let rect = Rect::new(
             panel.x + 32. + index as f32 * (width / 2. - 24.),
             panel.y + panel.h - 96.,

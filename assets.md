@@ -2,6 +2,9 @@
 
 - `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight SVG wallpaper:
   original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
+- `assets/whats-new/app-switcher.jpg`: author-supplied capture of Luma over ARTE, resized to
+  1120×630 for the guide. Third-party artwork and trademarks belong to their respective owners.
+  `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
 - Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.
 - Noto Sans SC: copyright 2014–2021 Adobe, SIL OFL 1.1. Source/license in `assets/fonts/`;
   `tools/font-assets.mjs` pins the Google Fonts revision and checksums. Generated regular/medium
@@ -12,7 +15,8 @@
 - Noto Sans Hebrew: copyright 2022 The Noto Project Authors, SIL OFL 1.1,
   `assets/fonts/noto-hebrew-ofl.txt`. Pinned the same way. Inter has no Hebrew; generated
   Hebrew-only regular/medium subsets (wdth pinned at 100) are renamed Luma HE.
-- Lucide interface icons: exported standalone SVG sources in `assets/ui-icons/`, ISC license
+- Lucide interface icons (including the Back symbol shared with the paired remote):
+  exported standalone SVG sources in `assets/ui-icons/`, ISC license
   bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg` and the small
   `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
   the brand marks belong to Sony/Apple. The Shield and Xbox input icons are the NVIDIA eye and Xbox logo from Simple
