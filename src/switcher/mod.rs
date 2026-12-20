@@ -1,4 +1,4 @@
-//! Experimental second surface under Luma's existing application identity.
+//! Draw over the focused launcher or create a transparent window over another app.
 mod dock;
 use crate::{
     model::{App, Input},
@@ -398,6 +398,7 @@ pub fn cold(
         &assets,
         lifecycle,
         &mut Default::default(),
+        None,
     )
 }
 
@@ -417,7 +418,7 @@ pub fn warm(
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
         renderer.transparent = true;
-        run(&window, pump, renderer, assets, lifecycle, deferred)
+        run(&window, pump, renderer, assets, lifecycle, deferred, None)
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
@@ -427,14 +428,37 @@ pub fn warm(
     }))
 }
 
-fn run(
+fn opening_exit(foreground: bool, key: Keycode, elapsed: Duration) -> bool {
+    foreground
+        && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE
+        && elapsed < Duration::from_secs(1)
+}
+
+#[test]
+fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
+    let exit = Keycode::from_i32(sdl_events::WEBOS_EXIT_KEYCODE).unwrap();
+    let early = Duration::from_millis(300);
+    assert!(opening_exit(true, exit, early));
+    assert!(!opening_exit(true, Keycode::AcBack, early));
+    assert!(!opening_exit(false, exit, early));
+    assert!(!opening_exit(true, exit, Duration::from_secs(1)));
+}
+
+pub fn run(
     window: &Window,
     pump: &mut sdl2::EventPump,
     renderer: &mut Renderer,
     assets: &view::Assets,
     lifecycle: Option<u32>,
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
+    backdrop: Option<Vec<crate::renderer::Draw>>,
 ) -> Result<Exit, String> {
+    let foreground = backdrop.is_some();
+    let mut draw = backdrop.unwrap_or_default();
+    let base = draw.len();
+    if foreground {
+        eprintln!("Luma switcher: foreground launch");
+    }
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(history());
@@ -450,7 +474,8 @@ fn run(
         dock.focus(0, true);
         dock.open_inputs();
     }
-    let mut last_input = Instant::now();
+    let started = Instant::now();
+    let mut last_input = started;
     let mut dirty = true;
     let mut pending = false;
     let (sent, completed) = mpsc::channel();
@@ -513,7 +538,8 @@ fn run(
             dock.reveal = 1. - (1. - (dock.opened.elapsed().as_secs_f32() / 0.26).min(1.)).powi(3);
             let t = (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.);
             dock.animate(t);
-            let draw = dock.scene(assets);
+            draw.truncate(base);
+            draw.extend(dock.scene(assets));
             renderer.render(&draw, w, h, None);
             if !TV
                 && t >= 1.
@@ -534,11 +560,15 @@ fn run(
         let mut action = None;
         match event {
             Event::Quit { .. } => return Ok(Exit::Quit),
-            Event::User { type_, code, .. } if Some(type_) == lifecycle => match code {
-                1 => return Ok(Exit::Launcher),
-                2 => return Ok(Exit::Quit),
-                _ => break,
-            },
+            Event::User { type_, code, .. } if Some(type_) == lifecycle => {
+                eprintln!("Luma switcher: lifecycle {code}");
+                match code {
+                    1 => return Ok(Exit::Launcher),
+                    2 => return Ok(Exit::Quit),
+                    3 if foreground => continue,
+                    _ => break,
+                }
+            }
             Event::Window { window_id, .. } if window_id != window.id() => {
                 deferred.push_back((event, false));
                 continue;
@@ -546,6 +576,18 @@ fn run(
             Event::User { .. } | Event::ControllerDeviceRemoved { .. } => {
                 deferred.push_back((event, false));
                 continue;
+            }
+            Event::Window {
+                win_event:
+                    reason @ (WindowEvent::Hidden
+                    | WindowEvent::Minimized
+                    | WindowEvent::FocusLost
+                    | WindowEvent::Close),
+                ..
+            } if foreground => {
+                eprintln!("Luma switcher: launcher {reason:?}");
+                deferred.push_back((event, false));
+                break;
             }
             Event::Window {
                 win_event: WindowEvent::Close,
@@ -568,9 +610,12 @@ fn run(
                 repeat,
                 ..
             } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
-                if repeat {
+                // webOS may deliver the opening long Back as a separate Exit
+                // to the focused launcher. Single Back must always work.
+                if repeat || opening_exit(foreground, k, started.elapsed()) {
                     continue;
                 }
+                eprintln!("Luma switcher: dismiss key {k:?}");
                 if pending || !dock.close_picker() {
                     break;
                 }

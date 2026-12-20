@@ -42,13 +42,17 @@ preference. Before rolling back to a build without overlay support, set the shor
    If Home appears instead, record whether the lifecycle relaunch included
    `lumaSwitcher` and whether the warm launch log appeared.
 
-3. Down cycles tvOS (default), Wings and Cover Flow (12 px overlap).
+3. While Luma has focus, hold Back with the shortcut enabled. Look for
+   `Luma switcher: foreground launch`. The dock should remain over the current
+   page after release. Tap Back to return to the same selection.
+
+4. Down cycles tvOS (default), Wings and Cover Flow (12 px overlap).
    Red/1, Green/2 and Yellow/3 select them directly. Left from Luma reaches
    Settings, Network and Inputs. Check pointer selection, launching, and Up
    to remove a recent app. Up on Luma opens Inputs. Back closes the picker
    first. Leave the dock idle for 20 seconds to test dismissal.
 
-4. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
+5. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
    the launcher opens and still renders and accepts input. Check an ordinary
    launch again after closing the dock. Reinstall the regular IPK to roll back.
 
@@ -61,5 +65,5 @@ of focus changes need hardware verification.
 ## Desktop
 
 Run `pnpm assets` and `cargo run --bin luma`. Press F8
-to exercise the second window. Set `LUMA_SWITCHER=1` to exercise a cold
+to exercise the second window or F9 for the focused launcher. Set `LUMA_SWITCHER=1` to exercise a cold
 start. Desktop previews use sample apps and cannot verify webOS compositing.

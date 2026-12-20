@@ -2125,28 +2125,45 @@ fn run() -> Result<(), String> {
             }
         }
         while let Some((event, controller_input)) = input_events.pop_front() {
+            let preview = match event {
+                Event::KeyDown {
+                    keycode: Some(key @ (Keycode::F8 | Keycode::F9)),
+                    repeat: false,
+                    ..
+                } if !webos => Some(key),
+                _ => None,
+            };
             let event = if !options.webos_home
                 && (matches!(event, Event::User{type_,code:3,..} if Some(type_)==lifecycle_event)
-                    || (!webos
-                        && matches!(
-                            event,
-                            Event::KeyDown {
-                                keycode: Some(Keycode::F8),
-                                repeat: false,
-                                ..
-                            }
-                        ))) {
+                    || preview.is_some())
+            {
                 press = None;
+                state.pressed = None;
                 pointer_motion.reset();
-                let result = switcher::warm(
-                    &window,
-                    &_context,
-                    &mut events,
-                    &mut renderer,
-                    &assets,
-                    lifecycle_event,
-                    &mut input_events,
-                )?;
+                let result = if focused && visible && preview != Some(Keycode::F8) {
+                    // Partial redraw transfers the last frame to the damage tracker.
+                    // Compose a complete backdrop even when scene.draw is empty.
+                    let backdrop = compose(&mut state, &assets, now).draw;
+                    switcher::run(
+                        &window,
+                        &mut events,
+                        &mut renderer,
+                        &assets,
+                        lifecycle_event,
+                        &mut input_events,
+                        Some(backdrop),
+                    )
+                } else {
+                    switcher::warm(
+                        &window,
+                        &_context,
+                        &mut events,
+                        &mut renderer,
+                        &assets,
+                        lifecycle_event,
+                        &mut input_events,
+                    )
+                }?;
                 damage_tracker = damage::Tracker::default();
                 state.dirty = true;
                 match result {
