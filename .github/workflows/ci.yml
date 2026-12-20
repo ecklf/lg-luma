@@ -82,6 +82,8 @@ jobs:
         run: pnpm test
       - name: Generate native assets
         run: pnpm assets
+      - name: Check release/no-mock gating runtime
+        run: pnpm test:release-gating
       - name: Build shared desktop preview
         run: cargo build --locked --package luma --no-default-features
       - name: Bundle shared smoke inputs

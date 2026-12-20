@@ -12,6 +12,21 @@ const temporary = await fs.mkdtemp(path.join(out, 'translations-smoke-'));
 const preferences = path.join(temporary, 'preferences.json');
 const binary = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target', 'debug/luma');
 const requests = [];
+const discoveryKeys = [
+  'jellyfinSearchingNetwork',
+  'jellyfinNoServersFound',
+  'jellyfinFoundServers',
+  'jellyfinRefreshServers',
+  'jellyfinDiscoveryFailed',
+];
+for (const key of discoveryKeys) {
+  assert.ok(messages[key], `Missing message key ${key}`);
+  for (const [language, value] of Object.entries(messages[key])) {
+    assert.ok(value && value.trim(), `Missing ${language} translation for ${key}`);
+    if (language !== 'en')
+      assert.notEqual(value, messages[key].en, `Untranslated ${language} ${key}`);
+  }
+}
 const places = {
   ca: { name: 'Viena', region: 'Viena', country: 'Àustria' },
   hu: { name: 'Bécs', region: 'Bécs', country: 'Ausztria' },
@@ -27,7 +42,21 @@ const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   requests.push({ path: url.pathname, query: Object.fromEntries(url.searchParams) });
   response.setHeader('Content-Type', 'application/json');
-  if (url.pathname === '/v1/search') {
+  if (url.pathname === '/Users/Me') {
+    response.end(
+      JSON.stringify({
+        Id: 'translation-account',
+        Name: 'Alex',
+        ServerId: 'translation-server',
+      }),
+    );
+  } else if (
+    url.pathname === '/Users/translation-account/Items/Resume' ||
+    url.pathname === '/Shows/NextUp' ||
+    url.pathname === '/Items'
+  ) {
+    response.end(JSON.stringify({ Items: [], TotalRecordCount: 0 }));
+  } else if (url.pathname === '/v1/search') {
     const place = places[url.searchParams.get('language')];
     assert.ok(place, 'Geocoding must use a supported UI language');
     response.end(
@@ -71,6 +100,8 @@ async function scenario(name, script, extra = []) {
     preferences,
     '--weather-test-server',
     origin,
+    '--jellyfin-test-server',
+    origin,
     '--script',
     script,
     '--frames',
@@ -112,15 +143,31 @@ function containsWeatherCondition(state, language) {
   );
 }
 const picker = 'settings,enter,down,enter';
-const widgetsPage = 'settings,down,down,down,down,down,enter';
+const widgetsPage = 'settings,down,down,down,down,down,down,enter';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
 const inputsPage = 'settings,down,down,down,enter';
-const backgroundsPage = 'settings,down,down,down,down,enter';
+const backgroundsPage = 'settings,down,down,down,down,down,enter';
 const manageApps = 'settings,down,down,enter,enter';
 const location = `${weatherPage},enter`;
 try {
   if (process.env.LUMA_SMOKE_SKIP_BUILD !== '1')
     await run('cargo', ['build', '--locked', '--package', 'luma']);
+  const credentials = path.join(temporary, 'credentials', 'jellyfin.json');
+  const writeConnectedCredentials = async (accountId) => {
+    await fs.mkdir(path.dirname(credentials), { recursive: true, mode: 0o700 });
+    await fs.rm(credentials, { force: true });
+    await fs.writeFile(
+      credentials,
+      JSON.stringify({
+        server_url: 'http://jellyfin.local',
+        account_id: accountId,
+        access_token: 'translation-token',
+        device_id: 'translation-device',
+      }),
+      { mode: 0o600 },
+    );
+    await fs.chmod(credentials, 0o600);
+  };
   await fs.writeFile(
     preferences,
     JSON.stringify({
@@ -128,8 +175,14 @@ try {
       reduced_motion: true,
       weather_style: 'standard',
       weather_position: { column: 4, row: 0 },
+      jellyfin_server_url: 'http://jellyfin.local',
+      jellyfin_server_name: 'Wohnzimmer',
+      jellyfin_account_id: 'translation-account',
+      jellyfin_account_name: 'Alex',
+      jellyfin_signed_out: false,
     }),
   );
+  await writeConnectedCredentials('translation-account');
   const languages = await scenario('picker-en', picker);
   assert.equal(languages.subpage, 'Language');
   for (const name of ['Català', 'English', 'Deutsch', '简体中文', 'Español', 'Português (Brasil)'])
@@ -142,6 +195,40 @@ try {
   const persisted = await scenario('de-settings', 'settings');
   assert.equal(persisted.preferences.language, 'de');
   contains(persisted, 'language', 'de');
+  contains(persisted, 'content', 'de');
+  const germanContent = await scenario('de-content', 'settings,down,down,down,down,enter,enter');
+  assert.equal(germanContent.subpage, 'Jellyfin');
+  for (const key of ['jellyfinPlaybackApp', 'jellyfinHomeRows', 'jellyfinSignOut'])
+    contains(germanContent, key, 'de');
+  const currentPreferences = JSON.parse(await fs.readFile(preferences, 'utf8'));
+  await fs.rm(path.join(temporary, 'credentials'), { recursive: true, force: true });
+  await fs.writeFile(
+    preferences,
+    JSON.stringify({
+      ...currentPreferences,
+      language: 'de',
+      jellyfin_signed_out: true,
+      jellyfin_account_id: '',
+      jellyfin_account_name: '',
+      jellyfin_server_name: 'Wohnzimmer',
+      jellyfin_server_url: '',
+    }),
+  );
+  const germanAuth = await scenario(
+    'de-jellyfin-auth',
+    'settings,down,down,down,down,enter,enter,await-jellyfin',
+  );
+  assert.equal(germanAuth.subpage, 'Jellyfin');
+  assert.equal(germanAuth.jellyfin_status, 'NotConnected');
+  for (const key of [
+    'jellyfinServerAddress',
+    'jellyfinConnect',
+    'jellyfinUsePasswordInstead',
+    'jellyfinNoServersFound',
+    'jellyfinRefreshServers',
+  ])
+    contains(germanAuth, key, 'de');
+  await fs.writeFile(preferences, JSON.stringify(currentPreferences));
 
   const chinese = await scenario(
     'zh-home',
@@ -536,5 +623,6 @@ try {
 } finally {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
+  await fs.rm(path.join(temporary, 'credentials'), { recursive: true, force: true });
   await fs.rm(temporary, { recursive: true, force: true });
 }

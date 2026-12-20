@@ -58,11 +58,11 @@ const weatherConfiguration = (name) => ({
     ? { weather_position: { column: 0, row: 1 } }
     : {}),
 });
-const widgetsPage = 'settings,down,down,down,down,down,right';
-const systemPage = 'settings,down,down,down,down,down,down,down,right';
+const widgetsPage = 'settings,down,down,down,down,down,down,right';
+const systemPage = 'settings,down,down,down,down,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
 const webPage = 'settings,down,right,enter';
-const remotePage = 'settings,down,down,down,down,down,down,right';
+const remotePage = 'settings,down,down,down,down,down,down,down,right';
 const remotePreviews = process.argv.includes('--remote');
 const remoteCaptures = [
   ['remote-setup', remotePage],

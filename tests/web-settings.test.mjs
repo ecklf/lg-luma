@@ -184,12 +184,14 @@ test('handset keeps primary controls visible and secondary actions in accessible
   assert.match(source, /element\('tv-audio'\)\.hidden = !whole/);
 });
 
-function harness(confirm = () => true) {
+function harness(confirm = () => true, respond = null) {
   const elements = new Map();
   const documentListeners = {};
   const node = () => ({
     children: [],
     listeners: {},
+    className: '',
+    textContent: '',
     attributes: {},
     dataset: {},
     style: {},
@@ -204,6 +206,7 @@ function harness(confirm = () => true) {
       this.children = children;
     },
     setAttribute(name, value) {
+      this[name] = value;
       this.attributes[name] = value;
     },
     querySelector(selector) {
@@ -228,6 +231,7 @@ function harness(confirm = () => true) {
     },
   });
   const calls = [];
+  const messages = [];
   const context = vm.createContext({
     document: {
       createElement(tag) {
@@ -266,13 +270,70 @@ function harness(confirm = () => true) {
         webAccessDisabled: 'Re-enable web access on the TV',
         tvRemote: 'Control the whole TV',
         guestWifi: 'Guest Wi-Fi',
+        content: 'Content',
+        contentDirectPlay: 'Direct play',
+        contentAppOnly: 'App only',
+        jellyfin: 'Jellyfin',
+        connected: 'Connected',
+        jellyfinNotConnected: 'Not connected',
+        jellyfinSessionExpired: 'Session expired',
+        jellyfinPlaybackApp: 'Playback app',
+        jellyfinHomeRows: 'Home rows',
+        jellyfinContinueWatching: 'Continue Watching',
+        jellyfinNextUp: 'Next Up',
+        jellyfinRecentlyAdded: 'Recently Added',
+        jellyfinSignOut: 'Sign out',
+        jellyfinNotInstalled: 'Not installed',
+        jellyfinChooseAnother: 'Not installed — choose another compatible app',
+        jellyfinNoCompatibleApp: 'No compatible app installed',
+        jellyfinConnectHint: 'Connect Jellyfin on the TV.',
+        jellyfinServerLine: 'Server: {server}',
+        jellyfinAccountLine: 'Account: {account}',
+        connectOnTv: 'Connect on TV',
+        signInOnTv: 'Sign in on TV',
+        jellyfinTvOnly: 'Sign in and server changes stay on the TV.',
+        jellyfinSignOutConfirm: 'Sign out of Jellyfin on the TV?',
+        jellyfinStale: 'Jellyfin settings changed on the TV. Refreshed.',
+        jellyfinSignedOut: 'Signed out of Jellyfin on the TV',
       },
       settings: { web_access: true, tv_remote: false, guest_wifi: false },
+      content: {
+        epoch: 'boot-1',
+        revision: 4,
+        status: 'connected',
+        serverName: 'Media',
+        accountName: 'Alex',
+        playbackApp: 'org.litefin.app',
+        playbackMissing: false,
+        playbackApps: [
+          {
+            id: 'org.litefin.app',
+            name: 'Litefin',
+            handoff: 'item',
+            handoffLabel: 'Opens selected item',
+            capability: 'direct_play',
+            capabilityLabel: 'Direct play',
+            label: 'Litefin — Opens selected item',
+          },
+          {
+            id: 'org.jellyfin.webos',
+            name: 'Jellyfin for webOS',
+            handoff: 'app_only',
+            handoffLabel: 'Opens app only (no item handoff)',
+            capability: 'app_only',
+            capabilityLabel: 'App only',
+            label: 'Jellyfin for webOS — Opens app only (no item handoff)',
+          },
+        ],
+        homeRows: { continueWatching: true, nextUp: true, recentlyAdded: true },
+      },
       tvRemote: 'ready',
     },
-    strings: {},
+    strings: { saved: 'Saved on your TV', saving: 'Saving…' },
     queue: Promise.resolve(),
-    message() {},
+    message(text, error = false) {
+      messages.push({ text, error });
+    },
     apply(result) {
       context.state = result;
     },
@@ -287,19 +348,43 @@ function harness(confirm = () => true) {
     startPairing() {
       context.state = undefined;
     },
-    call: async (route, settings) => {
-      calls.push({ route, settings });
-      return { labels: context.state.labels, settings };
+    call: async (route, body) => {
+      calls.push({ route, body, settings: body });
+      if (respond) return respond(route, body, context);
+      const result = {
+        labels: context.state.labels,
+        strings: context.strings,
+        settings: route.startsWith('api/settings') ? body : context.state.settings,
+        content: context.state.content,
+        device: 'Phone',
+      };
+      return result;
     },
   });
+  vm.runInContext('globalThis.PairingNeeded = class PairingNeeded extends Error {};', context);
   vm.runInContext(
     between('function create(', 'function pickerRow(') +
+      between('function switchControl(', 'function gradientRow(') +
       between('function controlCenterSection(', 'let tvInputAsked') +
+      between('/* ---------- Content ---------- */', 'function group(') +
       between('function group(', '// Build only the current tab.') +
       between('function change(key,', '/* ---------- Pairing ---------- */'),
     context,
   );
-  return { context, calls, elements, documentListeners };
+  return { context, calls, elements, messages, documentListeners };
+}
+
+function texts(node, out = []) {
+  if (node?.textContent) out.push(node.textContent);
+  for (const child of node?.children ?? []) texts(child, out);
+  return out;
+}
+
+function find(node, predicate, out = []) {
+  if (!node) return out;
+  if (predicate(node)) out.push(node);
+  for (const child of node?.children ?? []) find(child, predicate, out);
+  return out;
 }
 
 test('configuration choices use native selects and preserve typed values', () => {
@@ -598,6 +683,7 @@ test('one Add picker lists missing widgets and commits the typed widget only on 
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     {
       route: 'api/widgets',
+      body: { action: 'add', widget: { extra_weather: 0 }, column: 1, row: 0 },
       settings: { action: 'add', widget: { extra_weather: 0 }, column: 1, row: 0 },
     },
   ]);
@@ -1409,6 +1495,484 @@ test('ordinary settings retain their existing route', async () => {
   vm.runInContext("change('show_seconds', true)", context);
   await context.queue;
   assert.equal(calls[0].route, 'api/settings');
+});
+
+test('Content panel shows read-only Jellyfin status and connected controls', async () => {
+  const { context } = harness();
+  const groups = vm.runInContext('contentSection()', context);
+  const copy = groups.flatMap((item) => texts(item));
+  assert.ok(copy.includes('Connected'));
+  assert.ok(copy.includes('Media') || copy.some((line) => line.includes('Media')));
+  assert.ok(copy.includes('Account: Alex'));
+  assert.ok(copy.includes('Playback app'));
+  assert.ok(copy.includes('Home rows'));
+  assert.ok(copy.includes('Continue Watching'));
+  assert.ok(copy.includes('Next Up'));
+  assert.ok(copy.includes('Recently Added'));
+  assert.ok(copy.includes('Sign out'));
+  const switches = groups.flatMap((item) => find(item, (node) => node.type === 'checkbox'));
+  assert.equal(switches.length, 3);
+  const playbacks = groups.flatMap((item) =>
+    find(item, (node) => node.name === 'jellyfin-playback'),
+  );
+  assert.equal(playbacks.length, 1);
+  assert.ok(copy.includes('Direct play'));
+  const direct = groups.flatMap((item) =>
+    find(item, (node) => node.className === 'capability-chip direct'),
+  );
+  assert.equal(direct.length, 1);
+  assert.equal(direct[0].textContent, 'Direct play');
+
+  context.state.content = {
+    ...context.state.content,
+    playbackApp: 'org.jellyfin.webos',
+  };
+  const appOnlyGroups = vm.runInContext('contentSection()', context);
+  const appOnlyCopy = appOnlyGroups.flatMap((item) => texts(item));
+  assert.ok(appOnlyCopy.includes('App only'));
+  const appOnly = appOnlyGroups.flatMap((item) =>
+    find(item, (node) => node.className === 'capability-chip app-only'),
+  );
+  assert.equal(appOnly.length, 1);
+  assert.equal(appOnly[0].textContent, 'App only');
+  const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
+  assert.match(css, /\.capability-row\s*\{[^}]*margin-top:\s*6px/);
+  const directCss = css.match(/\.capability-chip\.direct\s*\{([^}]*)\}/)[1];
+  const appOnlyCss = css.match(/\.capability-chip\.app-only\s*\{([^}]*)\}/)[1];
+  assert.match(directCss, /background:\s*#255b9e/);
+  assert.match(directCss, /color:\s*#fff/);
+  assert.match(appOnlyCss, /color:\s*rgba\(213,\s*220,\s*232,\s*0\.78\)/);
+  const channel = (value) => {
+    const normalized = value / 255;
+    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  const contrast = (a, b) => {
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  assert.ok(
+    contrast([255, 255, 255], [0x25, 0x5b, 0x9e]) >= 4.5,
+    'Direct play chip needs readable white-on-blue contrast',
+  );
+  const blendedAppOnly = [213, 220, 232].map((value, index) =>
+    Math.round(value * 0.78 + [28, 35, 45][index] * 0.22),
+  );
+  assert.ok(
+    contrast(blendedAppOnly, [28, 35, 45]) >= 4.5,
+    'App only chip needs readable contrast on the dark panel',
+  );
+});
+
+test('Content panel directs unconfigured and expired sessions to the TV', () => {
+  for (const [status, guide] of [
+    ['not_connected', 'Connect on TV'],
+    ['session_expired', 'Sign in on TV'],
+  ]) {
+    const { context } = harness();
+    context.state.content = { ...context.state.content, status };
+    const groups = vm.runInContext('contentSection()', context);
+    const copy = groups.flatMap((item) => texts(item));
+    assert.ok(copy.includes(guide));
+    assert.ok(copy.includes('Sign in and server changes stay on the TV.'));
+    assert.equal(
+      groups.flatMap((item) => find(item, (node) => node.type === 'checkbox')).length,
+      0,
+    );
+    assert.equal(groups.flatMap((item) => find(item, (node) => node.type === 'button')).length, 0);
+  }
+});
+
+test('Content panel guides a missing saved playback default to another compatible app', () => {
+  const { context } = harness();
+  context.state.content = {
+    ...context.state.content,
+    playbackApp: 'org.example.missing',
+    playbackMissing: true,
+  };
+  const groups = vm.runInContext('contentSection()', context);
+  const copy = groups.flatMap((item) => texts(item));
+  assert.ok(copy.includes('Not installed — choose another compatible app'));
+});
+
+test('Content panel uses its dedicated routes with revision, not api/settings', async () => {
+  const { context, calls } = harness();
+  vm.runInContext("changeJellyfinPlayback('org.jellyfin.webos')", context);
+  await context.queue;
+  assert.equal(calls[0].route, 'api/content/jellyfin/playback');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), {
+    appId: 'org.jellyfin.webos',
+    revision: 4,
+  });
+
+  vm.runInContext(
+    'changeJellyfinHomeRows({ continueWatching: true, nextUp: false, recentlyAdded: true })',
+    context,
+  );
+  await context.queue;
+  assert.equal(calls[1].route, 'api/content/jellyfin/home-rows');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)), {
+    continueWatching: true,
+    nextUp: false,
+    recentlyAdded: true,
+    revision: 4,
+  });
+  assert.ok(calls.every((call) => !call.route.startsWith('api/settings')));
+
+  const content = between('function contentSection(', 'function group(');
+  assert.doesNotMatch(content, /toggleRow\(/);
+  assert.match(content, /switchControl\(/);
+  const tabs = source.slice(
+    source.indexOf('function sections()'),
+    source.indexOf('function fitTabs()'),
+  );
+  assert.match(tabs, /content: contentSection,\s+background:/);
+  assert.ok(
+    tabs.indexOf('inputs:') === -1 ||
+      tabs.indexOf('inputs:') < tabs.indexOf('content: contentSection,'),
+  );
+  for (const literal of ['Connect on TV', 'Sign in on TV', 'Content']) {
+    assert.ok(!source.includes(`'${literal}'`), `raw UI literal: ${literal}`);
+  }
+});
+
+test('Content rewrite handles stale 409 by applying the refreshed content', async () => {
+  const { context, messages } = harness(
+    () => true,
+    () => {
+      const error = new Error('changed');
+      error.status = 409;
+      error.result = {
+        labels: context.state.labels,
+        strings: context.strings,
+        settings: context.state.settings,
+        content: {
+          ...context.state.content,
+          revision: 9,
+          homeRows: { ...context.state.content.homeRows, nextUp: false },
+        },
+        device: 'Phone',
+      };
+      return Promise.reject(error);
+    },
+  );
+  vm.runInContext(
+    'changeJellyfinHomeRows({ continueWatching: true, nextUp: false, recentlyAdded: true })',
+    context,
+  );
+  await context.queue;
+  assert.equal(context.state.content.revision, 9);
+  assert.equal(context.state.content.homeRows.nextUp, false);
+  assert.deepEqual(messages.at(-1), {
+    text: 'Jellyfin settings changed on the TV. Refreshed.',
+    error: true,
+  });
+});
+
+test('Content rewrite ignores a stale 409 snapshot older than the current revision', async () => {
+  const { context, messages } = harness(
+    () => true,
+    () => {
+      const error = new Error('changed');
+      error.status = 409;
+      error.result = {
+        labels: context.state.labels,
+        strings: context.strings,
+        settings: context.state.settings,
+        content: {
+          ...context.state.content,
+          revision: 3,
+          homeRows: { ...context.state.content.homeRows, nextUp: false },
+        },
+        device: 'Phone',
+      };
+      return Promise.reject(error);
+    },
+  );
+  vm.runInContext(
+    'changeJellyfinHomeRows({ continueWatching: true, nextUp: false, recentlyAdded: true })',
+    context,
+  );
+  await context.queue;
+  assert.equal(context.state.content.revision, 4);
+  assert.equal(context.state.content.homeRows.nextUp, true);
+  assert.deepEqual(messages.at(-1), {
+    text: 'Jellyfin settings changed on the TV. Refreshed.',
+    error: true,
+  });
+});
+
+test('Sign out asks for browser confirmation and posts idempotently', async () => {
+  // Cancel keeps the session and sends nothing.
+  const cancelled = harness(() => false);
+  let groups = vm.runInContext('contentSection()', cancelled.context);
+  let button = groups.flatMap((item) =>
+    find(item, (node) => node.type === 'button' && node.className.includes('danger')),
+  )[0];
+  button.listeners.click();
+  await cancelled.context.queue;
+  assert.equal(cancelled.calls.length, 0);
+
+  let asked = null;
+  const confirmed = harness((text) => {
+    asked = text;
+    return true;
+  });
+  groups = vm.runInContext('contentSection()', confirmed.context);
+  button = groups.flatMap((item) =>
+    find(item, (node) => node.type === 'button' && node.className.includes('danger')),
+  )[0];
+  button.listeners.click();
+  await confirmed.context.queue;
+  assert.equal(asked, 'Sign out of Jellyfin on the TV?');
+  assert.equal(confirmed.calls[0].route, 'api/content/jellyfin/signout');
+  assert.deepEqual(JSON.parse(JSON.stringify(confirmed.calls[0].body)), {});
+  assert.deepEqual(confirmed.messages.at(-1), {
+    text: 'Signed out of Jellyfin on the TV',
+    error: false,
+  });
+});
+
+test('queued Content mutations use the latest revision', async () => {
+  const { context, calls } = harness(
+    () => true,
+    (route, body, context) => ({
+      ...context.state,
+      content: { ...context.state.content, revision: context.state.content.revision + 1 },
+    }),
+  );
+  vm.runInContext(
+    "changeJellyfinPlayback('org.jellyfin.webos'); changeJellyfinPlayback('org.litefin.app');",
+    context,
+  );
+  await context.queue;
+  assert.deepEqual(
+    calls.map((call) => call.route),
+    ['api/content/jellyfin/playback', 'api/content/jellyfin/playback'],
+  );
+  assert.equal(calls[0].body.revision, 4);
+  assert.equal(calls[1].body.revision, 5);
+});
+
+test('queued Content row edits merge against the latest row flags', async () => {
+  const { context, calls } = harness(
+    () => true,
+    (route, body, context) => ({
+      ...context.state,
+      content: {
+        ...context.state.content,
+        revision: context.state.content.revision + 1,
+        homeRows: {
+          continueWatching: body.continueWatching,
+          nextUp: body.nextUp,
+          recentlyAdded: body.recentlyAdded,
+        },
+      },
+    }),
+  );
+  vm.runInContext(
+    'changeJellyfinHomeRows({ nextUp: false }); changeJellyfinHomeRows({ recentlyAdded: false });',
+    context,
+  );
+  await context.queue;
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    { ...calls[0].body },
+    {
+      continueWatching: true,
+      nextUp: false,
+      recentlyAdded: true,
+      revision: 4,
+    },
+  );
+  assert.deepEqual(
+    { ...calls[1].body },
+    {
+      continueWatching: true,
+      nextUp: false,
+      recentlyAdded: false,
+      revision: 5,
+    },
+  );
+});
+
+test('Content pending mutations disable controls until the TV answers', async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let asked = 0;
+  const { context } = harness(
+    () => {
+      asked += 1;
+      return true;
+    },
+    async (route, _body, context) => {
+      if (route === 'api/content/jellyfin/playback') await gate;
+      return {
+        ...context.state,
+        content: { ...context.state.content, revision: 5 },
+      };
+    },
+  );
+  vm.runInContext("changeJellyfinPlayback('org.jellyfin.webos')", context);
+  await Promise.resolve();
+  let groups = vm.runInContext('contentSection()', context);
+  const controls = groups.flatMap((item) =>
+    find(item, (node) => ['checkbox', 'radio', 'button'].includes(node.type)),
+  );
+  assert.ok(controls.length > 0);
+  assert.ok(controls.every((control) => control.disabled === true));
+  const danger = groups.flatMap((item) =>
+    find(item, (node) => node.type === 'button' && node.className.includes('danger')),
+  )[0];
+  assert.equal(danger.disabled, true);
+  danger.listeners.click();
+  assert.equal(asked, 0, 'disabled sign-out is guarded while another mutation is pending');
+  release();
+  await context.queue;
+  groups = vm.runInContext('contentSection()', context);
+  const enabled = groups.flatMap((item) =>
+    find(item, (node) => ['checkbox', 'radio', 'button'].includes(node.type)),
+  );
+  assert.ok(enabled.every((control) => !control.disabled));
+});
+
+test('Sign out failure reports an error, reloads connected state, and allows retry', async () => {
+  let attempts = 0;
+  const { context, calls, messages } = harness(
+    () => true,
+    async (route, _body, context) => {
+      if (route === 'api/content/jellyfin/signout') {
+        attempts += 1;
+        if (attempts === 1) {
+          const error = new Error('Sign-out failed. Try again.');
+          error.status = 503;
+          error.result = { error: error.message };
+          throw error;
+        }
+        return {
+          ...context.state,
+          content: {
+            ...context.state.content,
+            revision: 6,
+            status: 'not_connected',
+            accountName: '',
+            playbackApp: '',
+            playbackMissing: false,
+            playbackApps: [],
+          },
+        };
+      }
+      return {
+        ...context.state,
+        device: 'Phone',
+      };
+    },
+  );
+  let groups = vm.runInContext('contentSection()', context);
+  let button = groups.flatMap((item) =>
+    find(item, (node) => node.type === 'button' && node.className.includes('danger')),
+  )[0];
+  let reloads = 0;
+  context.load = () => {
+    reloads += 1;
+  };
+  button.listeners.click();
+  await context.queue;
+  assert.equal(attempts, 1);
+  assert.equal(reloads, 1);
+  assert.equal(calls[0].route, 'api/content/jellyfin/signout');
+  assert.equal(context.state.content.status, 'connected');
+  assert.ok(messages.some((entry) => entry.text === 'Sign-out failed. Try again.' && entry.error));
+  assert.ok(messages.every((entry) => entry.text !== 'Signed out of Jellyfin on the TV'));
+
+  groups = vm.runInContext('contentSection()', context);
+  button = groups.flatMap((item) =>
+    find(item, (node) => node.type === 'button' && node.className.includes('danger')),
+  )[0];
+  button.listeners.click();
+  await context.queue;
+  assert.equal(attempts, 2);
+  assert.equal(context.state.content.status, 'not_connected');
+  assert.deepEqual(messages.at(-1), {
+    text: 'Signed out of Jellyfin on the TV',
+    error: false,
+  });
+  const copy = vm.runInContext('contentSection()', context).flatMap((item) => texts(item));
+  assert.ok(copy.includes('Connect on TV'));
+  assert.equal(
+    vm
+      .runInContext('contentSection()', context)
+      .flatMap((item) => find(item, (node) => node.type === 'button')).length,
+    0,
+  );
+});
+
+test('Content polling ignores listings with an older revision in the same boot epoch', () => {
+  const start = source.indexOf("if (tab === 'system'");
+  const end = source.indexOf('} else if (remoteOpen)', start);
+  const poll = source.slice(start, end);
+  assert.match(poll, /tab === 'content'/);
+  assert.match(poll, /contentIsOlder\(result\.content, state\.content\)/);
+  assert.match(source, /candidate\.epoch === current\.epoch/);
+  assert.match(poll, /apply\(result\)/);
+});
+
+test('Content revision tracking resets when the TV restarts with a new epoch', () => {
+  const { context } = harness();
+  const older = vm.runInContext(
+    "contentIsOlder({ epoch: 'boot-2', revision: 1 }, { epoch: 'boot-1', revision: 9 })",
+    context,
+  );
+  const sameBoot = vm.runInContext(
+    "contentIsOlder({ epoch: 'boot-1', revision: 1 }, { epoch: 'boot-1', revision: 9 })",
+    context,
+  );
+  const newer = vm.runInContext(
+    "contentIsOlder({ epoch: 'boot-1', revision: 10 }, { epoch: 'boot-1', revision: 9 })",
+    context,
+  );
+  assert.equal(older, false);
+  assert.equal(sameBoot, true);
+  assert.equal(newer, false);
+});
+
+test('Content 409 applies a lower revision from a restarted TV epoch', async () => {
+  const { context, messages } = harness(
+    () => true,
+    () => {
+      const error = new Error('changed');
+      error.status = 409;
+      error.result = {
+        labels: context.state.labels,
+        strings: context.strings,
+        settings: context.state.settings,
+        content: {
+          ...context.state.content,
+          epoch: 'boot-2',
+          revision: 1,
+          homeRows: { ...context.state.content.homeRows, nextUp: false },
+        },
+        device: 'Phone',
+      };
+      return Promise.reject(error);
+    },
+  );
+  context.state.content.epoch = 'boot-1';
+  context.state.content.revision = 9;
+  vm.runInContext(
+    'changeJellyfinHomeRows({ continueWatching: true, nextUp: false, recentlyAdded: true })',
+    context,
+  );
+  await context.queue;
+  assert.equal(context.state.content.epoch, 'boot-2');
+  assert.equal(context.state.content.revision, 1);
+  assert.equal(context.state.content.homeRows.nextUp, false);
+  assert.deepEqual(messages.at(-1), {
+    text: 'Jellyfin settings changed on the TV. Refreshed.',
+    error: true,
+  });
 });
 
 test('paired Remote shortcuts load lazily, block busy changes and allow recovery', async () => {
