@@ -95,25 +95,26 @@ woff2, Python/fontTools, CMake and Git. Linux includes Mesa and Xvfb. Supported 
 Apple Silicon macOS and ARM64/x86-64 Linux. Without Nix, supply those tools and Rust 1.89+,
 including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation is needed.
 
-| Command                   | Purpose                                                    |
-| ------------------------- | ---------------------------------------------------------- |
-| `pnpm dev [--options]`    | Run the desktop preview                                    |
-| `pnpm assets`             | Prepare fonts, vector artwork and raster backgrounds       |
-| `pnpm screenshots`        | Capture native Home, Apps, General and Inputs into `docs/` |
-| `pnpm assets:vector`      | Recompile bundled SVG icon/logo meshes                     |
-| `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed         |
-| `pnpm sdk`                | Download/relocate a pinned host webOS SDK                  |
-| `pnpm runtime`            | Prepare checksum-pinned SDL-webOS                          |
-| `pnpm build`              | Release ARM cross-build using the webOS SDK                |
-| `pnpm run package`        | Assets, cross-build, IPK verification and Homebrew feed    |
-| `pnpm deploy --device tv` | Build/install/launch through an ares device profile        |
-| `pnpm check`              | Oxlint and workspace Clippy, without executing tests       |
-| `pnpm format:check`       | Rust and tooling/document formatting checks                |
-| `pnpm test`               | Release-tooling and Rust workspace unit tests              |
-| `pnpm test:icons`         | Mocked runtime icon reads and bundled vector checks        |
-| `pnpm test:smoke`         | Desktop rendering, mocked weather and localization checks  |
-| `pnpm changeset`          | Add a release note and requested version bump to a PR      |
-| `pnpm version:check`      | Check synchronized app release versions                    |
+| Command                   | Purpose                                                         |
+| ------------------------- | --------------------------------------------------------------- |
+| `pnpm dev [--options]`    | Run the desktop preview                                         |
+| `pnpm assets`             | Prepare fonts, vector artwork and raster backgrounds            |
+| `pnpm screenshots`        | Capture native Home, Apps, General and Inputs into `docs/`      |
+| `pnpm assets:vector`      | Recompile bundled SVG icon/logo meshes                          |
+| `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed              |
+| `pnpm sdk`                | Download/relocate a pinned host webOS SDK                       |
+| `pnpm runtime`            | Prepare checksum-pinned SDL-webOS                               |
+| `pnpm build`              | Release ARM cross-build using the webOS SDK                     |
+| `pnpm run package`        | Assets, cross-build, IPK verification and Homebrew feed         |
+| `pnpm package:switcher`   | Experimental [single-IPK switcher](docs/integrated-switcher.md) |
+| `pnpm deploy --device tv` | Build/install/launch through an ares device profile             |
+| `pnpm check`              | Oxlint and workspace Clippy, without executing tests            |
+| `pnpm format:check`       | Rust and tooling/document formatting checks                     |
+| `pnpm test`               | Release-tooling and Rust workspace unit tests                   |
+| `pnpm test:icons`         | Mocked runtime icon reads and bundled vector checks             |
+| `pnpm test:smoke`         | Desktop rendering, mocked weather and localization checks       |
+| `pnpm changeset`          | Add a release note and requested version bump to a PR           |
+| `pnpm version:check`      | Check synchronized app release versions                         |
 
 For TV builds, run `pnpm sdk` once per checkout. `nix develop` exports `WEBOS_NDK` when it
 finds the local compiler. The build also checks `.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot`

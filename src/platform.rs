@@ -174,6 +174,8 @@ pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'st
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
+    #[cfg(feature = "switcher")]
+    Switcher,
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
     /// Exit.
@@ -193,6 +195,8 @@ impl Lifecycle {
             .or_else(|| reply.get("message"))
             .and_then(Value::as_str)?;
         match name {
+            #[cfg(feature = "switcher")]
+            "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher),
             "relaunch" => Some(Self::Relaunch),
             "close" => Some(Self::Close),
             _ => None,
@@ -881,7 +885,7 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
-fn call(uri: &str, payload: Value) -> Result<Value, String> {
+pub(crate) fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
         .map_err(|error| {
@@ -1166,7 +1170,7 @@ fn tv_clock() -> Option<bool> {
     clock
 }
 
-fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
+pub(crate) fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, payload) = command.request()?;
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
@@ -1198,6 +1202,23 @@ fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), 
             Some(format!("Inputs could not be refreshed: {error}")),
         )),
     }
+}
+
+#[cfg(feature = "switcher")]
+pub fn switcher_inputs() -> Result<Vec<Input>, String> {
+    input_inventory(&mut usb::Storage::default())
+}
+
+#[cfg(feature = "switcher")]
+pub fn switcher_switch(input: &Input) -> Result<(), String> {
+    if input.is_usb_storage() {
+        return usb::launch(&input.id);
+    }
+    call(
+        "luna://com.webos.applicationManager/launch",
+        json!({"id":input.id}),
+    )
+    .map(drop)
 }
 
 fn input_inventory(storage: &mut usb::Storage) -> Result<Vec<Input>, String> {

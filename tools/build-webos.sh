@@ -44,4 +44,8 @@ export PKG_CONFIG_PATH=
 # so pkg-config must not prepend the target sysroot to those build-host paths.
 export PKG_CONFIG_SYSROOT_DIR=/
 export PKG_CONFIG_LIBDIR="$ROOT/.build/sdl-webos/pkgconfig"
-exec cargo build --locked --manifest-path "$ROOT/Cargo.toml" --package luma --package luma-tv-helper --target armv7-unknown-linux-gnueabi --features webos --release
+features=webos
+if [ "${LUMA_SWITCHER:-}" = 1 ]; then
+  features=webos,switcher
+fi
+exec cargo build --locked --manifest-path "$ROOT/Cargo.toml" --package luma --package luma-tv-helper --target armv7-unknown-linux-gnueabi --features "$features" --release

@@ -130,7 +130,13 @@ impl Assets {
     }
 
     /// One line in `width`: shrink down to `min` px, then cut with an ellipsis.
-    fn fit_line(&self, value: &str, style: TextStyle, width: f32, min: f32) -> (String, TextStyle) {
+    pub(crate) fn fit_line(
+        &self,
+        value: &str,
+        style: TextStyle,
+        width: f32,
+        min: f32,
+    ) -> (String, TextStyle) {
         let mut style = self.fit_text(value, style, width);
         if style.size >= min {
             return (value.into(), style);
@@ -212,7 +218,7 @@ impl Scene {
             c(0x24282d, 1.),
         ));
     }
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             draw: Vec::new(),
             controls: Vec::new(),
@@ -267,6 +273,8 @@ impl Scene {
                 Draw::Clip(Some(rect)) => flip(rect),
                 // Edge fades are vertical only.
                 Draw::Clip(None) | Draw::EdgeFade(_) => {}
+                #[cfg(feature = "switcher")]
+                Draw::Perspective(_) => {}
             }
         }
         for (index, control) in self.controls.iter_mut().enumerate() {
@@ -343,7 +351,7 @@ impl Scene {
             }
         }
     }
-    fn fade(&mut self, from: usize, alpha: f32, brightness: f32) {
+    pub(crate) fn fade(&mut self, from: usize, alpha: f32, brightness: f32) {
         for draw in &mut self.draw[from..] {
             let apply = |color: &mut Color| {
                 for channel in &mut color[..3] {
@@ -372,6 +380,8 @@ impl Scene {
                     );
                 }
                 Draw::Clip(_) | Draw::EdgeFade(_) => {}
+                #[cfg(feature = "switcher")]
+                Draw::Perspective(_) => {}
             }
         }
     }
@@ -1418,7 +1428,7 @@ pub fn app_sheet(state: &State, assets: &Assets, apps: &[&App]) -> Scene {
     out
 }
 
-fn app_face(
+pub(crate) fn app_face(
     out: &mut Scene,
     assets: &Assets,
     app: &App,

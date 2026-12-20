@@ -37,6 +37,8 @@ mod scroll_preview;
 mod sdl_events;
 mod state;
 mod storage;
+#[cfg(feature = "switcher")]
+mod switcher;
 mod text_input;
 mod text_rendering;
 #[path = "tile-editor.rs"]
@@ -83,6 +85,8 @@ use time::OffsetDateTime;
 
 #[derive(Default)]
 struct Options {
+    #[cfg(feature = "switcher")]
+    switcher: bool,
     market_test_server: Option<String>,
     webos_home: bool,
     /// SAM preload launches must stay in the background until an ordinary Home launch.
@@ -111,6 +115,12 @@ impl Options {
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(platform::is_home_id)
         }) || platform::runs_as_lg_home();
+        #[cfg(feature = "switcher")]
+        {
+            self.switcher = !self.webos_home
+                && metadata.get("preload").is_none()
+                && switcher::requested(metadata);
+        }
         self.preload = self
             .webos_home
             .then(|| metadata.get("preload").and_then(serde_json::Value::as_str))
@@ -1046,6 +1056,8 @@ fn lifecycle_sender(
         let code = match lifecycle {
             platform::Lifecycle::Relaunch => 1,
             platform::Lifecycle::Close => 2,
+            #[cfg(feature = "switcher")]
+            platform::Lifecycle::Switcher => 3,
         };
         let _ = sender.push_event(Event::User {
             timestamp: 0,
@@ -1162,6 +1174,16 @@ fn run() -> Result<(), String> {
         None if webos => platform::install_dir()?.join("assets"),
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".build/assets"),
     };
+    #[cfg(feature = "switcher")]
+    if options.switcher || (!webos && std::env::var("LUMA_SWITCHER").as_deref() == Ok("1")) {
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        let lifecycle = ordinary_event;
+        #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+        let lifecycle = None;
+        if switcher::cold(&sdl, &mut events, &root, lifecycle)? != switcher::Exit::Launcher {
+            return Ok(());
+        }
+    }
     let assets = view::Assets::load(root, webos)?;
     startup_stage("asset metadata");
     let default_preferences = options
@@ -2219,6 +2241,54 @@ fn run() -> Result<(), String> {
             }
         }
         while let Some((event, controller_input)) = input_events.pop_front() {
+            #[cfg(feature = "switcher")]
+            let event = if !options.webos_home
+                && (matches!(event, Event::User{type_,code:3,..} if Some(type_)==lifecycle_event)
+                    || (!webos
+                        && matches!(
+                            event,
+                            Event::KeyDown {
+                                keycode: Some(Keycode::F8),
+                                repeat: false,
+                                ..
+                            }
+                        ))) {
+                press = None;
+                back_button.cancel();
+                pointer_motion.reset();
+                let result = switcher::warm(
+                    &window,
+                    &_context,
+                    &mut events,
+                    &mut renderer,
+                    &assets,
+                    lifecycle_event,
+                    &mut input_events,
+                )?;
+                damage_tracker = damage::Tracker::default();
+                state.dirty = true;
+                match result {
+                    switcher::Exit::Quit => Event::Quit { timestamp: 0 },
+                    switcher::Exit::Dismiss => continue,
+                    switcher::Exit::Launcher => {
+                        if let Some(type_) = lifecycle_event {
+                            Event::User {
+                                timestamp: 0,
+                                window_id: 0,
+                                type_,
+                                code: 1,
+                                data1: std::ptr::null_mut(),
+                                data2: std::ptr::null_mut(),
+                            }
+                        } else {
+                            state.return_home();
+                            continue;
+                        }
+                    }
+                }
+            } else {
+                event
+            };
             if controller_input && !(focused && visible) {
                 continue;
             }
@@ -2316,7 +2386,7 @@ fn run() -> Result<(), String> {
             match event {
                 Event::Quit { .. } => running = false,
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
-                    if code == 1 {
+                    if code == 1 || (code == 3 && options.webos_home) {
                         press = None;
                         back_button.cancel();
                         pending = state.return_home();
