@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "cargo run --locked --",
     "build": "sh tools/build-webos.sh",
-    "package:switcher": "pnpm assets && sh tools/switcher-sdl.sh && LUMA_SWITCHER=1 pnpm build && WEBOS_NATIVE_LIBS=.build/native-overlay/lib node tools/package.mjs",
+    "package:switcher": "pnpm run package",
     "package": "pnpm assets && pnpm build && node tools/package.mjs && node tools/repository.mjs",
     "deploy": "pnpm run package && node tools/deploy.mjs",
     "test": "pnpm test:release && pnpm test:home && pnpm test:icons && pnpm test:wallpapers && pnpm test:tiles && pnpm test:web && cargo test --locked --workspace --all-features",

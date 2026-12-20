@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { prepareWebosRuntime, verifyWebosSdl } from './webos-runtime.mjs';
+import { verifyWebosSdl } from './webos-runtime.mjs';
 import { normalizeAndVerifyPackage, validMesh } from './ipk.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -142,8 +142,10 @@ if (process.env.WEBOS_NATIVE_LIBS) {
 }
 const sdlName = 'libSDL2-2.0.so.0';
 if (!(await fs.readdir(path.join(stage, 'lib'))).includes(sdlName)) {
-  const runtime = await prepareWebosRuntime();
-  await copyLibrary(path.join(runtime, 'lib'), sdlName);
+  await copyLibrary(path.join(root, '.build/native-overlay/lib'), sdlName);
+}
+if (!(await fs.readFile(path.join(stage, 'lib', sdlName))).includes('SDL_WEBOS_WINDOW_TYPE')) {
+  throw new Error('SDL-webOS must support overlay windows. Run pnpm build.');
 }
 await fs.cp(path.join(root, 'assets/licenses'), path.join(stage, 'licenses'), { recursive: true });
 await fs.writeFile(path.join(stage, 'appinfo.json'), `${JSON.stringify(manifest, null, 2)}\n`);

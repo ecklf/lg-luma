@@ -96,8 +96,7 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
                 raw.key.keysym.sym = (1 << 30) | scancode as i32;
             } else if webos && matches!(scancode, 484 | 485) {
-                // Cursor show/hide are notifications, not another physical key
-                // cancelling an in-progress Back hold.
+                // Cursor show/hide are notifications, not physical keys.
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
                 raw.key.keysym.sym = 0;
             } else if !matches!(scancode, 0 | 4..=129 | 133..=164 | 176..=221 | 224..=231 | 257..=290 | 512)

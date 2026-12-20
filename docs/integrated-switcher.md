@@ -3,13 +3,12 @@
 This build uses Luma's existing `com.ecklf.luma` identity, executable and
 preferences. Installing it replaces the launcher on the TV. Keep a known-good
 Luma IPK for rollback and test with Home takeover disabled. The standalone
-probe can remain installed. No remote buttons are globally remapped.
+probe can remain installed. Global shortcuts require mapper setup.
 
-With the normal SDK and dependencies installed, run `pnpm package:switcher`.
-This builds the `switcher` feature and packages a checksum-pinned SDL-webOS
+With the SDK, CMake and gawk installed, run `pnpm run package`.
+This packages a checksum-pinned SDL-webOS
 revision that supports the overlay window hint. Install the resulting Luma
-IPK in `dist/` using the usual development install procedure. The ordinary
-`pnpm run package` build does not enable this experiment.
+IPK in `dist/` using the usual development install procedure.
 
 ## Remote shortcut
 
@@ -20,9 +19,8 @@ manually after upgrading. Hold Back for over one second while playing a video.
 
 The picker also offers other buttons and gestures. Single Back stays available for
 navigation. Choosing an occupied gesture leaves the previous shortcut intact.
-Off removes only the switcher binding. General → Recent apps controls the local
-Back shortcut while Luma is focused. To restore a build without overlay support,
-set the global shortcut to Off before reinstalling the regular IPK.
+Off removes only the switcher binding. Luma ignores the former General → Recent apps
+preference. Before rolling back to a build without overlay support, set the shortcut to Off.
 
 ## Manual TV checks
 
@@ -62,6 +60,6 @@ of focus changes need hardware verification.
 
 ## Desktop
 
-Run `pnpm assets` and `cargo run --features switcher --bin luma`. Press F8
+Run `pnpm assets` and `cargo run --bin luma`. Press F8
 to exercise the second window. Set `LUMA_SWITCHER=1` to exercise a cold
 start. Desktop previews use sample apps and cannot verify webOS compositing.

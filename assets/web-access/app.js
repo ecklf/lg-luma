@@ -3100,7 +3100,6 @@ function sections() {
         choiceRow('language', l.language),
         toggleRow('reduced_motion', l.reducedMotion),
         toggleRow('ui_sounds', l.uiSounds),
-        choiceRow('recent_apps_behavior', l.recentApps),
       ),
       group(
         l.appDrawer,

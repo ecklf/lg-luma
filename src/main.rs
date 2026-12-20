@@ -84,7 +84,6 @@ use time::OffsetDateTime;
 
 #[derive(Default)]
 struct Options {
-    #[cfg(feature = "switcher")]
     switcher: bool,
     market_test_server: Option<String>,
     webos_home: bool,
@@ -114,12 +113,8 @@ impl Options {
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(platform::is_home_id)
         }) || platform::runs_as_lg_home();
-        #[cfg(feature = "switcher")]
-        {
-            self.switcher = !self.webos_home
-                && metadata.get("preload").is_none()
-                && switcher::requested(metadata);
-        }
+        self.switcher =
+            !self.webos_home && metadata.get("preload").is_none() && switcher::requested(metadata);
         self.preload = self
             .webos_home
             .then(|| metadata.get("preload").and_then(serde_json::Value::as_str))
@@ -162,7 +157,6 @@ impl Options {
                 println!(
                     "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION"
                 );
-                println!("\n  Hold Back / Escape for 600 ms from any page to open Recent apps.");
                 std::process::exit(0);
             }
             if arg == "--fullscreen" {
@@ -306,77 +300,6 @@ fn is_back(key: Keycode, webos: bool) -> bool {
     matches!(key, Keycode::Escape | Keycode::AcBack)
         || i32::from(key) == 461
         || (webos && i32::from(key) == WEBOS_BACK_KEYCODE)
-}
-
-#[derive(Default)]
-struct BackButton {
-    press: Option<(i32, Instant, bool)>,
-}
-
-impl BackButton {
-    const HOLD: Duration = Duration::from_millis(600);
-
-    fn down(&mut self, key: Keycode, now: Instant) -> bool {
-        if self.press.is_none() {
-            self.press = Some((i32::from(key), now, false));
-            true
-        } else {
-            false
-        }
-    }
-
-    fn consume(&mut self) {
-        if let Some((_, _, consumed)) = &mut self.press {
-            *consumed = true;
-        }
-    }
-
-    fn native_hold(&mut self, now: Instant) -> bool {
-        self.down(Keycode::AcBack, now);
-        let fresh = self.press.is_some_and(|(_, _, consumed)| !consumed);
-        self.consume();
-        fresh
-    }
-
-    fn key_down(&mut self, state: &mut State, key: Keycode, now: Instant) -> Vec<Effect> {
-        if !self.down(key, now) {
-            return vec![];
-        }
-        if state.overlay.is_some() || state.moving.is_some() {
-            // Dismiss once and consume the whole physical press, including any
-            // subsequent native Exit notification and the final Back release.
-            self.consume();
-            state.back()
-        } else {
-            vec![]
-        }
-    }
-
-    fn held(&mut self, now: Instant) -> bool {
-        if let Some((_, start, fired)) = &mut self.press
-            && !*fired
-            && now.duration_since(*start) >= Self::HOLD
-        {
-            *fired = true;
-            return true;
-        }
-        false
-    }
-
-    /// A delayed poll can see release before the hold timer: still classify it
-    /// by elapsed time, and never issue short Back after a fired long press.
-    fn release(&mut self, key: Keycode, now: Instant) -> Option<bool> {
-        let (pressed, start, fired) = self.press?;
-        if pressed != i32::from(key) {
-            return None;
-        }
-        self.press = None;
-        (!fired).then_some(now.duration_since(start) >= Self::HOLD)
-    }
-
-    fn cancel(&mut self) {
-        self.press = None;
-    }
 }
 
 fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Request)) {
@@ -555,7 +478,6 @@ fn script(
         "right" => state.direction(Direction::Right, controls),
         "enter" => state.activate(),
         "back" => state.back(),
-        "hold-back" => state.back_press(true),
         "menu" => {
             state.options();
             vec![]
@@ -1040,7 +962,6 @@ fn lifecycle_sender(
         let code = match lifecycle {
             platform::Lifecycle::Relaunch => 1,
             platform::Lifecycle::Close => 2,
-            #[cfg(feature = "switcher")]
             platform::Lifecycle::Switcher => 3,
         };
         let _ = sender.push_event(Event::User {
@@ -1158,7 +1079,6 @@ fn run() -> Result<(), String> {
         None if webos => platform::install_dir()?.join("assets"),
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".build/assets"),
     };
-    #[cfg(feature = "switcher")]
     if options.switcher || (!webos && std::env::var("LUMA_SWITCHER").as_deref() == Ok("1")) {
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         let lifecycle = ordinary_event;
@@ -1577,13 +1497,11 @@ fn run() -> Result<(), String> {
     let mut pointer_motion = PointerMotion::default();
     pointer_motion.reset();
     let mut press: Option<Press> = None;
-    let mut back_button = BackButton::default();
     let mut last_minute = None;
     let mut frame = 0u64;
     let mut visible = !start_hidden;
     let mut running = true;
     let mut queued_event = None;
-    let mut deferred_events = VecDeque::new();
     // Hide SDL's startup panel. Physical text listening is enabled separately
     // for focused fields; sdl_events validates native UTF-8 before conversion.
     video.text_input().stop();
@@ -1747,9 +1665,7 @@ fn run() -> Result<(), String> {
                         .web_buttons
                         .snapshot(state.preferences.language, &state.inventory),
                     shortcut: state.shortcut.clone(),
-                    #[cfg(feature = "switcher")]
                     switcher: state.switcher_shortcut.clone(),
-                    #[cfg(feature = "switcher")]
                     switcher_notice: state.switcher_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
@@ -2188,7 +2104,7 @@ fn run() -> Result<(), String> {
             text_input::Mode::for_state(&state, focused, visible),
             webos,
         );
-        let mut input_events = std::mem::take(&mut deferred_events);
+        let mut input_events = VecDeque::new();
         input_events.extend(
             queued_event
                 .take()
@@ -2209,7 +2125,6 @@ fn run() -> Result<(), String> {
             }
         }
         while let Some((event, controller_input)) = input_events.pop_front() {
-            #[cfg(feature = "switcher")]
             let event = if !options.webos_home
                 && (matches!(event, Event::User{type_,code:3,..} if Some(type_)==lifecycle_event)
                     || (!webos
@@ -2222,7 +2137,6 @@ fn run() -> Result<(), String> {
                             }
                         ))) {
                 press = None;
-                back_button.cancel();
                 pointer_motion.reset();
                 let result = switcher::warm(
                     &window,
@@ -2269,7 +2183,6 @@ fn run() -> Result<(), String> {
                 // Disconnecting must cancel holds, never synthesize an OK release.
                 if matches!(event, Event::ControllerDeviceRemoved { .. }) {
                     press = None;
-                    back_button.cancel();
                     input_events.retain(|(_, controller)| !controller);
                 }
                 if let Some(translated) = gamepads.handle(
@@ -2361,7 +2274,6 @@ fn run() -> Result<(), String> {
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
                     if code == 1 || (code == 3 && options.webos_home) {
                         press = None;
-                        back_button.cancel();
                         pending = state.return_home();
                         pointer_motion.reset();
                         // A staged Home must come forward itself. If it does not, its
@@ -2405,7 +2317,6 @@ fn run() -> Result<(), String> {
                         focused = false;
                         pointer_motion.reset();
                         press = None;
-                        back_button.cancel();
                         if matches!(
                             state.overlay,
                             Some(Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
@@ -2436,7 +2347,6 @@ fn run() -> Result<(), String> {
                         }
                         focused = false;
                         press = None;
-                        back_button.cancel();
                     }
                     WindowEvent::Shown | WindowEvent::Restored | WindowEvent::FocusGained => {
                         visible = true;
@@ -2489,34 +2399,21 @@ fn run() -> Result<(), String> {
                         && preview_button(&mut state, &platform, &preview_key(key))
                     {
                         press = None;
-                        back_button.cancel();
                         continue;
-                    }
-                    let native_hold = webos && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE;
-                    if !is_back(key, webos) && !native_hold {
-                        back_button.cancel();
                     }
                     match key {
                         key if is_home(key, webos) => {
                             if !repeat {
                                 eprintln!("Luma Home key: returning to Home tab");
                                 press = None;
-                                back_button.cancel();
                                 pending = state.return_home();
                                 pointer_motion.reset();
-                            }
-                        }
-                        _ if native_hold => {
-                            if !repeat && back_button.native_hold(Instant::now()) {
-                                press = None;
-                                pending = state.back_press(true);
-                                cue = Some(Cue::Select);
                             }
                         }
                         key if is_back(key, webos) => {
                             if !repeat {
                                 press = None;
-                                pending = back_button.key_down(&mut state, key, Instant::now());
+                                pending = state.back();
                                 cue = Some(Cue::Back);
                             }
                         }
@@ -2612,19 +2509,6 @@ fn run() -> Result<(), String> {
                     }
                 }
                 Event::KeyUp {
-                    keycode: Some(key), ..
-                } if webos && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE => {
-                    back_button.cancel();
-                }
-                Event::KeyUp {
-                    keycode: Some(key), ..
-                } if is_back(key, webos) => {
-                    if let Some(long) = back_button.release(key, Instant::now()) {
-                        pending = state.back_press(long);
-                        cue = Some(if long { Cue::Select } else { Cue::Back });
-                    }
-                }
-                Event::KeyUp {
                     keycode: Some(Keycode::Return | Keycode::KpEnter),
                     ..
                 } => {
@@ -2673,7 +2557,6 @@ fn run() -> Result<(), String> {
                 Event::MouseButtonDown {
                     mouse_btn, x, y, ..
                 } => {
-                    back_button.cancel();
                     if let Some(target) = hit(&scene.controls, &window, x, y, &state)
                         && state.moving.is_none()
                     {
@@ -2783,48 +2666,6 @@ fn run() -> Result<(), String> {
             if state.dirty {
                 scene = compose(&mut state, &assets, now);
             }
-        }
-        if back_button.held(Instant::now()) {
-            press = None;
-            let pending = state.back_press(true);
-            if state.preferences.ui_sounds && focused && visible && !scripted_input {
-                feedback.play(&sdl, Cue::Select);
-            }
-            running &= services.apply(pending, &mut state);
-        }
-        if std::mem::take(&mut state.switcher_requested) && running && focused && visible {
-            press = None;
-            state.pressed = None;
-            let back_down = back_button.press.is_some();
-            back_button.cancel();
-            pointer_motion.reset();
-            let result = switcher::run(
-                &window,
-                &mut events,
-                &mut renderer,
-                &assets,
-                lifecycle_event,
-                &mut deferred_events,
-                Some(switcher::Parent {
-                    scene: &scene,
-                    reduced_motion: state.preferences.reduced_motion,
-                    back_down,
-                }),
-            )?;
-            match result {
-                switcher::Exit::Launched(id) => {
-                    let effects = state.record_app_launch(&id);
-                    running &= services.apply(effects, &mut state);
-                }
-                switcher::Exit::Launcher => {
-                    let pending = state.return_home();
-                    running &= services.apply(pending, &mut state);
-                }
-                switcher::Exit::Quit => running = false,
-                switcher::Exit::Dismiss => {}
-            }
-            damage_tracker = damage::Tracker::default();
-            state.dirty = true;
         }
         let press_now = Instant::now();
         if press.as_ref().is_some_and(|p| p.gap_expired(press_now)) {
@@ -3258,11 +3099,7 @@ fn run() -> Result<(), String> {
             250
         } else if state.animating() || options.profile_frames.is_some() {
             animation_wait(vsync, frame_started.elapsed())
-        } else if press.is_some()
-            || back_button.press.is_some()
-            || options.frames.is_some()
-            || assets.artwork.pending()
-        {
+        } else if press.is_some() || options.frames.is_some() || assets.artwork.pending() {
             8
         } else if !decoded_icons.is_empty()
             || drawer_artwork.is_some()
@@ -3364,7 +3201,6 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
         AppDrawer,
         AppSorting,
         AppDrawerStyle,
-        RecentApps,
     ]
     .into_iter()
     .map(|subpage| (0, subpage))

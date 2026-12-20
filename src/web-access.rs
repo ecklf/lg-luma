@@ -1966,7 +1966,6 @@ fn send_text(
 }
 
 fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
-    #[cfg(feature = "switcher")]
     if let Some(value) = action.strip_prefix("switcher_") {
         return shortcut_visible && luma_tv_helper::shortcut_setting::switcher::valid(value);
     }
@@ -1986,10 +1985,7 @@ fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
 
 #[test]
 fn shortcut_actions_accept_only_status_and_picker_options() {
-    assert_eq!(
-        valid_system_action("switcher_back_long", true),
-        cfg!(feature = "switcher")
-    );
+    assert!(valid_system_action("switcher_back_long", true));
     assert!(!valid_system_action("switcher_back_long", false));
     for action in [
         "switcher_back_short",

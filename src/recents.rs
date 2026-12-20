@@ -3,7 +3,6 @@ use crate::{
     app_artwork::Source,
     model::{App, demo_inventory, valid_app_id},
     platform::{APP_ID, FULL_HOME_ID, HOME_ID},
-    state::{Effect, State},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -106,32 +105,4 @@ pub fn demo() -> Vec<Entry> {
         .take(8)
         .map(|app| Entry { app })
         .collect()
-}
-
-impl State {
-    /// Short Back remains navigation everywhere except the Home surface.
-    pub fn back_press(&mut self, long: bool) -> Vec<Effect> {
-        use crate::{model::RecentAppsBehavior, state::Page};
-        match (self.preferences.recent_apps_behavior, long) {
-            (RecentAppsBehavior::LongPress, true) => self.open_recents(),
-            (RecentAppsBehavior::ShortPress, false)
-                if self.page == Page::Home && self.overlay.is_none() && self.moving.is_none() =>
-            {
-                self.open_recents()
-            }
-            (_, false) => self.back(),
-            _ => vec![],
-        }
-    }
-
-    pub fn open_recents(&mut self) -> Vec<Effect> {
-        if self.preferences.recent_apps_behavior == crate::model::RecentAppsBehavior::Off
-            || self.overlay.is_some()
-            || self.moving.is_some()
-        {
-            return vec![];
-        }
-        self.switcher_requested = true;
-        vec![]
-    }
 }

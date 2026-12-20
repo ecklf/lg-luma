@@ -340,7 +340,7 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
     let mut state = ready();
     state.open(2);
     state.navigate(Direction::Right);
-    for index in [1, 4, 11, 13, 12, 2] {
+    for index in [1, 4, 11, 13, 2] {
         assert_eq!(state.focus, Target::Setting(index));
         state.navigate(Direction::Down);
     }
@@ -514,21 +514,6 @@ fn home_relaunch_commits_keyboard_edits_before_clearing_the_subpage() {
     }
 }
 
-#[test]
-fn home_relaunch_cancels_pending_switcher() {
-    let mut state = ready();
-    state.open(1);
-    state.open_recents();
-    assert!(state.switcher_requested);
-
-    assert!(state.return_home().is_empty());
-    assert_eq!(state.page, Page::Home);
-    assert!(state.overlay.is_none());
-    assert!(!state.switcher_requested);
-    assert_eq!(state.focus, Target::App("netflix".into()));
-    assert!(state.overlay.is_none());
-}
-
 fn scene(state: &State) -> view::Scene {
     let assets = view::Assets {
         root: PathBuf::new(),
@@ -687,7 +672,6 @@ fn remote_routes_from_header_and_back_through_settings() {
     assert_eq!(state.page, Page::Home);
     let focus = state.focus.clone();
     assert!(state.back().is_empty());
-    assert!(!state.switcher_requested);
     assert_eq!(state.focus, focus);
 }
 
@@ -4330,13 +4314,12 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
 }
 
 #[test]
-fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
-    use crate::model::{AppDrawerStyle, RecentAppsBehavior, WeatherIconStyle};
+fn web_settings_cover_the_drawer_greeting_and_weather_display() {
+    use crate::model::{AppDrawerStyle, WeatherIconStyle};
     let mut state = ready();
     let mut settings = crate::web_settings::Settings::of(&state.preferences);
     settings.app_drawer_style = AppDrawerStyle::Minimal;
     settings.show_drawer_app_names = !settings.show_drawer_app_names;
-    settings.recent_apps_behavior = RecentAppsBehavior::ShortPress;
     settings.weather_show_location = !settings.weather_show_location;
     settings.weather_show_icon = !settings.weather_show_icon;
     settings.weather_icons = WeatherIconStyle::Lucide;
@@ -4350,10 +4333,6 @@ fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
     );
     let preferences = &state.preferences;
     assert_eq!(preferences.app_drawer_style, AppDrawerStyle::Minimal);
-    assert_eq!(
-        preferences.recent_apps_behavior,
-        RecentAppsBehavior::ShortPress
-    );
     assert_eq!(preferences.weather_icons, WeatherIconStyle::Lucide);
     assert_eq!(preferences.greeting_name, "Max");
     assert_eq!(
@@ -5185,7 +5164,6 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
                 && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
     )));
     state.navigate(Direction::Down);
-    #[cfg(feature = "switcher")]
     {
         assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
         state.activate();
@@ -5196,7 +5174,6 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
     }
     assert_eq!(state.focus, Target::Choice(1));
     state.navigate(Direction::Up);
-    #[cfg(feature = "switcher")]
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
     state.activate();
@@ -5286,7 +5263,6 @@ fn enter_remote(s: &mut State) {
     assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
 }
 
-#[cfg(feature = "switcher")]
 #[test]
 fn switcher_binding_round_trips_between_remote_editors() {
     let mut s = ready();
@@ -5328,7 +5304,6 @@ fn switcher_binding_round_trips_between_remote_editors() {
 }
 
 fn select_mapper_action(s: &mut State) {
-    #[cfg(feature = "switcher")]
     if s.focus == Target::Setting(crate::state::REMOTE_SHORTCUT_ROW) {
         s.navigate(Direction::Down);
     }

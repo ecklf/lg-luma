@@ -379,7 +379,6 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             guard,
             piccap,
         )),
-        #[cfg(feature = "switcher")]
         Request::Install
             if hook == Hook::Missing
                 && !legacy
@@ -402,7 +401,6 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
         }
-        #[cfg(feature = "switcher")]
         Request::Configure(v) if v.get("switcher").is_some() => {
             let value = v["switcher"]
                 .as_str()

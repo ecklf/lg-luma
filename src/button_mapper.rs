@@ -1272,7 +1272,6 @@ impl Preview {
     // Desktop-only fixtures for native screenshots. The TV always queries its helper.
     pub fn desktop() -> Self {
         let mut preview = Self::default();
-        #[cfg(feature = "switcher")]
         {
             preview.state["fresh"] = json!(true);
         }
@@ -1342,7 +1341,6 @@ impl Preview {
         match req {
             Request::Status => (),
             Request::Install | Request::Start => {
-                #[cfg(feature = "switcher")]
                 if matches!(req, Request::Install)
                     && s["installed"] == false
                     && s["fresh"].take() == true
@@ -1372,7 +1370,6 @@ impl Preview {
                     s["settings"][key] = value.clone();
                 }
             }
-            #[cfg(feature = "switcher")]
             Request::Configure(edit) if edit.get("switcher").is_some() => {
                 use luma_tv_helper::shortcut_setting::switcher;
                 let value = edit["switcher"].as_str().ok_or("Invalid shortcut")?;

@@ -95,26 +95,26 @@ woff2, Python/fontTools, CMake and Git. Linux includes Mesa and Xvfb. Supported 
 Apple Silicon macOS and ARM64/x86-64 Linux. Without Nix, supply those tools and Rust 1.89+,
 including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation is needed.
 
-| Command                   | Purpose                                                         |
-| ------------------------- | --------------------------------------------------------------- |
-| `pnpm dev [--options]`    | Run the desktop preview                                         |
-| `pnpm assets`             | Prepare fonts, vector artwork and raster backgrounds            |
-| `pnpm screenshots`        | Capture native Home, Apps, General and Inputs into `docs/`      |
-| `pnpm assets:vector`      | Recompile bundled SVG icon/logo meshes                          |
-| `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed              |
-| `pnpm sdk`                | Download/relocate a pinned host webOS SDK                       |
-| `pnpm runtime`            | Prepare checksum-pinned SDL-webOS                               |
-| `pnpm build`              | Release ARM cross-build using the webOS SDK                     |
-| `pnpm run package`        | Assets, cross-build, IPK verification and Homebrew feed         |
-| `pnpm package:switcher`   | Experimental [single-IPK switcher](docs/integrated-switcher.md) |
-| `pnpm deploy --device tv` | Build/install/launch through an ares device profile             |
-| `pnpm check`              | Oxlint and workspace Clippy, without executing tests            |
-| `pnpm format:check`       | Rust and tooling/document formatting checks                     |
-| `pnpm test`               | Release-tooling and Rust workspace unit tests                   |
-| `pnpm test:icons`         | Mocked runtime icon reads and bundled vector checks             |
-| `pnpm test:smoke`         | Desktop rendering, mocked weather and localization checks       |
-| `pnpm changeset`          | Add a release note and requested version bump to a PR           |
-| `pnpm version:check`      | Check synchronized app release versions                         |
+| Command                   | Purpose                                                    |
+| ------------------------- | ---------------------------------------------------------- |
+| `pnpm dev [--options]`    | Run the desktop preview                                    |
+| `pnpm assets`             | Prepare fonts, vector artwork and raster backgrounds       |
+| `pnpm screenshots`        | Capture native Home, Apps, General and Inputs into `docs/` |
+| `pnpm assets:vector`      | Recompile bundled SVG icon/logo meshes                     |
+| `pnpm assets:fonts`       | Restore checksum-pinned Noto font source if needed         |
+| `pnpm sdk`                | Download/relocate a pinned host webOS SDK                  |
+| `pnpm runtime`            | Prepare checksum-pinned SDL-webOS                          |
+| `pnpm build`              | Release ARM cross-build using the webOS SDK                |
+| `pnpm run package`        | Assets, cross-build, IPK verification and Homebrew feed    |
+| `pnpm package:switcher`   | Alias for `pnpm run package`                               |
+| `pnpm deploy --device tv` | Build/install/launch through an ares device profile        |
+| `pnpm check`              | Oxlint and workspace Clippy, without executing tests       |
+| `pnpm format:check`       | Rust and tooling/document formatting checks                |
+| `pnpm test`               | Release-tooling and Rust workspace unit tests              |
+| `pnpm test:icons`         | Mocked runtime icon reads and bundled vector checks        |
+| `pnpm test:smoke`         | Desktop rendering, mocked weather and localization checks  |
+| `pnpm changeset`          | Add a release note and requested version bump to a PR      |
+| `pnpm version:check`      | Check synchronized app release versions                    |
 
 For TV builds, run `pnpm sdk` once per checkout. `nix develop` exports `WEBOS_NDK` when it
 finds the local compiler. The build also checks `.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot`
@@ -129,7 +129,9 @@ older libc by reading real kernel auxiliary values, used by Rust startup and TLS
 
 The NDK's SDL is a link-time stub with Wayland disabled. `tools/webos-runtime.mjs` instead pins
 SDL-webOS `release-2.30.12-webos.5`, standard SDL ABI, with archive/library SHA-256 verification.
-It is linked and packaged with runtime name `libSDL2-2.0.so.0`, loaded from `$ORIGIN/lib`.
+The linker uses that release. `pnpm build` also cross-compiles the overlay-capable
+SDL-webOS revision pinned in `tools/switcher-sdl.sh` with CMake and gawk. The package
+loads this ABI-compatible `libSDL2-2.0.so.0` from `$ORIGIN/lib`.
 Desktop pkg-config paths are isolated from the ARM build. `WEBOS_NATIVE_LIBS` can point to
 explicitly selected ARM webOS shared libraries; SDL overrides must have a real webOS/Wayland
 backend. Avoid copying the whole SDK library directory or the TV's graphics drivers/libc.
@@ -219,7 +221,7 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General orders Clock, Language, UI sounds, App drawer, Recent apps and Reduced motion.
+General orders Clock, Language, UI sounds, App drawer and Reduced motion.
 App drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 
@@ -339,11 +341,8 @@ Weather's widget popup also exposes Size with the current dimensions. Resizing k
 the popup attached to the saved anchor, including when shrinking from a non-anchor
 cell or relocating an expanded widget at a grid edge. Greeting has no size action.
 
-`recent_apps_behavior` persists `long_press` (default), `short_press`, or `off`.
-Short press applies on Home only so Back still navigates settings. Timer-based holds,
-delayed releases, and native webOS Exit notifications use the same preference-aware routing.
-An overlay dismissal consumes the entire press and never reopens Recent apps on release.
-General → Recent apps opens a nested picker; browsing or cancelling does not change the setting.
+Older preference files may contain `recent_apps_behavior`. Luma ignores this field
+and omits it on save. The mapper owns the switcher shortcut.
 
 ### Startup profiling
 
@@ -468,17 +467,17 @@ Names personalize every time-of-day greeting and remain saved when the widget is
 All three weather styles reflow inside the same fixed footprint. `pnpm screenshots --widgets`
 captures the default arrangement, an alternate arrangement, the grid manager, actions and Add catalog.
 
-| Input                         | Action                                                                       |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| Arrows                        | Move focus. Down from favorites opens the drawer, Up reaches corner controls |
-| OK / Enter                    | Activate on release                                                          |
-| Hold OK for 600 ms            | Reorder Home favorite or open app options                                    |
-| OK or Back in move mode       | Finish reordering without launching                                          |
-| Escape / Back / Backspace     | Parent navigation, overlay dismissal or Recent apps from Home                |
-| Hold Back / Escape for 600 ms | Open Recent apps while Luma is focused                                       |
-| Menu / M / right-click        | App or background options side popup                                         |
-| Pointer / wheel               | Hover, click, hold and scrolling                                             |
-| F5                            | Refresh inventory                                                            |
+| Input                     | Action                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| Arrows                    | Move focus. Down from favorites opens the drawer, Up reaches corner controls |
+| OK / Enter                | Activate on release                                                          |
+| Hold OK for 600 ms        | Reorder Home favorite or open app options                                    |
+| OK or Back in move mode   | Finish reordering without launching                                          |
+| Escape / Back / Backspace | Parent navigation or overlay dismissal                                       |
+| F8 (desktop)              | Preview the app switcher                                                     |
+| Menu / M / right-click    | App or background options side popup                                         |
+| Pointer / wheel           | Hover, click, hold and scrolling                                             |
+| F5                        | Refresh inventory                                                            |
 
 Backspace deletes while editing. Native Back uses SDL's webOS-specific keycode. Back dismisses
 the keyboard first; Weather Location then returns to its parent Location row, HDMI choices to
@@ -764,19 +763,11 @@ System text events update app/location queries; Done/Back stops editing and rest
 
 ### Recent apps
 
-By default, hold Back (Escape on desktop) for 600 ms from any page to open the dock.
-General → Recent apps can instead use short Back on Home or disable the local shortcut.
-Back in an overlay, the system keyboard or move mode keeps its immediate dismissal behavior;
-Backspace keeps its editing/navigation role.
-Losing window focus cancels an unfinished hold. This is an app-local shortcut while Luma is focused.
-SDL-webOS Back (scancode 482) and long-Back Exit (505) are normalized before rust-sdl2 decodes the
-event, since the native keymap can leave their keycodes unset and the Rust scancode enum does not
-include them. Both Back and Exit access policies are claimed before video initialization. The
-native Exit signal opens the switcher without waiting for another timer; repeat/dismissal events
-are consumed until release, so the same press cannot dismiss an overlay and then reopen it from Home.
-
-The launcher renders the same dock as the [single-IPK overlay](docs/integrated-switcher.md)
-over its current scene. It keeps the parent focus and honors Reduced motion. The first
+Configure **Remote → Open App Switcher with** on the TV or paired device.
+Fresh mapper installations default to a long Back press. Existing mappings remain intact.
+Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
+See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
+The first
 card opens Luma. Left reaches Settings, Network and Inputs. Down cycles tvOS, Wings
 and Cover Flow. Pointer hit testing starts at the front card and accounts for perspective.
 Up removes a recent app after confirmation from webOS. Held-Up repeats are ignored.
@@ -815,9 +806,8 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses sample history and simulated actions. Use `pnpm dev --script home,hold-back`
-to open the dock. The desktop smoke test saves the dock with `PROBE_SCREENSHOT` and
-verifies that dismissal returns to the original focus.
+Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
+to open the dock. The desktop smoke test captures the dock with `PROBE_SCREENSHOT`.
 
 ## Custom wallpaper uploads
 
@@ -1891,7 +1881,7 @@ the shortcut lock so Undo cannot restore a second shortcut after reassignment. C
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
-reset. Reset clears mappings (including Open Luma with) and restores the two input defaults
+reset. Reset clears mappings (including both launcher and switcher shortcuts) and restores the two input defaults
 without removing the boot hook or overwriting the exported `mappings.json`.
 
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
@@ -1940,8 +1930,11 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`. The `restore` command also handles
 a single runtime backup recorded by Luma.
 
-The TV and paired **Settings → Remote** panels show **Open Luma with** only while the
-built-in mapper is running. Both use the same button list and call
+The TV and paired **Settings → Remote** panels show **Open Luma with** and
+**Open App Switcher with** only while the built-in mapper is running. The switcher
+picker edits a `launch_app` action with `params: {"lumaSwitcher":true}`. The helper
+checks the previous binding and rejects occupied gestures before saving.
+For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
 the mapper’s `66-luma-shortcut` boot hook. Choose **Remote → Settings → Disable mapper** before

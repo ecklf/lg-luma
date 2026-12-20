@@ -1,9 +1,20 @@
 use super::*;
-use crate::{
-    BackButton,
-    recents::{self, Command},
-};
-use std::time::{Duration, Instant};
+use crate::recents::{self, Command};
+
+#[test]
+fn legacy_back_preference_is_ignored_without_losing_other_settings() {
+    let prefs: crate::model::Preferences = serde_json::from_value(json!({
+        "recent_apps_behavior":"short_press", "reduced_motion":true
+    }))
+    .unwrap();
+    assert!(prefs.reduced_motion);
+    for data in [
+        serde_json::to_value(&prefs).unwrap(),
+        serde_json::to_value(crate::web_settings::Settings::of(&prefs)).unwrap(),
+    ] {
+        assert!(data.get("recent_apps_behavior").is_none());
+    }
+}
 
 #[test]
 fn system_history_preserves_order_and_inputs_and_rejects_invalid_entries() {
@@ -56,106 +67,6 @@ fn actions_match_stock_home_without_synthetic_process_kills() {
     ] {
         assert!(Command::Close(id.into()).request().is_err());
         assert!(Command::Launch(id.into()).request().is_err());
-    }
-}
-
-#[test]
-fn back_distinguishes_taps_holds_delayed_releases_and_cancelled_presses() {
-    use sdl2::keyboard::Keycode;
-    let start = Instant::now();
-    let mut button = BackButton::default();
-    button.down(Keycode::Escape, start);
-    assert!(!button.held(start + Duration::from_millis(599)));
-    assert_eq!(
-        button.release(Keycode::Escape, start + Duration::from_millis(100)),
-        Some(false)
-    );
-    button.down(Keycode::Escape, start);
-    // A repeated down cannot reset the timer.
-    button.down(Keycode::Escape, start + Duration::from_millis(500));
-    assert!(button.held(start + Duration::from_millis(600)));
-    assert!(!button.held(start + Duration::from_millis(900)));
-    assert_eq!(
-        button.release(Keycode::Escape, start + Duration::from_secs(1)),
-        None
-    );
-    let webos = Keycode::from_i32(crate::WEBOS_BACK_KEYCODE).unwrap();
-    assert!(crate::is_back(webos, true));
-    button.down(webos, start);
-    assert_eq!(
-        button.release(Keycode::Escape, start + Duration::from_secs(1)),
-        None
-    );
-    assert_eq!(
-        button.release(webos, start + Duration::from_secs(1)),
-        Some(true)
-    );
-    button.down(webos, start);
-    button.cancel();
-    assert!(!button.held(start + Duration::from_secs(1)));
-    assert_eq!(button.release(webos, start + Duration::from_secs(1)), None);
-}
-
-#[test]
-fn recent_apps_behavior_persists_and_routes_back_without_breaking_navigation() {
-    use crate::model::{Preferences, RecentAppsBehavior};
-    assert_eq!(
-        Preferences::default().recent_apps_behavior,
-        RecentAppsBehavior::LongPress
-    );
-    for behavior in [
-        RecentAppsBehavior::ShortPress,
-        RecentAppsBehavior::LongPress,
-        RecentAppsBehavior::Off,
-    ] {
-        let mut state = ready();
-        state.preferences.recent_apps_behavior = behavior;
-        let saved = serde_json::to_string(&state.preferences).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Preferences>(&saved)
-                .unwrap()
-                .recent_apps_behavior,
-            behavior
-        );
-        state.back_press(false);
-        assert_eq!(
-            std::mem::take(&mut state.switcher_requested),
-            behavior == RecentAppsBehavior::ShortPress
-        );
-        state.back_press(true);
-        assert_eq!(
-            std::mem::take(&mut state.switcher_requested),
-            behavior == RecentAppsBehavior::LongPress
-        );
-        state.open(2);
-        state.back_press(false);
-        assert!(!state.switcher_requested);
-    }
-}
-
-#[test]
-fn recent_apps_setting_opens_a_nested_picker_and_saves_only_selection() {
-    use crate::model::RecentAppsBehavior;
-    let mut state = ready();
-    state.open(2);
-    for (index, expected) in RecentAppsBehavior::ALL.into_iter().enumerate() {
-        state.focus = Target::Setting(12);
-        let saved = state.preferences.recent_apps_behavior;
-        assert!(state.activate().is_empty());
-        assert_eq!(state.subpage, Some(crate::state::Subpage::RecentApps));
-        state.focus = Target::Choice(0);
-        state.navigate(Direction::Down);
-        state.navigate(Direction::Down);
-        assert_eq!(state.focus, Target::Choice(2));
-        assert_eq!(state.preferences.recent_apps_behavior, saved);
-        state.back();
-        assert_eq!(state.focus, Target::Setting(12));
-        state.activate();
-        state.pointer_focus(Target::Choice(index));
-        assert_eq!(state.activate(), [Effect::Save]);
-        assert_eq!(state.preferences.recent_apps_behavior, expected);
-        assert_eq!(state.focus, Target::Setting(12));
-        assert_eq!(state.subpage, None);
     }
 }
 
@@ -237,40 +148,6 @@ fn native_back_and_exit_survive_an_unmapped_or_layout_dependent_keycode() {
 }
 
 #[test]
-fn back_dismissal_consumes_repeats_native_exit_and_release_without_quitting() {
-    use sdl2::keyboard::Keycode;
-    let mut state = ready();
-    state.overlay = Some(Overlay::Inputs);
-    let start = Instant::now();
-    let mut button = BackButton::default();
-    assert!(
-        button
-            .key_down(&mut state, Keycode::AcBack, start)
-            .is_empty()
-    );
-    assert!(!state.switcher_requested);
-    // Even a repeat incorrectly marked as a fresh keydown cannot arm Home's
-    // quit path after this same physical press dismissed the switcher.
-    assert!(
-        button
-            .key_down(
-                &mut state,
-                Keycode::AcBack,
-                start + Duration::from_millis(50)
-            )
-            .is_empty()
-    );
-    assert!(!button.native_hold(start + Duration::from_millis(700)));
-    assert!(!button.held(start + Duration::from_millis(800)));
-    assert_eq!(
-        button.release(Keycode::AcBack, start + Duration::from_secs(1)),
-        None
-    );
-    assert_eq!(state.page, Page::Home);
-    assert!(state.overlay.is_none());
-}
-
-#[test]
 fn short_back_from_other_pages_returns_home_without_opening_recents() {
     for page in [1, 2] {
         let mut state = ready();
@@ -280,7 +157,6 @@ fn short_back_from_other_pages_returns_home_without_opening_recents() {
         let focus = state.focus.clone();
         for _ in 0..2 {
             assert!(state.back().is_empty());
-            assert!(!state.switcher_requested);
             assert_eq!(state.focus, focus);
         }
     }

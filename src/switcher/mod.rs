@@ -288,7 +288,6 @@ pub enum Exit {
     Quit,
 }
 
-#[cfg(feature = "switcher")]
 pub fn requested(value: &serde_json::Value) -> bool {
     value["lumaSwitcher"] == true
         || ["params", "parameters", "launchParams"].iter().any(|key| {
@@ -301,7 +300,6 @@ pub fn requested(value: &serde_json::Value) -> bool {
         })
 }
 
-#[cfg(feature = "switcher")]
 #[test]
 fn only_explicit_launch_requests_route_to_the_switcher() {
     use crate::{Options, platform::Lifecycle};
@@ -338,9 +336,7 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
 }
 
 // Both hints are process-wide. Restore them even when window creation fails.
-#[cfg(feature = "switcher")]
 struct Hint(&'static str, Option<String>);
-#[cfg(feature = "switcher")]
 impl Hint {
     fn set(name: &'static str, value: &str) -> Result<Self, String> {
         let previous = sdl2::hint::get(name);
@@ -350,7 +346,6 @@ impl Hint {
         Ok(Self(name, previous))
     }
 }
-#[cfg(feature = "switcher")]
 impl Drop for Hint {
     fn drop(&mut self) {
         if let Some(value) = &self.1 {
@@ -364,7 +359,6 @@ impl Drop for Hint {
         }
     }
 }
-#[cfg(feature = "switcher")]
 fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
     let _kind = Hint::set("SDL_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY")?;
     video
@@ -375,7 +369,6 @@ fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
         .map_err(|e| e.to_string())
 }
 
-#[cfg(feature = "switcher")]
 pub fn cold(
     sdl: &sdl2::Sdl,
     pump: &mut sdl2::EventPump,
@@ -405,11 +398,9 @@ pub fn cold(
         &assets,
         lifecycle,
         &mut Default::default(),
-        None,
     )
 }
 
-#[cfg(feature = "switcher")]
 pub fn warm(
     launcher: &Window,
     context: &sdl2::video::GLContext,
@@ -426,7 +417,7 @@ pub fn warm(
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
         renderer.transparent = true;
-        run(&window, pump, renderer, assets, lifecycle, deferred, None)
+        run(&window, pump, renderer, assets, lifecycle, deferred)
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
@@ -436,28 +427,14 @@ pub fn warm(
     }))
 }
 
-pub struct Parent<'a> {
-    pub scene: &'a view::Scene,
-    pub reduced_motion: bool,
-    pub back_down: bool,
-}
-
-pub fn run(
+fn run(
     window: &Window,
     pump: &mut sdl2::EventPump,
     renderer: &mut Renderer,
     assets: &view::Assets,
     lifecycle: Option<u32>,
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
-    parent: Option<Parent<'_>>,
 ) -> Result<Exit, String> {
-    let instant = parent.as_ref().is_some_and(|p| p.reduced_motion);
-    let mut opening_back = parent.as_ref().is_some_and(|p| p.back_down);
-    let mut draw = parent
-        .as_ref()
-        .map(|p| p.scene.draw.clone())
-        .unwrap_or_default();
-    let base = draw.len();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(history());
@@ -533,18 +510,10 @@ pub fn run(
             } else {
                 0.22
             };
-            let t = if instant {
-                1.
-            } else {
-                (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.)
-            };
             dock.reveal = 1. - (1. - (dock.opened.elapsed().as_secs_f32() / 0.26).min(1.)).powi(3);
-            if instant {
-                dock.reveal = 1.;
-            }
+            let t = (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.);
             dock.animate(t);
-            draw.truncate(base);
-            draw.extend(dock.scene(assets));
+            let draw = dock.scene(assets);
             renderer.render(&draw, w, h, None);
             if !TV
                 && t >= 1.
@@ -565,27 +534,6 @@ pub fn run(
         let mut action = None;
         match event {
             Event::Quit { .. } => return Ok(Exit::Quit),
-            // Some TVs send Exit after SDL has already timed the Back hold.
-            Event::KeyUp {
-                keycode: Some(k), ..
-            } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
-                opening_back = false;
-                continue;
-            }
-            Event::KeyDown {
-                keycode: Some(k), ..
-            } if opening_back && i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => continue,
-            Event::Window {
-                win_event:
-                    WindowEvent::FocusLost
-                    | WindowEvent::Hidden
-                    | WindowEvent::Minimized
-                    | WindowEvent::Close,
-                ..
-            } if parent.is_some() => {
-                deferred.push_back((event, false));
-                break;
-            }
             Event::User { type_, code, .. } if Some(type_) == lifecycle => match code {
                 1 => return Ok(Exit::Launcher),
                 2 => return Ok(Exit::Quit),

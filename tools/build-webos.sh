@@ -22,6 +22,7 @@ if [ ! -f "$SYSROOT/usr/include/stdint.h" ]; then
 fi
 [ -f "$SYSROOT/usr/include/stdint.h" ] || { printf '%s\n' "Missing webOS sysroot headers: $SYSROOT" >&2; exit 1; }
 node "$ROOT/tools/webos-runtime.mjs"
+WEBOS_NDK="$WEBOS_NDK" sh "$ROOT/tools/switcher-sdl.sh"
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER="$CC"
 # The target's soft-float *calling convention* is required by webOS, but its
 # default software FP codegen is not. Match the NDK's ARMv7/VFP baseline while
@@ -44,8 +45,4 @@ export PKG_CONFIG_PATH=
 # so pkg-config must not prepend the target sysroot to those build-host paths.
 export PKG_CONFIG_SYSROOT_DIR=/
 export PKG_CONFIG_LIBDIR="$ROOT/.build/sdl-webos/pkgconfig"
-features=webos
-if [ "${LUMA_SWITCHER:-}" = 1 ]; then
-  features=webos,switcher
-fi
-exec cargo build --locked --manifest-path "$ROOT/Cargo.toml" --package luma --package luma-tv-helper --target armv7-unknown-linux-gnueabi --features "$features" --release
+exec cargo build --locked --manifest-path "$ROOT/Cargo.toml" --package luma --package luma-tv-helper --target armv7-unknown-linux-gnueabi --features webos --release

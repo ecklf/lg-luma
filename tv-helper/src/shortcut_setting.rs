@@ -1,7 +1,6 @@
 //! Luma and Magic Mapper must never compete for the exclusive input grab.
 mod legacy;
 pub mod mapper;
-#[cfg(feature = "switcher")]
 pub mod switcher;
 use crate::{
     APP, ROOTS, Result, shortcut,
@@ -574,7 +573,6 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(status["piccap"], true);
         assert!(!system::exists(&host, HOOK));
         assert_eq!(run(json!("Install"))["status"]["embedded"], true);
-        #[cfg(feature = "switcher")]
         {
             let config = run(json!("Status"))["status"]["config"].clone();
             assert_eq!(switcher::current(&config), "back_long");

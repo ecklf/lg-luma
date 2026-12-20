@@ -2539,13 +2539,11 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::ShortcutEdit { .. }) => language.t("invokeEndpoint"),
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
-                #[cfg(feature = "switcher")]
                 Some(Subpage::SwitcherShortcut) => language.t("remoteSwitcher"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
-                Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::GuestWifi) => language.t("guestWifi"),
@@ -2733,11 +2731,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .panels
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
-    let pitch = if root && !cfg!(feature = "switcher") {
-        80.
-    } else {
-        72.
-    };
+    let pitch = 72.;
     let mut y = if listening || (title.is_empty() && hint.is_empty()) {
         164.8
     } else if hint.is_empty() {
@@ -2762,7 +2756,6 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .chevron(true)
         .draw(out, state, assets);
         y += pitch;
-        #[cfg(feature = "switcher")]
         {
             let options = crate::web_settings::switcher_options(language);
             let value = options
@@ -3000,10 +2993,8 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             }
             return;
         }
-        #[cfg(feature = "switcher")]
         let switcher_options;
         let options: Vec<(&str, Option<&str>, bool)> = match subpage {
-            #[cfg(feature = "switcher")]
             Subpage::SwitcherShortcut => {
                 switcher_options = crate::web_settings::switcher_options(language);
                 switcher_options
@@ -3134,16 +3125,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
-            Subpage::RecentApps => crate::model::RecentAppsBehavior::ALL
-                .into_iter()
-                .map(|mode| {
-                    (
-                        language.t(mode.label_key()),
-                        None,
-                        mode == state.preferences.recent_apps_behavior,
-                    )
-                })
-                .collect(),
             Subpage::TextRendering => crate::text_rendering::TextRendering::ALL
                 .into_iter()
                 .map(|mode| {
@@ -3245,13 +3226,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     false,
                 ),
                 (13, "appDrawer", "grid", None, true),
-                (
-                    12,
-                    "recentApps",
-                    "clock",
-                    Some(language.t(state.preferences.recent_apps_behavior.label_key())),
-                    true,
-                ),
                 (
                     2,
                     "reducedMotion",

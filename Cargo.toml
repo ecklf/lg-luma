@@ -13,7 +13,6 @@ members = ["vector-geometry", "tools/vector-assets", "tv-helper", "widget-runtim
 resolver = "3"
 
 [features]
-switcher = ["luma-tv-helper/switcher"]
 default = ["fast-preview"]
 webos = ["dep:libc", "luma-tv-helper/webos"]
 # Encodes the companion page's live preview with jpeg-encoder, about 2.4x faster on the TV

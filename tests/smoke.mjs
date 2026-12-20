@@ -257,10 +257,10 @@ try {
   assert.equal(homeBack.page, 'Home');
   assert.deepEqual(homeBack.focus, { App: 'netflix' });
   const dock = path.join(temporary, 'switcher.png');
-  const resumed = await scenario('switcher-return', 'home,hold-back', [], 90, {
+  run(binary, ['--preferences', preferences], {
+    LUMA_SWITCHER: '1',
     PROBE_SCREENSHOT: dock,
   });
-  assert.deepEqual(resumed.focus, homeBack.focus);
   const strip = await sharp(dock)
     .extract({ left: 0, top: 848, width: 1920, height: 232 })
     .png()
@@ -469,9 +469,15 @@ try {
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
     mapper.ui_text.filter((line) =>
-      ['Open Luma with', 'Map button', 'Choose by name', 'Settings'].includes(line),
+      [
+        'Open Luma with',
+        'Open App Switcher with',
+        'Map button',
+        'Choose by name',
+        'Settings',
+      ].includes(line),
     ),
-    ['Open Luma with', 'Map button', 'Settings'],
+    ['Open Luma with', 'Open App Switcher with', 'Map button', 'Settings'],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
   const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
@@ -481,12 +487,16 @@ try {
   const homePicker = await scenario('remote-home', running + ',right' + ',down'.repeat(11));
   assert.deepEqual(homePicker.focus, { Choice: 11 });
   assert.ok(homePicker.ui_text.includes('Home'));
-  const buttonMapper = `${running},down`;
-  const nested = await scenario('button-mapper-navigation', `${buttonMapper},down,right,left`);
+  const switcherPicker = await scenario('remote-switcher', `${running},down,right`);
+  assert.equal(switcherPicker.subpage, 'SwitcherShortcut');
+  assert.deepEqual(switcherPicker.focus, { Choice: 1 });
+  const buttonMapper = `${running},down,down`;
+  // The fresh mapper lists its Back binding between Map button and Settings.
+  const mapperSettings = buttonMapper + ',down,down,right';
+  const nested = await scenario('button-mapper-navigation', `${mapperSettings},left`);
   assert.equal(nested.subpage, null);
   assert.deepEqual(nested.focus, { Choice: 0 });
   assert.ok(nested.ui_text.includes('Map button'));
-  const mapperSettings = buttonMapper + ',down,right';
   const pointer = await scenario('mapper-pointer', mapperSettings + ',enter', [], 150);
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));

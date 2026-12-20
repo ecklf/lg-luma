@@ -308,27 +308,6 @@ impl WeatherStyle {
 }
 
 pub const HOME_GRID_COLUMNS: usize = 6;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecentAppsBehavior {
-    ShortPress,
-    #[default]
-    LongPress,
-    Off,
-}
-
-impl RecentAppsBehavior {
-    pub const ALL: [Self; 3] = [Self::ShortPress, Self::LongPress, Self::Off];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::ShortPress => "shortPress",
-            Self::LongPress => "longPress",
-            Self::Off => "stateOff",
-        }
-    }
-}
-
 pub const HOME_GRID_ROWS: usize = 4;
 pub const HOME_GRID_CELLS: usize = HOME_GRID_COLUMNS * HOME_GRID_ROWS;
 
@@ -501,7 +480,6 @@ pub struct Preferences {
     pub weather_show_location: bool,
     pub weather_show_icon: bool,
     pub weather_icons: WeatherIconStyle,
-    pub recent_apps_behavior: RecentAppsBehavior,
     pub weather_style: WeatherStyle,
     pub app_sorting: AppSorting,
     pub app_drawer_style: AppDrawerStyle,
@@ -589,7 +567,6 @@ impl Default for Preferences {
             weather_show_location: true,
             weather_show_icon: true,
             weather_icons: WeatherIconStyle::default(),
-            recent_apps_behavior: RecentAppsBehavior::default(),
             app_sorting: AppSorting::default(),
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,
