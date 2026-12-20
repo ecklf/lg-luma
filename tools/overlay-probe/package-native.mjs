@@ -10,7 +10,7 @@ const out = path.resolve('.build/native-overlay');
 const stage = path.join(out, 'app');
 const manifest = {
   id: 'com.ecklf.luma.nativeprobe',
-  version: '0.0.5',
+  version: '0.0.19',
   vendor: 'Luma',
   type: 'native',
   main: 'luma-native-probe',
@@ -44,17 +44,25 @@ await fs.cp('assets/licenses', path.join(stage, 'licenses'), { recursive: true }
 const assets = path.join(stage, 'assets');
 await fs.mkdir(path.join(assets, 'ui-icons'), { recursive: true });
 for (const name of await fs.readdir('.build/assets')) {
-  if (name.startsWith('font-') || name === 'logos')
+  if (name.startsWith('font-') || name === 'logos' || name === 'surfaces')
     await fs.cp(path.join('.build/assets', name), path.join(assets, name), { recursive: true });
 }
-for (const name of [
+const icons = [
   'luma-mark',
   'wifi',
-  'input-hdmi',
   'ribbon-gear',
-  'ribbon-tile',
-  'ribbon-focus',
-]) {
+  'generic',
+  'gaming',
+  'moonlight',
+  'coffee',
+  'globe',
+  'tv',
+  'kodi',
+  'spotify',
+];
+for (const file of await fs.readdir('.build/assets/ui-icons')) {
+  const name = path.parse(file).name;
+  if (!name.startsWith('input-') && !icons.includes(name)) continue;
   await fs.copyFile(
     `.build/assets/ui-icons/${name}.lvec`,
     path.join(assets, 'ui-icons', `${name}.lvec`),

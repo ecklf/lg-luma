@@ -199,8 +199,10 @@ export function normalizeProbePackage(bytes, manifest) {
   for (const name of [
     manifest.main,
     'luma-helper',
-    'assets/ui-icons/ribbon-tile.lvec',
-    'assets/ui-icons/ribbon-focus.lvec',
+    'assets/ui-icons/input-hdmi.lvec',
+    'assets/ui-icons/ribbon-gear.lvec',
+    'assets/font-metrics.json',
+    'assets/surfaces/generic.png',
     'assets/ui-icons/luma-mark.lvec',
     'assets/font-400.ttf',
     'lib/libSDL2-2.0.so.0',

@@ -237,6 +237,8 @@ pub fn bounds(command: &Draw) -> Option<Rect> {
             rect.h + 2. * style.size,
         )),
         Draw::Clip(_) | Draw::EdgeFade(_) => None,
+        #[cfg(feature = "native-probe")]
+        Draw::Perspective(_) => None,
     }
 }
 

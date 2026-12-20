@@ -763,9 +763,9 @@ System text events update app/location queries; Done/Back stops editing and rest
 
 ### Recent apps
 
-The [native overlay probe](docs/overlay-probe.md) tests a bottom ribbon over a
-playing source. It launches Luma, recent apps and LG panels from a separate
-test app and leaves remote mappings alone.
+The [native overlay probe](docs/overlay-probe.md) tests a bottom dock over a
+playing source. This separate test app can switch inputs from its own picker
+and launch Luma, recent apps and LG settings. It leaves remote mappings alone.
 
 Hold Back (Escape on desktop) for 600 ms from any page to open Recent apps.
 Short Back navigates on release and does nothing on Home; it never opens Recent apps.

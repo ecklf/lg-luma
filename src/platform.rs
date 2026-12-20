@@ -1163,6 +1163,23 @@ fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), 
     }
 }
 
+#[cfg(feature = "native-probe")]
+pub fn probe_inputs() -> Result<Vec<Input>, String> {
+    input_inventory(&mut usb::Storage::default())
+}
+
+#[cfg(feature = "native-probe")]
+pub fn probe_switch(input: &Input) -> Result<(), String> {
+    if input.is_usb_storage() {
+        return usb::launch(&input.id);
+    }
+    call(
+        "luna://com.webos.applicationManager/launch",
+        json!({"id":input.id}),
+    )
+    .map(drop)
+}
+
 fn input_inventory(storage: &mut usb::Storage) -> Result<Vec<Input>, String> {
     let mut inputs = inventory_read("luna://com.webos.service.eim/getAllInputStatus", "devices")
         .and_then(|raw| normalize_inputs(&raw))?;

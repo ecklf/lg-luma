@@ -1,12 +1,12 @@
-//! Standalone ribbon. Only this process owns the overlay window.
+//! Standalone webOS overlay. All platform calls run outside the SDL loop.
+mod dock;
 use crate::{
-    app_artwork, branding,
-    model::App,
+    model::{App, Input},
     platform, recents,
-    renderer::{Color, Draw, Renderer, TextStyle},
-    sdl_events,
-    state::Rect,
+    renderer::Renderer,
+    sdl_events, view,
 };
+use dock::Style;
 use sdl2::{
     event::{Event, WindowEvent},
     keyboard::Keycode,
@@ -22,25 +22,9 @@ use std::{
 
 pub const ID: &str = "com.ecklf.luma.nativeprobe";
 const TV: bool = cfg!(all(target_os = "linux", target_arch = "arm"));
-const SHORTCUTS: [(&str, &str); 3] = [
-    ("Inputs", "input-hdmi"),
-    ("Network", "wifi"),
-    ("TV settings", "ribbon-gear"),
-];
+const SHORTCUTS: [&str; 3] = ["input-hdmi", "wifi", "ribbon-gear"];
 const LUMA: usize = SHORTCUTS.len();
-const SHORTCUT_LEFT: f32 = 60.;
-const SHORTCUT_WIDTH: f32 = 72.;
-const LEFT: f32 = SHORTCUT_LEFT + SHORTCUT_WIDTH * LUMA as f32 + 10.;
-const WIDTH: f32 = 1920.;
-const BASE: f32 = 1080.;
-const HEIGHT: f32 = 170.;
-const MID: f32 = BASE - HEIGHT / 2.;
-const TITLE_Y: f32 = BASE - 240.;
-const PITCH: f32 = 194.;
-// Leave space for the raised tile's sloped right edge. Paint one more tile
-// into the remaining pixels, clipped by the viewport.
-const FULL: usize = ((WIDTH - LEFT - 47.) / PITCH) as usize;
-const SLOTS: usize = FULL + 1;
+const ROWS: usize = 7;
 
 fn history() -> Result<Vec<App>, String> {
     let entries = if TV {
@@ -58,227 +42,242 @@ fn history() -> Result<Vec<App>, String> {
         .collect())
 }
 
-fn activate(index: usize, id: String) -> Result<(), String> {
-    if !TV {
-        return Ok(());
-    }
-    let payload = match index {
-        0 => {
-            let hub = if std::path::Path::new(
-                "/usr/palm/applications/com.webos.app.inputmgr/appinfo.json",
-            )
-            .is_file()
-                && !std::path::Path::new(
-                    "/usr/palm/applications/com.webos.app.homeconnect/appinfo.json",
-                )
-                .is_file()
-            {
-                "com.webos.app.inputmgr"
-            } else {
-                "com.webos.app.homeconnect"
-            };
-            json!({"id":hub})
-        }
-        1 => json!({"id":"com.palm.app.settings","params":{"target":"network"}}),
-        2 => json!({"id":"com.palm.app.settings"}),
-        LUMA => json!({"id":platform::APP_ID}),
-        _ => return platform::recent_call(&recents::Command::Launch(id)).map(drop),
-    };
-    platform::call("luna://com.webos.applicationManager/launch", payload).map(drop)
+#[derive(Debug)]
+enum Action {
+    Network,
+    Settings,
+    Luma,
+    Recent(String),
+    Close(String),
+    Input(Input),
+}
+fn open_network(
+    mut launch: impl FnMut(serde_json::Value) -> Result<(), String>,
+) -> Result<(), String> {
+    // Older webOS releases lack the dedicated network overlay.
+    let request = |id: &str| json!({"id":id,"params":{"target":"network"}});
+    launch(request("com.webos.app.firstuse-overlay"))
+        .or_else(|_| launch(request("com.palm.app.settings")))
 }
 
-struct Ribbon {
-    apps: Vec<App>,
+#[test]
+fn network_prefers_lg_overlay_and_only_retries_on_failure() {
+    for fallback in [false, true] {
+        let mut calls = Vec::new();
+        open_network(|payload| {
+            assert_eq!(payload["params"]["target"], "network");
+            calls.push(payload["id"].as_str().unwrap().to_owned());
+            if fallback && calls.len() == 1 {
+                Err("missing".into())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap();
+        assert_eq!(calls[0], "com.webos.app.firstuse-overlay");
+        assert_eq!(calls.len(), if fallback { 2 } else { 1 });
+        if fallback {
+            assert_eq!(calls[1], "com.palm.app.settings");
+        }
+    }
+}
+impl Action {
+    fn execute(self) -> Result<(), String> {
+        if !TV {
+            return Ok(());
+        }
+        let launch = |payload| {
+            platform::call("luna://com.webos.applicationManager/launch", payload).map(drop)
+        };
+        let payload = match self {
+            Self::Close(id) => {
+                return platform::recent_call(&recents::Command::Close(id)).map(drop);
+            }
+            Self::Input(input) => return platform::probe_switch(&input),
+            Self::Recent(id) => {
+                return platform::recent_call(&recents::Command::Launch(id)).map(drop);
+            }
+            Self::Network => return open_network(launch),
+            Self::Settings => json!({"id":"com.palm.app.settings"}),
+            Self::Luma => json!({"id":platform::APP_ID}),
+        };
+        launch(payload)
+    }
+}
+
+#[derive(Default)]
+struct Picker {
+    inputs: Vec<Input>,
     selected: usize,
     first: usize,
     status: &'static str,
-    launch_status: Option<&'static str>,
 }
 
-impl Ribbon {
+impl Picker {
+    fn load(result: Result<Vec<Input>, String>) -> Self {
+        let mut picker = Self::default();
+        match result {
+            Ok(inputs) if inputs.is_empty() => picker.status = "No inputs found",
+            Ok(inputs) => {
+                picker.inputs = inputs;
+                let i = picker
+                    .inputs
+                    .iter()
+                    .position(|v| v.signal == Some(true))
+                    .or_else(|| picker.inputs.iter().position(|v| v.connected == Some(true)))
+                    .unwrap_or(0);
+                picker.select(i);
+            }
+            Err(error) => {
+                eprintln!("Inputs: {error}");
+                picker.status = "Inputs unavailable";
+            }
+        }
+        picker
+    }
+    fn select(&mut self, i: usize) {
+        self.selected = i.min(self.inputs.len().saturating_sub(1));
+        self.first = self
+            .first
+            .clamp((self.selected + 1).saturating_sub(ROWS), self.selected);
+    }
+}
+
+struct Dock {
+    style: Style,
+    opened: Instant,
+    reveal: f32,
+    apps: Vec<App>,
+    selected: usize,
+    position: f32,
+    dismissal: Option<f32>,
+    from: f32,
+    target: f32,
+    status: &'static str,
+    launch_status: Option<&'static str>,
+    picker: Option<Picker>,
+    // At most one inventory read, even when rapidly reopening the picker.
+    loading: Option<mpsc::Receiver<Result<Vec<Input>, String>>>,
+    focused_at: Instant,
+}
+
+impl Dock {
     fn new() -> Self {
         Self {
+            style: Style::TvOs,
+            opened: Instant::now(),
+            reveal: 0.,
             apps: vec![App::new(platform::APP_ID, "Luma")],
             selected: LUMA,
-            first: 0,
+            position: 0.,
+            dismissal: None,
+            from: 0.,
+            target: 0.,
             status: "Loading recent apps…",
             launch_status: None,
+            picker: None,
+            loading: None,
+            focused_at: Instant::now(),
         }
     }
-
-    fn select(&mut self, index: usize) {
+    fn focus(&mut self, i: usize, scroll: bool) {
         self.launch_status = None;
-        self.selected = index.min(LUMA + self.apps.len() - 1);
-        let app = self.selected.saturating_sub(LUMA);
-        self.first = self.first.clamp((app + 1).saturating_sub(FULL), app);
-    }
-
-    fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        let dy = BASE - y;
-        if !(0. ..WIDTH).contains(&x) || !(0. ..=206.).contains(&dy) {
-            return None;
+        if let Some(p) = &mut self.picker {
+            p.select(i);
+            return;
         }
-        if dy <= HEIGHT
-            && (SHORTCUT_LEFT..SHORTCUT_LEFT + SHORTCUT_WIDTH * LUMA as f32).contains(&x)
-        {
-            return Some(((x - SHORTCUT_LEFT) / SHORTCUT_WIDTH) as usize);
-        }
-        let offset = x - LEFT - dy * 38. / HEIGHT;
-        if offset < 0. {
-            return None;
-        }
-        let slot = (offset / PITCH) as usize;
-        let i = self.first + slot;
-        (slot < SLOTS && i < self.apps.len() && (dy <= HEIGHT || self.selected == LUMA + i))
-            .then_some(LUMA + i)
-    }
-
-    fn scene(&self, root: &std::path::Path, art: &app_artwork::Service) -> Vec<Draw> {
-        let icon = |name: &str| {
-            root.join(format!("ui-icons/{name}.lvec"))
-                .to_string_lossy()
-                .into_owned()
+        let next = i.min(LUMA + self.apps.len() - 1);
+        let target = if scroll {
+            next.saturating_sub(LUMA) as f32
+        } else {
+            self.position
         };
-        let mut draws = vec![
-            Draw::RoundedGradient(
-                Rect::new(0., BASE - 352., 1920., 352.),
-                0.,
-                [0.; 4],
-                [0., 0., 0., 0.74],
-            ),
-            Draw::Shape(
-                Rect::new(0., BASE - HEIGHT, 1920., HEIGHT),
-                0.,
-                0.,
-                rgb(0x222930),
-            ),
-        ];
-        let shortcut_center = |i: usize| SHORTCUT_LEFT + (i as f32 + 0.5) * SHORTCUT_WIDTH;
-        let mut center = shortcut_center(self.selected);
-        let mut title = SHORTCUTS.get(self.selected).map_or("", |s| s.0);
-        for (i, (_, name)) in SHORTCUTS.iter().enumerate() {
-            let cx = shortcut_center(i);
-            let focused = i == self.selected;
-            if focused {
-                draws.push(Draw::Shape(square(cx, MID, 58.), 29., 0., [1.; 4]));
-            }
-            draws.push(Draw::TintedImage(
-                icon(name),
-                square(cx, MID, 31.),
-                0.,
-                true,
-                if focused { rgb(0x222930) } else { [1.; 4] },
-            ));
+        if next != self.selected || target != self.target {
+            self.focused_at = Instant::now();
+            self.from = self.position;
+            self.target = target;
         }
-        for (slot, app) in self.apps.iter().skip(self.first).take(SLOTS).enumerate() {
-            let focused = self.first + slot + LUMA == self.selected;
-            let x = LEFT + slot as f32 * PITCH;
-            let (tile, w, h) = if focused {
-                ("ribbon-focus", PITCH + 47., 206.)
-            } else {
-                ("ribbon-tile", PITCH + 39., HEIGHT)
-            };
-            let rect = Rect::new(x, BASE - h, w, h);
-            let (cx, cy) = rect.center();
-            if focused {
-                center = cx;
-                title = &app.title;
-            }
-            let logo = branding::for_app(&app.id);
-            let installed = if logo.is_none() {
-                app.icon.as_ref().and_then(|s| art.get(s))
-            } else {
-                None
-            };
-            let color = match app.brand.as_str() {
-                "netflix" => 0xffffff,
-                "youtube" => 0x181818,
-                "apple-tv" => 0x000000,
-                "apple-music" => 0xfa274c,
-                "twitch" => 0x9146ff,
-                "jellyfin" => 0x03082c,
-                "disney-plus" => 0x073357,
-                "prime-video" => 0x006eaa,
-                "spotify" => 0x133d2a,
-                "plex" => 0x342539,
-                "hbo-max" => 0x2437cc,
-                "browser" => 0x126ab5,
-                _ if app.id == platform::APP_ID => 0x101931,
-                _ => [0x335570, 0x443359, 0x175b64, 0x544339][(slot + self.first) % 4],
-            };
-            let tint = installed.as_ref().map_or_else(
-                || rgb(color),
-                |a| {
-                    let [r, g, b] = a.backdrop[0];
-                    [r as f32 / 255., g as f32 / 255., b as f32 / 255., 1.]
-                },
-            );
-            draws.push(Draw::TintedImage(icon(tile), rect, 0., false, tint));
-            let scale = if focused { 1.1 } else { 1. };
-            if app.id == platform::APP_ID {
-                draws.push(Draw::Image(
-                    icon("luma-mark"),
-                    square(cx, cy, 104. * scale),
-                    0.,
-                    true,
-                ));
-            } else if let Some(brand) = logo {
-                let (ratio, max_h) = brand.artwork_size();
-                let width = ratio * 154. * scale;
-                let height = max_h * scale;
-                draws.push(Draw::Image(
-                    root.join(format!("logos/{}.lvec", brand.key))
-                        .to_string_lossy()
-                        .into_owned(),
-                    Rect::new(cx - width / 2., cy - height / 2., width, height),
-                    0.,
-                    true,
-                ));
-            } else if let Some(image) = installed {
-                draws.push(Draw::AppImage(
-                    image,
-                    square(cx, cy, 116. * scale),
-                    16.,
-                    [1.; 4],
-                ));
-            } else {
-                draws.push(label(&app.title, cx, cy, 138., 21.));
-            }
-        }
-        if !self.status.is_empty() {
-            draws.push(label(self.status, 890., MID, 610., 23.));
-        }
-        let title = self.launch_status.unwrap_or(title);
-        let center = center.clamp(88., 1790.);
-        let mut shadow = label(title, center, TITLE_Y + 2., 376., 27.);
-        if let Draw::Text(_, _, _, color, _) = &mut shadow {
-            *color = [0., 0., 0., 0.9];
-        }
-        draws.push(shadow);
-        draws.push(label(title, center, TITLE_Y, 376., 27.));
-        draws
+        self.selected = next;
     }
-}
-
-fn square(x: f32, y: f32, size: f32) -> Rect {
-    Rect::new(x - size / 2., y - size / 2., size, size)
-}
-fn rgb(n: u32) -> Color {
-    [
-        (n >> 16) as f32 / 255.,
-        ((n >> 8) & 255) as f32 / 255.,
-        (n & 255) as f32 / 255.,
-        1.,
-    ]
-}
-fn label(text: &str, x: f32, y: f32, w: f32, size: f32) -> Draw {
-    Draw::Text(
-        text.into(),
-        Rect::new(x - w / 2., y - 23., w, 46.),
-        TextStyle::new(size).weight(650),
-        [1.; 4],
-        true,
-    )
+    fn animate(&mut self, t: f32) {
+        let progress = if self.dismissal.is_none() {
+            self.style.progress(t)
+        } else {
+            1. - (1. - t).powi(3)
+        };
+        self.position = (self.from + (self.target - self.from) * progress)
+            .clamp(0., (self.apps.len() - 1) as f32);
+        if self.dismissal.is_some() {
+            if t < 1. {
+                self.dismissal = Some(t);
+            } else {
+                self.dismissal = None;
+                self.apps.remove(self.selected - LUMA);
+                self.focus(self.selected, true);
+                if self.apps.len() == 1 {
+                    self.status = "No recent apps";
+                }
+            }
+        }
+    }
+    fn up(&mut self) -> Option<Action> {
+        if self.selected > LUMA {
+            return Some(Action::Close(self.apps[self.selected - LUMA].id.clone()));
+        }
+        self.focus(0, true);
+        self.open_inputs();
+        None
+    }
+    // Navigation stays locked until the confirmed removal finishes animating.
+    fn dismiss(&mut self) {
+        self.launch_status = None;
+        self.dismissal = Some(0.);
+        self.focused_at = Instant::now();
+        self.from = self.position;
+        self.target = (self.selected - LUMA).min(self.apps.len() - 2) as f32;
+    }
+    fn step(&mut self, by: isize) {
+        let current = self.picker.as_ref().map_or(self.selected, |p| p.selected);
+        self.focus(current.saturating_add_signed(by), true);
+    }
+    fn open_inputs(&mut self) {
+        self.picker = Some(Picker {
+            status: "Looking for inputs…",
+            ..Picker::default()
+        });
+        if self.loading.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.loading = Some(rx);
+        thread::spawn(move || {
+            let inputs = if TV {
+                platform::probe_inputs()
+            } else {
+                Ok(crate::model::demo_inventory().inputs)
+            };
+            let _ = tx.send(inputs);
+        });
+    }
+    fn close_picker(&mut self) -> bool {
+        self.launch_status = None;
+        self.picker.take().is_some()
+    }
+    fn activate(&mut self) -> Option<Action> {
+        if let Some(p) = &self.picker {
+            return p.inputs.get(p.selected).cloned().map(Action::Input);
+        }
+        match self.selected {
+            0 => {
+                self.open_inputs();
+                None
+            }
+            1 => Some(Action::Network),
+            2 => Some(Action::Settings),
+            LUMA => Some(Action::Luma),
+            i => Some(Action::Recent(self.apps[i - LUMA].id.clone())),
+        }
+    }
 }
 
 pub fn run() -> Result<(), String> {
@@ -326,19 +325,36 @@ pub fn run() -> Result<(), String> {
     };
     let mut renderer = Renderer::new(&root, true, 0.)?;
     renderer.transparent = true;
-    let art = app_artwork::Service::new(TV);
+    let assets = view::Assets::load(root, TV)?;
     let mut pump = sdl.event_pump()?;
-    let mut ribbon = Ribbon::new();
+    let mut dock = Dock::new();
+    if !TV
+        && let Ok(style) = std::env::var("PROBE_STYLE")
+        && let Some(s) = Style::ALL.into_iter().find(|s| s.name() == style)
+    {
+        dock.style = s;
+    }
+    if !TV && std::env::var_os("PROBE_INPUTS").is_some() {
+        dock.focus(0, true);
+        dock.open_inputs();
+    }
     let mut last_input = Instant::now();
     let mut dirty = true;
     let mut pending = false;
-    let (sent, launched) = mpsc::channel();
+    let (sent, completed) = mpsc::channel();
     while last_input.elapsed() < Duration::from_secs(20) {
         if let Ok(result) = rx.try_recv() {
-            ribbon.status = match result {
+            dock.status = match result {
                 Ok(apps) if apps.is_empty() => "No recent apps",
                 Ok(apps) => {
-                    ribbon.apps.extend(apps);
+                    dock.apps.extend(apps);
+                    if !TV
+                        && dock.picker.is_none()
+                        && let Ok(index) = std::env::var("PROBE_FOCUS")
+                        && let Ok(index) = index.parse::<usize>()
+                    {
+                        dock.focus(LUMA.saturating_add(index), true);
+                    }
                     ""
                 }
                 Err(e) => {
@@ -348,35 +364,60 @@ pub fn run() -> Result<(), String> {
             };
             dirty = true;
         }
-        if let Ok(result) = launched.try_recv() {
+        if let Some(input_rx) = &dock.loading
+            && let Ok(result) = input_rx.try_recv()
+        {
+            if dock.picker.is_some() {
+                dock.picker = Some(Picker::load(result));
+                dirty = true;
+            }
+            dock.loading = None;
+        }
+        if let Ok((closing, result)) = completed.try_recv() {
+            pending = false;
+            dirty = true;
             match result {
+                Ok(()) if closing => dock.dismiss(),
                 Ok(()) => break,
                 Err(e) => {
-                    eprintln!("Launch: {e}");
-                    pending = false;
-                    ribbon.launch_status = Some("Couldn’t open");
-                    dirty = true;
+                    eprintln!("Dock action: {e}");
+                    dock.launch_status = Some(if closing {
+                        "Couldn’t close"
+                    } else {
+                        "Couldn’t open"
+                    });
                 }
             }
         }
-        dirty |= art.poll(|a| renderer.prepare_app_image(a));
+        dirty |= assets.artwork.poll(|a| renderer.prepare_app_image(a));
         if dirty {
             let (w, h) = window.drawable_size();
-            renderer.render(&ribbon.scene(&root, &art), w, h, None);
+            let duration = if dock.dismissal.is_none() {
+                dock.style.duration()
+            } else {
+                0.22
+            };
+            let t = (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.);
+            dock.reveal = 1. - (1. - (dock.opened.elapsed().as_secs_f32() / 0.26).min(1.)).powi(3);
+            dock.animate(t);
+            renderer.render(&dock.scene(&assets), w, h, None);
             if !TV
-                && ribbon.apps.len() > 1
+                && t >= 1.
+                && dock.reveal >= 1.
+                && dock.apps.len() > 1
+                && dock.loading.is_none()
                 && let Some(file) = std::env::var_os("PROBE_SCREENSHOT")
             {
                 renderer.screenshot(&PathBuf::from(file), w, h)?;
                 break;
             }
             window.gl_swap_window();
-            dirty = false;
+            dirty = t < 1. || dock.reveal < 1.;
         }
-        let Some(event) = sdl_events::wait(&mut pump, 40, TV) else {
+        let Some(event) = sdl_events::wait(&mut pump, if dirty { 8 } else { 40 }, TV) else {
             continue;
         };
-        let mut launch = false;
+        let mut action = None;
         match event {
             Event::Quit { .. } => break,
             Event::Window {
@@ -387,9 +428,18 @@ pub fn run() -> Result<(), String> {
                 continue;
             }
             Event::KeyDown {
-                keycode: Some(k), ..
-            } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => break,
-            _ if pending => continue,
+                keycode: Some(k),
+                repeat,
+                ..
+            } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
+                if repeat {
+                    continue;
+                }
+                if pending || !dock.close_picker() {
+                    break;
+                }
+            }
+            _ if pending || dock.dismissal.is_some() => continue,
             Event::MouseWheel {
                 x,
                 y,
@@ -403,106 +453,68 @@ pub fn run() -> Result<(), String> {
                 if delta == 0. {
                     continue;
                 }
-                ribbon.select(if delta > 0. {
-                    ribbon.selected + 1
-                } else {
-                    ribbon.selected.saturating_sub(1)
-                });
+                dock.step(if delta > 0. { 1 } else { -1 });
             }
             Event::KeyDown {
                 keycode: Some(k),
                 repeat,
                 ..
             } => match k {
-                Keycode::Left => ribbon.select(ribbon.selected.saturating_sub(1)),
-                Keycode::Right => ribbon.select(ribbon.selected + 1),
-                Keycode::Return | Keycode::KpEnter if !repeat => launch = true,
+                _ if !repeat && Style::key(k).is_some() && dock.picker.is_none() => {
+                    dock.style = Style::key(k).unwrap();
+                    dock.focus(dock.selected, true);
+                    dock.opened = Instant::now();
+                }
+                Keycode::Up if dock.picker.is_some() => dock.step(-1),
+                Keycode::Down if dock.picker.is_some() => dock.step(1),
+                Keycode::Down if !repeat => {
+                    dock.style = dock.style.next();
+                    dock.focus(dock.selected, true);
+                }
+                Keycode::Up if !repeat => action = dock.up(),
+                Keycode::Left | Keycode::Right if dock.picker.is_some() => {
+                    dock.close_picker();
+                }
+                Keycode::Left => dock.step(-1),
+                Keycode::Right => dock.step(1),
+                Keycode::Return | Keycode::KpEnter if !repeat => action = dock.activate(),
                 _ => continue,
             },
             Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
-                let (w, h) = window.size();
-                let Some(i) = ribbon.hit(x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32)
-                else {
-                    continue;
-                };
-                launch = matches!(event, Event::MouseButtonDown { .. });
-                if !launch && i == ribbon.selected {
+                if dock.reveal < 1. {
                     continue;
                 }
-                // Pointer focus must not scroll the partially visible tile out
-                // from under a click. Only remote/wheel navigation scrolls.
-                ribbon.selected = i;
-                ribbon.launch_status = None;
+                let (w, h) = window.size();
+                let click = matches!(event, Event::MouseButtonDown { .. });
+                if let Some(i) = dock.hit(x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32)
+                {
+                    if !click
+                        && dock.position == dock.target
+                        && dock.picker.as_ref().map_or(dock.selected, |p| p.selected) == i
+                    {
+                        continue;
+                    }
+                    dock.focus(i, false);
+                    if click {
+                        action = dock.activate();
+                    }
+                } else if !click || !dock.close_picker() {
+                    continue;
+                }
             }
             _ => continue,
         }
         dirty = true;
         last_input = Instant::now();
-        if launch {
-            let index = ribbon.selected;
-            let id = ribbon.apps[index.saturating_sub(LUMA)].id.clone();
+        if let Some(action) = action {
             let tx = sent.clone();
             pending = true;
-            ribbon.launch_status = Some("Opening…");
+            let closing = matches!(action, Action::Close(_));
+            dock.launch_status = Some(if closing { "Closing…" } else { "Opening…" });
             thread::spawn(move || {
-                let _ = tx.send(activate(index, id));
+                let _ = tx.send((closing, action.execute()));
             });
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn focus_and_pointer_follow_the_same_scrolled_tiles() {
-        let mut ribbon = Ribbon::new();
-        assert_eq!(ribbon.selected, LUMA);
-        assert_eq!(ribbon.hit(LEFT + 120., 888.), Some(LUMA));
-        assert_eq!(ribbon.hit(LEFT + PITCH + 120., MID), None);
-        ribbon.apps.extend(crate::model::demo_inventory().apps);
-        for i in 0..ribbon.apps.len() {
-            ribbon.select(LUMA + i);
-            let slot = i - ribbon.first;
-            assert!(slot < FULL);
-            let center = LEFT + slot as f32 * PITCH + 120.;
-            assert_eq!(ribbon.hit(center, 888.), Some(LUMA + i));
-            assert_eq!(ribbon.hit(center, MID), Some(LUMA + i));
-        }
-        ribbon.select(1);
-        assert_eq!(ribbon.first, 0);
-        assert_eq!(ribbon.hit(168., MID), Some(1));
-        assert_eq!(ribbon.hit(LEFT + 120., 888.), None);
-        assert_eq!(ribbon.hit(LEFT + 120., MID), Some(LUMA));
-    }
-
-    #[test]
-    fn sloping_edges_and_shortcuts_have_distinct_hit_areas() {
-        let ribbon = Ribbon::new();
-        assert_eq!(ribbon.hit(96., MID), Some(0));
-        assert_eq!(ribbon.hit(240., MID), Some(2));
-        assert_eq!(ribbon.hit(LEFT + 10., 913.), None);
-        assert_eq!(ribbon.hit(LEFT + 10., 1079.), Some(LUMA));
-    }
-
-    #[test]
-    fn right_edge_exposes_only_real_overflow() {
-        let mut ribbon = Ribbon::new();
-        ribbon.apps.extend(
-            crate::model::demo_inventory()
-                .apps
-                .into_iter()
-                .take(FULL - 1),
-        );
-        assert_eq!(ribbon.hit(1919., MID), None);
-        ribbon.apps.push(App::new("example.app", "Example"));
-        assert_eq!(ribbon.hit(1919., MID), Some(LUMA + FULL));
-        assert_eq!(ribbon.hit(WIDTH, MID), None);
-        ribbon.select(LUMA + FULL);
-        assert_eq!(ribbon.first, 1);
-        assert_eq!(ribbon.hit(1919., MID), None);
-        assert_eq!(ribbon.hit(461., 720.), None);
-    }
 }
