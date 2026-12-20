@@ -1,6 +1,6 @@
 //! Read-only illustrations: the guide never opens the mapper or borrows its controls.
 use super::{Assets, Draw, Language, Rect, Scene, State, Target, TextStyle, WHITE, c, text};
-use crate::whats_new::{SLIDES, Visual, primary_action};
+use crate::whats_new::{INDICATOR_DURATION, Indicators, SLIDES, Visual, primary_action};
 
 const SCREEN: Rect = Rect::new(0., 0., 1920., 1080.);
 const PICTURE: Rect = Rect::new(752., 196., 1072., 603.);
@@ -11,7 +11,7 @@ pub(super) fn scene(
     state: &State,
     assets: &Assets,
     page: usize,
-    indicator_from: f32,
+    indicator_from: Indicators,
     confirming: bool,
 ) -> Scene {
     let mut out = Scene::new();
@@ -25,14 +25,12 @@ pub(super) fn scene(
     let content = out.draw.len();
     let elapsed = state
         .panel_started
-        .map_or(crate::whats_new::INDICATOR_DURATION, |start| {
-            start.elapsed()
-        });
-    let position = crate::whats_new::indicator_position(indicator_from, page, elapsed);
+        .map_or(INDICATOR_DURATION, |start| start.elapsed());
+    let indicators = indicator_from.toward(page, elapsed);
     let progress = (elapsed.as_secs_f32() / 0.12).min(1.);
     // Move only the slide, never the navigation controls beneath a pointer.
     let dx = (1. - progress).powi(2)
-        * if indicator_from > page as f32 {
+        * if indicator_from.page > page {
             -32.
         } else {
             32.
@@ -41,7 +39,7 @@ pub(super) fn scene(
     if progress < 1. {
         out.fade(content, 0.35 + 0.65 * progress, 1.);
     }
-    navigation(&mut out, state, assets, page, position, confirming);
+    navigation(&mut out, state, assets, indicators, confirming);
     if confirming {
         finish_confirmation(&mut out, state, assets);
     }
@@ -133,14 +131,7 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
         }
     }
     y += above;
-    // Balance short headlines without adding a line in longer translations.
-    let title_width = if assets.lines(title, heading, width) == 2
-        && assets.lines(title, heading, width * 0.88) == 2
-    {
-        width * 0.88
-    } else {
-        width
-    };
+    let title_width = balanced_width(assets, title, heading, width, 0.88);
     let title_x = if centered {
         center - title_width / 2.
     } else {
@@ -185,14 +176,25 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
     }
 }
 
+// Avoid a short last line without adding a third line in longer translations.
+fn balanced_width(assets: &Assets, value: &str, style: TextStyle, width: f32, ratio: f32) -> f32 {
+    let narrow = width * ratio;
+    if assets.lines(value, style, width) == 2 && assets.lines(value, style, narrow) == 2 {
+        narrow
+    } else {
+        width
+    }
+}
+
 fn finish_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
     let lang = state.preferences.language;
     let hint = crate::whats_new::replay_hint(lang);
     let title = lang.t("whatsNewFinishTitle");
-    let width = 880.;
+    let width = 960.;
     let inner = width - 80.;
     let style = text(25., 450, -0.01).leading(1.4);
-    let lines = assets.lines(&hint, style, inner) as f32;
+    let hint_width = balanced_width(assets, &hint, style, inner, 0.7);
+    let lines = assets.lines(&hint, style, hint_width) as f32;
     let body_height = lines * style.size * style.line_height;
     let height = 236. + body_height;
     let panel = Rect::new(
@@ -217,7 +219,12 @@ fn finish_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
     );
     out.text(
         hint,
-        Rect::new(panel.x + 40., panel.y + 100., inner, body_height),
+        Rect::new(
+            (SCREEN.w - hint_width) / 2.,
+            panel.y + 100.,
+            hint_width,
+            body_height,
+        ),
         style,
         c(0xd5dce5, 1.),
         true,
@@ -237,10 +244,10 @@ fn navigation(
     out: &mut Scene,
     state: &State,
     assets: &Assets,
-    page: usize,
-    position: f32,
+    indicators: Indicators,
     confirming: bool,
 ) {
+    let page = indicators.page;
     let lang = state.preferences.language;
     let mut button = |target: Target, key: &str, icon: &str| {
         let leading_icon = matches!(target, Target::WhatsNewPrevious | Target::WhatsNewExit);
@@ -297,21 +304,19 @@ fn navigation(
     } else {
         button(action, "whatsNewNext", "arrow");
     }
-    let step_x = |i: f32| SCREEN.center().0 + (i - (SLIDES.len() - 1) as f32 / 2.) * 56.;
-    let dot = |i: f32, width: f32| Rect::new(step_x(i) - width / 2., FOOTER - 7., width, 14.);
-    for i in 0..SLIDES.len() {
+    for (i, activity) in indicators.activity.into_iter().enumerate() {
         let target = Target::WhatsNewPage(i);
-        let index = i as f32;
-        out.shape(dot(index, 14.), 7., c(0xffffff, 0.35));
+        let center = SCREEN.center().0 + (i as f32 - (SLIDES.len() - 1) as f32 / 2.) * 56.;
+        let width = 14. + 24. * activity;
+        let dot = Rect::new(center - width / 2., FOOTER - 7., width, 14.);
+        out.shape(dot, 7., c(0xffffff, 0.35 + 0.65 * activity));
         if state.focus == target {
-            let width = if page == i { 38. } else { 14. };
-            out.border(dot(index, width).inset(-6.), 13., 2., WHITE);
+            out.border(dot.inset(-6.), 13., 2., WHITE);
         }
         out.control(
             target,
-            Rect::new(step_x(index) - 28., FOOTER - 32., 56., 64.),
+            Rect::new(center - 28., FOOTER - 32., 56., 64.),
             false,
         );
     }
-    out.shape(dot(position, 38.), 7., WHITE);
 }

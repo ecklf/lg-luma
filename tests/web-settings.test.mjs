@@ -1339,7 +1339,7 @@ test('unpair failures remain visible inside the dialog and allow retry', async (
 
 function whatsNewHarness(lang = 'en') {
   const { context, calls, elements, documentListeners } = pairingDialogHarness();
-  const replayHint = 'You can view this guide again in Settings › System › What’s new.';
+  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
   const guide = {
     version: '3.25.0',
     finishTitle: 'Finish What’s New?',
@@ -1355,16 +1355,21 @@ function whatsNewHarness(lang = 'en') {
         title: 'Mapping',
         body: 'Back up',
         note: 'Restart',
-        credit: 'Thanks to Afonso Jorge Ramos for implementing button mapping.',
+        credit: 'Thanks to Afonso Jorge Ramos for the underlying API.',
         image: null,
       },
-      { title: 'Setup', body: 'Choose Back', note: null, image: null },
+      {
+        title: 'Setup',
+        body: 'Select “Open App Switcher with” and e.g. choose “Back (Long press)”.',
+        note: null,
+        image: null,
+      },
       { title: 'Thanks', body: null, note: replayHint, image: 'api/whats-new/3' },
     ],
   };
   Object.assign(context.state.labels, {
     whatsNew: 'What’s new',
-    whatsNewAutomatic: 'Show What’s New after updates',
+    whatsNewAutomatic: 'Show What’s new updates',
     whatsNewNext: 'Next',
     whatsNewPrevious: 'Previous',
     whatsNewExit: lang === 'he' ? 'יציאה' : 'Exit',
@@ -1384,7 +1389,7 @@ function whatsNewHarness(lang = 'en') {
     dialog.remove = () => elements.delete(dialog.id);
   };
   const section = context.element('sections');
-  const rows = () => section.children[0].children[0].children;
+  const rows = () => section.children[1].children[0].children;
   const dialog = () => elements.get('whats-new-dialog');
   context.document.querySelector = (selector) => selector === 'dialog[open]' && dialog()?.open;
   const { element, call } = context;
@@ -1433,15 +1438,17 @@ function whatsNewHarness(lang = 'en') {
   return { context, calls, section, rows, dialog, guide, poll, documentListeners };
 }
 
-test('System starts with local replay and the explicit post-update switch before the mobile tip', async () => {
+test('System shows updates, then replay and its switch before the mobile tip', async () => {
   const { section, rows, calls, context } = whatsNewHarness();
+  assert.equal(section.children[0].children[0].children[0].className, 'row stacked update-card');
   const [replay, automatic] = rows();
   assert.equal(replay.textContent, 'What’s new');
   assert.equal(replay.attributes['aria-haspopup'], 'dialog');
-  assert.equal(section.children[1].className, 'row home-guide');
+  assert.equal(section.children[2].className, 'row home-guide');
   assert.equal(calls.length, 0);
+  assert.equal(automatic.id, 'whats-new-updates');
   const input = automatic.querySelector('input');
-  assert.equal(input.attributes['aria-label'], 'Show What’s New after updates');
+  assert.equal(input.attributes['aria-label'], 'Show What’s new updates');
   assert.equal(input.checked, true);
   input.checked = false;
   input.listeners.change();
@@ -1481,7 +1488,7 @@ test('replay survives a System poll, reads one guide and returns focus to the ne
   next.listeners.click();
   assert.deepEqual(
     content.children.map((child) => child.textContent),
-    ['Setup', 'Choose Back'],
+    ['Setup', guide.slides[2].body],
   );
   next.listeners.click();
   assert.equal(content.children.length, 3);

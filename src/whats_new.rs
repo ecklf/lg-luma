@@ -11,10 +11,31 @@ const EDITION: u32 = 1;
 
 pub const INDICATOR_DURATION: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// Position in page units, shared by rendering and interrupted transitions.
-pub fn indicator_position(from: f32, page: usize, elapsed: std::time::Duration) -> f32 {
-    let t = (elapsed.as_secs_f32() / INDICATOR_DURATION.as_secs_f32()).min(1.);
-    from + (page as f32 - from) * t * t * (3. - 2. * t)
+/// Every step keeps its own center. A value of 0 draws a dot, 1 a full pill.
+#[derive(Clone, Copy, Debug)]
+pub struct Indicators {
+    pub page: usize,
+    pub activity: [f32; SLIDES.len()],
+}
+
+impl Indicators {
+    pub fn at(page: usize) -> Self {
+        let mut activity = [0.; SLIDES.len()];
+        activity[page] = 1.;
+        Self { page, activity }
+    }
+
+    pub fn toward(self, page: usize, elapsed: std::time::Duration) -> Self {
+        let mut next = Self::at(page);
+        if elapsed < INDICATOR_DURATION {
+            let t = elapsed.as_secs_f32() / INDICATOR_DURATION.as_secs_f32();
+            let eased = t * t * (3. - 2. * t);
+            for (end, start) in next.activity.iter_mut().zip(self.activity) {
+                *end = start + (*end - start) * eased;
+            }
+        }
+        next
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -70,7 +91,7 @@ pub const SLIDES: &[Slide] = &[
     Slide {
         title: "whatsNewSetup",
         body: Some("whatsNewSetupBody"),
-        note: Some("whatsNewRoot"),
+        note: None,
         credit: None,
         visual: Visual::Message,
     },
@@ -182,18 +203,19 @@ impl State {
         if page >= SLIDES.len() {
             return;
         }
-        // Rapid navigation continues from the moving pill, not its previous destination.
+        // When navigation interrupts an animation, keep each dot's current size.
         let from = match self.overlay {
             Some(Overlay::WhatsNew {
                 page: old,
                 indicator_from,
                 ..
             }) if old != page && !self.preferences.reduced_motion => {
-                self.panel_started.map_or(old as f32, |start| {
-                    indicator_position(indicator_from, old, start.elapsed())
-                })
+                let elapsed = self
+                    .panel_started
+                    .map_or(INDICATOR_DURATION, |start| start.elapsed());
+                indicator_from.toward(old, elapsed)
             }
-            _ => page as f32,
+            _ => Indicators::at(page),
         };
         self.overlay = Some(Overlay::WhatsNew {
             page,
@@ -203,7 +225,7 @@ impl State {
         self.focus = primary_action(page);
         self.hover = None;
         self.pressed = None;
-        self.panel_started = (from != page as f32).then(std::time::Instant::now);
+        self.panel_started = (from.page != page).then(std::time::Instant::now);
         self.dirty = true;
     }
 

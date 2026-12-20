@@ -33,8 +33,8 @@
 - Local interface discovery (`if-addrs`): MaidSafe.net limited and messense, MIT;
   `assets/licenses/if-addrs.txt`.
 - `assets/ui-icons/upload.svg`, `assets/ui-icons/input-disk.svg` and `assets/wallpaper-upload/`: original Luma artwork/UI, MIT.
-- `assets/ui-icons/volume.svg` and the synthesized UI cues in `src/feedback.rs`: original Luma
-  artwork/audio, MIT. No Apple/tvOS sound recordings are included.
+- `assets/ui-icons/bell.svg`, `assets/ui-icons/volume.svg` and the synthesized UI cues in
+  `src/feedback.rs`: original Luma artwork/audio, MIT. No Apple/tvOS sound recordings are included.
 - `assets/ui-icons/market-up.svg` and `market-down.svg`: original Luma direction arrows, MIT.
 - Weather icon choices retain separate asset licenses: Breezy Weather (LGPL-3.0-only with
   upstream additional terms), Lucide (ISC/MIT), KickstandApps WeatherIcons (SIL OFL 1.1), and

@@ -163,14 +163,20 @@ fn guide_owns_input_and_supports_mirrored_navigation_and_pointer_jumps() {
 }
 
 #[test]
-fn indicator_eases_across_steps_without_moving_click_targets() {
-    use crate::whats_new::{INDICATOR_DURATION, indicator_position};
+fn indicators_morph_in_place_even_on_jumps_and_reversals() {
+    use crate::whats_new::{INDICATOR_DURATION, Indicators};
     let duration = INDICATOR_DURATION;
-    assert_eq!(indicator_position(0., 3, Duration::ZERO), 0.);
-    assert!(indicator_position(0., 3, duration / 4) < 0.75);
-    assert_eq!(indicator_position(0., 3, duration / 2), 1.5);
-    assert_eq!(indicator_position(1.5, 0, duration / 2), 0.75);
-    assert_eq!(indicator_position(3., 0, duration * 2), 0.);
+    let first = Indicators::at(0);
+    assert_eq!(first.toward(3, Duration::ZERO).activity, first.activity);
+    assert!(first.toward(3, duration / 4).activity[3] < 0.25);
+    let middle = first.toward(3, duration / 2);
+    assert_eq!(middle.activity, [0.5, 0., 0., 0.5]);
+    assert_eq!(middle.toward(0, Duration::ZERO).activity, middle.activity);
+    assert_eq!(
+        middle.toward(0, duration / 2).activity,
+        [0.75, 0., 0., 0.25]
+    );
+    assert_eq!(middle.toward(0, duration * 2).activity, first.activity);
 
     for lang in [Language::En, Language::He] {
         let mut state = upgrade();
@@ -208,7 +214,14 @@ fn switcher_guide_keeps_setup_text_only_and_finishes_in_place() {
     let next = scene(&state).require_control(&state.focus).rect.center();
     for page in 0..4 {
         let slide = scene(&state);
-        assert_eq!(slide.require_control(&state.focus).rect.center(), next);
+        let button = slide.require_control(&state.focus).rect;
+        assert_eq!(button.center(), next);
+        if page == 3 {
+            assert!(slide.draw.iter().any(|draw| matches!(draw,
+                Draw::TintedImage(path, icon, ..) if path.ends_with("ui-icons/check.lvec")
+                    && button.contains(icon.center().0, icon.center().1)
+            )));
+        }
         if matches!(page, 1 | 2) {
             assert!(!slide.draw.iter().any(|draw| match draw {
                 Draw::Image(..) => true,
@@ -245,18 +258,26 @@ fn switcher_guide_keeps_setup_text_only_and_finishes_in_place() {
             .iter()
             .any(|s| s.contains("Set up mapper") && s.contains("Open App Switcher with"))
     );
-    assert!(pages[1].iter().any(|s| s.contains("Afonso Jorge Ramos")));
-    assert!(pages[2].iter().any(|s| s.contains("Back (Long press)")));
+    assert!(
+        pages[1]
+            .iter()
+            .any(|s| s == "Thanks to Afonso Jorge Ramos for the underlying API.")
+    );
+    assert!(
+        pages[2]
+            .iter()
+            .any(|s| s.contains("and e.g. choose “Back (Long press)”."))
+    );
     assert!(
         !pages[2]
             .iter()
-            .any(|s| s == "Off" || s.contains("Double press"))
+            .any(|s| s == "Off" || s.contains("Double press") || s.contains("Homebrew Channel"))
     );
     assert_eq!(
         pages[3],
         [
             "Thanks for using Luma.",
-            crate::whats_new::replay_hint(Language::En).as_str(),
+            "You can revisit this update summary in Settings › System › What’s new.",
             "Previous",
             "Finish"
         ]
@@ -275,6 +296,8 @@ fn system_replay_restores_the_row_and_preserves_the_original_receipt() {
     state.open(2);
     state.pointer_focus(Target::Sidebar(crate::state::SYSTEM_SECTION));
     state.activate();
+    assert_eq!(state.focus, Target::CheckUpdates);
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::WhatsNew);
     state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::WhatsNewNext(1));
@@ -302,8 +325,15 @@ fn automatic_guides_can_be_disabled_without_blocking_replay_or_update_checks() {
     state.pointer_focus(Target::Sidebar(crate::state::SYSTEM_SECTION));
     state.activate();
     state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WhatsNew);
+    state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::WhatsNewAutomatic);
-    let rect = scene(&state).require_control(&state.focus).rect;
+    let system = scene(&state);
+    let rect = system.require_control(&state.focus).rect;
+    assert!(system.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, icon, ..) if path.ends_with("ui-icons/bell.lvec")
+            && rect.contains(icon.center().0, icon.center().1)
+    )));
     assert_eq!(state.activate(), [Effect::Save]);
     let stored = serde_json::to_value(&state.preferences).unwrap();
     state.preferences = serde_json::from_value(stored).unwrap();
@@ -312,12 +342,13 @@ fn automatic_guides_can_be_disabled_without_blocking_replay_or_update_checks() {
         scene(&state).require_control(&state.focus).rect.center(),
         rect.center()
     );
-    state.navigate(Direction::Down);
+    state.navigate(Direction::Up);
+    assert_eq!(state.focus, Target::WhatsNew);
+    state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::CheckUpdates);
     state.activate();
     assert!(state.update_check_requested);
-    state.navigate(Direction::Up);
-    state.navigate(Direction::Up);
+    state.navigate(Direction::Down);
     state.activate();
     assert!(state.showing_whats_new());
     state.back();

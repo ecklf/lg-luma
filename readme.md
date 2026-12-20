@@ -374,7 +374,7 @@ first page or press **Back** on any page to finish early. **Cancel** returns to 
 **Finish** marks the guide as read without changing your remote settings.
 
 Replay it in **Settings → System → What’s new** on the TV or a paired device. Turn off
-**Show What’s New after updates** to skip future guides without disabling update checks.
+**Show What’s new updates** to skip future guides without disabling update checks.
 
 ### Remap buttons
 

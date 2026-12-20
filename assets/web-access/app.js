@@ -1485,9 +1485,11 @@ function systemSection() {
   });
   tvInput.querySelector('input').disabled = ['unknown', 'busy'].includes(system.tv_input);
 
+  const automatic = toggleRow('show_whats_new', l.whatsNewAutomatic);
+  automatic.id = 'whats-new-updates';
   return [
-    group(null, replay, toggleRow('show_whats_new', l.whatsNewAutomatic)),
     group(null, update),
+    group(null, replay, automatic),
     group(
       null,
       action(system.refreshing ? l.refreshNotice : l.refreshApps, 'refresh', system.refreshing),
@@ -3336,7 +3338,7 @@ function render() {
   if (!homeGuideDismissed || tab === 'system') {
     const guide = homeScreenGuide();
     if (guide && homeGuideDismissed) rows.push(guide);
-    else if (guide) rows.splice(tab === 'system' ? 1 : 0, 0, guide);
+    else if (guide) rows.splice(tab === 'system' ? 2 : 0, 0, guide);
   }
   const replayFocused = document.activeElement?.id === 'whats-new-open';
   element('sections').replaceChildren(...rows);
