@@ -292,10 +292,6 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
-    Recent {
-        generation: u64,
-        command: crate::recents::Command,
-    },
 }
 pub enum Response {
     Inventory(Result<(Inventory, Option<String>), String>),
@@ -314,11 +310,6 @@ pub enum Response {
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
-    },
-    Recent {
-        generation: u64,
-        command: crate::recents::Command,
-        result: Result<Option<Vec<crate::recents::Entry>>, String>,
     },
 }
 
@@ -427,42 +418,8 @@ impl Platform {
             let mut desktop_inventory = demo_inventory();
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
-            let mut desktop_recents = if webos {
-                vec![]
-            } else {
-                crate::recents::demo()
-            };
             while let Ok(request) = requests.recv() {
                 let response = match request {
-                    Request::Recent {
-                        generation,
-                        command,
-                    } => {
-                        let result = if webos {
-                            recent_call(&command).and_then(|reply| {
-                                if command == crate::recents::Command::List {
-                                    crate::recents::normalize(&reply).map(Some)
-                                } else {
-                                    Ok(None)
-                                }
-                            })
-                        } else {
-                            // Isolated in-memory history; desktop actions never call a TV.
-                            match &command {
-                                crate::recents::Command::List => Ok(Some(desktop_recents.clone())),
-                                crate::recents::Command::Close(id) => {
-                                    desktop_recents.retain(|entry| &entry.app.id != id);
-                                    Ok(None)
-                                }
-                                crate::recents::Command::Launch(_) => Ok(None),
-                            }
-                        };
-                        Response::Recent {
-                            generation,
-                            command,
-                            result,
-                        }
-                    }
                     Request::Refresh => Response::Inventory(if webos {
                         inventory(&mut storage)
                     } else {
@@ -534,7 +491,6 @@ impl Platform {
                                 }
                             } else {
                                 desktop_inventory.apps.retain(|app| app.id != id);
-                                desktop_recents.retain(|entry| entry.app.id != id);
                                 Ok(())
                             }
                         });
@@ -1204,12 +1160,10 @@ fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), 
     }
 }
 
-#[cfg(feature = "switcher")]
 pub fn switcher_inputs() -> Result<Vec<Input>, String> {
     input_inventory(&mut usb::Storage::default())
 }
 
-#[cfg(feature = "switcher")]
 pub fn switcher_switch(input: &Input) -> Result<(), String> {
     if input.is_usb_storage() {
         return usb::launch(&input.id);

@@ -1013,6 +1013,29 @@ function homeScreenGuide() {
 
 let shortcutAsked = false;
 
+function switcherSection() {
+  const { labels, choices, system } = state;
+  const row = choiceControl(
+    labels.remoteSwitcher,
+    'switcher',
+    choices.switcher,
+    system.switcher,
+    (value) => {
+      select.disabled = true;
+      runAction(`switcher_${value}`).finally(() => {
+        select.disabled = false;
+      });
+    },
+  );
+  const select = row.querySelector('select');
+  select.disabled = system.button_mapper?.busy === true || system.switcher_notice === 'pleaseWait';
+  const notice = labels[system.switcher_notice];
+  if (!notice) return group(null, row);
+  const warning = create('p', 'hint', notice);
+  warning.setAttribute('role', 'status');
+  return group(null, row, warning);
+}
+
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
@@ -1129,7 +1152,10 @@ function buttonMapperSection() {
     rows.push(header);
   }
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
-  if (panel.root && panel.shortcut) rows.push(shortcutSection());
+  if (panel.root && panel.shortcut) {
+    rows.push(shortcutSection());
+    if (state.choices?.switcher) rows.push(switcherSection());
+  }
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
     status.setAttribute('role', 'status');
@@ -1375,9 +1401,13 @@ setInterval(() => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (document.activeElement?.name === 'shortcut') return;
+        if (['shortcut', 'switcher'].includes(document.activeElement?.name)) return;
         const panel = state.system?.button_mapper;
-        const shortcutChanged = panel?.root && state.system.shortcut !== result.system.shortcut;
+        const shortcutChanged =
+          panel?.root &&
+          (state.system.shortcut !== result.system.shortcut ||
+            state.system.switcher !== result.system.switcher ||
+            state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&
           panel.revision === result.system?.button_mapper?.revision &&

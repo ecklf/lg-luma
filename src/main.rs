@@ -37,7 +37,6 @@ mod scroll_preview;
 mod sdl_events;
 mod state;
 mod storage;
-#[cfg(feature = "switcher")]
 mod switcher;
 mod text_input;
 mod text_rendering;
@@ -163,9 +162,7 @@ impl Options {
                 println!(
                     "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION"
                 );
-                println!(
-                    "\n  Hold Back / Escape for 600 ms from any page to open Recent apps.\n  --script recents,await-recents  Open the desktop recent-app preview."
-                );
+                println!("\n  Hold Back / Escape for 600 ms from any page to open Recent apps.");
                 std::process::exit(0);
             }
             if arg == "--fullscreen" {
@@ -516,15 +513,6 @@ impl EffectServices<'_> {
                     .wallpapers
                     .delete(id, state.preferences.background.clone()),
                 Effect::PrepareSubtleWallpapers => self.wallpapers.prepare_subtle(),
-                Effect::Recent {
-                    generation,
-                    command,
-                } => {
-                    self.platform.send(Request::Recent {
-                        generation,
-                        command,
-                    });
-                }
                 Effect::Weather(command) => self.weather.send(command),
                 Effect::ButtonMapper(paired) => dispatch_buttons(state, self.platform, paired),
                 Effect::Shortcut(button) => {
@@ -567,7 +555,7 @@ fn script(
         "right" => state.direction(Direction::Right, controls),
         "enter" => state.activate(),
         "back" => state.back(),
-        "recents" | "hold-back" => state.open_recents(),
+        "hold-back" => state.back_press(true),
         "menu" => {
             state.options();
             vec![]
@@ -594,7 +582,6 @@ fn script(
         }
         "await-search" | "await-stocks" => vec![],
         "await-weather" => vec![],
-        "await-recents" => vec![],
         "await-upload" => vec![],
         "await-tile-editor" => vec![],
         "await-web-pairing" => vec![],
@@ -788,7 +775,6 @@ fn input_refresh_active(state: &State, webos: bool, focused: bool, visible: bool
         && (state.overlay.is_none() || matches!(state.overlay, Some(Overlay::Inputs)))
         && state.moving.is_none()
         && state.pressed.is_none()
-        && state.recents.visibility == 0.
 }
 
 fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
@@ -1034,14 +1020,12 @@ fn log_home_output() {
     unsafe { sdl2::sys::SDL_LogSetAllPriority(sdl2::sys::SDL_LogPriority::SDL_LOG_PRIORITY_INFO) };
 }
 
-/// The next explicitly requested diagnostic prewarm. Jobs wait while the scene would not
-/// contain their page (fully shown Recents replaces it), rather than preparing Recents again.
 fn next_prewarm(
     prewarm: &mut Vec<state::Page>,
     state: &state::State,
     idle: bool,
 ) -> Option<state::Page> {
-    if !idle || state.dirty || view::recents_replaces_page(state) {
+    if !idle || state.dirty {
         return None;
     }
     prewarm.pop()
@@ -1599,6 +1583,7 @@ fn run() -> Result<(), String> {
     let mut visible = !start_hidden;
     let mut running = true;
     let mut queued_event = None;
+    let mut deferred_events = VecDeque::new();
     // Hide SDL's startup panel. Physical text listening is enabled separately
     // for focused fields; sdl_events validates native UTF-8 before conversion.
     video.text_input().stop();
@@ -1762,6 +1747,10 @@ fn run() -> Result<(), String> {
                         .web_buttons
                         .snapshot(state.preferences.language, &state.inventory),
                     shortcut: state.shortcut.clone(),
+                    #[cfg(feature = "switcher")]
+                    switcher: state.switcher_shortcut.clone(),
+                    #[cfg(feature = "switcher")]
+                    switcher_notice: state.switcher_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
@@ -2142,29 +2131,6 @@ fn run() -> Result<(), String> {
                     let pending = state.uninstall_response(id, result);
                     running &= services.apply(pending, &mut state);
                 }
-                Response::Recent {
-                    generation,
-                    command,
-                    result,
-                } => {
-                    if webos
-                        && result.is_ok()
-                        && let recents::Command::Launch(id) = &command
-                    {
-                        let pending = state.record_app_launch(id);
-                        running &= services.apply(pending, &mut state);
-                    }
-                    let preview = !webos
-                        && state.recents_open()
-                        && generation == state.recents.generation
-                        && result.is_ok()
-                        && matches!(command, recents::Command::Launch(_));
-                    let pending = state.recent_response(generation, command, result);
-                    if preview {
-                        state.notify(state.preferences.language.t("recentDesktop"));
-                    }
-                    running &= services.apply(pending, &mut state);
-                }
             }
         }
         let mut refresh_tv_clock = false;
@@ -2222,12 +2188,14 @@ fn run() -> Result<(), String> {
             text_input::Mode::for_state(&state, focused, visible),
             webos,
         );
-        let mut input_events: VecDeque<_> = queued_event
-            .take()
-            .into_iter()
-            .chain(std::iter::from_fn(|| sdl_events::poll(&mut events, webos)))
-            .map(|event| (event, false))
-            .collect();
+        let mut input_events = std::mem::take(&mut deferred_events);
+        input_events.extend(
+            queued_event
+                .take()
+                .into_iter()
+                .chain(std::iter::from_fn(|| sdl_events::poll(&mut events, webos)))
+                .map(|event| (event, false)),
+        );
         if let Some(gamepads) = &mut gamepads {
             if focused && visible && !scripted_input {
                 input_events.extend(
@@ -2270,6 +2238,11 @@ fn run() -> Result<(), String> {
                 match result {
                     switcher::Exit::Quit => Event::Quit { timestamp: 0 },
                     switcher::Exit::Dismiss => continue,
+                    switcher::Exit::Launched(id) => {
+                        let effects = state.record_app_launch(&id);
+                        running &= services.apply(effects, &mut state);
+                        continue;
+                    }
                     switcher::Exit::Launcher => {
                         if let Some(type_) = lifecycle_event {
                             Event::User {
@@ -2571,7 +2544,7 @@ fn run() -> Result<(), String> {
                                 &scene.controls,
                             ));
                         }
-                        Keycode::Up if !repeat || !state.recents_open() => {
+                        Keycode::Up => {
                             pending = state.direction(Direction::Up, &scene.controls);
                             cue = Some(Cue::Navigate);
                         }
@@ -2762,28 +2735,6 @@ fn run() -> Result<(), String> {
                     precise_x,
                     precise_y,
                     direction,
-                    ..
-                } if state.recents_open() => {
-                    press = None;
-                    let (x, y) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
-                    let delta = if x != 0. { x } else { -y };
-                    if delta != 0. {
-                        pending = state.recent_direction(if delta > 0. {
-                            Direction::Right
-                        } else {
-                            Direction::Left
-                        });
-                        cue = Some(Cue::Navigate);
-                    }
-                    state.pointer = false;
-                    state.dirty = true;
-                }
-                Event::MouseWheel {
-                    x,
-                    y,
-                    precise_x,
-                    precise_y,
-                    direction,
                     mouse_x,
                     mouse_y,
                     ..
@@ -2841,6 +2792,40 @@ fn run() -> Result<(), String> {
             }
             running &= services.apply(pending, &mut state);
         }
+        if std::mem::take(&mut state.switcher_requested) && running && focused && visible {
+            press = None;
+            state.pressed = None;
+            let back_down = back_button.press.is_some();
+            back_button.cancel();
+            pointer_motion.reset();
+            let result = switcher::run(
+                &window,
+                &mut events,
+                &mut renderer,
+                &assets,
+                lifecycle_event,
+                &mut deferred_events,
+                Some(switcher::Parent {
+                    scene: &scene,
+                    reduced_motion: state.preferences.reduced_motion,
+                    back_down,
+                }),
+            )?;
+            match result {
+                switcher::Exit::Launched(id) => {
+                    let effects = state.record_app_launch(&id);
+                    running &= services.apply(effects, &mut state);
+                }
+                switcher::Exit::Launcher => {
+                    let pending = state.return_home();
+                    running &= services.apply(pending, &mut state);
+                }
+                switcher::Exit::Quit => running = false,
+                switcher::Exit::Dismiss => {}
+            }
+            damage_tracker = damage::Tracker::default();
+            state.dirty = true;
+        }
         let press_now = Instant::now();
         if press.as_ref().is_some_and(|p| p.gap_expired(press_now)) {
             press = None;
@@ -2873,7 +2858,6 @@ fn run() -> Result<(), String> {
                     || (action == "await-weather"
                         && (state.weather.fetching()
                             || state.extra_weather.iter().any(weather::Weather::fetching)))
-                    || (action == "await-recents" && state.recents.pending.is_some())
                     || (action == "await-upload"
                         && matches!(state.overlay, Some(Overlay::WallpaperUpload))
                         && state.wallpaper_upload.is_none())
@@ -3305,7 +3289,6 @@ fn run() -> Result<(), String> {
             "update_status": state.update_status, "available_update": state.available_update,
             "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
             "inventory": state.inventory.apps,
-            "recents": state.recents.entries, "recents_pending": state.recents.pending, "recents_error": state.recents.error, "recents_visibility": state.recents.visibility,
             "ui_text": (if partial.is_some() { damage_tracker.previous() } else { &scene.draw }).iter().filter_map(|draw| match draw { renderer::Draw::Text(value, ..) => Some(value), _ => None }).collect::<Vec<_>>() });
         std::fs::write(
             path,

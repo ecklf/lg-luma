@@ -379,6 +379,21 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             guard,
             piccap,
         )),
+        #[cfg(feature = "switcher")]
+        Request::Install
+            if hook == Hook::Missing
+                && !legacy
+                && !system::exists(sys, format!("{STATE}/config.json")) =>
+        {
+            let response = enable(sys, &runtime, None)?;
+            let config = &response["status"]["config"];
+            if config == &json!({}) {
+                let next =
+                    super::switcher::change(config, super::switcher::DEFAULT).ok_or(INVALID)?;
+                return runtime.configure(&next).map_err(|_| FAILED.into());
+            }
+            Ok(response)
+        }
         Request::Start | Request::Install => enable(sys, &runtime, None),
         Request::Stop => {
             let mut response = runtime.stop().map_err(|_| FAILED)?;
@@ -386,6 +401,25 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             release(sys)?;
             response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
+        }
+        #[cfg(feature = "switcher")]
+        Request::Configure(v) if v.get("switcher").is_some() => {
+            let value = v["switcher"]
+                .as_str()
+                .filter(|s| super::switcher::valid(s))
+                .ok_or(INVALID)?;
+            let state = runtime.status().map_err(|_| FAILED)?;
+            if state["active"] != true || state["installed"] != true {
+                return Err("Set up the mapper first.".into());
+            }
+            let config = &state["config"];
+            if v["previous"] != super::switcher::current(config) {
+                return Ok(json!({"stale":true,"status":state}));
+            }
+            let Some(next) = super::switcher::change(config, value) else {
+                return Ok(json!({"switcherConflict":true,"status":state}));
+            };
+            runtime.configure(&next).map_err(|_| FAILED.into())
         }
         Request::Configure(v) => {
             let key = v["key"].as_str().ok_or(INVALID)?;

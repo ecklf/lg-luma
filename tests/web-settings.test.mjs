@@ -1494,6 +1494,23 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   context.state.system.button_mapper = { busy: true };
   assert.equal(select().disabled, true);
   assert.equal(select().children[1].selected, true);
+  context.state.labels.remoteSwitcher = 'Open App Switcher with';
+  context.state.choices.switcher = [
+    { value: 'off', label: 'Off' },
+    { value: 'back_long', label: 'Back (Long press)' },
+  ];
+  context.state.system.switcher = 'back_long';
+  const switcher = () => context.switcherSection().children[0].children;
+  assert.equal(switcher()[0].querySelector('select').disabled, true);
+  context.state.system.button_mapper.busy = false;
+  const picker = switcher()[0].querySelector('select');
+  assert.equal(picker.children[1].selected, true);
+  picker.value = JSON.stringify('off');
+  picker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'switcher_off');
+  context.state.system.switcher_notice = 'shortcutConflict';
+  assert.equal(switcher()[1].textContent, labels.shortcutConflict);
 });
 
 test('remote button labels cover all TV languages', async () => {
@@ -1502,6 +1519,7 @@ test('remote button labels cover all TV languages', async () => {
   );
   for (const key of [
     'remoteShortcut',
+    'remoteSwitcher',
     'remoteShortcutHelp',
     'pleaseWait',
     'mapperSearch',

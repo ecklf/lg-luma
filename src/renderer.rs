@@ -92,7 +92,6 @@ pub fn fingerprint(commands: &[Draw]) -> u64 {
             }
             Draw::Clip(clip) => format!("c{clip:?}"),
             Draw::EdgeFade(fade) => format!("e{fade:?}"),
-            #[cfg(feature = "switcher")]
             Draw::Perspective(p) => format!("p{p:?}"),
         };
         hasher.write(text.as_bytes());
@@ -114,7 +113,6 @@ pub enum Draw {
     AppImage(Arc<crate::app_artwork::Artwork>, Rect, f32, Color),
     Clip(Option<Rect>),
     EdgeFade(Option<[f32; 4]>),
-    #[cfg(feature = "switcher")]
     Perspective([f32; 3]),
 }
 
@@ -264,7 +262,6 @@ enum BatchKind {
 }
 
 struct Batch {
-    #[cfg(feature = "switcher")]
     perspective: [f32; 3],
     kind: BatchKind,
     clip: Option<Rect>,
@@ -436,7 +433,6 @@ fn profile_skip(command: &Draw) -> bool {
         Draw::Shadow(..) => "shadow",
         Draw::Text(..) => "text",
         Draw::Clip(_) | Draw::EdgeFade(_) => return false,
-        #[cfg(feature = "switcher")]
         Draw::Perspective(_) => return false,
     };
     skip.iter().any(|entry| entry == kind || entry == "all")
@@ -555,7 +551,6 @@ impl PaintPrograms {
 }
 
 pub struct Renderer {
-    #[cfg(feature = "switcher")]
     pub transparent: bool,
     /// Bakes resting glass interiors for the current backdrop (glass-bake.frag), or 0.
     glass_bake_program: GLuint,
@@ -592,7 +587,6 @@ pub struct Renderer {
     vectors: HashMap<String, Option<vector::Mesh>>,
     vertices: Vec<f32>,
     batches: Vec<Batch>,
-    #[cfg(feature = "switcher")]
     perspective: [f32; 3],
     clip: Option<Rect>,
     fade: Option<[f32; 4]>,
@@ -641,7 +635,6 @@ impl Renderer {
             "#version 150\n#define attribute in\n#define varying out\n#define PAINT_PRECISION\n"
                 .into()
         };
-        #[cfg(feature = "switcher")]
         let vertex_prefix = vertex_prefix + include_str!("shaders/perspective.glsl");
         let fragment_prefix = if gles {
             format!(
@@ -773,7 +766,6 @@ impl Renderer {
         }
         let white = texture(1, 1, &[255; 4]);
         Ok(Self {
-            #[cfg(feature = "switcher")]
             transparent: false,
             program,
             glass_bake_program,
@@ -803,7 +795,6 @@ impl Renderer {
             vectors: HashMap::new(),
             vertices: Vec::with_capacity(65536),
             batches: Vec::new(),
-            #[cfg(feature = "switcher")]
             perspective: [0.; 3],
             clip: None,
             fade: None,
@@ -1464,7 +1455,6 @@ impl Renderer {
                 (Some(a), Some(b)) => a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h,
                 _ => false,
             };
-            #[cfg(feature = "switcher")]
             let same_clip = same_clip && self.perspective == batch.perspective;
             if same_clip
                 && batch.fade == self.fade
@@ -1486,7 +1476,6 @@ impl Renderer {
             }
         }
         self.batches.push(Batch {
-            #[cfg(feature = "switcher")]
             perspective: self.perspective,
             kind: BatchKind::Paint {
                 texture,
@@ -1854,7 +1843,6 @@ impl Renderer {
         if let Some(mesh) = &run.mesh {
             self.stats.text_triangles += mesh.vertices as usize / 3;
             self.batches.push(Batch {
-                #[cfg(feature = "switcher")]
                 perspective: self.perspective,
                 kind: BatchKind::Text { key, origin, tint },
                 clip: self.clip,
@@ -1995,7 +1983,6 @@ impl Renderer {
         }
         self.stats.vector_triangles += mesh.vertices as usize / 3;
         self.batches.push(Batch {
-            #[cfg(feature = "switcher")]
             perspective: self.perspective,
             kind: BatchKind::Vector {
                 path: path.into(),
@@ -2003,14 +1990,11 @@ impl Renderer {
                 tint,
             },
             clip: {
-                #[cfg(feature = "switcher")]
                 if self.perspective[2] != 0. {
                     self.clip
                 } else {
                     Some(clip)
                 }
-                #[cfg(not(feature = "switcher"))]
-                Some(clip)
             },
             fade: self.fade,
         });
@@ -2113,7 +2097,6 @@ impl Renderer {
         self.build(commands, width, height, None);
         self.vertices.clear();
         self.batches.clear();
-        #[cfg(feature = "switcher")]
         {
             self.perspective = [0.; 3];
         }
@@ -2322,7 +2305,6 @@ impl Renderer {
                 }
                 Draw::Clip(clip) => self.clip = *clip,
                 Draw::EdgeFade(fade) => self.fade = *fade,
-                #[cfg(feature = "switcher")]
                 Draw::Perspective(p) => self.perspective = *p,
             }
         }
@@ -2421,7 +2403,6 @@ impl Renderer {
             gl::Viewport(0, 0, width as i32, height as i32);
             scissor(damage);
             gl::ClearColor(0.04, 0.04, 0.05, 1.);
-            #[cfg(feature = "switcher")]
             if self.transparent {
                 gl::ClearColor(0., 0., 0., 0.);
             }
@@ -2483,10 +2464,8 @@ impl Renderer {
             let mut bound_texture = 0;
             // u_app of the paint program (it keeps its value across program switches).
             let mut app_uniform: Option<bool> = None;
-            #[cfg(feature = "switcher")]
             let mut perspective = None;
             for batch in &self.batches {
-                #[cfg(feature = "switcher")]
                 if perspective != Some(batch.perspective) {
                     let [x, y, k] = batch.perspective;
                     for program in [self.program, self.vector_program, self.text_program] {
@@ -2555,7 +2534,6 @@ impl Renderer {
                             .filter(|_| {
                                 // Tilted cards use the main paint program, which
                                 // receives the same projection as text and vectors.
-                                #[cfg(feature = "switcher")]
                                 if batch.perspective[2] != 0. {
                                     return false;
                                 }

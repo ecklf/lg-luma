@@ -396,7 +396,6 @@ fn foreground_home_navigation_stays_at_root_and_a_second_delivery_is_harmless() 
             assert_eq!(state.drawer_visibility, 0.);
             assert!(state.pressed.is_none());
             assert!(state.overlay.is_none());
-            assert_eq!(state.recents.visibility, 0.);
         }
     }
 }
@@ -516,27 +515,16 @@ fn home_relaunch_commits_keyboard_edits_before_clearing_the_subpage() {
 }
 
 #[test]
-fn home_relaunch_dismisses_recents_and_ignores_its_pending_reply() {
+fn home_relaunch_cancels_pending_switcher() {
     let mut state = ready();
     state.open(1);
     state.open_recents();
-    state.recents.visibility = 1.;
-    state.recents.closing_focus = Some(Target::RecentEmpty);
-    assert!(state.recents.pending.is_some());
-    let generation = state.recents.generation;
-    let command = state.recents.pending.clone().unwrap();
+    assert!(state.switcher_requested);
 
     assert!(state.return_home().is_empty());
     assert_eq!(state.page, Page::Home);
     assert!(state.overlay.is_none());
-    assert!(state.recents.pending.is_none());
-    assert_eq!(state.recents.visibility, 0.);
-    assert!(state.recents.closing_focus.is_none());
-    assert!(
-        state
-            .recent_response(generation, command, Ok(Some(vec![])))
-            .is_empty()
-    );
+    assert!(!state.switcher_requested);
     assert_eq!(state.focus, Target::App("netflix".into()));
     assert!(state.overlay.is_none());
 }
@@ -699,7 +687,7 @@ fn remote_routes_from_header_and_back_through_settings() {
     assert_eq!(state.page, Page::Home);
     let focus = state.focus.clone();
     assert!(state.back().is_empty());
-    assert!(!state.recents_open());
+    assert!(!state.switcher_requested);
     assert_eq!(state.focus, focus);
 }
 
@@ -2758,30 +2746,10 @@ fn foreground_check_needs_focus_after_a_relaunch_from_the_background() {
 }
 
 #[test]
-fn prewarm_waits_while_recents_replaces_the_page() {
+fn prewarm_waits_until_idle() {
     let mut state = ready();
     let mut jobs = vec![Page::Settings, Page::Apps];
-    state.open_recents();
-    state.recents.visibility = 1.;
-    // As after the frame that showed it.
     state.dirty = false;
-    // The Apps scene would be Recents only, so preparing it now would be wasted.
-    let apps_controls = |state: &mut State| {
-        let current = std::mem::replace(&mut state.page, Page::Apps);
-        let found = controls(state)
-            .iter()
-            .any(|control| matches!(control.target, Target::App(_)));
-        state.page = current;
-        found
-    };
-    assert!(!apps_controls(&mut state));
-    assert_eq!(crate::next_prewarm(&mut jobs, &state, true), None);
-    assert_eq!(jobs, [Page::Settings, Page::Apps]);
-    // Once Recents is gone the retained jobs run, in order.
-    state.overlay = None;
-    state.recents.visibility = 0.;
-    state.dirty = false;
-    assert!(apps_controls(&mut state));
     assert_eq!(crate::next_prewarm(&mut jobs, &state, false), None);
     assert_eq!(
         crate::next_prewarm(&mut jobs, &state, true),
@@ -5217,7 +5185,18 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
                 && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
     )));
     state.navigate(Direction::Down);
+    #[cfg(feature = "switcher")]
+    {
+        assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::SwitcherShortcut));
+        state.back();
+        assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
+        state.navigate(Direction::Down);
+    }
     assert_eq!(state.focus, Target::Choice(1));
+    state.navigate(Direction::Up);
+    #[cfg(feature = "switcher")]
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
     state.activate();
@@ -5307,7 +5286,52 @@ fn enter_remote(s: &mut State) {
     assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
 }
 
+#[cfg(feature = "switcher")]
+#[test]
+fn switcher_binding_round_trips_between_remote_editors() {
+    let mut s = ready();
+    let mut preview = crate::button_mapper::Preview::desktop();
+    let complete = |s: &mut State, preview: &mut crate::button_mapper::Preview, paired| {
+        let session = if paired {
+            &mut s.web_buttons
+        } else {
+            &mut s.buttons
+        };
+        let job = session.take(paired).unwrap();
+        let reply = preview.handle(&job.request);
+        s.button_reply(job, reply);
+    };
+    assert!(s.web_action("switcher_back_long").is_empty());
+    enter_remote(&mut s);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.switcher_shortcut, "back_long");
+    s.navigate(Direction::Down);
+    s.activate();
+    assert_eq!(s.focus, Target::Choice(1));
+    s.navigate(Direction::Down);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.switcher_shortcut, "back_double");
+    s.web_action("buttons_open");
+    complete(&mut s, &mut preview, true);
+    assert!(s.web_action("switcher_back_short").is_empty());
+    assert_eq!(
+        s.web_action("switcher_off"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.switcher_shortcut, "off");
+    s.back();
+    assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
+}
+
 fn select_mapper_action(s: &mut State) {
+    #[cfg(feature = "switcher")]
+    if s.focus == Target::Setting(crate::state::REMOTE_SHORTCUT_ROW) {
+        s.navigate(Direction::Down);
+    }
     s.navigate(Direction::Down);
     assert_eq!(s.focus, Target::Choice(1));
 }

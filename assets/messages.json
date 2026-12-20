@@ -8924,6 +8924,27 @@
     "bg": "Добавени снимки: {count}",
     "he": "נוספו {count} תמונות"
   },
+  "remoteSwitcher": {
+    "en": "Open App Switcher with",
+    "de": "App-Umschalter öffnen mit",
+    "es": "Abrir el selector de aplicaciones con",
+    "zh": "打开应用切换器的按键",
+    "zh-tw": "開啟應用程式切換器的按鍵",
+    "pt": "Abrir o seletor de aplicativos com",
+    "it": "Apri il selettore app con",
+    "ru": "Открывать переключатель приложений кнопкой",
+    "uk": "Кнопка перемикання програм",
+    "pl": "Otwórz przełącznik aplikacji przyciskiem",
+    "fr": "Ouvrir le sélecteur d’applications avec",
+    "vi": "Mở trình chuyển ứng dụng bằng",
+    "nl": "Appkiezer openen met",
+    "sv": "Öppna appväxlaren med",
+    "cs": "Otevřít přepínač aplikací tlačítkem",
+    "ca": "Obre el selector d’aplicacions amb",
+    "hu": "Alkalmazásváltó megnyitása ezzel",
+    "bg": "Отваряне на превключвателя на приложения с",
+    "he": "פתיחת מחליף האפליקציות באמצעות"
+  },
   "remoteShortcut": {
     "en": "Open Luma with",
     "de": "Luma öffnen mit",

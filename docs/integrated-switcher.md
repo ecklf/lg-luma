@@ -11,6 +11,19 @@ revision that supports the overlay window hint. Install the resulting Luma
 IPK in `dist/` using the usual development install procedure. The ordinary
 `pnpm run package` build does not enable this experiment.
 
+## Remote shortcut
+
+On the TV or paired page, go to **Settings → Remote → Open App Switcher with**.
+Set up the mapper first if needed. A fresh setup with no saved mappings uses
+**Back (Long press)**. Existing setups keep their mappings. Choose that option
+manually after upgrading. Hold Back for over one second while playing a video.
+
+The picker also offers other buttons and gestures. Single Back stays available for
+navigation. Choosing an occupied gesture leaves the previous shortcut intact.
+Off removes only the switcher binding. General → Recent apps controls the local
+Back shortcut while Luma is focused. To restore a build without overlay support,
+set the global shortcut to Off before reinstalling the regular IPK.
+
 ## Manual TV checks
 
 1. With Luma stopped, start playback in another app. From a TV shell run:

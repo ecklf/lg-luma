@@ -1,6 +1,8 @@
 //! Luma and Magic Mapper must never compete for the exclusive input grab.
 mod legacy;
 pub mod mapper;
+#[cfg(feature = "switcher")]
+pub mod switcher;
 use crate::{
     APP, ROOTS, Result, shortcut,
     system::{self, System},
@@ -572,6 +574,18 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(status["piccap"], true);
         assert!(!system::exists(&host, HOOK));
         assert_eq!(run(json!("Install"))["status"]["embedded"], true);
+        #[cfg(feature = "switcher")]
+        {
+            let config = run(json!("Status"))["status"]["config"].clone();
+            assert_eq!(switcher::current(&config), "back_long");
+            let change = |previous: &str, value: &str| {
+                run(json!({"Configure":{"switcher":value,"previous":previous}}))
+            };
+            let moved = change("back_long", "red_double");
+            assert_eq!(switcher::current(&moved["status"]["config"]), "red_double");
+            assert_eq!(change("back_long", "off")["stale"], true);
+            assert_eq!(change("red_double", "off")["status"]["config"], json!({}));
+        }
         let settings = run(json!({"Settings":{"ir_input_enabled":true,"block_mouse":true}}));
         assert_eq!(settings["status"]["irInputDevice"], "preview");
         assert_eq!(settings["settings"]["block_mouse"], true);

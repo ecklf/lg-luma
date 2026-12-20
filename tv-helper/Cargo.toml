@@ -11,6 +11,7 @@ name = "luma-helper"
 path = "src/main.rs"
 
 [features]
+switcher = []
 default = []
 webos = ["dep:libc"]
 

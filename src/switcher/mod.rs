@@ -10,7 +10,7 @@ use dock::Style;
 use sdl2::{
     event::{Event, WindowEvent},
     keyboard::Keycode,
-    video::{GLProfile, Window},
+    video::Window,
 };
 use serde_json::json;
 use std::{
@@ -283,10 +283,12 @@ impl Dock {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
     Dismiss,
+    Launched(String),
     Launcher,
     Quit,
 }
 
+#[cfg(feature = "switcher")]
 pub fn requested(value: &serde_json::Value) -> bool {
     value["lumaSwitcher"] == true
         || ["params", "parameters", "launchParams"].iter().any(|key| {
@@ -299,6 +301,7 @@ pub fn requested(value: &serde_json::Value) -> bool {
         })
 }
 
+#[cfg(feature = "switcher")]
 #[test]
 fn only_explicit_launch_requests_route_to_the_switcher() {
     use crate::{Options, platform::Lifecycle};
@@ -335,7 +338,9 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
 }
 
 // Both hints are process-wide. Restore them even when window creation fails.
+#[cfg(feature = "switcher")]
 struct Hint(&'static str, Option<String>);
+#[cfg(feature = "switcher")]
 impl Hint {
     fn set(name: &'static str, value: &str) -> Result<Self, String> {
         let previous = sdl2::hint::get(name);
@@ -345,6 +350,7 @@ impl Hint {
         Ok(Self(name, previous))
     }
 }
+#[cfg(feature = "switcher")]
 impl Drop for Hint {
     fn drop(&mut self) {
         if let Some(value) = &self.1 {
@@ -358,6 +364,7 @@ impl Drop for Hint {
         }
     }
 }
+#[cfg(feature = "switcher")]
 fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
     let _kind = Hint::set("SDL_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY")?;
     video
@@ -368,6 +375,7 @@ fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
         .map_err(|e| e.to_string())
 }
 
+#[cfg(feature = "switcher")]
 pub fn cold(
     sdl: &sdl2::Sdl,
     pump: &mut sdl2::EventPump,
@@ -378,7 +386,7 @@ pub fn cold(
     let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
     let video = sdl.video()?;
     let attr = video.gl_attr();
-    attr.set_context_profile(GLProfile::GLES);
+    attr.set_context_profile(sdl2::video::GLProfile::GLES);
     attr.set_context_version(2, 0);
     attr.set_alpha_size(8);
     let window = window(&video)?;
@@ -397,9 +405,11 @@ pub fn cold(
         &assets,
         lifecycle,
         &mut Default::default(),
+        None,
     )
 }
 
+#[cfg(feature = "switcher")]
 pub fn warm(
     launcher: &Window,
     context: &sdl2::video::GLContext,
@@ -416,7 +426,7 @@ pub fn warm(
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
         renderer.transparent = true;
-        run(&window, pump, renderer, assets, lifecycle, deferred)
+        run(&window, pump, renderer, assets, lifecycle, deferred, None)
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
@@ -426,14 +436,28 @@ pub fn warm(
     }))
 }
 
-fn run(
+pub struct Parent<'a> {
+    pub scene: &'a view::Scene,
+    pub reduced_motion: bool,
+    pub back_down: bool,
+}
+
+pub fn run(
     window: &Window,
     pump: &mut sdl2::EventPump,
     renderer: &mut Renderer,
     assets: &view::Assets,
     lifecycle: Option<u32>,
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
+    parent: Option<Parent<'_>>,
 ) -> Result<Exit, String> {
+    let instant = parent.as_ref().is_some_and(|p| p.reduced_motion);
+    let mut opening_back = parent.as_ref().is_some_and(|p| p.back_down);
+    let mut draw = parent
+        .as_ref()
+        .map(|p| p.scene.draw.clone())
+        .unwrap_or_default();
+    let base = draw.len();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(history());
@@ -484,13 +508,14 @@ fn run(
             }
             dock.loading = None;
         }
-        if let Ok((closing, result)) = completed.try_recv() {
+        if let Ok((closing, launched, result)) = completed.try_recv() {
             pending = false;
             dirty = true;
-            match result {
-                Ok(()) if closing => dock.dismiss(),
-                Ok(()) => break,
-                Err(e) => {
+            match (result, launched) {
+                (Ok(()), Some(id)) => return Ok(Exit::Launched(id)),
+                (Ok(()), None) if closing => dock.dismiss(),
+                (Ok(()), None) => break,
+                (Err(e), _) => {
                     eprintln!("Dock action: {e}");
                     dock.launch_status = Some(if closing {
                         "Couldn’t close"
@@ -508,10 +533,19 @@ fn run(
             } else {
                 0.22
             };
-            let t = (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.);
+            let t = if instant {
+                1.
+            } else {
+                (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.)
+            };
             dock.reveal = 1. - (1. - (dock.opened.elapsed().as_secs_f32() / 0.26).min(1.)).powi(3);
+            if instant {
+                dock.reveal = 1.;
+            }
             dock.animate(t);
-            renderer.render(&dock.scene(assets), w, h, None);
+            draw.truncate(base);
+            draw.extend(dock.scene(assets));
+            renderer.render(&draw, w, h, None);
             if !TV
                 && t >= 1.
                 && dock.reveal >= 1.
@@ -519,7 +553,7 @@ fn run(
                 && dock.loading.is_none()
                 && let Some(file) = std::env::var_os("PROBE_SCREENSHOT")
             {
-                renderer.screenshot(&PathBuf::from(file), w, h)?;
+                renderer.capture(&draw, &PathBuf::from(file))?;
                 break;
             }
             window.gl_swap_window();
@@ -531,6 +565,27 @@ fn run(
         let mut action = None;
         match event {
             Event::Quit { .. } => return Ok(Exit::Quit),
+            // Some TVs send Exit after SDL has already timed the Back hold.
+            Event::KeyUp {
+                keycode: Some(k), ..
+            } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
+                opening_back = false;
+                continue;
+            }
+            Event::KeyDown {
+                keycode: Some(k), ..
+            } if opening_back && i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => continue,
+            Event::Window {
+                win_event:
+                    WindowEvent::FocusLost
+                    | WindowEvent::Hidden
+                    | WindowEvent::Minimized
+                    | WindowEvent::Close,
+                ..
+            } if parent.is_some() => {
+                deferred.push_back((event, false));
+                break;
+            }
             Event::User { type_, code, .. } if Some(type_) == lifecycle => match code {
                 1 => return Ok(Exit::Launcher),
                 2 => return Ok(Exit::Quit),
@@ -648,7 +703,11 @@ fn run(
             let closing = matches!(action, Action::Close(_));
             dock.launch_status = Some(if closing { "Closing…" } else { "Opening…" });
             thread::spawn(move || {
-                let _ = tx.send((closing, action.execute()));
+                let launched = match &action {
+                    Action::Recent(id) if TV => Some(id.clone()),
+                    _ => None,
+                };
+                let _ = tx.send((closing, launched, action.execute()));
             });
         }
     }

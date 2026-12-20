@@ -764,8 +764,8 @@ System text events update app/location queries; Done/Back stops editing and rest
 
 ### Recent apps
 
-Hold Back (Escape on desktop) for 600 ms from any page to open Recent apps.
-Short Back navigates on release and does nothing on Home; it never opens Recent apps.
+By default, hold Back (Escape on desktop) for 600 ms from any page to open the dock.
+General → Recent apps can instead use short Back on Home or disable the local shortcut.
 Back in an overlay, the system keyboard or move mode keeps its immediate dismissal behavior;
 Backspace keeps its editing/navigation role.
 Losing window focus cancels an unfinished hold. This is an app-local shortcut while Luma is focused.
@@ -775,29 +775,18 @@ include them. Both Back and Exit access policies are claimed before video initia
 native Exit signal opens the switcher without waiting for another timer; repeat/dismissal events
 are consumed until release, so the same press cannot dismiss an overlay and then reopen it from Home.
 
-The switcher uses an overlapping landscape-card stack on a dimmed wallpaper, a short, reversible
-crossfade to and from the actual parent interface, and a non-bouncy, interruptible depth transition.
-The front card is largest; neighboring cards recede in scale and brightness. Cards are painted and
-hit-tested back-to-front, so only exposed portions of rear cards can be selected with the pointer.
-Reopening during dismissal reverses from the current opacity and keeps the visible cards.
-Dismissal restores parent input immediately while the outgoing cards finish fading. The transition
-does not move card hit targets; pointer interruption pauses only carousel movement, not the fade.
-Reduced motion makes the crossfade, navigation and close transitions immediate.
-Pointer hover/down preserves the current card positions and interrupts remote carousel movement.
-The backdrop uses 86% opacity so more of the wallpaper shows through. There are no app captions, action buttons,
-empty-state subtitle, heading, separate dismiss button, card count, footer instructions or Home
-header shortcut. Up immediately lifts the focused card off the top of the screen; after a successful
-close, the remaining cards slide into the gap and the next card comes forward. A failed close
-returns the card to the stack. Exiting cards have no hit target, and closing the final card finishes
-its exit before showing the empty state. Held-Up repeats are ignored to prevent
-unintentionally closing more apps as the next card becomes focused. Back dismisses the switcher; Quit app remains an
-explicit Settings → System action.
+The launcher renders the same dock as the [single-IPK overlay](docs/integrated-switcher.md)
+over its current scene. It keeps the parent focus and honors Reduced motion. The first
+card opens Luma. Left reaches Settings, Network and Inputs. Down cycles tvOS, Wings
+and Cover Flow. Pointer hit testing starts at the front card and accounts for perspective.
+Up removes a recent app after confirmation from webOS. Held-Up repeats are ignored.
 
 | Input                 | Action                                      |
 | --------------------- | ------------------------------------------- |
 | Left / Right or wheel | Browse recent cards                         |
 | OK on a card          | Launch the app                              |
-| Up from a card        | Close that card immediately                 |
+| Up from a recent card | Remove that app from history                |
+| Up from Luma          | Open the input picker                       |
 | Pointer               | Select a card                               |
 | Back                  | Return to the exact previous page and focus |
 
@@ -811,10 +800,9 @@ The platform worker uses the stock-Home operations captured on webOS 26:
 
 Service-name capitalization is significant. These fixed calls go through the native process's
 authenticated Homebrew Channel `exec` connection, using bounded root `luna-send` commands and no
-application impersonation. Mutations are sent once, checked for `returnValue: true`, then history
-is refreshed. They are not automatically retried after an ambiguous timeout. One request is active
-per overlay; generation IDs discard late replies after dismissal or reopening. Read/action errors
-stay in the overlay with a read-only Retry action and diagnostic details in stderr.
+application impersonation. Mutations are sent once and checked for `returnValue: true`.
+Each opening owns its worker response channels so late replies cannot update a later session.
+Reopen the switcher to refresh history after a read failure.
 
 History order is preserved, including input entries, with Luma/Home identities and duplicates
 excluded. The native integration still needs manual verification in both normal-tile and
@@ -827,15 +815,9 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses in-memory sample history and simulated mutations, with no TV calls:
-
-```sh
-pnpm dev --script recents,await-recents
-```
-
-`hold-back` is also a scripted opening action. Desktop smoke scenarios render normal, close-one,
-empty, launch, pointer and Home Back flows; unit tests cover hold timing, cancelled
-presses, stale responses, failures, navigation, reduced motion, reversible crossfades and consistent card artwork.
+Desktop preview uses sample history and simulated actions. Use `pnpm dev --script home,hold-back`
+to open the dock. The desktop smoke test saves the dock with `PROBE_SCREENSHOT` and
+verifies that dismissal returns to the original focus.
 
 ## Custom wallpaper uploads
 
@@ -1212,11 +1194,10 @@ window's sample count and reports differing pixels in the diagnostics (`damage_v
 full frames as baseline). `--profile-frames` diagnostics include `redrawn_fraction_mean` and a
 per-frame `timeline` of interval, compose, render and swap time and redrawn share.
 
-Full-screen translucent fills drawn straight over the wallpaper (the Recents backdrop and
-gradient) each map a pixel p to p * (1 - a) + c * a, so together they are p * m + k. The renderer
+Full-screen translucent fills drawn straight over the wallpaper
+each map a pixel p to p * (1 - a) + c * a, so together they are p * m + k. The renderer
 draws the wallpaper once with m and k per vertex (16 strips keep gradients' colour-alpha products
-exact) instead of one full-screen pass per fill. During the Recents crossfade these fills sit
-beneath the outgoing interface rather than over it, so they fold in while both fade.
+exact) instead of one full-screen pass per fill.
 
 ### Demand-driven page preparation
 

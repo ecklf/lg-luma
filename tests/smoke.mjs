@@ -69,22 +69,10 @@ try {
       255,
       'UI compositing must preserve opaque framebuffer alpha',
     );
-    if (state.ui_text.includes('No recent apps')) {
-      // The intentionally sparse empty switcher has no bright header/footer
-      // controls. Verify its message pixels instead of full-screen variance.
-      const messagePixels = await sharp(screenshot)
-        .extract({ left: 360, top: 526, width: 1200, height: 60 })
-        .toBuffer();
-      const message = await sharp(messagePixels).stats();
-      assert.ok(
-        message.channels.slice(0, 3).some((channel) => channel.max > 200 && channel.stdev > 10),
-      );
-    } else {
-      assert.ok(
-        stats.channels.slice(0, 3).some((channel) => channel.stdev > 10),
-        'Framebuffer must contain rendered UI',
-      );
-    }
+    assert.ok(
+      stats.channels.slice(0, 3).some((channel) => channel.stdev > 10),
+      'Framebuffer must contain rendered UI',
+    );
     return state;
   };
   const manageApps = 'settings,down,down,enter';
@@ -264,65 +252,20 @@ try {
     await fs.rm(directory, { recursive: true });
   }
   await fs.writeFile(preferences, originalPreferences);
-  const recents = await scenario('recents', 'recents,await-recents');
-  assert.equal(recents.modal, true);
-  assert.deepEqual(recents.focus, { Recent: 'netflix' });
-  assert.equal(recents.recents.length, 8);
-  assert.equal(recents.recents_error, null);
-  assert.equal(recents.recents_visibility, 1);
-  assert.ok(!recents.ui_text.includes('Recent apps'));
-  assert.ok(!recents.ui_text.includes('Pick up where you left off.'));
-  assert.ok(!recents.ui_text.includes('Desktop preview · Sample history'));
-  assert.ok(!recents.ui_text.includes('Netflix'));
-  assert.ok(!recents.ui_text.includes('YouTube'));
-  assert.ok(!recents.ui_text.includes('1 / 8'));
-  assert.ok(!recents.ui_text.includes('Close all'));
-  assert.ok(
-    !recents.ui_text.some((value) => value.includes('Switch') && value.includes('Close app')),
-  );
-  const recentClosed = await scenario(
-    'recent-closed',
-    'recents,await-recents,right,right,up,await-recents',
-  );
-  assert.equal(recentClosed.recents.length, 7);
-  assert.ok(!recentClosed.recents.some((entry) => entry.app.id === 'com.apple.appletv'));
-  assert.deepEqual(recentClosed.focus, { Recent: 'com.disney.disneyplus-prod' });
-  const recentsEmpty = await scenario(
-    'recents-empty',
-    `recents,await-recents,${Array(8).fill('up,await-recents').join(',')}`,
-    [],
-    // Let the final card finish its upward exit before capturing the empty state.
-    150,
-  );
-  assert.deepEqual(recentsEmpty.recents, []);
-  assert.equal(recentsEmpty.focus, 'RecentEmpty');
-  assert.ok(recentsEmpty.ui_text.includes('No recent apps'));
-  assert.ok(!recentsEmpty.ui_text.includes('Apps you open will appear here.'));
-  const recentBack = await scenario('recents-back', 'settings,recents,await-recents,back');
-  assert.equal(recentBack.modal, false);
-  assert.equal(recentBack.page, 'Settings');
-  assert.equal(recentBack.recents_visibility, 0);
-  const recentLaunch = await scenario(
-    'recents-launch',
-    'recents,await-recents,right,enter,await-recents',
-  );
-  assert.equal(recentLaunch.modal, false);
-  const recentPointerLaunch = await scenario(
-    'recents-pointer-launch',
-    'recents,await-recents,click:960:527,await-recents',
-  );
-  assert.equal(recentPointerLaunch.modal, false);
-  assert.equal(recentPointerLaunch.recents_visibility, 0);
   const homeBack = await scenario('home-back', 'home,back,back');
   assert.equal(homeBack.modal, false);
   assert.equal(homeBack.page, 'Home');
   assert.deepEqual(homeBack.focus, { App: 'netflix' });
-  assert.deepEqual(homeBack.recents, []);
-  const recentHomeHold = await scenario('recents-home-hold', 'home,hold-back,await-recents');
-  assert.equal(recentHomeHold.modal, true);
-  assert.deepEqual(recentHomeHold.focus, { Recent: 'netflix' });
-  const recentYoutube = await scenario('recents-youtube', 'recents,await-recents,right');
-  assert.deepEqual(recentYoutube.focus, { Recent: 'youtube.leanback.v4' });
+  const dock = path.join(temporary, 'switcher.png');
+  const resumed = await scenario('switcher-return', 'home,hold-back', [], 90, {
+    PROBE_SCREENSHOT: dock,
+  });
+  assert.deepEqual(resumed.focus, homeBack.focus);
+  const strip = await sharp(dock)
+    .extract({ left: 0, top: 848, width: 1920, height: 232 })
+    .png()
+    .toBuffer();
+  assert.ok((await sharp(strip).stats()).channels[0].stdev > 15);
   const appOptions = await scenario('app-options', `${manageApps},enter`);
   assert.deepEqual(appOptions.focus, 'OpenApp');
   assert.ok(appOptions.ui_text.includes('Delete app'));

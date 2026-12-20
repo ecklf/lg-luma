@@ -90,7 +90,7 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
             } else if webos && scancode == 505 {
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_ESCAPE;
                 raw.key.keysym.sym = WEBOS_EXIT_KEYCODE;
-            } else if cfg!(feature = "switcher") && webos && (486..=489).contains(&scancode) {
+            } else if webos && (486..=489).contains(&scancode) {
                 // SDL-webOS red, green, yellow, blue. Preserve the extension
                 // as a keycode without passing unknown enum values to Rust.
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;

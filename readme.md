@@ -406,6 +406,10 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
    name to revert it before any other mapping changes. To edit launch parameters or test the
    action first, choose **Advanced → Open an app with parameters**.
 
+The [experimental single-IPK build](docs/integrated-switcher.md) adds **Open App Switcher with**
+below **Open Luma with**. Choose **Back (Long press)** to open the dock over another app.
+Inside Luma, **General → Recent apps** controls the local Back shortcut.
+
 <details>
 <summary>App rules, Home Assistant, backups and troubleshooting</summary>
 
