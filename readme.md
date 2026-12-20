@@ -40,6 +40,7 @@ https://github.com/user-attachments/assets/b2abf2c3-0fca-4091-ab95-ce2d944cd687
 - Trigger webhooks with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
 - [Pair a phone or computer](#device-pairing-web-access) to control your TV and adjust Luma settings.
 - [Share guest Wi-Fi with a QR code](#control-center-and-guest-wi-fi).
+- Connect Jellyfin on the TV to browse Continue Watching, Next Up and Recently Added rows before the Apps grid, and open items directly in your preferred compatible playback app or choose another with clear playback-capability chips.
 - Update Luma from Settings.
 
 Available in 19 languages.
@@ -458,6 +459,15 @@ its cookie, pair again and remove the old entry from the TV.
 On wide screens, **Remote** opens with a live preview on the right. On phones, tap the
 monitor button to open a movable preview. Use the same button to hide it. You can still
 control the TV without a preview.
+
+The page looks like Luma and covers **General**, **Control Center** (web access, whole-TV control
+and Guest Wi-Fi sharing), **Apps** (favorites, their order, hidden apps),
+**Inputs** (name, visibility, icon), **Content** (TV-only Jellyfin sign-in with automatic network server discovery, Quick Connect or password, server changes and sign out; the paired page shows status, account when connected, playback default and Home row toggles), **Background** (including adding and deleting your own
+photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
+and **System** (updates, refresh, icon cache, text rendering and TV input).
+Widgets and favorites move by dragging, and removing a photo or favorite can be undone for
+a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
+shortcut to keep its existing URL.
 
 ### Build a widget with a coding agent
 

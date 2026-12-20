@@ -112,6 +112,7 @@ including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation i
 | `pnpm test`               | Release-tooling and Rust workspace unit tests              |
 | `pnpm test:icons`         | Mocked runtime icon reads and bundled vector checks        |
 | `pnpm test:smoke`         | Desktop rendering, mocked weather and localization checks  |
+| `pnpm test:visual`        | Compare native 1920×1080 screenshots with checked goldens  |
 | `pnpm changeset`          | Add a release note and requested version bump to a PR      |
 | `pnpm version:check`      | Check synchronized app release versions                    |
 
@@ -185,9 +186,15 @@ and a sample guest Wi-Fi QR dialog using isolated, non-production credentials.
 
 Mouse and Magic Remote wheel input uses SDL's precise floating-point deltas, with
 integer-tick fallback and flipped-direction normalization. Never add both representations
-of the same event. Vertical wheel input over overflowing favorites scrolls their strip;
-otherwise scrolling down on Home opens the drawer. Scrolling up at the drawer's top
-returns Home. Settings retain their viewport bounds and values while scrolling.
+of the same event. Horizontal wheel input over overflowing favorites scrolls their strip.
+When more than six favorites fill the strip, a vertical wheel over a favorite card on the
+resting rail scrolls the strip horizontally and consumes the event instead of opening Apps.
+Otherwise vertical wheel over Home opens `Page::Apps` when Jellyfin rows or drawer apps exist,
+focusing the first row card/Retry when present else the first drawer app (or first dock app
+when all visible apps are favorites). On `Page::Apps` vertical wheel scrolls the Jellyfin rows
+and original app grid inside the Apps viewport and re-hit-tests pointer hover/focus/backdrop
+preview at the last pointer position; scrolling up at the top returns Home. Settings retain
+their viewport bounds and values while scrolling.
 On webOS, missing keycodes for standard arrow and OK scancodes fall back to their
 navigation keycodes. Desktop keymaps and existing nonzero TV keycodes are preserved.
 These paths have automated desktop coverage; verify physical remote and mouse behavior
@@ -233,10 +240,11 @@ before the window-focus event also trigger Home recovery. Verify
 returning from an app and an HDMI input, and dismissing the system keyboard, on a TV.
 
 General → App drawer → App names is off by default, preserving the compact, unlabeled drawer.
-When enabled, the app drawer shows a centered, single-line name beneath the focused grid card
-in both styles, with wider row spacing and scroll padding for the name. Long names are ellipsized
-to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
-change card sizes or hit regions. The preference is stored as `show_drawer_app_names`.
+When enabled, the app drawer and the focused drawer card show a centered, single-line
+name beneath the card, with wider row spacing and scroll padding for the name. Long names are
+ellipsized to the card width. Favorites, Home previews and app-management cards stay unlabeled;
+labels do not change card sizes or hit regions. Focus reveal includes the label height so the
+focused app name stays inside the viewport. The preference is stored as `show_drawer_app_names`.
 
 ### Lua Home widgets
 
@@ -394,6 +402,9 @@ OpenGL framebuffers. The weather origin is loopback-only, so no real weather API
 The update-card preview uses simulated version `99.0.0`, without a network request or installation.
 It does not execute the test suites. A desktop display is required; on headless Linux use
 `xvfb-run -a pnpm screenshots`. These images document the native design, not TV hardware behavior.
+`docs/home.png` was regenerated with offscreen SDL for the restored original Home/Apps drawer flow
+and shows the resting Home dashboard with widgets and the bottom Favourites rail. The Jellyfin rows
+above the original app grid live in Page::Apps.
 
 ### Input
 
@@ -431,7 +442,22 @@ retain their manual order. The same order fills empty dock slots and the app dra
 `xvfb-run -a pnpm screenshots --sorting` captures the sorting settings, both app orders,
 and the generic disc input icon from the native desktop renderer using seeded local counts.
 
-Home uses a 6×4 placement grid in logical 1920×1080 space above the unchanged six-app dock.
+Home uses a 6×4 widget placement grid in logical 1920×1080 space at the top of the resting
+dashboard: fixed header → existing widgets → bottom-docked Favourites glass rail with the
+decorative tvOS descriptor-driven content-row peek underneath (Minimal has no peek): the top
+24px slice of cards with cached home-art paths in the first enabled non-empty row slot using that
+provider-neutral descriptor's geometry; empty/error-only leading rows are skipped to the first
+non-empty row. Cards with a cached path draw a quiet per-item procedural base (no placeholder
+title or badge) before overlaying the image once decoded. If that row has no cached home-art
+path, the existing app-grid peek remains and later non-empty rows are not searched; when art
+arrives the content peek swaps quietly. The rail follows
+`dock_y`/`dock_viewport_for` for the selected `AppDrawerStyle`, keeps 24px inner padding and stays
+clear of widgets. Compact/setup weather highlights only its icon, action label and caption with
+~11px padding instead of the whole cell. Down (or wheel down at the rail's end) opens `Page::Apps`
+with the original `drawer_visibility` animation: fixed header, pinned Favourites dock near the
+top, enabled non-empty Jellyfin rows first, then the original six-column Apps grid, all scrolling
+inside `apps_viewport` and clipping under the pinned dock. Back returns to the resting Home
+dashboard via the reset Home view (`home_scroll = 0`, first visible app focused).
 Greeting combines weekday/date and greeting in 4 columns × 1 row; Weather spans 2 columns × 2 rows.
 Greeting uses 90.4px text with 1.05 leading and an 18.4px date in a 32.8px band,
 keeping both lines inside the 128px-tall row; long translations fit to the available width.
@@ -467,17 +493,17 @@ Names personalize every time-of-day greeting and remain saved when the widget is
 All three weather styles reflow inside the same fixed footprint. `pnpm screenshots --widgets`
 captures the default arrangement, an alternate arrangement, the grid manager, actions and Add catalog.
 
-| Input                         | Action                                                                       |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| Arrows                        | Move focus. Down from favorites opens the drawer, Up reaches corner controls |
-| OK / Enter                    | Activate on release                                                          |
-| Hold OK for 600 ms            | Reorder Home favorite or open app options                                    |
-| OK or Back in move mode       | Finish reordering without launching                                          |
-| Escape / Back / Backspace     | Parent navigation, overlay dismissal or Recent apps from Home                |
-| Hold Back / Escape for 600 ms | Open Recent apps while Luma is focused                                       |
-| Menu / M / right-click        | App or background options side popup                                         |
-| Pointer / wheel               | Hover, click, hold and scrolling                                             |
-| F5                            | Refresh inventory                                                            |
+| Input                         | Action                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| Arrows                        | Move focus. Down from favorites enters feed rows/inline grid, Up reaches corner controls |
+| OK / Enter                    | Activate on release                                                                      |
+| Hold OK for 600 ms            | Reorder Home favorite or open app options                                                |
+| OK or Back in move mode       | Finish reordering without launching                                                      |
+| Escape / Back / Backspace     | Parent navigation, overlay dismissal or Recent apps from Home                            |
+| Hold Back / Escape for 600 ms | Open Recent apps while Luma is focused                                                   |
+| Menu / M / right-click        | App or background options side popup                                                     |
+| Pointer / wheel               | Hover, click, hold and scrolling                                                         |
+| F5                            | Refresh inventory                                                                        |
 
 Backspace deletes while editing. Native Back uses SDL's webOS-specific keycode. Back dismisses
 the keyboard first; Weather Location then returns to its parent Location row, HDMI choices to
@@ -612,35 +638,119 @@ is persisted per input across restarts; choosing **Automatic** clears only that 
 icon override and restores label-based detection. Existing inputs without an override continue
 using Automatic. This is a backward-compatible feature and does not change input names or visibility.
 
-Home favorites form one horizontal glass dock. General → App drawer groups Style, Sorting,
-and Show app names. Style selects `tvos` (default) or
-`minimal`, persisted as `app_drawer_style`. tvOS leaves 57.6 logical pixels below the glass and shows
-a clipped, non-interactive 24-logical-pixel peek of the next app row. Minimal lowers the dock to leave 48 logical pixels below
-its glass at the 1920×1080 layout size, without the peek. Both styles share the same open drawer
-position and navigation. Left/Right follows saved order, including reorder mode, and reveals complete
-cards. Up reaches Inputs or the clock/settings control.
-Up from the drawer’s first app row dismisses the drawer immediately while preserving the
-corresponding dock app as the selected Home favorite. Up within later grid rows stays in the drawer.
-Down lifts the dock to the top and reveals a six-column app grid beneath it. Favorites stay in the
-dock instead of appearing twice in the grid. The drawer has no search or category toolbar.
-The Home dock follows saved pinned order, with no Apps button or Move apps label above it.
-With one to five visible cards, the glass fits the cards with 24 logical pixels of padding on each
-side and stays centered on Home and in the open drawer. Six or more cards use the full-width dock.
-Unused slots (up to six cards) backfill with visible apps in alphabetical order without changing
-favorites. These backfilled apps are excluded from the drawer to avoid duplicates and cannot be
-reordered. In Settings → Apps, a visible favorite's action popup includes **Move**, which opens
-the Home dock in reorder mode; Left/Right changes saved favorite order and OK/Back finishes.
-The dock itself is decorative, not a focus/click target. Down opens the drawer; Back closes it.
-Its glass is drawn without the narrower content clip, while scrolling app cards retain their own clipping.
-The drawer leaves 24 logical pixels between the glass dock and its first card row, matching
-the 24px bottom padding when the list is scrolled to its end.
-When scrolled, grid cards continue behind the floating dock and clip at the pinned cards' top edge.
-Remote focus still reveals grid cards below the dock, keeping the selected card unobscured.
-Back closes the drawer and resets focus and horizontal scroll to the first favorite. Wheel movement
-over either favorites dock scrolls horizontally. Pointer hover/down never initiates reveal scrolling.
-Grid Up/Down follows six-column indices, including offscreen rows, with the first row leading to
-the pinned dock (or corner controls if it is empty). Up from the pinned row closes the drawer and
-focuses the inputs or clock. Top-left inputs are direct 48px-high, content-sized pills with vertically
+Resting Home (`Page::Home`) follows the original upstream layout: fixed header, existing 6×4
+widgets and the Favourites rail (one horizontal translucent glass strip) docked near the bottom,
+plus the decorative tvOS descriptor-driven content-row peek underneath when tvOS is selected or the drawer is
+visible (only cards with cached home-art paths in the first enabled non-empty row slot after skipping
+empty/error-only leading rows; pending art falls back to the app-grid peek without searching
+later non-empty rows; Minimal leaves a 48px bottom gap with no peek). There is no floating Discover pill or
+unconfigured Discovery screen; Jellyfin setup and Home row toggles live in Settings → Content →
+Jellyfin. The Favourites rail follows saved pinned order with no Apps button or Move apps label.
+With one to five visible cards the glass fits the cards with 24 logical pixels of padding on each
+side and stays centered; six or more cards use the full-width strip. Unused slots (up to six)
+backfill with visible apps in alphabetical order without changing favorites. In Settings → Apps,
+a visible favorite's action popup includes **Move**, which opens the Home rail in reorder mode;
+Left/Right changes saved order and OK/Back finishes.
+
+Down from Favourites, or vertical wheel when an overflowing rail does not consume it, opens
+Page::Apps with the original `drawer_visibility` animation, pinning the Favourites dock near the
+top (`dock_y`) and focusing the first enabled Jellyfin row card (or its Retry action for an empty
+error row) when rows exist, else the first drawer app (or first dock app when all visible apps
+are favorites). Page::Apps shows enabled, non-empty Jellyfin rows first (Continue Watching, Next
+Up, Recently Added) and then the original full six-column Apps grid
+(`drawer_apps`/`Target::App`); both scroll with `state.scroll` inside `apps_viewport` and clip
+under the pinned Favourites dock. There is no custom expanded/collapsed Home dashboard or
+separate inline app grid/header/action. Up from the first Apps grid row moves to the last
+Jellyfin row nearest column; Up from the first row returns Home to the corresponding dock app;
+Down after the last row enters the first Apps grid row. Back returns Home through the reset Home
+view (`home_scroll = 0`, first visible app focused); closing item details keeps the Apps drawer
+open and returns focus to the selected card (or the nearest visible target if removed). Row
+focus reveal and wheel use the Apps viewport; reveal includes the 42px row header above focused
+row cards/Retry so it clears the pinned dock; the pinned dock blocks pointer hits to scrolled
+content behind its glass/padding; wheel scrolling refreshes pointer hover/focus/backdrop preview
+at the last pointer position; pointer hover/click never alters row anchors or scroll; per-row
+horizontal anchors (`home_row_starts`/`home_row_focus`) and the art-only partial next-card peek
+are retained.
+Each row remembers its last focused card; empty/disabled rows are omitted without dead headers.
+Connected Jellyfin rows load real library metadata/artwork off the SDL thread with bounded
+paging and cache; Home cards prefer 16:9 Jellyfin Thumb, then Backdrop, then Primary poster only
+when no landscape art exists/loads (grouped season cards source Thumb from the resolved
+newest-episode/parent owner and Backdrop from the resolved series/parent backdrop owner; details
+keep Backdrop then Primary poster, and persisted `ImageTags`/`BackdropImageTags`/inherited
+`ParentBackdrop*`/`ParentThumb*` hints suppress unconditional requests across cache reloads).
+Row errors show a compact inline **Try again** action and hidden/disabled/empty rows are omitted.
+Highlighting/hovering a focused Jellyfin row card in Page::Apps can show its Backdrop as the
+full-screen background with a restrained readability scrim; resting Home and other pages never
+preview it, and losing row focus/page/overlay returns wallpaper. Background changes (appear,
+card A->B, leave/return wallpaper) crossfade background and scrim over ~350 ms once the renderer
+reports the desired image and its glass atlas ready, retarget mid-fade without snapping, and keep
+the committed layer when decoding fails or is evicted. Reduced motion switches instantly and
+stops scheduling frames. Selecting a Jellyfin card opens a full-screen backdrop detail and
+playback-app chooser: an installed preferred playback app launches directly regardless of
+handoff, and a sole Item-handoff app also launches directly; otherwise details/chooser shows,
+with the saved default focused when installed. Choosing any app launches it immediately and
+saves it as the default; there is no app-only confirmation, and zero compatible apps shows the
+no-compatible panel with no launch. Chooser rows retain their handoff explanation and show
+localized **Direct play** (32px chip, 15.5px label, blue with 18px play icon) or **App only**
+(32px quiet neutral chip with 18px app-window icon), with a 24px separate Preferred badge
+(12.5px label) only on the saved app; names stay ≥18px and subtitles ≥13px without overlap,
+and each row stays one focus target. Details use smooth full-width base/top/lower reading
+shades (no hard half-screen seam) and an optional adaptive glass underlay followed by an
+always-present `#0B1017` alpha-0.66 neutral veil/rim/sheen, solid `#E5EBF0` focused and
+`#1C232D` unfocused rows, and a fixed dark/focused-light Close pill. The panel starts at y=212
+with 26px padding, a 21.5px/600 header and 80px rows with 10px gaps; 8 compatible apps end at
+y≤1020 and focus rings stay inside rows so the gap remains clear. Real launches pass
+validated adapter `params` to the platform worker. Playback compatibility always uses real
+installed inventory: Litefin is the Item-handoff baseline; installed Moonfin (`org.moonfin.webos`),
+Jellyfin-Multiuser (`nl.timsas.jellyfin.multiuser`), Native Jelly (`com.sostk.nativejelly`,
+0.13.0 app-only; 0.14 deep link unreleased), OcenFin (`com.ocenfin.app`) and Pelagica
+(`app.pelagica.pelagica`) are app-only choices with empty `{}` params. Installed Breezyfin
+(`com.breezyfin.app`) is Item handoff only for Movie/Episode/Season items when its manifest declares
+top-level JSON number `breezyfinLaunchVersion: 1` (read from listApps or bounded validated
+`appinfo.json`/`luma-helper read-app-meta`), the connected session has valid normalized Jellyfin
+server/user GUIDs and server URL, and the item reference is a Jellyfin GUID (grouped season cards
+use the newest-episode reference); it sends exactly
+`{"breezyfinHome":{"version":1,"action":"play","requestId":"<fresh opaque id>","itemId":"<GUID>","serverId":"<GUID>","serverUrl":"<url>","userId":"<GUID>"}}`
+with fresh valid `luma-<hex>` request IDs per resolve/launch/retry and no tokens/credentials.
+Missing/invalid marker, session metadata, URL, reference, or Photo/Album/Video kinds keep Breezyfin
+available as AppOnly with `{}` and never a partial payload. Effective Item handoffs sort first by
+app name/id then AppOnly; valid Breezyfin therefore sorts before Litefin for fresh defaults while
+saved preferences (including Litefin or Breezyfin) remain honored, and Breezyfin TV launch was included in the Phase 9 pass reported by the user on 2026-12-20. Review-only mock rows and procedural artwork remain feature-gated for
+desktop/test builds. TV Settings → Content → Jellyfin handles real sign-in (bare hosts default to
+HTTP port 8096; webOS builds discover Jellyfin via UDP 7359 then local port 8096 scan; loopback test
+origin validates only the saved test server): server URL validation, a per-flow plain-HTTP warning
+before Quick Connect or password credentials, Quick Connect with waiting/expired/new-code states
+and password fallback, masked password entry that is cleared after each attempt, and confirmation
+dialogs for sign out and change server that wait for the provider worker to delete credentials and
+clear cached content before updating preferences. Credentials stay in `credentials/jellyfin.json`;
+preferences store only normalized server metadata (including persisted `jellyfin_server_id` from
+connected/restored session events, cleared with account metadata on sign-out/expiry/account changes
+and redacted from state dumps), the display account name, playback/Home-row choices and
+signed-out/session-expired flags (account/server IDs and transient codes/passwords are redacted from
+state dumps; request IDs stay in memory only and paired web never receives account/server IDs,
+server URLs, request IDs or secrets). Session expiry keeps playback/row preferences and offers Sign
+in again.
+The Apps page keeps its original pinned Favorites drawer motion (drawer_visibility/dock_y) while
+Jellyfin rows scroll with the app grid inside the Apps viewport. General → App drawer
+groups Style, Sorting, and Show app names. Style selects `tvos` (default) or `minimal`, persisted
+as `app_drawer_style`; tvOS leaves 57.6 logical pixels below the pinned glass and shows a clipped
+non-interactive 24-logical-pixel peek of the first enabled content row slot's cards using the
+shared provider-neutral row descriptors/geometry: empty/error-only leading rows are skipped to
+the first non-empty row, and only its cards with cached home-art paths draw (quiet per-item
+procedural base with no title or badge while decoding). If that row has no cached path, the
+existing app-grid peek remains without searching later non-empty rows; when art becomes ready the content peek swaps quietly. Opening transition offsets anchor to the
+first non-empty row's cards including skipped leading error rows, so the peek stays continuous
+at progress 0 and settles normally. Minimal leaves 48 logical pixels below its glass without
+the peek. Opening
+the Apps drawer expands the content row from that peek position to its normal settled layout
+without a backdrop, focus or modal side effect. On the Apps page Down lifts the dock to the top and reveals the
+six-column app grid beneath it; favorites stay in the pinned dock instead of appearing twice.
+The drawer has no search or category toolbar. When scrolled, grid cards continue behind the floating
+dock and clip at the pinned cards' top edge; remote focus still reveals grid cards below the dock.
+Back closes the Apps page and returns Home, resetting focus and horizontal scroll. Wheel movement
+over the Apps page dock scrolls horizontally. Grid Up/Down follows six-column indices, including
+offscreen rows, with the first row leading to the pinned dock (or corner controls if empty); Up from
+the pinned row returns Home. Top-left inputs are direct 48px-high, content-sized pills with vertically
 centered icons, names and connection dots, respecting Auto/On/Off visibility; no input button/dropdown is needed.
 Connection dots appear only while hovering, pressing, or remotely focusing an input. Idle pills
 have 14px right padding; the 18px status slot expands/collapses over 160ms with a smooth fade.
@@ -659,8 +769,10 @@ not a vendored copy of that shader. It caches sharp and blurred 960×540 wallpap
 960×1080 atlas, with rounded-box normals, narrow edge lensing, adaptive neutral absorption and
 directional hairline highlights. The rim retains more detail than the interior. Surfaces share the backdrop rather than each creating
 an FBO or sampling the framebuffer. Text and app artwork are separate, sharp draws. Wallpaper
-crossfades blend both glass backdrops. Wallpaper changes already invalidate the full scene, while
-ordinary glass changes participate in damage tracking.
+crossfades blend both glass backdrops. Home backdrop crossfades draw the previous/current full-screen
+layers and scrims for ~350 ms (opaque at rest for folding/`last_backdrop`) and participate in
+full-screen damage redraws. Wallpaper changes already invalidate the full scene, while ordinary
+glass changes participate in damage tracking.
 
 Modal cards (wallpaper upload, shortcut editing, app/background actions, deletion confirmations,
 and the keyboard) use opaque gray gradients rather than wallpaper-sampling glass to keep their
@@ -671,8 +783,13 @@ and logo plate, avoiding a contrasting square behind the QR code without reducin
 See [the research notes](docs/liquid-glass-research.md) for sources, visual decisions and limitations.
 
 For bounded GLES2 cost, refraction samples the wallpaper, not other UI controls behind a menu.
-Cached backdrop textures use the existing texture budget and eviction. `LUMA_GLASS=0` disables
-backdrop sampling for a tinted-surface fallback, also selected on fragment-mediump-only hardware.
+Cached backdrop textures and their 960×1080 glass atlases use the existing texture budget and
+eviction under `glass:{path}` keys, with stale large textures evicted before smaller card/app
+textures so scrolling retains thumbnails. Cached Jellyfin Home backdrops request both the image and its
+glass atlas asynchronously on the existing decode worker; the State fade waits for renderer
+readiness and details may request the atlas on draw with a brief flat fallback. No synchronous
+decode, resize or blur runs on SDL. `LUMA_GLASS=0` disables backdrop sampling for a tinted-surface
+fallback, also selected on fragment-mediump-only hardware.
 Desktop captures verify rendering, not older TV GPU speed. Manually verify performance, remote
 behavior, input switching and native LG settings before release.
 `LUMA_GLES=1` requests a desktop GLES context and the GLSL ES 1.00 shader path without enabling TV
@@ -1090,8 +1207,11 @@ resolve icon filtering; desktop renders do not establish a TV sharpness improvem
 
 Glyph geometry has an 8 MiB/4096-entry CPU cache target and text runs a 32 MiB/512-entry GPU
 target. Eviction preserves the current frame, which can temporarily exceed those targets.
-Raster artwork has a 48 MiB cache budget. Diagnostics include geometry bytes, triangles, draw
-calls and missing/failed artwork/glyphs. Idle screens draw on demand; VSync paces animation.
+Raster artwork has a 48 MiB cache budget. Under pressure the renderer evicts stale large textures
+(full-screen backdrops and 960×1080 glass atlases, 3 MiB and above) before smaller card thumbnails
+and app icons, then falls back to oldest-frame order; the current frame is never evicted.
+Diagnostics include geometry bytes, triangles, draw calls and missing/failed artwork/glyphs. Idle
+screens draw on demand; VSync paces animation.
 
 ## Resolution and profiling
 
@@ -1531,7 +1651,8 @@ failures with a usable saved reading retry after five minutes. Without a reading
 after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or
 a location change resets this bounded startup backoff. Unit changes convert unrounded cached Celsius immediately.
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
-Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
+Mock servers accept only literal loopback HTTP origins and are refused in TV builds;
+`--jellyfin-test-server http://127.0.0.1:PORT` provides the same desktop-only Jellyfin auth testing.
 
 `assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German, Hebrew,
 Hungarian, Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish,
@@ -1609,6 +1730,71 @@ pnpm test
 pnpm assets
 xvfb-run -a pnpm test:smoke
 ```
+
+For faster local iteration, run only the checks affected by the current worktree:
+
+```sh
+node tools/test-affected.mjs --dry-run            # show mapped checks and smoke groups
+node tools/test-affected.mjs                      # affected fmt/lint, Rust fmt/clippy/tests, web/unit and translation checks
+node tools/test-affected.mjs --smoke              # also run affected smoke groups with timings
+node tools/test-affected.mjs --files=src/jellyfin/client.rs --dry-run --smoke
+```
+
+The affected runner skips Markdown-only changes, routes Rust changes to fmt/clippy/workspace
+tests, paired-web changes to `tests/web-settings.test.mjs`, message changes to translations smoke
+and Rust tests, asset/tv scripts to their Node test files, and package/release inputs to
+sync/release checks. It reports each command's duration and can be forced to a specific file list
+with `--files=a,b` for ad-hoc checks (paths are normalized relative to the repository).
+It also prints a suggested `tests/smoke.mjs --only=...` command. Desktop smoke supports focused
+groups without changing the full CI suite:
+
+```sh
+node tests/smoke.mjs --only=jellyfin --timings   # loopback auth/library/Home/detail/launch
+node tests/smoke.mjs --only=ui --timings         # rendering/navigation/settings/etc.
+node tests/smoke.mjs --only=discover --timings   # legacy gated mock overlay
+node tests/smoke.mjs --only=all --timings        # full smoke scenario set
+node tests/smoke.mjs --skip-build --only=jellyfin # reuse the existing review-discovery debug binary
+```
+
+`--timings` prints the slowest scenarios and writes `.build/smoke-timings.json`; `--skip-build`
+(or `LUMA_SMOKE_SKIP_BUILD=1`) avoids rebuilding after a targeted review binary build. New
+`pnpm test:smoke:ui`, `pnpm test:smoke:discover` and `pnpm test:smoke:jellyfin` scripts also
+pass `--timings`; `pnpm test:tooling` runs the affected-runner and smoke CLI validation tests. Skip
+`tests/translations-smoke.mjs` when `assets/messages.json` and i18n sources are unchanged; the
+full `pnpm test:smoke` chain still runs it in CI.
+
+### Native visual regression
+
+`pnpm test:visual` builds the desktop `luma` binary with `--features review-discovery` (or reuses
+it with `--skip-build`), starts a loopback-only Jellyfin HTTP fixture with deterministic synthetic
+16:9 artwork, and captures seven real 1920×1080 offscreen screenshots: resting tvOS Home with its
+content-row thumbnail peek, the Apps drawer showing Jellyfin rows only, the scrolled Apps drawer
+with Jellyfin rows above visible app-grid tiles, Jellyfin details with two compatible apps,
+focused chooser row, eight-app chooser density and Minimal Home without the peek. It sets
+`SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`, isolates preferences and
+credentials under `.build/visual-*`, fixes the clock and never contacts a TV, weather or public
+network. Missing `.build/assets` is generated with `pnpm assets`.
+
+Each scenario asserts UI state and render diagnostics (including `missing_images=0`, expected
+focus, ready rows, modal/details state, fixture inventory and settled glass/backdrop sampling)
+and pixel checks for row thumbnails and app-grid artwork before comparing pixels with
+checked-in `tests/visual-baselines/*.png` using per-pixel tolerance plus changed-pixel,
+strong-difference and mean-diff limits. Output prints per-scenario timing and
+metrics. Mismatches preserve the actual screenshot and JSON in `.build/visual-actual/` and write a
+diff image to `.build/visual-diffs/`; successful runs remove their temporary captures.
+
+```sh
+node tests/visual.mjs                                  # build and compare all scenarios
+node tests/visual.mjs --skip-build                     # reuse target/debug/luma
+node tests/visual.mjs --only=home-content-peek         # one or comma-separated scenarios
+node tests/visual.mjs --update                         # or UPDATE_VISUALS=1 to refresh goldens
+```
+
+Baselines depend on this platform/renderer (Mesa llvmpipe software OpenGL, fixed offscreen
+drawable, debug feature set) and are not evidence of physical TV behavior. Refresh them after
+intentional UI changes in the same environment, inspect the generated PNGs and commit them. The
+multi-app chooser scenarios use the desktop-only `LUMA_TEST_INSTALLED_APPS` review-discovery
+fixture hook (`id` or `id=Title` comma-separated); it is ignored by TV and non-review builds.
 
 CI prepares checks, unit tests, native assets and the desktop binary once. Four independent
 jobs run navigation/rendering, the brand gallery, mocked weather and translations in parallel,
