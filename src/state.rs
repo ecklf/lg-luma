@@ -18,16 +18,18 @@ pub const APPS_SECTION: usize = 4;
 pub const INPUTS_SECTION: usize = 5;
 pub const CONTROL_CENTER_SECTION: usize = 6;
 pub const REMOTE_SECTION: usize = 7;
+pub const CONTENT_SECTION: usize = 8;
 pub const CONTROL_CENTER_COLUMNS: usize = 4;
 pub const CONTROL_CENTER_TILE_COLUMNS: usize = 2;
 pub const CONTROL_CENTER_CELL: f32 = 76.;
 pub const CONTROL_CENTER_GAP: f32 = 12.;
-pub const SECTION_COUNT: usize = 8;
+pub const SECTION_COUNT: usize = 9;
 pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     0,
     CONTROL_CENTER_SECTION,
     APPS_SECTION,
     INPUTS_SECTION,
+    CONTENT_SECTION,
     1,
     WIDGETS_SECTION,
     REMOTE_SECTION,
@@ -54,8 +56,30 @@ pub const HOME_TILE_WIDTH: f32 = 270.;
 pub const HOME_TILE_PITCH: f32 = 296.4;
 pub const HOME_DOCK_SLOTS: usize = 6;
 pub const HOME_DOCK_PADDING: f32 = 24.;
+/// Height of the floating Favourites dock cards (`view::favorites_dock`).
+pub const HOME_DOCK_CARD_HEIGHT: f32 = 154.4;
 pub const BACKGROUND_FADE: f32 = 0.4;
 pub const CYCLE_FADE: f32 = 1.6;
+pub const HOME_BACKDROP_FADE: f32 = 0.35;
+pub const HOME_FEED_SECTION_GAP: f32 = 36.;
+pub const HOME_FEED_ROW_HEADER: f32 = 42.;
+pub const HOME_FEED_CARD_HEIGHT: f32 = 180.;
+pub const HOME_FEED_CARD_META: f32 = 84.;
+pub const HOME_FEED_ERROR_HEIGHT: f32 = 108.;
+/// A focused Home card must stay put this long before its backdrop is fetched.
+const HOME_BACKDROP_PREVIEW_DELAY: Duration = Duration::from_millis(280);
+/// Pointer hover waits longer so sweeping the cursor does not request every card.
+const HOME_BACKDROP_HOVER_DELAY: Duration = Duration::from_millis(500);
+
+fn artwork_request_key(item_id: &str, kind: crate::jellyfin::ArtworkKind) -> String {
+    use crate::jellyfin::ArtworkKind;
+    let suffix = match kind {
+        ArtworkKind::Primary => "p",
+        ArtworkKind::Backdrop => "b",
+        ArtworkKind::Thumb => "t",
+    };
+    format!("{item_id}:{suffix}")
+}
 
 pub fn unix_now() -> u64 {
     std::time::SystemTime::now()
@@ -180,9 +204,32 @@ pub enum Target {
     WebAccessPair,
     WebAccessDevice(String),
     WebAccessRevokeAll,
+    DiscoverItem(String),
+    DiscoverApp(String),
+    DiscoverBack,
+    DiscoverClose,
+    DiscoverRetry,
+    HomeRowItem(usize, String),
+    HomeRowRetry(usize),
+    ContentJellyfin,
+    JellyfinPlayback,
+    JellyfinHomeRow(crate::discovery::home::JellyfinHomeRow),
+    JellyfinSignOut,
+    JellyfinChangeServer,
+    JellyfinConnect,
+    JellyfinServer,
+    JellyfinUsePassword,
+    JellyfinUsername,
+    JellyfinPassword,
+    JellyfinSignIn,
+    JellyfinNewCode,
+    JellyfinDiscovered(usize),
+    JellyfinRefreshServers,
+    ContentClose,
+    ContentApp(String),
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
     pub y: f32,
@@ -261,6 +308,11 @@ pub enum Overlay {
         restore: Target,
         offset: usize,
     },
+    Discover,
+    ContentDetails,
+    JellyfinSignOut,
+    JellyfinChangeServer,
+    JellyfinHttpConsent,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -295,6 +347,7 @@ pub enum Subpage {
     GuestWifi,
     WeatherIcons,
     Attributions,
+    Jellyfin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -310,6 +363,9 @@ pub enum TextField {
     MapperSearch,
     Location,
     InputName,
+    JellyfinServer,
+    JellyfinUsername,
+    JellyfinPassword,
 }
 
 impl TextField {
@@ -326,6 +382,9 @@ impl TextField {
             TextField::Market(kind) => Target::MarketSymbol(kind),
             TextField::StockSearch => Target::StockSearch,
             TextField::MapperSearch => Target::MapperSearch,
+            TextField::JellyfinServer => Target::JellyfinServer,
+            TextField::JellyfinUsername => Target::JellyfinUsername,
+            TextField::JellyfinPassword => Target::JellyfinPassword,
         }
     }
 }
@@ -360,6 +419,11 @@ pub enum Effect {
     /// Refresh apps: read the inventory and every app icon again.
     Reload,
     Launch(String),
+    /// Launch a content-selected playback app with adapter-built params.
+    LaunchContent {
+        app_id: String,
+        params: serde_json::Value,
+    },
     Uninstall(String),
     DeleteWallpaper(String),
     /// Uploads from before the subtle gradient get their variant in the background.
@@ -372,6 +436,7 @@ pub enum Effect {
     FireWebhook(CustomTile),
     Quit,
     Weather(weather::Command),
+    Jellyfin(crate::jellyfin::Command),
     ButtonMapper(bool),
     Shortcut(String),
     /// Read (`None`) or change Luma's TV input registration.
@@ -384,6 +449,56 @@ pub const KEYS: [&str; 40] = [
     "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Space",
     "Delete", "Clear", "Done",
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum JellyfinStatus {
+    Connected,
+    NotConnected,
+    SessionExpired,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JellyfinAuthStage {
+    #[default]
+    Closed,
+    Server,
+    Validating,
+    QuickConnectStarting,
+    QuickConnect,
+    QuickConnectExpired,
+    Password,
+    PasswordPending,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JellyfinAfterValidate {
+    QuickConnect,
+    Password,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JellyfinSignOutMode {
+    SignOut,
+    ChangeServer,
+    Web,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JellyfinPending {
+    Restore,
+    Validate(JellyfinAfterValidate),
+    QuickConnect,
+    Password,
+    SignOut(JellyfinSignOutMode),
+    TokenRejected,
+}
+
+#[derive(Clone, Debug)]
+pub struct HomeRowLayout {
+    pub row: crate::discovery::home::ContentRowPreview,
+    pub header_y: f32,
+    pub cards_y: f32,
+}
 
 pub struct State {
     pub widget_position_cell: usize,
@@ -401,6 +516,11 @@ pub struct State {
     pub subpage: Option<Subpage>,
     pub scroll: f32,
     pub home_scroll: f32,
+    pub home_row_starts: [usize; 3],
+    pub home_row_focus: [Option<String>; 3],
+    /// Anchor storage for provider-neutral rows outside the fixed Jellyfin slots.
+    extra_home_row_starts: std::collections::BTreeMap<usize, usize>,
+    pub jellyfin_session_expired: bool,
     pub drawer_visibility: f32,
     drawer_updated: Instant,
     input_status_visibility: std::collections::BTreeMap<String, f32>,
@@ -451,10 +571,91 @@ pub struct State {
     pub buttons: crate::button_mapper::Session,
     pub web_buttons: crate::button_mapper::Session,
     pub tv_input: TvInput,
+    pub discovery: crate::discovery::DiscoveryState,
+    pub jellyfin_stage: JellyfinAuthStage,
+    jellyfin_pending: Option<JellyfinPending>,
+    pub(crate) jellyfin_server_input: String,
+    pub(crate) jellyfin_username: String,
+    jellyfin_password: crate::jellyfin::SecretString,
+    pub(crate) jellyfin_quick_code: crate::jellyfin::SecretString,
+    jellyfin_error: Option<&'static str>,
+    jellyfin_server: Option<crate::jellyfin::ServerInfo>,
+    jellyfin_consent_next: Option<JellyfinAfterValidate>,
+    jellyfin_generation: u64,
+    jellyfin_web_restore: Option<(Target, bool, bool)>,
+    pub(crate) jellyfin_discovering: bool,
+    pub(crate) jellyfin_discovered: Vec<crate::jellyfin::ServerInfo>,
+    pub(crate) jellyfin_discovery_failed: bool,
+    deferred_effects: Vec<Effect>,
+    pub content_detail: Option<ContentDetail>,
+    pub(crate) content_row_items: [Vec<crate::discovery::model::ContentItem>; 3],
+    pub(crate) content_row_totals: [Option<usize>; 3],
+    content_row_next_offset: [Option<usize>; 3],
+    pub(crate) content_row_loading: [bool; 3],
+    pub(crate) content_row_errors: [Option<&'static str>; 3],
+    pub(crate) content_primary_art: std::collections::BTreeMap<String, String>,
+    pub(crate) content_backdrop_art: std::collections::BTreeMap<String, String>,
+    pub(crate) content_thumb_art: std::collections::BTreeMap<String, String>,
+    content_art_requested: std::collections::BTreeSet<String>,
+    /// Speculative Home backdrop requests, tracked apart from activation/busy artwork.
+    preview_art_requested: std::collections::BTreeSet<String>,
+    home_backdrop_preview: Option<HomeBackdropPreview>,
+    pub home_background: Option<HomeBackgroundLayer>,
+    pub home_background_transition: Option<HomeBackgroundTransition>,
+    pub content_library_active: bool,
+    /// Test-only provider row injection ahead of Jellyfin to exercise the shared
+    /// provider-neutral descriptor path in drawer and peek rendering.
+    #[cfg(test)]
+    pub(crate) test_content_rows: Vec<crate::discovery::home::ContentRowPreview>,
     /// Runtime-only clock format read from the TV; never written to preferences.
     pub tv_hour_24: Option<bool>,
     /// True while waiting for an initial async TV clock fallback read (before timeout).
     pub tv_clock_pending: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ContentDetail {
+    pub row: usize,
+    pub item_id: String,
+    item: crate::discovery::model::ContentItem,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HomeBackgroundLayer {
+    Wallpaper(String),
+    Backdrop(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct HomeBackgroundTransition {
+    pub from: HomeBackgroundLayer,
+    pub to: HomeBackgroundLayer,
+    pub started: Instant,
+    /// Frozen visible stack from earlier retargets, bottom to top.
+    pub base: Vec<(HomeBackgroundLayer, f32)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HomeBackdropReadiness {
+    Ready,
+    Pending,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HomeBackdropPreviewState {
+    Waiting,
+    Requested,
+    Ready,
+    Failed,
+}
+
+#[derive(Clone, Debug)]
+struct HomeBackdropPreview {
+    source_id: String,
+    since: Instant,
+    delay: Duration,
+    state: HomeBackdropPreviewState,
 }
 
 impl State {
@@ -480,6 +681,10 @@ impl State {
             subpage: None,
             scroll: 0.,
             home_scroll: 0.,
+            home_row_starts: [0; 3],
+            home_row_focus: [None, None, None],
+            extra_home_row_starts: std::collections::BTreeMap::new(),
+            jellyfin_session_expired: false,
             drawer_visibility: 0.,
             drawer_updated: Instant::now(),
             input_status_visibility: std::collections::BTreeMap::new(),
@@ -531,6 +736,39 @@ impl State {
             buttons: Default::default(),
             web_buttons: Default::default(),
             tv_input: TvInput::Unknown,
+            discovery: crate::discovery::DiscoveryState::default(),
+            jellyfin_stage: JellyfinAuthStage::Closed,
+            jellyfin_pending: None,
+            jellyfin_server_input: String::new(),
+            jellyfin_username: String::new(),
+            jellyfin_password: crate::jellyfin::SecretString::default(),
+            jellyfin_quick_code: crate::jellyfin::SecretString::default(),
+            jellyfin_error: None,
+            jellyfin_server: None,
+            jellyfin_consent_next: None,
+            jellyfin_generation: 0,
+            jellyfin_web_restore: None,
+            jellyfin_discovering: false,
+            jellyfin_discovered: Vec::new(),
+            jellyfin_discovery_failed: false,
+            deferred_effects: Vec::new(),
+            content_detail: None,
+            content_row_items: [Vec::new(), Vec::new(), Vec::new()],
+            content_row_totals: [None, None, None],
+            content_row_next_offset: [None, None, None],
+            content_row_loading: [false; 3],
+            content_row_errors: [None; 3],
+            content_primary_art: std::collections::BTreeMap::new(),
+            content_backdrop_art: std::collections::BTreeMap::new(),
+            content_thumb_art: std::collections::BTreeMap::new(),
+            content_art_requested: std::collections::BTreeSet::new(),
+            preview_art_requested: std::collections::BTreeSet::new(),
+            home_backdrop_preview: None,
+            home_background: None,
+            home_background_transition: None,
+            content_library_active: false,
+            #[cfg(test)]
+            test_content_rows: Vec::new(),
             tv_hour_24: None,
             tv_clock_pending: false,
         }
@@ -717,6 +955,18 @@ impl State {
                 self.previous_background = None;
             }
         }
+        if let Some(transition) = &self.home_background_transition {
+            self.dirty = true;
+            if self.preferences.reduced_motion
+                || now
+                    .saturating_duration_since(transition.started)
+                    .as_secs_f32()
+                    >= HOME_BACKDROP_FADE
+            {
+                self.home_background = Some(transition.to.clone());
+                self.home_background_transition = None;
+            }
+        }
         if self
             .notice
             .as_ref()
@@ -724,6 +974,9 @@ impl State {
         {
             self.notice = None;
             self.dirty = true;
+        }
+        if let Some(effect) = self.home_backdrop_preview_tick(now) {
+            self.deferred_effects.push(effect);
         }
     }
 
@@ -791,6 +1044,7 @@ impl State {
                 && (self.recents.visibility != if self.recents_open() { 1. } else { 0. }
                     || self.recents.cards_animating(self.pointer)))
             || self.previous_background.is_some()
+            || (!self.preferences.reduced_motion && self.home_background_transition.is_some())
             || self.panel_started.is_some()
             || (!self.preferences.reduced_motion
                 && self
@@ -802,7 +1056,10 @@ impl State {
     /// Home's lifecycle relaunch returns directly to Home, even from an overlay.
     pub fn return_home(&mut self) -> Vec<Effect> {
         // Commit keyboard drafts before open() clears their settings subpage.
-        let pending = self.finish_text_input();
+        let mut pending = self.finish_text_input();
+        if self.subpage == Some(Subpage::Jellyfin) {
+            pending.extend(self.jellyfin_leave());
+        }
         self.recents.pending = None;
         self.recents.visibility = 0.;
         self.recents.closing_focus = None;
@@ -817,7 +1074,15 @@ impl State {
         pending
     }
 
+    pub fn take_deferred_effects(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.deferred_effects)
+    }
+
     pub fn open(&mut self, index: usize) {
+        if self.subpage == Some(Subpage::Jellyfin) {
+            let pending = self.jellyfin_leave();
+            self.deferred_effects.extend(pending);
+        }
         self.stock_search = Default::default();
         self.buttons.leave();
         self.weather.cancel_search();
@@ -830,12 +1095,18 @@ impl State {
         self.scroll = 0.;
         if self.page == Page::Home {
             self.home_scroll = 0.;
+        } else if self.page == Page::Apps {
+            self.home_row_starts = [0; 3];
+            self.home_row_focus = [None, None, None];
+            self.extra_home_row_starts.clear();
         }
         self.overlay = None;
+        self.discovery.selected_item = None;
+        self.content_detail = None;
         self.moving = None;
         self.subpage = None;
         self.panel_started = None;
-        if self.page == Page::Home {
+        if self.page == Page::Home || self.page == Page::Apps {
             self.focus = self.first_content();
         } else if self.page == Page::Settings {
             self.section = 0;
@@ -846,6 +1117,2874 @@ impl State {
             self.drawer_visibility = if self.page == Page::Apps { 1. } else { 0. };
         }
         self.dirty = true;
+    }
+
+    pub fn set_discovery_scenario(&mut self, scenario: crate::discovery::Scenario) {
+        if !crate::discovery::home::mock_enabled() {
+            return;
+        }
+        self.discovery.scenario = scenario;
+        self.discovery.selected_item = None;
+        self.discovery.row_starts = [0; 3];
+        self.dirty = true;
+    }
+
+    pub fn open_discovery(&mut self) {
+        self.open_discovery_with(crate::discovery::home::mock_enabled());
+    }
+
+    pub fn open_discovery_with(&mut self, mock: bool) {
+        if !crate::discovery::home::discovery_allowed(mock) {
+            return;
+        }
+        self.pointer = false;
+        self.discovery.selected_item = None;
+        self.discovery.row_starts = [0; 3];
+        self.overlay = Some(Overlay::Discover);
+        self.focus = self.discovery_initial_focus();
+        self.pressed = None;
+        self.dirty = true;
+    }
+
+    fn discovery_initial_focus(&self) -> Target {
+        use crate::discovery::{Scenario, providers};
+        match self.discovery.scenario {
+            Scenario::Loading => Target::DiscoverBack,
+            Scenario::Empty => Target::DiscoverRetry,
+            _ => providers::all_items(self.discovery.scenario)
+                .into_iter()
+                .next()
+                .map_or(Target::DiscoverBack, |item| Target::DiscoverItem(item.id)),
+        }
+    }
+
+    fn discovery_installed(&self) -> Vec<String> {
+        crate::discovery::installed_app_ids(self.discovery.scenario)
+    }
+
+    pub(crate) fn discovery_choices(
+        &self,
+        item: &crate::discovery::model::ContentItem,
+    ) -> Vec<crate::discovery::resolver::CompatibleApp> {
+        let mut preferred = self.preferences.discovery_preferred_apps.clone();
+        if item.provider == crate::discovery::model::Provider::Jellyfin
+            && !self.preferences.jellyfin_playback_app.is_empty()
+        {
+            preferred.insert(
+                crate::discovery::model::preference_key(item),
+                self.preferences.jellyfin_playback_app.clone(),
+            );
+        }
+        crate::discovery::resolver::resolve(item, &self.discovery_installed(), &preferred)
+    }
+
+    fn discovery_rows(&self) -> Vec<Vec<String>> {
+        crate::discovery::providers::catalog(self.discovery.scenario)
+            .into_iter()
+            .filter_map(|row| match row.state {
+                crate::discovery::providers::RowState::Ready(items) => {
+                    Some(items.into_iter().map(|item| item.id).collect::<Vec<_>>())
+                }
+                _ => None,
+            })
+            .filter(|row| !row.is_empty())
+            .collect()
+    }
+
+    fn discovery_focus(&mut self, target: Target, controls: &[Control]) {
+        if let Target::DiscoverItem(id) = &target
+            && let Some(item) = crate::discovery::providers::find_item(self.discovery.scenario, id)
+        {
+            let column = crate::discovery::providers::catalog(self.discovery.scenario)
+                .into_iter()
+                .find_map(|row| {
+                    if row.provider != item.provider {
+                        return None;
+                    }
+                    match row.state {
+                        crate::discovery::providers::RowState::Ready(items) => {
+                            items.iter().position(|candidate| candidate.id == item.id)
+                        }
+                        _ => None,
+                    }
+                });
+            if let Some(column) = column {
+                let start = &mut self.discovery.row_starts[item.provider.index()];
+                if column < *start {
+                    *start = column;
+                } else if column >= *start + crate::discovery::VISIBLE_CARDS {
+                    *start = column + 1 - crate::discovery::VISIBLE_CARDS;
+                }
+            }
+        }
+        self.focus(target, controls);
+    }
+
+    fn discovery_direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
+        use crate::discovery::providers;
+        if let Some(selected) = self.discovery.selected_item.clone() {
+            let targets: Vec<Target> = providers::find_item(self.discovery.scenario, &selected)
+                .map(|item| self.discovery_choices(&item))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|app| Target::DiscoverApp(app.app_id))
+                .chain(std::iter::once(Target::DiscoverClose))
+                .collect();
+            let index = targets
+                .iter()
+                .position(|target| *target == self.focus)
+                .unwrap_or(0);
+            let next = match direction {
+                Direction::Up => index.saturating_sub(1),
+                Direction::Down => (index + 1).min(targets.len() - 1),
+                Direction::Left => targets.len() - 1,
+                Direction::Right if self.focus == Target::DiscoverClose => 0,
+                Direction::Right => index,
+            };
+            self.focus(targets[next].clone(), controls);
+            return vec![];
+        }
+        match self.focus.clone() {
+            Target::DiscoverBack => {
+                let retry = matches!(
+                    self.discovery.scenario,
+                    crate::discovery::Scenario::Empty | crate::discovery::Scenario::ProviderError
+                );
+                let target = match direction {
+                    Direction::Left if retry => Target::DiscoverRetry,
+                    Direction::Down => self.discovery_initial_focus(),
+                    _ => Target::DiscoverBack,
+                };
+                self.focus(target, controls);
+            }
+            Target::DiscoverRetry => {
+                let target = match direction {
+                    Direction::Right | Direction::Up => Target::DiscoverBack,
+                    Direction::Down => providers::all_items(self.discovery.scenario)
+                        .into_iter()
+                        .next()
+                        .map_or(self.focus.clone(), |item| Target::DiscoverItem(item.id)),
+                    Direction::Left => self.focus.clone(),
+                };
+                self.discovery_focus(target, controls);
+            }
+            Target::DiscoverItem(id) => {
+                let rows = self.discovery_rows();
+                let Some((row_index, column_index)) = rows
+                    .iter()
+                    .enumerate()
+                    .find_map(|(r, row)| row.iter().position(|item| *item == id).map(|c| (r, c)))
+                else {
+                    return vec![];
+                };
+                let target = match direction {
+                    Direction::Left => rows[row_index]
+                        .get(column_index.saturating_sub(1))
+                        .map(|item| Target::DiscoverItem(item.clone())),
+                    Direction::Right => rows[row_index]
+                        .get((column_index + 1).min(rows[row_index].len() - 1))
+                        .map(|item| Target::DiscoverItem(item.clone())),
+                    Direction::Up if row_index == 0 => Some(Target::DiscoverBack),
+                    Direction::Up => rows[row_index - 1]
+                        .get(column_index.min(rows[row_index - 1].len() - 1))
+                        .map(|item| Target::DiscoverItem(item.clone())),
+                    Direction::Down => rows
+                        .get(row_index + 1)
+                        .and_then(|row| row.get(column_index.min(row.len() - 1)))
+                        .map(|item| Target::DiscoverItem(item.clone())),
+                };
+                if let Some(target) = target {
+                    self.discovery_focus(target, controls);
+                }
+            }
+            _ => {}
+        }
+        vec![]
+    }
+
+    fn discovery_activate(&mut self) -> Vec<Effect> {
+        use crate::discovery::providers;
+        if let Some(selected) = self.discovery.selected_item.clone() {
+            return match self.focus.clone() {
+                Target::DiscoverClose => {
+                    self.discovery.selected_item = None;
+                    self.focus = Target::DiscoverItem(selected);
+                    vec![]
+                }
+                Target::DiscoverApp(app_id) => {
+                    let Some(item) = providers::find_item(self.discovery.scenario, &selected)
+                    else {
+                        return vec![];
+                    };
+                    let Some(app) = self
+                        .discovery_choices(&item)
+                        .into_iter()
+                        .find(|app| app.app_id == app_id)
+                    else {
+                        return vec![];
+                    };
+                    let recorded = self.discovery.launcher.launch(&item, &app);
+                    let changed = self
+                        .preferences
+                        .discovery_preferred_apps
+                        .insert(
+                            crate::discovery::model::preference_key(&item),
+                            app.app_id.clone(),
+                        )
+                        .as_deref()
+                        != Some(app.app_id.as_str());
+                    self.discovery.selected_item = None;
+                    self.focus = Target::DiscoverItem(item.id.clone());
+                    self.notify(format!(
+                        "Mock launch recorded: {} · {} (preferred)",
+                        recorded.app_name, recorded.item_title
+                    ));
+                    if changed { vec![Effect::Save] } else { vec![] }
+                }
+                _ => vec![],
+            };
+        }
+        match self.focus.clone() {
+            Target::DiscoverBack => {
+                self.discovery_back();
+                vec![]
+            }
+            Target::DiscoverRetry => {
+                self.set_discovery_scenario(crate::discovery::Scenario::Ready);
+                self.focus = self.discovery_initial_focus();
+                vec![]
+            }
+            Target::DiscoverItem(id) => {
+                let Some(item) = providers::find_item(self.discovery.scenario, &id) else {
+                    return vec![];
+                };
+                let choices = self.discovery_choices(&item);
+                self.discovery.selected_item = Some(id);
+                self.focus = choices
+                    .iter()
+                    .find(|app| app.preferred)
+                    .or_else(|| choices.first())
+                    .map_or(Target::DiscoverClose, |app| {
+                        Target::DiscoverApp(app.app_id.clone())
+                    });
+                self.dirty = true;
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn discovery_back(&mut self) {
+        if let Some(id) = self.discovery.selected_item.take() {
+            self.focus = Target::DiscoverItem(id);
+        } else {
+            self.overlay = None;
+            self.focus = self.first_content();
+            self.pressed = None;
+        }
+        self.dirty = true;
+    }
+
+    pub fn content_primary_path(&self, item_id: &str) -> Option<&str> {
+        self.content_primary_art.get(item_id).map(String::as_str)
+    }
+
+    pub fn content_backdrop_path(&self, item_id: &str) -> Option<&str> {
+        self.content_backdrop_art.get(item_id).map(String::as_str)
+    }
+
+    pub fn content_thumb_path(&self, item_id: &str) -> Option<&str> {
+        self.content_thumb_art.get(item_id).map(String::as_str)
+    }
+
+    pub fn content_item_backdrop_path(
+        &self,
+        item: &crate::discovery::model::ContentItem,
+    ) -> Option<&str> {
+        self.content_backdrop_path(item.backdrop_source_id())
+    }
+
+    /// Home card art prefers 16:9 Thumb, then Backdrop, then Primary poster.
+    pub fn content_item_home_art_path(
+        &self,
+        item: &crate::discovery::model::ContentItem,
+    ) -> Option<&str> {
+        self.content_thumb_path(item.thumb_source_id())
+            .or_else(|| self.content_backdrop_path(item.home_backdrop_source_id()))
+            .or_else(|| self.content_primary_path(&item.id))
+    }
+
+    fn desired_home_background(&self) -> HomeBackgroundLayer {
+        if let Some(path) = self.home_backdrop_path() {
+            HomeBackgroundLayer::Backdrop(path.to_owned())
+        } else {
+            HomeBackgroundLayer::Wallpaper(self.preferences.background.clone())
+        }
+    }
+
+    /// True while the highlighted card's backdrop is expected or being fetched/decoded.
+    /// State keeps the committed backdrop visible during this window instead of fading to
+    /// wallpaper and back. Explicit failure or absent artwork returns false so it fades out.
+    fn home_backdrop_target_pending(&self) -> bool {
+        let Some((item, _)) = self.home_highlighted_item() else {
+            return false;
+        };
+        let source_id = item.backdrop_source_id();
+        if source_id.is_empty() || !item.has_backdrop {
+            return false;
+        }
+        if self.content_backdrop_art.contains_key(source_id) {
+            return false;
+        }
+        if !self.content_library_active || !self.jellyfin_connected() {
+            return false;
+        }
+        match self.home_backdrop_preview.as_ref() {
+            Some(preview) if preview.source_id == source_id => matches!(
+                preview.state,
+                HomeBackdropPreviewState::Waiting | HomeBackdropPreviewState::Requested
+            ),
+            // Before the first tick creates a preview record, the retrieve is expected.
+            _ => true,
+        }
+    }
+
+    /// Backdrop layer to hold while the highlighted target preview is pending. Prefer the
+    /// committed backdrop over a leave-to-wallpaper transition target; wallpapers always use
+    /// the current preference so a paired-web wallpaper change is not overwritten with an old id.
+    fn pending_home_background_target(&self) -> HomeBackgroundLayer {
+        if let Some(layer @ HomeBackgroundLayer::Backdrop(_)) = &self.home_background {
+            return layer.clone();
+        }
+        if let Some(layer @ HomeBackgroundLayer::Backdrop(_)) =
+            self.home_background_transition.as_ref().map(|t| &t.to)
+        {
+            return layer.clone();
+        }
+        HomeBackgroundLayer::Wallpaper(self.preferences.background.clone())
+    }
+
+    pub fn home_backdrop_target_path(&self) -> Option<&str> {
+        self.home_backdrop_path()
+    }
+
+    fn wallpaper_layers(&mut self, id: &str) {
+        let update = |layer: &mut HomeBackgroundLayer| {
+            if let HomeBackgroundLayer::Wallpaper(current) = layer {
+                *current = id.to_owned();
+            }
+        };
+        if let Some(layer) = &mut self.home_background {
+            update(layer);
+        }
+        if let Some(transition) = &mut self.home_background_transition {
+            update(&mut transition.from);
+            for (layer, _) in &mut transition.base {
+                update(layer);
+            }
+            update(&mut transition.to);
+        }
+    }
+
+    /// Starts a ~350 ms crossfade once the current desired layer is renderer-ready.
+    #[cfg(test)]
+    pub(crate) fn sync_home_background_at(&mut self, now: Instant) {
+        self.sync_home_background_with(now, HomeBackdropReadiness::Ready);
+    }
+
+    pub(crate) fn sync_home_background_with(
+        &mut self,
+        now: Instant,
+        readiness: HomeBackdropReadiness,
+    ) {
+        let pending_target = self.home_backdrop_target_pending();
+        let desired = if pending_target {
+            self.pending_home_background_target()
+        } else {
+            self.desired_home_background()
+        };
+        let desired_ready = if pending_target {
+            true
+        } else {
+            match &desired {
+                HomeBackgroundLayer::Wallpaper(_) => true,
+                HomeBackgroundLayer::Backdrop(_) => readiness == HomeBackdropReadiness::Ready,
+            }
+        };
+        if self.home_background.is_none() {
+            self.home_background = Some(HomeBackgroundLayer::Wallpaper(
+                self.preferences.background.clone(),
+            ));
+            self.dirty = true;
+        }
+        if self.preferences.reduced_motion {
+            if desired_ready {
+                let changed = self.home_background.as_ref() != Some(&desired)
+                    || self.home_background_transition.is_some();
+                self.home_background = Some(desired);
+                self.home_background_transition = None;
+                if changed {
+                    self.dirty = true;
+                }
+            } else if self.home_background_transition.is_some() {
+                let to = self
+                    .home_background_transition
+                    .as_ref()
+                    .map(|transition| transition.to.clone());
+                self.home_background_transition = None;
+                if let Some(to) = to {
+                    self.home_background = Some(to);
+                }
+                self.dirty = true;
+            }
+            return;
+        }
+        if let Some(transition) = &self.home_background_transition
+            && now
+                .saturating_duration_since(transition.started)
+                .as_secs_f32()
+                >= HOME_BACKDROP_FADE
+        {
+            self.home_background = Some(transition.to.clone());
+            self.home_background_transition = None;
+            self.dirty = true;
+        }
+        if let HomeBackgroundLayer::Wallpaper(id) = &desired {
+            let id = id.clone();
+            self.wallpaper_layers(&id);
+        }
+        if !desired_ready {
+            if self.home_background_transition.is_some() {
+                self.dirty = true;
+            }
+            return;
+        }
+        let current_target = self
+            .home_background_transition
+            .as_ref()
+            .map(|transition| transition.to.clone())
+            .or_else(|| self.home_background.clone());
+        let same = match (&current_target, &desired) {
+            (Some(HomeBackgroundLayer::Wallpaper(_)), HomeBackgroundLayer::Wallpaper(_)) => true,
+            _ => current_target.as_ref() == Some(&desired),
+        };
+        if same {
+            if self.home_background_transition.is_some() {
+                self.dirty = true;
+            }
+            return;
+        }
+        let mut base = if let Some(transition) = self.home_background_transition.take() {
+            let progress = (now
+                .saturating_duration_since(transition.started)
+                .as_secs_f32()
+                / HOME_BACKDROP_FADE)
+                .clamp(0., 1.);
+            let mut layers = transition.base;
+            if progress > 0. {
+                layers.push((transition.to, progress));
+            }
+            layers
+        } else {
+            let from = self.home_background.clone().unwrap_or_else(|| {
+                HomeBackgroundLayer::Wallpaper(self.preferences.background.clone())
+            });
+            vec![(from, 1.)]
+        };
+        if base.len() > 4 {
+            let first = base.first().cloned().unwrap_or_else(|| {
+                (
+                    HomeBackgroundLayer::Wallpaper(self.preferences.background.clone()),
+                    1.,
+                )
+            });
+            let tail = base.split_off(base.len() - 3);
+            base = std::iter::once(first).chain(tail).collect();
+        }
+        let from = base
+            .first()
+            .map(|(layer, _)| layer.clone())
+            .unwrap_or_else(|| desired.clone());
+        self.home_background_transition = Some(HomeBackgroundTransition {
+            from,
+            to: desired,
+            started: now,
+            base,
+        });
+        self.dirty = true;
+    }
+
+    fn home_highlighted_item(&self) -> Option<(&crate::discovery::model::ContentItem, bool)> {
+        if self.page != Page::Apps || self.overlay.is_some() || self.moving.is_some() {
+            return None;
+        }
+        // Pointer mode follows what the pointer actually hits after scrolling, not a stale
+        // focused card; remote focus keeps using the focused card.
+        let target = if self.pointer {
+            match self.hover.as_ref() {
+                Some(target @ Target::HomeRowItem(..)) => target,
+                _ => return None,
+            }
+        } else {
+            match &self.focus {
+                target @ Target::HomeRowItem(..) => target,
+                _ => return None,
+            }
+        };
+        let hovered = self.pointer;
+        let Target::HomeRowItem(row, id) = target else {
+            return None;
+        };
+        let item = self
+            .content_row_items
+            .get(*row)?
+            .iter()
+            .find(|item| &item.id == id)?;
+        Some((item, hovered))
+    }
+
+    /// The active highlighted Home card's resolved backdrop path, if ready.
+    pub fn home_backdrop_path(&self) -> Option<&str> {
+        self.home_highlighted_item()
+            .and_then(|(item, _)| self.content_item_backdrop_path(item))
+    }
+
+    /// How long the idle loop should wait before the next preview tick/debounce check.
+    pub fn home_backdrop_preview_wait(&self) -> Option<Duration> {
+        let preview = self.home_backdrop_preview.as_ref()?;
+        match preview.state {
+            HomeBackdropPreviewState::Waiting => Some(
+                preview
+                    .delay
+                    .saturating_sub(preview.since.elapsed())
+                    .max(Duration::from_millis(8)),
+            ),
+            HomeBackdropPreviewState::Requested => Some(Duration::from_millis(50)),
+            HomeBackdropPreviewState::Ready | HomeBackdropPreviewState::Failed => None,
+        }
+    }
+
+    /// Advances the debounced, speculative Home backdrop preview request.
+    pub(crate) fn home_backdrop_preview_tick(&mut self, now: Instant) -> Option<Effect> {
+        if !self.content_library_active || !self.jellyfin_connected() {
+            self.preview_art_requested.clear();
+            self.home_backdrop_preview = None;
+            return None;
+        }
+        let Some((item, hovered)) = self.home_highlighted_item() else {
+            self.home_backdrop_preview = None;
+            return None;
+        };
+        let source_id = item.backdrop_source_id().to_owned();
+        if source_id.is_empty() {
+            self.home_backdrop_preview = None;
+            return None;
+        }
+        if !item.has_backdrop {
+            self.home_backdrop_preview = None;
+            return None;
+        }
+        let same = self
+            .home_backdrop_preview
+            .as_ref()
+            .is_some_and(|preview| preview.source_id == source_id);
+        if !same {
+            let state = if self.content_backdrop_art.contains_key(&source_id) {
+                HomeBackdropPreviewState::Ready
+            } else if self.preview_art_requested.contains(&source_id)
+                || self.content_art_requested.contains(&artwork_request_key(
+                    &source_id,
+                    crate::jellyfin::ArtworkKind::Backdrop,
+                ))
+            {
+                HomeBackdropPreviewState::Requested
+            } else {
+                HomeBackdropPreviewState::Waiting
+            };
+            self.home_backdrop_preview = Some(HomeBackdropPreview {
+                source_id,
+                since: now,
+                delay: if hovered {
+                    HOME_BACKDROP_HOVER_DELAY
+                } else {
+                    HOME_BACKDROP_PREVIEW_DELAY
+                },
+                state,
+            });
+            return None;
+        }
+        let (state, since, delay, item_id) = {
+            let preview = self
+                .home_backdrop_preview
+                .as_ref()
+                .expect("preview exists after equality check");
+            (
+                preview.state,
+                preview.since,
+                preview.delay,
+                preview.source_id.clone(),
+            )
+        };
+        if state != HomeBackdropPreviewState::Waiting
+            || now.saturating_duration_since(since) < delay
+        {
+            return None;
+        }
+        if self.content_backdrop_art.contains_key(&item_id) {
+            if let Some(preview) = self.home_backdrop_preview.as_mut() {
+                preview.state = HomeBackdropPreviewState::Ready;
+            }
+            return None;
+        }
+        if self.preview_art_requested.contains(&item_id)
+            || self.content_art_requested.contains(&artwork_request_key(
+                &item_id,
+                crate::jellyfin::ArtworkKind::Backdrop,
+            ))
+        {
+            if let Some(preview) = self.home_backdrop_preview.as_mut() {
+                preview.state = HomeBackdropPreviewState::Requested;
+            }
+            return None;
+        }
+        if self.jellyfin_generation == 0 {
+            self.jellyfin_next_generation();
+        }
+        self.home_backdrop_preview = Some(HomeBackdropPreview {
+            source_id: item_id.clone(),
+            since,
+            delay,
+            state: HomeBackdropPreviewState::Requested,
+        });
+        self.preview_art_requested.insert(item_id.clone());
+        let generation = self.jellyfin_generation;
+        Some(Effect::Jellyfin(
+            crate::jellyfin::Command::FetchArtworkPreview {
+                generation,
+                item_id,
+            },
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn preview_tracked(&self, item_id: &str) -> bool {
+        self.preview_art_requested.contains(item_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn preview_tracking_empty(&self) -> bool {
+        self.preview_art_requested.is_empty()
+            && self.home_backdrop_preview.is_none()
+            && self.content_art_requested.is_empty()
+    }
+
+    pub fn content_detail_item(&self) -> Option<&crate::discovery::model::ContentItem> {
+        self.content_detail.as_ref().map(|detail| &detail.item)
+    }
+
+    pub fn content_detail_choices(&self) -> Vec<crate::discovery::resolver::CompatibleApp> {
+        self.content_detail_item()
+            .map(|item| self.content_choices(item))
+            .unwrap_or_default()
+    }
+
+    pub fn content_row_error(&self, row: usize) -> Option<&'static str> {
+        self.content_row_errors.get(row).copied().flatten()
+    }
+
+    pub fn content_row_loading(&self, row: usize) -> bool {
+        self.content_row_loading.get(row).copied().unwrap_or(false)
+    }
+
+    pub fn content_row_total(&self, row: usize) -> Option<usize> {
+        self.content_row_totals.get(row).copied().flatten()
+    }
+
+    pub fn content_row_items_len(&self, row: usize) -> usize {
+        self.content_row_items.get(row).map(Vec::len).unwrap_or(0)
+    }
+
+    pub(crate) fn content_installed_ids(&self) -> Vec<String> {
+        self.inventory
+            .apps
+            .iter()
+            .map(|app| app.id.clone())
+            .collect()
+    }
+
+    /// Fresh launch context for one resolution/activation; never persisted or exposed to web.
+    pub(crate) fn content_launch_context(&self) -> crate::discovery::playback::LaunchContext {
+        if !self.jellyfin_connected() {
+            return crate::discovery::playback::LaunchContext::default();
+        }
+        let breezyfin_launch_version = self
+            .inventory
+            .apps
+            .iter()
+            .find(|app| app.id == crate::discovery::playback::BREEZYFIN_APP_ID)
+            .and_then(|app| app.breezyfin_launch_version);
+        crate::discovery::playback::LaunchContext {
+            breezyfin_launch_version,
+            jellyfin_server_id: self.preferences.jellyfin_server_id.clone(),
+            jellyfin_server_url: self.preferences.jellyfin_server_url.clone(),
+            jellyfin_user_id: self.preferences.jellyfin_account_id.clone(),
+            request_id: crate::discovery::playback::fresh_request_id(),
+        }
+    }
+
+    pub(crate) fn content_choices(
+        &self,
+        item: &crate::discovery::model::ContentItem,
+    ) -> Vec<crate::discovery::resolver::CompatibleApp> {
+        let mut preferred = std::collections::BTreeMap::new();
+        if !self.preferences.jellyfin_playback_app.is_empty() {
+            preferred.insert(
+                crate::discovery::model::preference_key(item),
+                self.preferences.jellyfin_playback_app.clone(),
+            );
+        }
+        let context = self.content_launch_context();
+        crate::discovery::resolver::resolve_with_context(
+            item,
+            &self.content_installed_ids(),
+            &preferred,
+            &context,
+        )
+    }
+
+    fn content_enabled_rows(&self) -> [bool; 3] {
+        let rows = &self.preferences.jellyfin_home_rows;
+        [rows.continue_watching, rows.next_up, rows.recently_added]
+    }
+
+    fn content_artwork_command(
+        &mut self,
+        item_id: &str,
+        kind: crate::jellyfin::ArtworkKind,
+    ) -> Option<Effect> {
+        if !self.content_library_active || !self.jellyfin_connected() {
+            return None;
+        }
+        let key = artwork_request_key(item_id, kind);
+        if self.content_art_requested.contains(&key) {
+            return None;
+        }
+        let present = match kind {
+            crate::jellyfin::ArtworkKind::Primary => self.content_primary_art.contains_key(item_id),
+            crate::jellyfin::ArtworkKind::Backdrop => {
+                self.content_backdrop_art.contains_key(item_id)
+            }
+            crate::jellyfin::ArtworkKind::Thumb => self.content_thumb_art.contains_key(item_id),
+        };
+        if present {
+            return None;
+        }
+        if matches!(kind, crate::jellyfin::ArtworkKind::Backdrop)
+            && self.preview_art_requested.contains(item_id)
+        {
+            self.content_art_requested.insert(key);
+            return None;
+        }
+        self.content_art_requested.insert(key);
+        if self.jellyfin_generation == 0 {
+            self.jellyfin_next_generation();
+        }
+        Some(Effect::Jellyfin(crate::jellyfin::Command::FetchArtwork {
+            generation: self.jellyfin_generation,
+            item_id: item_id.to_owned(),
+            kind,
+        }))
+    }
+
+    fn clear_content_library(&mut self) {
+        self.content_detail = None;
+        self.content_row_items = [Vec::new(), Vec::new(), Vec::new()];
+        self.content_row_totals = [None, None, None];
+        self.content_row_next_offset = [None; 3];
+        self.content_row_loading = [false; 3];
+        self.content_row_errors = [None; 3];
+        self.content_primary_art.clear();
+        self.content_backdrop_art.clear();
+        self.content_thumb_art.clear();
+        self.content_art_requested.clear();
+        self.preview_art_requested.clear();
+        self.home_backdrop_preview = None;
+        self.home_background_transition = None;
+        self.home_background = Some(HomeBackgroundLayer::Wallpaper(
+            self.preferences.background.clone(),
+        ));
+        self.content_library_active = false;
+        self.home_row_starts = [0; 3];
+        self.home_row_focus = [None, None, None];
+        self.extra_home_row_starts.clear();
+        self.reconcile_focus();
+    }
+
+    /// Fetches only enabled Jellyfin Home rows under a fresh worker generation.
+    pub(crate) fn content_library_refresh(&mut self, refresh: bool) -> Vec<Effect> {
+        if !self.jellyfin_connected() {
+            self.preview_art_requested.clear();
+            self.home_backdrop_preview = None;
+            self.home_background_transition = None;
+            self.home_background = Some(HomeBackgroundLayer::Wallpaper(
+                self.preferences.background.clone(),
+            ));
+            return Vec::new();
+        }
+        self.content_library_active = true;
+        let rows = self.content_enabled_rows();
+        for (index, enabled) in rows.into_iter().enumerate() {
+            self.content_row_next_offset[index] = None;
+            if enabled {
+                // Keep an existing error visible while a retry is in flight;
+                // RowLoaded clears it on success.
+                self.content_row_loading[index] = true;
+            } else {
+                self.content_row_items[index].clear();
+                self.content_row_totals[index] = None;
+                self.content_row_errors[index] = None;
+                self.content_row_loading[index] = false;
+            }
+        }
+        self.content_art_requested.clear();
+        self.preview_art_requested.clear();
+        self.home_backdrop_preview = None;
+        self.jellyfin_next_generation();
+        vec![Effect::Jellyfin(crate::jellyfin::Command::FetchLibrary {
+            generation: self.jellyfin_generation,
+            rows,
+            refresh,
+        })]
+    }
+
+    fn show_content_details(&mut self, row: usize, item: &crate::discovery::model::ContentItem) {
+        self.content_detail = Some(ContentDetail {
+            row,
+            item_id: item.id.clone(),
+            item: item.clone(),
+        });
+        self.overlay = Some(Overlay::ContentDetails);
+        let choices = self.content_detail_choices();
+        self.focus = choices
+            .iter()
+            .find(|app| app.preferred)
+            .or_else(|| choices.first())
+            .map_or(Target::ContentClose, |app| {
+                Target::ContentApp(app.app_id.clone())
+            });
+        self.pressed = None;
+        self.pointer = false;
+        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+        self.dirty = true;
+    }
+
+    fn close_content_details(&mut self, row: usize, id: &str) {
+        self.overlay = None;
+        self.content_detail = None;
+        self.panel_started = None;
+        self.focus = Target::HomeRowItem(row, id.to_owned());
+        self.pressed = None;
+        self.pointer = false;
+        self.reconcile_focus();
+        self.dirty = true;
+    }
+
+    fn launch_content_app(
+        &mut self,
+        row: usize,
+        item: &crate::discovery::model::ContentItem,
+        app_id: &str,
+        save_default: bool,
+    ) -> Vec<Effect> {
+        let Some(app) = self
+            .content_choices(item)
+            .into_iter()
+            .find(|app| app.app_id == app_id)
+        else {
+            return Vec::new();
+        };
+        let mut effects = Vec::new();
+        let changed = self.preferences.jellyfin_playback_app != app.app_id;
+        if changed && save_default {
+            self.preferences.jellyfin_playback_app = app.app_id.clone();
+            effects.push(Effect::Save);
+            self.notify(
+                self.preferences
+                    .language
+                    .t("contentDefaultUpdated")
+                    .to_owned(),
+            );
+        }
+        self.overlay = None;
+        self.content_detail = None;
+        self.panel_started = None;
+        self.focus = Target::HomeRowItem(row, item.id.clone());
+        self.pressed = None;
+        self.pointer = false;
+        self.reconcile_focus();
+        self.dirty = true;
+        effects.push(Effect::LaunchContent {
+            app_id: app.request.app_id,
+            params: app.request.params,
+        });
+        effects
+    }
+
+    fn open_content_item(&mut self, row: usize, id: &str) -> Vec<Effect> {
+        let Some(item) = self
+            .content_row_previews()
+            .into_iter()
+            .find(|entry| entry.row_index == row)
+            .and_then(|entry| entry.items.into_iter().find(|item| item.id == id))
+        else {
+            return Vec::new();
+        };
+        let choices = self.content_choices(&item);
+        if let Some(preferred) = choices.iter().find(|app| app.preferred) {
+            return self.launch_content_app(row, &item, &preferred.app_id, true);
+        }
+        if choices.len() == 1 && choices[0].handoff == crate::discovery::playback::Handoff::Item {
+            return self.launch_content_app(row, &item, &choices[0].app_id, true);
+        }
+        let mut effects = Vec::new();
+        if item.details_backdrop_available() {
+            let backdrop_id = item.backdrop_source_id().to_owned();
+            if let Some(effect) =
+                self.content_artwork_command(&backdrop_id, crate::jellyfin::ArtworkKind::Backdrop)
+            {
+                effects.push(effect);
+            }
+        }
+        if item.has_primary
+            && let Some(effect) =
+                self.content_artwork_command(&item.id, crate::jellyfin::ArtworkKind::Primary)
+        {
+            effects.push(effect);
+        }
+        self.show_content_details(row, &item);
+        if choices.is_empty() {
+            self.focus = Target::ContentClose;
+        }
+        effects
+    }
+
+    fn content_direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
+        let choices = self.content_detail_choices();
+        let mut targets: Vec<Target> = choices
+            .iter()
+            .map(|app| Target::ContentApp(app.app_id.clone()))
+            .collect();
+        targets.push(Target::ContentClose);
+        let index = targets
+            .iter()
+            .position(|target| *target == self.focus)
+            .unwrap_or(0);
+        let next = match direction {
+            Direction::Up => index.saturating_sub(1),
+            Direction::Down => (index + 1).min(targets.len() - 1),
+            Direction::Left => targets.len() - 1,
+            Direction::Right if self.focus == Target::ContentClose => 0,
+            Direction::Right => index,
+        };
+        let target = targets[next].clone();
+        self.focus(target, controls);
+        Vec::new()
+    }
+
+    fn content_activate(&mut self) -> Vec<Effect> {
+        let Some(detail) = self.content_detail.clone() else {
+            return Vec::new();
+        };
+        match self.focus.clone() {
+            Target::ContentClose => {
+                self.close_content_details(detail.row, &detail.item_id);
+                Vec::new()
+            }
+            Target::ContentApp(app_id) => {
+                let Some(item) = self.content_detail_item().cloned() else {
+                    return Vec::new();
+                };
+                let Some(app) = self
+                    .content_choices(&item)
+                    .into_iter()
+                    .find(|app| app.app_id == app_id)
+                else {
+                    return Vec::new();
+                };
+                self.launch_content_app(detail.row, &item, &app.app_id, true)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn content_back(&mut self) {
+        let Some(detail) = self.content_detail.clone() else {
+            self.overlay = None;
+            return;
+        };
+        self.close_content_details(detail.row, &detail.item_id);
+    }
+
+    pub fn jellyfin_status(&self) -> JellyfinStatus {
+        self.jellyfin_status_with(crate::discovery::home::mock_enabled())
+    }
+
+    /// Real persisted/worker session status. Review mocks never turn stale or
+    /// demo metadata into a Connected session.
+    pub fn jellyfin_status_with(&self, _mock: bool) -> JellyfinStatus {
+        if self.jellyfin_session_expired || self.preferences.jellyfin_session_expired {
+            JellyfinStatus::SessionExpired
+        } else if !self.preferences.jellyfin_account_id.is_empty()
+            && !self.preferences.jellyfin_signed_out
+        {
+            JellyfinStatus::Connected
+        } else {
+            JellyfinStatus::NotConnected
+        }
+    }
+
+    pub fn jellyfin_connected(&self) -> bool {
+        self.jellyfin_status() == JellyfinStatus::Connected
+    }
+
+    fn jellyfin_connected_with(&self, mock: bool) -> bool {
+        self.jellyfin_status_with(mock) == JellyfinStatus::Connected
+    }
+
+    pub fn jellyfin_server_name(&self) -> String {
+        self.jellyfin_server_name_with(crate::discovery::home::mock_enabled())
+    }
+
+    fn jellyfin_server_name_with(&self, _mock: bool) -> String {
+        if !self.preferences.jellyfin_server_name.is_empty() {
+            self.preferences.jellyfin_server_name.clone()
+        } else if self.jellyfin_connected()
+            && let Ok(server) =
+                crate::jellyfin::normalize_server_url(&self.preferences.jellyfin_server_url)
+        {
+            server.host
+        } else {
+            String::new()
+        }
+    }
+
+    pub fn jellyfin_server_url(&self) -> String {
+        self.jellyfin_server_url_with(crate::discovery::home::mock_enabled())
+    }
+
+    fn jellyfin_server_url_with(&self, _mock: bool) -> String {
+        self.preferences.jellyfin_server_url.trim().to_owned()
+    }
+
+    pub fn jellyfin_account_name(&self) -> String {
+        self.jellyfin_account_name_with(crate::discovery::home::mock_enabled())
+    }
+
+    pub(crate) fn jellyfin_account_name_with(&self, mock: bool) -> String {
+        if !self.jellyfin_connected_with(mock) {
+            return String::new();
+        }
+        self.preferences.jellyfin_account_name.clone()
+    }
+
+    pub fn jellyfin_playback_apps(&self) -> Vec<crate::discovery::playback::PlaybackApp> {
+        self.jellyfin_playback_apps_with(crate::discovery::home::mock_enabled())
+    }
+
+    pub fn jellyfin_playback_apps_with(
+        &self,
+        mock: bool,
+    ) -> Vec<crate::discovery::playback::PlaybackApp> {
+        if !self.jellyfin_connected_with(mock) {
+            return Vec::new();
+        }
+        let installed: Vec<String> = self
+            .inventory
+            .apps
+            .iter()
+            .map(|app| app.id.clone())
+            .collect();
+        let context = self.content_launch_context();
+        crate::discovery::playback::compatible_jellyfin_apps_with_context(
+            &installed, mock, &context,
+        )
+    }
+
+    /// The saved default, or the first compatible app before one is chosen.
+    pub fn jellyfin_playback_app(&self) -> Option<crate::discovery::playback::PlaybackApp> {
+        self.jellyfin_playback_app_with(crate::discovery::home::mock_enabled())
+    }
+
+    fn jellyfin_playback_app_with(
+        &self,
+        mock: bool,
+    ) -> Option<crate::discovery::playback::PlaybackApp> {
+        let apps = self.jellyfin_playback_apps_with(mock);
+        if self.preferences.jellyfin_playback_app.is_empty() {
+            return apps.first().copied();
+        }
+        apps.into_iter()
+            .find(|app| app.app_id == self.preferences.jellyfin_playback_app)
+    }
+
+    pub fn jellyfin_playback_missing(&self) -> bool {
+        self.jellyfin_playback_missing_with(crate::discovery::home::mock_enabled())
+    }
+
+    pub(crate) fn jellyfin_playback_missing_with(&self, mock: bool) -> bool {
+        self.jellyfin_connected_with(mock)
+            && !self.preferences.jellyfin_playback_app.is_empty()
+            && self
+                .jellyfin_playback_apps_with(mock)
+                .iter()
+                .all(|app| app.app_id != self.preferences.jellyfin_playback_app)
+    }
+
+    pub fn jellyfin_setting_targets(&self) -> Vec<Target> {
+        if self.jellyfin_connected() {
+            let mut targets = vec![Target::JellyfinPlayback];
+            targets.extend(
+                crate::discovery::home::JellyfinHomeRow::ALL
+                    .into_iter()
+                    .map(Target::JellyfinHomeRow),
+            );
+            targets.extend([Target::JellyfinSignOut, Target::JellyfinChangeServer]);
+            return targets;
+        }
+        match self.jellyfin_stage {
+            JellyfinAuthStage::Closed
+            | JellyfinAuthStage::Server
+            | JellyfinAuthStage::Validating => {
+                let mut targets = vec![
+                    Target::JellyfinServer,
+                    Target::JellyfinConnect,
+                    Target::JellyfinUsePassword,
+                ];
+                if !self.jellyfin_discovering {
+                    targets.extend(
+                        (0..self.jellyfin_discovered.len()).map(Target::JellyfinDiscovered),
+                    );
+                    targets.push(Target::JellyfinRefreshServers);
+                }
+                targets
+            }
+            JellyfinAuthStage::QuickConnectStarting | JellyfinAuthStage::QuickConnect => {
+                if self.jellyfin_error.is_some() {
+                    vec![Target::JellyfinNewCode, Target::JellyfinUsePassword]
+                } else {
+                    vec![Target::JellyfinUsePassword]
+                }
+            }
+            JellyfinAuthStage::QuickConnectExpired => {
+                vec![Target::JellyfinNewCode, Target::JellyfinUsePassword]
+            }
+            JellyfinAuthStage::Password | JellyfinAuthStage::PasswordPending => vec![
+                Target::JellyfinUsername,
+                Target::JellyfinPassword,
+                Target::JellyfinSignIn,
+            ],
+        }
+    }
+
+    fn cycle_jellyfin_playback(&mut self) -> Vec<Effect> {
+        let apps = self.jellyfin_playback_apps();
+        if apps.is_empty() {
+            return Vec::new();
+        }
+        let next = if self.preferences.jellyfin_playback_app.is_empty() {
+            0
+        } else {
+            apps.iter()
+                .position(|app| app.app_id == self.preferences.jellyfin_playback_app)
+                .map_or(0, |index| (index + 1) % apps.len())
+        };
+        self.preferences.jellyfin_playback_app = apps[next].app_id.to_owned();
+        self.dirty = true;
+        vec![Effect::Save]
+    }
+
+    fn jellyfin_next_generation(&mut self) -> u64 {
+        self.jellyfin_generation = self.jellyfin_generation.saturating_add(1).max(1);
+        // A new command supersedes any pending LAN discovery event.
+        self.jellyfin_discovering = false;
+        // Cancelled worker artwork emits no ArtworkFinished event; reset speculative tracking.
+        self.preview_art_requested.clear();
+        self.home_backdrop_preview = None;
+        self.jellyfin_generation
+    }
+
+    fn jellyfin_error_message_key(
+        kind: crate::jellyfin::ErrorKind,
+        password: bool,
+    ) -> &'static str {
+        use crate::jellyfin::ErrorKind as E;
+        match kind {
+            E::InvalidUrl => "jellyfinErrorInvalidUrl",
+            E::HttpNotAllowed => "jellyfinErrorHttpRequired",
+            E::Unreachable => {
+                if password {
+                    "jellyfinErrorNetwork"
+                } else {
+                    "jellyfinErrorUnreachable"
+                }
+            }
+            E::Tls => "jellyfinErrorTls",
+            E::Timeout => "jellyfinErrorTimeout",
+            E::NotJellyfin => "jellyfinErrorNotJellyfin",
+            E::QuickConnectDisabled => "jellyfinQuickConnectDisabled",
+            E::QuickConnectExpired => "jellyfinQuickConnectExpired",
+            E::Unauthorized | E::Forbidden => {
+                if password {
+                    "jellyfinErrorInvalidCredentials"
+                } else {
+                    "jellyfinErrorServer"
+                }
+            }
+            E::Unavailable
+            | E::ServerError
+            | E::Redirect
+            | E::InvalidResponse
+            | E::ResponseTooLarge => {
+                if password {
+                    "jellyfinErrorNetwork"
+                } else {
+                    "jellyfinErrorServer"
+                }
+            }
+            E::SignoutDeleteFailed => "jellyfinSignOutFailed",
+            E::CredentialError => "jellyfinErrorCredential",
+            E::Cancelled | E::Stale => "jellyfinErrorCancelled",
+            E::CacheError => "jellyfinErrorCache",
+        }
+    }
+
+    fn jellyfin_clear_transient(&mut self) {
+        self.jellyfin_password.clear();
+        self.jellyfin_quick_code.clear();
+        self.jellyfin_username.clear();
+        self.jellyfin_error = None;
+        self.jellyfin_consent_next = None;
+        self.jellyfin_server = None;
+        self.jellyfin_discovering = false;
+        self.jellyfin_discovered.clear();
+        self.jellyfin_discovery_failed = false;
+        if matches!(self.overlay, Some(Overlay::JellyfinHttpConsent)) {
+            self.overlay = None;
+        }
+    }
+
+    /// Cancels any in-flight auth command and returns to server entry.
+    fn jellyfin_cancel_to_server(&mut self) -> Vec<Effect> {
+        let discovered = std::mem::take(&mut self.jellyfin_discovered);
+        let failed = self.jellyfin_discovery_failed;
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_pending = None;
+        self.jellyfin_clear_transient();
+        // Back from Quick Connect/password keeps the already-found list usable.
+        self.jellyfin_discovered = discovered;
+        self.jellyfin_discovery_failed = failed;
+        self.jellyfin_stage = JellyfinAuthStage::Server;
+        self.focus = Target::JellyfinConnect;
+        self.pointer = false;
+        self.pressed = None;
+        self.dirty = true;
+        vec![Effect::Jellyfin(crate::jellyfin::Command::CancelAuth {
+            generation,
+        })]
+    }
+
+    /// Clears drafts and cancels worker work when leaving the Jellyfin page.
+    fn jellyfin_leave(&mut self) -> Vec<Effect> {
+        let active = self.jellyfin_stage != JellyfinAuthStage::Closed
+            || self.jellyfin_pending.is_some()
+            || self.jellyfin_discovering
+            || !self.jellyfin_quick_code.is_empty()
+            || !self.jellyfin_password.is_empty()
+            || matches!(self.overlay, Some(Overlay::JellyfinHttpConsent));
+        let had_server = !self.jellyfin_server_input.is_empty() || self.jellyfin_server.is_some();
+        self.jellyfin_pending = None;
+        self.jellyfin_clear_transient();
+        self.jellyfin_stage = JellyfinAuthStage::Closed;
+        self.jellyfin_server_input.clear();
+        self.jellyfin_web_restore = None;
+        if active {
+            let generation = self.jellyfin_next_generation();
+            self.dirty = true;
+            return vec![Effect::Jellyfin(crate::jellyfin::Command::CancelAuth {
+                generation,
+            })];
+        }
+        if had_server {
+            self.dirty = true;
+        }
+        vec![]
+    }
+
+    fn jellyfin_prepare_entry(&mut self) -> Vec<Effect> {
+        if self.jellyfin_connected() {
+            self.jellyfin_stage = JellyfinAuthStage::Closed;
+            self.jellyfin_clear_transient();
+            self.jellyfin_pending = None;
+            self.focus = Target::JellyfinPlayback;
+            return vec![];
+        }
+        if self.jellyfin_stage == JellyfinAuthStage::Closed {
+            self.jellyfin_stage = JellyfinAuthStage::Server;
+        }
+        if self.jellyfin_server_input.is_empty() {
+            self.jellyfin_server_input = self.preferences.jellyfin_server_url.clone();
+        }
+        self.focus = match self.jellyfin_stage {
+            JellyfinAuthStage::QuickConnectStarting | JellyfinAuthStage::QuickConnect => {
+                Target::JellyfinUsePassword
+            }
+            JellyfinAuthStage::QuickConnectExpired => Target::JellyfinNewCode,
+            JellyfinAuthStage::Password | JellyfinAuthStage::PasswordPending => {
+                Target::JellyfinUsername
+            }
+            _ => Target::JellyfinConnect,
+        };
+        self.dirty = true;
+        if matches!(
+            self.jellyfin_stage,
+            JellyfinAuthStage::Server | JellyfinAuthStage::Validating
+        ) {
+            return self.jellyfin_start_discovery();
+        }
+        vec![]
+    }
+
+    pub(crate) fn jellyfin_start_discovery(&mut self) -> Vec<Effect> {
+        if self.jellyfin_discovering {
+            return Vec::new();
+        }
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_discovered.clear();
+        self.jellyfin_discovering = true;
+        self.jellyfin_discovery_failed = false;
+        if matches!(
+            self.focus,
+            Target::JellyfinDiscovered(_) | Target::JellyfinRefreshServers
+        ) {
+            self.focus = Target::JellyfinConnect;
+            self.pointer = false;
+            self.scroll = 0.;
+        }
+        self.dirty = true;
+        vec![Effect::Jellyfin(
+            crate::jellyfin::Command::DiscoverServers {
+                generation,
+                saved_url: self.preferences.jellyfin_server_url.clone(),
+            },
+        )]
+    }
+
+    /// Startup restore request; generation 1 owns the credential read.
+    pub fn jellyfin_startup_restore(&mut self) -> Vec<Effect> {
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_pending = Some(JellyfinPending::Restore);
+        let mut effects = vec![Effect::Jellyfin(crate::jellyfin::Command::RestoreSession {
+            generation,
+        })];
+        if self.preferences.jellyfin_cache_stale {
+            // Retry clearing a cache whose revocation marker may not have been
+            // written; the same generation keeps startup events ordered.
+            effects.push(Effect::Jellyfin(crate::jellyfin::Command::ClearCache {
+                generation,
+            }));
+        }
+        effects
+    }
+
+    /// Ignore stale worker generations and apply only the active operation.
+    pub fn jellyfin_event(&mut self, event: crate::jellyfin::Event) -> Vec<Effect> {
+        use crate::jellyfin::{ErrorKind, Event};
+        let generation = match &event {
+            Event::ServerValidated { generation, .. }
+            | Event::QuickConnectStarted { generation, .. }
+            | Event::QuickConnectExpired { generation }
+            | Event::QuickConnectFailed { generation, .. }
+            | Event::PasswordFailed { generation, .. }
+            | Event::AuthCancelled { generation }
+            | Event::Connected { generation, .. }
+            | Event::SessionRestored { generation, .. }
+            | Event::SignedOut { generation, .. }
+            | Event::SignOutFailed { generation, .. }
+            | Event::SessionExpired { generation, .. }
+            | Event::CacheSaved { generation, .. }
+            | Event::CacheLoaded { generation, .. }
+            | Event::CacheCleared { generation, .. }
+            | Event::ServersDiscovered { generation, .. }
+            | Event::LibraryLoaded { generation, .. }
+            | Event::RowLoaded { generation, .. }
+            | Event::RowFailed { generation, .. }
+            | Event::ArtworkReady { generation, .. }
+            | Event::ArtworkFailed { generation, .. }
+            | Event::ArtworkEvicted { generation, .. }
+            | Event::LibraryFailed { generation, .. } => *generation,
+        };
+        if generation != self.jellyfin_generation {
+            return vec![];
+        }
+        self.dirty = true;
+        match event {
+            Event::ServerValidated { result, .. } => {
+                let Some(JellyfinPending::Validate(after)) = self.jellyfin_pending.take() else {
+                    return vec![];
+                };
+                match result {
+                    Ok(info) => {
+                        self.jellyfin_server = Some(info.clone());
+                        self.jellyfin_error = None;
+                        match after {
+                            JellyfinAfterValidate::Password => {
+                                self.jellyfin_stage = JellyfinAuthStage::Password;
+                                self.jellyfin_password.clear();
+                                self.focus = Target::JellyfinUsername;
+                                vec![]
+                            }
+                            JellyfinAfterValidate::QuickConnect => {
+                                if info.needs_http_consent {
+                                    self.jellyfin_stage = JellyfinAuthStage::Server;
+                                    self.jellyfin_consent_next =
+                                        Some(JellyfinAfterValidate::QuickConnect);
+                                    self.overlay = Some(Overlay::JellyfinHttpConsent);
+                                    self.focus = Target::CancelDelete;
+                                    self.pressed = None;
+                                    self.pointer = false;
+                                    self.panel_started =
+                                        (!self.preferences.reduced_motion).then(Instant::now);
+                                    vec![]
+                                } else {
+                                    self.jellyfin_start_quick_connect(false)
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        self.jellyfin_stage = JellyfinAuthStage::Server;
+                        self.jellyfin_error =
+                            Some(Self::jellyfin_error_message_key(error.kind(), false));
+                        self.focus = Target::JellyfinConnect;
+                        vec![]
+                    }
+                }
+            }
+            Event::QuickConnectStarted { code, .. } => {
+                if self.jellyfin_pending != Some(JellyfinPending::QuickConnect) {
+                    return vec![];
+                }
+                self.jellyfin_quick_code = code;
+                self.jellyfin_error = None;
+                self.jellyfin_stage = JellyfinAuthStage::QuickConnect;
+                self.focus = Target::JellyfinUsePassword;
+                vec![]
+            }
+            Event::QuickConnectExpired { .. } => {
+                if self.jellyfin_pending != Some(JellyfinPending::QuickConnect) {
+                    return vec![];
+                }
+                self.jellyfin_pending = None;
+                self.jellyfin_quick_code.clear();
+                self.jellyfin_error = None;
+                self.jellyfin_stage = JellyfinAuthStage::QuickConnectExpired;
+                self.focus = Target::JellyfinNewCode;
+                vec![]
+            }
+            Event::QuickConnectFailed { error, .. } => {
+                if self.jellyfin_pending != Some(JellyfinPending::QuickConnect) {
+                    return vec![];
+                }
+                self.jellyfin_pending = None;
+                self.jellyfin_quick_code.clear();
+                self.jellyfin_error = Some(Self::jellyfin_error_message_key(error.kind(), false));
+                self.jellyfin_stage = JellyfinAuthStage::QuickConnect;
+                self.focus = if error.kind() == ErrorKind::QuickConnectDisabled {
+                    Target::JellyfinUsePassword
+                } else {
+                    Target::JellyfinNewCode
+                };
+                vec![]
+            }
+            Event::PasswordFailed { error, .. } => {
+                if self.jellyfin_pending != Some(JellyfinPending::Password) {
+                    return vec![];
+                }
+                self.jellyfin_pending = None;
+                self.jellyfin_password.clear();
+                self.jellyfin_error = Some(Self::jellyfin_error_message_key(error.kind(), true));
+                self.jellyfin_stage = JellyfinAuthStage::Password;
+                self.focus = Target::JellyfinPassword;
+                vec![]
+            }
+            Event::AuthCancelled { .. } => vec![],
+            Event::Connected { session, .. } => {
+                let server = self.jellyfin_server.clone();
+                let server_url = server.as_ref().map_or_else(
+                    || session.server_url.clone(),
+                    |info| info.server_url.clone(),
+                );
+                let server_name = server.as_ref().map_or_else(
+                    || self.preferences.jellyfin_server_name.clone(),
+                    |info| info.server_name.clone(),
+                );
+                self.preferences.jellyfin_server_url = server_url;
+                self.preferences.jellyfin_server_name = server_name;
+                self.preferences.jellyfin_server_id = session.server_id.trim().to_owned();
+                self.preferences.jellyfin_account_id = session.account_id;
+                self.preferences.jellyfin_account_name = session.account_name;
+                self.preferences.jellyfin_signed_out = false;
+                self.preferences.jellyfin_session_expired = false;
+                self.preferences.jellyfin_credential_delete_failed = false;
+                self.preferences.jellyfin_cache_stale = false;
+                self.jellyfin_session_expired = false;
+                if self.jellyfin_error == Some("jellyfinErrorCache") {
+                    self.jellyfin_error = None;
+                }
+                self.jellyfin_pending = None;
+                self.jellyfin_clear_transient();
+                self.jellyfin_stage = JellyfinAuthStage::Closed;
+                if self.subpage == Some(Subpage::Jellyfin) {
+                    self.focus = Target::JellyfinPlayback;
+                }
+                self.pointer = false;
+                self.pressed = None;
+                self.clear_content_library();
+                let mut effects = vec![Effect::Save];
+                effects.extend(self.content_library_refresh(true));
+                effects
+            }
+            Event::SessionRestored { result, .. } => {
+                if self.jellyfin_pending != Some(JellyfinPending::Restore) {
+                    return vec![];
+                }
+                self.jellyfin_pending = None;
+                let expired_gate =
+                    self.preferences.jellyfin_session_expired || self.jellyfin_session_expired;
+                match result {
+                    Ok(Some(restored)) if !expired_gate => {
+                        let server_id = restored.server_id.trim().to_owned();
+                        let changed = self.preferences.jellyfin_server_url != restored.server_url
+                            || self.preferences.jellyfin_server_id != server_id
+                            || self.preferences.jellyfin_account_id != restored.account_id
+                            || self.preferences.jellyfin_signed_out
+                            || self.preferences.jellyfin_session_expired
+                            || self.preferences.jellyfin_credential_delete_failed;
+                        if self.preferences.jellyfin_account_id != restored.account_id {
+                            self.preferences.jellyfin_account_name.clear();
+                        }
+                        self.preferences.jellyfin_server_url = restored.server_url;
+                        self.preferences.jellyfin_server_id = server_id;
+                        self.preferences.jellyfin_account_id = restored.account_id;
+                        self.preferences.jellyfin_signed_out = false;
+                        self.preferences.jellyfin_session_expired = false;
+                        self.preferences.jellyfin_credential_delete_failed = false;
+                        self.jellyfin_session_expired = false;
+                        if self.jellyfin_error == Some("jellyfinErrorCredential") {
+                            self.jellyfin_error = None;
+                        }
+                        self.clear_content_library();
+                        let mut effects = Vec::new();
+                        if changed {
+                            effects.push(Effect::Save);
+                        }
+                        effects.extend(self.content_library_refresh(true));
+                        effects
+                    }
+                    Ok(Some(restored)) => {
+                        // A persisted expired gate must never reconnect with a
+                        // rejected token left on disk after a failed delete.
+                        let mut changed = false;
+                        if !self.preferences.jellyfin_account_id.is_empty()
+                            || !self.preferences.jellyfin_account_name.is_empty()
+                            || !self.preferences.jellyfin_server_id.is_empty()
+                        {
+                            self.preferences.jellyfin_account_id.clear();
+                            self.preferences.jellyfin_account_name.clear();
+                            self.preferences.jellyfin_server_id.clear();
+                            changed = true;
+                        }
+                        if self.preferences.jellyfin_signed_out {
+                            self.preferences.jellyfin_signed_out = false;
+                            changed = true;
+                        }
+                        if !self.preferences.jellyfin_session_expired
+                            || !self.jellyfin_session_expired
+                        {
+                            self.preferences.jellyfin_session_expired = true;
+                            self.jellyfin_session_expired = true;
+                            changed = true;
+                        }
+                        if self.preferences.jellyfin_server_url.is_empty()
+                            && !restored.server_url.is_empty()
+                        {
+                            self.preferences.jellyfin_server_url = restored.server_url;
+                            changed = true;
+                        }
+                        let mut effects = Vec::new();
+                        if changed {
+                            effects.push(Effect::Save);
+                        }
+                        let prior_error = self.jellyfin_error;
+                        let delete_failed = self.preferences.jellyfin_credential_delete_failed;
+                        effects.extend(self.jellyfin_token_rejected());
+                        self.jellyfin_error =
+                            prior_error.or(delete_failed.then_some("jellyfinErrorCredential"));
+                        effects
+                    }
+                    Ok(None) => {
+                        let mut changed = false;
+                        if !self.preferences.jellyfin_account_id.is_empty()
+                            || !self.preferences.jellyfin_account_name.is_empty()
+                            || !self.preferences.jellyfin_server_id.is_empty()
+                        {
+                            self.preferences.jellyfin_account_id.clear();
+                            self.preferences.jellyfin_account_name.clear();
+                            self.preferences.jellyfin_server_id.clear();
+                            changed = true;
+                        }
+                        if expired_gate {
+                            if !self.preferences.jellyfin_session_expired
+                                || !self.jellyfin_session_expired
+                            {
+                                self.preferences.jellyfin_session_expired = true;
+                                self.jellyfin_session_expired = true;
+                                changed = true;
+                            }
+                            if self.preferences.jellyfin_signed_out {
+                                self.preferences.jellyfin_signed_out = false;
+                                changed = true;
+                            }
+                            if self.preferences.jellyfin_credential_delete_failed {
+                                // The credentials file is absent, so deletion succeeded.
+                                self.preferences.jellyfin_credential_delete_failed = false;
+                                changed = true;
+                                if self.jellyfin_error == Some("jellyfinErrorCredential") {
+                                    self.jellyfin_error = None;
+                                }
+                            }
+                        } else if changed && !self.preferences.jellyfin_signed_out {
+                            self.preferences.jellyfin_signed_out = true;
+                        }
+                        if changed { vec![Effect::Save] } else { vec![] }
+                    }
+                    Err(error) => {
+                        let mut changed = false;
+                        if !self.preferences.jellyfin_account_id.is_empty()
+                            || !self.preferences.jellyfin_account_name.is_empty()
+                            || !self.preferences.jellyfin_server_id.is_empty()
+                        {
+                            self.preferences.jellyfin_account_id.clear();
+                            self.preferences.jellyfin_account_name.clear();
+                            self.preferences.jellyfin_server_id.clear();
+                            changed = true;
+                        }
+                        if expired_gate {
+                            if !self.preferences.jellyfin_session_expired
+                                || !self.jellyfin_session_expired
+                            {
+                                self.preferences.jellyfin_session_expired = true;
+                                self.jellyfin_session_expired = true;
+                                changed = true;
+                            }
+                            if !self.preferences.jellyfin_credential_delete_failed {
+                                self.preferences.jellyfin_credential_delete_failed = true;
+                                changed = true;
+                            }
+                            let error_key = Self::jellyfin_error_message_key(error.kind(), false);
+                            let mut effects = Vec::new();
+                            if changed {
+                                effects.push(Effect::Save);
+                            }
+                            effects.extend(self.jellyfin_token_rejected());
+                            self.jellyfin_error = Some(error_key);
+                            effects
+                        } else {
+                            if !self.preferences.jellyfin_signed_out {
+                                self.preferences.jellyfin_signed_out = true;
+                                changed = true;
+                            }
+                            self.jellyfin_error =
+                                Some(Self::jellyfin_error_message_key(error.kind(), false));
+                            if changed { vec![Effect::Save] } else { vec![] }
+                        }
+                    }
+                }
+            }
+            Event::SignedOut { cache_stale, .. } => {
+                let Some(JellyfinPending::SignOut(mode)) = self.jellyfin_pending.take() else {
+                    return vec![];
+                };
+                self.preferences.jellyfin_signed_out = true;
+                self.preferences.jellyfin_account_name.clear();
+                self.preferences.jellyfin_account_id.clear();
+                self.preferences.jellyfin_server_id.clear();
+                self.preferences.jellyfin_session_expired = false;
+                self.preferences.jellyfin_credential_delete_failed = false;
+                self.preferences.jellyfin_cache_stale = cache_stale;
+                self.jellyfin_session_expired = false;
+                let was_content_detail = matches!(self.overlay, Some(Overlay::ContentDetails));
+                self.clear_content_library();
+                self.jellyfin_clear_transient();
+                if cache_stale {
+                    self.jellyfin_error = Some("jellyfinErrorCache");
+                } else if self.jellyfin_error == Some("jellyfinErrorCache") {
+                    self.jellyfin_error = None;
+                }
+                self.jellyfin_stage = JellyfinAuthStage::Server;
+                self.jellyfin_server_input = self.preferences.jellyfin_server_url.clone();
+                self.discovery.selected_item = None;
+                if matches!(
+                    self.overlay,
+                    Some(
+                        Overlay::Discover
+                            | Overlay::ContentDetails
+                            | Overlay::JellyfinSignOut
+                            | Overlay::JellyfinChangeServer
+                            | Overlay::JellyfinHttpConsent
+                    )
+                ) {
+                    self.overlay = None;
+                }
+                if was_content_detail
+                    || matches!(self.focus, Target::ContentApp(_) | Target::ContentClose)
+                {
+                    self.focus = if self.page == Page::Settings {
+                        Target::ContentJellyfin
+                    } else {
+                        self.first_content()
+                    };
+                }
+                self.pressed = None;
+                self.panel_started = None;
+                match mode {
+                    JellyfinSignOutMode::ChangeServer => {
+                        self.focus = Target::JellyfinServer;
+                    }
+                    JellyfinSignOutMode::SignOut => {
+                        if self.page == Page::Settings && self.subpage == Some(Subpage::Jellyfin) {
+                            self.focus = Target::JellyfinConnect;
+                        } else {
+                            self.jellyfin_stage = JellyfinAuthStage::Closed;
+                            self.jellyfin_server_input.clear();
+                        }
+                    }
+                    JellyfinSignOutMode::Web => {
+                        let (previous, stale, dialog_open) = self
+                            .jellyfin_web_restore
+                            .take()
+                            .unwrap_or_else(|| (self.focus.clone(), false, false));
+                        self.jellyfin_stage = JellyfinAuthStage::Closed;
+                        self.jellyfin_server_input.clear();
+                        if self.page == Page::Settings && self.subpage == Some(Subpage::Jellyfin) {
+                            self.jellyfin_stage = JellyfinAuthStage::Server;
+                            self.jellyfin_server_input =
+                                self.preferences.jellyfin_server_url.clone();
+                            self.focus = if stale {
+                                Target::JellyfinConnect
+                            } else if !(dialog_open
+                                || matches!(
+                                    previous,
+                                    Target::JellyfinPlayback
+                                        | Target::JellyfinHomeRow(_)
+                                        | Target::JellyfinSignOut
+                                        | Target::JellyfinChangeServer
+                                        | Target::ContentApp(_)
+                                        | Target::ContentClose
+                                ))
+                            {
+                                previous
+                            } else {
+                                Target::JellyfinConnect
+                            };
+                        } else if stale {
+                            self.focus = if self.page == Page::Settings {
+                                Target::ContentJellyfin
+                            } else {
+                                self.first_content()
+                            };
+                            self.reconcile_focus();
+                        } else {
+                            self.focus = previous;
+                            self.reconcile_focus();
+                        }
+                    }
+                }
+                let mut effects = vec![Effect::Save];
+                if cache_stale {
+                    effects.push(Effect::Jellyfin(crate::jellyfin::Command::ClearCache {
+                        generation,
+                    }));
+                }
+                effects
+            }
+            Event::SignOutFailed { error, .. } => {
+                let Some(JellyfinPending::SignOut(mode)) = self.jellyfin_pending.take() else {
+                    return vec![];
+                };
+                self.jellyfin_error = Some(Self::jellyfin_error_message_key(error.kind(), false));
+                if mode == JellyfinSignOutMode::Web {
+                    self.jellyfin_web_restore = None;
+                    let notice = self.preferences.language.t("jellyfinSignOutFailed");
+                    self.notify(notice);
+                    return vec![];
+                }
+                if self.subpage == Some(Subpage::Jellyfin) {
+                    self.focus = Target::ConfirmDelete;
+                }
+                self.dirty = true;
+                vec![]
+            }
+            Event::SessionExpired {
+                credential_delete_failed,
+                cache_stale,
+                ..
+            } => {
+                self.jellyfin_session_expired = true;
+                self.preferences.jellyfin_account_id.clear();
+                self.preferences.jellyfin_account_name.clear();
+                self.preferences.jellyfin_server_id.clear();
+                if !self.preferences.jellyfin_session_expired {
+                    self.preferences.jellyfin_session_expired = true;
+                }
+                if self.preferences.jellyfin_signed_out {
+                    self.preferences.jellyfin_signed_out = false;
+                }
+                if self.preferences.jellyfin_credential_delete_failed != credential_delete_failed {
+                    self.preferences.jellyfin_credential_delete_failed = credential_delete_failed;
+                }
+                if self.preferences.jellyfin_cache_stale != cache_stale {
+                    self.preferences.jellyfin_cache_stale = cache_stale;
+                }
+                let was_content_detail = matches!(self.overlay, Some(Overlay::ContentDetails));
+                self.jellyfin_pending = None;
+                self.clear_content_library();
+                self.jellyfin_clear_transient();
+                self.jellyfin_error = if credential_delete_failed {
+                    Some("jellyfinErrorCredential")
+                } else if cache_stale {
+                    Some("jellyfinErrorCache")
+                } else {
+                    None
+                };
+                self.jellyfin_stage = if self.subpage == Some(Subpage::Jellyfin) {
+                    JellyfinAuthStage::Server
+                } else {
+                    JellyfinAuthStage::Closed
+                };
+                self.jellyfin_server_input = self.preferences.jellyfin_server_url.clone();
+                self.discovery.selected_item = None;
+                if matches!(
+                    self.overlay,
+                    Some(
+                        Overlay::Discover
+                            | Overlay::ContentDetails
+                            | Overlay::JellyfinSignOut
+                            | Overlay::JellyfinChangeServer
+                            | Overlay::JellyfinHttpConsent
+                    )
+                ) {
+                    self.overlay = None;
+                }
+                if was_content_detail
+                    || matches!(self.focus, Target::ContentApp(_) | Target::ContentClose)
+                {
+                    self.focus = if self.page == Page::Settings {
+                        Target::ContentJellyfin
+                    } else {
+                        self.first_content()
+                    };
+                }
+                if self.page == Page::Settings && self.subpage == Some(Subpage::Jellyfin) {
+                    self.focus = Target::JellyfinConnect;
+                } else if matches!(self.page, Page::Home | Page::Apps) {
+                    self.reconcile_focus();
+                }
+                self.pressed = None;
+                self.panel_started = None;
+                vec![Effect::Save]
+            }
+            Event::LibraryLoaded { rows, .. } => {
+                if !self.content_library_active || !self.jellyfin_connected() {
+                    return vec![];
+                }
+                let enabled = self.content_enabled_rows();
+                for library_row in rows {
+                    let index = library_row.row.index();
+                    if !enabled[index] {
+                        continue;
+                    }
+                    self.content_row_items[index] = library_row.items;
+                    self.content_row_totals[index] = None;
+                    self.content_row_next_offset[index] = None;
+                    self.content_row_errors[index] = None;
+                    self.content_row_loading[index] = false;
+                    self.home_row_starts[index] = self.home_row_starts[index].min(
+                        self.content_row_items[index]
+                            .len()
+                            .saturating_sub(crate::discovery::VISIBLE_CARDS),
+                    );
+                }
+                self.reconcile_focus();
+                vec![]
+            }
+            Event::RowLoaded {
+                row,
+                items,
+                total,
+                next_offset,
+                append,
+                ..
+            } => {
+                let index = row.index();
+                if !self.content_library_active
+                    || !self.jellyfin_connected()
+                    || !self.content_enabled_rows()[index]
+                {
+                    return vec![];
+                }
+                if append {
+                    for item in items {
+                        if !self.content_row_items[index]
+                            .iter()
+                            .any(|existing| existing.id == item.id)
+                        {
+                            self.content_row_items[index].push(item);
+                        }
+                    }
+                } else {
+                    self.content_row_items[index] = items;
+                }
+                self.content_row_totals[index] = total;
+                self.content_row_next_offset[index] = next_offset;
+                self.content_row_errors[index] = None;
+                self.content_row_loading[index] = false;
+                self.home_row_starts[index] = self.home_row_starts[index].min(
+                    self.content_row_items[index]
+                        .len()
+                        .saturating_sub(crate::discovery::VISIBLE_CARDS),
+                );
+                if self.focus == Target::HomeRowRetry(index)
+                    && let Some(item) = self.content_row_items[index].first()
+                {
+                    self.focus = Target::HomeRowItem(index, item.id.clone());
+                    self.pointer = false;
+                }
+                self.reconcile_focus();
+                vec![]
+            }
+            Event::RowFailed {
+                row,
+                error: _,
+                append,
+                ..
+            } => {
+                let index = row.index();
+                self.content_row_loading[index] = false;
+                if !self.content_library_active
+                    || !self.jellyfin_connected()
+                    || !self.content_enabled_rows()[index]
+                {
+                    return vec![];
+                }
+                if !self.content_row_items[index].is_empty() {
+                    if append || self.content_row_errors[index].is_some() {
+                        let notice = self.preferences.language.format("contentRowError", &[]);
+                        self.notify(notice);
+                    }
+                    self.content_row_errors[index] = None;
+                } else {
+                    self.content_row_errors[index] = Some("contentRowError");
+                }
+                self.reconcile_focus();
+                vec![]
+            }
+            Event::ArtworkReady {
+                item_id,
+                kind,
+                path,
+                ..
+            } => {
+                if !self.jellyfin_connected() {
+                    return vec![];
+                }
+                match kind {
+                    crate::jellyfin::ArtworkKind::Primary => {
+                        self.content_primary_art.insert(item_id.clone(), path);
+                    }
+                    crate::jellyfin::ArtworkKind::Backdrop => {
+                        self.content_backdrop_art.insert(item_id.clone(), path);
+                        self.preview_art_requested.remove(&item_id);
+                        if let Some(preview) = &mut self.home_backdrop_preview
+                            && preview.source_id == item_id
+                        {
+                            preview.state = HomeBackdropPreviewState::Ready;
+                        }
+                    }
+                    crate::jellyfin::ArtworkKind::Thumb => {
+                        self.content_thumb_art.insert(item_id.clone(), path);
+                    }
+                }
+                self.content_art_requested
+                    .remove(&artwork_request_key(&item_id, kind));
+                vec![]
+            }
+            Event::ArtworkFailed { item_id, kind, .. } => {
+                self.content_art_requested
+                    .remove(&artwork_request_key(&item_id, kind));
+                if matches!(kind, crate::jellyfin::ArtworkKind::Backdrop) {
+                    self.preview_art_requested.remove(&item_id);
+                    if let Some(preview) = &mut self.home_backdrop_preview
+                        && preview.source_id == item_id
+                    {
+                        preview.state = HomeBackdropPreviewState::Failed;
+                    }
+                }
+                vec![]
+            }
+            Event::ArtworkEvicted { paths, .. } => {
+                let evicted: std::collections::BTreeSet<&str> =
+                    paths.iter().map(String::as_str).collect();
+                let evicted_backdrops: Vec<String> = self
+                    .content_backdrop_art
+                    .iter()
+                    .filter(|(_, path)| evicted.contains(path.as_str()))
+                    .map(|(item_id, _)| item_id.clone())
+                    .collect();
+                self.content_primary_art
+                    .retain(|_, path| !evicted.contains(path.as_str()));
+                self.content_backdrop_art
+                    .retain(|_, path| !evicted.contains(path.as_str()));
+                self.content_thumb_art
+                    .retain(|_, path| !evicted.contains(path.as_str()));
+                let layer_evicted = |layer: &HomeBackgroundLayer| match layer {
+                    HomeBackgroundLayer::Backdrop(path) => evicted.contains(path.as_str()),
+                    HomeBackgroundLayer::Wallpaper(_) => false,
+                };
+                let wallpaper = HomeBackgroundLayer::Wallpaper(self.preferences.background.clone());
+                if let Some(transition) = &mut self.home_background_transition {
+                    if layer_evicted(&transition.to) {
+                        self.home_background_transition = None;
+                        self.home_background = Some(wallpaper);
+                    } else {
+                        transition.base.retain(|(layer, _)| !layer_evicted(layer));
+                        if !transition
+                            .base
+                            .first()
+                            .is_some_and(|(_, alpha)| *alpha >= 1.)
+                        {
+                            // Never leave only translucent frozen layers over clear colour.
+                            transition.base = vec![(wallpaper.clone(), 1.)];
+                        }
+                        transition.from = transition
+                            .base
+                            .first()
+                            .map(|(layer, _)| layer.clone())
+                            .unwrap_or_else(|| wallpaper.clone());
+                        if self.home_background.as_ref().is_some_and(layer_evicted) {
+                            self.home_background = Some(wallpaper.clone());
+                        }
+                    }
+                } else if self.home_background.as_ref().is_some_and(layer_evicted) {
+                    self.home_background = Some(wallpaper);
+                }
+                for item_id in evicted_backdrops {
+                    self.preview_art_requested.remove(&item_id);
+                    if let Some(preview) = &mut self.home_backdrop_preview
+                        && preview.source_id == item_id
+                    {
+                        preview.state = HomeBackdropPreviewState::Waiting;
+                        preview.since = Instant::now();
+                    }
+                }
+                vec![]
+            }
+            Event::LibraryFailed { .. } => {
+                self.content_art_requested.clear();
+                self.preview_art_requested.clear();
+                self.home_backdrop_preview = None;
+                for index in 0..3 {
+                    self.content_row_loading[index] = false;
+                    if self.content_enabled_rows()[index]
+                        && (self.content_row_items[index].is_empty()
+                            || self.content_row_errors[index].is_some())
+                    {
+                        self.content_row_errors[index] = Some("contentRowError");
+                    }
+                }
+                vec![]
+            }
+            Event::ServersDiscovered { result, .. } => {
+                self.jellyfin_discovering = false;
+                match result {
+                    Ok(servers) => {
+                        self.jellyfin_discovered = servers;
+                        self.jellyfin_discovery_failed = false;
+                    }
+                    Err(_) => {
+                        self.jellyfin_discovered.clear();
+                        self.jellyfin_discovery_failed = true;
+                        if matches!(self.focus, Target::JellyfinDiscovered(_)) {
+                            self.focus = Target::JellyfinConnect;
+                            self.pointer = false;
+                            self.scroll = 0.;
+                        }
+                    }
+                }
+                if let Target::JellyfinDiscovered(index) = self.focus
+                    && index >= self.jellyfin_discovered.len()
+                {
+                    self.focus = Target::JellyfinConnect;
+                    self.pointer = false;
+                    self.scroll = 0.;
+                }
+                vec![]
+            }
+            Event::CacheSaved { .. } | Event::CacheLoaded { .. } => vec![],
+            Event::CacheCleared { result, .. } => {
+                let mut changed = false;
+                match result {
+                    Ok(()) => {
+                        if self.preferences.jellyfin_cache_stale {
+                            self.preferences.jellyfin_cache_stale = false;
+                            changed = true;
+                        }
+                        if self.jellyfin_error == Some("jellyfinErrorCache") {
+                            self.jellyfin_error = None;
+                            changed = true;
+                        }
+                    }
+                    Err(_) => {
+                        if !self.preferences.jellyfin_cache_stale {
+                            self.preferences.jellyfin_cache_stale = true;
+                            changed = true;
+                        }
+                        self.jellyfin_error = Some("jellyfinErrorCache");
+                        self.dirty = true;
+                    }
+                }
+                if changed { vec![Effect::Save] } else { vec![] }
+            }
+        }
+    }
+
+    /// A token rejected by the provider worker expires the session and deletes
+    /// credentials/cache under a fresh generation. Phase 7 has no periodic
+    /// authenticated check (e.g. `/Users/Me`); live token validation is deferred
+    /// to the Phase 8 catalog integration, while this hook and startup restore
+    /// gate rejected/expired sessions.
+    pub fn jellyfin_token_rejected(&mut self) -> Vec<Effect> {
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_pending = Some(JellyfinPending::TokenRejected);
+        self.jellyfin_clear_transient();
+        self.jellyfin_stage = JellyfinAuthStage::Closed;
+        self.dirty = true;
+        let mut effects = vec![Effect::Jellyfin(crate::jellyfin::Command::TokenRejected {
+            generation,
+        })];
+        if self.preferences.jellyfin_cache_stale {
+            // Retry the stale-cache clear under the same rejected-session
+            // generation so its result is not dropped as stale.
+            effects.push(Effect::Jellyfin(crate::jellyfin::Command::ClearCache {
+                generation,
+            }));
+        }
+        effects
+    }
+
+    fn jellyfin_start_validate(&mut self, after: JellyfinAfterValidate) -> Vec<Effect> {
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_pending = Some(JellyfinPending::Validate(after));
+        self.jellyfin_error = None;
+        self.jellyfin_server = None;
+        self.jellyfin_password.clear();
+        self.jellyfin_quick_code.clear();
+        self.jellyfin_stage = JellyfinAuthStage::Validating;
+        self.focus = Target::JellyfinConnect;
+        self.dirty = true;
+        vec![Effect::Jellyfin(crate::jellyfin::Command::ValidateServer {
+            generation,
+            url: self.jellyfin_server_input.trim().to_owned(),
+        })]
+    }
+
+    fn jellyfin_start_quick_connect(&mut self, allow_http: bool) -> Vec<Effect> {
+        let Some(server) = self.jellyfin_server.clone() else {
+            self.jellyfin_stage = JellyfinAuthStage::Server;
+            self.jellyfin_error = Some("jellyfinErrorInvalidUrl");
+            return vec![];
+        };
+        if server.needs_http_consent && !allow_http {
+            self.jellyfin_consent_next = Some(JellyfinAfterValidate::QuickConnect);
+            self.overlay = Some(Overlay::JellyfinHttpConsent);
+            self.focus = Target::CancelDelete;
+            self.pressed = None;
+            self.pointer = false;
+            self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+            self.dirty = true;
+            return vec![];
+        }
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_pending = Some(JellyfinPending::QuickConnect);
+        self.jellyfin_error = None;
+        self.jellyfin_quick_code.clear();
+        self.jellyfin_password.clear();
+        self.jellyfin_stage = JellyfinAuthStage::QuickConnectStarting;
+        self.focus = Target::JellyfinUsePassword;
+        self.dirty = true;
+        vec![Effect::Jellyfin(
+            crate::jellyfin::Command::BeginQuickConnect {
+                generation,
+                url: server.server_url,
+                allow_http,
+            },
+        )]
+    }
+
+    fn jellyfin_start_password_auth(&mut self, allow_http: bool) -> Vec<Effect> {
+        if self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+            || matches!(self.jellyfin_pending, Some(JellyfinPending::Password))
+        {
+            return vec![];
+        }
+        let Some(server) = self.jellyfin_server.clone() else {
+            self.jellyfin_stage = JellyfinAuthStage::Server;
+            self.jellyfin_error = Some("jellyfinErrorInvalidUrl");
+            return vec![];
+        };
+        let username = self.jellyfin_username.trim().to_owned();
+        if username.is_empty() {
+            self.jellyfin_stage = JellyfinAuthStage::Password;
+            self.jellyfin_error = Some("jellyfinErrorUsernameRequired");
+            self.focus = Target::JellyfinUsername;
+            self.dirty = true;
+            return vec![];
+        }
+        if self.jellyfin_password.is_empty() {
+            self.jellyfin_stage = JellyfinAuthStage::Password;
+            self.jellyfin_error = Some("jellyfinErrorPasswordRequired");
+            self.focus = Target::JellyfinPassword;
+            self.dirty = true;
+            return vec![];
+        }
+        if server.needs_http_consent && !allow_http {
+            self.jellyfin_consent_next = Some(JellyfinAfterValidate::Password);
+            self.overlay = Some(Overlay::JellyfinHttpConsent);
+            self.focus = Target::CancelDelete;
+            self.pressed = None;
+            self.pointer = false;
+            self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+            self.dirty = true;
+            return vec![];
+        }
+        let generation = self.jellyfin_next_generation();
+        let password = std::mem::take(&mut self.jellyfin_password);
+        self.jellyfin_pending = Some(JellyfinPending::Password);
+        self.jellyfin_error = None;
+        self.jellyfin_quick_code.clear();
+        self.jellyfin_stage = JellyfinAuthStage::PasswordPending;
+        self.focus = Target::JellyfinSignIn;
+        self.dirty = true;
+        vec![Effect::Jellyfin(
+            crate::jellyfin::Command::AuthenticatePassword {
+                generation,
+                url: server.server_url,
+                allow_http,
+                username,
+                password,
+            },
+        )]
+    }
+
+    fn jellyfin_cancel_http_consent(&mut self) -> Vec<Effect> {
+        let generation = self.jellyfin_next_generation();
+        let next = self.jellyfin_consent_next.take();
+        self.overlay = None;
+        self.panel_started = None;
+        self.pressed = None;
+        self.pointer = false;
+        self.jellyfin_pending = None;
+        self.jellyfin_error = None;
+        self.jellyfin_quick_code.clear();
+        if next == Some(JellyfinAfterValidate::Password) {
+            self.jellyfin_password.clear();
+            self.jellyfin_stage = JellyfinAuthStage::Password;
+            self.focus = Target::JellyfinPassword;
+        } else {
+            match self.jellyfin_stage {
+                JellyfinAuthStage::QuickConnectExpired => {
+                    self.focus = Target::JellyfinNewCode;
+                }
+                JellyfinAuthStage::QuickConnect | JellyfinAuthStage::QuickConnectStarting => {
+                    self.jellyfin_stage = JellyfinAuthStage::Server;
+                    self.focus = Target::JellyfinConnect;
+                }
+                _ => {
+                    self.jellyfin_stage = JellyfinAuthStage::Server;
+                    self.focus = Target::JellyfinConnect;
+                }
+            }
+        }
+        self.dirty = true;
+        vec![Effect::Jellyfin(crate::jellyfin::Command::CancelAuth {
+            generation,
+        })]
+    }
+
+    fn jellyfin_connect(&mut self) -> Vec<Effect> {
+        if self.jellyfin_connected() {
+            return vec![];
+        }
+        if matches!(
+            self.jellyfin_pending,
+            Some(JellyfinPending::Validate(_))
+                | Some(JellyfinPending::QuickConnect)
+                | Some(JellyfinPending::Password)
+        ) {
+            return vec![];
+        }
+        if self.jellyfin_stage == JellyfinAuthStage::QuickConnectExpired {
+            return self.jellyfin_request_new_code();
+        }
+        self.jellyfin_stage = JellyfinAuthStage::Server;
+        self.jellyfin_start_validate(JellyfinAfterValidate::QuickConnect)
+    }
+
+    fn jellyfin_request_new_code(&mut self) -> Vec<Effect> {
+        if self.jellyfin_server.is_none() {
+            if let Ok(server) = crate::jellyfin::normalize_server_url(&self.jellyfin_server_input) {
+                if self.jellyfin_server_input.trim().is_empty() {
+                    self.jellyfin_stage = JellyfinAuthStage::Server;
+                    return vec![];
+                }
+                self.jellyfin_server = Some(crate::jellyfin::ServerInfo {
+                    server_url: server.url.clone(),
+                    server_id: String::new(),
+                    server_name: self.preferences.jellyfin_server_name.clone(),
+                    version: String::new(),
+                    product_name: "Jellyfin".into(),
+                    used_http_default: server.used_http_default,
+                    needs_http_consent: server.needs_http_consent,
+                });
+            } else {
+                self.jellyfin_stage = JellyfinAuthStage::Server;
+                self.jellyfin_error = Some("jellyfinErrorInvalidUrl");
+                return vec![];
+            }
+        }
+        self.jellyfin_start_quick_connect(false)
+    }
+
+    fn jellyfin_use_password(&mut self) -> Vec<Effect> {
+        if self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+            || matches!(self.jellyfin_pending, Some(JellyfinPending::Password))
+        {
+            return vec![];
+        }
+        match self.jellyfin_stage {
+            JellyfinAuthStage::Server => {
+                self.jellyfin_start_validate(JellyfinAfterValidate::Password)
+            }
+            JellyfinAuthStage::Validating => vec![],
+            _ => {
+                let generation = self.jellyfin_next_generation();
+                self.jellyfin_pending = None;
+                self.jellyfin_quick_code.clear();
+                self.jellyfin_password.clear();
+                self.jellyfin_error = None;
+                self.jellyfin_consent_next = None;
+                if matches!(self.overlay, Some(Overlay::JellyfinHttpConsent)) {
+                    self.overlay = None;
+                    self.panel_started = None;
+                }
+                if self.jellyfin_server.is_none() {
+                    self.jellyfin_stage = JellyfinAuthStage::Server;
+                    self.focus = Target::JellyfinConnect;
+                    return vec![Effect::Jellyfin(crate::jellyfin::Command::CancelAuth {
+                        generation,
+                    })];
+                }
+                self.jellyfin_stage = JellyfinAuthStage::Password;
+                self.focus = Target::JellyfinUsername;
+                self.dirty = true;
+                vec![Effect::Jellyfin(crate::jellyfin::Command::CancelAuth {
+                    generation,
+                })]
+            }
+        }
+    }
+
+    fn jellyfin_back(&mut self) -> Vec<Effect> {
+        if self.jellyfin_connected() || self.jellyfin_stage == JellyfinAuthStage::Closed {
+            return self.close_subpage();
+        }
+        if self.jellyfin_stage == JellyfinAuthStage::Server
+            && self.jellyfin_pending.is_none()
+            && !matches!(self.overlay, Some(Overlay::JellyfinHttpConsent))
+        {
+            return self.close_subpage();
+        }
+        self.jellyfin_cancel_to_server()
+    }
+
+    pub(crate) fn jellyfin_error_key(&self) -> Option<&'static str> {
+        self.jellyfin_error
+    }
+
+    pub(crate) fn jellyfin_signout_pending(&self) -> bool {
+        matches!(self.jellyfin_pending, Some(JellyfinPending::SignOut(_)))
+    }
+
+    pub(crate) fn jellyfin_password_mask(&self) -> String {
+        "•".repeat(self.jellyfin_password.expose().chars().count())
+    }
+
+    pub(crate) fn jellyfin_auth_server_name(&self) -> String {
+        self.jellyfin_server
+            .as_ref()
+            .map(|server| server.server_name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| {
+                if self.preferences.jellyfin_server_name.is_empty() {
+                    self.preferences.language.t("jellyfin").to_owned()
+                } else {
+                    self.preferences.jellyfin_server_name.clone()
+                }
+            })
+    }
+
+    pub(crate) fn jellyfin_auth_server_url(&self) -> String {
+        self.jellyfin_server
+            .as_ref()
+            .map(|server| server.server_url.clone())
+            .filter(|url| !url.is_empty())
+            .unwrap_or_else(|| {
+                if !self.preferences.jellyfin_server_url.is_empty() {
+                    self.preferences.jellyfin_server_url.clone()
+                } else {
+                    self.jellyfin_server_input.trim().to_owned()
+                }
+            })
+    }
+
+    pub fn jellyfin_busy(&self) -> bool {
+        self.jellyfin_pending.is_some()
+            || self.jellyfin_discovering
+            || self.content_row_loading.iter().any(|loading| *loading)
+            || !self.content_art_requested.is_empty()
+    }
+
+    pub(crate) fn jellyfin_generation(&self) -> u64 {
+        self.jellyfin_generation
+    }
+
+    /// An auth/Quick Connect/password/server validation attempt is active or has drafts.
+    fn jellyfin_auth_active(&self) -> bool {
+        matches!(
+            self.jellyfin_stage,
+            JellyfinAuthStage::Validating
+                | JellyfinAuthStage::QuickConnectStarting
+                | JellyfinAuthStage::QuickConnect
+                | JellyfinAuthStage::QuickConnectExpired
+                | JellyfinAuthStage::Password
+                | JellyfinAuthStage::PasswordPending
+        ) || matches!(
+            self.jellyfin_pending,
+            Some(
+                JellyfinPending::Validate(_)
+                    | JellyfinPending::QuickConnect
+                    | JellyfinPending::Password
+            )
+        ) || !self.jellyfin_quick_code.is_empty()
+            || !self.jellyfin_password.is_empty()
+            || matches!(self.overlay, Some(Overlay::JellyfinHttpConsent))
+    }
+
+    pub fn jellyfin_redact_text(&self, text: &str) -> String {
+        if self.jellyfin_quick_code.is_empty() {
+            text.to_owned()
+        } else {
+            text.replace(self.jellyfin_quick_code.expose(), "<redacted>")
+        }
+    }
+
+    /// A playback default chosen on a paired phone or computer, with the TV's validation.
+    pub fn apply_web_jellyfin_playback(&mut self, app_id: &str) -> Vec<Effect> {
+        self.apply_web_jellyfin_playback_with(crate::discovery::home::mock_enabled(), app_id)
+    }
+
+    pub fn apply_web_jellyfin_playback_with(&mut self, mock: bool, app_id: &str) -> Vec<Effect> {
+        if !self.jellyfin_connected_with(mock)
+            || self.preferences.jellyfin_playback_app == app_id
+            || !self
+                .jellyfin_playback_apps_with(mock)
+                .iter()
+                .any(|app| app.app_id == app_id)
+        {
+            return Vec::new();
+        }
+        self.preferences.jellyfin_playback_app = app_id.to_owned();
+        self.dirty = true;
+        vec![Effect::Save]
+    }
+
+    /// Home row toggles from a paired phone or computer, saved and applied like the TV's.
+    pub fn apply_web_jellyfin_home_rows(
+        &mut self,
+        rows: crate::model::JellyfinHomeRows,
+    ) -> Vec<Effect> {
+        self.apply_web_jellyfin_home_rows_with(crate::discovery::home::mock_enabled(), rows)
+    }
+
+    pub fn apply_web_jellyfin_home_rows_with(
+        &mut self,
+        mock: bool,
+        rows: crate::model::JellyfinHomeRows,
+    ) -> Vec<Effect> {
+        if !self.jellyfin_connected_with(mock) || rows == self.preferences.jellyfin_home_rows {
+            return Vec::new();
+        }
+        self.preferences.jellyfin_home_rows = rows;
+        self.reconcile_focus();
+        self.dirty = true;
+        let mut effects = vec![Effect::Save];
+        if self.jellyfin_generation > 0 || self.content_library_active {
+            effects.extend(self.content_library_refresh(false));
+        }
+        effects
+    }
+
+    /// Sign-out requested on a paired phone or computer; the worker deletes
+    /// credentials and clears cache under a fresh generation.
+    pub fn apply_web_jellyfin_sign_out(&mut self) -> Vec<Effect> {
+        self.apply_web_jellyfin_sign_out_with(crate::discovery::home::mock_enabled())
+    }
+
+    pub fn apply_web_jellyfin_sign_out_with(&mut self, mock: bool) -> Vec<Effect> {
+        if matches!(self.jellyfin_pending, Some(JellyfinPending::SignOut(_))) {
+            return Vec::new();
+        }
+        let status = self.jellyfin_status_with(mock);
+        let auth_active = self.jellyfin_auth_active();
+        if status == JellyfinStatus::NotConnected && !auth_active {
+            return Vec::new();
+        }
+        let previous = self.focus.clone();
+        let discover_open = matches!(self.overlay, Some(Overlay::Discover));
+        let content_detail_open = matches!(self.overlay, Some(Overlay::ContentDetails));
+        let dialog_open = matches!(
+            self.overlay,
+            Some(Overlay::JellyfinSignOut | Overlay::JellyfinChangeServer)
+        ) || (status == JellyfinStatus::NotConnected && auth_active);
+        let stale = discover_open
+            || content_detail_open
+            || matches!(
+                previous,
+                Target::DiscoverItem(_)
+                    | Target::DiscoverApp(_)
+                    | Target::DiscoverBack
+                    | Target::DiscoverClose
+                    | Target::DiscoverRetry
+                    | Target::ContentApp(_)
+                    | Target::ContentClose
+            );
+        self.jellyfin_web_restore = Some((previous, stale, dialog_open));
+        let generation = self.jellyfin_next_generation();
+        self.jellyfin_pending = Some(JellyfinPending::SignOut(JellyfinSignOutMode::Web));
+        self.dirty = true;
+        vec![Effect::Jellyfin(crate::jellyfin::Command::SignOut {
+            generation,
+        })]
+    }
+
+    pub fn home_rows(&self) -> Vec<crate::discovery::home::HomeRow> {
+        self.home_rows_with(crate::discovery::home::mock_enabled())
+    }
+
+    pub fn home_rows_with(&self, mock: bool) -> Vec<crate::discovery::home::HomeRow> {
+        if self.content_library_active || !mock {
+            if !self.jellyfin_connected_with(false) {
+                return Vec::new();
+            }
+            let flags = &self.preferences.jellyfin_home_rows;
+            let mut rows = Vec::new();
+            for kind in crate::discovery::home::JellyfinHomeRow::ALL {
+                if !kind.enabled(flags) {
+                    continue;
+                }
+                let index = kind.index();
+                let items = &self.content_row_items[index];
+                if items.is_empty() && self.content_row_errors[index].is_none() {
+                    continue;
+                }
+                rows.push(crate::discovery::home::HomeRow {
+                    kind,
+                    items: items.clone(),
+                });
+            }
+            return rows;
+        }
+        crate::discovery::home::visible_rows_with_mock(
+            &self.preferences.jellyfin_home_rows,
+            self.jellyfin_connected_with(mock),
+            mock,
+        )
+    }
+
+    pub fn home_row_layouts(&self) -> Vec<HomeRowLayout> {
+        let mut cursor = self.drawer_grid_top();
+        let mut layouts = Vec::new();
+        for row in self.content_row_previews() {
+            let geometry = row.geometry;
+            let header_y = cursor;
+            let cards_y = header_y + geometry.header_height;
+            let empty = row.items.is_empty();
+            cursor += if empty {
+                geometry.header_height + HOME_FEED_ERROR_HEIGHT
+            } else {
+                geometry.header_height + geometry.art_height + geometry.meta_height
+            } + geometry.section_gap;
+            layouts.push(HomeRowLayout {
+                row,
+                header_y,
+                cards_y,
+            });
+        }
+        layouts
+    }
+
+    pub fn home_rows_height(&self) -> f32 {
+        self.home_row_layouts().last().map_or(0., |layout| {
+            let geometry = layout.row.geometry;
+            let height = if layout.row.items.is_empty() {
+                geometry.header_height + HOME_FEED_ERROR_HEIGHT
+            } else {
+                geometry.header_height + geometry.art_height + geometry.meta_height
+            };
+            layout.header_y - self.drawer_grid_top() + height + geometry.section_gap
+        })
+    }
+
+    pub fn apps_grid_top(&self) -> f32 {
+        self.drawer_grid_top() + self.home_rows_height()
+    }
+
+    /// Ordered provider-neutral content rows consumed by both the Apps drawer
+    /// layout and the Home peek. Injected/test or future provider rows precede
+    /// the Jellyfin rows; no renderer branches on provider.
+    pub fn content_row_previews(&self) -> Vec<crate::discovery::home::ContentRowPreview> {
+        let mut rows = Vec::new();
+        #[cfg(test)]
+        rows.extend(self.test_content_rows.iter().cloned());
+        rows.extend(self.home_rows().into_iter().map(|row| {
+            let error = if row.items.is_empty() {
+                self.content_row_error(row.kind.index())
+            } else {
+                None
+            };
+            crate::discovery::home::ContentRowPreview::jellyfin(row.kind, row.items, error)
+        }));
+        rows
+    }
+
+    #[cfg(test)]
+    pub fn inject_content_row_preview(&mut self, row: crate::discovery::home::ContentRowPreview) {
+        self.test_content_rows.push(row);
+        self.dirty = true;
+    }
+
+    /// The app-grid Home peek transition offset; settled Page::Apps uses zero.
+    pub fn home_grid_peek_offset(&self) -> f32 {
+        let peek_offset = if self.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos
+        {
+            9.6 * (1. - self.drawer_progress())
+        } else {
+            0.
+        };
+        self.dock_y() - 164.8 + peek_offset
+    }
+
+    /// Offset from the drawer top to the first non-empty row's cards (or the
+    /// first row when none has items). Leading empty/error rows are included so
+    /// the Home peek and the opening Page::Apps card share the same y at progress 0.
+    fn home_peek_anchor_offset(&self) -> f32 {
+        let layouts = self.home_row_layouts();
+        layouts
+            .iter()
+            .find(|layout| !layout.row.items.is_empty())
+            .or_else(|| layouts.first())
+            .map_or(HOME_FEED_ROW_HEADER, |layout| {
+                layout.cards_y - self.drawer_grid_top()
+            })
+    }
+
+    /// Drawer rows use the first non-empty peek anchor at progress 0 and settle
+    /// to their descriptor geometry at progress 1.
+    pub fn home_row_transition_offset(&self) -> f32 {
+        self.home_grid_peek_offset()
+            - self.home_peek_anchor_offset() * (1. - self.drawer_progress())
+    }
+
+    /// The first non-empty row's card art y during Home peek / drawer transition.
+    pub fn home_peek_card_y(&self) -> f32 {
+        self.drawer_grid_top()
+            + self.home_grid_peek_offset()
+            + self.home_peek_anchor_offset() * self.drawer_progress()
+    }
+
+    fn remember_home_target(&mut self, target: &Target) {
+        if let Target::HomeRowItem(row, id) = target
+            && let Some(slot) = self.home_row_focus.get_mut(*row)
+        {
+            *slot = Some(id.clone());
+        }
+    }
+
+    fn content_maybe_load_more(&mut self, row_index: usize, item_id: &str) {
+        if !self.content_library_active
+            || !self.jellyfin_connected()
+            || row_index >= self.content_row_items.len()
+        {
+            return;
+        }
+        let items = &self.content_row_items[row_index];
+        let Some(column) = items.iter().position(|item| item.id == item_id) else {
+            return;
+        };
+        let len = items.len();
+        let Some(offset) = self.content_row_next_offset[row_index] else {
+            return;
+        };
+        if column + 2 < len
+            || self.content_row_loading[row_index]
+            || self.content_row_errors[row_index].is_some()
+        {
+            return;
+        }
+        self.content_row_loading[row_index] = true;
+        if self.jellyfin_generation == 0 {
+            self.jellyfin_next_generation();
+        }
+        self.deferred_effects
+            .push(Effect::Jellyfin(crate::jellyfin::Command::LoadRowPage {
+                generation: self.jellyfin_generation,
+                row: crate::discovery::home::JellyfinHomeRow::ALL[row_index],
+                offset,
+            }));
+    }
+
+    /// Anchor storage for any ordered row, including provider-neutral rows
+    /// outside the three fixed Jellyfin slots.
+    pub fn home_row_start(&self, row_index: usize) -> usize {
+        self.home_row_starts
+            .get(row_index)
+            .copied()
+            .or_else(|| self.extra_home_row_starts.get(&row_index).copied())
+            .unwrap_or(0)
+    }
+
+    fn set_home_row_start(&mut self, row_index: usize, start: usize) {
+        if let Some(slot) = self.home_row_starts.get_mut(row_index) {
+            *slot = start;
+        } else {
+            self.extra_home_row_starts.insert(row_index, start);
+        }
+    }
+
+    fn home_ensure_row_anchor(&mut self, row_index: usize, item_id: &str) {
+        self.content_maybe_load_more(row_index, item_id);
+        let Some(row) = self
+            .content_row_previews()
+            .into_iter()
+            .find(|row| row.row_index == row_index)
+        else {
+            return;
+        };
+        let Some(column) = row.items.iter().position(|item| item.id == item_id) else {
+            return;
+        };
+        let visible = row.geometry.visible_cards;
+        let max_start = row.items.len().saturating_sub(visible);
+        let mut start = self.home_row_start(row_index).min(max_start);
+        if column < start {
+            start = column;
+        } else if column >= start + visible {
+            start = (column + 1 - visible).min(max_start);
+        }
+        self.set_home_row_start(row_index, start);
+        self.dirty = true;
+    }
+
+    fn home_row_target(
+        &self,
+        kind: crate::discovery::home::JellyfinHomeRow,
+        column: usize,
+    ) -> Option<Target> {
+        let row = self.home_rows().into_iter().find(|row| row.kind == kind)?;
+        if row.items.is_empty() {
+            return self
+                .content_row_error(kind.index())
+                .map(|_| Target::HomeRowRetry(kind.index()));
+        }
+        let index = self
+            .home_row_focus
+            .get(kind.index())
+            .and_then(|slot| slot.as_ref())
+            .and_then(|id| row.items.iter().position(|item| &item.id == id))
+            .unwrap_or_else(|| column.min(row.items.len() - 1));
+        Some(Target::HomeRowItem(
+            kind.index(),
+            row.items[index].id.clone(),
+        ))
+    }
+
+    fn home_row_target_at_visible_column(
+        &self,
+        kind: crate::discovery::home::JellyfinHomeRow,
+        column: usize,
+    ) -> Option<Target> {
+        let row = self.home_rows().into_iter().find(|row| row.kind == kind)?;
+        if row.items.is_empty() {
+            return self
+                .content_row_error(kind.index())
+                .map(|_| Target::HomeRowRetry(kind.index()));
+        }
+        let max_start = row
+            .items
+            .len()
+            .saturating_sub(crate::discovery::VISIBLE_CARDS);
+        let start = self.home_row_start(kind.index()).min(max_start);
+        let index = (start + column).min(row.items.len() - 1);
+        Some(Target::HomeRowItem(
+            kind.index(),
+            row.items[index].id.clone(),
+        ))
+    }
+
+    fn first_jellyfin_row_target(&self) -> Option<Target> {
+        let row = self.home_rows().into_iter().next()?;
+        if row.items.is_empty() {
+            self.content_row_error(row.kind.index())
+                .map(|_| Target::HomeRowRetry(row.kind.index()))
+        } else {
+            Some(Target::HomeRowItem(
+                row.kind.index(),
+                row.items[0].id.clone(),
+            ))
+        }
+    }
+
+    fn home_favorites_target(&self, column: usize) -> Target {
+        let apps = self.dock_apps();
+        apps.get(column.min(apps.len().saturating_sub(1)))
+            .map(|app| Target::App(app.id.clone()))
+            .unwrap_or_else(|| {
+                if column < 3 {
+                    self.first_input_target()
+                } else {
+                    Target::SettingsMenu
+                }
+            })
     }
 
     pub fn managing_apps(&self) -> bool {
@@ -1011,6 +4150,17 @@ impl State {
         Rect::new((1920. - width) / 2., content.y, width, content.h)
     }
 
+    /// The pinned Favourites glass card, including its top/bottom padding.
+    pub fn favorites_dock_rect(&self) -> Rect {
+        let card = self.dock_viewport_for(self.dock_apps().len());
+        Rect::new(
+            card.x,
+            self.dock_y() - HOME_DOCK_PADDING,
+            card.w,
+            HOME_DOCK_CARD_HEIGHT + 2. * HOME_DOCK_PADDING,
+        )
+    }
+
     pub fn apps_viewport(&self) -> Rect {
         let content = self.content_viewport();
         // Let scrolling cards continue behind the floating dock, up to its card edge.
@@ -1055,14 +4205,28 @@ impl State {
     }
 
     pub fn hit_test(&self, controls: &[Control], x: f32, y: f32) -> Option<Target> {
+        let over_pinned_dock = self.page == Page::Apps
+            && self.overlay.is_none()
+            && self.favorites_dock_rect().contains(x, y);
         controls
             .iter()
             .rev()
             .find(|control| {
                 // Moving presentations are not pointer targets until they reach their layout.
-                if matches!(control.target, Target::App(_) | Target::DockApp(_))
-                    && ((self.page == Page::Apps && self.drawer_visibility < 1.)
-                        || (self.page == Page::Home && self.drawer_visibility > 0.))
+                if matches!(
+                    control.target,
+                    Target::App(_)
+                        | Target::DockApp(_)
+                        | Target::HomeRowItem(..)
+                        | Target::HomeRowRetry(_)
+                ) && ((self.page == Page::Apps && self.drawer_visibility < 1.)
+                    || (self.page == Page::Home && self.drawer_visibility > 0.))
+                {
+                    return false;
+                }
+                // The pinned glass dock hides scrolling rows/apps beneath it; only its own
+                // cards and empty-state Retry are pointer targets there.
+                if over_pinned_dock && !matches!(control.target, Target::DockApp(_) | Target::Retry)
                 {
                     return false;
                 }
@@ -1133,6 +4297,7 @@ impl State {
                             && control.rect.contains(x, y)
                     })
             });
+        let previous_scroll = self.scroll;
         let favorites = (self.page == Page::Home || self.page == Page::Apps)
             && (x != 0. || (over_favorites && self.dock_apps().len() > HOME_DOCK_SLOTS));
         if favorites {
@@ -1140,7 +4305,7 @@ impl State {
         } else if self.page == Page::Home {
             if y < 0.
                 && position.is_none_or(|(x, y)| self.content_viewport().contains(x, y))
-                && !self.drawer_apps().is_empty()
+                && (!self.drawer_apps().is_empty() || !self.home_rows().is_empty())
             {
                 self.open(1);
                 self.focus = self.first_content();
@@ -1165,6 +4330,30 @@ impl State {
             self.scroll = (self.scroll - y * 90.).clamp(0., max.max(0.));
         }
         self.pointer = true;
+        // Wheel scrolling moves content under a stationary pointer. Re-hit-test against
+        // the scrolled layout so hover/focus and the focused-row backdrop do not stay stale.
+        let scroll_delta = self.scroll - previous_scroll;
+        if self.page == Page::Apps
+            && scroll_delta != 0.
+            && let Some((pointer_x, pointer_y)) = position
+        {
+            let mut shifted = Vec::with_capacity(controls.len());
+            for control in controls {
+                let mut adjusted = control.clone();
+                if matches!(
+                    adjusted.target,
+                    Target::App(_) | Target::HomeRowItem(..) | Target::HomeRowRetry(_)
+                ) {
+                    adjusted.rect.y -= scroll_delta;
+                }
+                shifted.push(adjusted);
+            }
+            let hovered = self.hit_test(&shifted, pointer_x, pointer_y);
+            if let Some(target) = hovered.clone() {
+                self.pointer_focus(target);
+            }
+            self.hover = hovered;
+        }
         self.dirty = true;
         favorites
     }
@@ -1281,6 +4470,51 @@ impl State {
         if self.page == Page::Home {
             self.scroll_favorites(0.);
         }
+        if matches!(self.page, Page::Home | Page::Apps) {
+            let focus = self.focus.clone();
+            let next = match focus {
+                Target::HomeRowItem(row, id) => {
+                    let previews = self.content_row_previews();
+                    if previews.iter().any(|entry| {
+                        entry.row_index == row && entry.items.iter().any(|item| item.id == id)
+                    }) {
+                        None
+                    } else if let Some(generic) =
+                        previews.iter().find(|entry| entry.row_index == row)
+                    {
+                        if let Some(kind) = generic.kind {
+                            self.home_row_target(kind, 0)
+                                .or_else(|| Some(self.first_content()))
+                        } else if let Some(first) = generic.items.first() {
+                            Some(Target::HomeRowItem(row, first.id.clone()))
+                        } else {
+                            Some(self.first_content())
+                        }
+                    } else {
+                        Some(self.first_content())
+                    }
+                }
+                Target::HomeRowRetry(row) => {
+                    let rows = self.home_rows();
+                    if let Some(entry) = rows.iter().find(|entry| entry.kind.index() == row) {
+                        if let Some(first) = entry.items.first() {
+                            Some(Target::HomeRowItem(row, first.id.clone()))
+                        } else if self.content_row_error(row).is_none() {
+                            self.home_row_target(entry.kind, 0)
+                                .or_else(|| Some(self.first_content()))
+                        } else {
+                            None
+                        }
+                    } else {
+                        Some(self.first_content())
+                    }
+                }
+                _ => None,
+            };
+            if let Some(next) = next {
+                self.focus = next;
+            }
+        }
         if let Target::App(id) = &self.focus
             && !self.apps().iter().any(|app| &app.id == id)
         {
@@ -1335,9 +4569,8 @@ impl State {
                     Target::SettingsMenu
                 }),
             Page::Apps => self
-                .apps()
-                .first()
-                .map(|app| Target::App(app.id.clone()))
+                .first_jellyfin_row_target()
+                .or_else(|| self.apps().first().map(|app| Target::App(app.id.clone())))
                 .or_else(|| {
                     self.dock_apps()
                         .first()
@@ -1365,11 +4598,18 @@ impl State {
             self.widget_position_cell = cell;
         }
         self.pointer = false;
+        let previous = self.focus.clone();
+        self.remember_home_target(&previous);
+        self.remember_home_target(&target);
         self.focus = target;
         self.reveal_focus(controls);
         if let Target::Sidebar(section) = self.focus {
             if self.subpage == Some(Subpage::WeatherLocation) {
                 self.weather.cancel_search();
+            }
+            if self.subpage == Some(Subpage::Jellyfin) {
+                let pending = self.jellyfin_leave();
+                self.deferred_effects.extend(pending);
             }
             if section == REMOTE_SECTION {
                 self.buttons.enter_remote();
@@ -1388,6 +4628,15 @@ impl State {
     pub fn reveal_focus(&mut self, controls: &[Control]) -> bool {
         let previous = self.scroll;
         let previous_home = self.home_scroll;
+        let previous_starts = self.home_row_starts;
+        let previous_extra_starts = self.extra_home_row_starts.clone();
+        if self.page == Page::Apps
+            && let Target::HomeRowItem(row, id) = self.focus.clone()
+        {
+            self.home_ensure_row_anchor(row, &id);
+        }
+        let anchors_changed = self.home_row_starts != previous_starts
+            || self.extra_home_row_starts != previous_extra_starts;
         if let Some(control) = controls.iter().find(|c| c.target == self.focus) {
             if (self.page == Page::Home && matches!(self.focus, Target::App(_)))
                 || matches!(self.focus, Target::DockApp(_))
@@ -1424,7 +4673,16 @@ impl State {
                     self.backgrounds_viewport().y + 8.
                 } else if self.page == Page::Apps {
                     // Remote focus stays below the dock even though cards can draw behind it.
+                    // Jellyfin rows include their 42px row header above the card/Retry panel.
                     self.drawer_grid_top() - 8.
+                        + if matches!(
+                            self.focus,
+                            Target::HomeRowItem(..) | Target::HomeRowRetry(_)
+                        ) {
+                            HOME_FEED_ROW_HEADER
+                        } else {
+                            0.
+                        }
                 } else {
                     120.8
                 };
@@ -1440,10 +4698,12 @@ impl State {
         if self.page == Page::Home || self.page == Page::Apps {
             self.scroll_favorites(0.);
         }
-        if self.scroll != previous || self.home_scroll != previous_home {
+        let changed =
+            self.scroll != previous || self.home_scroll != previous_home || anchors_changed;
+        if changed {
             self.dirty = true;
         }
-        self.scroll != previous || self.home_scroll != previous_home
+        changed
     }
 
     /// Hover and pointer-down must not move the control before pointer-up.
@@ -1457,12 +4717,23 @@ impl State {
             self.dirty = true;
         }
         self.pointer = true;
+        if self.hover != Some(target.clone()) {
+            self.hover = Some(target.clone());
+            self.dirty = true;
+        }
         if self.focus == target {
             return;
         }
+        let previous = self.focus.clone();
+        self.remember_home_target(&previous);
+        self.remember_home_target(&target);
         if let Target::Sidebar(section) = target {
             if self.subpage == Some(Subpage::WeatherLocation) {
                 self.weather.cancel_search();
+            }
+            if self.subpage == Some(Subpage::Jellyfin) {
+                let pending = self.jellyfin_leave();
+                self.deferred_effects.extend(pending);
             }
             if self.section != section || self.subpage.is_some() {
                 self.scroll = 0.;
@@ -1580,6 +4851,7 @@ impl State {
                 self.subpage,
                 Some(Subpage::GuestWifi | Subpage::ShortcutEdit { .. })
             )
+            || self.subpage == Some(Subpage::Jellyfin)
             || matches!(
                 self.overlay,
                 Some(
@@ -1588,6 +4860,9 @@ impl State {
                         | Overlay::TileEditor
                         | Overlay::WallpaperUpload
                         | Overlay::Delete { .. }
+                        | Overlay::JellyfinSignOut
+                        | Overlay::JellyfinChangeServer
+                        | Overlay::JellyfinHttpConsent
                 )
             )
     }
@@ -1641,6 +4916,20 @@ impl State {
                 | Target::WebAccessRevokeAll
                 | Target::Option(2)
                 | Target::ConfirmDelete
+                | Target::ContentJellyfin
+                | Target::JellyfinPlayback
+                | Target::JellyfinHomeRow(_)
+                | Target::JellyfinSignOut
+                | Target::JellyfinChangeServer
+                | Target::JellyfinConnect
+                | Target::JellyfinServer
+                | Target::JellyfinUsePassword
+                | Target::JellyfinUsername
+                | Target::JellyfinPassword
+                | Target::JellyfinSignIn
+                | Target::JellyfinNewCode
+                | Target::JellyfinDiscovered(_)
+                | Target::JellyfinRefreshServers
         )
     }
 
@@ -1861,6 +5150,7 @@ impl State {
                     .map_or(1, crate::button_mapper::first_row),
             ),
             CONTROL_CENTER_SECTION => Target::Setting(WEB_ACCESS_SETTING),
+            CONTENT_SECTION => Target::ContentJellyfin,
             _ => Target::Setting(1),
         }
     }
@@ -1882,14 +5172,15 @@ impl State {
         }
     }
 
-    fn close_subpage(&mut self) {
+    fn close_subpage(&mut self) -> Vec<Effect> {
         self.stock_search = Default::default();
         if self.subpage == Some(Subpage::WeatherLocation) {
             self.weather.cancel_search();
         }
         self.panel_started = None;
         self.pointer = false;
-        self.focus = match self.subpage.take() {
+        let mut effects = Vec::new();
+        let next = match self.subpage.take() {
             Some(Subpage::Lua(id)) => {
                 Target::WidgetCell(self.preferences.widget_position(HomeWidget::Lua(id)).cell())
             }
@@ -1956,10 +5247,17 @@ impl State {
             Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
             Some(Subpage::RecentApps) => Target::Setting(12),
+            Some(Subpage::Jellyfin) => {
+                effects = self.jellyfin_leave();
+                self.section = CONTENT_SECTION;
+                Target::ContentJellyfin
+            }
             None => Target::Sidebar(self.section),
         };
+        self.focus = next;
         self.scroll = 0.;
         self.dirty = true;
+        effects
     }
 
     pub fn button_reply(
@@ -2140,8 +5438,18 @@ impl State {
         };
         self.pointer = false;
         self.dirty = true;
+        if self.page == Page::Apps && self.overlay.is_none() && self.moving.is_none() {
+            let current = self.focus.clone();
+            self.remember_home_target(&current);
+        }
         if self.recents_open() {
             return self.recent_direction(direction);
+        }
+        if matches!(self.overlay, Some(Overlay::ContentDetails)) {
+            return self.content_direction(direction, controls);
+        }
+        if matches!(self.overlay, Some(Overlay::Discover)) {
+            return self.discovery_direction(direction, controls);
         }
         if self.overlay.is_none()
             && matches!(self.subpage, Some(Subpage::ShortcutEdit { .. }))
@@ -2159,7 +5467,7 @@ impl State {
             match direction {
                 Direction::Up => self.scroll_attributions(controls, -180.),
                 Direction::Down => self.scroll_attributions(controls, 180.),
-                Direction::Left => self.close_subpage(),
+                Direction::Left => return self.close_subpage(),
                 Direction::Right => {}
             }
             return vec![];
@@ -2443,7 +5751,8 @@ impl State {
                             },
                             controls,
                         ),
-                        Direction::Down if self.drawer_apps().is_empty() => {}
+                        Direction::Down
+                            if self.drawer_apps().is_empty() && self.home_rows().is_empty() => {}
                         Direction::Down => {
                             self.open(1);
                             self.focus = self.first_content();
@@ -2451,6 +5760,86 @@ impl State {
                     }
                     return vec![];
                 }
+            }
+            if self.page == Page::Apps
+                && let Target::HomeRowRetry(row) = self.focus
+            {
+                let rows = self.home_rows();
+                if let Some(position) = rows.iter().position(|entry| entry.kind.index() == row) {
+                    let target = match direction {
+                        Direction::Up if position == 0 => {
+                            let target = self.home_favorites_target(0);
+                            self.open(0);
+                            target
+                        }
+                        Direction::Up => rows
+                            .get(position - 1)
+                            .and_then(|entry| self.home_row_target_at_visible_column(entry.kind, 0))
+                            .unwrap_or_else(|| self.first_content()),
+                        Direction::Down => rows
+                            .get(position + 1)
+                            .and_then(|entry| self.home_row_target_at_visible_column(entry.kind, 0))
+                            .or_else(|| self.apps().first().map(|app| Target::App(app.id.clone())))
+                            .unwrap_or_else(|| self.focus.clone()),
+                        Direction::Left | Direction::Right => self.focus.clone(),
+                    };
+                    self.focus(target, controls);
+                }
+                return vec![];
+            }
+            if self.page == Page::Apps
+                && let Target::HomeRowItem(row, item) = self.focus.clone()
+            {
+                let rows = self.home_rows();
+                if let Some((position, row_data)) = rows
+                    .iter()
+                    .enumerate()
+                    .find(|(_, row_data)| row_data.kind.index() == row)
+                    && let Some(column) = row_data
+                        .items
+                        .iter()
+                        .position(|item_data| item_data.id == item)
+                {
+                    let max_start = row_data
+                        .items
+                        .len()
+                        .saturating_sub(crate::discovery::VISIBLE_CARDS);
+                    let start = self.home_row_start(row).min(max_start);
+                    let visible_column = column.saturating_sub(start);
+                    let target = match direction {
+                        Direction::Left => row_data
+                            .items
+                            .get(column.saturating_sub(1))
+                            .map(|item| Target::HomeRowItem(row, item.id.clone())),
+                        Direction::Right => row_data
+                            .items
+                            .get((column + 1).min(row_data.items.len() - 1))
+                            .map(|item| Target::HomeRowItem(row, item.id.clone())),
+                        Direction::Up if position == 0 => {
+                            let target = self.home_favorites_target(visible_column);
+                            self.open(0);
+                            Some(target)
+                        }
+                        Direction::Up => rows.get(position - 1).and_then(|entry| {
+                            self.home_row_target_at_visible_column(entry.kind, visible_column)
+                        }),
+                        Direction::Down => rows
+                            .get(position + 1)
+                            .and_then(|entry| {
+                                self.home_row_target_at_visible_column(entry.kind, visible_column)
+                            })
+                            .or_else(|| {
+                                let apps = self.apps();
+                                apps.get(visible_column.min(apps.len().saturating_sub(1)))
+                                    .map(|app| Target::App(app.id.clone()))
+                            })
+                            .or(Some(self.focus.clone())),
+                    };
+                    if let Some(target) = target {
+                        self.focus(target, controls);
+                    }
+                }
+                return vec![];
             }
             let pairing_rows;
             let stock_rows;
@@ -2506,7 +5895,7 @@ impl State {
                 && let Some(index) = rows.iter().position(|target| *target == self.focus)
             {
                 match direction {
-                    Direction::Left => self.close_subpage(),
+                    Direction::Left => return self.close_subpage(),
                     Direction::Up => self.focus(
                         if index == 0 {
                             Target::SettingsMenu
@@ -2603,7 +5992,7 @@ impl State {
                     _ => 3,
                 };
                 match direction {
-                    Direction::Left => self.close_subpage(),
+                    Direction::Left => return self.close_subpage(),
                     Direction::Up => self.focus(
                         if index == 0 {
                             Target::SettingsMenu
@@ -2637,7 +6026,7 @@ impl State {
                     .position(|target| *target == self.focus)
                     .unwrap();
                 match direction {
-                    Direction::Left => self.close_subpage(),
+                    Direction::Left => return self.close_subpage(),
                     Direction::Up => self.focus(
                         if index == 0 {
                             Target::Choice(2)
@@ -2651,6 +6040,49 @@ impl State {
                     }
                     Direction::Right if self.focus == Target::InputIcon => return self.activate(),
                     _ => {}
+                }
+                return vec![];
+            }
+            if self.page == Page::Settings && self.subpage == Some(Subpage::Jellyfin) {
+                if matches!(direction, Direction::Left) {
+                    return self.jellyfin_back();
+                }
+                let targets = self.jellyfin_setting_targets();
+                if let Some(index) = targets.iter().position(|target| *target == self.focus) {
+                    match direction {
+                        Direction::Up if index > 0 => {
+                            self.focus(targets[index - 1].clone(), controls);
+                        }
+                        Direction::Up => self.focus(Target::SettingsMenu, controls),
+                        Direction::Down if index + 1 < targets.len() => {
+                            self.focus(targets[index + 1].clone(), controls);
+                        }
+                        Direction::Right
+                            if matches!(
+                                self.focus,
+                                Target::JellyfinPlayback
+                                    | Target::JellyfinHomeRow(_)
+                                    | Target::JellyfinServer
+                                    | Target::JellyfinConnect
+                                    | Target::JellyfinUsePassword
+                                    | Target::JellyfinUsername
+                                    | Target::JellyfinPassword
+                                    | Target::JellyfinSignIn
+                                    | Target::JellyfinNewCode
+                                    | Target::JellyfinDiscovered(_)
+                                    | Target::JellyfinRefreshServers
+                            ) =>
+                        {
+                            return self.activate();
+                        }
+                        _ => {}
+                    }
+                } else {
+                    match direction {
+                        Direction::Up => self.focus(Target::SettingsMenu, controls),
+                        Direction::Right => return self.activate(),
+                        _ => {}
+                    }
                 }
                 return vec![];
             }
@@ -2698,19 +6130,20 @@ impl State {
                     | Target::WeatherTemperature
                     | Target::WeatherStyle
                     | Target::MoveWidget(_)
+                    | Target::ContentJellyfin
             ) || (self.focus == Target::Setting(3)
                 && self.section == INPUTS_SECTION
                 && self.subpage.is_none()))
                 && matches!(direction, Direction::Left)
             {
-                self.close_subpage();
-                return vec![];
+                return self.close_subpage();
             }
             if matches!(
                 self.focus,
                 Target::Setting(
                     0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING | REMOTE_SHORTCUT_ROW
-                ) | Target::MoveWidget(_)
+                ) | Target::ContentJellyfin
+                    | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
                     | Target::WeatherTemperature
@@ -2725,8 +6158,7 @@ impl State {
                 && matches!(self.focus, Target::Setting(_))
                 && matches!(direction, Direction::Left)
             {
-                self.close_subpage();
-                return vec![];
+                return self.close_subpage();
             }
             if matches!(self.focus, Target::Setting(_)) && matches!(direction, Direction::Right) {
                 return vec![];
@@ -2743,6 +6175,7 @@ impl State {
                 return vec![];
             }
             if (self.focus == Target::Setting(1)
+                || self.focus == Target::ContentJellyfin
                 || (self.section == CONTROL_CENTER_SECTION
                     && self.subpage.is_none()
                     && self.focus == Target::Setting(WEB_ACCESS_SETTING))
@@ -2758,8 +6191,7 @@ impl State {
             ) {
                 match direction {
                     Direction::Left => {
-                        self.close_subpage();
-                        return vec![];
+                        return self.close_subpage();
                     }
                     Direction::Up => {
                         self.focus(
@@ -2798,7 +6230,7 @@ impl State {
             }
             if let Target::WeatherResult(index) = self.focus {
                 match direction {
-                    Direction::Left => self.close_subpage(),
+                    Direction::Left => return self.close_subpage(),
                     Direction::Up => self.focus(
                         if index == 0 {
                             Target::WeatherQuery
@@ -2830,21 +6262,28 @@ impl State {
                             Some(Target::App(apps[(index + 1) % apps.len()].id.clone()))
                         }
                         Direction::Up if index < APPS_COLUMNS => {
-                            let target = self
-                                .dock_apps()
-                                .get(index.min(self.dock_apps().len().saturating_sub(1)))
-                                .map_or(
-                                    if index < 3 {
-                                        self.first_input_target()
-                                    } else {
-                                        Target::SettingsMenu
-                                    },
-                                    |app| Target::App(app.id.clone()),
-                                );
-                            // Reaching the favorites row returns to Home immediately,
-                            // preserving the selected column instead of requiring another Up.
-                            self.open(0);
-                            Some(target)
+                            if let Some(last) = self.home_rows().last() {
+                                self.home_row_target_at_visible_column(
+                                    last.kind,
+                                    index % APPS_COLUMNS,
+                                )
+                            } else {
+                                let target = self
+                                    .dock_apps()
+                                    .get(index.min(self.dock_apps().len().saturating_sub(1)))
+                                    .map_or(
+                                        if index < 3 {
+                                            self.first_input_target()
+                                        } else {
+                                            Target::SettingsMenu
+                                        },
+                                        |app| Target::App(app.id.clone()),
+                                    );
+                                // Reaching the favorites row returns to Home immediately,
+                                // preserving the selected column instead of requiring another Up.
+                                self.open(0);
+                                Some(target)
+                            }
                         }
                         Direction::Up => Some(Target::App(apps[index - APPS_COLUMNS].id.clone())),
                         Direction::Down
@@ -3340,6 +6779,16 @@ impl State {
         if !text.chars().any(|ch| !ch.is_control()) {
             return;
         }
+        if self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+            && matches!(
+                self.keyboard_field,
+                TextField::JellyfinServer
+                    | TextField::JellyfinUsername
+                    | TextField::JellyfinPassword
+            )
+        {
+            return;
+        }
         if !self.text_input_active() {
             self.use_hardware_keyboard();
         }
@@ -3349,6 +6798,8 @@ impl State {
                 TextField::Lua(..) => 2048,
                 TextField::Location => 120,
                 TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
+                TextField::JellyfinServer => 2048,
+                TextField::JellyfinUsername | TextField::JellyfinPassword => 128,
                 _ => INPUT_NAME_LIMIT,
             };
             self.text_editor.insert(&mut draft, text, limit);
@@ -3356,6 +6807,41 @@ impl State {
             return;
         }
         if self.text_input_active() {
+            if matches!(
+                self.keyboard_field,
+                TextField::JellyfinServer
+                    | TextField::JellyfinUsername
+                    | TextField::JellyfinPassword
+            ) {
+                let limit: usize = if self.keyboard_field == TextField::JellyfinServer {
+                    2048
+                } else {
+                    128
+                };
+                if self.keyboard_field == TextField::JellyfinPassword {
+                    let length = self.jellyfin_password.expose().chars().count();
+                    for ch in text
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(limit.saturating_sub(length))
+                    {
+                        let mut encoded = [0u8; 4];
+                        self.jellyfin_password
+                            .push_str(ch.encode_utf8(&mut encoded));
+                    }
+                    self.dirty = true;
+                    return;
+                }
+                let mut value = self.editing_text().to_owned();
+                let length = value.chars().count();
+                value.extend(
+                    text.chars()
+                        .filter(|c| !c.is_control())
+                        .take(limit.saturating_sub(length)),
+                );
+                self.set_editing_text(value);
+                return;
+            }
             if self.keyboard_field == TextField::Location {
                 let mut query = self.weather.query.clone();
                 query.extend(
@@ -3383,6 +6869,16 @@ impl State {
     }
 
     pub fn delete(&mut self) {
+        if self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+            && matches!(
+                self.keyboard_field,
+                TextField::JellyfinServer
+                    | TextField::JellyfinUsername
+                    | TextField::JellyfinPassword
+            )
+        {
+            return;
+        }
         if self.hardware_editing() {
             self.edit_key(
                 sdl2::keyboard::Keycode::Backspace,
@@ -3395,6 +6891,15 @@ impl State {
                 let mut query = self.weather.query.clone();
                 query.pop();
                 self.weather.edit(query);
+            } else if self.keyboard_field == TextField::JellyfinPassword {
+                self.jellyfin_password.pop();
+            } else if matches!(
+                self.keyboard_field,
+                TextField::JellyfinServer | TextField::JellyfinUsername
+            ) {
+                let mut value = self.editing_text().to_owned();
+                value.pop();
+                self.set_editing_text(value);
             } else {
                 self.input_name.pop();
             }
@@ -3440,6 +6945,19 @@ impl State {
             Target::MarketSymbol(kind) => Some(TextField::Market(kind)),
             Target::MapperSearch => Some(TextField::MapperSearch),
             Target::StockSearch => Some(TextField::StockSearch),
+            Target::JellyfinServer if self.jellyfin_stage != JellyfinAuthStage::PasswordPending => {
+                Some(TextField::JellyfinServer)
+            }
+            Target::JellyfinUsername
+                if self.jellyfin_stage != JellyfinAuthStage::PasswordPending =>
+            {
+                Some(TextField::JellyfinUsername)
+            }
+            Target::JellyfinPassword
+                if self.jellyfin_stage != JellyfinAuthStage::PasswordPending =>
+            {
+                Some(TextField::JellyfinPassword)
+            }
             _ => None,
         }
     }
@@ -3499,6 +7017,20 @@ impl State {
     fn set_editing_text(&mut self, text: String) {
         match self.keyboard_field {
             TextField::Location => self.weather.edit(text),
+            TextField::JellyfinServer
+            | TextField::JellyfinUsername
+            | TextField::JellyfinPassword
+                if self.jellyfin_stage == JellyfinAuthStage::PasswordPending =>
+            {
+                let mut text = text;
+                crate::jellyfin::wipe_string(&mut text);
+                return;
+            }
+            TextField::JellyfinServer => self.jellyfin_server_input = text,
+            TextField::JellyfinUsername => self.jellyfin_username = text,
+            TextField::JellyfinPassword => {
+                self.jellyfin_password = crate::jellyfin::SecretString::new(text);
+            }
             _ => self.input_name = text,
         }
         self.dirty = true;
@@ -3509,7 +7041,15 @@ impl State {
         key: sdl2::keyboard::Keycode,
         modifiers: sdl2::keyboard::Mod,
     ) -> bool {
-        if !self.hardware_editing() {
+        if !self.hardware_editing()
+            || (self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+                && matches!(
+                    self.keyboard_field,
+                    TextField::JellyfinServer
+                        | TextField::JellyfinUsername
+                        | TextField::JellyfinPassword
+                ))
+        {
             return false;
         }
         let mut text = self.editing_text().to_owned();
@@ -3525,7 +7065,10 @@ impl State {
     }
 
     pub fn editing_display(&self) -> String {
-        if self.keyboard_field == TextField::GuestWifiPassword {
+        if matches!(
+            self.keyboard_field,
+            TextField::GuestWifiPassword | TextField::JellyfinPassword
+        ) {
             return format!("{}|", "•".repeat(self.editing_text().chars().count()));
         }
         if self.hardware_editing() {
@@ -3585,6 +7128,12 @@ impl State {
                 _ => {}
             }
             self.input_name.clear();
+            return vec![];
+        }
+        if matches!(
+            self.keyboard_field,
+            TextField::JellyfinServer | TextField::JellyfinUsername | TextField::JellyfinPassword
+        ) {
             return vec![];
         }
         if matches!(
@@ -4113,7 +7662,16 @@ impl State {
     }
 
     pub fn delete_surrounding_text(&mut self, offset: i32, length: i32) {
-        if !self.text_input_active() || length <= 0 {
+        if !self.text_input_active()
+            || length <= 0
+            || (self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+                && matches!(
+                    self.keyboard_field,
+                    TextField::JellyfinServer
+                        | TextField::JellyfinUsername
+                        | TextField::JellyfinPassword
+                ))
+        {
             return;
         }
         // SDL-webOS forwards the native text model's UTF-8 byte offsets,
@@ -4135,10 +7693,23 @@ impl State {
     pub fn editing_text(&self) -> &str {
         match self.keyboard_field {
             TextField::Location => &self.weather.query,
+            TextField::JellyfinServer => &self.jellyfin_server_input,
+            TextField::JellyfinUsername => &self.jellyfin_username,
+            TextField::JellyfinPassword => self.jellyfin_password.expose(),
             _ => &self.input_name,
         }
     }
     pub fn open_keyboard(&mut self, field: TextField) {
+        if self.jellyfin_stage == JellyfinAuthStage::PasswordPending
+            && matches!(
+                field,
+                TextField::JellyfinServer
+                    | TextField::JellyfinUsername
+                    | TextField::JellyfinPassword
+            )
+        {
+            return;
+        }
         self.keyboard_field = field;
         // Pointer activation explicitly requests the on-screen keyboard, even
         // with a hardware keyboard connected. Keyboard navigation stays inline.
@@ -4203,6 +7774,16 @@ impl State {
                 _ => vec![],
             };
         }
+        if matches!(self.overlay, Some(Overlay::ContentDetails)) {
+            self.pointer = false;
+            self.dirty = true;
+            return self.content_activate();
+        }
+        if matches!(self.overlay, Some(Overlay::Discover)) {
+            self.pointer = false;
+            self.dirty = true;
+            return self.discovery_activate();
+        }
         if self.moving.take().is_some() {
             // Order was saved at every move. A fresh OK release finishes the
             // mode and keeps the selected favorite, rather than launching it.
@@ -4221,6 +7802,93 @@ impl State {
                 }
             }
             Target::Nav(index) => self.open(if index == 2 { 0 } else { index }),
+            Target::DiscoverItem(_)
+            | Target::DiscoverApp(_)
+            | Target::DiscoverBack
+            | Target::DiscoverClose
+            | Target::DiscoverRetry => {}
+            Target::HomeRowRetry(_) => {
+                return self.content_library_refresh(false);
+            }
+            Target::HomeRowItem(row, id) => {
+                if self.content_library_active {
+                    return self.open_content_item(row, &id);
+                }
+                if crate::discovery::home::mock_enabled()
+                    && let Some(item) = self
+                        .home_rows()
+                        .into_iter()
+                        .find(|entry| entry.kind.index() == row)
+                        .and_then(|entry| entry.items.into_iter().find(|item| item.id == id))
+                {
+                    let notice = self
+                        .preferences
+                        .language
+                        .format("jellyfinMockCardNotice", &[("item", &item.title)]);
+                    self.notify(notice);
+                }
+            }
+            Target::ContentJellyfin => {
+                self.subpage = Some(Subpage::Jellyfin);
+                self.scroll = 0.;
+                let effects = self.jellyfin_prepare_entry();
+                if !self.preferences.reduced_motion {
+                    self.panel_started = Some(std::time::Instant::now());
+                }
+                if !effects.is_empty() {
+                    return effects;
+                }
+            }
+            Target::JellyfinDiscovered(index) => {
+                if let Some(info) = self.jellyfin_discovered.get(index).cloned() {
+                    self.jellyfin_server_input = info.server_url.clone();
+                    self.jellyfin_server = Some(info);
+                    return self.jellyfin_start_quick_connect(false);
+                }
+            }
+            Target::JellyfinRefreshServers => return self.jellyfin_start_discovery(),
+            Target::JellyfinPlayback => return self.cycle_jellyfin_playback(),
+            Target::JellyfinHomeRow(kind) => {
+                let enabled = kind.enabled(&self.preferences.jellyfin_home_rows);
+                kind.set_enabled(&mut self.preferences.jellyfin_home_rows, !enabled);
+                self.dirty = true;
+                let mut effects = vec![Effect::Save];
+                if self.jellyfin_generation > 0 || self.content_library_active {
+                    effects.extend(self.content_library_refresh(false));
+                }
+                return effects;
+            }
+            Target::JellyfinSignOut => {
+                if self.jellyfin_connected() {
+                    self.overlay = Some(Overlay::JellyfinSignOut);
+                    self.focus = Target::CancelDelete;
+                    self.pressed = None;
+                    self.pointer = false;
+                    self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                }
+            }
+            Target::JellyfinChangeServer => {
+                if self.jellyfin_connected() {
+                    self.overlay = Some(Overlay::JellyfinChangeServer);
+                    self.focus = Target::CancelDelete;
+                    self.pressed = None;
+                    self.pointer = false;
+                    self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                }
+            }
+            Target::JellyfinConnect => return self.jellyfin_connect(),
+            Target::JellyfinServer => {
+                self.open_keyboard(TextField::JellyfinServer);
+            }
+            Target::JellyfinUsername => {
+                self.open_keyboard(TextField::JellyfinUsername);
+            }
+            Target::JellyfinPassword => {
+                self.open_keyboard(TextField::JellyfinPassword);
+            }
+            Target::JellyfinUsePassword => return self.jellyfin_use_password(),
+            Target::JellyfinSignIn => return self.jellyfin_start_password_auth(false),
+            Target::JellyfinNewCode => return self.jellyfin_request_new_code(),
             Target::InputsMenu => {
                 self.overlay = Some(Overlay::Inputs);
                 self.focus = self
@@ -4968,12 +8636,11 @@ impl State {
                         if added && widget.kind() == HomeWidget::Weather {
                             self.widget_weather_mut(widget).invalidate_forecast();
                         }
-                        self.close_subpage();
-                        return if changed || added {
-                            vec![Effect::Save]
-                        } else {
-                            vec![]
-                        };
+                        let mut pending = self.close_subpage();
+                        if changed || added {
+                            pending.push(Effect::Save);
+                        }
+                        return pending;
                     }
                     Some(Subpage::WeatherStyle) => {
                         self.preferences.set_weather_widget_style(
@@ -5017,8 +8684,11 @@ impl State {
                             return vec![];
                         };
                         let changed = self.preferences.set_input_icon(&id, icon);
-                        self.close_subpage();
-                        return if changed { vec![Effect::Save] } else { vec![] };
+                        let mut pending = self.close_subpage();
+                        if changed {
+                            pending.push(Effect::Save);
+                        }
+                        return pending;
                     }
                     Some(Subpage::Input(id)) => {
                         self.preferences.input_modes.insert(
@@ -5083,14 +8753,16 @@ impl State {
                         | Subpage::ShortcutEdit { .. }
                         | Subpage::WebAccess
                         | Subpage::GuestWifi
-                        | Subpage::Attributions,
+                        | Subpage::Attributions
+                        | Subpage::Jellyfin,
                     ) => {
                         return vec![];
                     }
                     None => return vec![],
                 }
-                self.close_subpage();
-                return vec![Effect::Save];
+                let mut pending = self.close_subpage();
+                pending.push(Effect::Save);
+                return pending;
             }
             Target::MoveApp => {
                 if let Some(Overlay::Options { id, .. }) = &self.overlay
@@ -5195,8 +8867,48 @@ impl State {
                     vec![]
                 };
             }
-            Target::CancelDelete => return self.back(),
+            Target::CancelDelete => {
+                if matches!(self.overlay, Some(Overlay::JellyfinHttpConsent)) {
+                    return self.jellyfin_cancel_http_consent();
+                }
+                return self.back();
+            }
             Target::ConfirmDelete => {
+                if matches!(self.overlay, Some(Overlay::JellyfinHttpConsent)) {
+                    self.overlay = None;
+                    self.panel_started = None;
+                    self.pressed = None;
+                    self.jellyfin_error = None;
+                    let Some(next) = self.jellyfin_consent_next.take() else {
+                        return vec![];
+                    };
+                    return match next {
+                        JellyfinAfterValidate::QuickConnect => {
+                            self.jellyfin_start_quick_connect(true)
+                        }
+                        JellyfinAfterValidate::Password => self.jellyfin_start_password_auth(true),
+                    };
+                }
+                if matches!(
+                    self.overlay,
+                    Some(Overlay::JellyfinSignOut | Overlay::JellyfinChangeServer)
+                ) {
+                    if matches!(self.jellyfin_pending, Some(JellyfinPending::SignOut(_))) {
+                        return vec![];
+                    }
+                    let mode = if matches!(self.overlay, Some(Overlay::JellyfinSignOut)) {
+                        JellyfinSignOutMode::SignOut
+                    } else {
+                        JellyfinSignOutMode::ChangeServer
+                    };
+                    self.jellyfin_error = None;
+                    self.dirty = true;
+                    let generation = self.jellyfin_next_generation();
+                    self.jellyfin_pending = Some(JellyfinPending::SignOut(mode));
+                    return vec![Effect::Jellyfin(crate::jellyfin::Command::SignOut {
+                        generation,
+                    })];
+                }
                 if let Some(Overlay::MapperReset { index }) = self.overlay {
                     self.back();
                     if self.buttons.confirm_reset(index) {
@@ -5245,8 +8957,36 @@ impl State {
         if self.moving.take().is_some() {
             return vec![];
         }
+        if matches!(self.overlay, Some(Overlay::ContentDetails)) {
+            self.content_back();
+            return vec![];
+        }
+        if matches!(self.overlay, Some(Overlay::Discover)) {
+            self.discovery_back();
+            return vec![];
+        }
         if let Some(overlay) = self.overlay.take() {
             self.panel_started = None;
+            if matches!(overlay, Overlay::JellyfinHttpConsent) {
+                return self.jellyfin_cancel_http_consent();
+            }
+            if matches!(
+                overlay,
+                Overlay::JellyfinSignOut | Overlay::JellyfinChangeServer
+            ) {
+                if matches!(self.jellyfin_pending, Some(JellyfinPending::SignOut(_))) {
+                    self.overlay = Some(overlay);
+                    return vec![];
+                }
+                self.jellyfin_error = None;
+                self.focus = if matches!(overlay, Overlay::JellyfinSignOut) {
+                    Target::JellyfinSignOut
+                } else {
+                    Target::JellyfinChangeServer
+                };
+                self.pressed = None;
+                return vec![];
+            }
             if let Overlay::MapperReset { index } = overlay {
                 self.focus = Target::Choice(index);
                 self.pressed = None;
@@ -5359,6 +9099,9 @@ impl State {
             self.open(0);
             return vec![];
         }
+        if self.page == Page::Settings && self.subpage == Some(Subpage::Jellyfin) {
+            return self.jellyfin_back();
+        }
         if self.editing_mapper() && self.buttons.nested() {
             if self.buttons.model.as_ref().is_some_and(|m| !m.busy) {
                 return self.button_input(crate::button_mapper::back);
@@ -5366,8 +9109,7 @@ impl State {
             self.buttons.model = None;
         }
         if self.page == Page::Settings && self.subpage.is_some() {
-            self.close_subpage();
-            return vec![];
+            return self.close_subpage();
         }
         if self.page == Page::Settings && !matches!(self.focus, Target::Nav(_)) {
             self.focus = Target::Sidebar(self.section);

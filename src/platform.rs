@@ -285,6 +285,11 @@ pub enum Request {
     Refresh,
     RefreshInputs,
     Launch(String),
+    /// Launch for a content item with adapter-built parameters (validated object, <= 8 KiB).
+    LaunchContent {
+        app_id: String,
+        params: serde_json::Value,
+    },
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
@@ -316,6 +321,11 @@ pub enum Response {
         command: crate::recents::Command,
         result: Result<Option<Vec<crate::recents::Entry>>, String>,
     },
+}
+
+/// Adapter launch parameters stay bounded JSON objects across the worker boundary.
+fn valid_content_launch_params(params: &serde_json::Value) -> bool {
+    params.is_object() && params.to_string().len() <= 8192
 }
 
 pub struct Platform {
@@ -420,7 +430,7 @@ impl Platform {
             });
         }
         thread::spawn(move || {
-            let mut desktop_inventory = demo_inventory();
+            let mut desktop_inventory = desktop_inventory_with_test_apps(webos);
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut desktop_recents = if webos {
@@ -535,6 +545,32 @@ impl Platform {
                             }
                         });
                         Response::Uninstalled { id, result }
+                    }
+                    Request::LaunchContent { app_id, params } => {
+                        let result = if webos {
+                            if crate::scroll_preview::is_placeholder(&app_id) {
+                                Err("Scroll preview cards cannot be launched".into())
+                            } else if app_id.starts_with("luma.usb.") {
+                                usb::launch(&app_id)
+                            } else if !valid_app_id(&app_id) {
+                                Err("Invalid application identifier".into())
+                            } else if !valid_content_launch_params(&params) {
+                                Err("Invalid content launch parameters".into())
+                            } else {
+                                call(
+                                    "luna://com.webos.applicationManager/launch",
+                                    json!({"id": app_id, "params": params}),
+                                )
+                                .map(|_| ())
+                            }
+                        } else if !valid_app_id(&app_id) {
+                            Err("Invalid application identifier".into())
+                        } else if !valid_content_launch_params(&params) {
+                            Err("Invalid content launch parameters".into())
+                        } else {
+                            Ok(())
+                        };
+                        Response::Launched { id: app_id, result }
                     }
                     Request::Launch(id) => {
                         let result = if webos {
@@ -881,6 +917,62 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
+/// Desktop-only inventory fixture for scripted visual/regression captures. Gated
+/// behind `review-discovery` and never read by the TV inventory path.
+#[cfg(feature = "review-discovery")]
+fn desktop_inventory_with_test_apps(webos: bool) -> Inventory {
+    let mut inventory = demo_inventory();
+    if !webos && let Ok(raw) = std::env::var("LUMA_TEST_INSTALLED_APPS") {
+        apply_test_installed_apps(&mut inventory, &raw);
+    }
+    inventory
+}
+
+#[cfg(not(feature = "review-discovery"))]
+fn desktop_inventory_with_test_apps(_webos: bool) -> Inventory {
+    demo_inventory()
+}
+
+#[cfg(feature = "review-discovery")]
+fn apply_test_installed_apps(inventory: &mut Inventory, raw: &str) {
+    if raw.len() > 8192 {
+        return;
+    }
+    let mut apps = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in raw.split(',').take(64) {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (id, explicit_title) = match entry.split_once('=') {
+            Some((id, title)) => (id.trim(), Some(title.trim())),
+            None => (entry, None),
+        };
+        if !valid_app_id(id) || !seen.insert(id.to_owned()) {
+            continue;
+        }
+        let known = crate::discovery::playback::PLAYBACK_APPS
+            .iter()
+            .find(|app| app.app_id == id)
+            .map(|app| app.app_name);
+        let title: String = explicit_title
+            .filter(|title| !title.is_empty())
+            .or(known)
+            .unwrap_or(id)
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(120)
+            .collect();
+        let title = title.trim();
+        let title = if title.is_empty() { id } else { title };
+        apps.push(App::new(id, title));
+    }
+    if !apps.is_empty() {
+        inventory.apps = apps;
+    }
+}
+
 fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
@@ -1221,7 +1313,54 @@ fn title(value: Option<&str>, fallback: &str) -> String {
     }
 }
 
-pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
+fn breezyfin_launch_version(value: &Value) -> Option<u32> {
+    value
+        .as_u64()
+        .and_then(|version| u32::try_from(version).ok())
+}
+
+fn manifest_launch_version(manifest: &Value, expected_id: &str) -> Option<u32> {
+    if manifest.get("id").and_then(Value::as_str) != Some(expected_id) {
+        return None;
+    }
+    manifest
+        .get("breezyfinLaunchVersion")
+        .and_then(breezyfin_launch_version)
+}
+
+fn read_breezyfin_launch_version_via_helper(source: &app_artwork::Source) -> Result<bool, String> {
+    if !cfg!(feature = "webos") {
+        return Err("Installed app metadata is only read on TV builds".into());
+    }
+    let command = helper_command(
+        "read-app-meta",
+        &[serde_json::to_string(source).map_err(|e| e.to_string())?],
+    )?;
+    let envelope = call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        json!({"command": command}),
+    )?;
+    inventory_payload(&envelope, "breezyfinLaunchV1")?
+        .as_bool()
+        .ok_or_else(|| "Invalid installed metadata reply".into())
+}
+
+fn read_breezyfin_launch_version(source: &app_artwork::Source) -> Option<u32> {
+    if let Some(manifest) = app_artwork::local_manifest(source) {
+        return manifest_launch_version(&manifest, &source.id);
+    }
+    if runs_as_lg_home() {
+        return None;
+    }
+    read_breezyfin_launch_version_via_helper(source)
+        .ok()
+        .and_then(|exact_v1| exact_v1.then_some(1))
+}
+
+fn normalize_apps_with(
+    raw: &Value,
+    mut read_breezyfin_marker: impl FnMut(&app_artwork::Source) -> Option<u32>,
+) -> Result<Vec<App>, String> {
     let entries = raw
         .as_array()
         .filter(|a| a.len() <= 1000)
@@ -1257,11 +1396,22 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
             continue;
         }
         let mut app = App::new(id, &title(entry.get("title").and_then(Value::as_str), id));
-        app.icon = Some(app_artwork::Source::new(id, entry));
+        let source = app_artwork::Source::new(id, entry);
+        if id == crate::discovery::playback::BREEZYFIN_APP_ID {
+            app.breezyfin_launch_version = match entry.get("breezyfinLaunchVersion") {
+                Some(value) => breezyfin_launch_version(value),
+                None => read_breezyfin_marker(&source),
+            };
+        }
+        app.icon = Some(source);
         apps.push(app);
     }
     apps.sort_by_key(|a| a.title.to_lowercase());
     Ok(apps)
+}
+
+pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
+    normalize_apps_with(raw, read_breezyfin_launch_version)
 }
 
 pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
@@ -1577,6 +1727,193 @@ mod home_identity_tests {
     fn both_home_variants_are_hidden_from_application_inventory() {
         let raw = json!([{"id":HOME_ID,"title":"Home","visible":true}, {"id":FULL_HOME_ID,"title":"Home","visible":true}]);
         assert!(normalize_apps(&raw).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod content_launch_param_tests {
+    use super::*;
+
+    #[test]
+    fn content_launch_parameters_must_be_a_bounded_object() {
+        assert!(!valid_content_launch_params(&serde_json::Value::Null));
+        assert!(!valid_content_launch_params(&json!([])));
+        assert!(!valid_content_launch_params(&json!("id")));
+        assert!(valid_content_launch_params(&json!({})));
+        assert!(valid_content_launch_params(
+            &json!({"itemId": "movie-1", "play": true})
+        ));
+        let oversized = json!({"contentTarget": "x".repeat(8200)});
+        assert!(!valid_content_launch_params(&oversized));
+    }
+}
+
+#[cfg(test)]
+mod breezyfin_inventory_tests {
+    use super::*;
+
+    const BREEZYFIN: &str = "com.breezyfin.app";
+
+    #[test]
+    fn breezyfin_top_level_marker_accepts_only_exact_integer_one() {
+        let apps = normalize_apps(&json!([
+            {"id": BREEZYFIN, "title": "Breezyfin", "breezyfinLaunchVersion": 1}
+        ]))
+        .unwrap();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].breezyfin_launch_version, Some(1));
+        for marker in [
+            json!(2),
+            json!("1"),
+            json!(1.0),
+            json!(true),
+            json!(null),
+            json!([1]),
+        ] {
+            let apps = normalize_apps(&json!([
+                {"id": BREEZYFIN, "title": "Breezyfin", "breezyfinLaunchVersion": marker}
+            ]))
+            .unwrap();
+            assert_ne!(
+                apps[0].breezyfin_launch_version,
+                Some(1),
+                "marker {marker} must not enable item launch"
+            );
+        }
+    }
+
+    #[test]
+    fn breezyfin_missing_top_level_marker_reads_manifest_only_for_breezyfin() {
+        let mut inspected = None;
+        let apps = normalize_apps_with(
+            &json!([{"id": BREEZYFIN, "title": "Breezyfin"}]),
+            |source| {
+                inspected = Some(source.id.clone());
+                Some(1)
+            },
+        )
+        .unwrap();
+        assert_eq!(inspected.as_deref(), Some(BREEZYFIN));
+        assert_eq!(apps[0].breezyfin_launch_version, Some(1));
+
+        // A present invalid marker must not be overridden by a manifest read.
+        let apps = normalize_apps_with(
+            &json!([{"id": BREEZYFIN, "title": "Breezyfin", "breezyfinLaunchVersion": 2}]),
+            |_| panic!("manifest must not be read when the top-level marker is present"),
+        )
+        .unwrap();
+        assert_eq!(apps[0].breezyfin_launch_version, Some(2));
+
+        // Normal apps never read Breezyfin metadata.
+        let apps = normalize_apps_with(&json!([{"id": "netflix", "title": "Netflix"}]), |_| {
+            panic!("normal apps must not inspect Breezyfin metadata")
+        })
+        .unwrap();
+        assert_eq!(apps[0].breezyfin_launch_version, None);
+    }
+
+    #[test]
+    fn breezyfin_manifest_marker_requires_matching_id_and_number_one() {
+        assert_eq!(
+            manifest_launch_version(
+                &json!({"id": BREEZYFIN, "breezyfinLaunchVersion": 1}),
+                BREEZYFIN
+            ),
+            Some(1)
+        );
+        for (manifest, id) in [
+            (
+                json!({"id": "other.app", "breezyfinLaunchVersion": 1}),
+                BREEZYFIN,
+            ),
+            (
+                json!({"id": BREEZYFIN, "breezyfinLaunchVersion": "1"}),
+                BREEZYFIN,
+            ),
+            (
+                json!({"id": BREEZYFIN, "breezyfinLaunchVersion": 1.0}),
+                BREEZYFIN,
+            ),
+            (json!({"id": BREEZYFIN}), BREEZYFIN),
+            (
+                json!({"id": BREEZYFIN, "breezyfinLaunchVersion": 1}),
+                "other.app",
+            ),
+        ] {
+            assert_eq!(manifest_launch_version(&manifest, id), None);
+        }
+        assert_eq!(
+            manifest_launch_version(
+                &json!({"id": BREEZYFIN, "breezyfinLaunchVersion": 2}),
+                BREEZYFIN
+            ),
+            Some(2)
+        );
+    }
+}
+
+#[cfg(all(test, feature = "review-discovery"))]
+mod test_installed_apps_tests {
+    use super::*;
+
+    #[test]
+    fn parses_safe_entries_known_titles_and_ignores_invalid_input() {
+        let mut inventory = demo_inventory();
+        let original = inventory.apps.clone();
+        apply_test_installed_apps(
+            &mut inventory,
+            "org.litefin.app,com.ocenfin.app=OcenFin, bad id,,netflix=Netflix",
+        );
+        let apps: Vec<_> = inventory
+            .apps
+            .iter()
+            .map(|app| (app.id.as_str(), app.title.as_str()))
+            .collect();
+        assert_eq!(
+            apps,
+            vec![
+                ("org.litefin.app", "Litefin"),
+                ("com.ocenfin.app", "OcenFin"),
+                ("netflix", "Netflix"),
+            ]
+        );
+
+        for raw in ["", "  ,, ", "bad id", "=NoId", "bad id,com.webos.x y"] {
+            let mut inventory = demo_inventory();
+            let before: Vec<_> = inventory.apps.iter().map(|app| app.id.clone()).collect();
+            apply_test_installed_apps(&mut inventory, raw);
+            let after: Vec<_> = inventory.apps.iter().map(|app| app.id.clone()).collect();
+            assert_eq!(
+                after, before,
+                "invalid fixture {raw:?} must keep demo inventory"
+            );
+        }
+
+        let mut inventory = demo_inventory();
+        apply_test_installed_apps(&mut inventory, "netflix=First,netflix=Second");
+        let apps: Vec<_> = inventory
+            .apps
+            .iter()
+            .map(|app| (app.id.as_str(), app.title.as_str()))
+            .collect();
+        assert_eq!(apps, vec![("netflix", "First")]);
+
+        let mut inventory = demo_inventory();
+        apply_test_installed_apps(&mut inventory, &"x".repeat(8193));
+        assert_eq!(inventory.apps.len(), original.len());
+    }
+
+    #[test]
+    fn covers_all_eight_compatible_jellyfin_playback_clients() {
+        let mut inventory = demo_inventory();
+        apply_test_installed_apps(
+            &mut inventory,
+            "org.litefin.app,com.breezyfin.app,org.jellyfin.webos,nl.timsas.jellyfin.multiuser,\
+             org.moonfin.webos,com.sostk.nativejelly,com.ocenfin.app,app.pelagica.pelagica",
+        );
+        let installed: Vec<_> = inventory.apps.iter().map(|app| app.id.clone()).collect();
+        let compatible = crate::discovery::playback::compatible_jellyfin_apps(&installed, true);
+        assert_eq!(compatible.len(), 8);
     }
 }
 

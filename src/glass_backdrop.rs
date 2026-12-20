@@ -20,6 +20,12 @@ pub fn prepare(image: DynamicImage) -> RgbaImage {
     atlas
 }
 
+/// Builds the same atlas from an already-decoded RGBA image without decoding twice.
+#[allow(dead_code)] // Used by the app renderer; the offline asset bin only calls prepare().
+pub fn prepare_rgba(image: &RgbaImage) -> RgbaImage {
+    prepare(DynamicImage::ImageRgba8(image.clone()))
+}
+
 pub fn load(path: &Path) -> Result<RgbaImage, String> {
     let mut reader = image::ImageReader::open(path).map_err(|error| error.to_string())?;
     let mut limits = image::Limits::default();
@@ -58,6 +64,17 @@ mod tests {
         assert_eq!(
             image::load_from_memory(bytes.get_ref()).unwrap().to_rgba8(),
             atlas
+        );
+    }
+
+    #[test]
+    fn rgba_prepare_matches_dynamic_image_prepare() {
+        let source = image::RgbaImage::from_fn(64, 36, |x, y| {
+            image::Rgba([(x * 4) as u8, (y * 7) as u8, ((x + y) * 2) as u8, 255])
+        });
+        assert_eq!(
+            prepare(DynamicImage::ImageRgba8(source.clone())),
+            prepare_rgba(&source)
         );
     }
 

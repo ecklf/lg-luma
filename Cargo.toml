@@ -15,6 +15,8 @@ resolver = "3"
 [features]
 default = ["fast-preview"]
 webos = ["dep:libc", "luma-tv-helper/webos"]
+# Labeled review builds include mock Jellyfin Status/Home rows for TV demos. Not for release.
+review-discovery = []
 # Encodes the companion page's live preview with jpeg-encoder, about 2.4x faster on the TV
 # (87 instead of 210 ms per 1024x576 frame). Without it, image's own encoder is used.
 fast-preview = ["dep:jpeg-encoder"]

@@ -572,8 +572,14 @@ fn scrolled_backgrounds_cannot_capture_upload_or_sidebar_pointer_hits() {
         Some(Target::UploadWallpaper)
     );
     assert_eq!(state.hit_test(&gallery, 1000., 200.), None);
+    let background_sidebar = gallery
+        .iter()
+        .find(|control| control.target == Target::Sidebar(1))
+        .unwrap()
+        .rect
+        .center();
     assert_eq!(
-        state.hit_test(&gallery, 300., 532.),
+        state.hit_test(&gallery, background_sidebar.0, background_sidebar.1),
         Some(Target::Sidebar(1))
     );
     assert_eq!(

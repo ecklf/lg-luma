@@ -11,6 +11,7 @@ mod bundle;
 mod companion;
 mod damage;
 mod diagnostics;
+mod discovery;
 mod egl_damage;
 mod feedback;
 mod font;
@@ -22,6 +23,7 @@ mod helper_lifecycle;
 mod i18n;
 #[path = "input-refresh.rs"]
 mod input_refresh;
+mod jellyfin;
 mod keyboard_devices;
 #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
 mod luna;
@@ -98,6 +100,7 @@ struct Options {
     diagnostics: Option<PathBuf>,
     profile_frames: Option<usize>,
     weather_test_server: Option<String>,
+    jellyfin_test_server: Option<String>,
     test_extra_apps: usize,
     test_update_version: Option<String>,
 }
@@ -151,6 +154,9 @@ impl Options {
                     "\n  --test-extra-apps N  Explicit scroll preview with up to 300 non-launchable extra cards; separate preferences"
                 );
                 println!(
+                    "  --jellyfin-test-server URL  Desktop-only loopback Jellyfin server for auth testing"
+                );
+                println!(
                     "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION"
                 );
                 println!(
@@ -172,6 +178,7 @@ impl Options {
                 "--dump-state" => result.dump = Some(value.into()),
                 "--diagnostics" => result.diagnostics = Some(value.into()),
                 "--weather-test-server" => result.weather_test_server = Some(value),
+                "--jellyfin-test-server" => result.jellyfin_test_server = Some(value),
                 "--market-test-server" => result.market_test_server = Some(value),
                 "--test-update-version" => result.test_update_version = Some(value),
                 "--test-extra-apps" => {
@@ -399,6 +406,40 @@ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Requ
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn launch_content_app(
+    state: &mut State,
+    webos: bool,
+    app_id: String,
+    params: serde_json::Value,
+    send: impl FnOnce(Request),
+) {
+    if scroll_preview::is_placeholder(&app_id) {
+        state.notify(state.preferences.language.t("scrollTestOnly"));
+        return;
+    }
+    if state.launching {
+        return;
+    }
+    if webos {
+        state.launching = true;
+        send(Request::LaunchContent { app_id, params });
+    } else {
+        let title = state
+            .inventory
+            .apps
+            .iter()
+            .find(|a| a.id == app_id)
+            .map_or(app_id.as_str(), |app| app.title.as_str());
+        state.notify(
+            state
+                .preferences
+                .language
+                .format("desktopPreview", &[("app", title)]),
+        );
+    }
+}
+
 fn dispatch_buttons(state: &mut State, platform: &Platform, paired: bool) {
     let session = if paired {
         &mut state.web_buttons
@@ -471,11 +512,14 @@ struct EffectServices<'a> {
     wallpapers: &'a mut wallpapers::Service,
     webhook: &'a webhook::Service,
     updates: &'a update::Worker,
+    jellyfin: &'a jellyfin::Service,
 }
 
 impl EffectServices<'_> {
     fn apply(&self, effects: impl IntoIterator<Item = Effect>, state: &mut State) -> bool {
-        for effect in effects {
+        let mut queued = state.take_deferred_effects();
+        queued.extend(effects);
+        for effect in queued {
             match effect {
                 Effect::Save => {
                     if let Err(error) = storage::save(self.preferences, &state.preferences) {
@@ -493,6 +537,11 @@ impl EffectServices<'_> {
                 }
                 Effect::Launch(id) => {
                     launch_app(state, self.platform.webos, id, |request| {
+                        self.platform.send(request)
+                    });
+                }
+                Effect::LaunchContent { app_id, params } => {
+                    launch_content_app(state, self.platform.webos, app_id, params, |request| {
                         self.platform.send(request)
                     });
                 }
@@ -516,6 +565,7 @@ impl EffectServices<'_> {
                     });
                 }
                 Effect::Weather(command) => self.weather.send(command),
+                Effect::Jellyfin(command) => self.jellyfin.send(command),
                 Effect::ButtonMapper(paired) => dispatch_buttons(state, self.platform, paired),
                 Effect::Shortcut(button) => {
                     if self
@@ -549,6 +599,24 @@ fn script(
         }
         "settings" => {
             state.open(2);
+            vec![]
+        }
+        "discover" => {
+            if !crate::discovery::home::discovery_allowed(crate::discovery::home::mock_enabled()) {
+                return Err("Discovery review mock is disabled in this build".into());
+            }
+            state.set_discovery_scenario(crate::discovery::Scenario::Ready);
+            state.open_discovery();
+            vec![]
+        }
+        action if action.starts_with("discover:") => {
+            if !crate::discovery::home::discovery_allowed(crate::discovery::home::mock_enabled()) {
+                return Err("Discovery review mock is disabled in this build".into());
+            }
+            let scenario = crate::discovery::Scenario::parse(&action[9..])
+                .ok_or_else(|| format!("Unknown discovery scenario: {action}"))?;
+            state.set_discovery_scenario(scenario);
+            state.open_discovery();
             vec![]
         }
         "up" => state.direction(Direction::Up, controls),
@@ -588,6 +656,8 @@ fn script(
         "await-upload" => vec![],
         "await-tile-editor" => vec![],
         "await-web-pairing" => vec![],
+        "jellyfin-token-rejected" => state.jellyfin_token_rejected(),
+        "await-jellyfin" => vec![],
         _ => return Err(format!("Unknown scripted action: {action}")),
     })
 }
@@ -599,9 +669,45 @@ fn main() {
     }
 }
 
-fn compose(state: &mut State, assets: &view::Assets, now: OffsetDateTime) -> view::Scene {
+fn sync_home_background(state: &mut State, renderer: &mut renderer::Renderer, now: Instant) {
+    let readiness = if let Some(path) = state.home_backdrop_target_path() {
+        let path = path.to_owned();
+        renderer.request_cached_image(&path);
+        match renderer.image_state(&path) {
+            renderer::ImageState::Ready | renderer::ImageState::NonAsync => {
+                state::HomeBackdropReadiness::Ready
+            }
+            renderer::ImageState::Pending => state::HomeBackdropReadiness::Pending,
+            renderer::ImageState::Failed => state::HomeBackdropReadiness::Failed,
+        }
+    } else {
+        state::HomeBackdropReadiness::Ready
+    };
+    state.sync_home_background_with(now, readiness);
+}
+
+fn compose_with_renderer(
+    state: &mut State,
+    assets: &view::Assets,
+    renderer: &mut renderer::Renderer,
+    now: OffsetDateTime,
+) -> view::Scene {
+    sync_home_background(state, renderer, Instant::now());
     let scene = view::scene(state, assets, now);
     if !state.pointer && state.overlay.is_none() && state.reveal_focus(&scene.controls) {
+        sync_home_background(state, renderer, Instant::now());
+        view::scene(state, assets, now)
+    } else {
+        scene
+    }
+}
+
+#[cfg(test)]
+fn compose(state: &mut State, assets: &view::Assets, now: OffsetDateTime) -> view::Scene {
+    state.sync_home_background_at(Instant::now());
+    let scene = view::scene(state, assets, now);
+    if !state.pointer && state.overlay.is_none() && state.reveal_focus(&scene.controls) {
+        state.sync_home_background_at(Instant::now());
         view::scene(state, assets, now)
     } else {
         scene
@@ -672,6 +778,36 @@ fn web_inputs(state: &State) -> Vec<web_settings::WebInput> {
             auto_icon: view::input_icon(input, preferences.input_name(input)).to_owned(),
         })
         .collect()
+}
+
+/// Jellyfin Content status for the paired page; preferences hold no tokens, account IDs or cache.
+fn web_content(state: &State) -> web_settings::Content {
+    web_content_with(state, crate::discovery::home::mock_enabled())
+}
+
+fn web_content_with(state: &State, mock: bool) -> web_settings::Content {
+    let status = match state.jellyfin_status_with(mock) {
+        state::JellyfinStatus::Connected => web_settings::ContentStatus::Connected,
+        state::JellyfinStatus::NotConnected => web_settings::ContentStatus::NotConnected,
+        state::JellyfinStatus::SessionExpired => web_settings::ContentStatus::SessionExpired,
+    };
+    web_settings::Content {
+        status,
+        server_name: state.jellyfin_server_name(),
+        account_name: state.jellyfin_account_name_with(mock),
+        playback_app: state.preferences.jellyfin_playback_app.clone(),
+        playback_missing: state.jellyfin_playback_missing_with(mock),
+        playback_apps: state
+            .jellyfin_playback_apps_with(mock)
+            .into_iter()
+            .map(|app| web_settings::ContentApp {
+                id: app.app_id.to_owned(),
+                name: app.app_name.to_owned(),
+                handoff: app.handoff,
+            })
+            .collect(),
+        home_rows: state.preferences.jellyfin_home_rows,
+    }
 }
 
 /// One sheet of app tiles for the companion page, drawn only when its tiles changed.
@@ -1194,6 +1330,25 @@ fn run() -> Result<(), String> {
         preload::set_image_cache(directory.join("image-cache"));
     }
     let mut state = State::new(initial_preferences);
+    if webos && options.jellyfin_test_server.is_some() {
+        return Err("Jellyfin test servers are only available in desktop builds".into());
+    }
+    let jellyfin_client =
+        jellyfin::Client::new(&preferences_path, options.jellyfin_test_server.as_deref())
+            .map_err(|error| format!("Luma Jellyfin client: {error}"))?;
+    let jellyfin_service = if options.jellyfin_test_server.is_some() {
+        jellyfin::Service::with_config(
+            jellyfin_client,
+            &preferences_path,
+            jellyfin::ServiceConfig {
+                quick_connect_poll_initial: Duration::from_millis(25),
+                quick_connect_poll_backoff: Duration::from_millis(100),
+                quick_connect_max_duration: Duration::from_secs(30),
+            },
+        )
+    } else {
+        jellyfin::Service::new(jellyfin_client, &preferences_path)
+    };
     let keyboard_devices = keyboard_devices::Devices::new(webos);
     if let Some(version) = &options.test_update_version {
         eprintln!(
@@ -1271,8 +1426,11 @@ fn run() -> Result<(), String> {
         wallpapers: &mut wallpaper_service,
         webhook: &webhook_service,
         updates: &updates,
+        jellyfin: &jellyfin_service,
     };
-    services.apply([Effect::Refresh], &mut state);
+    let mut initial_effects = vec![Effect::Refresh];
+    initial_effects.extend(state.jellyfin_startup_restore());
+    services.apply(initial_effects, &mut state);
     let mut tv_clock_refresh = TvClockRefresh::default();
     if tv_clock_refresh.request(
         webos && state.preferences.clock_hour_24.is_none(),
@@ -1596,12 +1754,15 @@ fn run() -> Result<(), String> {
         && options.profile_frames.is_none()
         && options.weather_test_server.is_none()
         && options.market_test_server.is_none();
-    let mut scene = compose(
+    let mut scene = compose_with_renderer(
         &mut state,
         &assets,
+        &mut renderer,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
     let mut sleep_at: Option<(Instant, web_access::Grant)> = None;
+    let mut web_signouts: Vec<(u64, std::sync::mpsc::Sender<web_access::ContentReply>)> =
+        Vec::new();
     let mut lua_widgets = widgets::Scheduler::default();
     while running {
         let frame_started = Instant::now();
@@ -1619,13 +1780,11 @@ fn run() -> Result<(), String> {
             state.dirty = true;
         }
         state.tick();
-        if let Some(effect) = state
+        let due = state
             .tv_input_due()
             .or_else(|| state.button_mapper_due())
-            .or_else(|| state.shortcut_due())
-        {
-            running &= services.apply([effect], &mut state);
-        }
+            .or_else(|| state.shortcut_due());
+        running &= services.apply(due, &mut state);
         services
             .wallpapers
             .set_active(wallpaper_upload_active(&state, webos, focused, visible));
@@ -1716,6 +1875,37 @@ fn run() -> Result<(), String> {
         if let Some(devices) = web_access_service.changed_devices() {
             state.update_web_devices(devices);
         }
+        // Apply worker auth/session changes before syncing Content so the paired page
+        // sees the new state and revision in the same frame; bounded web replies wait on this.
+        while let Ok(event) = jellyfin_service.receiver.try_recv() {
+            let outcome = match &event {
+                jellyfin::Event::SignedOut { generation, .. } => {
+                    Some((*generation, web_access::ContentReply::Updated))
+                }
+                jellyfin::Event::SignOutFailed { generation, .. } => {
+                    Some((*generation, web_access::ContentReply::SignOutFailed))
+                }
+                _ => None,
+            };
+            let pending = state.jellyfin_event(event);
+            running &= services.apply(pending, &mut state);
+            if let Some((generation, reply)) = outcome
+                && generation == state.jellyfin_generation()
+            {
+                web_access_service.content_synced(&web_content(&state));
+                let mut remaining = Vec::new();
+                for (waiting, sender) in web_signouts.drain(..) {
+                    if waiting <= generation {
+                        let _ = sender.send(reply);
+                    } else {
+                        remaining.push((waiting, sender));
+                    }
+                }
+                web_signouts = remaining;
+            } else {
+                web_access_service.content_synced(&web_content(&state));
+            }
+        }
         web_access_service.sync(
             state.preferences.web_access,
             focused && visible && matches!(state.overlay, Some(Overlay::WebAccessPair)),
@@ -1744,6 +1934,7 @@ fn run() -> Result<(), String> {
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
                 tv_remote: state.tv_remote,
+                content: web_content(&state),
                 tv_remote_error: tv_remote_service.diagnostic(),
             },
         );
@@ -1869,7 +2060,7 @@ fn run() -> Result<(), String> {
                         continue;
                     }
                     if state.dirty {
-                        scene = compose(&mut state, &assets, now);
+                        scene = compose_with_renderer(&mut state, &assets, &mut renderer, now);
                     }
                     let before = Route::capture(&state);
                     let (pending, cue) = match input {
@@ -1946,6 +2137,67 @@ fn run() -> Result<(), String> {
                 }
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
+                    running &= services.apply(pending, &mut state);
+                }
+                web_access::Event::JellyfinPlayback {
+                    app_id,
+                    expected,
+                    reply,
+                } => {
+                    let current = web_content(&state);
+                    if current != expected {
+                        web_access_service.content_synced(&current);
+                        let _ = reply.send(web_access::ContentReply::Conflict);
+                    } else if current.status != web_settings::ContentStatus::Connected {
+                        web_access_service.content_synced(&current);
+                        let _ = reply.send(web_access::ContentReply::Unavailable);
+                    } else {
+                        let pending = state.apply_web_jellyfin_playback(&app_id);
+                        running &= services.apply(pending, &mut state);
+                        let updated = web_content(&state);
+                        web_access_service.content_synced(&updated);
+                        let _ = reply.send(web_access::ContentReply::Updated);
+                    }
+                }
+                web_access::Event::JellyfinHomeRows {
+                    rows,
+                    expected,
+                    reply,
+                } => {
+                    let current = web_content(&state);
+                    if current != expected {
+                        web_access_service.content_synced(&current);
+                        let _ = reply.send(web_access::ContentReply::Conflict);
+                    } else if current.status != web_settings::ContentStatus::Connected {
+                        web_access_service.content_synced(&current);
+                        let _ = reply.send(web_access::ContentReply::Unavailable);
+                    } else {
+                        let pending = state.apply_web_jellyfin_home_rows(rows);
+                        running &= services.apply(pending, &mut state);
+                        let updated = web_content(&state);
+                        web_access_service.content_synced(&updated);
+                        let _ = reply.send(web_access::ContentReply::Updated);
+                    }
+                }
+                web_access::Event::JellyfinSignOut { reply } => {
+                    let pending = state.apply_web_jellyfin_sign_out();
+                    let generation = pending.iter().find_map(|effect| match effect {
+                        Effect::Jellyfin(jellyfin::Command::SignOut { generation }) => {
+                            Some(*generation)
+                        }
+                        _ => None,
+                    });
+                    let waiting = generation.or_else(|| {
+                        state
+                            .jellyfin_signout_pending()
+                            .then(|| state.jellyfin_generation())
+                    });
+                    if let Some(generation) = waiting {
+                        web_signouts.push((generation, reply));
+                    } else {
+                        web_access_service.content_synced(&web_content(&state));
+                        let _ = reply.send(web_access::ContentReply::Updated);
+                    }
                     running &= services.apply(pending, &mut state);
                 }
                 web_access::Event::Lua(edit, reply) => {
@@ -2193,7 +2445,7 @@ fn run() -> Result<(), String> {
             state.hardware_keyboard_connected = connected;
         }
         if state.dirty {
-            scene = compose(&mut state, &assets, now);
+            scene = compose_with_renderer(&mut state, &assets, &mut renderer, now);
         }
         text_input_session.sync(
             &video,
@@ -2310,7 +2562,13 @@ fn run() -> Result<(), String> {
             }
             let before_input = Route::capture(&state);
             let mut cue = None;
-            if webos && !controller_input && text_input::physical_key(&mut state, &event) {
+            let native_panel_open = webos
+                && text_input_session.mode == text_input::Mode::Panel
+                && video.text_input().is_active();
+            if webos
+                && !controller_input
+                && text_input::physical_key_with_panel(&mut state, &event, native_panel_open)
+            {
                 text_input_session.sync(&video, text_input::Mode::Physical, webos);
             }
             match event {
@@ -2760,7 +3018,7 @@ fn run() -> Result<(), String> {
             }
             // SDL may deliver several navigation events in a single poll.
             if state.dirty {
-                scene = compose(&mut state, &assets, now);
+                scene = compose_with_renderer(&mut state, &assets, &mut renderer, now);
             }
         }
         if back_button.held(Instant::now()) {
@@ -2813,6 +3071,7 @@ fn run() -> Result<(), String> {
                     || (action == "await-web-pairing"
                         && matches!(state.overlay, Some(Overlay::WebAccessPair))
                         && state.web_access_pairing.is_none())
+                    || (action == "await-jellyfin" && state.jellyfin_busy())
             })
             && let Some(action) = options.script.pop_front()
         {
@@ -2891,6 +3150,10 @@ fn run() -> Result<(), String> {
             text_input::Mode::for_state(&state, focused, visible),
             webos,
         );
+        let async_images_ready = visible && renderer.poll_async_images();
+        if async_images_ready {
+            state.dirty = true;
+        }
         let final_frame = options.frames.is_some_and(|limit| frame + 1 >= limit)
             || (visible
                 && options
@@ -2898,7 +3161,7 @@ fn run() -> Result<(), String> {
                     .is_some_and(|limit| presented + 1 >= limit));
         if ((state.dirty || options.profile_frames.is_some()) && visible) || final_frame {
             let compose_started = Instant::now();
-            scene = compose(&mut state, &assets, now);
+            scene = compose_with_renderer(&mut state, &assets, &mut renderer, now);
             let compose_ms = compose_started.elapsed().as_secs_f64() * 1000.;
             let (width, height) = window.drawable_size();
             if width > 0 && height > 0 {
@@ -2906,7 +3169,7 @@ fn run() -> Result<(), String> {
                     captured = Some(renderer.capture(&scene.draw, path)?);
                 }
                 let damage = partial.as_ref().and_then(|partial| {
-                    if last_drawable != Some(Size::new(width, height)) {
+                    if last_drawable != Some(Size::new(width, height)) || async_images_ready {
                         damage_tracker.reset();
                     }
                     let clip_padding = 2. * (1920. / width as f32).max(1080. / height as f32);
@@ -3208,8 +3471,11 @@ fn run() -> Result<(), String> {
             || back_button.press.is_some()
             || options.frames.is_some()
             || assets.artwork.pending()
+            || renderer.has_pending_async_images()
         {
             8
+        } else if let Some(wait) = state.home_backdrop_preview_wait() {
+            u32::try_from(wait.as_millis()).unwrap_or(50).clamp(8, 80)
         } else if !decoded_icons.is_empty()
             || drawer_artwork.is_some()
             || !drawer_vectors.is_empty()
@@ -3230,13 +3496,26 @@ fn run() -> Result<(), String> {
         return Err("Frame budget ended before the input script completed".into());
     }
     if let Some(path) = options.dump {
+        let ui_text: Vec<String> = (if partial.is_some() {
+            damage_tracker.previous()
+        } else {
+            &scene.draw
+        })
+        .iter()
+        .filter_map(|draw| match draw {
+            renderer::Draw::Text(value, ..) => Some(value),
+            _ => None,
+        })
+        .map(|value| state.jellyfin_redact_text(value))
+        .collect();
         let state = serde_json::json!({ "page": state.page, "focus": state.focus,
-            "preferences": state.preferences, "apps": state.apps().iter().map(|a| &a.id).collect::<Vec<_>>(),
+            "preferences": state.preferences.redacted_dump(), "apps": state.apps().iter().map(|a| &a.id).collect::<Vec<_>>(),
             "update_status": state.update_status, "available_update": state.available_update,
-            "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
+            "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "apps_grid_top": state.apps_grid_top(), "home_row_starts": state.home_row_starts, "jellyfin_status": state.jellyfin_status(), "jellyfin_rows": state.home_rows().iter().map(|row| row.kind.title()).collect::<Vec<_>>(), "content_library_active": state.content_library_active, "content_rows": (0..3).map(|index| state.home_rows().get(index).map(|row| row.items.len()).unwrap_or(0)).collect::<Vec<_>>(), "content_row_counts": (0..3).map(|index| state.content_row_items_len(index)).collect::<Vec<_>>(), "content_row_loading": (0..3).map(|index| state.content_row_loading(index)).collect::<Vec<_>>(), "content_row_errors": (0..3).map(|index| state.content_row_error(index)).collect::<Vec<_>>(), "content_row_totals": (0..3).map(|index| state.content_row_total(index)).collect::<Vec<_>>(), "content_detail": state.content_detail.as_ref().map(|detail| serde_json::json!({"row": detail.row, "item_id": detail.item_id})), "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
             "inventory": state.inventory.apps,
             "recents": state.recents.entries, "recents_pending": state.recents.pending, "recents_error": state.recents.error, "recents_visibility": state.recents.visibility,
-            "ui_text": (if partial.is_some() { damage_tracker.previous() } else { &scene.draw }).iter().filter_map(|draw| match draw { renderer::Draw::Text(value, ..) => Some(value), _ => None }).collect::<Vec<_>>() });
+            "discovery": state.discovery, "discovery_launch": state.discovery.launcher.last(),
+            "ui_text": ui_text });
         std::fs::write(
             path,
             serde_json::to_vec_pretty(&state).map_err(|e| e.to_string())?,

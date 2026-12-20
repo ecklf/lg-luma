@@ -2177,3 +2177,139 @@ fn shortcut_legacy_restores_interrupted_moves_without_diagnostic_writes() {
         assert_eq!(action("diagnose"), "both");
     }
 }
+
+#[test]
+fn breezyfin_manifest_marker_requires_exact_number_one_and_matching_id() {
+    let f = Fixture::new();
+    let dir = "/media/developer/apps/usr/palm/applications/com.breezyfin.app";
+    let source = |directory: Option<&str>| files::IconSource {
+        id: BREEZYFIN_APP_ID.into(),
+        directory: directory.map(str::to_owned),
+        large_icon: None,
+        icon: None,
+    };
+    f.put_json(
+        &format!("{dir}/appinfo.json"),
+        json!({"id": BREEZYFIN_APP_ID, "breezyfinLaunchVersion": 1}),
+    );
+    let reply = files::read_breezyfin_launch_v1(&f, &source(Some(dir))).unwrap();
+    assert_eq!(
+        reply,
+        json!({"returnValue": true, "breezyfinLaunchV1": true})
+    );
+
+    for marker in [
+        json!(2),
+        json!("1"),
+        json!(1.0),
+        json!(true),
+        json!(null),
+        json!([1]),
+    ] {
+        f.put_json(
+            &format!("{dir}/appinfo.json"),
+            json!({"id": BREEZYFIN_APP_ID, "breezyfinLaunchVersion": marker}),
+        );
+        assert_eq!(
+            files::read_breezyfin_launch_v1(&f, &source(Some(dir))).unwrap()["breezyfinLaunchV1"],
+            json!(false),
+            "marker {marker} must not enable item launch"
+        );
+    }
+    f.put_json(
+        &format!("{dir}/appinfo.json"),
+        json!({"id": BREEZYFIN_APP_ID}),
+    );
+    assert_eq!(
+        files::read_breezyfin_launch_v1(&f, &source(Some(dir))).unwrap()["breezyfinLaunchV1"],
+        json!(false)
+    );
+    f.put_json(
+        &format!("{dir}/appinfo.json"),
+        json!({"id": "com.example.other", "breezyfinLaunchVersion": 1}),
+    );
+    assert_eq!(
+        files::read_breezyfin_launch_v1(&f, &source(Some(dir))).unwrap()["breezyfinLaunchV1"],
+        json!(false),
+        "a mismatched manifest id must not select the marker"
+    );
+
+    // Standard app roots work without an explicit directory hint.
+    let root_dir = "/usr/palm/applications/com.breezyfin.app";
+    f.put_json(
+        &format!("{root_dir}/appinfo.json"),
+        json!({"id": BREEZYFIN_APP_ID, "breezyfinLaunchVersion": 1}),
+    );
+    assert_eq!(
+        files::read_breezyfin_launch_v1(&f, &source(None)).unwrap()["breezyfinLaunchV1"],
+        json!(true)
+    );
+
+    // Only the Breezyfin app ID and validated roots are eligible.
+    assert!(
+        files::read_breezyfin_launch_v1(
+            &f,
+            &files::IconSource {
+                id: "com.example.other".into(),
+                directory: None,
+                large_icon: None,
+                icon: None,
+            }
+        )
+        .is_err()
+    );
+    let outside = "/etc/com.breezyfin.app";
+    f.put_json(
+        &format!("{outside}/appinfo.json"),
+        json!({"id": BREEZYFIN_APP_ID, "breezyfinLaunchVersion": 1}),
+    );
+    assert_eq!(
+        files::read_breezyfin_launch_v1(&f, &source(Some(outside))).unwrap()["breezyfinLaunchV1"],
+        json!(true),
+        "outside directory hint is ignored; the standard root remains readable"
+    );
+    f.put_json(
+        &format!("{root_dir}/appinfo.json"),
+        json!({"id": BREEZYFIN_APP_ID, "breezyfinLaunchVersion": 2}),
+    );
+    assert_eq!(
+        files::read_breezyfin_launch_v1(&f, &source(Some(outside))).unwrap()["breezyfinLaunchV1"],
+        json!(false),
+        "outside directory hint must not be read"
+    );
+}
+
+#[test]
+fn inside_root_wrong_folder_hints_are_rejected() {
+    let f = Fixture::new();
+    let apps = "/media/developer/apps/usr/palm/applications";
+    let wrong_icon = format!("{apps}/wrong-folder");
+    f.put_json(
+        &format!("{wrong_icon}/appinfo.json"),
+        json!({"id":"sample", "icon":"icon.png"}),
+    );
+    f.put(&format!("{wrong_icon}/icon.png"), b"wrong");
+    let source = files::IconSource {
+        id: "sample".into(),
+        directory: Some(wrong_icon),
+        large_icon: None,
+        icon: None,
+    };
+    assert_eq!(files::read_icons(&f, &source).unwrap()["icons"], json!([]));
+
+    let wrong_breezyfin = format!("{apps}/other-folder");
+    f.put_json(
+        &format!("{wrong_breezyfin}/appinfo.json"),
+        json!({"id": BREEZYFIN_APP_ID, "breezyfinLaunchVersion": 1}),
+    );
+    let source = files::IconSource {
+        id: BREEZYFIN_APP_ID.into(),
+        directory: Some(wrong_breezyfin),
+        large_icon: None,
+        icon: None,
+    };
+    assert_eq!(
+        files::read_breezyfin_launch_v1(&f, &source).unwrap()["breezyfinLaunchV1"],
+        json!(false)
+    );
+}

@@ -141,7 +141,7 @@ impl Source {
             id: id.into(),
             directory: text("folderPath").map(PathBuf::from).filter(|p| {
                 p.components().all(|c| !matches!(c, Component::ParentDir))
-                    && ROOTS.iter().any(|root| p.parent() == Some(Path::new(root)))
+                    && ROOTS.iter().any(|root| p == &Path::new(root).join(id))
             }),
             large_icon: text("largeIcon").map(str::to_owned),
             icon: text("icon").map(str::to_owned),
@@ -178,6 +178,19 @@ impl Artwork {
         let background = luminance(rgb);
         contrast(0., background) > contrast(1., background)
     }
+}
+
+/// Read and validate an installed app's local manifest within a bounded size.
+pub(crate) fn local_manifest(source: &Source) -> Option<Value> {
+    for directory in source.directories() {
+        let manifest = read_bounded(&directory.join("appinfo.json"), 64 * 1024)
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .filter(|value| value.get("id").and_then(Value::as_str) == Some(&source.id));
+        if manifest.is_some() {
+            return manifest;
+        }
+    }
+    None
 }
 
 fn read_bounded(path: &Path, limit: usize) -> Option<Vec<u8>> {

@@ -1,14 +1,27 @@
 //! The launcher settings a paired phone or computer may change, and how the page labels them.
 //! Labels come from the TV's own message catalog, so the page reads like Settings on the TV.
+use crate::discovery::playback::Handoff;
 use crate::i18n::Language;
 use crate::model::{
-    AppDrawerStyle, AppSorting, DateFormat, HomeWidget, INPUT_ICONS, InputMode, Preferences,
-    RecentAppsBehavior, WeatherIconStyle, WeatherStyle,
+    AppDrawerStyle, AppSorting, DateFormat, HomeWidget, INPUT_ICONS, InputMode, JellyfinHomeRows,
+    Preferences, RecentAppsBehavior, WeatherIconStyle, WeatherStyle,
 };
 use crate::text_rendering::TextRendering;
 use crate::weather::Unit;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Unique per launcher process so paired pages reset revision tracking after a TV restart.
+pub fn content_epoch() -> &'static str {
+    static EPOCH: OnceLock<String> = OnceLock::new();
+    EPOCH.get_or_init(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        format!("{}-{nanos}", std::process::id())
+    })
+}
 
 /// The preferences a companion page may change. Lists the launcher keeps itself (favorites,
 /// hidden apps, launch counts, tiles, wallpapers) stay out, so a page can never replace them.
@@ -147,6 +160,56 @@ pub struct InputChange {
     pub icon: String,
 }
 
+/// Jellyfin's connection state as the paired page shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentStatus {
+    #[default]
+    NotConnected,
+    Connected,
+    SessionExpired,
+}
+
+/// One installed compatible playback app, with its honest launch handoff.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContentApp {
+    pub id: String,
+    pub name: String,
+    pub handoff: Handoff,
+}
+
+/// Jellyfin Content status and controls shared with the paired page. Never holds credentials,
+/// tokens, account IDs or cache data.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Content {
+    pub status: ContentStatus,
+    pub server_name: String,
+    pub account_name: String,
+    /// Saved preference; empty means the first compatible app is the effective default.
+    pub playback_app: String,
+    pub playback_missing: bool,
+    pub playback_apps: Vec<ContentApp>,
+    pub home_rows: JellyfinHomeRows,
+}
+
+/// Playback default change from the page; `revision` must match the current Content revision.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PlaybackChange {
+    pub app_id: String,
+    pub revision: u64,
+}
+
+/// Jellyfin Home row toggles from the page; `revision` must match the current Content revision.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct HomeRowsChange {
+    pub continue_watching: bool,
+    pub next_up: bool,
+    pub recently_added: bool,
+    pub revision: u64,
+}
+
 /// Everything besides plain settings the page lists, kept current by the launcher.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
@@ -158,6 +221,7 @@ pub struct Catalog {
     pub system: SystemStatus,
     pub widgets: Vec<WebWidget>,
     pub tv_remote: crate::tv_remote::Status,
+    pub content: Content,
     pub tv_remote_error: Option<String>,
 }
 
@@ -601,11 +665,36 @@ const LABELS: &[(&str, &str)] = &[
     ("stockNoResults", "stockNoResults"),
     ("currency", "marketCurrency"),
     ("invalidMarketSymbol", "invalidMarketSymbol"),
+    ("content", "content"),
+    ("contentDirectPlay", "contentDirectPlay"),
+    ("contentAppOnly", "contentAppOnly"),
+    ("jellyfin", "jellyfin"),
+    ("connected", "connected"),
+    ("jellyfinNotConnected", "jellyfinNotConnected"),
+    ("jellyfinSessionExpired", "jellyfinSessionExpired"),
+    ("jellyfinPlaybackApp", "jellyfinPlaybackApp"),
+    ("jellyfinHomeRows", "jellyfinHomeRows"),
+    ("jellyfinContinueWatching", "jellyfinContinueWatching"),
+    ("jellyfinNextUp", "jellyfinNextUp"),
+    ("jellyfinRecentlyAdded", "jellyfinRecentlyAdded"),
+    ("jellyfinSignOut", "jellyfinSignOut"),
+    ("jellyfinNotInstalled", "jellyfinNotInstalled"),
+    ("jellyfinChooseAnother", "jellyfinChooseAnother"),
+    ("jellyfinNoCompatibleApp", "jellyfinNoCompatibleApp"),
+    ("jellyfinConnectHint", "jellyfinConnectHint"),
+    ("jellyfinServerLine", "jellyfinServerLine"),
+    ("jellyfinAccountLine", "jellyfinAccountLine"),
+    ("connectOnTv", "webConnectOnTv"),
+    ("signInOnTv", "webSignInOnTv"),
+    ("jellyfinTvOnly", "webJellyfinTvOnly"),
+    ("jellyfinSignOutConfirm", "webJellyfinSignOutConfirm"),
+    ("jellyfinStale", "webJellyfinStale"),
+    ("jellyfinSignedOut", "webJellyfinSignedOut"),
 ];
 
 /// The page's whole view of the TV: current values plus every label in the TV's language, so the
 /// page reads like the Settings the owner already knows.
-pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
+pub fn listing(settings: &Settings, catalog: &Catalog, content_revision: u64) -> serde_json::Value {
     let language = settings.language;
     let t = |key| language.t(key);
     let labels: serde_json::Map<_, _> = LABELS
@@ -678,9 +767,66 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
     });
+    let playback_apps: Vec<_> = catalog
+        .content
+        .playback_apps
+        .iter()
+        .map(|app| {
+            let handoff = match app.handoff {
+                Handoff::Item => "item",
+                Handoff::AppOnly => "app_only",
+            };
+            let handoff_label = t(match app.handoff {
+                Handoff::Item => "jellyfinOpensItem",
+                Handoff::AppOnly => "jellyfinOpensAppOnlyNoHandoff",
+            });
+            let capability = match app.handoff {
+                Handoff::Item => "direct_play",
+                Handoff::AppOnly => "app_only",
+            };
+            let capability_label = t(match app.handoff {
+                Handoff::Item => "contentDirectPlay",
+                Handoff::AppOnly => "contentAppOnly",
+            });
+            serde_json::json!({
+                "id": app.id,
+                "name": app.name,
+                "handoff": handoff,
+                "handoffLabel": handoff_label,
+                "capability": capability,
+                "capabilityLabel": capability_label,
+                "label": format!("{} — {}", app.name, handoff_label),
+            })
+        })
+        .collect();
+    let playback_app = if catalog.content.playback_app.is_empty() {
+        catalog
+            .content
+            .playback_apps
+            .first()
+            .map_or_else(String::new, |app| app.id.clone())
+    } else {
+        catalog.content.playback_app.clone()
+    };
+    let content = serde_json::json!({
+        "epoch": content_epoch(),
+        "revision": content_revision,
+        "status": catalog.content.status,
+        "serverName": catalog.content.server_name,
+        "accountName": catalog.content.account_name,
+        "playbackApp": playback_app,
+        "playbackMissing": catalog.content.playback_missing,
+        "playbackApps": playback_apps,
+        "homeRows": {
+            "continueWatching": catalog.content.home_rows.continue_watching,
+            "nextUp": catalog.content.home_rows.next_up,
+            "recentlyAdded": catalog.content.home_rows.recently_added,
+        },
+    });
     serde_json::json!({
         "settings": settings,
         "strings": strings(language),
+        "content": content,
         "backgrounds": catalog.backgrounds,
         "library": catalog.library,
         "inputs": catalog.inputs,
@@ -704,60 +850,174 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
     })
 }
 
-#[test]
-fn paired_widget_actions_use_the_selected_language() {
-    for language in Language::ALL {
-        let listing = listing(
-            &Settings {
-                language,
-                ..Settings::default()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_listing_is_localized_and_never_contains_secrets() {
+        let content = Content {
+            status: ContentStatus::Connected,
+            server_name: "Living Room".into(),
+            account_name: "Alex".into(),
+            playback_app: "org.litefin.app".into(),
+            playback_missing: false,
+            playback_apps: vec![
+                ContentApp {
+                    id: "org.litefin.app".into(),
+                    name: "Litefin".into(),
+                    handoff: Handoff::Item,
+                },
+                ContentApp {
+                    id: "org.jellyfin.webos".into(),
+                    name: "Jellyfin for webOS".into(),
+                    handoff: Handoff::AppOnly,
+                },
+            ],
+            home_rows: JellyfinHomeRows {
+                continue_watching: true,
+                next_up: false,
+                recently_added: true,
             },
-            &Catalog::default(),
+        };
+        let catalog = Catalog {
+            content,
+            ..Catalog::default()
+        };
+        let settings = Settings::of(&Preferences::default());
+        let listing = listing(&settings, &catalog, 7);
+        assert_eq!(listing["content"]["revision"], 7);
+        assert!(
+            listing["content"]["epoch"]
+                .as_str()
+                .is_some_and(|epoch| !epoch.is_empty())
         );
-        for (label, key) in [
-            ("add", "webWidgetAdd"),
-            ("reset", "webWidgetReset"),
-            ("resetWidgetsHint", "webWidgetResetHint"),
+        assert_eq!(listing["content"]["status"], "connected");
+        assert_eq!(listing["content"]["serverName"], "Living Room");
+        assert_eq!(listing["content"]["accountName"], "Alex");
+        assert_eq!(listing["content"]["playbackApp"], "org.litefin.app");
+        assert_eq!(
+            listing["content"]["playbackApps"][0]["handoffLabel"],
+            "Opens selected item"
+        );
+        assert_eq!(
+            listing["content"]["playbackApps"][0]["capability"],
+            "direct_play"
+        );
+        assert_eq!(
+            listing["content"]["playbackApps"][0]["capabilityLabel"],
+            "Direct play"
+        );
+        assert_eq!(
+            listing["content"]["playbackApps"][1]["handoffLabel"],
+            "Opens app only (no item handoff)"
+        );
+        assert_eq!(
+            listing["content"]["playbackApps"][1]["capability"],
+            "app_only"
+        );
+        assert_eq!(
+            listing["content"]["playbackApps"][1]["capabilityLabel"],
+            "App only"
+        );
+        assert_eq!(listing["content"]["homeRows"]["nextUp"], false);
+        assert_eq!(listing["labels"]["content"], "Content");
+        assert_eq!(listing["labels"]["contentDirectPlay"], "Direct play");
+        assert_eq!(listing["labels"]["contentAppOnly"], "App only");
+        assert_eq!(
+            listing["labels"]["jellyfinTvOnly"],
+            "Sign in, Quick Connect and changing the server stay on the TV."
+        );
+        let text = listing["content"].to_string();
+        for forbidden in [
+            "accountId",
+            "account_id",
+            "serverUrl",
+            "server_url",
+            "token",
+            "password",
+            "secret",
+            "cache",
+            "credentials",
+            "Alex's ID",
         ] {
-            assert_eq!(listing["labels"][label], language.t(key));
+            assert!(!text.contains(forbidden), "content leaked {forbidden}");
+        }
+        assert!(listing["content"].get("serverUrl").is_none());
+        assert!(!listing.to_string().contains("serverUrl"));
+        assert!(!listing.to_string().contains("server_url"));
+    }
+
+    #[test]
+    fn every_page_label_exists_in_every_language() {
+        for (name, key) in LABELS {
+            for language in Language::ALL {
+                assert!(
+                    !language.t(key).is_empty() && language.t(key) != *key,
+                    "missing label {name} -> {key} for {}",
+                    language.code()
+                );
+            }
         }
     }
-}
 
-#[test]
-fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
-    let mut catalog = Catalog::default();
-    catalog.system.shortcut = "lg_channels".into();
-    for language in Language::ALL {
-        let listing = listing(
-            &Settings {
-                language,
-                ..Settings::default()
-            },
-            &catalog,
-        );
-        assert_eq!(listing["system"]["shortcut"], "lg_channels");
-        assert!(listing["settings"].get("shortcut").is_none());
-        assert!(listing["system"]["button_mapper"].is_null());
-        for key in [
-            "close",
-            "mapperTextTooLong",
-            "done",
-            "pleaseWait",
-            "mapperResetHint",
-        ] {
-            assert_eq!(listing["labels"][key], language.t(key));
+    #[test]
+    fn paired_widget_actions_use_the_selected_language() {
+        for language in Language::ALL {
+            let listing = listing(
+                &Settings {
+                    language,
+                    ..Settings::default()
+                },
+                &Catalog::default(),
+                0,
+            );
+            for (label, key) in [
+                ("add", "webWidgetAdd"),
+                ("reset", "webWidgetReset"),
+                ("resetWidgetsHint", "webWidgetResetHint"),
+            ] {
+                assert_eq!(listing["labels"][label], language.t(key));
+            }
         }
-        assert!(listing["settings"].get("mapper").is_none());
-        let choices = listing["choices"]["shortcut"].as_array().unwrap();
-        assert_eq!(choices.len(), 12);
-        assert_eq!(choices[11], choice("home", language.t("webHomeKey")));
-        assert_eq!(choices[0], choice("off", language.t("stateOff")));
-        assert_eq!(choices[1], choice("red", language.t("shortcutRed")));
-        assert_eq!(choices[8], choice("lg_channels", "LG Channels"));
-        assert_eq!(
-            listing["labels"]["remoteShortcut"],
-            language.t("remoteShortcut")
-        );
+    }
+
+    #[test]
+    fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
+        let mut catalog = Catalog::default();
+        catalog.system.shortcut = "lg_channels".into();
+        for language in Language::ALL {
+            let listing = listing(
+                &Settings {
+                    language,
+                    ..Settings::default()
+                },
+                &catalog,
+                0,
+            );
+            assert_eq!(listing["system"]["shortcut"], "lg_channels");
+            assert!(listing["settings"].get("shortcut").is_none());
+            assert!(listing["system"]["button_mapper"].is_null());
+            for key in [
+                "close",
+                "mapperTextTooLong",
+                "done",
+                "pleaseWait",
+                "mapperResetHint",
+            ] {
+                assert_eq!(listing["labels"][key], language.t(key));
+            }
+            assert!(listing["settings"].get("mapper").is_none());
+            let choices = listing["choices"]["shortcut"].as_array().unwrap();
+            assert_eq!(choices.len(), 12);
+            assert_eq!(choices[11], choice("home", language.t("webHomeKey")));
+            assert_eq!(choices[0], choice("off", language.t("stateOff")));
+            assert_eq!(choices[1], choice("red", language.t("shortcutRed")));
+            assert_eq!(choices[8], choice("lg_channels", "LG Channels"));
+            assert_eq!(
+                listing["labels"]["remoteShortcut"],
+                language.t("remoteShortcut")
+            );
+        }
     }
 }

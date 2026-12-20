@@ -57,7 +57,12 @@ async function call(route, body, signal) {
     connectionStatus(false);
     // Only the server's flag; the strings themselves have a "pair" label.
     if (result.pair === true) throw new PairingNeeded(result.error);
-    if (!response.ok) throw new Error(result.error || strings.offline);
+    if (!response.ok) {
+      const error = new Error(result.error || strings.offline);
+      error.status = response.status;
+      error.result = result;
+      throw error;
+    }
     return result;
   } catch (error) {
     if (signal?.aborted) return;
@@ -1367,13 +1372,15 @@ let tvInputAsked = false;
 let mapperPending = false;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter') {
+  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter' || tab === 'content') {
     if (mapperPending) return;
     const before = state;
     call('api/settings')
       .then((result) => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
+        if (state.content && result?.content && contentIsOlder(result.content, state.content))
+          return;
         // Replacing a focused native picker closes its menu mid-selection.
         if (document.activeElement?.name === 'shortcut') return;
         const panel = state.system?.button_mapper;
@@ -3049,6 +3056,196 @@ function inputCard(input) {
   return card;
 }
 
+/* ---------- Content ---------- */
+
+let contentPending = 0;
+
+function contentStatusLabel(content) {
+  const l = state.labels;
+  return (
+    {
+      connected: l.connected,
+      session_expired: l.jellyfinSessionExpired,
+      not_connected: l.jellyfinNotConnected,
+    }[content.status] ?? l.jellyfinNotConnected
+  );
+}
+
+function contentRequest(path, body) {
+  return call(`api/content/jellyfin/${path}`, body);
+}
+
+function contentIsOlder(candidate, current) {
+  return (
+    candidate.epoch === current.epoch &&
+    typeof candidate.revision === 'number' &&
+    typeof current.revision === 'number' &&
+    candidate.revision < current.revision
+  );
+}
+
+function contentMutation(path, bodyOrBuilder, signedOut = false) {
+  contentPending += 1;
+  if (state) render();
+  queue = queue.then(async () => {
+    try {
+      if (!state) return;
+      const body = typeof bodyOrBuilder === 'function' ? bodyOrBuilder() : bodyOrBuilder;
+      message(strings.saving, false, true);
+      try {
+        const result = await contentRequest(path, body);
+        apply(result);
+        message(signedOut ? state.labels.jellyfinSignedOut : strings.saved);
+      } catch (error) {
+        if (error instanceof PairingNeeded) return startPairing(error.message);
+        if (error.status === 409 && error.result?.content) {
+          if (!state.content || !contentIsOlder(error.result.content, state.content)) {
+            apply(error.result);
+          }
+          message(state.labels.jellyfinStale, true);
+          return;
+        }
+        message(error.message, true);
+        load();
+      }
+    } finally {
+      contentPending -= 1;
+      if (state) render();
+    }
+  });
+}
+
+function changeJellyfinPlayback(appId) {
+  if (!state.content) return;
+  contentMutation('playback', () => ({ appId, revision: state.content.revision }));
+}
+
+function changeJellyfinHomeRows(rows) {
+  if (!state.content) return;
+  contentMutation('home-rows', () => ({
+    ...state.content.homeRows,
+    ...rows,
+    revision: state.content.revision,
+  }));
+}
+
+function signOutJellyfin() {
+  if (!state.content) return;
+  contentMutation('signout', {}, true);
+}
+
+function contentSection() {
+  const l = state.labels;
+  const content = state.content;
+  if (!content) return [];
+  const busy = contentPending > 0;
+  const guard = (control) => {
+    if (busy) control.disabled = true;
+    for (const child of control.children ?? []) guard(child);
+    return control;
+  };
+  const connected = content.status === 'connected';
+  const status = create('div', 'row inline');
+  status.append(title(l.jellyfin), create('span', 'value', contentStatusLabel(content)));
+  const details = [];
+  if (connected) {
+    if (content.serverName) {
+      details.push(
+        create('p', 'hint', l.jellyfinServerLine.replace('{server}', content.serverName ?? '')),
+      );
+    }
+    if (content.accountName) {
+      details.push(
+        create('p', 'hint', l.jellyfinAccountLine.replace('{account}', content.accountName)),
+      );
+    }
+  } else {
+    details.push(
+      create(
+        'p',
+        'hint content-guide',
+        content.status === 'session_expired' ? l.signInOnTv : l.connectOnTv,
+      ),
+      create('p', 'hint', l.jellyfinConnectHint),
+      create('p', 'hint', l.jellyfinTvOnly),
+    );
+  }
+  const groups = [group(l.content, status, ...details)];
+  if (!connected) return groups;
+
+  const playback = [];
+  if (content.playbackMissing)
+    playback.push(
+      create(
+        'p',
+        'hint',
+        content.playbackApps?.length ? l.jellyfinChooseAnother : l.jellyfinNotInstalled,
+      ),
+    );
+  if (content.playbackApps?.length) {
+    const choices = content.playbackApps.map((app) => ({
+      value: app.id,
+      label: app.label,
+    }));
+    const current = content.playbackApp || choices[0].value;
+    playback.push(
+      guard(
+        choiceControl(l.jellyfinPlaybackApp, 'jellyfin-playback', choices, current, (value) =>
+          changeJellyfinPlayback(value),
+        ),
+      ),
+    );
+    const currentApp = content.playbackApps.find((app) => app.id === current);
+    if (currentApp) {
+      const capability =
+        currentApp.capabilityLabel ||
+        (currentApp.handoff === 'item' ? l.contentDirectPlay : l.contentAppOnly);
+      const chip = create(
+        'span',
+        `capability-chip ${currentApp.handoff === 'item' ? 'direct' : 'app-only'}`,
+        capability,
+      );
+      const capabilityRow = create('div', 'capability-row');
+      capabilityRow.append(chip);
+      playback.push(capabilityRow);
+    }
+  } else {
+    playback.push(create('p', 'hint', l.jellyfinNoCompatibleApp));
+  }
+  groups.push(group(l.jellyfinPlaybackApp, ...playback));
+
+  groups.push(
+    group(
+      l.jellyfinHomeRows,
+      guard(
+        switchControl(l.jellyfinContinueWatching, content.homeRows.continueWatching, (value) =>
+          changeJellyfinHomeRows({ continueWatching: value }),
+        ),
+      ),
+      guard(
+        switchControl(l.jellyfinNextUp, content.homeRows.nextUp, (value) =>
+          changeJellyfinHomeRows({ nextUp: value }),
+        ),
+      ),
+      guard(
+        switchControl(l.jellyfinRecentlyAdded, content.homeRows.recentlyAdded, (value) =>
+          changeJellyfinHomeRows({ recentlyAdded: value }),
+        ),
+      ),
+    ),
+  );
+
+  const signOut = create('button', 'pill-button danger', l.jellyfinSignOut);
+  signOut.type = 'button';
+  signOut.disabled = busy;
+  signOut.addEventListener('click', () => {
+    if (contentPending > 0 || !confirm(l.jellyfinSignOutConfirm)) return;
+    signOutJellyfin();
+  });
+  groups.push(group(null, create('p', 'hint', l.jellyfinTvOnly), signOut));
+  return groups;
+}
+
 function group(heading, ...rows) {
   const section = create('section', 'group');
   if (heading) section.append(create('h2', '', heading));
@@ -3085,6 +3282,7 @@ function sections() {
     ...(state.inputs.length
       ? { inputs: () => state.inputs.map(inputCard).map((card) => group(null, card)) }
       : {}),
+    content: contentSection,
     background: () => [
       group(null, wallpapers()),
       group(null, gradientRow(), pickerRow('wallpaper_cycle', l.wallpaperCycle)),
