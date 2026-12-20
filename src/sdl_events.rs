@@ -90,9 +90,13 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
             } else if webos && scancode == 505 {
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_ESCAPE;
                 raw.key.keysym.sym = WEBOS_EXIT_KEYCODE;
+            } else if webos && (486..=489).contains(&scancode) {
+                // SDL-webOS red, green, yellow, blue. Preserve the extension
+                // as a keycode without passing unknown enum values to Rust.
+                raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
+                raw.key.keysym.sym = (1 << 30) | scancode as i32;
             } else if webos && matches!(scancode, 484 | 485) {
-                // Cursor show/hide are notifications, not another physical key
-                // cancelling an in-progress Back hold.
+                // Cursor show/hide are notifications, not physical keys.
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
                 raw.key.keysym.sym = 0;
             } else if !matches!(scancode, 0 | 4..=129 | 133..=164 | 176..=221 | 224..=231 | 257..=290 | 512)

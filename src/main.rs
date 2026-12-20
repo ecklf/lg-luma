@@ -37,6 +37,7 @@ mod scroll_preview;
 mod sdl_events;
 mod state;
 mod storage;
+mod switcher;
 mod text_input;
 mod text_rendering;
 #[path = "tile-editor.rs"]
@@ -83,6 +84,7 @@ use time::OffsetDateTime;
 
 #[derive(Default)]
 struct Options {
+    switcher: bool,
     market_test_server: Option<String>,
     webos_home: bool,
     /// SAM preload launches must stay in the background until an ordinary Home launch.
@@ -111,6 +113,8 @@ impl Options {
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(platform::is_home_id)
         }) || platform::runs_as_lg_home();
+        self.switcher =
+            !self.webos_home && metadata.get("preload").is_none() && switcher::requested(metadata);
         self.preload = self
             .webos_home
             .then(|| metadata.get("preload").and_then(serde_json::Value::as_str))
@@ -152,9 +156,6 @@ impl Options {
                 );
                 println!(
                     "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION"
-                );
-                println!(
-                    "\n  Hold Back / Escape for 600 ms from any page to open Recent apps.\n  --script recents,await-recents  Open the desktop recent-app preview."
                 );
                 std::process::exit(0);
             }
@@ -301,77 +302,6 @@ fn is_back(key: Keycode, webos: bool) -> bool {
         || (webos && i32::from(key) == WEBOS_BACK_KEYCODE)
 }
 
-#[derive(Default)]
-struct BackButton {
-    press: Option<(i32, Instant, bool)>,
-}
-
-impl BackButton {
-    const HOLD: Duration = Duration::from_millis(600);
-
-    fn down(&mut self, key: Keycode, now: Instant) -> bool {
-        if self.press.is_none() {
-            self.press = Some((i32::from(key), now, false));
-            true
-        } else {
-            false
-        }
-    }
-
-    fn consume(&mut self) {
-        if let Some((_, _, consumed)) = &mut self.press {
-            *consumed = true;
-        }
-    }
-
-    fn native_hold(&mut self, now: Instant) -> bool {
-        self.down(Keycode::AcBack, now);
-        let fresh = self.press.is_some_and(|(_, _, consumed)| !consumed);
-        self.consume();
-        fresh
-    }
-
-    fn key_down(&mut self, state: &mut State, key: Keycode, now: Instant) -> Vec<Effect> {
-        if !self.down(key, now) {
-            return vec![];
-        }
-        if state.overlay.is_some() || state.moving.is_some() {
-            // Dismiss once and consume the whole physical press, including any
-            // subsequent native Exit notification and the final Back release.
-            self.consume();
-            state.back()
-        } else {
-            vec![]
-        }
-    }
-
-    fn held(&mut self, now: Instant) -> bool {
-        if let Some((_, start, fired)) = &mut self.press
-            && !*fired
-            && now.duration_since(*start) >= Self::HOLD
-        {
-            *fired = true;
-            return true;
-        }
-        false
-    }
-
-    /// A delayed poll can see release before the hold timer: still classify it
-    /// by elapsed time, and never issue short Back after a fired long press.
-    fn release(&mut self, key: Keycode, now: Instant) -> Option<bool> {
-        let (pressed, start, fired) = self.press?;
-        if pressed != i32::from(key) {
-            return None;
-        }
-        self.press = None;
-        (!fired).then_some(now.duration_since(start) >= Self::HOLD)
-    }
-
-    fn cancel(&mut self) {
-        self.press = None;
-    }
-}
-
 fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Request)) {
     if scroll_preview::is_placeholder(&id) {
         state.notify(state.preferences.language.t("scrollTestOnly"));
@@ -506,15 +436,6 @@ impl EffectServices<'_> {
                     .wallpapers
                     .delete(id, state.preferences.background.clone()),
                 Effect::PrepareSubtleWallpapers => self.wallpapers.prepare_subtle(),
-                Effect::Recent {
-                    generation,
-                    command,
-                } => {
-                    self.platform.send(Request::Recent {
-                        generation,
-                        command,
-                    });
-                }
                 Effect::Weather(command) => self.weather.send(command),
                 Effect::ButtonMapper(paired) => dispatch_buttons(state, self.platform, paired),
                 Effect::Shortcut(button) => {
@@ -557,7 +478,6 @@ fn script(
         "right" => state.direction(Direction::Right, controls),
         "enter" => state.activate(),
         "back" => state.back(),
-        "recents" | "hold-back" => state.open_recents(),
         "menu" => {
             state.options();
             vec![]
@@ -584,7 +504,6 @@ fn script(
         }
         "await-search" | "await-stocks" => vec![],
         "await-weather" => vec![],
-        "await-recents" => vec![],
         "await-upload" => vec![],
         "await-tile-editor" => vec![],
         "await-web-pairing" => vec![],
@@ -778,7 +697,6 @@ fn input_refresh_active(state: &State, webos: bool, focused: bool, visible: bool
         && (state.overlay.is_none() || matches!(state.overlay, Some(Overlay::Inputs)))
         && state.moving.is_none()
         && state.pressed.is_none()
-        && state.recents.visibility == 0.
 }
 
 fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
@@ -1024,14 +942,12 @@ fn log_home_output() {
     unsafe { sdl2::sys::SDL_LogSetAllPriority(sdl2::sys::SDL_LogPriority::SDL_LOG_PRIORITY_INFO) };
 }
 
-/// The next explicitly requested diagnostic prewarm. Jobs wait while the scene would not
-/// contain their page (fully shown Recents replaces it), rather than preparing Recents again.
 fn next_prewarm(
     prewarm: &mut Vec<state::Page>,
     state: &state::State,
     idle: bool,
 ) -> Option<state::Page> {
-    if !idle || state.dirty || view::recents_replaces_page(state) {
+    if !idle || state.dirty {
         return None;
     }
     prewarm.pop()
@@ -1046,6 +962,7 @@ fn lifecycle_sender(
         let code = match lifecycle {
             platform::Lifecycle::Relaunch => 1,
             platform::Lifecycle::Close => 2,
+            platform::Lifecycle::Switcher => 3,
         };
         let _ = sender.push_event(Event::User {
             timestamp: 0,
@@ -1162,6 +1079,15 @@ fn run() -> Result<(), String> {
         None if webos => platform::install_dir()?.join("assets"),
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".build/assets"),
     };
+    if options.switcher || (!webos && std::env::var("LUMA_SWITCHER").as_deref() == Ok("1")) {
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        let lifecycle = ordinary_event;
+        #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+        let lifecycle = None;
+        if switcher::cold(&sdl, &mut events, &root, lifecycle)? != switcher::Exit::Launcher {
+            return Ok(());
+        }
+    }
     let assets = view::Assets::load(root, webos)?;
     startup_stage("asset metadata");
     let default_preferences = options
@@ -1571,7 +1497,6 @@ fn run() -> Result<(), String> {
     let mut pointer_motion = PointerMotion::default();
     pointer_motion.reset();
     let mut press: Option<Press> = None;
-    let mut back_button = BackButton::default();
     let mut last_minute = None;
     let mut frame = 0u64;
     let mut visible = !start_hidden;
@@ -1740,6 +1665,8 @@ fn run() -> Result<(), String> {
                         .web_buttons
                         .snapshot(state.preferences.language, &state.inventory),
                     shortcut: state.shortcut.clone(),
+                    switcher: state.switcher_shortcut.clone(),
+                    switcher_notice: state.switcher_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
@@ -2120,29 +2047,6 @@ fn run() -> Result<(), String> {
                     let pending = state.uninstall_response(id, result);
                     running &= services.apply(pending, &mut state);
                 }
-                Response::Recent {
-                    generation,
-                    command,
-                    result,
-                } => {
-                    if webos
-                        && result.is_ok()
-                        && let recents::Command::Launch(id) = &command
-                    {
-                        let pending = state.record_app_launch(id);
-                        running &= services.apply(pending, &mut state);
-                    }
-                    let preview = !webos
-                        && state.recents_open()
-                        && generation == state.recents.generation
-                        && result.is_ok()
-                        && matches!(command, recents::Command::Launch(_));
-                    let pending = state.recent_response(generation, command, result);
-                    if preview {
-                        state.notify(state.preferences.language.t("recentDesktop"));
-                    }
-                    running &= services.apply(pending, &mut state);
-                }
             }
         }
         let mut refresh_tv_clock = false;
@@ -2200,12 +2104,14 @@ fn run() -> Result<(), String> {
             text_input::Mode::for_state(&state, focused, visible),
             webos,
         );
-        let mut input_events: VecDeque<_> = queued_event
-            .take()
-            .into_iter()
-            .chain(std::iter::from_fn(|| sdl_events::poll(&mut events, webos)))
-            .map(|event| (event, false))
-            .collect();
+        let mut input_events = VecDeque::new();
+        input_events.extend(
+            queued_event
+                .take()
+                .into_iter()
+                .chain(std::iter::from_fn(|| sdl_events::poll(&mut events, webos)))
+                .map(|event| (event, false)),
+        );
         if let Some(gamepads) = &mut gamepads {
             if focused && visible && !scripted_input {
                 input_events.extend(
@@ -2219,6 +2125,74 @@ fn run() -> Result<(), String> {
             }
         }
         while let Some((event, controller_input)) = input_events.pop_front() {
+            let preview = match event {
+                Event::KeyDown {
+                    keycode: Some(key @ (Keycode::F8 | Keycode::F9)),
+                    repeat: false,
+                    ..
+                } if !webos => Some(key),
+                _ => None,
+            };
+            let event = if !options.webos_home
+                && (matches!(event, Event::User{type_,code:3,..} if Some(type_)==lifecycle_event)
+                    || preview.is_some())
+            {
+                press = None;
+                state.pressed = None;
+                pointer_motion.reset();
+                let result = if focused && visible && preview != Some(Keycode::F8) {
+                    // Partial redraw transfers the last frame to the damage tracker.
+                    // Compose a complete backdrop even when scene.draw is empty.
+                    let backdrop = compose(&mut state, &assets, now).draw;
+                    switcher::run(
+                        &window,
+                        &mut events,
+                        &mut renderer,
+                        &assets,
+                        lifecycle_event,
+                        &mut input_events,
+                        Some(backdrop),
+                    )
+                } else {
+                    switcher::warm(
+                        &window,
+                        &_context,
+                        &mut events,
+                        &mut renderer,
+                        &assets,
+                        lifecycle_event,
+                        &mut input_events,
+                    )
+                }?;
+                damage_tracker = damage::Tracker::default();
+                state.dirty = true;
+                match result {
+                    switcher::Exit::Quit => Event::Quit { timestamp: 0 },
+                    switcher::Exit::Dismiss => continue,
+                    switcher::Exit::Launched(id) => {
+                        let effects = state.record_app_launch(&id);
+                        running &= services.apply(effects, &mut state);
+                        continue;
+                    }
+                    switcher::Exit::Launcher => {
+                        if let Some(type_) = lifecycle_event {
+                            Event::User {
+                                timestamp: 0,
+                                window_id: 0,
+                                type_,
+                                code: 1,
+                                data1: std::ptr::null_mut(),
+                                data2: std::ptr::null_mut(),
+                            }
+                        } else {
+                            state.return_home();
+                            continue;
+                        }
+                    }
+                }
+            } else {
+                event
+            };
             if controller_input && !(focused && visible) {
                 continue;
             }
@@ -2226,7 +2200,6 @@ fn run() -> Result<(), String> {
                 // Disconnecting must cancel holds, never synthesize an OK release.
                 if matches!(event, Event::ControllerDeviceRemoved { .. }) {
                     press = None;
-                    back_button.cancel();
                     input_events.retain(|(_, controller)| !controller);
                 }
                 if let Some(translated) = gamepads.handle(
@@ -2316,9 +2289,8 @@ fn run() -> Result<(), String> {
             match event {
                 Event::Quit { .. } => running = false,
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
-                    if code == 1 {
+                    if code == 1 || (code == 3 && options.webos_home) {
                         press = None;
-                        back_button.cancel();
                         pending = state.return_home();
                         pointer_motion.reset();
                         // A staged Home must come forward itself. If it does not, its
@@ -2362,7 +2334,6 @@ fn run() -> Result<(), String> {
                         focused = false;
                         pointer_motion.reset();
                         press = None;
-                        back_button.cancel();
                         if matches!(
                             state.overlay,
                             Some(Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
@@ -2393,7 +2364,6 @@ fn run() -> Result<(), String> {
                         }
                         focused = false;
                         press = None;
-                        back_button.cancel();
                     }
                     WindowEvent::Shown | WindowEvent::Restored | WindowEvent::FocusGained => {
                         visible = true;
@@ -2446,34 +2416,21 @@ fn run() -> Result<(), String> {
                         && preview_button(&mut state, &platform, &preview_key(key))
                     {
                         press = None;
-                        back_button.cancel();
                         continue;
-                    }
-                    let native_hold = webos && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE;
-                    if !is_back(key, webos) && !native_hold {
-                        back_button.cancel();
                     }
                     match key {
                         key if is_home(key, webos) => {
                             if !repeat {
                                 eprintln!("Luma Home key: returning to Home tab");
                                 press = None;
-                                back_button.cancel();
                                 pending = state.return_home();
                                 pointer_motion.reset();
-                            }
-                        }
-                        _ if native_hold => {
-                            if !repeat && back_button.native_hold(Instant::now()) {
-                                press = None;
-                                pending = state.back_press(true);
-                                cue = Some(Cue::Select);
                             }
                         }
                         key if is_back(key, webos) => {
                             if !repeat {
                                 press = None;
-                                pending = back_button.key_down(&mut state, key, Instant::now());
+                                pending = state.back();
                                 cue = Some(Cue::Back);
                             }
                         }
@@ -2501,7 +2458,7 @@ fn run() -> Result<(), String> {
                                 &scene.controls,
                             ));
                         }
-                        Keycode::Up if !repeat || !state.recents_open() => {
+                        Keycode::Up => {
                             pending = state.direction(Direction::Up, &scene.controls);
                             cue = Some(Cue::Navigate);
                         }
@@ -2569,19 +2526,6 @@ fn run() -> Result<(), String> {
                     }
                 }
                 Event::KeyUp {
-                    keycode: Some(key), ..
-                } if webos && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE => {
-                    back_button.cancel();
-                }
-                Event::KeyUp {
-                    keycode: Some(key), ..
-                } if is_back(key, webos) => {
-                    if let Some(long) = back_button.release(key, Instant::now()) {
-                        pending = state.back_press(long);
-                        cue = Some(if long { Cue::Select } else { Cue::Back });
-                    }
-                }
-                Event::KeyUp {
                     keycode: Some(Keycode::Return | Keycode::KpEnter),
                     ..
                 } => {
@@ -2630,7 +2574,6 @@ fn run() -> Result<(), String> {
                 Event::MouseButtonDown {
                     mouse_btn, x, y, ..
                 } => {
-                    back_button.cancel();
                     if let Some(target) = hit(&scene.controls, &window, x, y, &state)
                         && state.moving.is_none()
                     {
@@ -2692,28 +2635,6 @@ fn run() -> Result<(), String> {
                     precise_x,
                     precise_y,
                     direction,
-                    ..
-                } if state.recents_open() => {
-                    press = None;
-                    let (x, y) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
-                    let delta = if x != 0. { x } else { -y };
-                    if delta != 0. {
-                        pending = state.recent_direction(if delta > 0. {
-                            Direction::Right
-                        } else {
-                            Direction::Left
-                        });
-                        cue = Some(Cue::Navigate);
-                    }
-                    state.pointer = false;
-                    state.dirty = true;
-                }
-                Event::MouseWheel {
-                    x,
-                    y,
-                    precise_x,
-                    precise_y,
-                    direction,
                     mouse_x,
                     mouse_y,
                     ..
@@ -2763,14 +2684,6 @@ fn run() -> Result<(), String> {
                 scene = compose(&mut state, &assets, now);
             }
         }
-        if back_button.held(Instant::now()) {
-            press = None;
-            let pending = state.back_press(true);
-            if state.preferences.ui_sounds && focused && visible && !scripted_input {
-                feedback.play(&sdl, Cue::Select);
-            }
-            running &= services.apply(pending, &mut state);
-        }
         let press_now = Instant::now();
         if press.as_ref().is_some_and(|p| p.gap_expired(press_now)) {
             press = None;
@@ -2803,7 +2716,6 @@ fn run() -> Result<(), String> {
                     || (action == "await-weather"
                         && (state.weather.fetching()
                             || state.extra_weather.iter().any(weather::Weather::fetching)))
-                    || (action == "await-recents" && state.recents.pending.is_some())
                     || (action == "await-upload"
                         && matches!(state.overlay, Some(Overlay::WallpaperUpload))
                         && state.wallpaper_upload.is_none())
@@ -3204,11 +3116,7 @@ fn run() -> Result<(), String> {
             250
         } else if state.animating() || options.profile_frames.is_some() {
             animation_wait(vsync, frame_started.elapsed())
-        } else if press.is_some()
-            || back_button.press.is_some()
-            || options.frames.is_some()
-            || assets.artwork.pending()
-        {
+        } else if press.is_some() || options.frames.is_some() || assets.artwork.pending() {
             8
         } else if !decoded_icons.is_empty()
             || drawer_artwork.is_some()
@@ -3235,7 +3143,6 @@ fn run() -> Result<(), String> {
             "update_status": state.update_status, "available_update": state.available_update,
             "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
             "inventory": state.inventory.apps,
-            "recents": state.recents.entries, "recents_pending": state.recents.pending, "recents_error": state.recents.error, "recents_visibility": state.recents.visibility,
             "ui_text": (if partial.is_some() { damage_tracker.previous() } else { &scene.draw }).iter().filter_map(|draw| match draw { renderer::Draw::Text(value, ..) => Some(value), _ => None }).collect::<Vec<_>>() });
         std::fs::write(
             path,
@@ -3311,7 +3218,6 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
         AppDrawer,
         AppSorting,
         AppDrawerStyle,
-        RecentApps,
     ]
     .into_iter()
     .map(|subpage| (0, subpage))

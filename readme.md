@@ -406,6 +406,11 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
    name to revert it before any other mapping changes. To edit launch parameters or test the
    action first, choose **Advanced → Open an app with parameters**.
 
+After mapper setup, **Open App Switcher with** appears below **Open Luma with**.
+Fresh setups use **Back (Long press)** to open the [dock](docs/integrated-switcher.md).
+Existing setups keep their mappings. Choose a shortcut or **Off** here on the TV
+or paired device. A single Back press still navigates.
+
 <details>
 <summary>App rules, Home Assistant, backups and troubleshooting</summary>
 
@@ -425,7 +430,7 @@ over SSH. Keep the file private because it can contain webhook URLs and headers.
 Use Back to return to Settings.
 
 **Reset to defaults** asks for confirmation before removing all button mappings, including
-**Open Luma with**. It turns the Magic Remote pointer on and IR input off. The mapper
+**Open Luma with** and **Open App Switcher with**. It turns the Magic Remote pointer on and IR input off. The mapper
 stays enabled and your exported backup is kept.
 
 If Magic Mapper is installed, back up your mappings, uninstall it, then return to

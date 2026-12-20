@@ -340,7 +340,7 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
     let mut state = ready();
     state.open(2);
     state.navigate(Direction::Right);
-    for index in [1, 4, 11, 13, 12, 2] {
+    for index in [1, 4, 11, 13, 2] {
         assert_eq!(state.focus, Target::Setting(index));
         state.navigate(Direction::Down);
     }
@@ -396,7 +396,6 @@ fn foreground_home_navigation_stays_at_root_and_a_second_delivery_is_harmless() 
             assert_eq!(state.drawer_visibility, 0.);
             assert!(state.pressed.is_none());
             assert!(state.overlay.is_none());
-            assert_eq!(state.recents.visibility, 0.);
         }
     }
 }
@@ -513,32 +512,6 @@ fn home_relaunch_commits_keyboard_edits_before_clearing_the_subpage() {
         assert!(!state.text_input_active());
         assert!(state.subpage.is_none());
     }
-}
-
-#[test]
-fn home_relaunch_dismisses_recents_and_ignores_its_pending_reply() {
-    let mut state = ready();
-    state.open(1);
-    state.open_recents();
-    state.recents.visibility = 1.;
-    state.recents.closing_focus = Some(Target::RecentEmpty);
-    assert!(state.recents.pending.is_some());
-    let generation = state.recents.generation;
-    let command = state.recents.pending.clone().unwrap();
-
-    assert!(state.return_home().is_empty());
-    assert_eq!(state.page, Page::Home);
-    assert!(state.overlay.is_none());
-    assert!(state.recents.pending.is_none());
-    assert_eq!(state.recents.visibility, 0.);
-    assert!(state.recents.closing_focus.is_none());
-    assert!(
-        state
-            .recent_response(generation, command, Ok(Some(vec![])))
-            .is_empty()
-    );
-    assert_eq!(state.focus, Target::App("netflix".into()));
-    assert!(state.overlay.is_none());
 }
 
 fn scene(state: &State) -> view::Scene {
@@ -699,7 +672,6 @@ fn remote_routes_from_header_and_back_through_settings() {
     assert_eq!(state.page, Page::Home);
     let focus = state.focus.clone();
     assert!(state.back().is_empty());
-    assert!(!state.recents_open());
     assert_eq!(state.focus, focus);
 }
 
@@ -2758,30 +2730,10 @@ fn foreground_check_needs_focus_after_a_relaunch_from_the_background() {
 }
 
 #[test]
-fn prewarm_waits_while_recents_replaces_the_page() {
+fn prewarm_waits_until_idle() {
     let mut state = ready();
     let mut jobs = vec![Page::Settings, Page::Apps];
-    state.open_recents();
-    state.recents.visibility = 1.;
-    // As after the frame that showed it.
     state.dirty = false;
-    // The Apps scene would be Recents only, so preparing it now would be wasted.
-    let apps_controls = |state: &mut State| {
-        let current = std::mem::replace(&mut state.page, Page::Apps);
-        let found = controls(state)
-            .iter()
-            .any(|control| matches!(control.target, Target::App(_)));
-        state.page = current;
-        found
-    };
-    assert!(!apps_controls(&mut state));
-    assert_eq!(crate::next_prewarm(&mut jobs, &state, true), None);
-    assert_eq!(jobs, [Page::Settings, Page::Apps]);
-    // Once Recents is gone the retained jobs run, in order.
-    state.overlay = None;
-    state.recents.visibility = 0.;
-    state.dirty = false;
-    assert!(apps_controls(&mut state));
     assert_eq!(crate::next_prewarm(&mut jobs, &state, false), None);
     assert_eq!(
         crate::next_prewarm(&mut jobs, &state, true),
@@ -4362,13 +4314,12 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
 }
 
 #[test]
-fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
-    use crate::model::{AppDrawerStyle, RecentAppsBehavior, WeatherIconStyle};
+fn web_settings_cover_the_drawer_greeting_and_weather_display() {
+    use crate::model::{AppDrawerStyle, WeatherIconStyle};
     let mut state = ready();
     let mut settings = crate::web_settings::Settings::of(&state.preferences);
     settings.app_drawer_style = AppDrawerStyle::Minimal;
     settings.show_drawer_app_names = !settings.show_drawer_app_names;
-    settings.recent_apps_behavior = RecentAppsBehavior::ShortPress;
     settings.weather_show_location = !settings.weather_show_location;
     settings.weather_show_icon = !settings.weather_show_icon;
     settings.weather_icons = WeatherIconStyle::Lucide;
@@ -4382,10 +4333,6 @@ fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
     );
     let preferences = &state.preferences;
     assert_eq!(preferences.app_drawer_style, AppDrawerStyle::Minimal);
-    assert_eq!(
-        preferences.recent_apps_behavior,
-        RecentAppsBehavior::ShortPress
-    );
     assert_eq!(preferences.weather_icons, WeatherIconStyle::Lucide);
     assert_eq!(preferences.greeting_name, "Max");
     assert_eq!(
@@ -5217,7 +5164,16 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
                 && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
     )));
     state.navigate(Direction::Down);
+    {
+        assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::SwitcherShortcut));
+        state.back();
+        assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
+        state.navigate(Direction::Down);
+    }
     assert_eq!(state.focus, Target::Choice(1));
+    state.navigate(Direction::Up);
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
     state.activate();
@@ -5307,7 +5263,50 @@ fn enter_remote(s: &mut State) {
     assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
 }
 
+#[test]
+fn switcher_binding_round_trips_between_remote_editors() {
+    let mut s = ready();
+    let mut preview = crate::button_mapper::Preview::desktop();
+    let complete = |s: &mut State, preview: &mut crate::button_mapper::Preview, paired| {
+        let session = if paired {
+            &mut s.web_buttons
+        } else {
+            &mut s.buttons
+        };
+        let job = session.take(paired).unwrap();
+        let reply = preview.handle(&job.request);
+        s.button_reply(job, reply);
+    };
+    assert!(s.web_action("switcher_back_long").is_empty());
+    enter_remote(&mut s);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.switcher_shortcut, "back_long");
+    s.navigate(Direction::Down);
+    s.activate();
+    assert_eq!(s.focus, Target::Choice(1));
+    s.navigate(Direction::Down);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.switcher_shortcut, "back_double");
+    s.web_action("buttons_open");
+    complete(&mut s, &mut preview, true);
+    assert!(s.web_action("switcher_back_short").is_empty());
+    assert_eq!(
+        s.web_action("switcher_off"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.switcher_shortcut, "off");
+    s.back();
+    assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
+}
+
 fn select_mapper_action(s: &mut State) {
+    if s.focus == Target::Setting(crate::state::REMOTE_SHORTCUT_ROW) {
+        s.navigate(Direction::Down);
+    }
     s.navigate(Direction::Down);
     assert_eq!(s.focus, Target::Choice(1));
 }

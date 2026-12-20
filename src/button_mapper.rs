@@ -1272,6 +1272,9 @@ impl Preview {
     // Desktop-only fixtures for native screenshots. The TV always queries its helper.
     pub fn desktop() -> Self {
         let mut preview = Self::default();
+        {
+            preview.state["fresh"] = json!(true);
+        }
         match std::env::var("LUMA_TEST_MAPPER").as_deref() {
             Ok("inactive") => {
                 preview.state["installed"] = json!(true);
@@ -1338,6 +1341,15 @@ impl Preview {
         match req {
             Request::Status => (),
             Request::Install | Request::Start => {
+                if matches!(req, Request::Install)
+                    && s["installed"] == false
+                    && s["fresh"].take() == true
+                {
+                    use luma_tv_helper::shortcut_setting::switcher;
+                    s["config"] = switcher::change(&s["config"], switcher::DEFAULT)
+                        .ok_or("Invalid shortcut")?;
+                    s["configDigest"] = json!(s["config"].to_string());
+                }
                 s["active"] = json!(true);
                 s["installed"] = json!(true);
             }
@@ -1356,6 +1368,17 @@ impl Preview {
             Request::Settings(patch) => {
                 for (key, value) in patch.as_object().ok_or("Invalid settings")? {
                     s["settings"][key] = value.clone();
+                }
+            }
+            Request::Configure(edit) if edit.get("switcher").is_some() => {
+                use luma_tv_helper::shortcut_setting::switcher;
+                let value = edit["switcher"].as_str().ok_or("Invalid shortcut")?;
+                if edit["previous"] != switcher::current(&s["config"]) {
+                    reply["stale"] = json!(true);
+                } else if let Some(next) = switcher::change(&s["config"], value) {
+                    s["config"] = next;
+                } else {
+                    reply["switcherConflict"] = json!(true);
                 }
             }
             Request::Configure(edit) => {

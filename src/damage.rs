@@ -237,6 +237,7 @@ pub fn bounds(command: &Draw) -> Option<Rect> {
             rect.h + 2. * style.size,
         )),
         Draw::Clip(_) | Draw::EdgeFade(_) => None,
+        Draw::Perspective(_) => None,
     }
 }
 

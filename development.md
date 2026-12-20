@@ -106,6 +106,7 @@ including `armv7-unknown-linux-gnueabi` for TV builds. No browser installation i
 | `pnpm runtime`            | Prepare checksum-pinned SDL-webOS                          |
 | `pnpm build`              | Release ARM cross-build using the webOS SDK                |
 | `pnpm run package`        | Assets, cross-build, IPK verification and Homebrew feed    |
+| `pnpm package:switcher`   | Alias for `pnpm run package`                               |
 | `pnpm deploy --device tv` | Build/install/launch through an ares device profile        |
 | `pnpm check`              | Oxlint and workspace Clippy, without executing tests       |
 | `pnpm format:check`       | Rust and tooling/document formatting checks                |
@@ -128,7 +129,9 @@ older libc by reading real kernel auxiliary values, used by Rust startup and TLS
 
 The NDK's SDL is a link-time stub with Wayland disabled. `tools/webos-runtime.mjs` instead pins
 SDL-webOS `release-2.30.12-webos.5`, standard SDL ABI, with archive/library SHA-256 verification.
-It is linked and packaged with runtime name `libSDL2-2.0.so.0`, loaded from `$ORIGIN/lib`.
+The linker uses that release. `pnpm build` also cross-compiles the overlay-capable
+SDL-webOS revision pinned in `tools/switcher-sdl.sh` with CMake and gawk. The package
+loads this ABI-compatible `libSDL2-2.0.so.0` from `$ORIGIN/lib`.
 Desktop pkg-config paths are isolated from the ARM build. `WEBOS_NATIVE_LIBS` can point to
 explicitly selected ARM webOS shared libraries; SDL overrides must have a real webOS/Wayland
 backend. Avoid copying the whole SDK library directory or the TV's graphics drivers/libc.
@@ -218,7 +221,7 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General orders Clock, Language, UI sounds, App drawer, Recent apps and Reduced motion.
+General orders Clock, Language, UI sounds, App drawer and Reduced motion.
 App drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 
@@ -338,11 +341,8 @@ Weather's widget popup also exposes Size with the current dimensions. Resizing k
 the popup attached to the saved anchor, including when shrinking from a non-anchor
 cell or relocating an expanded widget at a grid edge. Greeting has no size action.
 
-`recent_apps_behavior` persists `long_press` (default), `short_press`, or `off`.
-Short press applies on Home only so Back still navigates settings. Timer-based holds,
-delayed releases, and native webOS Exit notifications use the same preference-aware routing.
-An overlay dismissal consumes the entire press and never reopens Recent apps on release.
-General → Recent apps opens a nested picker; browsing or cancelling does not change the setting.
+Older preference files may contain `recent_apps_behavior`. Luma ignores this field
+and omits it on save. The mapper owns the switcher shortcut.
 
 ### Startup profiling
 
@@ -467,17 +467,17 @@ Names personalize every time-of-day greeting and remain saved when the widget is
 All three weather styles reflow inside the same fixed footprint. `pnpm screenshots --widgets`
 captures the default arrangement, an alternate arrangement, the grid manager, actions and Add catalog.
 
-| Input                         | Action                                                                       |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| Arrows                        | Move focus. Down from favorites opens the drawer, Up reaches corner controls |
-| OK / Enter                    | Activate on release                                                          |
-| Hold OK for 600 ms            | Reorder Home favorite or open app options                                    |
-| OK or Back in move mode       | Finish reordering without launching                                          |
-| Escape / Back / Backspace     | Parent navigation, overlay dismissal or Recent apps from Home                |
-| Hold Back / Escape for 600 ms | Open Recent apps while Luma is focused                                       |
-| Menu / M / right-click        | App or background options side popup                                         |
-| Pointer / wheel               | Hover, click, hold and scrolling                                             |
-| F5                            | Refresh inventory                                                            |
+| Input                     | Action                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| Arrows                    | Move focus. Down from favorites opens the drawer, Up reaches corner controls |
+| OK / Enter                | Activate on release                                                          |
+| Hold OK for 600 ms        | Reorder Home favorite or open app options                                    |
+| OK or Back in move mode   | Finish reordering without launching                                          |
+| Escape / Back / Backspace | Parent navigation or overlay dismissal                                       |
+| F8 (desktop)              | Preview the app switcher                                                     |
+| Menu / M / right-click    | App or background options side popup                                         |
+| Pointer / wheel           | Hover, click, hold and scrolling                                             |
+| F5                        | Refresh inventory                                                            |
 
 Backspace deletes while editing. Native Back uses SDL's webOS-specific keycode. Back dismisses
 the keyboard first; Weather Location then returns to its parent Location row, HDMI choices to
@@ -763,40 +763,21 @@ System text events update app/location queries; Done/Back stops editing and rest
 
 ### Recent apps
 
-Hold Back (Escape on desktop) for 600 ms from any page to open Recent apps.
-Short Back navigates on release and does nothing on Home; it never opens Recent apps.
-Back in an overlay, the system keyboard or move mode keeps its immediate dismissal behavior;
-Backspace keeps its editing/navigation role.
-Losing window focus cancels an unfinished hold. This is an app-local shortcut while Luma is focused.
-SDL-webOS Back (scancode 482) and long-Back Exit (505) are normalized before rust-sdl2 decodes the
-event, since the native keymap can leave their keycodes unset and the Rust scancode enum does not
-include them. Both Back and Exit access policies are claimed before video initialization. The
-native Exit signal opens the switcher without waiting for another timer; repeat/dismissal events
-are consumed until release, so the same press cannot dismiss an overlay and then reopen it from Home.
-
-The switcher uses an overlapping landscape-card stack on a dimmed wallpaper, a short, reversible
-crossfade to and from the actual parent interface, and a non-bouncy, interruptible depth transition.
-The front card is largest; neighboring cards recede in scale and brightness. Cards are painted and
-hit-tested back-to-front, so only exposed portions of rear cards can be selected with the pointer.
-Reopening during dismissal reverses from the current opacity and keeps the visible cards.
-Dismissal restores parent input immediately while the outgoing cards finish fading. The transition
-does not move card hit targets; pointer interruption pauses only carousel movement, not the fade.
-Reduced motion makes the crossfade, navigation and close transitions immediate.
-Pointer hover/down preserves the current card positions and interrupts remote carousel movement.
-The backdrop uses 86% opacity so more of the wallpaper shows through. There are no app captions, action buttons,
-empty-state subtitle, heading, separate dismiss button, card count, footer instructions or Home
-header shortcut. Up immediately lifts the focused card off the top of the screen; after a successful
-close, the remaining cards slide into the gap and the next card comes forward. A failed close
-returns the card to the stack. Exiting cards have no hit target, and closing the final card finishes
-its exit before showing the empty state. Held-Up repeats are ignored to prevent
-unintentionally closing more apps as the next card becomes focused. Back dismisses the switcher; Quit app remains an
-explicit Settings → System action.
+Configure **Remote → Open App Switcher with** on the TV or paired device.
+Fresh mapper installations default to a long Back press. Existing mappings remain intact.
+Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
+See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
+The first
+card opens Luma. Left reaches Settings, Network and Inputs. Down cycles tvOS, Wings
+and Cover Flow. Pointer hit testing starts at the front card and accounts for perspective.
+Up removes a recent app after confirmation from webOS. Held-Up repeats are ignored.
 
 | Input                 | Action                                      |
 | --------------------- | ------------------------------------------- |
 | Left / Right or wheel | Browse recent cards                         |
 | OK on a card          | Launch the app                              |
-| Up from a card        | Close that card immediately                 |
+| Up from a recent card | Remove that app from history                |
+| Up from Luma          | Open the input picker                       |
 | Pointer               | Select a card                               |
 | Back                  | Return to the exact previous page and focus |
 
@@ -810,10 +791,9 @@ The platform worker uses the stock-Home operations captured on webOS 26:
 
 Service-name capitalization is significant. These fixed calls go through the native process's
 authenticated Homebrew Channel `exec` connection, using bounded root `luna-send` commands and no
-application impersonation. Mutations are sent once, checked for `returnValue: true`, then history
-is refreshed. They are not automatically retried after an ambiguous timeout. One request is active
-per overlay; generation IDs discard late replies after dismissal or reopening. Read/action errors
-stay in the overlay with a read-only Retry action and diagnostic details in stderr.
+application impersonation. Mutations are sent once and checked for `returnValue: true`.
+Each opening owns its worker response channels so late replies cannot update a later session.
+Reopen the switcher to refresh history after a read failure.
 
 History order is preserved, including input entries, with Luma/Home identities and duplicates
 excluded. The native integration still needs manual verification in both normal-tile and
@@ -826,15 +806,8 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses in-memory sample history and simulated mutations, with no TV calls:
-
-```sh
-pnpm dev --script recents,await-recents
-```
-
-`hold-back` is also a scripted opening action. Desktop smoke scenarios render normal, close-one,
-empty, launch, pointer and Home Back flows; unit tests cover hold timing, cancelled
-presses, stale responses, failures, navigation, reduced motion, reversible crossfades and consistent card artwork.
+Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
+to open the dock. The desktop smoke test captures the dock with `PROBE_SCREENSHOT`.
 
 ## Custom wallpaper uploads
 
@@ -1211,11 +1184,10 @@ window's sample count and reports differing pixels in the diagnostics (`damage_v
 full frames as baseline). `--profile-frames` diagnostics include `redrawn_fraction_mean` and a
 per-frame `timeline` of interval, compose, render and swap time and redrawn share.
 
-Full-screen translucent fills drawn straight over the wallpaper (the Recents backdrop and
-gradient) each map a pixel p to p * (1 - a) + c * a, so together they are p * m + k. The renderer
+Full-screen translucent fills drawn straight over the wallpaper
+each map a pixel p to p * (1 - a) + c * a, so together they are p * m + k. The renderer
 draws the wallpaper once with m and k per vertex (16 strips keep gradients' colour-alpha products
-exact) instead of one full-screen pass per fill. During the Recents crossfade these fills sit
-beneath the outgoing interface rather than over it, so they fold in while both fade.
+exact) instead of one full-screen pass per fill.
 
 ### Demand-driven page preparation
 
@@ -1909,7 +1881,7 @@ the shortcut lock so Undo cannot restore a second shortcut after reassignment. C
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
-reset. Reset clears mappings (including Open Luma with) and restores the two input defaults
+reset. Reset clears mappings (including both launcher and switcher shortcuts) and restores the two input defaults
 without removing the boot hook or overwriting the exported `mappings.json`.
 
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
@@ -1958,8 +1930,11 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`. The `restore` command also handles
 a single runtime backup recorded by Luma.
 
-The TV and paired **Settings → Remote** panels show **Open Luma with** only while the
-built-in mapper is running. Both use the same button list and call
+The TV and paired **Settings → Remote** panels show **Open Luma with** and
+**Open App Switcher with** only while the built-in mapper is running. The switcher
+picker edits a `launch_app` action with `params: {"lumaSwitcher":true}`. The helper
+checks the previous binding and rejects occupied gestures before saving.
+For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not
 the mapper’s `66-luma-shortcut` boot hook. Choose **Remote → Settings → Disable mapper** before

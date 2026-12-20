@@ -3,7 +3,7 @@
 use crate::i18n::Language;
 use crate::model::{
     AppDrawerStyle, AppSorting, DateFormat, HomeWidget, INPUT_ICONS, InputMode, Preferences,
-    RecentAppsBehavior, WeatherIconStyle, WeatherStyle,
+    WeatherIconStyle, WeatherStyle,
 };
 use crate::text_rendering::TextRendering;
 use crate::weather::Unit;
@@ -23,7 +23,6 @@ pub struct Settings {
     pub show_drawer_app_names: bool,
     /// The drawer grid turns opaque before its motion ends.
     pub smooth_drawer_fade: bool,
-    pub recent_apps_behavior: RecentAppsBehavior,
     pub reduced_motion: bool,
     pub ui_sounds: bool,
     pub show_date: bool,
@@ -64,7 +63,6 @@ impl Settings {
             app_drawer_style: preferences.app_drawer_style,
             show_drawer_app_names: preferences.show_drawer_app_names,
             smooth_drawer_fade: preferences.smooth_drawer_fade,
-            recent_apps_behavior: preferences.recent_apps_behavior,
             reduced_motion: preferences.reduced_motion,
             ui_sounds: preferences.ui_sounds,
             show_date: preferences.show_date,
@@ -328,6 +326,8 @@ pub struct SystemStatus {
     pub tv_input: TvInputStatus,
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
+    pub switcher: String,
+    pub switcher_notice: String,
     pub button_mapper: serde_json::Value,
 }
 
@@ -347,6 +347,25 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("alexa", "Alexa"),
     ("home", "webHomeKey"),
 ];
+
+pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
+    use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
+    let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
+    for (button, label) in
+        std::iter::once(("back", "back")).chain(SHORTCUT_OPTIONS[1..].iter().copied())
+    {
+        for &(gesture, press) in GESTURES {
+            let key = format!("{button}_{gesture}");
+            if valid(&key) {
+                options.push((
+                    key,
+                    format!("{} ({})", language.t(label), language.t(press)),
+                ));
+            }
+        }
+    }
+    options
+}
 
 /// Settings › System › Show as TV input, as the page shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -576,6 +595,7 @@ const LABELS: &[(&str, &str)] = &[
     ("smoothDrawerFade", "smoothDrawerFade"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
+    ("remoteSwitcher", "remoteSwitcher"),
     ("pleaseWait", "pleaseWait"),
     ("mapperSearch", "mapperSearch"),
     ("mapperNoMatches", "mapperNoMatches"),
@@ -587,7 +607,6 @@ const LABELS: &[(&str, &str)] = &[
     ("shortcutBlocked", "shortcutBlocked"),
     ("shortcutInactive", "shortcutInactive"),
     ("shortcutUnavailable", "shortcutUnavailable"),
-    ("recentApps", "recentApps"),
     ("greetingName", "name"),
     ("widgetSize", "widgetSize"),
     ("weatherShowLocation", "weatherShowLocation"),
@@ -647,10 +666,6 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .iter()
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
-        "recent_apps_behavior": RecentAppsBehavior::ALL
-            .iter()
-            .map(|item| choice(item, t(item.label_key())))
-            .collect::<Vec<_>>(),
         "weather_small": [choice(false, "2 × 2"), choice(true, "1 × 1")],
         "weather_icons": WeatherIconStyle::ALL
             .iter()
@@ -678,6 +693,16 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
     });
+    let choices = {
+        let mut choices = choices;
+        choices["switcher"] = serde_json::Value::Array(
+            switcher_options(language)
+                .into_iter()
+                .map(|(key, label)| choice(key, &label))
+                .collect(),
+        );
+        choices
+    };
     serde_json::json!({
         "settings": settings,
         "strings": strings(language),
@@ -737,6 +762,24 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
             &catalog,
         );
         assert_eq!(listing["system"]["shortcut"], "lg_channels");
+        {
+            assert_eq!(
+                listing["labels"]["remoteSwitcher"],
+                language.t("remoteSwitcher")
+            );
+            let options = listing["choices"]["switcher"].as_array().unwrap();
+            assert_eq!(options[0]["value"], "off");
+            assert_eq!(options[1]["value"], "back_long");
+            assert_eq!(
+                options[1]["label"],
+                format!("{} ({})", language.t("back"), language.t("mapperLong"))
+            );
+            for option in options {
+                assert!(luma_tv_helper::shortcut_setting::switcher::valid(
+                    option["value"].as_str().unwrap()
+                ));
+            }
+        }
         assert!(listing["settings"].get("shortcut").is_none());
         assert!(listing["system"]["button_mapper"].is_null());
         for key in [

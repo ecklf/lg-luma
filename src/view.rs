@@ -23,7 +23,6 @@ use time::OffsetDateTime;
 const MAIN_TOP: f32 = 108.8;
 const FACE_HEIGHT: f32 = 154.4;
 const GRID_PITCH: f32 = 296.4;
-const RECENTS_BACKDROP_OPACITY: f32 = 0.86;
 const COMPANION_BACKGROUND: u32 = 0x1b2023;
 
 fn input_icon_width(name: &str, size: f32) -> f32 {
@@ -34,9 +33,6 @@ fn input_icon_width(name: &str, size: f32) -> f32 {
         _ => 1.,
     }
 }
-
-#[path = "recents-view.rs"]
-mod recents_view;
 
 pub struct Assets {
     pub root: PathBuf,
@@ -130,7 +126,13 @@ impl Assets {
     }
 
     /// One line in `width`: shrink down to `min` px, then cut with an ellipsis.
-    fn fit_line(&self, value: &str, style: TextStyle, width: f32, min: f32) -> (String, TextStyle) {
+    pub(crate) fn fit_line(
+        &self,
+        value: &str,
+        style: TextStyle,
+        width: f32,
+        min: f32,
+    ) -> (String, TextStyle) {
         let mut style = self.fit_text(value, style, width);
         if style.size >= min {
             return (value.into(), style);
@@ -212,7 +214,7 @@ impl Scene {
             c(0x24282d, 1.),
         ));
     }
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             draw: Vec::new(),
             controls: Vec::new(),
@@ -267,6 +269,7 @@ impl Scene {
                 Draw::Clip(Some(rect)) => flip(rect),
                 // Edge fades are vertical only.
                 Draw::Clip(None) | Draw::EdgeFade(_) => {}
+                Draw::Perspective(_) => {}
             }
         }
         for (index, control) in self.controls.iter_mut().enumerate() {
@@ -343,7 +346,7 @@ impl Scene {
             }
         }
     }
-    fn fade(&mut self, from: usize, alpha: f32, brightness: f32) {
+    pub(crate) fn fade(&mut self, from: usize, alpha: f32, brightness: f32) {
         for draw in &mut self.draw[from..] {
             let apply = |color: &mut Color| {
                 for channel in &mut color[..3] {
@@ -372,6 +375,7 @@ impl Scene {
                     );
                 }
                 Draw::Clip(_) | Draw::EdgeFade(_) => {}
+                Draw::Perspective(_) => {}
             }
         }
     }
@@ -704,11 +708,6 @@ fn text(size: f32, weight: u16, tracking: f32) -> TextStyle {
     TextStyle::new(size).weight(weight).tracking(tracking)
 }
 
-/// Fully shown Recents is drawn instead of the page, which is then not part of the scene.
-pub fn recents_replaces_page(state: &State) -> bool {
-    state.recents_open() && state.recents.visibility == 1.
-}
-
 /// Arrows and chevrons that point along the reading direction.
 fn mirrored_icon(path: &str) -> String {
     for (from, to) in [
@@ -756,19 +755,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             0.,
             false,
         );
-    }
-    let content_start = out.draw.len();
-    if recents_replaces_page(state) {
-        out.shape(
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            c(0x080b12, RECENTS_BACKDROP_OPACITY),
-        );
-        recents_view::render(&mut out, state, assets);
-        if let Some((notice, _)) = &state.notice {
-            toast(&mut out, state, assets, notice);
-        }
-        return out;
     }
     let viewport = state.content_viewport();
     let main_bottom = viewport.y + viewport.h;
@@ -902,7 +888,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             ),
             Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
-            | Overlay::Recents { .. }
             | Overlay::Inputs
             | Overlay::Settings => {}
         }
@@ -917,36 +902,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     // Discovery owns input until the helper reports a key, cancellation or timeout.
     if state.overlay.is_none() && state.remote_page() && state.buttons.listening() {
         mapper_prompt(&mut out, state, assets);
-    }
-    if state.recents_open() || state.recents.visibility > 0. {
-        // Crossfade the actual parent interface as well as the dimmed stage.
-        // Retain outgoing visuals after dismissal, while input immediately
-        // belongs to the restored parent. No geometry or hit targets move.
-        let parent_controls = std::mem::take(&mut out.controls);
-        let parent_modal = out.modal;
-        out.fade(content_start, 1. - state.recents.visibility, 1.);
-        let start = out.draw.len();
-        out.shape(
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            c(0x080b12, RECENTS_BACKDROP_OPACITY),
-        );
-        recents_view::render(&mut out, state, assets);
-        out.fade(start, state.recents.visibility, 1.);
-        // Dim the wallpaper beneath the outgoing interface rather than over it. While both
-        // fade, the backdrop and Recents' full-screen gradient then lie directly on the
-        // wallpaper, and the renderer folds them into it instead of two more full-screen
-        // passes per frame of the crossfade.
-        let fills = out.draw[start..]
-            .iter()
-            .take_while(|draw| full_screen_fill(draw))
-            .count();
-        let moved: Vec<_> = out.draw.drain(start..start + fills).collect();
-        out.draw.splice(content_start..content_start, moved);
-        if !state.recents_open() {
-            out.controls = parent_controls;
-            out.modal = parent_modal;
-        }
     }
     if let Some((notice, _)) = &state.notice {
         toast(&mut out, state, assets, notice);
@@ -1418,7 +1373,7 @@ pub fn app_sheet(state: &State, assets: &Assets, apps: &[&App]) -> Scene {
     out
 }
 
-fn app_face(
+pub(crate) fn app_face(
     out: &mut Scene,
     assets: &Assets,
     app: &App,
@@ -2584,11 +2539,11 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::ShortcutEdit { .. }) => language.t("invokeEndpoint"),
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
+                Some(Subpage::SwitcherShortcut) => language.t("remoteSwitcher"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
-                Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::GuestWifi) => language.t("guestWifi"),
@@ -2776,7 +2731,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .panels
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
-    let pitch = if root { 80. } else { 72. };
+    let pitch = 72.;
     let mut y = if listening || (title.is_empty() && hint.is_empty()) {
         164.8
     } else if hint.is_empty() {
@@ -2801,6 +2756,23 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .chevron(true)
         .draw(out, state, assets);
         y += pitch;
+        {
+            let options = crate::web_settings::switcher_options(language);
+            let value = options
+                .iter()
+                .find(|(key, _)| key == &state.switcher_shortcut)
+                .map(|(_, label)| label.as_str())
+                .unwrap_or_else(|| language.t("shortcutConflict"));
+            Row::new(
+                Target::Setting(crate::state::SWITCHER_ROW),
+                Rect::new(640., y, 1120., 60.),
+                language.t("remoteSwitcher"),
+            )
+            .value(Some(value))
+            .chevron(true)
+            .draw(out, state, assets);
+            y += pitch;
+        }
     }
     if state.buttons.picking_app() {
         let query = if state.text_input_active() && state.keyboard_field == TextField::MapperSearch
@@ -3021,7 +2993,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             }
             return;
         }
+        let switcher_options;
         let options: Vec<(&str, Option<&str>, bool)> = match subpage {
+            Subpage::SwitcherShortcut => {
+                switcher_options = crate::web_settings::switcher_options(language);
+                switcher_options
+                    .iter()
+                    .map(|(key, label)| (label.as_str(), None, key == &state.switcher_shortcut))
+                    .collect()
+            }
             Subpage::DateFormat => crate::model::DateFormat::ALL
                 .iter()
                 .map(|format| {
@@ -3145,16 +3125,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
-            Subpage::RecentApps => crate::model::RecentAppsBehavior::ALL
-                .into_iter()
-                .map(|mode| {
-                    (
-                        language.t(mode.label_key()),
-                        None,
-                        mode == state.preferences.recent_apps_behavior,
-                    )
-                })
-                .collect(),
             Subpage::TextRendering => crate::text_rendering::TextRendering::ALL
                 .into_iter()
                 .map(|mode| {
@@ -3256,13 +3226,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     false,
                 ),
                 (13, "appDrawer", "grid", None, true),
-                (
-                    12,
-                    "recentApps",
-                    "clock",
-                    Some(language.t(state.preferences.recent_apps_behavior.label_key())),
-                    true,
-                ),
                 (
                     2,
                     "reducedMotion",
@@ -5068,16 +5031,6 @@ fn toast(out: &mut Scene, state: &State, assets: &Assets, notice: &str) {
         && let Some((_, opened)) = &state.notice
     {
         out.fade(start, (opened.elapsed().as_secs_f32() / 0.12).min(1.), 1.);
-    }
-}
-
-/// A corner-less, borderless fill of the whole logical screen.
-fn full_screen_fill(draw: &Draw) -> bool {
-    let whole = |r: &Rect| r.x <= 0. && r.y <= 0. && r.x + r.w >= 1920. && r.y + r.h >= 1080.;
-    match draw {
-        Draw::Shape(rect, radius, border, _) => whole(rect) && *radius <= 0. && *border <= 0.,
-        Draw::RoundedGradient(rect, radius, ..) => whole(rect) && *radius <= 0.,
-        _ => false,
     }
 }
 
