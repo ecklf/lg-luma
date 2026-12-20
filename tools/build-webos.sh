@@ -22,7 +22,7 @@ if [ ! -f "$SYSROOT/usr/include/stdint.h" ]; then
 fi
 [ -f "$SYSROOT/usr/include/stdint.h" ] || { printf '%s\n' "Missing webOS sysroot headers: $SYSROOT" >&2; exit 1; }
 node "$ROOT/tools/webos-runtime.mjs"
-WEBOS_NDK="$WEBOS_NDK" sh "$ROOT/tools/switcher-sdl.sh"
+WEBOS_NDK="$WEBOS_NDK" sh "$ROOT/tools/switcher-sdl.sh" "$SYSROOT"
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER="$CC"
 # The target's soft-float *calling convention* is required by webOS, but its
 # default software FP codegen is not. Match the NDK's ARMv7/VFP baseline while

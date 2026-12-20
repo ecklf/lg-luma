@@ -2,8 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 ndk=$(realpath "${WEBOS_NDK:-.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot}")
-cc="$ndk/bin/arm-webos-linux-gnueabi-gcc"
-sysroot=$("$cc" -print-sysroot)
+# Use the caller's validated sysroot, including the relocated macOS SDK fallback.
+sysroot=${1:-$("$ndk/bin/arm-webos-linux-gnueabi-gcc" -print-sysroot)}
 out="$PWD/.build/native-overlay"
 mkdir -p "$out"
 
