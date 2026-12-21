@@ -4431,12 +4431,42 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
     );
     assert_eq!(state.preferences.clock_hour_24, Some(true));
     assert_eq!(state.preferences.language, crate::i18n::Language::De);
-    // Turning rotation on starts its timer, as the TV toggle does.
+    // Turning rotation on starts its timer, as the TV picker does.
     assert!(state.preferences.wallpaper_changed > 0);
     assert_eq!(
         crate::web_settings::Settings::of(&state.preferences),
         settings
     );
+}
+
+#[test]
+fn web_rotation_validates_intervals_and_preserves_older_clients() {
+    use crate::web_settings::Settings;
+    let mut state = ready();
+    state.preferences.wallpaper_cycle = true;
+    let mut settings = serde_json::to_value(Settings::of(&state.preferences)).unwrap();
+    assert_eq!(settings["wallpaper_interval_minutes"], 15);
+    settings["wallpaper_interval_minutes"] = serde_json::json!(1440);
+    assert_eq!(
+        state.apply_web_settings(serde_json::from_value(settings.clone()).unwrap()),
+        vec![Effect::Save]
+    );
+    assert!(state.preferences.wallpaper_changed > 0);
+    let selected = state.preferences.wallpaper_interval_minutes;
+    assert!(selected.due(true, 0, 86400));
+    assert!(!selected.due(true, 0, 86399));
+    for invalid in [0, 7, 1441] {
+        settings["wallpaper_interval_minutes"] = serde_json::json!(invalid);
+        assert!(serde_json::from_value::<Settings>(settings.clone()).is_err());
+    }
+    settings
+        .as_object_mut()
+        .unwrap()
+        .remove("wallpaper_interval_minutes");
+    settings["wallpaper_cycle"] = serde_json::json!(false);
+    state.apply_web_settings(serde_json::from_value(settings).unwrap());
+    assert!(!state.preferences.wallpaper_cycle);
+    assert_eq!(state.preferences.wallpaper_interval_minutes, selected);
 }
 
 #[test]
