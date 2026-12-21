@@ -1941,17 +1941,30 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
-During source discovery, OK finishes capture and opens **Choose by name** with OK selected.
-Back still cancels. Selecting an app saves through the editor’s current gesture and app rule.
-Undo keeps the previous binding local. The helper checks the full mapping digest under
-the shortcut lock so Undo cannot restore a second shortcut after reassignment. Configurable actions retain separate save and test controls.
+On a fresh install the helper adds the default App Switcher binding and returns
+`firstSetup`. The editor queues discovery immediately. Existing configurations,
+migrations and restarts skip this step.
+
+The shared runtime listens for Bluetooth and infrared presses by default, including
+**Open Luma with**. Both receivers use the same mapping for a given key code. The
+runtime filters duplicate reports before discovery and app rules. If the infrared
+receiver is unavailable, Bluetooth keeps working.
+
+The helper returns the capture ID when the mapper is ready. Only then does Luma
+prompt for a press. The same worker collects the result using that ID. A press
+that finishes before the first poll goes straight to the editor.
+
+OK during discovery opens **Choose by name** with OK selected. Back cancels.
+A timeout, missing remote, busy receiver or unsupported key offers retry and manual selection.
+Selecting an app saves the current gesture or app rule. **Restore default action**
+removes the mapping. Configurable actions retain separate save and test controls.
 
 **Reset to defaults** in Remote → Settings requires a separate confirmation on either device.
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
-reset. Reset clears mappings (including both launcher and switcher shortcuts) and restores the two input defaults
-without removing the boot hook or overwriting the exported `mappings.json`.
+reset. Reset clears mappings (including both launcher and switcher shortcuts) and turns the
+pointer on. It preserves any receiver override, the boot hook and the exported `mappings.json`.
 
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
 checks file ownership, validates any saved scripts and decides whether Luma can start.

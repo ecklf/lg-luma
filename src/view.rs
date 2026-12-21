@@ -2644,7 +2644,7 @@ fn mapper_prompt(out: &mut Scene, state: &State, assets: &Assets) {
     out.border(badge, 44., 1., c(0xffffff, 0.10));
     out.icon(assets, "remote-control", badge.inset(18.), WHITE);
     let language = state.preferences.language;
-    let hint = format!("OK · {}", language.t("mapperManual"));
+    let hint = crate::button_mapper::discovery_hint(language);
     out.text(
         &hint,
         Rect::new(panel.x, panel.y + 211., panel.w, 32.),
@@ -2756,6 +2756,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     };
     if listening || state.buttons.shortcut_visible() {
         let shortcut = match state.shortcut.as_str() {
+            "unknown" if listening => None,
             "unknown" | "busy" => Some(language.t("pleaseWait")),
             key => crate::web_settings::SHORTCUT_OPTIONS
                 .iter()
