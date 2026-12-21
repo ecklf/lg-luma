@@ -789,9 +789,11 @@ The platform worker uses the stock-Home operations captured on webOS 26:
 | Close one | `com.webos.service.recent/removeRecent`       | `{"appId":"APP_ID"}`                                                                               |
 | Launch    | `com.webos.service.applicationmanager/launch` | `{"id":"APP_ID","params":{},"reason":"recent","checkUpdateOnLaunch":true,"autoInstallation":true}` |
 
-Service-name capitalization is significant. These fixed calls go through the native process's
-authenticated Homebrew Channel `exec` connection, using bounded root `luna-send` commands and no
-application impersonation. Mutations are sent once and checked for `returnValue: true`.
+Service-name capitalization is significant. The dock starts reading history before window setup.
+It first tries `listRecents` directly with a 250 ms timeout. An unavailable or denied read falls
+back to the native process's authenticated Homebrew Channel `exec` connection, using a bounded
+root `luna-send` command. Mutations use only that connection, are sent once and checked for
+`returnValue: true`.
 Each opening owns its worker response channels so late replies cannot update a later session.
 Reopen the switcher to refresh history after a read failure.
 
@@ -1963,6 +1965,8 @@ The TV and paired **Settings → Remote** panels show **Open Luma with** and
 **Open App Switcher with** only while the built-in mapper is running. The switcher
 picker edits a `launch_app` action with `params: {"lumaSwitcher":true}`. The helper
 checks the previous binding and rejects occupied gestures before saving.
+**Exit (Single press)** is an explicit alternative for remotes that deliver held Back as Exit.
+It maps the actual Exit key and leaves Back alone. Choosing Back does not claim Exit.
 For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not

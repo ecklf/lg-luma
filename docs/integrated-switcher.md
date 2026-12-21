@@ -61,11 +61,12 @@ preference. Before rolling back to a build without overlay support, set the shor
 With takeover active, the mapper still launches `com.ecklf.luma`. The dock runs
 under that identity while the launcher retains `com.webos.app.home` or
 `com.webos.app.fullhome`. Only a request for the full launcher checks for a
-redirect. This keeps the dock from bringing Home forward over playback.
+redirect.
 
 [Homebar reports overlay tests on webOS 6.3 and 6.5](https://github.com/rawinek/webos-homebar/blob/f1e0ea20434e84a72fa17db39ef86f78d26cf89e/docs/compatibility.md).
 Its separate QML app and Luma's SDL dock both use `_WEBOS_WINDOW_TYPE_OVERLAY`.
-Luma's native surface and input handling still need verification on webOS 6.6.
+In [the first webOS 6.6 test](https://github.com/ecklf/lg-luma/issues/535#issuecomment-7914022326),
+Home shortcuts worked during Netflix playback but YouTube went black and returned to Home.
 
 1. With takeover active, start video playback from Home. Repeat the shell launch
    above. Expect a **cold** dock launch even with Home running. Dismiss with Back
@@ -75,6 +76,20 @@ Luma's native surface and input handling still need verification on webOS 6.6.
 3. Select the Luma card, then repeat with a parameterless `com.ecklf.luma`
    launch while the dock is visible. Both should return to the takeover
    instance. Check that no second full launcher remains running.
+4. Compare YouTube and Netflix. Time the first dock frame and the first recent card
+   separately. If holding Back exits the app, try **Exit (Single press)** and hold Back again.
+   This only helps when the mapper receives a separate Exit key. Check that a single Back
+   still navigates normally.
+
+If playback disappears even with the direct launch, run this in another TV shell before
+opening the dock and stop with Ctrl+C afterward:
+
+```sh
+luna-send -i luna://com.webos.applicationManager/getForegroundAppInfo '{"subscribe":true,"extraInfo":true}'
+```
+
+Note which app IDs and window types appear in order, especially whether the playing app's
+`CARD` disappears before Luma's `OVERLAY` appears. Omit private titles and launch parameters.
 
 ## Desktop
 

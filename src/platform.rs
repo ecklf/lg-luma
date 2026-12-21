@@ -1126,11 +1126,62 @@ fn tv_clock() -> Option<bool> {
 
 pub(crate) fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, payload) = command.request()?;
+    // A read can avoid starting Homebrew Channel and luna-send when the TV
+    // permits direct access. Never replay a launch or removal through a fallback.
+    if matches!(command, crate::recents::Command::List) {
+        return recent_list(
+            || {
+                #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+                let result = crate::luna::call_with_timeout(
+                    uri,
+                    &payload,
+                    std::time::Duration::from_millis(250),
+                );
+                #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+                let result = raw_call(uri, &payload);
+                result
+            },
+            || command_reply(&hbchannel_exec_luna(uri, &payload)?),
+        );
+    }
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
     // of mutations after an ambiguous timeout. LG owns close/keep-alive policy.
     let envelope = hbchannel_exec_luna(uri, &payload)?;
     command_reply(&envelope)
+}
+
+fn recent_list(
+    direct: impl FnOnce() -> Result<Value, String>,
+    elevated: impl FnOnce() -> Result<Value, String>,
+) -> Result<Value, String> {
+    if let Ok(reply) = direct().and_then(checked_response)
+        && reply["ready"] != false
+        && reply["recentsAppList"].is_array()
+    {
+        return Ok(reply);
+    }
+    elevated()
+}
+
+#[test]
+fn recent_list_uses_direct_history_or_one_privileged_fallback() {
+    let history = json!({"returnValue":true,"recentsAppList":[]});
+    assert_eq!(
+        recent_list(|| Ok(history.clone()), || panic!()).unwrap(),
+        history
+    );
+    for denied in [
+        Err("timeout".into()),
+        Ok(json!({"returnValue":false,"recentsAppList":[]})),
+        Ok(json!({"returnValue":true,"ready":false,"recentsAppList":[]})),
+        Ok(json!({"returnValue":true})),
+    ] {
+        assert_eq!(
+            recent_list(|| denied, || Ok(history.clone())).unwrap(),
+            history
+        );
+    }
 }
 
 fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), String> {

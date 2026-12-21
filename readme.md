@@ -433,6 +433,8 @@ The App Switcher shows recent apps and inputs over the app you’re using.
 - **New mapper setup:** [Set up the mapper](#remap-buttons), then hold **Back** for more than a second.
 - **Existing mappings:** Luma keeps your shortcuts. Open **Settings → Remote → Open App Switcher with**
   and choose **Back (Long press)** or another shortcut. Choose **Off** to disable it.
+- If holding **Back** sends **Exit** on your remote, try **Exit (Single press)**. This also maps
+  a physical Exit button. If Back interrupts playback, try **Home (Double press)** instead.
 
 Use **Left** and **Right** to browse recent apps and **OK** to open one. Press **Up** on the
 Luma card to choose an input or **Down** to cycle through the tvOS, Wings and Cover Flow layouts.

@@ -42,6 +42,30 @@ fn history() -> Result<Vec<App>, String> {
         .collect())
 }
 
+pub struct Opening {
+    backdrop: Option<Vec<crate::renderer::Draw>>,
+    history: mpsc::Receiver<Result<Vec<App>, String>>,
+}
+
+impl Opening {
+    pub fn start(backdrop: Option<Vec<crate::renderer::Draw>>) -> Self {
+        let (tx, history_rx) = mpsc::channel();
+        thread::spawn(move || {
+            let started = Instant::now();
+            let result = history();
+            eprintln!(
+                "Luma switcher: history read in {} ms",
+                started.elapsed().as_millis()
+            );
+            let _ = tx.send(result);
+        });
+        Self {
+            backdrop,
+            history: history_rx,
+        }
+    }
+}
+
 #[derive(Debug)]
 enum Action {
     Network,
@@ -384,17 +408,32 @@ pub fn cold(
     lifecycle: Option<u32>,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: cold launch");
+    let opening = Opening::start(None);
     let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
     let video = sdl.video()?;
     let attr = video.gl_attr();
     attr.set_context_profile(sdl2::video::GLProfile::GLES);
     attr.set_context_version(2, 0);
     attr.set_alpha_size(8);
+    // The overlay only draws 2D color. Avoid a full-screen depth allocation
+    // alongside the video app and the resident takeover launcher.
+    attr.set_depth_size(0);
+    attr.set_stencil_size(0);
     let window = window(&video)?;
     let _context = window.gl_create_context()?;
     gl::load_with(|name| video.gl_get_proc_address(name).cast());
     if attr.alpha_size() == 0 {
         return Err("No alpha channel".into());
+    }
+    if TV {
+        // Commit the transparent overlay to the compositor before compiling
+        // shaders and loading fonts, while the video surface is still active.
+        // SAFETY: the new GLES context is current and its entry points are loaded.
+        unsafe {
+            gl::ClearColor(0., 0., 0., 0.);
+            gl::Clear(gl::COLOR_BUFFER_BIT);
+        }
+        window.gl_swap_window();
     }
     let mut renderer = Renderer::new(root, true, 0.)?;
     renderer.transparent = true;
@@ -406,7 +445,7 @@ pub fn cold(
         &assets,
         lifecycle,
         &mut Default::default(),
-        None,
+        opening,
     )
 }
 
@@ -420,13 +459,16 @@ pub fn warm(
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: warm launch");
+    let opening = Opening::start(None);
     // Keep the launcher alive if this firmware rejects a second surface.
     let result = (|| {
         let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
         renderer.transparent = true;
-        run(&window, pump, renderer, assets, lifecycle, deferred, None)
+        run(
+            &window, pump, renderer, assets, lifecycle, deferred, opening,
+        )
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
@@ -436,20 +478,48 @@ pub fn warm(
     }))
 }
 
-fn opening_exit(foreground: bool, key: Keycode, elapsed: Duration) -> bool {
-    foreground
-        && i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE
-        && elapsed < Duration::from_secs(1)
+fn opening_exit(key: Keycode, elapsed: Duration) -> bool {
+    i32::from(key) == sdl_events::WEBOS_EXIT_KEYCODE && elapsed < Duration::from_secs(1)
+}
+
+fn lifecycle_exit(code: i32, foreground: bool, elapsed: Duration) -> Option<Exit> {
+    match code {
+        1 => Some(Exit::Launcher),
+        2 => Some(Exit::Quit),
+        // A duplicate switcher request during startup can otherwise close the
+        // new surface. Keep later toggle behavior on a separate overlay.
+        3 if !foreground && elapsed >= Duration::from_secs(1) => Some(Exit::Dismiss),
+        _ => None,
+    }
 }
 
 #[test]
-fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
+fn opening_a_second_surface_does_not_swallow_launcher_or_close_requests() {
+    for foreground in [false, true] {
+        assert_eq!(
+            lifecycle_exit(1, foreground, Duration::ZERO),
+            Some(Exit::Launcher)
+        );
+        assert_eq!(
+            lifecycle_exit(2, foreground, Duration::ZERO),
+            Some(Exit::Quit)
+        );
+        assert_eq!(lifecycle_exit(3, foreground, Duration::ZERO), None);
+    }
+    assert_eq!(
+        lifecycle_exit(3, false, Duration::from_secs(1)),
+        Some(Exit::Dismiss)
+    );
+    assert_eq!(lifecycle_exit(3, true, Duration::from_secs(1)), None);
+}
+
+#[test]
+fn opening_hold_only_suppresses_early_native_exit_on_any_surface() {
     let exit = Keycode::from_i32(sdl_events::WEBOS_EXIT_KEYCODE).unwrap();
     let early = Duration::from_millis(300);
-    assert!(opening_exit(true, exit, early));
-    assert!(!opening_exit(true, Keycode::AcBack, early));
-    assert!(!opening_exit(false, exit, early));
-    assert!(!opening_exit(true, exit, Duration::from_secs(1)));
+    assert!(opening_exit(exit, early));
+    assert!(!opening_exit(Keycode::AcBack, early));
+    assert!(!opening_exit(exit, Duration::from_secs(1)));
 }
 
 pub fn run(
@@ -459,18 +529,14 @@ pub fn run(
     assets: &view::Assets,
     lifecycle: Option<u32>,
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
-    backdrop: Option<Vec<crate::renderer::Draw>>,
+    opening: Opening,
 ) -> Result<Exit, String> {
-    let foreground = backdrop.is_some();
-    let mut draw = backdrop.unwrap_or_default();
+    let foreground = opening.backdrop.is_some();
+    let mut draw = opening.backdrop.unwrap_or_default();
     let base = draw.len();
     if foreground {
         eprintln!("Luma switcher: foreground launch");
     }
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(history());
-    });
     let mut dock = Dock::new();
     if !TV
         && let Ok(style) = std::env::var("PROBE_STYLE")
@@ -488,7 +554,7 @@ pub fn run(
     let mut pending = false;
     let (sent, completed) = mpsc::channel();
     while last_input.elapsed() < Duration::from_secs(20) {
-        if let Ok(result) = rx.try_recv() {
+        if let Ok(result) = opening.history.try_recv() {
             dock.status = match result {
                 Ok(apps) if apps.is_empty() => "No recent apps",
                 Ok(apps) => {
@@ -570,12 +636,10 @@ pub fn run(
             Event::Quit { .. } => return Ok(Exit::Quit),
             Event::User { type_, code, .. } if Some(type_) == lifecycle => {
                 eprintln!("Luma switcher: lifecycle {code}");
-                match code {
-                    1 => return Ok(Exit::Launcher),
-                    2 => return Ok(Exit::Quit),
-                    3 if foreground => continue,
-                    _ => break,
+                if let Some(exit) = lifecycle_exit(code, foreground, started.elapsed()) {
+                    return Ok(exit);
                 }
+                continue;
             }
             Event::Window { window_id, .. } if window_id != window.id() => {
                 deferred.push_back((event, false));
@@ -619,8 +683,8 @@ pub fn run(
                 ..
             } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
                 // webOS may deliver the opening long Back as a separate Exit
-                // to the focused launcher. Single Back must always work.
-                if repeat || opening_exit(foreground, k, started.elapsed()) {
+                // to the newly focused window. Single Back must always work.
+                if repeat || opening_exit(k, started.elapsed()) {
                     continue;
                 }
                 eprintln!("Luma switcher: dismiss key {k:?}");

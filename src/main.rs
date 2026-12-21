@@ -2185,7 +2185,7 @@ fn run() -> Result<(), String> {
                         &assets,
                         lifecycle_event,
                         &mut input_events,
-                        Some(backdrop),
+                        switcher::Opening::start(Some(backdrop)),
                     )
                 } else {
                     switcher::warm(
