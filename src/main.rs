@@ -1818,8 +1818,8 @@ fn run() -> Result<(), String> {
                     web_access_service.inputs_applied();
                     running &= services.apply(pending, &mut state);
                 }
-                web_access::Event::WeatherLocation(widget, place) => {
-                    let pending = state.apply_web_weather_location(widget, place);
+                web_access::Event::WeatherLocation(widget, place, search_language) => {
+                    let pending = state.apply_web_weather_location(widget, place, search_language);
                     web_access_service.location_applied();
                     running &= services.apply(pending, &mut state);
                 }

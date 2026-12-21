@@ -4615,7 +4615,7 @@ fn web_widgets_list_add_and_configure_further_widgets_like_the_tv() {
         id: None,
     };
     assert_eq!(
-        state.apply_web_weather_location(next, Some(place.clone())),
+        state.apply_web_weather_location(next, Some(place.clone()), None),
         vec![Effect::Save]
     );
     assert_eq!(
@@ -7366,6 +7366,21 @@ fn a_language_change_renames_the_saved_place_from_a_matching_lookup() {
         Some(&cached),
         "renaming must not invalidate the forecast cache"
     );
+    // A conflicting geocoding id at identical coordinates must not overwrite the saved id or names.
+    let conflicting_id = Location {
+        name: "Wrong".into(),
+        id: Some(9999999),
+        ..german.clone()
+    };
+    assert!(!state.rename_location(HomeWidget::Weather, conflicting_id));
+    assert_eq!(
+        state.preferences.weather_location.as_ref().unwrap().id,
+        Some(2886242)
+    );
+    assert_eq!(
+        state.preferences.weather_location.as_ref().unwrap().name,
+        "Köln"
+    );
     assert!(
         state
             .weather
@@ -7586,11 +7601,44 @@ fn a_language_change_renames_only_enabled_configured_weather_widgets() {
             _ => None,
         })
         .expect("web settings language change triggers rename");
-    state.apply_web_weather_location(HomeWidget::Weather, Some(cologne.clone()));
+    state.apply_web_weather_location(
+        HomeWidget::Weather,
+        Some(cologne.clone()),
+        Some(Language::De),
+    );
     assert!(
         state
             .weather
             .accept_rename(web_primary_id, Ok(Some(vienna_de)))
             .is_none()
     );
+
+    // Selecting a place cached from an English web search after switching the TV to German
+    // cancels any old rename and schedules a fresh rename into German.
+    let stale_web_effects = state.apply_web_weather_location(
+        HomeWidget::Weather,
+        Some(vienna.clone()),
+        Some(Language::En),
+    );
+    assert!(stale_web_effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Weather(Command::Rename {
+            widget: HomeWidget::Weather,
+            from: Language::En,
+            to: Language::De,
+            ..
+        })
+    )));
+    // Even re-selecting the same English place while the TV is in German schedules a rename.
+    let same_place_effects =
+        state.apply_web_weather_location(HomeWidget::Weather, Some(vienna), Some(Language::En));
+    assert!(same_place_effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Weather(Command::Rename {
+            widget: HomeWidget::Weather,
+            from: Language::En,
+            to: Language::De,
+            ..
+        })
+    )));
 }

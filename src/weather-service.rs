@@ -120,13 +120,26 @@ impl Client {
     /// one is first found by name: geocoding only matches a name in the language it is written
     /// in (a German spelling can find nothing in an English search), so it searches in `from`,
     /// then `to` or English, for the same coordinates. None when no search finds them.
+    #[cfg(test)]
     pub fn rename(
         &self,
         location: &Location,
         from: Language,
         to: Language,
     ) -> Result<Option<Location>, String> {
+        self.rename_while(location, from, to, || true)
+    }
+    fn rename_while(
+        &self,
+        location: &Location,
+        from: Language,
+        to: Language,
+        mut current: impl FnMut() -> bool,
+    ) -> Result<Option<Location>, String> {
         if let Some(id) = location.id {
+            if !current() {
+                return Ok(None);
+            }
             return self.lookup(id, to);
         }
         let key = location.key();
@@ -138,6 +151,9 @@ impl Client {
                 continue;
             }
             tried.push(code);
+            if !current() {
+                return Ok(None);
+            }
             let found = self.request(
                 &self.geocoding,
                 &[
@@ -147,6 +163,12 @@ impl Client {
                     ("format", "json"),
                 ],
             )?;
+            if !found.is_object()
+                || found["error"] == true
+                || found.get("results").is_some_and(|v| !v.is_array())
+            {
+                return Err("The location service returned an unreadable response.".into());
+            }
             let matched = found["results"].as_array().and_then(|places| {
                 places
                     .iter()
@@ -158,6 +180,9 @@ impl Client {
                     return Ok(Some(place));
                 }
                 if let Some(id) = place.id {
+                    if !current() {
+                        return Ok(None);
+                    }
                     return self.lookup(id, to);
                 }
             }
@@ -172,10 +197,15 @@ impl Client {
                 ("language", language.geocoding_code()),
             ],
         )?;
-        Ok(Location::parse(&place).map(|mut place| {
-            place.id.get_or_insert(id);
-            place
-        }))
+        if !place.is_object() || place["error"] == true {
+            return Err("The location service returned an unreadable response.".into());
+        }
+        Ok(Location::parse(&place)
+            .filter(|place| place.id.is_none_or(|returned| returned == id))
+            .map(|mut place| {
+                place.id.get_or_insert(id);
+                place
+            }))
     }
     fn forecast(&self, location: &Location, extended: bool) -> Result<(Reading, Value), String> {
         let latitude = location.latitude.to_string();
@@ -481,7 +511,8 @@ impl Service {
                     let response = Response::Renamed {
                         widget,
                         id,
-                        result: client.rename(&location, from, to),
+                        result: client
+                            .rename_while(&location, from, to, || worker.current(widget, id)),
                     };
                     if worker.current(widget, id) && sender.send(response).is_err() {
                         break;
@@ -871,6 +902,194 @@ mod tests {
                 .get(&HomeWidget::ExtraWeather(0))
                 .map(String::as_str),
             Some("Wien")
+        );
+    }
+
+    #[test]
+    fn rename_rejects_conflicting_ids_and_api_errors() {
+        let (server, _) = serve(vec![
+            (
+                "/v1/get?id=123&language=de",
+                r#"{"id":456,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}"#,
+            ),
+            (
+                "/v1/get?id=789&language=de",
+                r#"{"error":true,"reason":"invalid id"}"#,
+            ),
+            (
+                "/v1/search?name=Broken&count=20&language=en&format=json",
+                r#"{"error":true,"reason":"bad request"}"#,
+            ),
+        ]);
+        let client = Client::new(Some(&format!("{server}/"))).unwrap();
+        let saved = Location {
+            name: "Cologne".into(),
+            region: "North Rhine-Westphalia".into(),
+            country: "Germany".into(),
+            latitude: 50.93333,
+            longitude: 6.95,
+            id: Some(123),
+        };
+        assert!(
+            client
+                .rename(&saved, Language::En, Language::De)
+                .unwrap()
+                .is_none(),
+            "conflicting id at matching coordinates must be rejected"
+        );
+        let api_error = Location {
+            id: Some(789),
+            ..saved.clone()
+        };
+        assert!(
+            client
+                .rename(&api_error, Language::En, Language::De)
+                .is_err(),
+            "explicit API error on /v1/get must fail"
+        );
+        let search_error = Location {
+            name: "Broken".into(),
+            id: None,
+            ..saved
+        };
+        assert!(
+            client
+                .rename(&search_error, Language::En, Language::De)
+                .is_err(),
+            "explicit API error on /v1/search must fail"
+        );
+    }
+
+    #[test]
+    fn rename_cancellation_stops_legacy_fallback_and_rapid_changes_drop_stale_replies() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let (first_hit_tx, first_hit_rx) = mpsc::channel();
+        let (slow_de_tx, slow_de_rx) = mpsc::channel();
+        let server_requests = requests.clone();
+        let server_gate = gate.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                server_requests.lock().unwrap().push(line.clone());
+                let body = if line.contains("/v1/search?name=K%C3%B6ln&count=20&language=de") {
+                    let _ = first_hit_tx.send(());
+                    let (lock, cvar) = &*server_gate;
+                    let mut open = lock.lock().unwrap();
+                    while !*open {
+                        open = cvar.wait(open).unwrap();
+                    }
+                    r#"{"results":[{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}]}"#
+                } else if line.contains("/v1/get?id=2886242&language=de") {
+                    let _ = slow_de_tx.send(());
+                    let (lock, cvar) = &*server_gate;
+                    let mut open = lock.lock().unwrap();
+                    while !*open {
+                        open = cvar.wait(open).unwrap();
+                    }
+                    r#"{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}"#
+                } else if line.contains("/v1/get?id=2886242&language=fr") {
+                    r#"{"id":2886242,"name":"Cologne","latitude":50.93333,"longitude":6.95,"admin1":"Rhénanie-du-Nord-Westphalie","country":"Allemagne"}"#
+                } else {
+                    r#"{"generationtime_ms":0.1}"#
+                };
+                let mut stream = stream;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+
+        let client = Client::new(Some(&format!("http://{address}/"))).unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("luma-weather-rename-cancel-{}", std::process::id()));
+        let service = Service::new(client, directory.join("preferences.weather.json"));
+        let legacy = Location {
+            name: "Köln".into(),
+            region: "Nordrhein-Westfalen".into(),
+            country: "Deutschland".into(),
+            latitude: 50.93333,
+            longitude: 6.95,
+            id: None,
+        };
+
+        // 1. Cancel a legacy lookup while its first /v1/search is in flight: must not issue /v1/get.
+        service.send(Command::Rename {
+            widget: HomeWidget::Weather,
+            id: 1,
+            location: legacy.clone(),
+            from: Language::De,
+            to: Language::En,
+        });
+        first_hit_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first fallback search started");
+        service.rename_generation(HomeWidget::Weather, 2);
+        {
+            let (lock, cvar) = &*gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        assert!(
+            service
+                .receiver
+                .recv_timeout(Duration::from_millis(150))
+                .is_err(),
+            "canceled legacy lookup must not deliver a response"
+        );
+        let seen = requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1, "canceled lookup must stop before /v1/get");
+        assert!(seen[0].contains("/v1/search"));
+
+        // 2. Rapid language change: slow first reply (id=3, De) is discarded; latest (id=4, Fr) wins.
+        *gate.0.lock().unwrap() = false;
+        let with_id = Location {
+            id: Some(2886242),
+            ..legacy
+        };
+        service.send(Command::Rename {
+            widget: HomeWidget::Weather,
+            id: 3,
+            location: with_id.clone(),
+            from: Language::En,
+            to: Language::De,
+        });
+        slow_de_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first rename started");
+        service.send(Command::Rename {
+            widget: HomeWidget::Weather,
+            id: 4,
+            location: with_id,
+            from: Language::En,
+            to: Language::Fr,
+        });
+        {
+            let (lock, cvar) = &*gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        let Response::Renamed { widget, id, result } = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("latest rename reply")
+        else {
+            panic!("expected Renamed response");
+        };
+        assert_eq!((widget, id), (HomeWidget::Weather, 4));
+        assert_eq!(result.unwrap().unwrap().country, "Allemagne");
+        assert!(
+            service
+                .receiver
+                .recv_timeout(Duration::from_millis(100))
+                .is_err(),
+            "stale first reply must not be delivered"
         );
     }
 }

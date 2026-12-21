@@ -564,7 +564,10 @@ impl State {
         let Some(location) = location.filter(|location| location.key() == place.key()) else {
             return false;
         };
-        let id = place.id.or(location.id);
+        if location.id.is_some() && place.id.is_some() && location.id != place.id {
+            return false;
+        }
+        let id = location.id.or(place.id);
         if (
             &location.name,
             &location.region,
@@ -3973,17 +3976,28 @@ impl State {
         &mut self,
         widget: HomeWidget,
         place: Option<crate::weather::Location>,
+        search_language: Option<Language>,
     ) -> Vec<Effect> {
-        if widget.kind() != HomeWidget::Weather
-            || !self.preferences.widgets().contains(&widget)
-            || self.preferences.weather_settings(widget).location == place
-        {
+        if widget.kind() != HomeWidget::Weather || !self.preferences.widgets().contains(&widget) {
+            return vec![];
+        }
+        if self.preferences.weather_settings(widget).location == place {
+            if let (Some(place), Some(from)) = (place, search_language)
+                && from != self.preferences.language
+                && self.weather_active(widget)
+            {
+                let to = self.preferences.language;
+                return vec![Effect::Weather(
+                    self.widget_weather_mut(widget)
+                        .rename(widget, &place, from, to),
+                )];
+            }
             return vec![];
         }
         self.dirty = true;
         let cleared = place.is_none();
         self.preferences
-            .edit_weather(widget, |config| config.location = place);
+            .edit_weather(widget, |config| config.location = place.clone());
         if cleared {
             self.widget_weather_mut(widget).remove_location();
             return vec![
@@ -3998,7 +4012,18 @@ impl State {
         weather.cancel_rename();
         weather.invalidate_forecast();
         self.weather.cancel_search();
-        vec![Effect::Save]
+        let mut effects = vec![Effect::Save];
+        if let (Some(place), Some(from)) = (place, search_language)
+            && from != self.preferences.language
+            && self.weather_active(widget)
+        {
+            let to = self.preferences.language;
+            effects.push(Effect::Weather(
+                self.widget_weather_mut(widget)
+                    .rename(widget, &place, from, to),
+            ));
+        }
+        effects
     }
 
     /// A Home widget layout change from a paired phone or computer, with the TV's placement rules:
