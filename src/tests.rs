@@ -5360,6 +5360,11 @@ fn setup_opens_the_same_button_from_either_receiver_without_a_settings_write() {
             let job = s.buttons.take(false).unwrap();
             assert!(matches!(job.request, Request::Discover { target: false }));
             assert!(!s.buttons.listening());
+            let row = s.focus.clone();
+            s.navigate(Direction::Up);
+            assert_eq!(s.focus, row);
+            s.pointer_focus(Target::Setting(crate::state::SWITCHER_ROW));
+            assert_eq!(s.focus, row);
             s.buttons
                 .discovery_ready(job.revision.wrapping_sub(1), false);
             assert!(!s.buttons.listening());
@@ -5368,6 +5373,7 @@ fn setup_opens_the_same_button_from_either_receiver_without_a_settings_write() {
             let revision = job.revision;
             s.button_reply(job, Ok(json!({"source":source,"button":key,"code":code})));
             s.buttons.discovery_ready(revision, false);
+            assert!(matches!(s.focus, Target::Choice(_)));
             assert!(!s.buttons.listening());
             let menu = s.buttons.snapshot(s.preferences.language, &s.inventory);
             if key == "home" {

@@ -1474,6 +1474,12 @@ impl State {
 
     /// Hover and pointer-down must not move the control before pointer-up.
     pub fn pointer_focus(&mut self, target: Target) {
+        if self.remote_page()
+            && matches!(target, Target::Setting(REMOTE_SHORTCUT_ROW..=SWITCHER_ROW))
+            && self.buttons.model.as_ref().is_some_and(|m| m.busy)
+        {
+            return;
+        }
         if matches!(self.subpage, Some(Subpage::WidgetPosition(_)))
             && let Target::Choice(cell) = target
         {
@@ -2651,7 +2657,7 @@ impl State {
                         }
                         return vec![];
                     }
-                    if self.focus == first && matches!(direction, Direction::Up) {
+                    if !m.busy && self.focus == first && matches!(direction, Direction::Up) {
                         self.focus = Target::Setting(SWITCHER_ROW);
                         self.dirty = true;
                         return vec![];
