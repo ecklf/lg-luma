@@ -21,7 +21,7 @@ fast-preview = ["dep:jpeg-encoder"]
 
 [dependencies]
 luma-widget-runtime = { path = "widget-runtime" }
-magic-mapper-runtime = "1.4"
+magic-mapper-runtime = "1.5"
 magic-mapper-core = "1"
 miniz_oxide = "0.9"
 base64 = "0.22"
