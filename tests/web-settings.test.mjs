@@ -2589,3 +2589,64 @@ test('stock search cancels stale replies and only saves a selected listing to it
   assert.equal(results.children[0].textContent, 'Empty');
   assert.equal(edits.length, 1);
 });
+
+test('general and apps tabs poll settings until initial inputs are ready and then stop', async () => {
+  for (const startTab of ['general', 'apps']) {
+    const { context } = harness();
+    let poll;
+    const routes = [];
+    const applied = [];
+    let reply = { ...context.state, inputs: [], inputsReady: false };
+    Object.assign(context, {
+      tab: startTab,
+      remoteOpen: false,
+      document: { visibilityState: 'visible', activeElement: null },
+      setInterval(callback) {
+        poll = callback;
+      },
+      call: async (route) => {
+        routes.push(route);
+        return reply;
+      },
+      apply(result) {
+        context.state = result;
+        applied.push(result);
+      },
+    });
+    context.state = { ...context.state, inputs: [], inputsReady: false };
+    vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+
+    // While inputsReady is still false and no inputs arrived, poll without rebuilding the tab.
+    poll();
+    await new Promise(setImmediate);
+    assert.deepEqual(routes, ['api/settings']);
+    assert.equal(applied.length, 0);
+
+    // Once the initial input read completes, apply the updated catalog (including Inputs).
+    reply = {
+      ...context.state,
+      inputsReady: true,
+      inputs: [
+        {
+          id: 'com.webos.app.hdmi1',
+          port: 'HDMI 1',
+          name: '',
+          mode: 'auto',
+          icon: '',
+          auto_icon: 'hdmi',
+        },
+      ],
+    };
+    poll();
+    await new Promise(setImmediate);
+    assert.deepEqual(routes, ['api/settings', 'api/settings']);
+    assert.equal(applied.length, 1);
+    assert.equal(context.state.inputsReady, true);
+    assert.equal(context.state.inputs.length, 1);
+
+    // Afterwards, non-live tabs stop polling api/settings.
+    poll();
+    await new Promise(setImmediate);
+    assert.deepEqual(routes, ['api/settings', 'api/settings']);
+  }
+});

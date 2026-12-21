@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Refresh {
     next: Option<Instant>,
-    in_flight: bool,
+    /// Newest requested input refresh generation.
+    generation: u64,
+    /// Generation currently in flight, if any.
+    in_flight: Option<u64>,
     pending: Option<Vec<Input>>,
 }
 
@@ -13,20 +16,30 @@ impl Refresh {
     const INTERVAL: Duration = Duration::from_secs(2);
     const RETRY: Duration = Duration::from_secs(10);
 
+    #[cfg(test)]
     pub fn due(&mut self, now: Instant, active: bool) -> bool {
+        let next = self.generation + 1;
+        self.due_with(now, active, || next)
+    }
+
+    pub fn due_with(&mut self, now: Instant, active: bool, start: impl FnOnce() -> u64) -> bool {
         if !active {
             return false;
         }
-        if self.in_flight || now < *self.next.get_or_insert(now + Self::INTERVAL) {
+        if self.in_flight.is_some() || now < *self.next.get_or_insert(now + Self::INTERVAL) {
             return false;
         }
-        self.in_flight = true;
+        let generation = start();
+        self.started(generation);
         true
     }
 
-    /// Record an input refresh already triggered by an apps-first inventory load.
-    pub fn started(&mut self) {
-        self.in_flight = true;
+    /// Record an in-flight input refresh generation (e.g. triggered by an apps-first refresh).
+    pub fn started(&mut self, generation: u64) {
+        if generation > self.generation {
+            self.generation = generation;
+            self.in_flight = Some(generation);
+        }
     }
 
     /// An EIM event invalidates the timer without queueing another in-flight read.
@@ -34,12 +47,20 @@ impl Refresh {
         self.next = Some(now);
     }
 
+    /// Record a completed input refresh for `generation`. Superseded completions
+    /// (`generation < self.generation`) are discarded without publishing stale
+    /// snapshots, clearing the active in-flight marker, or resetting backoff.
     pub fn completed(
         &mut self,
         now: Instant,
+        generation: u64,
         result: Result<Vec<Input>, String>,
-    ) -> Result<(), String> {
-        self.in_flight = false;
+    ) -> Result<bool, String> {
+        if generation < self.generation {
+            return Ok(false);
+        }
+        self.generation = generation;
+        self.in_flight = None;
         self.next = Some(
             now + if result.is_ok() {
                 Self::INTERVAL
@@ -48,7 +69,7 @@ impl Refresh {
             },
         );
         self.pending = Some(result?);
-        Ok(())
+        Ok(true)
     }
 
     /// Keep the latest snapshot until the current interaction has finished.
@@ -59,6 +80,7 @@ impl Refresh {
     /// A later complete inventory already contains newer input data.
     pub fn superseded(&mut self, now: Instant) {
         self.pending = None;
+        self.in_flight = None;
         self.next = Some(now + Self::INTERVAL);
     }
 }

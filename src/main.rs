@@ -729,6 +729,19 @@ fn input_refresh_active(state: &State, webos: bool, focused: bool, visible: bool
         && state.pressed.is_none()
 }
 
+/// Whether an already-completed input snapshot can be merged into `State`.
+/// Hidden or unfocused preload applies snapshots immediately so paired devices
+/// can see and launch TV inputs, while active interactions still defer updates.
+fn input_snapshot_ready(state: &State, focused: bool, visible: bool) -> bool {
+    !state.loading
+        && state.moving.is_none()
+        && state.pressed.is_none()
+        && (!focused
+            || !visible
+            || state.overlay.is_none()
+            || matches!(state.overlay, Some(Overlay::Inputs)))
+}
+
 fn home_on_focus(state: &State, webos: bool, was_focused: bool) -> bool {
     webos
         && !was_focused
@@ -1438,6 +1451,7 @@ fn run() -> Result<(), String> {
     let mut first_ready_frame_stats = None;
     let mut startup_inventory_reported = false;
     let mut startup_inputs_reported = false;
+    let mut inputs_applied = false;
     let mut captured = None;
     let mut last_drawable = None;
     // App lifecycle: sam sends "relaunch" (bring the running Luma to the front) instead of
@@ -1692,6 +1706,7 @@ fn run() -> Result<(), String> {
                 backgrounds: web_backgrounds(&state, &assets),
                 library: web_library(&state),
                 inputs: web_inputs(&state),
+                inputs_ready: inputs_applied,
                 weather_location: state.preferences.weather_location.clone(),
                 tiles: state.preferences.custom_tiles.clone(),
                 system: web_settings::SystemStatus {
@@ -1998,12 +2013,15 @@ fn run() -> Result<(), String> {
                             },
                             None,
                         );
+                        inputs_applied = true;
                         if !startup_inputs_reported {
                             startup_stage("input inventory");
                             startup_inputs_reported = true;
                         }
                     } else {
-                        input_refresh.started();
+                        if let Some(generation) = update.input_generation {
+                            input_refresh.started(generation);
+                        }
                         state.set_apps(update.apps);
                     }
                     if !startup_inventory_reported {
@@ -2070,10 +2088,10 @@ fn run() -> Result<(), String> {
                     state.set_tv_clock_pending(false);
                     state.tv_clock_response(hour_24);
                 }
-                Response::Inputs(result) => {
+                Response::Inputs { generation, result } => {
                     let count = result.as_ref().ok().map(Vec::len);
-                    match input_refresh.completed(Instant::now(), result) {
-                        Ok(()) => {
+                    match input_refresh.completed(Instant::now(), generation, result) {
+                        Ok(true) => {
                             if !startup_inputs_reported {
                                 if webos && let Some(count) = count {
                                     eprintln!("Luma TV inputs: {count} inputs");
@@ -2082,6 +2100,7 @@ fn run() -> Result<(), String> {
                                 startup_inputs_reported = true;
                             }
                         }
+                        Ok(false) => {}
                         Err(error) => {
                             eprintln!("Luma input refresh: {error}");
                         }
@@ -2842,17 +2861,17 @@ fn run() -> Result<(), String> {
         }
         // Process queued pointer-down/up events first: keep their displayed hit targets
         // stable until release, even if an input reply arrived in the same event-loop turn.
+        let inputs_ready = input_snapshot_ready(&state, focused, visible) && press.is_none();
         let inputs_active =
             input_refresh_active(&state, webos, focused, visible) && press.is_none();
         if platform.take_input_changed() {
             input_refresh.invalidate(Instant::now());
         }
-        if let Some(inputs) = input_refresh.take_pending(inputs_active) {
+        if let Some(inputs) = input_refresh.take_pending(inputs_ready) {
             state.set_inputs(inputs);
+            inputs_applied = true;
         }
-        if input_refresh.due(Instant::now(), inputs_active) {
-            platform.send(Request::RefreshInputs);
-        }
+        input_refresh.due_with(Instant::now(), inputs_active, || platform.refresh_inputs());
         let page_visible = visible && !state.showing_whats_new();
         weather_tick(
             &mut state,

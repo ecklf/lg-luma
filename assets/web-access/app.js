@@ -1532,7 +1532,9 @@ let tvInputAsked = false;
 let mapperPending = false;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter') {
+  const liveTab = tab === 'system' || tab === 'remote' || tab === 'controlCenter';
+  const waitingForInputs = state.inputsReady === false;
+  if (liveTab || waitingForInputs) {
     if (mapperPending) return;
     const before = state;
     call('api/settings')
@@ -1540,7 +1542,31 @@ setInterval(() => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (['shortcut', 'switcher'].includes(document.activeElement?.name)) return;
+        if (
+          ['shortcut', 'switcher'].includes(document.activeElement?.name) ||
+          (!liveTab && document.activeElement?.tagName === 'SELECT')
+        )
+          return;
+        if (!liveTab) {
+          // Wait until the initial input read completes (or inputs arrive) so
+          // unrelated tabs and the Remote view are not rebuilt needlessly.
+          if (result.inputsReady === false && !result.inputs.length) {
+            if (
+              remoteOpen &&
+              (state.tvRemote !== result.tvRemote ||
+                state.settings.tv_remote !== result.settings.tv_remote ||
+                state.tvRemoteError !== result.tvRemoteError)
+            ) {
+              state.tvRemote = result.tvRemote;
+              state.tvRemoteError = result.tvRemoteError;
+              state.settings.tv_remote = result.settings.tv_remote;
+              showRemote();
+            }
+            return;
+          }
+          apply(result);
+          return;
+        }
         const panel = state.system?.button_mapper;
         const shortcutChanged =
           panel?.root &&
