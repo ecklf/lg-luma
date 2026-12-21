@@ -24,6 +24,11 @@ impl Refresh {
         true
     }
 
+    /// Record an input refresh already triggered by an apps-first inventory load.
+    pub fn started(&mut self) {
+        self.in_flight = true;
+    }
+
     /// An EIM event invalidates the timer without queueing another in-flight read.
     pub fn invalidate(&mut self, now: Instant) {
         self.next = Some(now);

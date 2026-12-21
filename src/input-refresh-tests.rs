@@ -451,3 +451,98 @@ fn hidden_screens_pause_reads_without_losing_the_deadline_or_duplicating_request
     assert!(!refresh.due(now + Duration::from_secs(42), true));
     assert!(refresh.due(now + Duration::from_secs(43), true));
 }
+
+#[test]
+fn later_apps_only_refresh_preserves_shown_inputs_usb_and_focus() {
+    let mut state = ready();
+    let mut inputs = state.inventory.inputs.clone();
+    inputs.push(crate::model::Input {
+        id: "luma.usb.0123456789abcdef".into(),
+        title: "USB Drive".into(),
+        port: "USB".into(),
+        connected: Some(true),
+        signal: None,
+    });
+    state.set_inputs(inputs.clone());
+    state.overlay = Some(Overlay::Inputs);
+    let focused_input = inputs[0].id.clone();
+    state.focus = Target::Input(focused_input.clone());
+
+    // A later apps-only refresh must update apps without dropping or reordering inputs.
+    let mut updated_apps = state.inventory.apps.clone();
+    updated_apps.push(crate::model::App::new("com.example.fresh", "Fresh App"));
+    state.set_apps(updated_apps.clone());
+
+    assert!(!state.loading);
+    assert!(state.error.is_none());
+    assert_eq!(state.inventory.apps.len(), updated_apps.len());
+    assert_eq!(state.inventory.inputs, inputs);
+    assert_eq!(state.focus, Target::Input(focused_input.clone()));
+
+    // When the follow-up inputs match what is already shown, no redraw is triggered.
+    state.dirty = false;
+    state.set_inputs(inputs.clone());
+    assert!(!state.dirty);
+
+    // When inputs actually change afterwards, apps stay intact and inputs update.
+    inputs[0].signal = Some(false);
+    state.set_inputs(inputs.clone());
+    assert!(state.dirty);
+    assert_eq!(state.inventory.inputs, inputs);
+    assert_eq!(state.inventory.apps.len(), updated_apps.len());
+    assert_eq!(state.focus, Target::Input(focused_input));
+}
+
+#[test]
+fn cold_boot_apps_arrive_before_inputs_and_input_timeout_does_not_retry_apps() {
+    let now = Instant::now();
+    let mut state = crate::state::State::new(Preferences::default());
+    // Startup Effect::Refresh sets loading before sending Request::Refresh.
+    state.loading = true;
+    let mut refresh = Refresh::default();
+
+    // While listApps is retrying, state stays loading and input polling stays inactive.
+    assert!(state.loading);
+    assert!(
+        state
+            .inventory_failed("The TV service timed out".into())
+            .is_some()
+    );
+    assert!(state.loading);
+    assert!(!crate::input_refresh_active(&state, true, true, true));
+
+    // listApps succeeds: apps appear immediately and inputs are marked in flight.
+    let demo = demo_inventory();
+    state.set_apps(demo.apps.clone());
+    refresh.started();
+    assert!(!state.loading);
+    assert!(state.error.is_none());
+    assert_eq!(state.inventory.apps.len(), demo.apps.len());
+    assert!(state.inventory.inputs.is_empty());
+
+    // Periodic input polling must not queue a duplicate refresh while the initial one runs.
+    assert!(!refresh.due(now + Duration::from_secs(5), true));
+
+    // A timed-out input read backs off for 10s without touching apps or setting an error.
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(6), Err("timed out".into()))
+            .is_err()
+    );
+    assert!(!state.loading);
+    assert!(state.error.is_none());
+    assert_eq!(state.inventory.apps.len(), demo.apps.len());
+    assert!(!refresh.due(now + Duration::from_secs(15), true));
+    assert!(refresh.due(now + Duration::from_secs(16), true));
+
+    // When the retry succeeds, inputs merge in while apps remain untouched.
+    refresh
+        .completed(now + Duration::from_secs(17), Ok(demo.inputs.clone()))
+        .unwrap();
+    let pending = refresh
+        .take_pending(crate::input_refresh_active(&state, true, true, true))
+        .unwrap();
+    state.set_inputs(pending);
+    assert_eq!(state.inventory.inputs, demo.inputs);
+    assert_eq!(state.inventory.apps.len(), demo.apps.len());
+}

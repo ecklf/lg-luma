@@ -3,7 +3,7 @@
 //! process trying to impersonate its application identity.
 use crate::{
     app_artwork, button_mapper,
-    model::{App, Input, Inventory, demo_inventory, valid_app_id},
+    model::{App, Input, demo_inventory, valid_app_id},
 };
 use magic_mapper_runtime::editor::{Reply as MapperReply, Request as MapperRequest};
 use serde_json::{Value, json};
@@ -291,8 +291,17 @@ pub enum Request {
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
 }
+/// Installed apps delivered immediately once `listApps` succeeds.
+/// `inputs` is `None` on TV refreshes (inputs and USB storage arrive in a
+/// separate `Response::Inputs` update) and `Some` on desktop previews.
+#[derive(Clone, Debug)]
+pub struct InventoryUpdate {
+    pub apps: Vec<App>,
+    pub inputs: Option<Vec<Input>>,
+}
+
 pub enum Response {
-    Inventory(Result<(Inventory, Option<String>), String>),
+    Inventory(Result<InventoryUpdate, String>),
     Clock(Option<bool>),
     Inputs(Result<Vec<Input>, String>),
     Launched {
@@ -319,6 +328,7 @@ pub enum Response {
 pub struct Platform {
     sender: mpsc::Sender<Request>,
     clock: mpsc::SyncSender<()>,
+    inputs: Option<mpsc::SyncSender<()>>,
     buttons: mpsc::SyncSender<ButtonJob>,
     pub receiver: mpsc::Receiver<Response>,
     pub webos: bool,
@@ -417,22 +427,41 @@ impl Platform {
                 }
             });
         }
+        // Inputs and USB storage run on their own worker so slow or failing
+        // EIM/USB calls never hold up the app list or app launches.
+        let inputs = if webos {
+            let mut storage = usb::Storage::default();
+            Some(spawn_inputs_worker(responses.clone(), move || {
+                input_inventory(&mut storage)
+            }))
+        } else {
+            None
+        };
+        let inputs_worker = inputs.clone();
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
             let mut desktop_tv_input = false;
-            let mut storage = usb::Storage::default();
             while let Ok(request) = requests.recv() {
                 let response = match request {
-                    Request::Refresh => Response::Inventory(if webos {
-                        inventory(&mut storage)
-                    } else {
-                        Ok((desktop_inventory.clone(), None))
-                    }),
-                    Request::RefreshInputs => Response::Inputs(if webos {
-                        input_inventory(&mut storage)
-                    } else {
-                        Ok(desktop_inventory.inputs.clone())
-                    }),
+                    Request::Refresh => {
+                        if let Some(inputs) = &inputs_worker {
+                            if !refresh_tv_inventory(&responses, inputs, apps_inventory) {
+                                break;
+                            }
+                            continue;
+                        }
+                        Response::Inventory(Ok(InventoryUpdate {
+                            apps: desktop_inventory.apps.clone(),
+                            inputs: Some(desktop_inventory.inputs.clone()),
+                        }))
+                    }
+                    Request::RefreshInputs => {
+                        if let Some(inputs) = &inputs_worker {
+                            let _ = inputs.try_send(());
+                            continue;
+                        }
+                        Response::Inputs(Ok(desktop_inventory.inputs.clone()))
+                    }
                     Request::Uninstall(id) => {
                         // Validate again at the worker boundary, not just in the UI.
                         let result = uninstall_request(&id).and_then(|(_, _)| {
@@ -540,6 +569,7 @@ impl Platform {
         Self {
             sender,
             clock,
+            inputs,
             buttons,
             receiver,
             webos,
@@ -548,7 +578,13 @@ impl Platform {
     }
 
     pub fn send(&self, request: Request) {
-        let _ = self.sender.send(request);
+        if matches!(request, Request::RefreshInputs)
+            && let Some(inputs) = &self.inputs
+        {
+            let _ = inputs.try_send(());
+        } else {
+            let _ = self.sender.send(request);
+        }
     }
 
     pub fn refresh_clock(&self) {
@@ -1169,29 +1205,53 @@ pub(crate) fn recent_call(command: &crate::recents::Command) -> Result<Value, St
     command_reply(&envelope)
 }
 
-fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), String> {
+fn spawn_inputs_worker(
+    responses: mpsc::Sender<Response>,
+    mut read_inputs: impl FnMut() -> Result<Vec<Input>, String> + Send + 'static,
+) -> mpsc::SyncSender<()> {
+    let (inputs_tx, inputs_rx) = mpsc::sync_channel::<()>(1);
+    thread::spawn(move || {
+        while inputs_rx.recv().is_ok() {
+            if responses.send(Response::Inputs(read_inputs())).is_err() {
+                break;
+            }
+        }
+    });
+    inputs_tx
+}
+
+/// Deliver installed apps as soon as `listApps` returns; trigger inputs and USB
+/// storage afterwards so slow or failing EIM/USB calls never block the app list.
+fn refresh_tv_inventory(
+    responses: &mpsc::Sender<Response>,
+    inputs: &mpsc::SyncSender<()>,
+    read_apps: impl FnOnce() -> Result<Vec<App>, String>,
+) -> bool {
+    match read_apps() {
+        Ok(apps) => {
+            if responses
+                .send(Response::Inventory(Ok(InventoryUpdate {
+                    apps,
+                    inputs: None,
+                })))
+                .is_err()
+            {
+                return false;
+            }
+            let _ = inputs.try_send(());
+            true
+        }
+        Err(error) => responses.send(Response::Inventory(Err(error))).is_ok(),
+    }
+}
+
+fn apps_inventory() -> Result<Vec<App>, String> {
     let apps = normalize_apps(&inventory_read(
         "luna://com.webos.applicationManager/listApps",
         "apps",
     )?)?;
-    let inputs = input_inventory(storage);
-    match inputs {
-        Ok(inputs) => {
-            eprintln!(
-                "Luma TV inventory: {} apps, {} inputs",
-                apps.len(),
-                inputs.len()
-            );
-            Ok((Inventory { apps, inputs }, None))
-        }
-        Err(error) => Ok((
-            Inventory {
-                apps,
-                inputs: vec![],
-            },
-            Some(format!("Inputs could not be refreshed: {error}")),
-        )),
-    }
+    eprintln!("Luma TV inventory: {} apps", apps.len());
+    Ok(apps)
 }
 
 pub fn switcher_inputs() -> Result<Vec<Input>, String> {
@@ -1702,5 +1762,163 @@ mod tv_clock_tests {
         std::fs::write(&oversized, &big).unwrap();
         assert_eq!(tv_clock_from_file(&oversized), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apps_are_delivered_before_slow_inputs_and_usb() {
+        let (responses, receiver) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let expected_inputs = vec![
+            Input {
+                id: "com.webos.app.hdmi1".into(),
+                title: "HDMI 1".into(),
+                port: "HDMI 1".into(),
+                connected: Some(true),
+                signal: Some(true),
+            },
+            Input {
+                id: "luma.usb.0123456789abcdef".into(),
+                title: "Movies".into(),
+                port: "USB".into(),
+                connected: Some(true),
+                signal: None,
+            },
+        ];
+        let worker_inputs = expected_inputs.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            let _ = started_tx.send(());
+            release_rx.recv().unwrap();
+            Ok(worker_inputs.clone())
+        });
+
+        let apps = vec![
+            App::new("youtube.leanback.v4", "YouTube"),
+            App::new("netflix", "Netflix"),
+        ];
+        assert!(refresh_tv_inventory(&responses, &inputs, || Ok(
+            apps.clone()
+        )));
+
+        // Apps must arrive immediately while the inputs/USB worker is still blocked.
+        let first = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let Response::Inventory(Ok(update)) = first else {
+            panic!("Expected apps-only inventory response first");
+        };
+        assert_eq!(update.apps.len(), apps.len());
+        assert_eq!(update.apps[0].id, "youtube.leanback.v4");
+        assert!(update.inputs.is_none());
+
+        // Inputs worker has started but has not delivered yet.
+        started_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+
+        // Unblock inputs/USB and confirm they arrive in a separate follow-up update.
+        release_tx.send(()).unwrap();
+        let second = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let Response::Inputs(Ok(inputs_reply)) = second else {
+            panic!("Expected inputs response after apps");
+        };
+        assert_eq!(inputs_reply, expected_inputs);
+    }
+
+    #[test]
+    fn failing_inputs_do_not_block_or_retry_apps_and_failing_apps_skip_inputs() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // 1. Failing inputs/USB still deliver apps first and never retry listApps.
+        let (responses, receiver) = mpsc::channel();
+        let app_calls = Arc::new(AtomicUsize::new(0));
+        let inputs =
+            spawn_inputs_worker(responses.clone(), || Err("The TV service timed out".into()));
+        let app_calls_ref = app_calls.clone();
+        assert!(refresh_tv_inventory(&responses, &inputs, || {
+            app_calls_ref.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![App::new("youtube.leanback.v4", "YouTube")])
+        }));
+        let first = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(
+            matches!(first, Response::Inventory(Ok(ref u)) if u.apps.len() == 1 && u.inputs.is_none())
+        );
+        let second = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(second, Response::Inputs(Err(_))));
+        assert_eq!(app_calls.load(Ordering::SeqCst), 1);
+
+        // 2. Failing listApps reports an inventory error and does not trigger inputs/USB.
+        let (responses, receiver) = mpsc::channel();
+        let input_calls = Arc::new(AtomicUsize::new(0));
+        let input_calls_ref = input_calls.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            input_calls_ref.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![])
+        });
+        assert!(refresh_tv_inventory(&responses, &inputs, || {
+            Err("The TV service timed out".into())
+        }));
+        let reply = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(reply, Response::Inventory(Err(_))));
+        drop(inputs);
+        assert!(
+            receiver
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err()
+        );
+        assert_eq!(input_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn repeated_refreshes_deliver_apps_before_inputs_in_order() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (responses, receiver) = mpsc::channel();
+        let generation = Arc::new(AtomicUsize::new(0));
+        let gen_ref = generation.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            let n = gen_ref.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(vec![Input {
+                id: format!("com.webos.app.hdmi{n}"),
+                title: format!("HDMI {n}"),
+                port: format!("HDMI {n}"),
+                connected: Some(true),
+                signal: None,
+            }])
+        });
+
+        for n in 1..=2 {
+            assert!(refresh_tv_inventory(&responses, &inputs, || {
+                Ok(vec![App::new(&format!("com.example.app{n}"), "App")])
+            }));
+            let first = receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            let second = receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            match (first, second) {
+                (Response::Inventory(Ok(update)), Response::Inputs(Ok(inputs_reply))) => {
+                    assert!(update.inputs.is_none());
+                    assert_eq!(update.apps[0].id, format!("com.example.app{n}"));
+                    assert_eq!(inputs_reply[0].id, format!("com.webos.app.hdmi{n}"));
+                }
+                _ => panic!("Expected Inventory(apps) followed by Inputs"),
+            }
+        }
     }
 }

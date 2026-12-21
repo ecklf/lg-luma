@@ -1437,6 +1437,7 @@ fn run() -> Result<(), String> {
     let mut first_frame_stats = None;
     let mut first_ready_frame_stats = None;
     let mut startup_inventory_reported = false;
+    let mut startup_inputs_reported = false;
     let mut captured = None;
     let mut last_drawable = None;
     // App lifecycle: sam sends "relaunch" (bring the running Luma to the front) instead of
@@ -1976,22 +1977,35 @@ fn run() -> Result<(), String> {
         }
         while let Ok(response) = platform.receiver.try_recv() {
             match response {
-                Response::Inventory(Ok((mut inventory, warning))) => {
+                Response::Inventory(Ok(mut update)) => {
                     inventory_at = Some(Instant::now());
-                    if warning.is_none() {
-                        input_refresh.superseded(Instant::now());
-                    }
                     if std::mem::take(&mut state.reload_artwork) {
                         assets.artwork.reset();
                     } else {
                         assets.artwork.refresh();
                     }
                     scroll_preview::append(
-                        &mut inventory,
+                        &mut update.apps,
                         options.test_extra_apps,
                         state.preferences.language,
                     );
-                    state.set_inventory(inventory, warning);
+                    if let Some(inputs) = update.inputs {
+                        input_refresh.superseded(Instant::now());
+                        state.set_inventory(
+                            model::Inventory {
+                                apps: update.apps,
+                                inputs,
+                            },
+                            None,
+                        );
+                        if !startup_inputs_reported {
+                            startup_stage("input inventory");
+                            startup_inputs_reported = true;
+                        }
+                    } else {
+                        input_refresh.started();
+                        state.set_apps(update.apps);
+                    }
                     if !startup_inventory_reported {
                         // The first inventory names the dock's apps: decode their surfaces
                         // on the startup workers instead of one by one in the first frame.
@@ -2057,8 +2071,20 @@ fn run() -> Result<(), String> {
                     state.tv_clock_response(hour_24);
                 }
                 Response::Inputs(result) => {
-                    if let Err(error) = input_refresh.completed(Instant::now(), result) {
-                        eprintln!("Luma input refresh: {error}");
+                    let count = result.as_ref().ok().map(Vec::len);
+                    match input_refresh.completed(Instant::now(), result) {
+                        Ok(()) => {
+                            if !startup_inputs_reported {
+                                if webos && let Some(count) = count {
+                                    eprintln!("Luma TV inputs: {count} inputs");
+                                }
+                                startup_stage("input inventory");
+                                startup_inputs_reported = true;
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("Luma input refresh: {error}");
+                        }
                     }
                 }
                 Response::Launched { id, result } => {

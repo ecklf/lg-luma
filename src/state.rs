@@ -1231,22 +1231,27 @@ impl State {
         }
     }
 
-    pub fn set_inventory(&mut self, next: Inventory, warning: Option<String>) {
-        self.inventory.apps = next.apps;
+    /// Update installed apps without disturbing already known inputs or USB storage.
+    pub fn set_apps(&mut self, apps: Vec<crate::model::App>) {
+        self.inventory.apps = apps;
         self.inventory
             .apps
             .retain(|app| !app.id.starts_with(CUSTOM_TILE_PREFIX));
         self.refresh_mapper_apps();
-        if let Some(warning) = warning {
-            self.notify(warning);
-        } else {
-            self.inventory.inputs = next.inputs;
-        }
         self.loading = false;
         self.error = None;
         self.inventory_failures = 0;
         self.dirty = true;
         self.reconcile_focus();
+    }
+
+    pub fn set_inventory(&mut self, next: Inventory, warning: Option<String>) {
+        self.set_apps(next.apps);
+        if let Some(warning) = warning {
+            self.notify(warning);
+        } else {
+            self.set_inputs(next.inputs);
+        }
     }
 
     /// Replace only input status; leave installed apps, artwork and saved preferences alone.
