@@ -8,7 +8,7 @@ use crate::{
     state::{Overlay, State, Subpage},
 };
 use luma_widget_runtime::{Line, Manifest, Source};
-pub use providers::{Builtins, Snapshot, export_source, extended, subscribed};
+pub use providers::{Builtins, Snapshot, bound, export_source, extended, subscribed};
 pub use scheduler::Scheduler;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -275,6 +275,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     *prefs = next;
     memory::clear(path, index);
     state.lua_cards.remove(&index);
+    state.cancel_inactive_weather_renames();
     state.reconcile_lua_focus();
     state.dirty = true;
     Ok(json!({"widgets": crate::web_settings::WebWidget::all(&state.preferences)}))
