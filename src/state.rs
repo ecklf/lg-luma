@@ -849,6 +849,10 @@ impl State {
         self.page == Page::Settings && self.section == APPS_SECTION && self.subpage.is_none()
     }
 
+    pub fn can_move_app(&self) -> bool {
+        self.managing_apps() || matches!(self.page, Page::Home | Page::Apps)
+    }
+
     pub fn drawer_progress(&self) -> f32 {
         let t = self.drawer_visibility;
         t * t * (3. - 2. * t)
@@ -3398,20 +3402,7 @@ impl State {
     }
 
     pub fn hold(&mut self) {
-        if self.page == Page::Home && self.overlay.is_none() {
-            if let Target::App(id) = &self.focus
-                && self
-                    .preferences
-                    .favorites(&self.inventory.apps)
-                    .contains(id)
-            {
-                self.moving = Some(id.clone());
-                self.notice = None;
-                self.dirty = true;
-            }
-        } else {
-            self.options();
-        }
+        self.options();
     }
 
     pub fn text(&mut self, text: &str) {
@@ -5181,7 +5172,7 @@ impl State {
             }
             Target::MoveApp => {
                 if let Some(Overlay::Options { id, .. }) = &self.overlay
-                    && self.managing_apps()
+                    && self.can_move_app()
                     && self.favorite_apps().iter().any(|app| &app.id == id)
                 {
                     let id = id.clone();

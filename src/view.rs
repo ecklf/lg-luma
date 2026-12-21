@@ -4594,7 +4594,7 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
     };
     let movable = !shortcut
         && !background
-        && state.managing_apps()
+        && state.can_move_app()
         && favorite
         && !state.preferences.hidden.iter().any(|item| item == id);
     let height = if shortcut {

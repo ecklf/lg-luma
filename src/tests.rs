@@ -702,6 +702,9 @@ fn reorder_persists_order_and_keeps_selected_identity() {
     let mut state = ready();
     state.focus = Target::App("netflix".into());
     state.hold();
+    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
+    state.focus = Target::MoveApp;
+    state.activate();
     assert_eq!(state.navigate(Direction::Right), vec![Effect::Save]);
     assert_eq!(
         &state.preferences.favorites(&state.inventory.apps)[..2],
@@ -710,6 +713,58 @@ fn reorder_persists_order_and_keeps_selected_identity() {
     assert_eq!(state.focus, Target::App("netflix".into()));
     assert!(state.back().is_empty());
     assert!(state.moving.is_none());
+}
+
+#[test]
+fn holding_home_favorite_opens_options_to_remove_or_move_it() {
+    let mut state = ready();
+    state.focus = Target::App("netflix".into());
+    state.hold();
+    assert!(matches!(
+        &state.overlay,
+        Some(Overlay::Options { id, restore: Target::App(restore) })
+            if id == "netflix" && restore == "netflix"
+    ));
+    let actions = controls(&state);
+    assert!(actions.iter().any(|c| c.target == Target::Option(0)));
+    assert!(actions.iter().any(|c| c.target == Target::MoveApp));
+    state.focus = Target::Option(0);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.overlay.is_none());
+    assert!(
+        !state
+            .preferences
+            .favorites(&state.inventory.apps)
+            .contains(&"netflix".to_owned())
+    );
+    assert!(
+        state
+            .notice
+            .as_ref()
+            .is_some_and(|(text, _)| text.contains("Netflix"))
+    );
+
+    // The Apps drawer favorite bar also opens Options with Remove and Move.
+    state.open(1);
+    let fav = state.favorite_apps()[0].id.clone();
+    state.focus = Target::DockApp(fav.clone());
+    state.hold();
+    assert!(matches!(
+        &state.overlay,
+        Some(Overlay::Options { id, restore: Target::DockApp(restore) })
+            if id == &fav && restore == &fav
+    ));
+    let drawer_actions = controls(&state);
+    assert!(drawer_actions.iter().any(|c| c.target == Target::Option(0)));
+    assert!(drawer_actions.iter().any(|c| c.target == Target::MoveApp));
+    state.focus = Target::Option(0);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(
+        !state
+            .preferences
+            .favorites(&state.inventory.apps)
+            .contains(&fav)
+    );
 }
 
 #[test]
@@ -990,6 +1045,9 @@ fn reordering_skips_hidden_and_unavailable_favorite_slots() {
     state.preferences.hidden.push("youtube.leanback.v4".into());
     state.focus = Target::App("netflix".into());
     state.hold();
+    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
+    state.focus = Target::MoveApp;
+    state.activate();
     state.navigate(Direction::Right);
     assert_eq!(
         state.preferences.favorites.unwrap(),

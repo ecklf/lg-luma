@@ -471,7 +471,7 @@ captures the default arrangement, an alternate arrangement, the grid manager, ac
 | ------------------------- | ---------------------------------------------------------------------------- |
 | Arrows                    | Move focus. Down from favorites opens the drawer, Up reaches corner controls |
 | OK / Enter                | Activate on release                                                          |
-| Hold OK for 600 ms        | Reorder Home favorite or open app options                                    |
+| Hold OK for 600 ms        | Open app options, including Move for saved favorites                         |
 | OK or Back in move mode   | Finish reordering without launching                                          |
 | Escape / Back / Backspace | Parent navigation or overlay dismissal                                       |
 | F8 (desktop)              | Preview the app switcher                                                     |
@@ -489,7 +489,8 @@ worker without changing preferences. An active icon read finishes before disk en
 removed, so it cannot restore stale artwork after the reset.
 Home, the app drawer, Inputs and Recent apps launch directly on OK/click. **Settings → Apps** uses
 a three-column artwork gallery like Backgrounds, including hidden apps, and opens the action popup with **Open**, favorite, hide/show and
-**Delete app** actions. Hold OK on Home still reorders favorites.
+**Delete app** actions. On Home, hold OK on a favorite to open its options. Select **Move**
+and press Left or Right to reorder it, then press OK or Back to finish.
 Background cards open the same side popup with **Use background** first and **Delete background**
 only for inactive backgrounds. Deletion requires confirmation with **Cancel** focused by default.
 Uploaded images are deleted on the wallpaper worker; bundled assets remain in the package, with

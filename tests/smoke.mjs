@@ -363,7 +363,8 @@ try {
   }
   const settings = await scenario('settings', `${backgroundsPage},down,enter,enter`);
   assert.equal(settings.preferences.background, 'midnight');
-  const saved = await scenario('saved', 'home,hold,right,back');
+  // From Open, step past Remove from favorites to Move before reordering.
+  const saved = await scenario('saved', 'home,hold,down,down,enter,right,back');
   assert.equal(saved.preferences.background, 'midnight');
   assert.deepEqual(saved.preferences.favorites.slice(0, 2), ['youtube.leanback.v4', 'netflix']);
   const upload = await scenario('wallpaper-upload', `${backgroundsPage},up,enter,await-upload`);
