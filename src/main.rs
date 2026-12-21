@@ -393,13 +393,18 @@ fn preview_button(state: &mut State, platform: &Platform, button: &str) -> bool 
     } else {
         return false;
     };
-    let Some(code) = magic_mapper_core::code(button) else {
-        return false;
-    };
-    let reply = if button == "back" {
-        Err("cancelled".into())
-    } else {
-        Ok(serde_json::json!({"button":button,"code":code,"source":"bluetooth"}))
+    let (button, source) = button
+        .strip_prefix("ir:")
+        .map_or((button, "bluetooth"), |k| (k, "ir"));
+    let reply = match button {
+        "back" => Err("cancelled".into()),
+        "timeout" | "remote_missing" | "ir_busy" | "unsupported" => Err(button.to_owned()),
+        _ => {
+            let Some(code) = magic_mapper_core::code(button) else {
+                return false;
+            };
+            Ok(serde_json::json!({"button":button,"code":code,"source":source}))
+        }
     };
     let job = session.take(paired).unwrap();
     state.button_reply(job, reply);
@@ -2070,6 +2075,19 @@ fn run() -> Result<(), String> {
                             running &= services.apply(pending, &mut state);
                         }
                     }
+                }
+                Response::MapperArmed {
+                    paired,
+                    revision,
+                    target,
+                } => {
+                    let session = if paired {
+                        &mut state.web_buttons
+                    } else {
+                        &mut state.buttons
+                    };
+                    session.discovery_ready(revision, target);
+                    state.dirty = true;
                 }
                 Response::ButtonMapper(job, reply) => {
                     let paired = job.paired;

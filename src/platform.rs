@@ -304,6 +304,11 @@ pub enum Response {
         result: Result<(), String>,
     },
     ButtonMapper(button_mapper::Job, MapperReply),
+    MapperArmed {
+        paired: bool,
+        revision: u64,
+        target: bool,
+    },
     Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
@@ -350,7 +355,7 @@ impl Platform {
                 let response = match job {
                     ButtonJob::Editor(job) => {
                         let result = if webos {
-                            button_mapper_call(&job)
+                            button_mapper_call(&job, &button_replies)
                         } else if let Some(digest) = &job.startup {
                             preview.change_startup(digest)
                         } else if let Some(reset) = &job.reset {
@@ -681,7 +686,7 @@ fn button_mapper_argument(request: &MapperRequest) -> Result<String, String> {
     Ok(STANDARD.encode(bytes))
 }
 
-fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
+fn button_mapper_call(job: &button_mapper::Job, replies: &mpsc::Sender<Response>) -> MapperReply {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let request = &job.request;
     let argument = if job.prefetch {
@@ -693,6 +698,34 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     } else {
         button_mapper_argument(request)?
     };
+    let reply = mapper_exchange(request, job.prefetch, argument)?;
+    if let MapperRequest::Discover { target } = request
+        && reply["armed"] == true
+    {
+        let id = reply["requestId"]
+            .as_str()
+            .ok_or("Invalid button mapper response.")?;
+        replies
+            .send(Response::MapperArmed {
+                paired: job.paired,
+                revision: job.revision,
+                target: *target,
+            })
+            .map_err(|_| "Mapper unavailable")?;
+        // Keep both calls on the same worker so another capture cannot
+        // replace this one between arming and reading its result.
+        return mapper_exchange(
+            request,
+            false,
+            STANDARD.encode(json!({"capture":id}).to_string()),
+        );
+    }
+    Ok(reply)
+}
+
+fn mapper_exchange(request: &MapperRequest, prefetch: bool, argument: String) -> MapperReply {
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let _ = (request, prefetch);
     let command =
         helper_command("button-mapper", &[argument]).map_err(|_| "Cannot find the Luma helper.")?;
     let payload = json!({"command":command});
@@ -702,7 +735,7 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     let response = crate::luna::call_with_timeout(
         uri,
         &payload,
-        std::time::Duration::from_secs(if job.prefetch {
+        std::time::Duration::from_secs(if prefetch {
             2
         } else if matches!(request, MapperRequest::Test(_)) {
             45
@@ -733,6 +766,9 @@ fn button_mapper_response(response: MapperReply) -> MapperReply {
         | "Start the mapper before discovering a button."
         | "Another shortcut change is in progress"
         | "cancelled"
+        | "remote_missing"
+        | "unsupported"
+        | "ir_busy"
         | "timeout" => error,
         _ => "Magic Mapper could not complete the request.".to_owned(),
     })?;

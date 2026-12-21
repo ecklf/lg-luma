@@ -572,7 +572,12 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(status["status"]["active"], false);
         assert_eq!(status["piccap"], true);
         assert!(!system::exists(&host, HOOK));
-        assert_eq!(run(json!("Install"))["status"]["embedded"], true);
+        let first = run(json!("Install"));
+        assert_eq!(first["status"]["embedded"], true);
+        assert_eq!(first["firstSetup"], true);
+        assert_eq!(first["status"]["irInputDevice"], "preview");
+        assert_eq!(first["status"]["settings"]["ir_input_enabled"], true);
+        assert_ne!(run(json!("Install"))["firstSetup"], true);
         {
             let config = run(json!("Status"))["status"]["config"].clone();
             assert_eq!(switcher::current(&config), "back_long");
@@ -584,7 +589,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
             assert_eq!(change("back_long", "off")["stale"], true);
             assert_eq!(change("red_double", "off")["status"]["config"], json!({}));
         }
-        let settings = run(json!({"Settings":{"ir_input_enabled":true,"block_mouse":true}}));
+        let settings = run(json!({"Settings":{"block_mouse":true}}));
         assert_eq!(settings["status"]["irInputDevice"], "preview");
         assert_eq!(settings["settings"]["block_mouse"], true);
         assert_eq!(run(json!("Apps"))["apps"][0]["id"], APP);
@@ -611,33 +616,17 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         );
         let discover = |code| {
             let state = path(&host, STATE);
-            let discovery = || {
-                let v: Value =
-                    serde_json::from_slice(&fs::read(state.join("status.json")).unwrap()).unwrap();
-                v["discovery"].clone()
-            };
-            let previous = discovery()["requestId"].clone();
-            thread::scope(|scope| {
-                scope.spawn(|| {
-                    let deadline = Instant::now() + Duration::from_secs(3);
-                    loop {
-                        let current = discovery();
-                        if current["phase"] == "armed" && current["requestId"] != previous {
-                            break;
-                        }
-                        assert!(Instant::now() < deadline);
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    let socket = UnixDatagram::unbound().unwrap();
-                    for value in [1, 0] {
-                        let msg = format!("key {code} {value}");
-                        socket
-                            .send_to(msg.as_bytes(), state.join("control.sock"))
-                            .unwrap();
-                    }
-                });
-                request(&host, json!({"Discover":{"target":false}}))
-            })
+            let armed = run(json!({"Discover":{"target":false}}));
+            assert_eq!(armed["armed"], true);
+            let socket = UnixDatagram::unbound().unwrap();
+            // The very first press after the prompt must be captured.
+            for value in [1, 0] {
+                let msg = format!("key {code} {value}");
+                socket
+                    .send_to(msg.as_bytes(), state.join("control.sock"))
+                    .unwrap();
+            }
+            request(&host, json!({"capture":armed["requestId"]}))
         };
         assert_eq!(discover(1037)["button"], "netflix");
         let cancelled = discover(412);
@@ -665,7 +654,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
-    fn mapper_undo_cannot_restore_a_second_luma_shortcut() {
+    fn mapper_rejects_legacy_undo_after_reassigning_the_shortcut() {
         let host = preview("undo");
         assert_eq!(setting(&host, "red").unwrap(), reply("red"));
         let shortcut = ok(&host, json!("Status"))["status"]["config"]["red"].clone();
@@ -676,14 +665,12 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         );
         let undo = json!({"Configure":{"key":"red","previous":app,"binding":shortcut,"undoDigest":saved["status"]["configDigest"]}});
         assert_eq!(setting(&host, "green").unwrap(), reply("green"));
-        let result = ok(&host, undo.clone());
-        assert_eq!(result["stale"], true);
-        assert_eq!(result["status"]["config"]["red"], app);
+        assert_eq!(
+            request(&host, undo)["error"],
+            "Invalid button mapper request."
+        );
+        assert_eq!(ok(&host, json!("Status"))["status"]["config"]["red"], app);
         assert_eq!(setting(&host, "status").unwrap(), reply("green"));
-        assert_eq!(setting(&host, "off").unwrap(), reply("off"));
-        let restored = ok(&host, undo);
-        assert_eq!(restored["status"]["config"]["red"], shortcut);
-        assert_eq!(setting(&host, "status").unwrap(), reply("red"));
         ok(&host, json!("Stop"));
     }
 
@@ -753,7 +740,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(
             state["settings"],
             json!({
-                "block_mouse":false,"ir_input_enabled":false,"ir_exclusive_mode":false
+                "block_mouse":false,"ir_input_enabled":true,"ir_exclusive_mode":false
             })
         );
         assert_eq!(setting(&host, "status").unwrap(), reply("off"));

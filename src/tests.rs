@@ -5334,6 +5334,63 @@ fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
     }
 }
 
+#[test]
+fn setup_opens_the_same_button_from_either_receiver_without_a_settings_write() {
+    use crate::button_mapper::Preview;
+    use magic_mapper_runtime::editor::Request;
+    for source in ["ir", "bluetooth"] {
+        for (key, code) in [("home", 773), ("ok", 28)] {
+            let mut s = ready();
+            let mut preview = Preview::desktop();
+            enter_remote(&mut s);
+            let job = s.buttons.take(false).unwrap();
+            s.button_reply(job, preview.handle(&Request::Status));
+            s.activate();
+            let job = s.buttons.take(false).unwrap();
+            assert!(matches!(job.request, Request::Install));
+            s.button_reply(job, preview.handle(&Request::Install));
+            s.web_action("buttons_open");
+            let job = s.web_buttons.take(true).unwrap();
+            s.button_reply(job, preview.handle(&Request::Status));
+            let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+            assert!(
+                s.web_buttons
+                    .command(&format!("buttons_{}_pick_2", menu["revision"]))
+            );
+            let job = s.buttons.take(false).unwrap();
+            assert!(matches!(job.request, Request::Discover { target: false }));
+            assert!(!s.buttons.listening());
+            s.buttons
+                .discovery_ready(job.revision.wrapping_sub(1), false);
+            assert!(!s.buttons.listening());
+            s.buttons.discovery_ready(job.revision, false);
+            assert!(s.buttons.listening());
+            let revision = job.revision;
+            s.button_reply(job, Ok(json!({"source":source,"button":key,"code":code})));
+            s.buttons.discovery_ready(revision, false);
+            assert!(!s.buttons.listening());
+            let menu = s.buttons.snapshot(s.preferences.language, &s.inventory);
+            if key == "home" {
+                assert_eq!(menu["rows"][0]["title"], "Single press");
+                assert!(menu["hint"].as_str().unwrap().contains("773"));
+            } else {
+                assert!(
+                    menu["title"]
+                        .as_str()
+                        .unwrap()
+                        .ends_with("Choose a button by name")
+                );
+            }
+            assert!(s.buttons.take(false).is_none());
+            let other = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+            assert_eq!(other["rows"][1]["title"], "View recent log");
+            assert!(!menu.to_string().contains("BLUETOOTH"));
+            assert!(!menu.to_string().contains(" · IR"));
+            assert!(!other.to_string().contains("IR remote input"));
+        }
+    }
+}
+
 fn enter_remote(s: &mut State) {
     s.open(2);
     s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
@@ -5361,7 +5418,10 @@ fn switcher_binding_round_trips_between_remote_editors() {
     assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
     complete(&mut s, &mut preview, false);
     assert_eq!(s.switcher_shortcut, "back_long");
-    s.navigate(Direction::Down);
+    assert!(s.buttons.awaiting_preview_button());
+    complete(&mut s, &mut preview, false); // Back skips first-run discovery.
+    assert_eq!(s.focus, Target::Choice(1));
+    s.navigate(Direction::Up);
     s.activate();
     assert_eq!(s.focus, Target::Choice(1));
     s.navigate(Direction::Down);
@@ -5591,8 +5651,14 @@ fn mapper_stop_returns_to_setup_and_invalidates_the_other_picker() {
     }
     s.activate();
     assert_eq!(s.subpage, Some(crate::state::Subpage::RemoteShortcut));
-    for i in [1, 5] {
+    for title in ["Settings", "Disable mapper"] {
         let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+        let i = menu["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|row| row["title"] == title)
+            .unwrap();
         assert_eq!(
             s.web_action(&format!("buttons_{}_pick_{i}", menu["revision"])),
             vec![Effect::ButtonMapper(true)]
@@ -5996,9 +6062,12 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
             job.request,
             magic_mapper_runtime::editor::Request::Discover { target: false }
         ) {
+            assert!(!s.buttons.listening());
+            assert!(scene(&s).modal.is_none());
+            s.buttons.discovery_ready(job.revision, false);
             let menu = s.buttons.snapshot(s.preferences.language, &s.inventory);
             assert_eq!(menu["title"], "Press a button to continue");
-            assert_eq!(menu["hint"], "OK · Choose by name");
+            assert_eq!(menu["hint"], "OK · Choose by name    Back · Cancel");
             assert_eq!(menu["rows"], json!([]));
             assert_eq!(menu["listening"], true);
             let waiting = scene(&s);
@@ -6095,6 +6164,9 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert_eq!(snapshot["rows"][1]["title"], "Settings");
     let command = format!("buttons_{}_pick_0", snapshot["revision"]);
     assert_eq!(s.web_action(&command), vec![Effect::ButtonMapper(true)]);
+    let job = s.web_buttons.take(true).unwrap();
+    assert!(!s.web_buttons.listening());
+    s.web_buttons.discovery_ready(job.revision, false);
     assert!(s.web_buttons.listening());
     assert!(s.web_action(&command).is_empty());
     assert_eq!(s.buttons.snapshot(s.preferences.language, &s.inventory), tv);
@@ -6225,7 +6297,7 @@ fn mapper_translates_each_copied_button_in_a_saved_gesture_summary() {
 }
 
 #[test]
-fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
+fn mapper_manual_selection_and_app_saves_preserve_gestures_and_later_edits() {
     use crate::button_mapper::{Preview, Session};
     use magic_mapper_runtime::editor::{Op, Request};
     let s = ready();
@@ -6315,9 +6387,12 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     complete(&mut session, &mut preview);
     let previous = session.model.as_ref().unwrap().status["config"]["blue"].clone();
     assert!(previous.get("double").is_some());
-    for stale in [false, true] {
+    for (app, id) in [
+        ("Browser", "com.webos.app.browser"),
+        ("Luma", "com.ecklf.luma"),
+    ] {
         pick(&mut session, "Blue");
-        pick(&mut session, "Long press");
+        pick(&mut session, "Single press");
         pick(&mut session, "Open an app");
         complete(&mut session, &mut preview);
         assert_eq!(
@@ -6328,51 +6403,49 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
         assert!(!crate::button_mapper::chevron(m, &m.rows()[m.selection()]));
         crate::button_mapper::navigate(m, Direction::Right);
         assert!(m.next.is_none() && matches!(m.rows()[0].op, Op::App(_)));
-        pick(&mut session, "Browser");
-        complete(&mut session, &mut preview);
-        let saved = session.model.as_ref().unwrap().status["config"]["blue"].clone();
-        let cs = crate::i18n::Language::Cs;
-        assert_eq!(
-            session.snapshot(cs, &s.inventory)["rows"][1]["title"],
-            format!("{} · {}", cs.t("webUndo"), cs.t("shortcutBlue"))
-        );
-        assert_eq!(saved["double"], previous["double"]);
-        assert_eq!(saved["long"]["inputs"]["app_id"], "com.webos.app.browser");
-        assert!(!snapshot(&session).to_string().contains("app_id"));
-        if stale {
-            preview
-                .handle(&Request::Configure(
-                    json!({"key":"blue","previous":saved,"binding":"disabled"}),
-                ))
-                .unwrap();
-        }
-        pick(&mut session, "Map button");
-        let discovery = session.take(true).unwrap();
-        assert!(session.complete(
-            discovery,
-            Ok(json!({"button":"ok","code":28,"source":"bluetooth"}))
-        ));
-        pick(&mut session, "Red");
-        for _ in 0..2 {
-            assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
-        }
-        pick(&mut session, "Undo · Blue");
+        pick(&mut session, app);
         complete(&mut session, &mut preview);
         let model = session.model.as_ref().unwrap();
+        let saved = &model.status["config"]["blue"];
+        assert_eq!(saved["double"], previous["double"]);
+        assert_eq!(saved["short"]["inputs"]["app_id"], id);
         assert_eq!(model.rows()[model.selection()].title, "Blue");
-        let actual = &model.status["config"]["blue"];
-        if stale {
-            assert_eq!(actual, "disabled");
-            assert!(
-                snapshot(&session)
-                    .to_string()
-                    .contains("Undo is no longer available")
-            );
-        } else {
-            assert_eq!(actual, &previous);
-        }
-        assert!(!snapshot(&session).to_string().contains("Undo · Blue"));
+        let menu = snapshot(&session);
+        assert_eq!(menu["selected"], 1);
+        assert_eq!(menu["rows"][1]["title"], "Blue");
+        assert!(menu["rows"][1]["detail"].as_str().unwrap().contains(app));
+        assert!(!menu.to_string().contains("Undo"));
+        assert!(!menu.to_string().contains("app_id"));
     }
+    pick(&mut session, "Blue");
+    pick(&mut session, "Restore default action");
+    pick(&mut session, "Restore default action");
+    complete(&mut session, &mut preview);
+    assert_eq!(
+        session.model.as_ref().unwrap().status["config"]["blue"],
+        previous
+    );
+
+    // Another device changed the same button while the app picker was open.
+    pick(&mut session, "Blue");
+    pick(&mut session, "Single press");
+    pick(&mut session, "Open an app");
+    complete(&mut session, &mut preview);
+    preview
+        .handle(&Request::Configure(
+            json!({"key":"blue","previous":previous,"binding":"disabled"}),
+        ))
+        .unwrap();
+    pick(&mut session, "Browser");
+    complete(&mut session, &mut preview);
+    let model = session.model.as_ref().unwrap();
+    assert_eq!(model.status["config"]["blue"], "disabled");
+    assert_eq!(model.rows()[model.selection()].title, "Blue");
+    assert!(
+        snapshot(&session)
+            .to_string()
+            .contains("This button changed.")
+    );
 }
 
 #[test]
@@ -6526,14 +6599,12 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
     check(s.buttons.snapshot(s.preferences.language, &s.inventory));
     let cs = s.buttons.snapshot(crate::i18n::Language::Cs, &s.inventory);
     assert_eq!(cs["rows"][0]["title"], "Ukazatel ovladače Magic Remote");
-    assert_eq!(cs["rows"][1]["title"], "Infračervené ovládání");
-    assert_eq!(cs["rows"][2]["title"], "Zobrazit poslední záznamy");
-    assert_eq!(cs["rows"][3]["title"], "Záloha a obnovení");
+    assert_eq!(cs["rows"][1]["title"], "Zobrazit poslední záznamy");
+    assert_eq!(cs["rows"][2]["title"], "Záloha a obnovení");
     for language in crate::i18n::Language::ALL {
         let menu = s.buttons.snapshot(language, &s.inventory);
         for (index, key) in [
             "mapperPointer",
-            "mapperIR",
             "mapperLogs",
             "mapperBackup",
             "resetWidgets",
@@ -6548,7 +6619,7 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
                 "{language:?}"
             );
         }
-        assert_eq!(menu["rows"][1]["detail"], language.t("stateOff"));
+        assert_eq!(menu["rows"].as_array().unwrap().len(), 5);
     }
     for blocked in [true, false] {
         assert!(s.direction(Direction::Right, &controls(&s)).is_empty());
@@ -6666,7 +6737,7 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     s.button_reply(job, preview.handle(&Request::Status));
     s.pointer_focus(Target::Choice(0));
     s.activate();
-    let reset = Target::Choice(4);
+    let reset = Target::Choice(3);
     assert!(s.has_control(&reset));
     s.pointer_focus(reset.clone());
     for back in [true, false] {
@@ -6695,16 +6766,16 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     assert!(s.activate().is_empty());
     assert!(s.buttons.take(false).is_none());
     let menu = |s: &State| s.buttons.snapshot(s.preferences.language, &s.inventory);
-    assert_eq!(menu(&s)["rows"][4]["detail"], "Please wait");
+    assert_eq!(menu(&s)["rows"][3]["detail"], "Please wait");
     let reply = preview.reset(job.reset.as_ref().unwrap());
     s.button_reply(job, reply);
     assert_eq!(s.focus, reset);
-    assert_eq!(menu(&s)["rows"][4]["detail"], "Done");
+    assert_eq!(menu(&s)["rows"][3]["detail"], "Done");
 
     assert!(s.web_buttons.model.is_none());
     assert_eq!(s.shortcut, "unknown");
     let status = &s.buttons.model.as_ref().unwrap().status;
-    assert_eq!(status["settings"]["ir_input_enabled"], false);
+    assert_eq!(status["settings"]["ir_input_enabled"], true);
     assert_eq!(status["config"], json!({}));
     let digest = status["configDigest"].as_str().unwrap().to_owned();
     assert_eq!(menu(&s)["rows"][0]["detail"], "On");
@@ -6730,11 +6801,11 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
     assert!(!session.command(&format!("buttons_{root}_reset_1")));
     assert!(session.command(&format!("buttons_{root}_pick_1")));
     let revision = snapshot(session)["revision"].clone();
-    assert!(!session.command(&format!("buttons_{root}_reset_4")));
+    assert!(!session.command(&format!("buttons_{root}_reset_3")));
     assert!(!session.command(&format!("buttons_{revision}_reset_1")));
-    assert!(!session.command(&format!("buttons_{revision}_pick_4")));
+    assert!(!session.command(&format!("buttons_{revision}_pick_3")));
     assert!(session.take(true).is_none());
-    let confirm = format!("buttons_{revision}_reset_4");
+    let confirm = format!("buttons_{revision}_reset_3");
     assert!(session.command(&confirm));
     assert!(!session.command(&confirm));
     let job = session.take(true).unwrap();
@@ -6749,7 +6820,7 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
         true
     );
     assert_eq!(
-        snapshot(session)["rows"][4]["detail"],
+        snapshot(session)["rows"][3]["detail"],
         s.preferences.language.t("mapperResetChanged")
     );
     assert!(!session.command(&confirm));
@@ -7008,7 +7079,18 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
     m.activate();
     let target = m.next.take().unwrap();
     assert!(matches!(target, Request::Discover { target: true }));
-    m.complete(target, Err("cancelled".into()));
+    m.complete(target, Err("timeout".into()));
+    crate::button_mapper::adapt_panel(&mut m, &mut None, None);
+    assert_eq!(m.panels.last().unwrap().title, "No button detected");
+    assert_eq!(m.rows()[1].title, "Copy a button by name");
+    assert_eq!(
+        crate::button_mapper::label(crate::i18n::Language::Pt, &m.rows()[1].title),
+        "Copiar um botão pelo nome"
+    );
+    m.activate();
+    let retry = m.next.take().unwrap();
+    assert!(matches!(retry, Request::Discover { target: true }));
+    m.complete(retry, Err("cancelled".into()));
     m.select(
         m.rows()
             .iter()

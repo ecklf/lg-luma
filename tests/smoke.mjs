@@ -527,7 +527,29 @@ try {
   assert.ok(!inactive.ui_text.includes('Settings'));
   assert.ok(!conflict.ui_text.includes('Set up mapper'));
   assert.ok(!conflict.ui_text.includes('Open Luma with'));
-  const running = `${remoteButton},enter`;
+  const setupRemote = `${remoteButton},enter`;
+  const firstRemote = await scenario('mapper-first', setupRemote);
+  assert.ok(firstRemote.ui_text.includes('Press a button to continue'));
+  const mappedHome = await scenario('mapper-home', setupRemote + ',button:home', [], 125);
+  const irHome = await scenario('mapper-ir', setupRemote + ',button:ir:home', [], 125);
+  assert.ok(mappedHome.ui_text.includes('Single press'));
+  assert.ok(mappedHome.ui_text.some((line) => line.includes('773')));
+  assert.deepEqual(irHome.ui_text, mappedHome.ui_text);
+  const manual = await scenario('mapper-ir-manual', setupRemote + ',button:ir:ok', [], 145);
+  assert.ok(manual.ui_text.includes('Choose a button by name'));
+  assert.ok(manual.ui_text.includes('OK'));
+  const skipped = await scenario('mapper-ir-cancel', setupRemote + ',button:ir:back', [], 110);
+  assert.ok(skipped.ui_text.includes('Map button'));
+  const irBusy = await scenario('mapper-ir-busy', setupRemote + ',button:ir_busy', [], 110);
+  assert.ok(irBusy.ui_text.includes('Another app is using the remote'));
+  const retryRemote = await scenario(
+    'mapper-retry',
+    setupRemote + ',button:timeout,enter,button:blue',
+    [],
+    125,
+  );
+  assert.ok(retryRemote.ui_text.includes('Blue'));
+  const running = `${setupRemote},button:back,up,up`;
   const mapper = await scenario('button-mapper', running);
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
@@ -547,6 +569,7 @@ try {
   assert.equal(remotePicker.subpage, 'RemoteShortcut');
   assert.deepEqual(remotePicker.focus, { Choice: 1 });
   assert.ok(remotePicker.ui_text.includes('Netflix'));
+  assert.ok(!remotePicker.ui_text.includes('IR remote input'));
   const homePicker = await scenario('remote-home', running + ',right' + ',down'.repeat(11));
   assert.deepEqual(homePicker.focus, { Choice: 11 });
   assert.ok(homePicker.ui_text.includes('Home'));
@@ -564,11 +587,12 @@ try {
   assert.ok(pointer.ui_text.includes('Magic Remote pointer'));
   assert.ok(pointer.ui_text.includes('Off'));
   assert.ok(!pointer.ui_text.includes('Mapper running'));
+  assert.ok(!pointer.ui_text.includes('IR remote input'));
   assert.ok(!pointer.ui_text.includes('The mapper runs locally on this TV.'));
   assert.ok(!pointer.ui_text.includes('Settings'));
   const backup = await scenario(
     'mapper-backup',
-    mapperSettings + ',down,down,down,right,enter,down,enter',
+    mapperSettings + ',down,down,right,enter,down,enter',
     [],
     180,
   );
@@ -577,7 +601,7 @@ try {
   assert.deepEqual(backup.focus, { Choice: 1 });
   const waiting = await scenario('button-mapper-listening', `${buttonMapper},enter`);
   assert.ok(waiting.ui_text.includes('Press a button to continue'));
-  assert.ok(waiting.ui_text.includes('OK · Choose by name'));
+  assert.ok(waiting.ui_text.includes('OK · Choose by name    Back · Cancel'));
   assert.ok(!waiting.ui_text.includes('Close'));
   assert.ok(!waiting.ui_text.includes('Red'));
   const blue = await scenario('button-mapper-blue', `${buttonMapper},enter,button:blue`);
@@ -601,11 +625,20 @@ try {
     assert.ok(launchEditor.ui_text.includes(label));
   const save = `${buttonMapper},enter,button:blue,right,right,enter`;
   const mapperSaved = await scenario('mapper-app', save, [], 150);
-  assert.ok(mapperSaved.ui_text.includes('Undo · Blue'));
+  assert.deepEqual(
+    mapperSaved.ui_text.filter((line) => line.includes('Blue')),
+    ['Blue'],
+  );
+  assert.ok(!mapperSaved.ui_text.some((line) => line.includes('Undo')));
   assert.ok(mapperSaved.ui_text.some((line) => line.startsWith('Opens ')));
-  const undone = await scenario('mapper-undo', save + ',up,enter', [], 170);
-  assert.ok(!undone.ui_text.includes('Blue'));
-  assert.ok(!undone.ui_text.includes('Undo · Blue'));
+  const mapperRestored = await scenario(
+    'mapper-restore',
+    save + ',right,down,down,down,down,enter',
+    [],
+    190,
+  );
+  assert.ok(!mapperRestored.ui_text.includes('Blue'));
+  assert.ok(mapperRestored.ui_text.includes('Map button'));
   const copy = await scenario(
     'button-mapper-copy',
     `${buttonMapper},enter,button:red,right,down,right,enter,button:green`,
