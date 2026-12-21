@@ -28,6 +28,8 @@ return {
   Check types before indexing; JSON null need not behave like Lua `nil`.
 - `ctx.feeds`: supplementary responses keyed by the owner's feed names. A
   missing reading may be absent. Keep provider content useful without it.
+- `ctx.status.data`, `ctx.status.feeds[name]`, `ctx.status.images[name]`: optional `{stale, updated}` for each configured request. `updated` is the last successful refresh in Unix seconds, absent until success. Preview has no live timestamps.
+- `ctx.state`: last saved object for this installation, or `{}`. A valid, fresh card can replace it by returning `ui.card {state={day=ctx.format.isoDate(), values={2,4}}, ui.text("Saved")}`. Omitting `state` keeps the old object. Use up to 16 identifier keys, each holding a boolean, finite number, string (128 characters) or a dense array of up to 32 such scalars. Total compact JSON limit: 4 KiB. Only save information appropriate to store on the TV. Deduplicate readings by timestamp or day; provider or named-feed updates can render again without a new primary reading. See [visitors.lua](../examples/visitors.lua).
 - `ctx.locale.language`: Luma interface language code, e.g. `cs`.
   `ctx.format.isoDate()` and `ctx.format.monthDay()` return local `YYYY-MM-DD`
   and `MM-DD` strings for date-keyed data.
@@ -68,7 +70,8 @@ the original settings and service, including when the original is hidden.
 - `weather`: `style` (`one_line`, `compact`, `standard`, `no_icon`), `small`,
   `icons`, `show_location`, optional `location` label, `loading`, `failed`.
   A reading adds `temperature` (Celsius), `formatted`, `icon` and `condition`.
-  Configured locations include `latitude` and `longitude`. Set `forecast=true`
+  Configured locations include `latitude`, `longitude`, `region` and `country`.
+  The owner can enable a [forecast mirror](networking.md). Set `forecast=true`
   in the manifest to request additional data on visible Home. Keep the primary
   feed URL empty. Guard `ctx.data.forecast` and all optional values, including
   when previewing before a reading is cached. Use the location's local ISO time.
@@ -84,6 +87,13 @@ the original settings and service, including when the original is hidden.
 - `stocks` or `crypto`: `kind`, `symbol`, `configured`, `failed`. A quote adds
   `price`, `currency`, `formatted`, `age` and optionally `change` (percent).
 
+Two additional providers require explicit **inventory** consent in the paired
+editor and an empty main URL. They are read-only snapshots, not live device
+controls. Preview with sample JSON, not the TV's actual inventory.
+
+- `apps`: `ctx.data.apps`, up to 64 visible `{id, title}` entries, no placeholders or artwork.
+- `inputs`: `ctx.data.inputs`, up to 32 visible `{id, title, port, connected}` entries, no USB storage. `connected` may be unknown.
+
 Use `ctx.format.date()` for today's localized date, `ctx.format.temperature(celsius)`
 for local units and `ctx.format.currency(price, "EUR")` for a price with code.
 Prefer provider `formatted` when present. `ctx.i18n(key)` returns a localized
@@ -98,7 +108,8 @@ Use `assert`, `ipairs`, `pairs`, `next`, `tonumber`, `tostring`, `type`,
 `math`, `table.insert` and basic string functions such as `string.format`,
 `sub`, `len`, `byte`, `char`, `lower`, `upper` and `reverse`. Avoid pattern
 matching, `string.rep`, `table.sort`, `pcall`, loaders, modules, coroutines,
-OS, files, sockets and device APIs. There is no persistent script state.
+OS, files, sockets and device APIs. Only the bounded `state` object can persist;
+the Lua VM itself is always fresh. Reset in the paired editor to clear it.
 
 Budget: 32 KiB source, 4 KiB settings, 2 MiB VM memory and approximately
 200,000 instructions or 50 ms. Bound loops and avoid large temporary strings.

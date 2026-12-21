@@ -236,6 +236,22 @@ impl Options {
     }
 }
 
+// A worker can change a focused control between input events. Do not let a
+// held pointer or OK key activate its replacement on release.
+fn sync_press(press: &mut Option<Press>, state: &mut State) {
+    if press
+        .as_ref()
+        .is_some_and(|p| !p.held && p.target != state.focus)
+    {
+        *press = None;
+    }
+    let pressed = press.as_ref().filter(|p| !p.held).map(|p| p.target.clone());
+    if state.pressed != pressed {
+        state.pressed = pressed;
+        state.dirty = true;
+    }
+}
+
 struct Press {
     target: Target,
     start: Instant,
@@ -1547,7 +1563,7 @@ fn run() -> Result<(), String> {
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
     let mut sleep_at: Option<(Instant, web_access::Grant)> = None;
-    let mut lua_widgets = widgets::Scheduler::default();
+    let mut lua_widgets = widgets::Scheduler::new(&preferences_path);
     while running {
         let frame_started = Instant::now();
         let now = options
@@ -2104,6 +2120,7 @@ fn run() -> Result<(), String> {
             OffsetDateTime::now_utc().unix_timestamp(),
         );
         state.dirty |= lua_widgets.tick(&mut state, now, page_visible, widget_network);
+        sync_press(&mut press, &mut state);
         if std::mem::take(&mut state.update_check_requested) {
             if let Some(version) = &options.test_update_version {
                 state.update_response(Ok(
@@ -2695,17 +2712,7 @@ fn run() -> Result<(), String> {
                 running && focused && visible && matches!(state.overlay, Some(Overlay::TileEditor)),
                 &state.preferences.custom_tiles,
             );
-            if press
-                .as_ref()
-                .is_some_and(|p| !p.held && p.target != state.focus)
-            {
-                press = None;
-            }
-            let pressed = press.as_ref().filter(|p| !p.held).map(|p| p.target.clone());
-            if state.pressed != pressed {
-                state.pressed = pressed;
-                state.dirty = true;
-            }
+            sync_press(&mut press, &mut state);
             // SDL may deliver several navigation events in a single poll.
             if state.dirty {
                 scene = compose(&mut state, &assets, now);

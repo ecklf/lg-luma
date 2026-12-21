@@ -47,7 +47,23 @@ return ui.column {
   rows can share a card. Check that they fit the chosen footprint.
 
 Use a 1×1 card for one reading and a 2×1 card for a wider forecast. There is
-no HTML or script-controlled interaction.
+no HTML, event callback or script-controlled focus.
+
+## Lists and details
+
+Use `ui.item("Kitchen · off", {id="kitchen", action="kitchen_on"})` as a
+**top-level** card line. `id` is required and unique per card. Keep it stable
+when reordering. IDs and optional action keys use ASCII identifiers like feed
+names. `detail="..."` adds a native detail view. Label and detail each take
+1–96 single-line characters. An item with both detail and action needs a
+second explicit confirmation. With multiple details, Up/Down browses them;
+Back restores the current item. No action means read-only. Bindings live in the
+[paired editor](networking.md), not in Lua. Never derive an arbitrary binding
+from untrusted feed text; use a small allowlist as in [lights.lua](../examples/lights.lua).
+
+Keep the usual 3/6-line budget. Interactive cards reserve 20 pixels for
+status. Do not use `top` or `center` on their rows, or put items inside a
+layout. Luma manages focus, Back, pointer input and stale/action feedback.
 
 ## Composing layouts
 

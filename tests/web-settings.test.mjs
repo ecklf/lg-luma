@@ -365,6 +365,12 @@ function widgetHarness() {
     addWidget: 'Add widget',
     stocks: 'Stocks',
     weather: 'Weather',
+    apps: 'Apps',
+    inputs: 'Inputs',
+    luaMirrorHint: 'Use a public HTTPS URL without a query.',
+    luaSample: 'Sample JSON for preview',
+    delete: 'Delete',
+    save: 'Save',
     reset: 'Reset',
     resetWidgets: 'Reset to defaults',
     resetWidgetsHint: 'Keep widget settings.',
@@ -386,31 +392,76 @@ function widgetHarness() {
   return { context, calls, grid: () => vm.runInContext('widgetGrid()', context).children };
 }
 
-test('Lua editor previews sample data without saving it or executing browser code', async () => {
+function luaHarness() {
   const { context } = widgetHarness();
+  context.PairingNeeded = class extends Error {};
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+  return { context, editor: () => vm.runInContext('luaEditor()', context).children };
+}
+
+function luaField(fields, label, value) {
+  const input = fields.find((row) => row.textContent === label).children[0];
+  if (value !== undefined) {
+    input.value = value;
+    input.listeners.input();
+  }
+  return input;
+}
+
+const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
+
+test('Lua preview shows inert item text and action names without saving the sample', async () => {
+  const { context, editor } = luaHarness();
   const requests = [];
   context.call = async (route, body) => {
-    requests.push({ route, ...structuredClone(body) });
+    assert.equal(route, 'api/lua');
+    requests.push(structuredClone(body));
     if (body.action === 'examples') return { clock: 'return {}' };
     if (body.action === 'preview') {
-      return { manifest: { name: 'Test', width: 1, height: 1 }, rows: [{ text: '<img>' }] };
+      return {
+        manifest: { name: 'Test', width: 1, height: 1 },
+        rows: [
+          { text: '<img>' },
+          { item: { id: '1', label: '<button>', detail: '<img>', action: 'turnOn' } },
+          { item: { id: '2', label: 'Hall' } },
+        ],
+      };
     }
     return { widgets: [{ lua: { name: 'Test', revision: 'abcdefgh' } }] };
   };
-  const editor = () => vm.runInContext('luaEditor()', context).children;
   await editor()[0].children[0].listeners.click();
   const fields = editor();
-  const sample = fields.at(-3).children[0];
-  sample.value = '{"lights":3}';
-  sample.listeners.input();
+  const sample = luaField(fields, 'Sample JSON for preview', '{"lights":3}');
+  const actions = {
+    turnOn: { url: 'http://192.168.1.10/on', lan: true, method: 'POST' },
+    open: { app: 'com.example.app' },
+  };
+  luaField(fields, 'actions · JSON', JSON.stringify(actions));
   const [preview, , save] = fields.at(-1).children;
   await preview.listeners.click();
-  assert.equal(fields.at(-2).children[0].children[1].textContent, '<img>');
+  const [, text, item, simple] = fields.at(-2).children[0].children;
+  assert.equal(text.textContent, '<img>');
+  assert.deepEqual(
+    item.children.map((node) => node.textContent),
+    ['<button>', '<img>', 'turnOn'],
+  );
+  assert.deepEqual(
+    simple.children.map((node) => node.textContent),
+    ['Hall'],
+  );
+  for (const node of [item, ...item.children]) {
+    assert.equal(node.listeners.click, undefined);
+    assert.equal(node.href, undefined);
+  }
   assert.equal(requests[1].sample, sample.value);
   await save.listeners.click();
-  assert.equal(requests[2].action, 'save');
+  assert.deepEqual(
+    requests.map((request) => request.action),
+    ['examples', 'preview', 'save'],
+  );
   assert.equal(requests[2].source.code, 'return {}');
+  assert.equal(requests[2].source.settings, '{}');
+  assert.deepEqual(requests[2].source.actions, actions);
   assert.equal(requests[2].sample, undefined);
   assert.equal(editor()[0].children[0].textContent, 'Test');
 });
@@ -524,30 +575,228 @@ test('Lua settings edit the selected footprint and typed values without dropping
   });
 });
 
-test('Customize saves a separate provider copy without targeting the original', async () => {
-  const { context } = widgetHarness();
-  vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+test('Customize saves a separate Weather copy with optional mirror and feed intervals', async () => {
+  const { context, editor } = luaHarness();
   const requests = [];
   context.call = async (_, body) => {
     requests.push(structuredClone(body));
     if (body.action === 'export') return { code: 'return {provider="weather"}' };
+    if (body.action === 'inspect') return { provider: 'weather' };
     if (body.action === 'save') return { widgets: [] };
     return {};
   };
-  const editor = () => vm.runInContext('luaEditor()', context).children;
   const [picker] = editor()[2].children;
   picker.selectedIndex = 1;
   await picker.listeners.change();
   assert.deepEqual(requests, [{ action: 'export', widget: 'weather' }, { action: 'examples' }]);
   const fields = editor();
-  const feeds = fields.at(-5).children[0];
-  feeds.value = '{"rain":{"url":"https://example.org/rain"}}';
-  feeds.listeners.input();
-  await fields.at(-1).children.at(-1).listeners.click();
+  await new Promise(setImmediate); // Inspect the copied provider before offering the mirror.
+  const option = luaOption(fields, 'mirror');
+  const [mirror] = option.children;
+  assert.equal(option.hidden, false);
+  assert.equal(mirror.checked, false);
+  assert.equal(mirror.disabled, true);
+  const feeds = { rain: { url: 'https://example.org/rain', refresh: 60, auth: 'Weather_1' } };
+  const images = { poster: { url: 'https://example.org/poster', refresh: 86400 } };
+  const save = fields.at(-1).children.at(-1);
+  const endpoint = 'https://example.org/forecast';
+  luaField(fields, 'JSON · GET', `${endpoint}?latitude=1`);
+  mirror.checked = true;
+  mirror.listeners.change();
+  assert.equal(luaOption(fields, 'lan').children[0].disabled, true);
+  await save.listeners.click();
+  assert.equal(requests.at(-1).action, 'inspect');
+  luaField(fields, 'JSON · GET', endpoint);
+  for (const auth of ['1key', 'bad alias', 'a'.repeat(33), 42]) {
+    luaField(fields, 'ctx.feeds · JSON · GET', JSON.stringify({ rain: { ...feeds.rain, auth } }));
+    await save.listeners.click();
+    assert.equal(requests.at(-1).action, 'inspect');
+  }
+  luaField(fields, 'ctx.feeds · JSON · GET', JSON.stringify(feeds));
+  for (const refresh of [59, 60.5, 86401]) {
+    luaField(
+      fields,
+      'ui.image · JSON · GET',
+      JSON.stringify({ poster: { ...images.poster, refresh } }),
+    );
+    await save.listeners.click();
+    assert.equal(requests.at(-1).action, 'inspect');
+  }
+  luaField(fields, 'ui.image · JSON · GET', JSON.stringify(images));
+  await save.listeners.click();
   assert.ok(!('replace' in requests.at(-1)));
   assert.equal(requests.at(-1).previous, null);
-  assert.equal(requests.at(-1).source.code, 'return {provider="weather"}');
-  assert.equal(requests.at(-1).source.feeds.rain.url, 'https://example.org/rain');
+  assert.deepEqual(requests.at(-1).source, {
+    code: 'return {provider="weather"}',
+    settings: '{}',
+    url: endpoint,
+    lan: false,
+    mirror: true,
+    feeds,
+    images,
+  });
+});
+
+test('Lua templates use offline sample objects and never inherit action or inventory grants', async () => {
+  const { context, editor } = luaHarness();
+  const example = (file) =>
+    fs.readFile(new URL(`../skills/luma-widget/examples/${file}`, import.meta.url), 'utf8');
+  const examples = { clock: 'return {}' };
+  const templates = ['lights', 'media', 'visitors'];
+  for (const key of templates) {
+    examples[key] = await example(`${key}.lua`);
+    examples[`${key}Sample`] = JSON.parse(await example(`${key}.json`));
+  }
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'examples') return examples;
+    if (body.action === 'inspect')
+      return body.code.includes('provider="apps"') ? { provider: 'apps' } : {};
+    if (body.action === 'preview')
+      return { manifest: { name: 'Test', width: 1, height: 1 }, rows: [] };
+    return { widgets: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const initial = editor();
+  await luaField(initial, 'Lua 5.4', 'return {provider="apps"}').listeners.change();
+  const inventory = luaOption(initial, 'inventory');
+  assert.equal(inventory.hidden, false);
+  assert.equal(inventory.children[1].textContent, 'Apps · inventory');
+  const [grant] = inventory.children;
+  assert.equal(grant.checked, false);
+  grant.checked = true;
+  grant.listeners.change();
+  assert.equal(luaField(initial, 'JSON · GET').disabled, true);
+  luaField(initial, 'actions · JSON', '{"open":{"app":"com.example.app"}}');
+  luaField(initial, 'ctx.feeds · JSON · GET', '{invalid');
+  for (const key of templates) {
+    const template = editor()[1].children.find((node) => node.textContent === `${key}.lua`);
+    await template.listeners.click();
+    const fields = editor();
+    assert.equal(luaOption(fields, 'inventory').hidden, true);
+    assert.equal(luaField(fields, 'actions · JSON').value, '');
+    await fields.at(-1).children[0].listeners.click();
+    assert.deepEqual(requests.at(-1), {
+      action: 'preview',
+      source: { code: examples[key], settings: '{}', lan: false, url: '' },
+      sample: JSON.stringify(examples[`${key}Sample`]),
+    });
+  }
+  await editor().at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1).source, requests.at(-2).source);
+  assert.equal(requests.at(-1).sample, undefined);
+});
+
+test('Lua inventory requires opt-in and importing into an existing widget removes its grants', async () => {
+  const { context, editor } = luaHarness();
+  const revision = 'abcdefgh';
+  context.state.widgets.push({ widget: { lua: 0 }, lua: { name: 'TV', revision } });
+  const calendar = { url: 'https://example.org/calendar', refresh: 3600 };
+  const installed = {
+    feeds: { calendar: { ...calendar, auth: 'Calendar_2' } },
+    code: 'return {provider="inputs"}',
+    settings: '{}',
+    lan: false,
+    url: '',
+    inventory: true,
+    actions: { open: { app: 'com.example.app' } },
+  };
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'read')
+      return { source: structuredClone(installed), manifest: { provider: 'inputs' } };
+    if (body.action === 'inspect') return { provider: 'inputs' };
+    return { widgets: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const [grant, label] = luaOption(fields, 'inventory').children;
+  assert.equal(label.textContent, 'Inputs · inventory');
+  assert.equal(grant.checked, true);
+  assert.deepEqual(JSON.parse(luaField(fields, 'actions · JSON').value), installed.actions);
+  const file = fields[1].children.find((node) => node.type === 'file');
+  file.isConnected = true;
+  file.files = [new Blob([installed.code])];
+  await file.listeners.change();
+  const edited = editor();
+  await new Promise(setImmediate);
+  assert.equal(luaOption(edited, 'inventory').hidden, false);
+  const [consent] = luaOption(edited, 'inventory').children;
+  assert.equal(consent.checked, false);
+  assert.equal(luaField(edited, 'actions · JSON').value, '');
+  assert.deepEqual(JSON.parse(luaField(edited, 'ctx.feeds · JSON · GET').value), { calendar });
+  luaField(edited, 'JSON · GET', 'https://example.org/inputs');
+  assert.equal(consent.disabled, true);
+  luaField(edited, 'JSON · GET', '');
+  assert.equal(consent.disabled, false);
+  consent.checked = true;
+  consent.listeners.change();
+  await edited.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1), {
+    action: 'save',
+    previous: revision,
+    source: {
+      code: installed.code,
+      settings: '{}',
+      lan: false,
+      url: '',
+      inventory: true,
+      feeds: { calendar },
+    },
+  });
+});
+
+test('Lua clearing the primary URL returns to native weather; reset targets only the installed revision', async () => {
+  const { context, editor } = luaHarness();
+  const revision = 'abcdefgh';
+  const widgets = [{ widget: { lua: 0 }, lua: { name: 'Sky', revision } }];
+  context.state.widgets = widgets;
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'read')
+      return {
+        source: {
+          code: 'return {}',
+          settings: '{}',
+          url: 'https://example.org/weather',
+          lan: false,
+          mirror: true,
+        },
+        manifest: { provider: 'weather' },
+      };
+    return { widgets };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const [mirror] = luaOption(fields, 'mirror').children;
+  assert.equal(mirror.checked, true);
+  luaField(fields, 'JSON · GET', '');
+  assert.equal(mirror.checked, false);
+  await fields.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1).source, {
+    code: 'return {}',
+    settings: '{}',
+    url: '',
+    lan: false,
+  });
+  await editor()[0].children[0].listeners.click();
+  const file = editor()[1].children.find((node) => node.type === 'file');
+  file.isConnected = true;
+  file.files = [new Blob(['return {}'])];
+  await file.listeners.change();
+  const installed = editor();
+  assert.equal(luaOption(installed, 'mirror').children[0].checked, false);
+  assert.equal(luaField(installed, 'JSON · GET').value, 'https://example.org/weather');
+  luaField(installed, 'actions · JSON', '{invalid');
+  const reset = installed.at(-1).children.find((node) => node.textContent === 'Reset · ctx.state');
+  await reset.listeners.click();
+  assert.equal(requests.at(-1).action, 'read');
+  await reset.listeners.click();
+  assert.deepEqual(requests.at(-1), { action: 'reset', revision });
+  assert.equal(editor()[0].children[0].textContent, 'Sky');
 });
 
 test('skill installation command can be copied on HTTPS or selected on local HTTP', async () => {

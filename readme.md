@@ -457,7 +457,10 @@ name or symbol.
 
 To create your own, open **Widgets → Lua widgets** on a paired device. Start with a
 [copy of a built-in widget](WIDGETS.md#customize-a-built-in-widget) or follow the
-[Widget SDK examples](WIDGETS.md).
+[Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or
+**media.lua** to browse a queue. Use **visitors.lua** for a daily history.
+[Bind actions](WIDGETS.md#lists-details-and-actions)
+separately from the script. Preview never sends a request.
 
 #### Invoke Endpoint widgets
 

@@ -2151,8 +2151,23 @@ select {
   max-width: none;
   resize: vertical;
 }
+.lua-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+}
+.lua-option .hint {
+  grid-column: 2;
+  margin: 0;
+  line-height: 1.5;
+}
 .lua-editor details p {
   user-select: text;
+}
+.lua-editor .tile-actions {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 .lua-editor .tile-actions input[readonly] {
   flex: 1 1 320px;
