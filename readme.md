@@ -152,7 +152,7 @@ by model and firmware.
 
 ### Homebrew Channel
 
-1. Give Homebrew Channel root access. On webOS 26, use version **0.8.0-rc1 or newer**.
+1. Give Homebrew Channel root access. On webOS 26, use version **0.8.0 or newer**.
 2. Find **Luma** in the default [webOS Homebrew apps repository](https://github.com/webosbrew/apps-repo) and select **Install**.
 3. Open **Luma** from the TV menu. To open it with the Home button, see [Replacing LG Home](#replacing-lg-home).
 
@@ -365,16 +365,6 @@ still work. Press Ctrl+C to restore the button. The command makes no permanent c
 </details>
 
 ## Feature setup
-
-### What’s new
-
-After upgrading, the **What’s new** guide introduces the [App Switcher](#app-switcher).
-Use **Left** and **Right** to review the steps or **OK** to advance. Select **Exit** on the
-first page or press **Back** on any page to finish early. **Cancel** returns to the same page.
-**Finish** marks the guide as read without changing your remote settings.
-
-Replay it in **Settings → System → What’s new** on the TV or a paired device. Turn off
-**Show What’s new updates** to skip future guides without disabling update checks.
 
 ### Remap buttons
 
