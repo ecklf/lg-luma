@@ -284,6 +284,7 @@ pub enum Overlay {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum Subpage {
+    WallpaperRotation,
     Market(HomeWidget),
     WidgetPosition(HomeWidget),
     Lua(u32),
@@ -2082,6 +2083,7 @@ impl State {
             Some(Subpage::SwitcherShortcut) => Target::Setting(SWITCHER_ROW),
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
+            Some(Subpage::WallpaperRotation) => Target::WallpaperCycle,
             Some(Subpage::AppSorting) => {
                 self.subpage = Some(Subpage::AppDrawer);
                 Target::Setting(10)
@@ -2777,6 +2779,9 @@ impl State {
             }
             if let Target::Choice(index) = self.focus {
                 let count = match self.subpage {
+                    Some(Subpage::WallpaperRotation) => {
+                        crate::wallpaper_cycle::Interval::choices().count()
+                    }
                     Some(Subpage::ClockFormat) => crate::model::CLOCK_FORMATS.len(),
                     Some(
                         Subpage::TimeFormat
@@ -4211,8 +4216,14 @@ impl State {
         if previous_language != settings.language {
             self.weather.cancel_search();
         }
-        if self.preferences.wallpaper_cycle != settings.wallpaper_cycle {
+        let interval = settings
+            .wallpaper_interval_minutes
+            .unwrap_or(self.preferences.wallpaper_interval_minutes);
+        if self.preferences.wallpaper_cycle != settings.wallpaper_cycle
+            || self.preferences.wallpaper_interval_minutes != interval
+        {
             self.preferences.wallpaper_changed = unix_now();
+            self.preferences.wallpaper_interval_minutes = interval;
         }
         // Like the TV's gradient row: the subtle gradient needs every upload's subtle variant.
         let subtle = settings.wallpaper_gradient
@@ -5181,9 +5192,19 @@ impl State {
                 self.options();
             }
             Target::WallpaperCycle => {
-                self.preferences.wallpaper_cycle = !self.preferences.wallpaper_cycle;
-                self.preferences.wallpaper_changed = unix_now();
-                return vec![Effect::Save];
+                self.subpage = Some(Subpage::WallpaperRotation);
+                let selected = self
+                    .preferences
+                    .wallpaper_cycle
+                    .then_some(self.preferences.wallpaper_interval_minutes);
+                self.focus = Target::Choice(
+                    crate::wallpaper_cycle::Interval::choices()
+                        .position(|choice| choice == selected)
+                        .unwrap_or(0),
+                );
+                self.scroll = 0.;
+                self.animate_panel();
+                return vec![];
             }
             Target::WallpaperGradient => {
                 // On, then subtle (for uploaded photos), then off.
@@ -5369,6 +5390,17 @@ impl State {
                             return vec![];
                         };
                         return self.request_shortcut(key);
+                    }
+                    Some(Subpage::WallpaperRotation) => {
+                        let Some(choice) = crate::wallpaper_cycle::Interval::choices().nth(index)
+                        else {
+                            return vec![];
+                        };
+                        self.preferences.wallpaper_cycle = choice.is_some();
+                        if let Some(interval) = choice {
+                            self.preferences.wallpaper_interval_minutes = interval;
+                        }
+                        self.preferences.wallpaper_changed = unix_now();
                     }
                     Some(Subpage::TextRendering) => {
                         let mode = TextRendering::ALL[index.min(TextRendering::ALL.len() - 1)];

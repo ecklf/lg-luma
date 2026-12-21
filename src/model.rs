@@ -541,6 +541,8 @@ pub struct Preferences {
     pub partial_redraw: Option<bool>,
     #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize")]
     pub wallpaper_cycle: bool,
+    #[serde(deserialize_with = "crate::wallpaper_cycle::deserialize_interval")]
+    pub wallpaper_interval_minutes: crate::wallpaper_cycle::Interval,
     pub wallpaper_gradient: bool,
     /// With the gradient on: uploaded photos get the subtle, photo-aware one instead.
     pub subtle_photo_gradient: bool,
@@ -610,6 +612,7 @@ impl Default for Preferences {
             text_rendering: crate::text_rendering::TextRendering::default(),
             partial_redraw: None,
             wallpaper_cycle: false,
+            wallpaper_interval_minutes: Default::default(),
             wallpaper_gradient: true,
             subtle_photo_gradient: false,
             wallpaper_changed: 0,

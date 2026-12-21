@@ -1,5 +1,5 @@
 use super::*;
-use crate::{model::BACKGROUNDS, renderer::Draw, wallpapers::Wallpaper};
+use crate::{model::BACKGROUNDS, renderer::Draw, state::Subpage, wallpapers::Wallpaper};
 
 fn custom(index: u32) -> Wallpaper {
     Wallpaper {
@@ -106,7 +106,7 @@ fn upload_sits_left_of_rotation_and_both_remain_fixed_in_every_language() {
 }
 
 #[test]
-fn cycling_button_toggles_on_off_without_opening_a_page_or_moving_controls() {
+fn rotation_picker_restores_focus_and_keeps_toolbar_controls_fixed() {
     let mut state = ready();
     state.open(2);
     state.section = 1;
@@ -122,18 +122,26 @@ fn cycling_button_toggles_on_off_without_opening_a_page_or_moving_controls() {
     state.navigate(Direction::Right);
     state.navigate(Direction::Right);
     assert!(!state.preferences.wallpaper_cycle);
-    state.scroll = 300.;
     for language in crate::i18n::Language::ALL {
         state.preferences.language = language;
         let before = ltr_controls(&state);
         assert!(ltr_scene(&state).draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh-off.lvec"))));
+        assert!(state.activate().is_empty());
+        assert_eq!(state.subpage, Some(Subpage::WallpaperRotation));
+        assert_eq!(state.focus, Target::Choice(0));
+        state.navigate(Direction::Down);
+        state.navigate(Direction::Down);
+        state.navigate(Direction::Down);
         assert_eq!(state.activate(), vec![Effect::Save]);
         assert!(state.preferences.wallpaper_cycle);
         assert!(state.preferences.wallpaper_changed > 0);
         assert!(state.subpage.is_none());
         assert!(state.overlay.is_none());
         assert_eq!(state.focus, Target::WallpaperCycle);
-        assert_eq!(state.scroll, 300.);
+        assert_eq!(
+            state.preferences.wallpaper_interval_minutes,
+            Default::default()
+        );
         let enabled = ltr_scene(&state);
         assert!(enabled.draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh.lvec"))));
         assert!(!enabled.draw.iter().any(|draw| matches!(draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/refresh-off.lvec"))));
@@ -158,7 +166,8 @@ fn cycling_button_toggles_on_off_without_opening_a_page_or_moving_controls() {
             .iter()
             .find_map(|draw| match draw {
                 Draw::Text(label, rect, style, ..)
-                    if label == language.t("stateOn") && rect.x > button.x =>
+                    if label == &state.preferences.wallpaper_interval_minutes.label(language)
+                        && rect.x > button.x =>
                 {
                     Some((rect, style))
                 }
@@ -174,6 +183,15 @@ fn cycling_button_toggles_on_off_without_opening_a_page_or_moving_controls() {
                 (old.rect.x, old.rect.y, old.rect.w, old.rect.h),
                 (new.rect.x, new.rect.y, new.rect.w, new.rect.h)
             );
+        }
+        state.activate();
+        assert_eq!(state.focus, Target::Choice(3));
+        state.back();
+        assert_eq!(state.focus, Target::WallpaperCycle);
+        assert!(state.preferences.wallpaper_cycle);
+        state.activate();
+        for _ in 0..3 {
+            state.navigate(Direction::Up);
         }
         assert_eq!(state.activate(), vec![Effect::Save]);
         assert!(!state.preferences.wallpaper_cycle);
@@ -286,7 +304,12 @@ fn automatic_changes_survive_saves_and_restart_and_manual_selection_resets_time(
     state.set_wallpapers(vec![custom(1), custom(2)]);
     state.preferences.wallpaper_cycle = true;
     state.preferences.wallpaper_changed = 100;
-    assert!(!crate::wallpaper_cycle::due(true, 100, 100));
+    assert!(
+        !state
+            .preferences
+            .wallpaper_interval_minutes
+            .due(true, 100, 100)
+    );
     assert!(crate::wallpaper_cycle::startup_due(
         true,
         true,
