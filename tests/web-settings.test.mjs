@@ -2650,3 +2650,33 @@ test('general and apps tabs poll settings until initial inputs are ready and the
     assert.deepEqual(routes, ['api/settings', 'api/settings']);
   }
 });
+
+test('initial input readiness polling stops after a bounded number of persistent failures', async () => {
+  const { context } = harness();
+  let poll;
+  const routes = [];
+  Object.assign(context, {
+    tab: 'general',
+    remoteOpen: false,
+    document: { visibilityState: 'visible', activeElement: null },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async (route) => {
+      routes.push(route);
+      return { ...context.state, inputs: [], inputsReady: false };
+    },
+    apply() {
+      throw new Error('must not rebuild while inputsReady stays false');
+    },
+  });
+  context.state = { ...context.state, inputs: [], inputsReady: false };
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+
+  for (let i = 0; i < 25; i++) {
+    poll();
+    await new Promise(setImmediate);
+  }
+  assert.equal(routes.length, 20);
+  assert.ok(routes.every((route) => route === 'api/settings'));
+});

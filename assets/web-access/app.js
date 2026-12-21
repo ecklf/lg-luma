@@ -1530,17 +1530,24 @@ let tvInputAsked = false;
 
 // Follow system tasks and Control Center switches changed on the TV or another device.
 let mapperPending = false;
+const INPUT_WAIT_LIMIT = 20;
+let inputWaitPolls = 0;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
   const liveTab = tab === 'system' || tab === 'remote' || tab === 'controlCenter';
-  const waitingForInputs = state.inputsReady === false;
+  const waitingForInputs =
+    state.inputsReady === false && !state.inputs?.length && inputWaitPolls < INPUT_WAIT_LIMIT;
   if (liveTab || waitingForInputs) {
     if (mapperPending) return;
     const before = state;
+    if (!liveTab) inputWaitPolls++;
     call('api/settings')
       .then((result) => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
+        if (result.inputsReady !== false || result.inputs?.length) {
+          inputWaitPolls = 0;
+        }
         // Replacing a focused native picker closes its menu mid-selection.
         if (
           ['shortcut', 'switcher'].includes(document.activeElement?.name) ||
