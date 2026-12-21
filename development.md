@@ -1593,7 +1593,7 @@ use the same endpoint and worker as TV. The card shows the current version and o
 **No newer version found** after a successful check, never while unchecked or offline.
 A newer version shows an **Update available** notice and a **Settings → System** card with both
 versions. Its **Install {version}** button explicitly starts installation on interactive TV runs.
-The bell beside Check or Install toggles **Update notifications** (`update_notifications`,
+The bell beside Check or Install toggles **Notifications** (`update_notifications`,
 default on). The paired System page has the same switch. Muting hides the availability notice
 while checks, the status card, installation feedback and the separate What’s new setting stay active.
 The read-only checker never downloads an IPK. A separate installer worker rechecks release metadata,

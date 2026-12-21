@@ -1619,7 +1619,7 @@ function whatsNewHarness(lang = 'en') {
   Object.assign(context.state.labels, {
     whatsNew: 'What’s new',
     whatsNewAutomatic: 'Show What’s new updates',
-    updateNotifications: 'Update notifications',
+    updateNotifications: 'Notifications',
     whatsNewNext: 'Next',
     whatsNewPrevious: 'Previous',
     whatsNewExit: lang === 'he' ? 'יציאה' : 'Exit',
@@ -1692,7 +1692,7 @@ function whatsNewHarness(lang = 'en') {
 test('System can mute update notifications independently of What’s new', async () => {
   const { section, calls, context } = whatsNewHarness();
   const input = section.children[0].children[0].children[1].querySelector('input');
-  assert.equal(input.attributes['aria-label'], 'Update notifications');
+  assert.equal(input.attributes['aria-label'], 'Notifications');
   assert.equal(input.checked, true);
   input.checked = false;
   input.listeners.change();
