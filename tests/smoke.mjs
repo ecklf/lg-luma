@@ -717,15 +717,23 @@ try {
   const resetIcons = await scenario('reset-icon-cache', `${resetIconsRow},enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
-  assert.ok(system.ui_text.includes('Show as TV input (older webOS versions)'));
-  assert.ok(system.ui_text.includes('Show What’s new updates'));
-  assert.ok(system.ui_text.includes('On'));
-  assert.ok(system.ui_text.includes('Off'));
+  // System rows draw their value immediately after the title. Check each
+  // toggle independently so unrelated switches cannot satisfy the assertion.
+  const assertToggle = (screen, title, expected) => {
+    const index = screen.ui_text.indexOf(title);
+    assert.notEqual(index, -1, `Missing System control: ${title}`);
+    assert.equal(screen.ui_text[index + 1], expected, title);
+  };
   // Desktop previews keep the registration in memory, so the row can be toggled safely.
   const tvInput = await scenario('tv-input', `${tvInputRow},enter`);
   assert.deepEqual(tvInput.focus, { Setting: 18 });
-  assert.equal(tvInput.ui_text.filter((label) => label === 'On').length, 2);
-  assert.ok(!tvInput.ui_text.includes('Off'));
+  for (const screen of [system, tvInput]) {
+    assertToggle(screen, 'Notifications', 'On');
+    assertToggle(screen, 'Show What’s new updates', 'On');
+  }
+  const tvInputTitle = 'Show as TV input (older webOS versions)';
+  assertToggle(system, tvInputTitle, 'Off');
+  assertToggle(tvInput, tvInputTitle, 'On');
   const updatePreview = await scenario('update-preview', systemPage, [
     '--test-update-version',
     '99.0.0',
