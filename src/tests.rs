@@ -3564,7 +3564,56 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
 }
 
 #[test]
-fn update_card_keeps_status_surface_and_button_only_action() {
+fn update_notifications_default_on_and_persist_paired_edits() {
+    let mut state = ready();
+    state.preferences = serde_json::from_value(json!({})).unwrap();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    assert_eq!(settings.update_notifications, Some(true));
+    settings.update_notifications = Some(false);
+    assert_eq!(state.apply_web_settings(settings), [Effect::Save]);
+    let saved = serde_json::to_value(&state.preferences).unwrap();
+    let loaded: Preferences = serde_json::from_value(saved).unwrap();
+    assert!(!loaded.update_notifications);
+    assert!(loaded.show_whats_new);
+}
+
+#[test]
+fn update_notifications_can_be_muted_without_hiding_updates() {
+    for language in crate::i18n::Language::ALL {
+        let mut state = ready();
+        state.preferences.language = language;
+        state.open(2);
+        state.section = crate::state::SYSTEM_SECTION;
+        state.focus = Target::CheckUpdates;
+        let rendered = scene(&state);
+        state.direction(inward(&state), &rendered.controls);
+        assert_eq!(state.focus, Target::UpdateNotifications);
+        let (x, y) = rendered.require_control(&state.focus).rect.center();
+        assert_eq!(
+            state.hit_test(&rendered.controls, x, y),
+            Some(Target::UpdateNotifications)
+        );
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert!(!state.preferences.update_notifications);
+        state.notice = None;
+        state.update_response(Ok(Some("9.0.0".into())));
+        assert!(state.notice.is_none());
+        assert_eq!(state.update_target(), Target::InstallUpdate);
+        assert_eq!(state.focus, Target::UpdateNotifications);
+        state.activate();
+        state.update_response(Ok(Some("9.0.1".into())));
+        assert_eq!(
+            state.notice.as_ref().unwrap().0,
+            language.t("updateAvailable")
+        );
+        let rendered = scene(&state);
+        state.direction(Direction::Down, &rendered.controls);
+        assert_eq!(state.focus, Target::WhatsNew);
+    }
+}
+
+#[test]
+fn update_card_keeps_status_surface_and_separate_actions() {
     use crate::renderer::Draw;
     for available in [false, true] {
         for focused in [false, true] {
@@ -3591,7 +3640,7 @@ fn update_card_keeps_status_surface_and_button_only_action() {
                     control.rect.w,
                     control.rect.h
                 ),
-                (664., 296.8, 1072., 64.)
+                (664., 296.8, 556., 64.)
             );
             let replay = rendered.require_control(&Target::WhatsNew).rect;
             let automatic = rendered.require_control(&Target::WhatsNewAutomatic).rect;
@@ -3612,8 +3661,8 @@ fn update_card_keeps_status_surface_and_button_only_action() {
                 .collect();
             assert_eq!(
                 surfaces.len(),
-                2,
-                "the status card and its action retain separate surfaces"
+                3,
+                "the status card and both actions retain separate surfaces"
             );
             assert_eq!(surfaces[0].0.h, 220.);
             assert_eq!(surfaces[0].1[3], 0.96);

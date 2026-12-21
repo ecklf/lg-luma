@@ -109,6 +109,7 @@ pub enum Target {
     InstallUpdate,
     ConfirmUpdate,
     CheckUpdates,
+    UpdateNotifications,
     WhatsNew,
     WhatsNewAutomatic,
     WhatsNewPage(usize),
@@ -621,7 +622,7 @@ impl State {
                 let announce = latest.is_some() && latest != self.available_update;
                 self.available_update = latest;
                 self.update_status = crate::update::Status::Checked;
-                if announce {
+                if announce && self.preferences.update_notifications {
                     self.notify(self.preferences.language.t("updateAvailable"));
                 }
             }
@@ -2824,6 +2825,22 @@ impl State {
                 self.focus(Target::SettingsMenu, controls);
                 return vec![];
             }
+            if self.focus == Target::UpdateNotifications {
+                let target = match direction {
+                    Direction::Left => self.update_target(),
+                    Direction::Right => return vec![],
+                    Direction::Up => Target::SettingsMenu,
+                    Direction::Down => Target::WhatsNew,
+                };
+                self.focus(target, controls);
+                return vec![];
+            }
+            if matches!(self.focus, Target::CheckUpdates | Target::InstallUpdate)
+                && matches!(direction, Direction::Right)
+            {
+                self.focus(Target::UpdateNotifications, controls);
+                return vec![];
+            }
             if (matches!(
                 self.focus,
                 Target::Setting(1) | Target::CheckUpdates | Target::InstallUpdate
@@ -4064,6 +4081,9 @@ impl State {
         preferences.show_drawer_app_names = settings.show_drawer_app_names;
         preferences.reduced_motion = settings.reduced_motion;
         preferences.ui_sounds = settings.ui_sounds;
+        if let Some(enabled) = settings.update_notifications {
+            preferences.update_notifications = enabled;
+        }
         if let Some(show) = settings.show_whats_new {
             preferences.show_whats_new = show;
         }
@@ -4779,6 +4799,10 @@ impl State {
                 self.widget_position_cell = position.cell();
                 self.scroll = 0.;
                 self.panel_started = None;
+            }
+            Target::UpdateNotifications => {
+                self.preferences.update_notifications = !self.preferences.update_notifications;
+                return vec![Effect::Save];
             }
             Target::InstallUpdate => {
                 if !self.update_busy()

@@ -1795,7 +1795,6 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     out.draw.push(Draw::Clip(None));
 }
 
-/// The existing System status card owns the only update action.
 /// The update card's title key in Settings › System.
 pub fn update_title(state: &State) -> &'static str {
     if matches!(state.update, crate::update::InstallStatus::Failed(_)) {
@@ -1974,19 +1973,20 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width =
-            if state.remote_page() && self.value.is_some() && self.icon.is_none() {
-                Some(
-                    mapper_detail_width(assets, self.title)
-                        - if self.app.is_some() { 80. } else { 0. },
-                )
-            } else {
-                matches!(
-                    self.target,
-                    Target::WallpaperCycle | Target::WallpaperGradient
-                )
-                .then(|| rotation_value_width(assets, state.preferences.language))
-            };
+        let compact_value_width = if state.remote_page()
+            && self.value.is_some()
+            && self.icon.is_none()
+        {
+            Some(
+                mapper_detail_width(assets, self.title) - if self.app.is_some() { 80. } else { 0. },
+            )
+        } else {
+            matches!(
+                self.target,
+                Target::WallpaperCycle | Target::WallpaperGradient | Target::UpdateNotifications
+            )
+            .then(|| rotation_value_width(assets, state.preferences.language))
+        };
         let right_inset = if let Some(width) = compact_value_width {
             width + 24.2 + 24.
         } else if self.value.is_some() {
@@ -3430,9 +3430,11 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 c(0xeeeeee, 0.73),
                 false,
             );
+            let notifications_width = 500.;
+            let action_width = rect.w - 48. - 16. - notifications_width;
             Row::new(
                 state.update_target(),
-                Rect::new(rect.x + 24., rect.y + 132., rect.w - 48., 64.),
+                Rect::new(rect.x + 24., rect.y + 132., action_width, 64.),
                 &update_value(state),
             )
             .icon(Some(if state.available_update.is_some() {
@@ -3440,6 +3442,25 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             } else {
                 "refresh"
             }))
+            .draw(out, state, assets);
+            Row::new(
+                Target::UpdateNotifications,
+                Rect::new(
+                    rect.x + rect.w - 24. - notifications_width,
+                    rect.y + 132.,
+                    notifications_width,
+                    64.,
+                ),
+                language.t("updateNotifications"),
+            )
+            .icon(Some("bell"))
+            .value(Some(language.t(
+                if state.preferences.update_notifications {
+                    "stateOn"
+                } else {
+                    "stateOff"
+                },
+            )))
             .draw(out, state, assets);
             let mut y = rect.y + rect.h + 24.;
             for (target, title, icon, value, chevron) in [

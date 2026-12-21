@@ -467,6 +467,7 @@ pub struct Preferences {
     #[serde(default)]
     pub whats_new: crate::whats_new::Receipt,
     pub show_whats_new: bool,
+    pub update_notifications: bool,
     #[serde(
         rename = "endpoint_positions",
         skip_serializing_if = "BTreeMap::is_empty"
@@ -560,6 +561,7 @@ impl Default for Preferences {
         Self {
             whats_new: crate::whats_new::Receipt::fresh(),
             show_whats_new: true,
+            update_notifications: true,
             extra_crypto: vec![],
             extra_stocks: vec![],
             lua_widgets: Default::default(),

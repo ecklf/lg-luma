@@ -1619,6 +1619,7 @@ function whatsNewHarness(lang = 'en') {
   Object.assign(context.state.labels, {
     whatsNew: 'What’s new',
     whatsNewAutomatic: 'Show What’s new updates',
+    updateNotifications: 'Update notifications',
     whatsNewNext: 'Next',
     whatsNewPrevious: 'Previous',
     whatsNewExit: lang === 'he' ? 'יציאה' : 'Exit',
@@ -1628,6 +1629,7 @@ function whatsNewHarness(lang = 'en') {
   });
   context.state.system = { tv_input: 'on' };
   context.state.settings.show_whats_new = true;
+  context.state.settings.update_notifications = true;
   context.element('key-back').querySelector = (selector) => {
     assert.equal(selector, 'svg');
     return { cloneNode: () => ({ icon: 'back' }) };
@@ -1686,6 +1688,19 @@ function whatsNewHarness(lang = 'en') {
   context.render();
   return { context, calls, section, rows, dialog, guide, poll, documentListeners };
 }
+
+test('System can mute update notifications independently of What’s new', async () => {
+  const { section, calls, context } = whatsNewHarness();
+  const input = section.children[0].children[0].children[1].querySelector('input');
+  assert.equal(input.attributes['aria-label'], 'Update notifications');
+  assert.equal(input.checked, true);
+  input.checked = false;
+  input.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=update_notifications');
+  assert.equal(calls[0].settings.update_notifications, false);
+  assert.equal(calls[0].settings.show_whats_new, true);
+});
 
 test('System shows updates, then replay and its switch before the mobile tip', async () => {
   const { section, rows, calls, context } = whatsNewHarness();

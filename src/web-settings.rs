@@ -28,6 +28,7 @@ pub struct Settings {
     /// Older paired pages omit this switch. Only explicit edits may change it.
     #[serde(default)]
     pub show_whats_new: Option<bool>,
+    pub update_notifications: Option<bool>,
     pub show_date: bool,
     pub date_format: DateFormat,
     /// The greeting's name; empty greets without one.
@@ -69,6 +70,7 @@ impl Settings {
             reduced_motion: preferences.reduced_motion,
             ui_sounds: preferences.ui_sounds,
             show_whats_new: Some(preferences.show_whats_new),
+            update_notifications: Some(preferences.update_notifications),
             show_date: preferences.show_date,
             date_format: preferences.date_format,
             greeting_name: preferences.greeting_name.clone(),
@@ -570,6 +572,7 @@ const LABELS: &[(&str, &str)] = &[
     ("system", "system"),
     ("whatsNew", "whatsNew"),
     ("whatsNewAutomatic", "whatsNewAutomatic"),
+    ("updateNotifications", "updateNotifications"),
     ("whatsNewPrevious", "whatsNewPrevious"),
     ("whatsNewNext", "whatsNewNext"),
     ("whatsNewFinish", "whatsNewFinish"),

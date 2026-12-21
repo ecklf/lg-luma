@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
   - Jump to a recent app or input without returning to Home. The [App Switcher](#app-switcher)
     opens as a native overlay.
 - **Home screen**
-  - Upload your photos and rotate them as backgrounds.
+  - Upload up to 30 photos and rotate them as backgrounds.
   - Use built-in weather, stock and crypto widgets or build your own with the [Lua Widget SDK](WIDGETS.md).
 - **Remote and automation**
   - [Remap remote buttons](#remap-buttons) by app and assign actions to single, double or long presses.
@@ -46,6 +46,7 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
   - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
 
 Luma is available in **19 languages**. Find the **in-app updater** under **Settings → System**.
+Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
 ## Compatibility
 
