@@ -7630,8 +7630,11 @@ fn a_language_change_renames_only_enabled_configured_weather_widgets() {
         })
     )));
     // Even re-selecting the same English place while the TV is in German schedules a rename.
-    let same_place_effects =
-        state.apply_web_weather_location(HomeWidget::Weather, Some(vienna), Some(Language::En));
+    let same_place_effects = state.apply_web_weather_location(
+        HomeWidget::Weather,
+        Some(vienna.clone()),
+        Some(Language::En),
+    );
     assert!(same_place_effects.iter().any(|effect| matches!(
         effect,
         Effect::Weather(Command::Rename {
@@ -7641,4 +7644,27 @@ fn a_language_change_renames_only_enabled_configured_weather_widgets() {
             ..
         })
     )));
+    // Once localized, re-selecting the stale English result keeps localized labels and details.
+    let localized = Location {
+        name: "Wien".into(),
+        region: "Wien".into(),
+        country: "Österreich".into(),
+        ..vienna.clone()
+    };
+    state.preferences.weather_location = Some(localized.clone());
+    let details = std::sync::Arc::new(serde_json::json!({"daily": []}));
+    state.weather.details = Some(details.clone());
+    assert!(
+        state
+            .apply_web_weather_location(HomeWidget::Weather, Some(vienna), Some(Language::En))
+            .is_empty()
+    );
+    assert_eq!(state.preferences.weather_location, Some(localized));
+    assert!(
+        state
+            .weather
+            .details
+            .as_ref()
+            .is_some_and(|current| std::sync::Arc::ptr_eq(current, &details))
+    );
 }

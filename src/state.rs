@@ -3981,17 +3981,34 @@ impl State {
         if widget.kind() != HomeWidget::Weather || !self.preferences.widgets().contains(&widget) {
             return vec![];
         }
-        if self.preferences.weather_settings(widget).location == place {
-            if let (Some(place), Some(from)) = (place, search_language)
+        let current = self.preferences.weather_settings(widget).location;
+        if let (Some(current), Some(chosen)) = (&current, &place)
+            && current.key() == chosen.key()
+            && (current.id.is_none() || chosen.id.is_none() || current.id == chosen.id)
+        {
+            if let Some(from) = search_language
                 && from != self.preferences.language
-                && self.weather_active(widget)
             {
-                let to = self.preferences.language;
-                return vec![Effect::Weather(
-                    self.widget_weather_mut(widget)
-                        .rename(widget, &place, from, to),
-                )];
+                if current == chosen && self.weather_active(widget) {
+                    let to = self.preferences.language;
+                    return vec![Effect::Weather(
+                        self.widget_weather_mut(widget)
+                            .rename(widget, current, from, to),
+                    )];
+                }
+                return vec![];
             }
+            if current == chosen {
+                return vec![];
+            }
+            self.dirty = true;
+            self.preferences
+                .edit_weather(widget, |config| config.location = place);
+            self.widget_weather_mut(widget).cancel_rename();
+            self.weather.cancel_search();
+            return vec![Effect::Save];
+        }
+        if current == place {
             return vec![];
         }
         self.dirty = true;

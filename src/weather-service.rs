@@ -966,11 +966,11 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let requests = Arc::new(Mutex::new(Vec::<String>::new()));
-        let gate = Arc::new((Mutex::new(false), Condvar::new()));
         let (first_hit_tx, first_hit_rx) = mpsc::channel();
+        let (search_release_tx, search_release_rx) = mpsc::channel();
         let (slow_de_tx, slow_de_rx) = mpsc::channel();
+        let (de_release_tx, de_release_rx) = mpsc::channel();
         let server_requests = requests.clone();
-        let server_gate = gate.clone();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let mut line = String::new();
@@ -978,22 +978,16 @@ mod tests {
                 server_requests.lock().unwrap().push(line.clone());
                 let body = if line.contains("/v1/search?name=K%C3%B6ln&count=20&language=de") {
                     let _ = first_hit_tx.send(());
-                    let (lock, cvar) = &*server_gate;
-                    let mut open = lock.lock().unwrap();
-                    while !*open {
-                        open = cvar.wait(open).unwrap();
-                    }
+                    let _ = search_release_rx.recv();
                     r#"{"results":[{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}]}"#
                 } else if line.contains("/v1/get?id=2886242&language=de") {
                     let _ = slow_de_tx.send(());
-                    let (lock, cvar) = &*server_gate;
-                    let mut open = lock.lock().unwrap();
-                    while !*open {
-                        open = cvar.wait(open).unwrap();
-                    }
+                    let _ = de_release_rx.recv();
                     r#"{"id":2886242,"name":"Köln","latitude":50.93333,"longitude":6.95,"admin1":"Nordrhein-Westfalen","country":"Deutschland"}"#
                 } else if line.contains("/v1/get?id=2886242&language=fr") {
                     r#"{"id":2886242,"name":"Cologne","latitude":50.93333,"longitude":6.95,"admin1":"Rhénanie-du-Nord-Westphalie","country":"Allemagne"}"#
+                } else if line.contains("/v1/get?id=2761369&language=de") {
+                    r#"{"id":2761369,"name":"Wien","latitude":48.2085,"longitude":16.3721,"admin1":"Wien","country":"Österreich"}"#
                 } else {
                     r#"{"generationtime_ms":0.1}"#
                 };
@@ -1018,6 +1012,14 @@ mod tests {
             longitude: 6.95,
             id: None,
         };
+        let barrier_place = Location {
+            name: "Vienna".into(),
+            region: "Vienna".into(),
+            country: "Austria".into(),
+            latitude: 48.2085,
+            longitude: 16.3721,
+            id: Some(2761369),
+        };
 
         // 1. Cancel a legacy lookup while its first /v1/search is in flight: must not issue /v1/get.
         service.send(Command::Rename {
@@ -1031,24 +1033,35 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("first fallback search started");
         service.rename_generation(HomeWidget::Weather, 2);
-        {
-            let (lock, cvar) = &*gate;
-            *lock.lock().unwrap() = true;
-            cvar.notify_all();
-        }
+        // Queue a barrier job on the same FIFO worker so we deterministically wait for job 1 to finish.
+        service.send(Command::Rename {
+            widget: HomeWidget::ExtraWeather(0),
+            id: 1,
+            location: barrier_place,
+            from: Language::En,
+            to: Language::De,
+        });
+        search_release_tx.send(()).unwrap();
+        let Response::Renamed { widget, id, result } = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("barrier rename reply")
+        else {
+            panic!("expected Renamed response");
+        };
+        assert_eq!((widget, id), (HomeWidget::ExtraWeather(0), 1));
+        assert_eq!(result.unwrap().unwrap().name, "Wien");
         assert!(
-            service
-                .receiver
-                .recv_timeout(Duration::from_millis(150))
-                .is_err(),
+            service.receiver.try_recv().is_err(),
             "canceled legacy lookup must not deliver a response"
         );
         let seen = requests.lock().unwrap().clone();
-        assert_eq!(seen.len(), 1, "canceled lookup must stop before /v1/get");
-        assert!(seen[0].contains("/v1/search"));
+        assert!(
+            !seen.iter().any(|line| line.contains("/v1/get?id=2886242")),
+            "canceled lookup must stop before /v1/get"
+        );
 
         // 2. Rapid language change: slow first reply (id=3, De) is discarded; latest (id=4, Fr) wins.
-        *gate.0.lock().unwrap() = false;
         let with_id = Location {
             id: Some(2886242),
             ..legacy
@@ -1070,11 +1083,7 @@ mod tests {
             from: Language::En,
             to: Language::Fr,
         });
-        {
-            let (lock, cvar) = &*gate;
-            *lock.lock().unwrap() = true;
-            cvar.notify_all();
-        }
+        de_release_tx.send(()).unwrap();
         let Response::Renamed { widget, id, result } = service
             .receiver
             .recv_timeout(Duration::from_secs(5))
@@ -1085,10 +1094,7 @@ mod tests {
         assert_eq!((widget, id), (HomeWidget::Weather, 4));
         assert_eq!(result.unwrap().unwrap().country, "Allemagne");
         assert!(
-            service
-                .receiver
-                .recv_timeout(Duration::from_millis(100))
-                .is_err(),
+            service.receiver.try_recv().is_err(),
             "stale first reply must not be delivered"
         );
     }
