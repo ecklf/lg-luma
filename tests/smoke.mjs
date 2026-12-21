@@ -914,11 +914,13 @@ try {
   assert.equal(gradientEnabled.preferences.subtle_photo_gradient, false);
   const cycleEnabled = await scenario(
     'wallpaper-cycle-enabled',
-    `${backgroundsPage},up,right,right,enter`,
+    `${backgroundsPage},up,right,right,enter,down,down,enter`,
   );
   assert.equal(cycleEnabled.subpage, null);
   assert.equal(cycleEnabled.focus, 'WallpaperCycle');
   assert.equal(cycleEnabled.preferences.wallpaper_cycle, true);
+  assert.equal(cycleEnabled.preferences.wallpaper_interval_minutes, 5);
+  assert.ok(cycleEnabled.ui_text.includes('5 min'));
   assert.ok(cycleEnabled.ui_text.includes('Rotation'));
   const cycledAfterRestart = await scenario('wallpaper-cycle-restart', 'down');
   assert.equal(
@@ -928,7 +930,7 @@ try {
   );
   const cycleDisabled = await scenario(
     'wallpaper-cycle-disabled',
-    `${backgroundsPage},up,right,right,enter`,
+    `${backgroundsPage},up,right,right,enter,up,up,enter`,
   );
   assert.equal(cycleDisabled.preferences.wallpaper_cycle, false);
   assert.ok(cycleDisabled.ui_text.includes('Rotation'));

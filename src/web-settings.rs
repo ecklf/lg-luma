@@ -43,6 +43,8 @@ pub struct Settings {
     /// One of the backgrounds in the catalog; the launcher ignores any other id.
     pub background: String,
     pub wallpaper_cycle: bool,
+    /// Omitted by older paired pages, which only toggle rotation.
+    pub wallpaper_interval_minutes: Option<crate::wallpaper_cycle::Interval>,
     pub wallpaper_gradient: bool,
     /// With the gradient on: the subtle, photo-aware one for uploaded photos.
     pub subtle_photo_gradient: bool,
@@ -82,6 +84,7 @@ impl Settings {
             weather_icons: preferences.weather_icons,
             background: preferences.background.clone(),
             wallpaper_cycle: preferences.wallpaper_cycle,
+            wallpaper_interval_minutes: Some(preferences.wallpaper_interval_minutes),
             wallpaper_gradient: preferences.wallpaper_gradient,
             subtle_photo_gradient: preferences.subtle_photo_gradient,
             text_rendering: preferences.text_rendering,
@@ -692,6 +695,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .iter()
             .map(|item| choice(item, item))
             .collect::<Vec<_>>(),
+        "wallpaper_rotation": crate::wallpaper_cycle::Interval::choices()
+            .map(|interval| choice(interval, &interval.map_or_else(|| t("stateOff").to_owned(), |i| i.label(language))))
+            .collect::<Vec<_>>(),
         "wallpaper_cycle": [
             {"value":true,"label":t("stateOn")},
             {"value":false,"label":t("stateOff")}
@@ -744,6 +750,22 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "labels": labels,
         "choices": choices,
     })
+}
+
+#[test]
+fn paired_rotation_lists_off_and_the_tv_intervals() {
+    let settings = Settings::of(&Preferences::default());
+    let listing = listing(&settings, &Catalog::default());
+    let choices = listing["choices"]["wallpaper_rotation"].as_array().unwrap();
+    assert_eq!(
+        choices[0],
+        choice(None::<u16>, settings.language.t("stateOff"))
+    );
+    assert_eq!(choices.len(), 9);
+    for (item, minutes) in choices[1..].iter().zip([1, 5, 15, 30, 60, 180, 360, 1440]) {
+        assert_eq!(item["value"], minutes);
+        assert!(!item["label"].as_str().unwrap().contains("{n}"));
+    }
 }
 
 #[test]
