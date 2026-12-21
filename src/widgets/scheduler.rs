@@ -238,6 +238,7 @@ enum Outcome {
 struct Job {
     generation: u64,
     input: Option<Snapshot>,
+    inventory: Option<Value>,
     revision: String,
     next: Instant,
     cache: FeedCache,
@@ -249,6 +250,7 @@ impl Job {
         Self {
             generation: memory::activate(path, id, revision),
             input: None,
+            inventory: None,
             revision: revision.into(),
             next: at,
             cache: FeedCache::default(),
@@ -405,17 +407,20 @@ impl Scheduler {
                 continue;
             }
             let due = at >= job.cache.next(job.next);
+            let current_inventory = inventory(state, widget);
+            let inventory_changed =
+                current_inventory.is_some() && job.inventory.as_ref() != current_inventory.as_ref();
             let native = matches!(
                 manifest.provider,
                 Some(Provider::Weather | Provider::Greeting | Provider::Crypto | Provider::Stocks)
             ) && (source.url.is_empty() || source.mirror);
-            if !due && !native {
+            if !due && !native && !inventory_changed {
                 continue;
             }
             let Some(input) = snapshot.or_else(|| Snapshot::for_script(state, manifest)) else {
                 continue;
             };
-            if !due && job.input.as_ref() == Some(&input) {
+            if !due && !inventory_changed && job.input.as_ref() == Some(&input) {
                 continue;
             }
             if at >= job.next {
@@ -430,12 +435,13 @@ impl Scheduler {
                 job.next = at + Duration::from_secs(delay as u64);
             }
             job.input = Some(input.clone());
+            job.inventory = current_inventory.clone();
             let work = Work {
                 id,
                 generation: job.generation,
                 input,
                 script: widget.clone(),
-                inventory: inventory(state, widget),
+                inventory: current_inventory,
                 path: self.path.clone(),
                 at,
                 now,
