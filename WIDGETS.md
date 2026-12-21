@@ -78,14 +78,26 @@ Review the source, supply settings and any feed URL, preview and save. To
 update an existing widget instead, open it first and import into its editor.
 An imported provider script can still receive updates if the original is hidden.
 
-The manifest field `provider` selects `greeting`, `weather`, `stocks` or
+For built-ins the manifest field `provider` selects `greeting`, `weather`, `stocks` or
 `crypto`. `instance` defaults to 0 for the first widget, 1 for the second
 and so on. Leave the URL and sample empty to use the provider. Preview reads
 an existing snapshot without starting requests. See the [provider fields](skills/luma-widget/references/api.md)
 and built-in [greeting](assets/widgets/greeting.lua), [weather](assets/widgets/weather.lua)
 and [market](assets/widgets/markets.lua) sources.
 
-To use a mirror with an imported Weather widget, enter a full URL like
+### Weather mirrors
+
+To follow a selected city, enter a trusted public HTTPS forecast endpoint such as
+`https://mirror.example.org/v1/forecast` under **JSON · GET**, then check
+**Weather · mirror**. This shares the selected location's coordinates with that
+server. Use a fixed path (no query, fragment or template). Luma supplies the
+Open-Meteo parameters and parses the same bounded fields as native Weather,
+including `forecast=true`. No location means no mirror request. Clear the URL
+to return to the native provider. For a different city, configure another
+Weather instance and select its `instance` in the script. The name, region
+and country reflect the language used when choosing the place.
+
+Without the mirror checkbox you can still use a fixed full URL like
 `https://mirror.example.org/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m,weather_code,is_day`.
 Replace the host and coordinates. Preview with
 `{"current":{"temperature_2m":14.2,"weather_code":2,"is_day":1}}`.
@@ -113,9 +125,64 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 - For a home status dashboard, enable **LAN** and point to a private IPv4
   address like `http://192.168.1.10:8080/status`. For `{"lights":3}` use
   `ui.number(ctx.data.lights)` in a card. Keep Home Assistant credentials on
-  your server. Widgets cannot trigger scenes or send commands.
+  your server. For explicit controls, bind named actions as described below.
 
-### Combine native data with named feeds
+## Lists, details and actions
+
+Try **lights.lua** in the paired editor. [The sample](skills/luma-widget/examples/lights.json)
+shows two lights. For live use, supply your bridge's status URL, turn on LAN
+for a local address, then map names in **actions · JSON**. For example:
+
+```json
+{
+  "living_room_on": { "url": "http://192.168.1.10/living/on", "lan": true, "method": "POST" },
+  "living_room_off": { "url": "http://192.168.1.10/living/off", "lan": true, "method": "POST" },
+  "open": { "app": "com.example.app" }
+}
+```
+
+Replace these examples with your own destinations. Add `kitchen_on` and
+`kitchen_off` for the second light. The [script](skills/luma-widget/examples/lights.lua)
+chooses a name from the known state. It expects a recent `updatedAtMs` Unix
+timestamp from the live bridge and leaves unknown or old observations read-only.
+
+```lua
+return ui.card {
+    ui.item("Living room · on", {id="living_room", action="living_room_off"}),
+    ui.item("Film night", {id="movie", detail="Open the player", action="open"})
+}
+```
+
+Use stable, unique IDs and optional `action` and `detail` fields. These are
+top-level lines, not buttons inside a grid or positioned row. Up/Down moves
+between entries. OK or a click opens a detail when present; confirm there to
+run its action, or press Back to return. If several entries have details,
+use Up/Down or the on-screen arrows to browse them. Back returns to the
+entry you are viewing. Without a detail, OK or a click
+runs the bound action directly. Hover, rendering and Preview never fire actions.
+
+Try **media.lua** with its [sample queue](skills/luma-widget/examples/media.json)
+to browse descriptions at 2×1 or 2×2. For live use, provide a JSON feed
+in that shape with stable identifier keys and optionally bind `player` to
+an app. [The example](skills/luma-widget/examples/media.lua) opens the player,
+not a particular title. It doesn't implement a service-specific sign-in or deep link.
+
+An installation can bind up to 12 names. Only visible installed apps or fixed
+GET/empty POST endpoints are supported. Endpoint addresses follow the feed
+rules. A successful request forces a fresh reading; failure keeps the last
+card visible with an error. Missing bindings, stale readings and requests in
+progress disable activation. No command response, URL or credential goes to
+Lua. Review bindings before saving; **Export .lua** omits them.
+
+### Read-only app and input data
+
+With `provider="apps"` or `provider="inputs"`, explicitly enable **inventory**
+in the paired editor. Leave the primary URL empty. Use [the provider fields](skills/luma-widget/references/api.md)
+to display visible apps or inputs. Preview with `{"apps":[{"title":"Player","id":"com.example.app"}]}`
+or `{"inputs":[{"title":"Console","port":"HDMI 1","connected":true}]}`. A listing
+does not grant launch or switching privileges.
+
+## Combine native data with named feeds
 
 Leave the main URL empty to keep the provider. Under **ctx.feeds · JSON · GET**,
 configure up to three additional feeds, for example:
@@ -139,14 +206,64 @@ end
 
 For Weather, use a `rain` feed and read `ctx.feeds.rain` alongside
 `ctx.data.formatted`. Feed URLs are fixed, so choose coordinates matching the
-provider. Named feeds refresh on the widget's schedule and keep the last
-successful response during outages. See [feed options and previews](skills/luma-widget/references/networking.md).
+provider. To refresh a feed independently, add `"refresh":3600` beside its URL
+(60–86400 seconds). This works for images too. Default: the widget interval.
+`ctx.status.feeds.calendar` has `stale` and, after its first success, `updated`
+(Unix seconds). The main URL uses `ctx.status.data`; images use
+`ctx.status.images[name]`. Guard missing timestamps and preview status.
+Only identical requests with matching LAN permission and response type can
+share a refresh. See [feed options and previews](skills/luma-widget/references/networking.md).
 
 Public feeds require HTTPS and public IPv4 addresses. LAN mode requires a
 literal private IPv4 address and allows HTTP or HTTPS. No redirects, proxies
-or custom headers. Responses are limited to 64 KiB with a five-second timeout.
-Refresh failures mark the last good result stale until the next successful
-refresh. The cache lasts for the launcher session.
+or arbitrary headers. JSON replies are limited to 64 KiB with a five-second
+timeout. Failed refreshes keep the last successful reading and mark it stale.
+This cache is in memory, not saved history.
+
+### Authenticated feeds
+
+For a read-only **named JSON feed** on public HTTPS, an owner with local
+filesystem access can provision a bearer grant. Prefer a bridge if you cannot
+securely manage a private file. Do not enter a token on the paired HTTP page.
+
+1. Beside `preferences.json`, create `preferences.widget-auth.json` as the
+   same owner, mode `0600` (Unix, max 16 KiB). Example shape only:
+   `{"analytics":{"url":"https://example.org/daily","bearer":"REPLACE-LOCALLY"}}`.
+2. In **ctx.feeds · JSON · GET** enter only the alias and the exact approved URL:
+   `{"site":{"url":"https://example.org/daily","auth":"analytics"}}`.
+3. Use `ctx.feeds.site` for the returned data. Preview with synthetic data.
+
+The URL including the query must match exactly. No credentials for LAN, images,
+mirrors or actions. Authenticated requests are never shared. Remove the grant
+to stop future access. Use a narrowly scoped token and a trusted server: paired
+editors can bind that alias to that URL, and the response can appear on Home
+or in saved state. Removing a grant does not erase previous readings.
+
+## Saved history and selections
+
+Try [visitors.lua](skills/luma-widget/examples/visitors.lua) and its
+[sample](skills/luma-widget/examples/visitors.json). Supply a `visitors` number
+and optionally a daily `history` array. Without an array, the widget retains
+one observation per local day, up to 30. This is an example schema, not a
+specific analytics service's API.
+
+Read `ctx.state` (initially `{}`) and return a replacement with the card, for
+example `ui.card {state={symbol="ACME"}, ui.text("ACME")}`. Omitting `state`
+keeps it. Use at most 16 identifier keys and 4 KiB in total; values may be
+booleans, finite numbers, strings up to 128 characters or dense arrays of up
+to 32 such values. Only fresh successful renders save. Preview never reads or
+writes history. Hidden widgets keep it. **Reset · ctx.state**, deletion or a
+new installation revision (including saving edits or changing widget settings)
+starts fresh. Existing SDK v1 scripts do not need to change.
+
+## Sharing examples
+
+The [example directory](skills/luma-widget/examples/) is the source collection,
+not an automatic installer. Contribute a standalone `.lua`, a synthetic `.json`
+fixture for any feed, and setup notes describing optional permissions and empty
+states. Keep owner URLs, credentials and local values out of both files. Add a
+sandboxed test in `widget-runtime/tests/` covering each supported size and run
+`cargo test -p luma-widget-runtime`.
 
 ## Contract
 

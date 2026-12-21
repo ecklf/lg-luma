@@ -174,6 +174,7 @@ pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'st
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
+    Switcher,
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
     /// Exit.
@@ -193,6 +194,7 @@ impl Lifecycle {
             .or_else(|| reply.get("message"))
             .and_then(Value::as_str)?;
         match name {
+            "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher),
             "relaunch" => Some(Self::Relaunch),
             "close" => Some(Self::Close),
             _ => None,
@@ -214,27 +216,64 @@ pub fn install_dir() -> Result<std::path::PathBuf, String> {
 }
 
 pub fn redirect_to_home() -> Result<bool, String> {
+    thread::spawn(redirect_launch)
+        .join()
+        .map_err(|_| "Home launch worker failed".to_string())?
+}
+
+fn redirect_launch() -> Result<bool, String> {
+    let Some(target) = launch_target(|file| std::fs::read_to_string(file).ok(), host_home_target)
+    else {
+        return Ok(false);
+    };
+    call(
+        "luna://com.webos.applicationManager/launch",
+        json!({"id":target}),
+    )?;
+    Ok(true)
+}
+
+fn launch_target(
+    read: impl Fn(&str) -> Option<String>,
+    host: impl FnOnce() -> Option<String>,
+) -> Option<String> {
     // The root-only integration mounts this marker with its native Home
     // manifest, or writes it to /var/run on webOS 5/6, where it mounts this
     // executable over LG's (a tile's jail sees /usr/bin without that mount).
     // A normal tile launch then opens that same instance instead of starting
     // a second renderer writing the same preferences.
-    let marked = |file| std::fs::read_to_string(file).is_ok_and(|marker| marker.trim() == APP_ID);
-    if marked("/usr/palm/applications/com.webos.app.home/.luma-home")
-        || marked("/var/run/luma-home")
-    {
-        thread::spawn(|| {
-            call(
-                "luna://com.webos.applicationManager/launch",
-                json!({"id": std::fs::read_to_string("/var/run/luma-home-target").ok()
-                    .filter(|id| is_home_id(id.trim())).map(|id| id.trim().to_owned()).unwrap_or_else(|| HOME_ID.into())}),
-            )
-        })
-        .join()
-        .map_err(|_| "Home launch worker failed".to_string())??;
-        return Ok(true);
-    }
-    Ok(false)
+    let marked = |file| read(file).is_some_and(|marker| marker.trim() == APP_ID);
+    let target = if marked("/var/run/luma-home") {
+        read("/var/run/luma-home-target").unwrap_or_else(|| HOME_ID.into())
+    } else if marked("/usr/palm/applications/com.webos.app.home/.luma-home") {
+        HOME_ID.into()
+    } else if marked("/usr/palm/applications/com.webos.app.fullhome/.luma-home") {
+        FULL_HOME_ID.into()
+    } else {
+        host()?
+    };
+    is_home_id(target.trim()).then(|| target.trim().to_owned())
+}
+
+fn host_home_target() -> Option<String> {
+    // An EIM launch can be jailed with a private /var/run. Check the
+    // host's live marker, not a possibly inactive saved Home configuration.
+    let command = format!(
+        r#"if [ "$(cat /var/run/luma-home 2>/dev/null)" = "{APP_ID}" ]; then cat /var/run/luma-home-target; fi"#
+    );
+    let uri = "luna://org.webosbrew.hbchannel.service/exec";
+    let payload = json!({"command":command});
+    // Don't hold up an ordinary tile launch for a full inventory timeout.
+    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+    let reply =
+        crate::luna::call_with_timeout(uri, &payload, std::time::Duration::from_millis(800));
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let reply = raw_call(uri, &payload);
+    Some(
+        reply.and_then(checked_response).ok()?["stdoutString"]
+            .as_str()?
+            .to_owned(),
+    )
 }
 
 // These operations share the TV helper's nonblocking shortcut lock. Keep
@@ -253,10 +292,6 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
-    Recent {
-        generation: u64,
-        command: crate::recents::Command,
-    },
 }
 pub enum Response {
     ChooserOpened(Result<(), String>),
@@ -272,15 +307,15 @@ pub enum Response {
         result: Result<(), String>,
     },
     ButtonMapper(button_mapper::Job, MapperReply),
+    MapperArmed {
+        paired: bool,
+        revision: u64,
+        target: bool,
+    },
     Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
-    },
-    Recent {
-        generation: u64,
-        command: crate::recents::Command,
-        result: Result<Option<Vec<crate::recents::Entry>>, String>,
     },
 }
 
@@ -323,7 +358,7 @@ impl Platform {
                 let response = match job {
                     ButtonJob::Editor(job) => {
                         let result = if webos {
-                            button_mapper_call(&job)
+                            button_mapper_call(&job, &button_replies)
                         } else if let Some(digest) = &job.startup {
                             preview.change_startup(digest)
                         } else if let Some(reset) = &job.reset {
@@ -390,11 +425,6 @@ impl Platform {
             let mut desktop_tv_input = false;
             let mut storage = usb::Storage::default();
             let mut input_params = std::collections::HashMap::new();
-            let mut desktop_recents = if webos {
-                vec![]
-            } else {
-                crate::recents::demo()
-            };
             while let Ok(request) = requests.recv() {
                 let response = match request {
                     Request::ChooserStatus => {
@@ -412,39 +442,6 @@ impl Platform {
                     } else {
                         Ok(())
                     }),
-                    Request::Recent {
-                        generation,
-                        command,
-                    } => {
-                        let result = if webos {
-                            let params = match &command {
-                                crate::recents::Command::Launch(id) => input_params.get(id),
-                                _ => None,
-                            };
-                            recent_call(&command, params).and_then(|reply| {
-                                if command == crate::recents::Command::List {
-                                    crate::recents::normalize(&reply).map(Some)
-                                } else {
-                                    Ok(None)
-                                }
-                            })
-                        } else {
-                            // Isolated in-memory history; desktop actions never call a TV.
-                            match &command {
-                                crate::recents::Command::List => Ok(Some(desktop_recents.clone())),
-                                crate::recents::Command::Close(id) => {
-                                    desktop_recents.retain(|entry| &entry.app.id != id);
-                                    Ok(None)
-                                }
-                                crate::recents::Command::Launch(_) => Ok(None),
-                            }
-                        };
-                        Response::Recent {
-                            generation,
-                            command,
-                            result,
-                        }
-                    }
                     Request::Refresh => Response::Inventory(if webos {
                         inventory(&mut storage)
                     } else {
@@ -516,7 +513,6 @@ impl Platform {
                                 }
                             } else {
                                 desktop_inventory.apps.retain(|app| app.id != id);
-                                desktop_recents.retain(|entry| entry.app.id != id);
                                 Ok(())
                             }
                         });
@@ -725,7 +721,7 @@ fn button_mapper_argument(request: &MapperRequest) -> Result<String, String> {
     Ok(STANDARD.encode(bytes))
 }
 
-fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
+fn button_mapper_call(job: &button_mapper::Job, replies: &mpsc::Sender<Response>) -> MapperReply {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let request = &job.request;
     let argument = if job.prefetch {
@@ -737,6 +733,34 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     } else {
         button_mapper_argument(request)?
     };
+    let reply = mapper_exchange(request, job.prefetch, argument)?;
+    if let MapperRequest::Discover { target } = request
+        && reply["armed"] == true
+    {
+        let id = reply["requestId"]
+            .as_str()
+            .ok_or("Invalid button mapper response.")?;
+        replies
+            .send(Response::MapperArmed {
+                paired: job.paired,
+                revision: job.revision,
+                target: *target,
+            })
+            .map_err(|_| "Mapper unavailable")?;
+        // Keep both calls on the same worker so another capture cannot
+        // replace this one between arming and reading its result.
+        return mapper_exchange(
+            request,
+            false,
+            STANDARD.encode(json!({"capture":id}).to_string()),
+        );
+    }
+    Ok(reply)
+}
+
+fn mapper_exchange(request: &MapperRequest, prefetch: bool, argument: String) -> MapperReply {
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let _ = (request, prefetch);
     let command =
         helper_command("button-mapper", &[argument]).map_err(|_| "Cannot find the Luma helper.")?;
     let payload = json!({"command":command});
@@ -746,7 +770,7 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     let response = crate::luna::call_with_timeout(
         uri,
         &payload,
-        std::time::Duration::from_secs(if job.prefetch {
+        std::time::Duration::from_secs(if prefetch {
             2
         } else if matches!(request, MapperRequest::Test(_)) {
             45
@@ -777,6 +801,9 @@ fn button_mapper_response(response: MapperReply) -> MapperReply {
         | "Start the mapper before discovering a button."
         | "Another shortcut change is in progress"
         | "cancelled"
+        | "remote_missing"
+        | "unsupported"
+        | "ir_busy"
         | "timeout" => error,
         _ => "Magic Mapper could not complete the request.".to_owned(),
     })?;
@@ -883,7 +910,7 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
-fn call(uri: &str, payload: Value) -> Result<Value, String> {
+pub(crate) fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
         .map_err(|error| {
@@ -1178,13 +1205,17 @@ fn tv_clock() -> Option<bool> {
     clock
 }
 
-fn recent_call(
-    command: &crate::recents::Command,
-    input_params: Option<&Value>,
-) -> Result<Value, String> {
+pub(crate) fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, mut payload) = command.request()?;
-    if let Some(params) = input_params {
-        payload["params"] = params.clone();
+    // The standalone switcher has no launcher inventory. Only look up ports
+    // for input launches and keep the stock payload if the read fails.
+    if let crate::recents::Command::Launch(id) = command
+        && (id.starts_with("com.webos.app.hdmi")
+            || id.starts_with("com.webos.app.externalinput.av"))
+        && let Ok(inputs) = physical_inputs()
+        && let Some(input) = inputs.into_iter().find(|input| input.id == *id)
+    {
+        payload["params"] = input.params;
     }
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
@@ -1218,9 +1249,28 @@ fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), 
     }
 }
 
+pub fn switcher_inputs() -> Result<Vec<Input>, String> {
+    input_inventory(&mut usb::Storage::default())
+}
+
+pub fn switcher_switch(input: &Input) -> Result<(), String> {
+    if input.is_usb_storage() {
+        return usb::launch(&input.id);
+    }
+    call(
+        "luna://com.webos.applicationManager/launch",
+        launch_payload(&input.id, Some(&input.params)),
+    )
+    .map(drop)
+}
+
+fn physical_inputs() -> Result<Vec<Input>, String> {
+    inventory_read("luna://com.webos.service.eim/getAllInputStatus", "devices")
+        .and_then(|raw| normalize_inputs(&raw))
+}
+
 fn input_inventory(storage: &mut usb::Storage) -> Result<Vec<Input>, String> {
-    let mut inputs = inventory_read("luna://com.webos.service.eim/getAllInputStatus", "devices")
-        .and_then(|raw| normalize_inputs(&raw))?;
+    let mut inputs = physical_inputs()?;
     inputs.extend_from_slice(storage.refresh());
     Ok(inputs)
 }
@@ -1632,6 +1682,28 @@ mod home_identity_tests {
         );
         assert_eq!(home_identity(None, None), HOME_ID);
     }
+    #[test]
+    fn jailed_input_launch_uses_only_a_recognized_host_home_target() {
+        for id in [HOME_ID, FULL_HOME_ID] {
+            assert_eq!(
+                launch_target(|_| None, || Some(format!("{id}\n"))).as_deref(),
+                Some(id)
+            );
+        }
+        for target in ["", APP_ID, "another.app", "com.webos.app.home\nextra"] {
+            assert_eq!(launch_target(|_| None, || Some(target.into())), None);
+        }
+        assert_eq!(launch_target(|_| None, || None), None);
+        assert_eq!(
+            launch_target(
+                |path| (path == "/var/run/luma-home").then(|| APP_ID.into()),
+                || panic!("local marker should win")
+            )
+            .as_deref(),
+            Some(HOME_ID)
+        );
+    }
+
     #[test]
     fn both_home_variants_are_hidden_from_application_inventory() {
         let raw = json!([{"id":HOME_ID,"title":"Home","visible":true}, {"id":FULL_HOME_ID,"title":"Home","visible":true}]);

@@ -10,6 +10,9 @@ if [ ! -x "$WEBOS_NDK/$COMPILER" ]; then
   printf '%s\n' 'Run `pnpm sdk` to install the local SDK, or correct your WEBOS_NDK override.' >&2
   exit 1
 fi
+# Identify the binary serving the paired page, even after an in-place update.
+LUMA_REVISION=$(git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null || echo local)
+export LUMA_REVISION
 WEBOS_NDK=$(realpath "$WEBOS_NDK")
 CC="$WEBOS_NDK/$COMPILER"
 SYSROOT=$("$CC" -print-sysroot)
@@ -19,6 +22,7 @@ if [ ! -f "$SYSROOT/usr/include/stdint.h" ]; then
 fi
 [ -f "$SYSROOT/usr/include/stdint.h" ] || { printf '%s\n' "Missing webOS sysroot headers: $SYSROOT" >&2; exit 1; }
 node "$ROOT/tools/webos-runtime.mjs"
+WEBOS_NDK="$WEBOS_NDK" sh "$ROOT/tools/switcher-sdl.sh" "$SYSROOT"
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABI_LINKER="$CC"
 # The target's soft-float *calling convention* is required by webOS, but its
 # default software FP codegen is not. Match the NDK's ARMv7/VFP baseline while

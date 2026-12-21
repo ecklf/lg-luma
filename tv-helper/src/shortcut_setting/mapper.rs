@@ -117,8 +117,6 @@ pub fn boot(sys: &impl System) -> Result<Value> {
     Ok(json!({"returnValue":true}))
 }
 
-// Only the old replace-both shortcut needs infrared by default. Preserve
-// explicit mapper settings on every subsequent start.
 fn enable(sys: &impl System, runtime: &Runtime, key: Option<&str>) -> Result<Value> {
     let original = text(sys, HOOK)?;
     let prior = identify(original.as_deref());
@@ -137,11 +135,6 @@ fn enable(sys: &impl System, runtime: &Runtime, key: Option<&str>) -> Result<Val
     let result = (|| {
         if legacy {
             stop(sys)?;
-        }
-        if key.is_some() && !system::exists(sys, format!("{STATE}/settings.json")) {
-            runtime
-                .configure_settings(&json!({"ir_input_enabled":true}))
-                .map_err(|_| FAILED)?;
         }
         let response = if let Some(key) = key {
             let response = runtime.luma_shortcut(key).map_err(|_| FAILED)?;
@@ -249,15 +242,30 @@ fn discover(runtime: &Runtime) -> Result<Value> {
     runtime
         .discover(&id)
         .map_err(|_| "Start the mapper before discovering a button.")?;
+    capture(runtime, &id, true)
+}
+
+fn capture(runtime: &Runtime, id: &str, wait_for_arm: bool) -> Result<Value> {
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(140));
-        let result = runtime.discovery_result(&id).map_err(|_| FAILED)?;
+        let result = runtime.discovery_result(id).map_err(|_| FAILED)?;
+        if wait_for_arm && result["armed"] == true {
+            return Ok(result);
+        }
+        if !wait_for_arm && result["pending"] == true && result["current"] == false {
+            return Err("cancelled".into());
+        }
         if result["pending"] != true {
             return match result["ok"].as_bool() {
                 Some(true) => Ok(result),
-                Some(false) if result["error"] == "cancelled" => Err("cancelled".into()),
-                Some(false) if result["error"] == "timeout" => Err("timeout".into()),
+                Some(false) => match result["error"].as_str() {
+                    Some(
+                        reason @ ("cancelled" | "timeout" | "remote_missing" | "unsupported"
+                        | "ir_busy"),
+                    ) => Err(reason.into()),
+                    _ => Err(FAILED.into()),
+                },
                 _ => Err(FAILED.into()),
             };
         }
@@ -270,11 +278,28 @@ fn piccap(runtime: &Runtime) -> bool {
 }
 
 pub(super) fn status(
+    sys: &impl System,
     runtime: &Runtime,
-    state: Value,
+    mut state: Value,
     guard: super::Guard,
+    prefetch: bool,
     probe: impl FnOnce(&Runtime) -> bool,
-) -> Value {
+) -> Result<Value> {
+    // An app update can leave a pre-1.5 helper running with IR off. Only an
+    // explicit Remote visit may restart it and migrate the old receiver setting.
+    if state["active"] == true
+        && state["installed"] == true
+        && state["embedded"] == true
+        && let Some(version) = state["version"].as_str()
+        && let Some(rest) = version.strip_prefix("1.")
+        && let Some(("0" | "1" | "2" | "3" | "4", _)) = rest.split_once('.')
+        && owns_mapper(sys)?
+    {
+        if prefetch {
+            return Ok(json!({}));
+        }
+        state = runtime.restart().map_err(|_| FAILED)?["status"].take();
+    }
     // Resolve the shortcut under the same ownership guard, without a second
     // trip through Homebrew Channel after the menu has appeared.
     let mut result = json!({"status":state});
@@ -288,7 +313,7 @@ pub(super) fn status(
     // reads and edits must be able to acquire the lock in the meantime.
     drop(guard);
     result["piccap"] = json!(probe(runtime));
-    result
+    Ok(result)
 }
 
 fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value> {
@@ -351,7 +376,7 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
         if !explicit && !migrate {
             if matches!(command, Request::Status) {
                 state["installed"] = json!(hook == Hook::Mapper);
-                return Ok(status(&runtime, state, guard, piccap));
+                return status(sys, &runtime, state, guard, prefetch, piccap);
             }
             return Err(BLOCKED.into());
         }
@@ -373,12 +398,33 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
         return Err("Set up the mapper first.".into());
     }
     match command {
-        Request::Status => Ok(status(
+        Request::Status => status(
+            sys,
             &runtime,
             runtime.status().map_err(|_| FAILED)?,
             guard,
+            prefetch,
             piccap,
-        )),
+        ),
+        Request::Install
+            if hook == Hook::Missing
+                && !legacy
+                && !system::exists(sys, format!("{STATE}/config.json")) =>
+        {
+            let fresh = !system::exists(sys, format!("{STATE}/settings.json"));
+            let response = enable(sys, &runtime, None)?;
+            let config = &response["status"]["config"];
+            if config == &json!({}) {
+                let next =
+                    super::switcher::change(config, super::switcher::DEFAULT).ok_or(INVALID)?;
+                // The default switcher binding makes an empty new profile
+                // indistinguishable from an existing one after this write.
+                let mut reply = runtime.configure(&next).map_err(|_| FAILED)?;
+                reply["firstSetup"] = json!(fresh);
+                return Ok(reply);
+            }
+            Ok(response)
+        }
         Request::Start | Request::Install => enable(sys, &runtime, None),
         Request::Stop => {
             let mut response = runtime.stop().map_err(|_| FAILED)?;
@@ -387,18 +433,31 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
         }
+        Request::Configure(v) if v.get("switcher").is_some() => {
+            let value = v["switcher"]
+                .as_str()
+                .filter(|s| super::switcher::valid(s))
+                .ok_or(INVALID)?;
+            let state = runtime.status().map_err(|_| FAILED)?;
+            if state["active"] != true || state["installed"] != true {
+                return Err("Set up the mapper first.".into());
+            }
+            let config = &state["config"];
+            if v["previous"] != super::switcher::current(config) {
+                return Ok(json!({"stale":true,"status":state}));
+            }
+            let Some(next) = super::switcher::change(config, value) else {
+                return Ok(json!({"switcherConflict":true,"status":state}));
+            };
+            runtime.configure(&next).map_err(|_| FAILED.into())
+        }
         Request::Configure(v) => {
             let key = v["key"].as_str().ok_or(INVALID)?;
             let previous = v.get("previous").ok_or(INVALID)?;
             let binding = v.get("binding").ok_or(INVALID)?;
-            // Undo can restore a tagged shortcut after it moved to another
-            // key. Check the whole config under the shortcut writer lock.
-            if let Some(expected) = v.get("undoDigest") {
-                check_digest(expected.as_str().ok_or(INVALID)?)?;
-                let state = runtime.status().map_err(|_| FAILED)?;
-                if state["configDigest"] != *expected {
-                    return Ok(json!({"stale":true,"status":state}));
-                }
+            // Older clients sent an inverse edit that could restore a moved shortcut.
+            if v.get("undoDigest").is_some() {
+                return Err(INVALID.into());
             }
             runtime
                 .edit(key, previous, binding)
@@ -473,20 +532,16 @@ impl Reset {
         // The runtime rolls back one file per call. Clear mappings last and
         // undo the settings change if that restart fails, without using Export.
         let defaults = Settings::default();
-        let changed = self.block_mouse != defaults.block_mouse
-            || self.ir_input_enabled != defaults.ir_input_enabled;
+        let changed = self.block_mouse != defaults.block_mouse;
         if changed {
             runtime
-                .configure_settings(&json!({
-                    "block_mouse":defaults.block_mouse,
-                    "ir_input_enabled":defaults.ir_input_enabled
-                }))
+                .configure_settings(&json!({"block_mouse":defaults.block_mouse}))
                 .map_err(|_| FAILED)?;
         }
         let result = runtime.configure(&json!({}));
         if result.is_err() && changed {
             runtime
-                .configure_settings(&state["settings"])
+                .configure_settings(&json!({"block_mouse":self.block_mouse}))
                 .map_err(|_| FAILED)?;
         }
         result.map_err(|_| FAILED.into())
@@ -500,6 +555,7 @@ enum Command {
     Prefetch { prefetch: bool },
     Startup { startup: String },
     Reset { reset: Reset },
+    Capture { capture: String },
 }
 
 fn decode(encoded: &str) -> Result<Command> {
@@ -527,6 +583,18 @@ pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
             Command::Prefetch { prefetch: true } => request(sys, Request::Status, true),
             Command::Prefetch { prefetch: false } => Err(INVALID.into()),
             Command::Reset { reset } => reset.apply(sys),
+            Command::Capture { capture: id } => {
+                if !id.starts_with("luma-")
+                    || id.len() > 100
+                    || !id[5..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+                {
+                    return Err(INVALID.into());
+                }
+                if !owns_mapper(sys)? || !matches!(owner(sys)?, Owner::Local) {
+                    return Err(BLOCKED.into());
+                }
+                capture(&connect(sys)?, &id, false)
+            }
             Command::Startup { startup } => {
                 let _guard = guard(sys)?;
                 if super::standalone_installed(sys) {
@@ -558,6 +626,9 @@ pub fn reply_to(sys: &impl System, encoded: &str) -> Value {
                 | "Start the mapper before discovering a button."
                 | "Another shortcut change is in progress"
                 | "cancelled"
+                | "remote_missing"
+                | "unsupported"
+                | "ir_busy"
                 | "timeout" => error.as_str(),
                 _ => FAILED,
             };

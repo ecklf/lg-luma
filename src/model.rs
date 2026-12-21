@@ -310,27 +310,6 @@ impl WeatherStyle {
 }
 
 pub const HOME_GRID_COLUMNS: usize = 6;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecentAppsBehavior {
-    ShortPress,
-    #[default]
-    LongPress,
-    Off,
-}
-
-impl RecentAppsBehavior {
-    pub const ALL: [Self; 3] = [Self::ShortPress, Self::LongPress, Self::Off];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::ShortPress => "shortPress",
-            Self::LongPress => "longPress",
-            Self::Off => "stateOff",
-        }
-    }
-}
-
 pub const HOME_GRID_ROWS: usize = 4;
 pub const HOME_GRID_CELLS: usize = HOME_GRID_COLUMNS * HOME_GRID_ROWS;
 
@@ -485,6 +464,12 @@ pub struct ShortcutPlacement {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
+    // A missing field in an existing file predates the first guide. A new
+    // installation starts at the current edition without acknowledging it.
+    #[serde(default)]
+    pub whats_new: crate::whats_new::Receipt,
+    pub show_whats_new: bool,
+    pub update_notifications: bool,
     #[serde(
         rename = "endpoint_positions",
         skip_serializing_if = "BTreeMap::is_empty"
@@ -503,7 +488,6 @@ pub struct Preferences {
     pub weather_show_location: bool,
     pub weather_show_icon: bool,
     pub weather_icons: WeatherIconStyle,
-    pub recent_apps_behavior: RecentAppsBehavior,
     pub weather_style: WeatherStyle,
     pub app_sorting: AppSorting,
     pub app_drawer_style: AppDrawerStyle,
@@ -577,6 +561,9 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            whats_new: crate::whats_new::Receipt::fresh(),
+            show_whats_new: true,
+            update_notifications: true,
             extra_crypto: vec![],
             extra_stocks: vec![],
             lua_widgets: Default::default(),
@@ -591,7 +578,6 @@ impl Default for Preferences {
             weather_show_location: true,
             weather_show_icon: true,
             weather_icons: WeatherIconStyle::default(),
-            recent_apps_behavior: RecentAppsBehavior::default(),
             app_sorting: AppSorting::default(),
             app_drawer_style: AppDrawerStyle::default(),
             show_drawer_app_names: false,

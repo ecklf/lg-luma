@@ -2,13 +2,13 @@ local function row(items) return {"row", items} end
 local function normalize(line)
     local kind = line[1]
     if type(kind) == "table" then return {"column", line} end
-    if (line[3] and kind ~= "sparkline" and kind ~= "progress" and kind ~= "bars")
+    if (line[3] and kind ~= "sparkline" and kind ~= "progress" and kind ~= "bars" and kind ~= "item")
         or kind == "icon" or kind == "weather" or kind == "spacer"
         or kind == "badge" or kind == "image" then return row {line} end
     return line
 end
 local function column(rows)
-    local result = {}
+    local result = {state=rows.state}
     for i, line in ipairs(rows) do
         if i > 6 then error("Too many rows") end
         result[i] = normalize(line)
@@ -17,6 +17,7 @@ local function column(rows)
 end
 return {
     card = column, column = column, row = row,
+    item = function(label, options) return {"item", tostring(label), options} end,
     grid = function(items) return {"grid", column(items), columns=items.columns, gap=items.gap} end,
     stack = function(items) return {"stack", column(items)} end,
     divider = function(options) return {"divider", options or {}} end,

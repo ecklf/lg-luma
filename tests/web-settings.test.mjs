@@ -208,7 +208,7 @@ function harness(confirm = () => true) {
     },
     querySelector(selector) {
       if (selector === 'button') return this.children.find((child) => child.type === 'button');
-      if (selector === 'select') return this.children[1].children[0];
+      if (selector === 'select' || selector === 'input') return this.children[1].children[0];
       return this.children.find((child) => child.attributes['aria-current'] === 'page');
     },
     querySelectorAll(selector) {
@@ -365,6 +365,12 @@ function widgetHarness() {
     addWidget: 'Add widget',
     stocks: 'Stocks',
     weather: 'Weather',
+    apps: 'Apps',
+    inputs: 'Inputs',
+    luaMirrorHint: 'Use a public HTTPS URL without a query.',
+    luaSample: 'Sample JSON for preview',
+    delete: 'Delete',
+    save: 'Save',
     reset: 'Reset',
     resetWidgets: 'Reset to defaults',
     resetWidgetsHint: 'Keep widget settings.',
@@ -386,31 +392,76 @@ function widgetHarness() {
   return { context, calls, grid: () => vm.runInContext('widgetGrid()', context).children };
 }
 
-test('Lua editor previews sample data without saving it or executing browser code', async () => {
+function luaHarness() {
   const { context } = widgetHarness();
+  context.PairingNeeded = class extends Error {};
   vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+  return { context, editor: () => vm.runInContext('luaEditor()', context).children };
+}
+
+function luaField(fields, label, value) {
+  const input = fields.find((row) => row.textContent === label).children[0];
+  if (value !== undefined) {
+    input.value = value;
+    input.listeners.input();
+  }
+  return input;
+}
+
+const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
+
+test('Lua preview shows inert item text and action names without saving the sample', async () => {
+  const { context, editor } = luaHarness();
   const requests = [];
   context.call = async (route, body) => {
-    requests.push({ route, ...structuredClone(body) });
+    assert.equal(route, 'api/lua');
+    requests.push(structuredClone(body));
     if (body.action === 'examples') return { clock: 'return {}' };
     if (body.action === 'preview') {
-      return { manifest: { name: 'Test', width: 1, height: 1 }, rows: [{ text: '<img>' }] };
+      return {
+        manifest: { name: 'Test', width: 1, height: 1 },
+        rows: [
+          { text: '<img>' },
+          { item: { id: '1', label: '<button>', detail: '<img>', action: 'turnOn' } },
+          { item: { id: '2', label: 'Hall' } },
+        ],
+      };
     }
     return { widgets: [{ lua: { name: 'Test', revision: 'abcdefgh' } }] };
   };
-  const editor = () => vm.runInContext('luaEditor()', context).children;
   await editor()[0].children[0].listeners.click();
   const fields = editor();
-  const sample = fields.at(-3).children[0];
-  sample.value = '{"lights":3}';
-  sample.listeners.input();
+  const sample = luaField(fields, 'Sample JSON for preview', '{"lights":3}');
+  const actions = {
+    turnOn: { url: 'http://192.168.1.10/on', lan: true, method: 'POST' },
+    open: { app: 'com.example.app' },
+  };
+  luaField(fields, 'actions · JSON', JSON.stringify(actions));
   const [preview, , save] = fields.at(-1).children;
   await preview.listeners.click();
-  assert.equal(fields.at(-2).children[0].children[1].textContent, '<img>');
+  const [, text, item, simple] = fields.at(-2).children[0].children;
+  assert.equal(text.textContent, '<img>');
+  assert.deepEqual(
+    item.children.map((node) => node.textContent),
+    ['<button>', '<img>', 'turnOn'],
+  );
+  assert.deepEqual(
+    simple.children.map((node) => node.textContent),
+    ['Hall'],
+  );
+  for (const node of [item, ...item.children]) {
+    assert.equal(node.listeners.click, undefined);
+    assert.equal(node.href, undefined);
+  }
   assert.equal(requests[1].sample, sample.value);
   await save.listeners.click();
-  assert.equal(requests[2].action, 'save');
+  assert.deepEqual(
+    requests.map((request) => request.action),
+    ['examples', 'preview', 'save'],
+  );
   assert.equal(requests[2].source.code, 'return {}');
+  assert.equal(requests[2].source.settings, '{}');
+  assert.deepEqual(requests[2].source.actions, actions);
   assert.equal(requests[2].sample, undefined);
   assert.equal(editor()[0].children[0].textContent, 'Test');
 });
@@ -524,30 +575,228 @@ test('Lua settings edit the selected footprint and typed values without dropping
   });
 });
 
-test('Customize saves a separate provider copy without targeting the original', async () => {
-  const { context } = widgetHarness();
-  vm.runInContext(between('let luaDraft;', '// Below the grid:'), context);
+test('Customize saves a separate Weather copy with optional mirror and feed intervals', async () => {
+  const { context, editor } = luaHarness();
   const requests = [];
   context.call = async (_, body) => {
     requests.push(structuredClone(body));
     if (body.action === 'export') return { code: 'return {provider="weather"}' };
+    if (body.action === 'inspect') return { provider: 'weather' };
     if (body.action === 'save') return { widgets: [] };
     return {};
   };
-  const editor = () => vm.runInContext('luaEditor()', context).children;
   const [picker] = editor()[2].children;
   picker.selectedIndex = 1;
   await picker.listeners.change();
   assert.deepEqual(requests, [{ action: 'export', widget: 'weather' }, { action: 'examples' }]);
   const fields = editor();
-  const feeds = fields.at(-5).children[0];
-  feeds.value = '{"rain":{"url":"https://example.org/rain"}}';
-  feeds.listeners.input();
-  await fields.at(-1).children.at(-1).listeners.click();
+  await new Promise(setImmediate); // Inspect the copied provider before offering the mirror.
+  const option = luaOption(fields, 'mirror');
+  const [mirror] = option.children;
+  assert.equal(option.hidden, false);
+  assert.equal(mirror.checked, false);
+  assert.equal(mirror.disabled, true);
+  const feeds = { rain: { url: 'https://example.org/rain', refresh: 60, auth: 'Weather_1' } };
+  const images = { poster: { url: 'https://example.org/poster', refresh: 86400 } };
+  const save = fields.at(-1).children.at(-1);
+  const endpoint = 'https://example.org/forecast';
+  luaField(fields, 'JSON · GET', `${endpoint}?latitude=1`);
+  mirror.checked = true;
+  mirror.listeners.change();
+  assert.equal(luaOption(fields, 'lan').children[0].disabled, true);
+  await save.listeners.click();
+  assert.equal(requests.at(-1).action, 'inspect');
+  luaField(fields, 'JSON · GET', endpoint);
+  for (const auth of ['1key', 'bad alias', 'a'.repeat(33), 42]) {
+    luaField(fields, 'ctx.feeds · JSON · GET', JSON.stringify({ rain: { ...feeds.rain, auth } }));
+    await save.listeners.click();
+    assert.equal(requests.at(-1).action, 'inspect');
+  }
+  luaField(fields, 'ctx.feeds · JSON · GET', JSON.stringify(feeds));
+  for (const refresh of [59, 60.5, 86401]) {
+    luaField(
+      fields,
+      'ui.image · JSON · GET',
+      JSON.stringify({ poster: { ...images.poster, refresh } }),
+    );
+    await save.listeners.click();
+    assert.equal(requests.at(-1).action, 'inspect');
+  }
+  luaField(fields, 'ui.image · JSON · GET', JSON.stringify(images));
+  await save.listeners.click();
   assert.ok(!('replace' in requests.at(-1)));
   assert.equal(requests.at(-1).previous, null);
-  assert.equal(requests.at(-1).source.code, 'return {provider="weather"}');
-  assert.equal(requests.at(-1).source.feeds.rain.url, 'https://example.org/rain');
+  assert.deepEqual(requests.at(-1).source, {
+    code: 'return {provider="weather"}',
+    settings: '{}',
+    url: endpoint,
+    lan: false,
+    mirror: true,
+    feeds,
+    images,
+  });
+});
+
+test('Lua templates use offline sample objects and never inherit action or inventory grants', async () => {
+  const { context, editor } = luaHarness();
+  const example = (file) =>
+    fs.readFile(new URL(`../skills/luma-widget/examples/${file}`, import.meta.url), 'utf8');
+  const examples = { clock: 'return {}' };
+  const templates = ['lights', 'media', 'visitors'];
+  for (const key of templates) {
+    examples[key] = await example(`${key}.lua`);
+    examples[`${key}Sample`] = JSON.parse(await example(`${key}.json`));
+  }
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'examples') return examples;
+    if (body.action === 'inspect')
+      return body.code.includes('provider="apps"') ? { provider: 'apps' } : {};
+    if (body.action === 'preview')
+      return { manifest: { name: 'Test', width: 1, height: 1 }, rows: [] };
+    return { widgets: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const initial = editor();
+  await luaField(initial, 'Lua 5.4', 'return {provider="apps"}').listeners.change();
+  const inventory = luaOption(initial, 'inventory');
+  assert.equal(inventory.hidden, false);
+  assert.equal(inventory.children[1].textContent, 'Apps · inventory');
+  const [grant] = inventory.children;
+  assert.equal(grant.checked, false);
+  grant.checked = true;
+  grant.listeners.change();
+  assert.equal(luaField(initial, 'JSON · GET').disabled, true);
+  luaField(initial, 'actions · JSON', '{"open":{"app":"com.example.app"}}');
+  luaField(initial, 'ctx.feeds · JSON · GET', '{invalid');
+  for (const key of templates) {
+    const template = editor()[1].children.find((node) => node.textContent === `${key}.lua`);
+    await template.listeners.click();
+    const fields = editor();
+    assert.equal(luaOption(fields, 'inventory').hidden, true);
+    assert.equal(luaField(fields, 'actions · JSON').value, '');
+    await fields.at(-1).children[0].listeners.click();
+    assert.deepEqual(requests.at(-1), {
+      action: 'preview',
+      source: { code: examples[key], settings: '{}', lan: false, url: '' },
+      sample: JSON.stringify(examples[`${key}Sample`]),
+    });
+  }
+  await editor().at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1).source, requests.at(-2).source);
+  assert.equal(requests.at(-1).sample, undefined);
+});
+
+test('Lua inventory requires opt-in and importing into an existing widget removes its grants', async () => {
+  const { context, editor } = luaHarness();
+  const revision = 'abcdefgh';
+  context.state.widgets.push({ widget: { lua: 0 }, lua: { name: 'TV', revision } });
+  const calendar = { url: 'https://example.org/calendar', refresh: 3600 };
+  const installed = {
+    feeds: { calendar: { ...calendar, auth: 'Calendar_2' } },
+    code: 'return {provider="inputs"}',
+    settings: '{}',
+    lan: false,
+    url: '',
+    inventory: true,
+    actions: { open: { app: 'com.example.app' } },
+  };
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'read')
+      return { source: structuredClone(installed), manifest: { provider: 'inputs' } };
+    if (body.action === 'inspect') return { provider: 'inputs' };
+    return { widgets: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const [grant, label] = luaOption(fields, 'inventory').children;
+  assert.equal(label.textContent, 'Inputs · inventory');
+  assert.equal(grant.checked, true);
+  assert.deepEqual(JSON.parse(luaField(fields, 'actions · JSON').value), installed.actions);
+  const file = fields[1].children.find((node) => node.type === 'file');
+  file.isConnected = true;
+  file.files = [new Blob([installed.code])];
+  await file.listeners.change();
+  const edited = editor();
+  await new Promise(setImmediate);
+  assert.equal(luaOption(edited, 'inventory').hidden, false);
+  const [consent] = luaOption(edited, 'inventory').children;
+  assert.equal(consent.checked, false);
+  assert.equal(luaField(edited, 'actions · JSON').value, '');
+  assert.deepEqual(JSON.parse(luaField(edited, 'ctx.feeds · JSON · GET').value), { calendar });
+  luaField(edited, 'JSON · GET', 'https://example.org/inputs');
+  assert.equal(consent.disabled, true);
+  luaField(edited, 'JSON · GET', '');
+  assert.equal(consent.disabled, false);
+  consent.checked = true;
+  consent.listeners.change();
+  await edited.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1), {
+    action: 'save',
+    previous: revision,
+    source: {
+      code: installed.code,
+      settings: '{}',
+      lan: false,
+      url: '',
+      inventory: true,
+      feeds: { calendar },
+    },
+  });
+});
+
+test('Lua clearing the primary URL returns to native weather; reset targets only the installed revision', async () => {
+  const { context, editor } = luaHarness();
+  const revision = 'abcdefgh';
+  const widgets = [{ widget: { lua: 0 }, lua: { name: 'Sky', revision } }];
+  context.state.widgets = widgets;
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'read')
+      return {
+        source: {
+          code: 'return {}',
+          settings: '{}',
+          url: 'https://example.org/weather',
+          lan: false,
+          mirror: true,
+        },
+        manifest: { provider: 'weather' },
+      };
+    return { widgets };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const [mirror] = luaOption(fields, 'mirror').children;
+  assert.equal(mirror.checked, true);
+  luaField(fields, 'JSON · GET', '');
+  assert.equal(mirror.checked, false);
+  await fields.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1).source, {
+    code: 'return {}',
+    settings: '{}',
+    url: '',
+    lan: false,
+  });
+  await editor()[0].children[0].listeners.click();
+  const file = editor()[1].children.find((node) => node.type === 'file');
+  file.isConnected = true;
+  file.files = [new Blob(['return {}'])];
+  await file.listeners.change();
+  const installed = editor();
+  assert.equal(luaOption(installed, 'mirror').children[0].checked, false);
+  assert.equal(luaField(installed, 'JSON · GET').value, 'https://example.org/weather');
+  luaField(installed, 'actions · JSON', '{invalid');
+  const reset = installed.at(-1).children.find((node) => node.textContent === 'Reset · ctx.state');
+  await reset.listeners.click();
+  assert.equal(requests.at(-1).action, 'read');
+  await reset.listeners.click();
+  assert.deepEqual(requests.at(-1), { action: 'reset', revision });
+  assert.equal(editor()[0].children[0].textContent, 'Sky');
 });
 
 test('skill installation command can be copied on HTTPS or selected on local HTTP', async () => {
@@ -765,14 +1014,16 @@ test('Remote navigation works without video and narrow screens require an explic
   assert.equal(elements.get('preview-panel').hidden, true);
   assert.equal(arrow.disabled, false, 'navigation remains usable with the preview off');
   context.state.settings.tv_remote = true;
+  context.state.runtime = 'Luma 3.21.1 · abcdef1234\nexe: /usr/bin/com.webos.app.home';
   context.state.tvRemote = 'unavailable';
   context.state.tvRemoteError = 'wss://127.0.0.1:3001: connect/upgrade: refused';
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, false);
   assert.match(elements.get('tv-remote-error').textContent, /connect\/upgrade/);
+  assert.match(elements.get('tv-remote-error').textContent, /abcdef1234/);
   context.state.settings.tv_remote = false;
   vm.runInContext('showRemote()', context);
-  assert.equal(elements.get('tv-remote-error').hidden, true);
+  assert.equal(elements.get('tv-remote-error').textContent, context.state.runtime);
   context.previewError = 'Display capture helper failed: permission denied';
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('tv-remote-error').hidden, false);
@@ -1335,6 +1586,266 @@ test('unpair failures remain visible inside the dialog and allow retry', async (
   assert.equal(elements.get('forget').disabled, false);
 });
 
+function whatsNewHarness(lang = 'en') {
+  const { context, calls, elements, documentListeners } = pairingDialogHarness();
+  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
+  const guide = {
+    version: '3.25.0',
+    finishTitle: 'Finish What’s New?',
+    replayHint,
+    slides: [
+      {
+        title: 'Recent apps',
+        body: 'Switch apps',
+        note: 'Setup required',
+        image: 'api/whats-new/0',
+      },
+      {
+        title: 'Mapping',
+        body: 'Back up',
+        note: 'Restart',
+        credit: 'Thanks to Afonso Jorge Ramos for the underlying API.',
+        image: null,
+      },
+      {
+        title: 'Setup',
+        body: 'Select “Open App Switcher with” and e.g. choose “Back (Long press)”.',
+        note: null,
+        image: null,
+      },
+      { title: 'Thanks', body: null, note: replayHint, image: 'api/whats-new/3' },
+    ],
+  };
+  Object.assign(context.state.labels, {
+    whatsNew: 'What’s new',
+    whatsNewAutomatic: 'Show What’s new updates',
+    updateNotifications: 'Notifications',
+    whatsNewNext: 'Next',
+    whatsNewPrevious: 'Previous',
+    whatsNewExit: lang === 'he' ? 'יציאה' : 'Exit',
+    whatsNewFinish: 'Finish',
+    cancel: 'Cancel',
+    close: 'Close',
+  });
+  context.state.system = { tv_input: 'on' };
+  context.state.settings.show_whats_new = true;
+  context.state.settings.update_notifications = true;
+  context.element('key-back').querySelector = (selector) => {
+    assert.equal(selector, 'svg');
+    return { cloneNode: () => ({ icon: 'back' }) };
+  };
+  context.document.documentElement = {};
+  context.document.visibilityState = 'visible';
+  context.document.body.append = (dialog) => {
+    dialog.remove = () => elements.delete(dialog.id);
+  };
+  const section = context.element('sections');
+  const rows = () => section.children[1].children[0].children;
+  const dialog = () => elements.get('whats-new-dialog');
+  context.document.querySelector = (selector) => selector === 'dialog[open]' && dialog()?.open;
+  const { element, call } = context;
+  let poll;
+  Object.assign(context, {
+    URL,
+    AbortController,
+    location: new URL('http://luma.test/'),
+    PairingNeeded: class extends Error {},
+    navigator: { userAgent: 'Android' },
+    matchMedia: () => ({ matches: false }),
+    strings: { lang, pairedAs: 'Paired as {device}' },
+    tab: 'system',
+    homeGuideDismissed: false,
+    remoteOpen: false,
+    cancelStockSearch: undefined,
+    showMapperPrompt: () => false,
+    sections: () => ({ system: context.systemSection }),
+    renderCategories() {},
+    showRemote() {},
+    choiceRow: () => ({}),
+    element: (id) => (id === 'whats-new-open' ? rows()[0] : element(id)),
+    setInterval(callback) {
+      poll = callback;
+    },
+    async call(route, body) {
+      if (body !== undefined) return call(route, body);
+      calls.push({ route });
+      return route === 'api/settings' ? { ...context.state } : guide;
+    },
+    apply(result) {
+      context.state = result;
+      context.render();
+    },
+  });
+  vm.runInContext(
+    between('// On a computer the keyboard works too', '/* ---------- Controls') +
+      between('function switchControl(', 'function choiceControl(') +
+      between('function homeScreenGuide()', 'let shortcutAsked') +
+      between('async function replayWhatsNew()', 'function controlCenterSection(') +
+      between('// Follow system tasks', '/* ---------- Own photos') +
+      between('function render()', 'function show(view)'),
+    context,
+  );
+  context.render();
+  return { context, calls, section, rows, dialog, guide, poll, documentListeners };
+}
+
+test('System can mute update notifications independently of What’s new', async () => {
+  const { section, calls, context } = whatsNewHarness();
+  const input = section.children[0].children[0].children[1].querySelector('input');
+  assert.equal(input.attributes['aria-label'], 'Notifications');
+  assert.equal(input.checked, true);
+  input.checked = false;
+  input.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=update_notifications');
+  assert.equal(calls[0].settings.update_notifications, false);
+  assert.equal(calls[0].settings.show_whats_new, true);
+});
+
+test('System shows updates, then replay and its switch before the mobile tip', async () => {
+  const { section, rows, calls, context } = whatsNewHarness();
+  assert.equal(section.children[0].children[0].children[0].className, 'row stacked update-card');
+  const [replay, automatic] = rows();
+  assert.equal(replay.textContent, 'What’s new');
+  assert.equal(replay.attributes['aria-haspopup'], 'dialog');
+  assert.equal(section.children[2].className, 'row home-guide');
+  assert.equal(calls.length, 0);
+  assert.equal(automatic.id, 'whats-new-updates');
+  const input = automatic.querySelector('input');
+  assert.equal(input.attributes['aria-label'], 'Show What’s new updates');
+  assert.equal(input.checked, true);
+  input.checked = false;
+  input.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=show_whats_new');
+  assert.equal(calls[0].settings.show_whats_new, false);
+  assert.equal(rows()[1].querySelector('input').checked, false);
+  assert.equal(rows()[0].textContent, 'What’s new');
+});
+
+test('replay survives a System poll, reads one guide and returns focus to the new trigger', async () => {
+  const { context, calls, rows, dialog, guide, poll } = whatsNewHarness();
+  const trigger = rows()[0];
+  await trigger.listeners.click();
+  const [header, content, actions] = dialog().children;
+  const [previous, next] = actions.children;
+  assert.equal(dialog().attributes['aria-label'], 'What’s new');
+  assert.equal(content.attributes['aria-live'], 'polite');
+  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
+  assert.equal(content.children.at(-1).src, 'http://luma.test/api/whats-new/0');
+  assert.equal(previous.hidden, true);
+  assert.equal(context.document.activeElement, next);
+  next.listeners.click();
+  poll();
+  await new Promise(setImmediate);
+  assert.notEqual(trigger, rows()[0]);
+  assert.equal(dialog().open, true);
+  assert.equal(header.children[0].textContent, '2 / 4');
+  assert.deepEqual(
+    content.children.map((child) => child.textContent),
+    ['Mapping', 'Back up', 'Restart', guide.slides[1].credit],
+  );
+  assert.equal(content.children.at(-1).className, 'whats-new-credit');
+  previous.listeners.click();
+  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
+  next.listeners.click();
+  next.listeners.click();
+  assert.deepEqual(
+    content.children.map((child) => child.textContent),
+    ['Setup', guide.slides[2].body],
+  );
+  next.listeners.click();
+  assert.equal(content.children.length, 3);
+  assert.equal(content.children[1].textContent, guide.replayHint);
+  assert.equal(content.children[2].src, 'http://luma.test/api/whats-new/3');
+  assert.equal(next.textContent, 'Finish');
+  next.listeners.click();
+  assert.equal(dialog(), undefined);
+  assert.equal(context.document.activeElement, rows()[0]);
+  assert.deepEqual(calls, [{ route: 'api/whats-new' }, { route: 'api/settings' }]);
+});
+
+test('replay mirrors arrows and confirms native Back without sending TV keys', async () => {
+  for (const lang of ['en', 'he']) {
+    const { context, calls, rows, dialog, guide, documentListeners } = whatsNewHarness(lang);
+    await rows()[0].listeners.click();
+    context.remoteOpen = true;
+    const key = (name) => {
+      let prevented = false;
+      const event = { key: name, preventDefault: () => (prevented = true) };
+      dialog().listeners.keydown(event);
+      documentListeners.keydown(event);
+      return prevented;
+    };
+    const back = () => {
+      let prevented = false;
+      dialog().listeners.cancel({ preventDefault: () => (prevented = true) });
+      assert.equal(prevented, true);
+    };
+    const [header, content, actions, question] = dialog().children;
+    const [cancel, finish] = question.children[2].children;
+    const forward = lang === 'he' ? 'ArrowLeft' : 'ArrowRight';
+    const exit = header.children[1];
+    assert.equal(exit.textContent, context.state.labels.whatsNewExit);
+    assert.equal(exit.attributes['aria-label'], exit.textContent);
+    assert.equal(exit.children[0].icon, 'back');
+    assert.equal(key(forward), true);
+    assert.equal(exit.textContent, '×');
+    assert.equal(exit.attributes['aria-label'], 'Close');
+    assert.equal(header.children[0].dir, 'ltr', 'progress keeps the current page before the total');
+    const mapping = content.children[0];
+    assert.equal(mapping.textContent, 'Mapping');
+    back();
+    assert.equal(question.hidden, false);
+    assert.equal(question.children[0].textContent, guide.finishTitle);
+    assert.equal(question.children[1].textContent, guide.replayHint);
+    assert.equal(content.hidden && actions.hidden, true);
+    assert.equal(cancel.textContent, 'Cancel');
+    assert.equal(context.document.activeElement, cancel);
+    key(forward);
+    back();
+    assert.equal(question.hidden, true);
+    assert.equal(content.hidden, false);
+    assert.equal(content.children[0], mapping, 'resume the same slide, without a reload');
+    key(lang === 'he' ? 'ArrowRight' : 'ArrowLeft');
+    assert.equal(header.children[0].dir, lang === 'he' ? 'rtl' : 'ltr');
+    assert.equal(content.children[0].textContent, 'Recent apps');
+    assert.equal(exit.textContent, context.state.labels.whatsNewExit);
+    exit.listeners.click();
+    assert.equal(context.document.activeElement, cancel);
+    cancel.listeners.click();
+    assert.equal(question.hidden, true);
+    assert.equal(context.document.activeElement, actions.children[1]);
+    for (const hidden of [false, true, false]) {
+      assert.equal(key('Escape'), true);
+      assert.equal(question.hidden, hidden);
+    }
+    assert.equal(finish.textContent, 'Finish');
+    finish.listeners.click();
+    assert.equal(dialog(), undefined);
+    assert.equal(context.document.activeElement, rows()[0]);
+    assert.deepEqual(calls, [{ route: 'api/whats-new' }]);
+  }
+});
+
+test('unpairing closes replay and discards an outstanding guide response', async () => {
+  const { context, rows, dialog, guide } = whatsNewHarness();
+  let respond, request;
+  context.call = (_route, _body, signal) =>
+    new Promise((resolve) => {
+      request = signal;
+      respond = resolve;
+    });
+  const pending = rows()[0].listeners.click();
+  const content = dialog().children[1];
+  context.startPairing();
+  assert.equal(request.aborted, true);
+  respond(guide);
+  await pending;
+  assert.equal(dialog(), undefined);
+  assert.equal(content.children.length, 0);
+});
+
 test('Control Center groups the three non-secret switches, not credential fields', () => {
   const { context } = harness();
   const groups = vm.runInContext('controlCenterSection()', context);
@@ -1492,6 +2003,23 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   context.state.system.button_mapper = { busy: true };
   assert.equal(select().disabled, true);
   assert.equal(select().children[1].selected, true);
+  context.state.labels.remoteSwitcher = 'Open App Switcher with';
+  context.state.choices.switcher = [
+    { value: 'off', label: 'Off' },
+    { value: 'back_long', label: 'Back (Long press)' },
+  ];
+  context.state.system.switcher = 'back_long';
+  const switcher = () => context.switcherSection().children[0].children;
+  assert.equal(switcher()[0].querySelector('select').disabled, true);
+  context.state.system.button_mapper.busy = false;
+  const picker = switcher()[0].querySelector('select');
+  assert.equal(picker.children[1].selected, true);
+  picker.value = JSON.stringify('off');
+  picker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'switcher_off');
+  context.state.system.switcher_notice = 'shortcutConflict';
+  assert.equal(switcher()[1].textContent, labels.shortcutConflict);
 });
 
 test('remote button labels cover all TV languages', async () => {
@@ -1500,6 +2028,7 @@ test('remote button labels cover all TV languages', async () => {
   );
   for (const key of [
     'remoteShortcut',
+    'remoteSwitcher',
     'remoteShortcutHelp',
     'pleaseWait',
     'mapperSearch',
@@ -1511,10 +2040,10 @@ test('remote button labels cover all TV languages', async () => {
     'mapperAdvanced',
     'mapperParameters',
     'mapperPickSave',
-    'mapperUndoChanged',
     'mapperRegion',
     'mapperOpen',
     'mapperCopy',
+    'mapperCopyByName',
     'mapperDisableButton',
     'mapperStart',
     'mapperAdd',
@@ -1523,6 +2052,11 @@ test('remote button labels cover all TV languages', async () => {
     'mapperExperimentalHelp',
     'mapperRulesHelp',
     'mapperPressButton',
+    'mapperNoButton',
+    'mapperReconnect',
+    'mapperRemoteBusy',
+    'mapperStopOther',
+    'mapperUnsupported',
     'mapperRestore',
     'mapperRestart',
     'mapperInstalled',
@@ -1554,6 +2088,38 @@ test('remote button labels cover all TV languages', async () => {
         assert.ok(catalog[key][lang].includes(off));
     }
   }
+});
+
+test('Full Control status polls refresh the runtime identity with the error', async () => {
+  const { context } = harness();
+  let poll;
+  let rendered = 0;
+  Object.assign(context, {
+    tab: 'general',
+    remoteOpen: true,
+    document: { visibilityState: 'visible' },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => ({
+      enabled: true,
+      status: 'unavailable',
+      error: 'Origin null: registration read: invalid origin',
+      runtime: 'Luma 3.22.0 · new-revision',
+    }),
+    showRemote() {
+      rendered++;
+    },
+  });
+  context.state.runtime = 'Luma 3.21.1 · old-revision';
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+  poll();
+  await new Promise(setImmediate);
+  assert.equal(context.state.runtime, 'Luma 3.22.0 · new-revision');
+  assert.equal(context.state.tvRemote, 'unavailable');
+  assert.equal(context.state.tvRemoteError, 'Origin null: registration read: invalid origin');
+  assert.equal(context.state.settings.tv_remote, true);
+  assert.equal(rendered, 1);
 });
 
 test('a passive settings poll leaves the remote button picker in place until blur', async () => {

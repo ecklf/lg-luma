@@ -116,7 +116,7 @@ fn one_address_cannot_take_every_connection() {
 fn an_older_settings_revision_never_replaces_a_newer_one() {
     let weather = crate::weather_service::Client::new(None).unwrap();
     let path = std::env::temp_dir().join(format!("luma-web-order-{}.json", std::process::id()));
-    let mut service = Service::new(path, true, weather, None).unwrap();
+    let mut service = Service::new(path, None, true, weather, None).unwrap();
     assert!(service.newer(2));
     assert!(!service.newer(1));
     assert!(!service.newer(2));
@@ -129,7 +129,8 @@ fn pairs_once_and_then_changes_settings() {
     let path = std::env::temp_dir().join(format!("luma-web-devices-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let weather = crate::weather_service::Client::new(None).unwrap();
-    let mut service = Service::new(path.clone(), true, weather, None).unwrap();
+    let prefs = std::path::Path::new("/media/internal/.com.ecklf.luma/preferences.json");
+    let mut service = Service::new(path.clone(), Some(prefs), true, weather, None).unwrap();
     let settings = Settings::of(&crate::model::Preferences {
         web_access: true,
         ..Default::default()
@@ -142,6 +143,7 @@ fn pairs_once_and_then_changes_settings() {
         thumbnail: thumbnail.clone(),
     }];
     let catalog = Catalog {
+        assets_root: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"),
         backgrounds,
         tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
         inputs: vec![crate::web_settings::WebInput {
@@ -179,6 +181,7 @@ fn pairs_once_and_then_changes_settings() {
     let (status, _, body) = get("/api/settings", "");
     assert_eq!(status, 401);
     assert!(body.contains("\"pair\":true"));
+    assert!(!body.contains("preferences.json"));
     let (status, _, body) = get("/api/tv-status", "");
     assert_eq!(status, 401);
     assert!(!body.contains("test failure"));
@@ -251,6 +254,11 @@ fn pairs_once_and_then_changes_settings() {
     assert!(service.devices()[0].verified);
     assert!(!load_devices(&path)[0].verified);
     assert!(body.contains("test failure"));
+    let settings_reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let runtime = settings_reply["runtime"].as_str().unwrap();
+    assert!(runtime.contains(env!("CARGO_PKG_VERSION")));
+    assert!(runtime.contains(prefs.to_str().unwrap()));
+    assert!(runtime.contains(std::env::current_exe().unwrap().to_str().unwrap()));
     let preview = serde_json::json!({
         "action": "preview",
         "source": {"code":include_str!("../skills/luma-widget/examples/forecast.lua"),"url":"https://mirror.invalid/forecast"},
@@ -260,6 +268,38 @@ fn pairs_once_and_then_changes_settings() {
     let (code, _, card) = post("/api/lua", &cookie, &preview);
     assert_eq!(code, 200);
     assert!(card.contains("1° – 7°"));
+    {
+        // Even when URLs and permissions exist, preview uses only supplied data,
+        // never calls an action, and never returns the owner configuration.
+        let (code, _, body) = post("/api/lua", &cookie, r#"{"action":"examples"}"#);
+        assert_eq!(code, 200);
+        let examples: serde_json::Value = serde_json::from_str(&body).unwrap();
+        for (key, expected) in [
+            ("lights", "living_room_off"),
+            ("media", "Night Trains"),
+            ("visitors", "1234"),
+        ] {
+            let sample = &examples[format!("{key}Sample")];
+            let request = serde_json::json!({
+                "action":"preview", "source":{
+                    "code": examples[key], "url":"https://example.invalid/data",
+                    "actions":{"living_room_off":{"method":"POST","url":"https://example.invalid/off"}}
+                }, "sample":sample.to_string()
+            });
+            let (status, _, reply) = post("/api/lua", &cookie, &request.to_string());
+            assert_eq!(status, 200, "{reply}");
+            assert!(!reply.contains("example.invalid"));
+            assert!(reply.contains(expected));
+        }
+        let inventory = serde_json::json!({
+            "action":"preview", "source":{
+                "code":"return {name='Apps',provider='apps',size={1,1},render=function(c) return ui.card{ui.number(#c.data.apps)} end}", "inventory":true
+            }, "sample":r#"{"apps":[]}"#
+        });
+        let (status, _, preview) = post("/api/lua", &cookie, &inventory.to_string());
+        assert_eq!(status, 200);
+        assert!(preview.contains(r#""headline":"0""#));
+    }
     {
         let state = crate::state::State::new(crate::model::Preferences {
             greeting_name: "Mira".into(),
@@ -306,8 +346,65 @@ fn pairs_once_and_then_changes_settings() {
     let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
     assert_eq!(tv_status, 200);
     assert!(tv_body.contains("test failure"));
+    let tv_status_reply: serde_json::Value = serde_json::from_str(&tv_body).unwrap();
+    assert_eq!(tv_status_reply["runtime"], settings_reply["runtime"]);
     assert_eq!(status, 200);
     assert!(body.contains("\"device\":\"Test phone\""));
+
+    // Replay is read-only, localized, and never exposes the TV's acknowledgement.
+    assert_eq!(settings_reply["settings"]["show_whats_new"], true);
+    assert!(settings_reply["settings"].get("whats_new").is_none());
+    assert_eq!(settings_reply["labels"]["whatsNew"], "What’s new");
+    assert_eq!(
+        settings_reply["labels"]["whatsNewAutomatic"],
+        "Show What’s new updates"
+    );
+    assert_eq!(get("/icon/bell.svg", "").0, 200);
+    assert_eq!(get("/api/whats-new", "").0, 401);
+    assert_eq!(get("/api/whats-new/0", "").0, 401);
+    let (status, _, body) = get("/api/whats-new", &cookie);
+    assert_eq!(status, 200);
+    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(guide["version"], crate::update::CURRENT);
+    let slides = guide["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    assert_eq!(
+        guide["finishTitle"],
+        settings.language.t("whatsNewFinishTitle")
+    );
+    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
+    assert_eq!(
+        slides[1]["credit"],
+        "Thanks to Afonso Jorge Ramos for the underlying API."
+    );
+    assert_eq!(
+        slides[2]["body"],
+        crate::whats_new::SLIDES[2]
+            .localized(settings.language)
+            .body
+            .unwrap()
+    );
+    assert!(slides[2]["image"].is_null());
+    assert!(slides[2]["note"].is_null());
+    assert_eq!(
+        guide["replayHint"],
+        "You can revisit this update summary in Settings › System › What’s new."
+    );
+    for (i, slide) in slides.iter().enumerate() {
+        assert_eq!(
+            slide["title"],
+            settings.language.t(crate::whats_new::SLIDES[i].title)
+        );
+        if let Some(image) = slide["image"].as_str() {
+            let (status, headers, bytes) = get(&format!("/{image}"), &cookie);
+            assert_eq!(status, 200);
+            assert!(headers.contains("Content-Type: image/"));
+            assert!(!bytes.is_empty());
+        }
+    }
+    assert_eq!(get("/api/whats-new/1", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/9999", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/../preferences.json", &cookie).0, 404);
 
     // Pictures need pairing too: a custom wallpaper can be a private photo.
     assert_eq!(get("/api/thumbnail/dunes", "").0, 401);
@@ -648,6 +745,46 @@ fn pairs_once_and_then_changes_settings() {
         service.receiver.try_recv().is_err(),
         "legacy save is a no-op"
     );
+
+    // Only an explicit, boolean opt-out may change automatic guide display.
+    let route = "/api/settings?change=show_whats_new";
+    legacy.as_object_mut().unwrap().remove("show_whats_new");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["show_whats_new"] = serde_json::json!("false");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["show_whats_new"] = serde_json::json!(false);
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected automatic guide opt-out")
+    };
+    assert_eq!(updated.show_whats_new, Some(false));
+    service.acknowledge(revision);
+    legacy["show_whats_new"] = serde_json::json!(true);
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"show_whats_new\":false"));
+    assert!(service.receiver.try_recv().is_err());
+
+    let route = "/api/settings?change=update_notifications";
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("update_notifications");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["update_notifications"] = serde_json::json!("false");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["update_notifications"] = serde_json::json!(false);
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected update notification opt-out")
+    };
+    assert_eq!(updated.update_notifications, Some(false));
+    service.acknowledge(revision);
+    legacy["update_notifications"] = serde_json::json!(true);
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"update_notifications\":false"));
+    assert!(service.receiver.try_recv().is_err());
 
     // The sharing switch does not open a write path for private credentials.
     for key in ["guest_wifi_ssid", "guest_wifi_password"] {

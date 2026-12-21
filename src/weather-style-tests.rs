@@ -46,6 +46,15 @@ fn weather_icons(state: &State) -> Vec<Rect> {
         .collect()
 }
 
+fn saved_reading_icon(scene: &view::Scene) -> Option<Rect> {
+    scene.draw.iter().find_map(|draw| match draw {
+        Draw::TintedImage(path, rect, ..) if path.ends_with("ui-icons/wifi-off.lvec") => {
+            Some(*rect)
+        }
+        _ => None,
+    })
+}
+
 #[test]
 fn appearance_controls_live_inside_widget_style_and_update_previews_immediately() {
     let mut state = configured();
@@ -492,10 +501,11 @@ fn hidden_location_never_leaks_in_any_style_size_or_weather_state() {
                 };
                 assert!(rendered.draw.iter().any(|draw| matches!(draw,
                     Draw::Text(text, ..) if text == label)));
-                if mode == 1 {
-                    assert!(rendered.draw.iter().any(|draw| matches!(draw,
-                        Draw::Text(label, ..) if label == state.preferences.language.t("lastReading"))));
-                }
+                assert_eq!(saved_reading_icon(&rendered).is_some(), mode == 1);
+                assert!(
+                    !rendered.draw.iter().any(|draw| matches!(draw,
+                    Draw::Text(label, ..) if label == state.preferences.language.t("lastReading")))
+                );
             }
         }
     }
@@ -627,12 +637,7 @@ fn small_weather_renders_readings_setup_loading_and_saved_readings() {
         );
     }
     state.weather.failed = true;
-    assert!(
-        scene(&state)
-            .draw
-            .iter()
-            .any(|draw| matches!(draw, Draw::Text(label, ..) if label == state.preferences.language.t("lastReading")))
-    );
+    assert!(saved_reading_icon(&scene(&state)).is_some());
     state.preferences.weather_location = None;
     let rendered = scene(&state);
     let setup = rendered.require_control(&Target::WeatherConfigure);
@@ -1014,6 +1019,49 @@ fn style_picker_previews_every_design_offline_and_only_saves_on_selection() {
 }
 
 #[test]
+fn saved_reading_icon_follows_the_details_even_when_the_city_is_truncated() {
+    for style in WeatherStyle::ALL {
+        for small in [false, true] {
+            for language in [crate::i18n::Language::En, crate::i18n::Language::He] {
+                let mut state = configured();
+                state.preferences.language = language;
+                state.preferences.weather_style = style;
+                state.preferences.weather_small = small;
+                state.preferences.weather_position.column = if small { 5 } else { 4 };
+                state.weather.failed = true;
+                for name in [
+                    "Vienna",
+                    "Vienna with a very long location name that will not fit in the widget",
+                ] {
+                    state.preferences.weather_location.as_mut().unwrap().name = name.into();
+                    let rendered = scene(&state);
+                    let mut icon = saved_reading_icon(&rendered).unwrap();
+                    let mut detail = rendered
+                        .draw
+                        .iter()
+                        .find_map(|draw| match draw {
+                            Draw::Text(label, rect, ..) if label.starts_with("Vienna") => {
+                                Some(*rect)
+                            }
+                            _ => None,
+                        })
+                        .unwrap();
+                    if state.layout_rtl() {
+                        icon.mirror();
+                        detail.mirror();
+                    }
+                    assert!((7.9..=12.1).contains(&(icon.x - detail.x - detail.w)));
+                    assert!(icon.x + icon.w <= 1920. - 84. + 0.01);
+                    assert!((detail.y..detail.y + detail.h).contains(&icon.center().1));
+                }
+                state.weather.failed = false;
+                assert!(saved_reading_icon(&scene(&state)).is_none());
+            }
+        }
+    }
+}
+
+#[test]
 fn every_style_keeps_setup_and_error_messages_accessible() {
     for style in WeatherStyle::ALL {
         let mut state = ready();
@@ -1022,10 +1070,11 @@ fn every_style_keeps_setup_and_error_messages_accessible() {
         state = configured();
         state.preferences.weather_style = style;
         state.weather.failed = true;
-        assert!(scene(&state).draw.iter().any(|draw| matches!(draw,
-            Draw::Text(label, ..) if label == state.preferences.language.t("lastReading"))));
+        assert!(saved_reading_icon(&scene(&state)).is_some());
         state.weather.cache = None;
-        assert!(scene(&state).draw.iter().any(|draw| matches!(draw,
+        let rendered = scene(&state);
+        assert!(saved_reading_icon(&rendered).is_none());
+        assert!(rendered.draw.iter().any(|draw| matches!(draw,
             Draw::Text(label, ..) if label == state.preferences.language.t("weatherUnavailable"))));
     }
 }

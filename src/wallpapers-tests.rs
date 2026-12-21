@@ -307,11 +307,11 @@ fn gallery_capacity_is_checked_before_decoding_or_creating_another_upload() {
         write_new(&directory.join("wallpaper.jpg"), b"fixture").unwrap();
         write_new(&directory.join("thumbnail.jpg"), b"fixture").unwrap();
     }
-    assert_eq!(catalog(&fixture.wallpapers()).len(), MAX_WALLPAPERS);
+    assert_eq!(catalog(&fixture.wallpapers()).len(), 30);
     assert!(
         store(&fixture.wallpapers(), b"not decoded", || true)
             .unwrap_err()
-            .contains("full")
+            .contains("full (30 images)")
     );
     assert_eq!(
         fs::read_dir(fixture.wallpapers()).unwrap().count(),

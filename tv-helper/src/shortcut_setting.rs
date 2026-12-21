@@ -1,6 +1,7 @@
 //! Luma and Magic Mapper must never compete for the exclusive input grab.
 mod legacy;
 pub mod mapper;
+pub mod switcher;
 use crate::{
     APP, ROOTS, Result, shortcut,
     system::{self, System},
@@ -571,8 +572,24 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(status["status"]["active"], false);
         assert_eq!(status["piccap"], true);
         assert!(!system::exists(&host, HOOK));
-        assert_eq!(run(json!("Install"))["status"]["embedded"], true);
-        let settings = run(json!({"Settings":{"ir_input_enabled":true,"block_mouse":true}}));
+        let first = run(json!("Install"));
+        assert_eq!(first["status"]["embedded"], true);
+        assert_eq!(first["firstSetup"], true);
+        assert_eq!(first["status"]["irInputDevice"], "preview");
+        assert_eq!(first["status"]["settings"]["ir_input_enabled"], true);
+        assert_ne!(run(json!("Install"))["firstSetup"], true);
+        {
+            let config = run(json!("Status"))["status"]["config"].clone();
+            assert_eq!(switcher::current(&config), "back_long");
+            let change = |previous: &str, value: &str| {
+                run(json!({"Configure":{"switcher":value,"previous":previous}}))
+            };
+            let moved = change("back_long", "red_double");
+            assert_eq!(switcher::current(&moved["status"]["config"]), "red_double");
+            assert_eq!(change("back_long", "off")["stale"], true);
+            assert_eq!(change("red_double", "off")["status"]["config"], json!({}));
+        }
+        let settings = run(json!({"Settings":{"block_mouse":true}}));
         assert_eq!(settings["status"]["irInputDevice"], "preview");
         assert_eq!(settings["settings"]["block_mouse"], true);
         assert_eq!(run(json!("Apps"))["apps"][0]["id"], APP);
@@ -599,33 +616,17 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         );
         let discover = |code| {
             let state = path(&host, STATE);
-            let discovery = || {
-                let v: Value =
-                    serde_json::from_slice(&fs::read(state.join("status.json")).unwrap()).unwrap();
-                v["discovery"].clone()
-            };
-            let previous = discovery()["requestId"].clone();
-            thread::scope(|scope| {
-                scope.spawn(|| {
-                    let deadline = Instant::now() + Duration::from_secs(3);
-                    loop {
-                        let current = discovery();
-                        if current["phase"] == "armed" && current["requestId"] != previous {
-                            break;
-                        }
-                        assert!(Instant::now() < deadline);
-                        thread::sleep(Duration::from_millis(20));
-                    }
-                    let socket = UnixDatagram::unbound().unwrap();
-                    for value in [1, 0] {
-                        let msg = format!("key {code} {value}");
-                        socket
-                            .send_to(msg.as_bytes(), state.join("control.sock"))
-                            .unwrap();
-                    }
-                });
-                request(&host, json!({"Discover":{"target":false}}))
-            })
+            let armed = run(json!({"Discover":{"target":false}}));
+            assert_eq!(armed["armed"], true);
+            let socket = UnixDatagram::unbound().unwrap();
+            // The very first press after the prompt must be captured.
+            for value in [1, 0] {
+                let msg = format!("key {code} {value}");
+                socket
+                    .send_to(msg.as_bytes(), state.join("control.sock"))
+                    .unwrap();
+            }
+            request(&host, json!({"capture":armed["requestId"]}))
         };
         assert_eq!(discover(1037)["button"], "netflix");
         let cancelled = discover(412);
@@ -653,7 +654,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
-    fn mapper_undo_cannot_restore_a_second_luma_shortcut() {
+    fn mapper_rejects_legacy_undo_after_reassigning_the_shortcut() {
         let host = preview("undo");
         assert_eq!(setting(&host, "red").unwrap(), reply("red"));
         let shortcut = ok(&host, json!("Status"))["status"]["config"]["red"].clone();
@@ -664,14 +665,12 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         );
         let undo = json!({"Configure":{"key":"red","previous":app,"binding":shortcut,"undoDigest":saved["status"]["configDigest"]}});
         assert_eq!(setting(&host, "green").unwrap(), reply("green"));
-        let result = ok(&host, undo.clone());
-        assert_eq!(result["stale"], true);
-        assert_eq!(result["status"]["config"]["red"], app);
+        assert_eq!(
+            request(&host, undo)["error"],
+            "Invalid button mapper request."
+        );
+        assert_eq!(ok(&host, json!("Status"))["status"]["config"]["red"], app);
         assert_eq!(setting(&host, "status").unwrap(), reply("green"));
-        assert_eq!(setting(&host, "off").unwrap(), reply("off"));
-        let restored = ok(&host, undo);
-        assert_eq!(restored["status"]["config"]["red"], shortcut);
-        assert_eq!(setting(&host, "status").unwrap(), reply("red"));
         ok(&host, json!("Stop"));
     }
 
@@ -741,7 +740,7 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_eq!(
             state["settings"],
             json!({
-                "block_mouse":false,"ir_input_enabled":false,"ir_exclusive_mode":false
+                "block_mouse":false,"ir_input_enabled":true,"ir_exclusive_mode":false
             })
         );
         assert_eq!(setting(&host, "status").unwrap(), reply("off"));
@@ -1297,11 +1296,55 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let lock = guard(&host).unwrap();
         // The speculative caller has timed out. Its PicCap query is still
         // outstanding when the user enters Remote for a normal status read.
-        let result = mapper::status(&runtime, runtime.status().unwrap(), lock, |_| {
-            assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
-            false
-        });
+        let result = mapper::status(
+            &host,
+            &runtime,
+            runtime.status().unwrap(),
+            lock,
+            false,
+            |_| {
+                assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
+                false
+            },
+        )
+        .unwrap();
         assert_eq!(result["piccap"], false);
+    }
+
+    #[test]
+    fn remote_visit_upgrades_the_active_mapper_after_prefetch() {
+        let host = preview("ir-upgrade");
+        let runtime = mapper::connect(&host).unwrap();
+        let mut old = ok(&host, json!("Install"))["status"].clone();
+        old["version"] = json!("1.4.0");
+        host.put(
+            &format!("{STATE}/settings.json"),
+            r#"{"block_mouse":true,"ir_exclusive_mode":true,"ir_input_enabled":false}"#,
+        );
+        let visit = |state, prefetch| {
+            mapper::status(
+                &host,
+                &runtime,
+                state,
+                guard(&host).unwrap(),
+                prefetch,
+                |_| false,
+            )
+            .unwrap()
+        };
+        let prefetch = visit(old.clone(), true);
+        let untouched = runtime.status().unwrap();
+        let after = visit(old.clone(), false)["status"].take();
+        let current = ok(&host, json!("Status"));
+        ok(&host, json!("Stop"));
+        assert!(prefetch["status"].is_null());
+        assert_eq!(untouched["pid"], old["pid"]);
+        assert_eq!(untouched["settings"]["ir_input_enabled"], false);
+        assert_ne!(after["pid"], old["pid"]);
+        assert_eq!(after["config"], old["config"]);
+        assert_eq!(after["settings"]["block_mouse"], true);
+        assert_eq!(after["irInputDevice"], "preview");
+        assert_eq!(current["status"]["pid"], after["pid"]);
     }
 
     #[test]

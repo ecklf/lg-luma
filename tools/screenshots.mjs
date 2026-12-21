@@ -59,18 +59,19 @@ const weatherConfiguration = (name) => ({
     : {}),
 });
 const widgetsPage = 'settings,down,down,down,down,down,right';
-const systemPage = 'settings,down,down,down,down,down,down,down,right';
+const updateRow = 'settings,down,down,down,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
 const webPage = 'settings,down,right,enter';
 const remotePage = 'settings,down,down,down,down,down,down,right';
 const remotePreviews = process.argv.includes('--remote');
+const remoteRunning = `${remotePage},enter,button:back,up,up`;
 const remoteCaptures = [
   ['remote-setup', remotePage],
   ['remote-existing', remotePage, 'native'],
-  ['remote-running', `${remotePage},enter`],
-  ['remote-settings', `${remotePage},enter,down,down,right`],
-  ['remote-listening', `${remotePage},enter,down,enter`],
-  ['remote-override', `${remotePage},enter,down,enter,button:blue`],
+  ['remote-running', remoteRunning],
+  ['remote-settings', `${remoteRunning},down,down,down,down,right`],
+  ['remote-listening', `${remotePage},enter`],
+  ['remote-override', `${remotePage},enter,button:blue`],
   ['remote-inactive', remotePage, 'inactive'],
   ['remote-restart', remotePage, 'live-inputhook'],
   ['remote-blocked', remotePage, 'blocked'],
@@ -103,7 +104,7 @@ const captures = weatherIconPreviews
       ['weather-style-no-icon', 'home'],
       ['weather-style-picker', `${weatherPage},down,down,enter`],
       ['weather-setup', 'home,up,down'],
-      ['attributions', `${systemPage},down,down,down,down,down,down,enter`],
+      ['attributions', `${updateRow},down,down,down,down,down,down,down,down,enter`],
     ]
   : widgetPreviews
     ? [
@@ -139,7 +140,7 @@ const captures = weatherIconPreviews
             ['weather-setup', 'home,up,down'],
             ['apps', 'apps,down'],
             ['settings', 'settings'],
-            ['update-card', systemPage],
+            ['update-card', updateRow],
             ['inputs', 'home,up'],
             ['clock-menu', 'home,up,right,right,enter'],
             ['manage-apps', 'settings,down,down,enter'],

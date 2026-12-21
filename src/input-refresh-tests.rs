@@ -321,14 +321,9 @@ fn polling_only_runs_on_visible_focused_tv_input_screens_outside_interactions() 
     state.loading = true;
     assert!(!active(&state));
     state.loading = false;
-    state.overlay = Some(Overlay::Recents {
-        restore: Target::Nav(0),
-    });
+    state.overlay = Some(Overlay::Settings);
     assert!(!active(&state));
     state.overlay = None;
-    state.recents.visibility = 0.5;
-    assert!(!active(&state));
-    state.recents.visibility = 0.;
     state.moving = Some(state.inventory.apps[0].id.clone());
     assert!(!active(&state));
     state.moving = None;

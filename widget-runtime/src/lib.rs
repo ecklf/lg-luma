@@ -1,10 +1,14 @@
-//! Luma's read-only widget runtime.
+//! Luma's declarative widget runtime. The host owns all I/O and activation.
 mod config;
 mod feed;
-pub use config::{Field, Kind, Size};
 mod layout;
-pub use feed::{fetch, validate_url};
+mod memory;
+mod mirror;
+pub use config::{Field, Kind, Size};
+pub use feed::{Action, Method, fetch, validate_url};
 pub use layout::{ICONS, Row, Span};
+pub use memory::valid_state;
+pub use mirror::validate_mirror;
 use mlua::{
     ChunkMode, Function, HookTriggers, Lua, LuaOptions, LuaSerdeExt, StdLib, Table, VmState,
 };
@@ -29,14 +33,24 @@ pub struct Source {
     pub feeds: BTreeMap<String, Feed>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub images: BTreeMap<String, Feed>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub actions: BTreeMap<String, Action>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mirror: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub inventory: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Feed {
     pub url: String,
     #[serde(default)]
     pub lan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,11 +78,28 @@ pub enum Provider {
     Weather,
     Crypto,
     Stocks,
+    Apps,
+    Inputs,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Item {
+    pub id: String,
+    pub label: String,
+    pub detail: Option<String>,
+    pub action: Option<String>,
+}
+
+pub struct Frame {
+    pub manifest: Manifest,
+    pub rows: Vec<Line>,
+    pub state: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Line {
+    Item(Item),
     Text(String),
     Headline(String),
     Caption(String),
@@ -160,27 +191,43 @@ fn sandbox() -> mlua::Result<(Lua, Table)> {
     Ok((lua, env))
 }
 
+fn valid_key(key: &str) -> bool {
+    (1..=32).contains(&key.len())
+        && key.as_bytes()[0].is_ascii_alphabetic()
+        && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 impl Source {
     pub fn bounded(&self) -> bool {
         !self.code.is_empty()
             && self.code.len() <= 32768
             && self.settings.len() <= 4096
             && validate_url(&self.url, self.lan)
+            && (!self.mirror || (!self.lan && validate_mirror(&self.url)))
             && self.feeds.len() <= 3
             && self.images.len() <= 2
             && self.feeds.iter().chain(&self.images).all(|(name, feed)| {
-                (1..=32).contains(&name.len())
-                    && name.as_bytes()[0].is_ascii_alphabetic()
-                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                valid_key(name)
+                    && feed.refresh.is_none_or(|s| (60..=86400).contains(&s))
+                    && feed
+                        .auth
+                        .as_deref()
+                        .is_none_or(|key| !feed.lan && valid_key(key))
                     && !feed.url.is_empty()
                     && validate_url(&feed.url, feed.lan)
             })
+            && self.images.values().all(|f| f.auth.is_none())
+            && self.actions.len() <= 12
+            && self
+                .actions
+                .iter()
+                .all(|(name, action)| valid_key(name) && action.valid())
     }
 
     fn program(&self) -> mlua::Result<Program> {
         if !self.bounded() {
             return Err(invalid(
-                "Check Lua size, settings and URLs (up to 3 named feeds and 2 images)",
+                "Check source, settings, URLs, refresh intervals (60..86400) and bindings (3 feeds, 2 images, 12 actions max)",
             ));
         }
         let mut settings = serde_json::from_str::<Value>(if self.settings.is_empty() {
@@ -216,8 +263,16 @@ impl Source {
             .raw_get::<Option<u8>>("instance")?
             .unwrap_or_default();
         let forecast = widget.raw_get::<bool>("forecast")?;
-        if forecast && provider != Some(Provider::Weather) {
-            return Err(invalid("forecast requires the weather provider"));
+        if (forecast || self.mirror) && provider != Some(Provider::Weather) {
+            return Err(invalid("forecast and mirror require the weather provider"));
+        }
+        if self.inventory
+            && (!matches!(provider, Some(Provider::Apps | Provider::Inputs))
+                || !self.url.is_empty())
+        {
+            return Err(invalid(
+                "Inventory requires the apps or inputs provider and no primary URL",
+            ));
         }
         if !(1..=4).contains(&width)
             || !(1..=2).contains(&height)
@@ -257,6 +312,16 @@ impl Source {
         data: &Value,
         context: &Value,
     ) -> Result<(Manifest, Vec<Line>), String> {
+        self.render_frame(time, data, context)
+            .map(|f| (f.manifest, f.rows))
+    }
+
+    pub fn render_frame(
+        &self,
+        time: &Value,
+        data: &Value,
+        context: &Value,
+    ) -> Result<Frame, String> {
         self.program()
             .and_then(|p| p.run(time, data, context))
             .map_err(diagnostic)
@@ -268,12 +333,7 @@ fn diagnostic(error: mlua::Error) -> String {
 }
 
 impl Program {
-    fn run(
-        self,
-        time: &Value,
-        data: &Value,
-        context: &Value,
-    ) -> mlua::Result<(Manifest, Vec<Line>)> {
+    fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {
         let ctx = self.lua.create_table()?;
         self.lua
             .load(include_str!("context.lua"))
@@ -286,7 +346,15 @@ impl Program {
         ctx.set("settings", self.lua.to_value(&self.settings)?)?;
         ctx.set("data", self.lua.to_value(data)?)?;
         let card: Table = self.render.call(ctx)?;
+        let state = memory::parse(&card)?;
         let lines = parse_lines(card, 0, &mut 32)?;
+        if lines.iter().any(|line| matches!(line, Line::Item(_)))
+            && lines
+                .iter()
+                .any(|line| matches!(line, Line::Row(row) if row.top.is_some() || row.center))
+        {
+            return Err(invalid("Interactive cards require equal-height rows"));
+        }
         if lines.len() > usize::from(self.manifest.height) * 3
             && !lines
                 .iter()
@@ -294,7 +362,11 @@ impl Program {
         {
             return Err(invalid("Use one to three rows per grid row"));
         }
-        Ok((self.manifest, lines))
+        Ok(Frame {
+            manifest: self.manifest,
+            rows: lines,
+            state,
+        })
     }
 }
 
@@ -315,6 +387,28 @@ fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Ve
             }
         };
         lines.push(match row.raw_get::<String>(1)?.as_str() {
+            "item" if depth == 0 => {
+                let options = row.raw_get::<Table>(3)?;
+                let id = options.raw_get::<String>("id")?;
+                let action = options.raw_get::<Option<String>>("action")?;
+                if !valid_key(&id)
+                    || action.as_deref().is_some_and(|key| !valid_key(key))
+                    || lines
+                        .iter()
+                        .any(|l| matches!(l, Line::Item(other) if other.id == id))
+                {
+                    return Err(invalid("Use unique item IDs and valid named actions"));
+                }
+                Line::Item(Item {
+                    id,
+                    action,
+                    label: label(row.raw_get(2)?, 96)?,
+                    detail: options
+                        .raw_get::<Option<String>>("detail")?
+                        .map(|s| label(s, 96))
+                        .transpose()?,
+                })
+            }
             "headline" => Line::Headline(label(row.raw_get(2)?, 96)?),
             "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),
             "text" => Line::Text(label(row.raw_get(2)?, 96)?),

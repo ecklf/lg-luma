@@ -1,5 +1,36 @@
 # lg-luma
 
+## 3.26.0
+
+### Minor Changes
+
+- 539f1dc: Hold OK on a Home favorite to open its options. Remove it from favorites or choose Move to reorder it.
+- 2750e98: Extend Lua Home widgets with remote-friendly lists and details, owner-bound actions, independent feed and image schedules, private saved state, Weather mirrors and opt-in app and input data. Try the lights, media queue and visitor history examples in the paired editor.
+- 98026e0: Press a button during setup to map it. Bluetooth and infrared remotes work by default. To remove a mapping, choose **Restore default action**. The separate Undo row is gone.
+- 66e5ebe: Mute update notifications in Settings → System on the TV or a paired device. The wallpaper gallery now holds up to 30 photos.
+
+### Patch Changes
+
+- 152a47a: Keep the staged Home manifest, marker and splash readable by webOS when Luma restores Home takeover after an in-app update.
+- 55c581c: Show a crossed-out Wi-Fi icon beside the weather details instead of a separate “Last saved reading” line when a refresh fails and a saved reading is available.
+
+## 3.25.0
+
+### Minor Changes
+
+- bab9420: Replace the Recent apps carousel with a dock that also opens Inputs, Network and TV settings. Press Down to cycle through tvOS, Wings and Cover Flow.
+
+  Choose **Settings → Remote → Open App Switcher with** on the TV or paired device. This replaces the local Back preference. New mapper setups default to a long Back press. Existing mappings stay unchanged.
+
+- 1091e60: Introduce the App Switcher with a one-time What’s New guide after upgrading. Select Finish to remember the guide and installed version. Replay it or turn off future introductions in Settings → System on the TV or a paired device.
+
+### Patch Changes
+
+- a593502: Keep the software update card first in Settings → System on the TV and paired devices. Clarify that Back (Long press) is an example App Switcher shortcut and animate the What’s new page indicators in place.
+- ab5e70b: Check for an active Luma Home when opening Luma from TV Inputs.
+
+  Retry Full Control registration with compatible local origins, including an opaque `null` origin, when the TV rejects localhost before showing the Allow prompt. Keep the running build identity attached to Full Control diagnostics.
+
 ## 3.24.0
 
 ### Minor Changes

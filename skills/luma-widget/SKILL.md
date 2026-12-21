@@ -19,6 +19,11 @@ below; resolve links relative to this file.
    Adapt it to the request. Keep the manifest constant. Offer `sizes` and
    typed `settings` when useful. [Adaptive weather](examples/adaptive-weather.lua)
    shows three footprints, native forecast data and user-selectable options.
+   For controls, start with [lights](examples/lights.lua) and its [sample](examples/lights.json).
+   For a browsable queue, try [media](examples/media.lua) and its [sample](examples/media.json).
+   For bounded local history, see [visitors](examples/visitors.lua) and its [sample](examples/visitors.json).
+   Use stable `ui.item` IDs. Omit actions for unknown or stale values. Describe
+   bindings separately; never put real credentials or action URLs in scripts.
 3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
    read-only provider when it has the needed data. For external data, read
    [networking](references/networking.md). Use a supplied JSON sample or a

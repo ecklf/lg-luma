@@ -23,7 +23,6 @@ use time::OffsetDateTime;
 const MAIN_TOP: f32 = 108.8;
 const FACE_HEIGHT: f32 = 154.4;
 const GRID_PITCH: f32 = 296.4;
-const RECENTS_BACKDROP_OPACITY: f32 = 0.86;
 const COMPANION_BACKGROUND: u32 = 0x1b2023;
 
 fn input_icon_width(name: &str, size: f32) -> f32 {
@@ -34,9 +33,6 @@ fn input_icon_width(name: &str, size: f32) -> f32 {
         _ => 1.,
     }
 }
-
-#[path = "recents-view.rs"]
-mod recents_view;
 
 pub struct Assets {
     pub root: PathBuf,
@@ -130,7 +126,13 @@ impl Assets {
     }
 
     /// One line in `width`: shrink down to `min` px, then cut with an ellipsis.
-    fn fit_line(&self, value: &str, style: TextStyle, width: f32, min: f32) -> (String, TextStyle) {
+    pub(crate) fn fit_line(
+        &self,
+        value: &str,
+        style: TextStyle,
+        width: f32,
+        min: f32,
+    ) -> (String, TextStyle) {
         let mut style = self.fit_text(value, style, width);
         if style.size >= min {
             return (value.into(), style);
@@ -212,7 +214,7 @@ impl Scene {
             c(0x24282d, 1.),
         ));
     }
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             draw: Vec::new(),
             controls: Vec::new(),
@@ -267,6 +269,7 @@ impl Scene {
                 Draw::Clip(Some(rect)) => flip(rect),
                 // Edge fades are vertical only.
                 Draw::Clip(None) | Draw::EdgeFade(_) => {}
+                Draw::Perspective(_) => {}
             }
         }
         for (index, control) in self.controls.iter_mut().enumerate() {
@@ -343,7 +346,7 @@ impl Scene {
             }
         }
     }
-    fn fade(&mut self, from: usize, alpha: f32, brightness: f32) {
+    pub(crate) fn fade(&mut self, from: usize, alpha: f32, brightness: f32) {
         for draw in &mut self.draw[from..] {
             let apply = |color: &mut Color| {
                 for channel in &mut color[..3] {
@@ -372,6 +375,7 @@ impl Scene {
                     );
                 }
                 Draw::Clip(_) | Draw::EdgeFade(_) => {}
+                Draw::Perspective(_) => {}
             }
         }
     }
@@ -704,11 +708,6 @@ fn text(size: f32, weight: u16, tracking: f32) -> TextStyle {
     TextStyle::new(size).weight(weight).tracking(tracking)
 }
 
-/// Fully shown Recents is drawn instead of the page, which is then not part of the scene.
-pub fn recents_replaces_page(state: &State) -> bool {
-    state.recents_open() && state.recents.visibility == 1.
-}
-
 /// Arrows and chevrons that point along the reading direction.
 fn mirrored_icon(path: &str) -> String {
     for (from, to) in [
@@ -732,7 +731,17 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     out
 }
 
+mod whats_new;
+
 fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
+    if let Some(Overlay::WhatsNew {
+        page,
+        indicator_from,
+        confirming,
+    }) = state.overlay
+    {
+        return whats_new::scene(state, assets, page, indicator_from, confirming);
+    }
     let mut out = Scene::new();
     if let Some((previous, start)) = &state.previous_background {
         out.image(
@@ -756,19 +765,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
             0.,
             false,
         );
-    }
-    let content_start = out.draw.len();
-    if recents_replaces_page(state) {
-        out.shape(
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            c(0x080b12, RECENTS_BACKDROP_OPACITY),
-        );
-        recents_view::render(&mut out, state, assets);
-        if let Some((notice, _)) = &state.notice {
-            toast(&mut out, state, assets, notice);
-        }
-        return out;
     }
     let viewport = state.content_viewport();
     let main_bottom = viewport.y + viewport.h;
@@ -829,6 +825,7 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         | Overlay::Delete { .. }
         | Overlay::BackgroundOptions { .. }
         | Overlay::BackgroundDelete { .. }
+        | Overlay::LuaDetail { .. }
         | Overlay::WidgetOptions { .. }
         | Overlay::WidgetCatalog { .. }
         | Overlay::Keyboard
@@ -872,6 +869,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
                 "webWidgetReset",
                 false,
             ),
+            Overlay::LuaDetail { widget, selection } => {
+                widget_layout::detail(&mut out, state, assets, *widget, selection)
+            }
             Overlay::WidgetOptions { cell } => widget_menu(&mut out, state, assets, *cell, false),
             Overlay::WidgetCatalog { cell, .. } => {
                 widget_menu(&mut out, state, assets, *cell, true)
@@ -900,9 +900,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
                     starting: "guestWifiInvalid",
                 },
             ),
-            Overlay::SystemKeyboard
+            Overlay::WhatsNew { .. }
+            | Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
-            | Overlay::Recents { .. }
             | Overlay::Inputs
             | Overlay::Settings => {}
         }
@@ -917,36 +917,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     // Discovery owns input until the helper reports a key, cancellation or timeout.
     if state.overlay.is_none() && state.remote_page() && state.buttons.listening() {
         mapper_prompt(&mut out, state, assets);
-    }
-    if state.recents_open() || state.recents.visibility > 0. {
-        // Crossfade the actual parent interface as well as the dimmed stage.
-        // Retain outgoing visuals after dismissal, while input immediately
-        // belongs to the restored parent. No geometry or hit targets move.
-        let parent_controls = std::mem::take(&mut out.controls);
-        let parent_modal = out.modal;
-        out.fade(content_start, 1. - state.recents.visibility, 1.);
-        let start = out.draw.len();
-        out.shape(
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            c(0x080b12, RECENTS_BACKDROP_OPACITY),
-        );
-        recents_view::render(&mut out, state, assets);
-        out.fade(start, state.recents.visibility, 1.);
-        // Dim the wallpaper beneath the outgoing interface rather than over it. While both
-        // fade, the backdrop and Recents' full-screen gradient then lie directly on the
-        // wallpaper, and the renderer folds them into it instead of two more full-screen
-        // passes per frame of the crossfade.
-        let fills = out.draw[start..]
-            .iter()
-            .take_while(|draw| full_screen_fill(draw))
-            .count();
-        let moved: Vec<_> = out.draw.drain(start..start + fills).collect();
-        out.draw.splice(content_start..content_start, moved);
-        if !state.recents_open() {
-            out.controls = parent_controls;
-            out.modal = parent_modal;
-        }
     }
     if let Some((notice, _)) = &state.notice {
         toast(&mut out, state, assets, notice);
@@ -1418,7 +1388,7 @@ pub fn app_sheet(state: &State, assets: &Assets, apps: &[&App]) -> Scene {
     out
 }
 
-fn app_face(
+pub(crate) fn app_face(
     out: &mut Scene,
     assets: &Assets,
     app: &App,
@@ -1825,7 +1795,6 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     out.draw.push(Draw::Clip(None));
 }
 
-/// The existing System status card owns the only update action.
 /// The update card's title key in Settings › System.
 pub fn update_title(state: &State) -> &'static str {
     if matches!(state.update, crate::update::InstallStatus::Failed(_)) {
@@ -1912,7 +1881,7 @@ fn gradient_value_width(assets: &Assets, language: Language) -> f32 {
         .ceil()
 }
 
-fn rotation_value_width(assets: &Assets, language: Language) -> f32 {
+fn toggle_value_width(assets: &Assets, language: Language) -> f32 {
     ["stateOn", "stateOff"]
         .into_iter()
         .map(|key| assets.width(language.t(key), text(18.4, 450, 0.)))
@@ -2004,19 +1973,20 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width =
-            if state.remote_page() && self.value.is_some() && self.icon.is_none() {
-                Some(
-                    mapper_detail_width(assets, self.title)
-                        - if self.app.is_some() { 80. } else { 0. },
-                )
-            } else {
-                matches!(
-                    self.target,
-                    Target::WallpaperCycle | Target::WallpaperGradient
-                )
-                .then(|| rotation_value_width(assets, state.preferences.language))
-            };
+        let compact_value_width = if state.remote_page()
+            && self.value.is_some()
+            && self.icon.is_none()
+        {
+            Some(
+                mapper_detail_width(assets, self.title) - if self.app.is_some() { 80. } else { 0. },
+            )
+        } else {
+            matches!(
+                self.target,
+                Target::WallpaperCycle | Target::WallpaperGradient | Target::UpdateNotifications
+            )
+            .then(|| toggle_value_width(assets, state.preferences.language))
+        };
         let right_inset = if let Some(width) = compact_value_width {
             width + 24.2 + 24.
         } else if self.value.is_some() {
@@ -2584,11 +2554,11 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::ShortcutEdit { .. }) => language.t("invokeEndpoint"),
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
+                Some(Subpage::SwitcherShortcut) => language.t("remoteSwitcher"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
-                Some(Subpage::RecentApps) => language.t("recentApps"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::GuestWifi) => language.t("guestWifi"),
@@ -2674,7 +2644,7 @@ fn mapper_prompt(out: &mut Scene, state: &State, assets: &Assets) {
     out.border(badge, 44., 1., c(0xffffff, 0.10));
     out.icon(assets, "remote-control", badge.inset(18.), WHITE);
     let language = state.preferences.language;
-    let hint = format!("OK · {}", language.t("mapperManual"));
+    let hint = crate::button_mapper::discovery_hint(language);
     out.text(
         &hint,
         Rect::new(panel.x, panel.y + 211., panel.w, 32.),
@@ -2776,7 +2746,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .panels
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
-    let pitch = if root { 80. } else { 72. };
+    let pitch = 72.;
     let mut y = if listening || (title.is_empty() && hint.is_empty()) {
         164.8
     } else if hint.is_empty() {
@@ -2786,6 +2756,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     };
     if listening || state.buttons.shortcut_visible() {
         let shortcut = match state.shortcut.as_str() {
+            "unknown" if listening => None,
             "unknown" | "busy" => Some(language.t("pleaseWait")),
             key => crate::web_settings::SHORTCUT_OPTIONS
                 .iter()
@@ -2801,6 +2772,23 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .chevron(true)
         .draw(out, state, assets);
         y += pitch;
+        {
+            let options = crate::web_settings::switcher_options(language);
+            let value = options
+                .iter()
+                .find(|(key, _)| key == &state.switcher_shortcut)
+                .map(|(_, label)| label.as_str())
+                .unwrap_or_else(|| language.t("shortcutConflict"));
+            Row::new(
+                Target::Setting(crate::state::SWITCHER_ROW),
+                Rect::new(640., y, 1120., 60.),
+                language.t("remoteSwitcher"),
+            )
+            .value(Some(value))
+            .chevron(true)
+            .draw(out, state, assets);
+            y += pitch;
+        }
     }
     if state.buttons.picking_app() {
         let query = if state.text_input_active() && state.keyboard_field == TextField::MapperSearch
@@ -3021,7 +3009,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             }
             return;
         }
+        let switcher_options;
         let options: Vec<(&str, Option<&str>, bool)> = match subpage {
+            Subpage::SwitcherShortcut => {
+                switcher_options = crate::web_settings::switcher_options(language);
+                switcher_options
+                    .iter()
+                    .map(|(key, label)| (label.as_str(), None, key == &state.switcher_shortcut))
+                    .collect()
+            }
             Subpage::DateFormat => crate::model::DateFormat::ALL
                 .iter()
                 .map(|format| {
@@ -3145,16 +3141,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     )
                 })
                 .collect(),
-            Subpage::RecentApps => crate::model::RecentAppsBehavior::ALL
-                .into_iter()
-                .map(|mode| {
-                    (
-                        language.t(mode.label_key()),
-                        None,
-                        mode == state.preferences.recent_apps_behavior,
-                    )
-                })
-                .collect(),
             Subpage::TextRendering => crate::text_rendering::TextRendering::ALL
                 .into_iter()
                 .map(|mode| {
@@ -3257,13 +3243,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 ),
                 (13, "appDrawer", "grid", None, true),
                 (
-                    12,
-                    "recentApps",
-                    "clock",
-                    Some(language.t(state.preferences.recent_apps_behavior.label_key())),
-                    true,
-                ),
-                (
                     2,
                     "reducedMotion",
                     "motion",
@@ -3301,7 +3280,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             let gradient =
                 assets.width(gradient_label, label_style) + gradient_value_width(assets, language);
             let cycle =
-                assets.width(cycle_label, label_style) + rotation_value_width(assets, language);
+                assets.width(cycle_label, label_style) + toggle_value_width(assets, language);
             // Share the remaining toolbar space after the upload button and two gaps.
             let width = (gradient.max(cycle) + 111.6)
                 .ceil()
@@ -3452,13 +3431,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 c(0xeeeeee, 0.73),
                 false,
             );
+            let notifications_label = language.t("updateNotifications");
+            // Match Row's side padding, icon slot and gap before the On/Off value.
+            let notifications_width = (assets.width(notifications_label, text(20.8, 550, -0.02))
+                + toggle_value_width(assets, language)
+                + 111.6)
+                .ceil();
+            let action_width = rect.w - 48. - 16. - notifications_width;
             Row::new(
-                if state.available_update.is_some() {
-                    Target::InstallUpdate
-                } else {
-                    Target::CheckUpdates
-                },
-                Rect::new(rect.x + 24., rect.y + 132., rect.w - 48., 64.),
+                state.update_target(),
+                Rect::new(rect.x + 24., rect.y + 132., action_width, 64.),
                 &update_value(state),
             )
             .icon(Some(if state.available_update.is_some() {
@@ -3467,16 +3449,54 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 "refresh"
             }))
             .draw(out, state, assets);
-            for (position, (index, title, icon, value, chevron)) in [
+            Row::new(
+                Target::UpdateNotifications,
+                Rect::new(
+                    rect.x + rect.w - 24. - notifications_width,
+                    rect.y + 132.,
+                    notifications_width,
+                    64.,
+                ),
+                notifications_label,
+            )
+            .icon(Some("bell"))
+            .value(Some(language.t(
+                if state.preferences.update_notifications {
+                    "stateOn"
+                } else {
+                    "stateOff"
+                },
+            )))
+            .draw(out, state, assets);
+            let mut y = rect.y + rect.h + 24.;
+            for (target, title, icon, value, chevron) in [
                 (
-                    7,
+                    Target::WhatsNew,
+                    language.t("whatsNew"),
+                    "sparkles",
+                    None,
+                    true,
+                ),
+                (
+                    Target::WhatsNewAutomatic,
+                    language.t("whatsNewAutomatic"),
+                    "bell",
+                    Some(language.t(if state.preferences.show_whats_new {
+                        "stateOn"
+                    } else {
+                        "stateOff"
+                    })),
+                    false,
+                ),
+                (
+                    Target::Setting(7),
                     language.t("textRendering"),
                     "type",
                     Some(language.t(state.preferences.text_rendering.label_key())),
                     true,
                 ),
                 (
-                    3,
+                    Target::Setting(3),
                     language.t(if state.loading {
                         "refreshNotice"
                     } else {
@@ -3486,9 +3506,15 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     None,
                     false,
                 ),
-                (9, language.t("resetIconCache"), "refresh", None, false),
                 (
-                    TV_INPUT_ROW,
+                    Target::Setting(9),
+                    language.t("resetIconCache"),
+                    "refresh",
+                    None,
+                    false,
+                ),
+                (
+                    Target::Setting(TV_INPUT_ROW),
                     language.t("tvInput"),
                     "tv-input",
                     match state.tv_input {
@@ -3499,39 +3525,36 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     },
                     false,
                 ),
-                (5, language.t("quitApp"), "power", None, false),
-                (16, language.t("attributions"), "copyright", None, false),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                Row::new(
-                    if index == 16 {
-                        Target::Attributions
-                    } else {
-                        Target::Setting(index)
-                    },
-                    Rect::new(
-                        640.,
-                        408.8
-                            + position as f32 * 72.
-                            + if position > 0 { 16. } else { 0. }
-                            + if position > 3 { 16. } else { 0. }
-                            - s,
-                        1120.,
-                        60.,
-                    ),
-                    title,
-                )
-                .icon(Some(icon))
-                .value(value)
-                .chevron(chevron)
-                .draw(out, state, assets);
+                (
+                    Target::Setting(5),
+                    language.t("quitApp"),
+                    "power",
+                    None,
+                    false,
+                ),
+                (
+                    Target::Attributions,
+                    language.t("attributions"),
+                    "copyright",
+                    None,
+                    false,
+                ),
+            ] {
+                // Start a new group for text rendering, maintenance and quitting.
+                if matches!(target, Target::Setting(7 | 3 | 5)) {
+                    y += 16.;
+                }
+                Row::new(target, Rect::new(rect.x, y, rect.w, 60.), title)
+                    .icon(Some(icon))
+                    .value(value)
+                    .chevron(chevron)
+                    .draw(out, state, assets);
+                y += 72.;
             }
             if let Some(status) = &state.home_chooser {
                 Row::new(
                     Target::HomeChooser,
-                    Rect::new(640., 872.8 - s, 1120., 96.),
+                    Rect::new(rect.x, y + 16., rect.w, 96.),
                     "Home Chooser",
                 )
                 .icon(Some("grid"))
@@ -4623,7 +4646,7 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
     };
     let movable = !shortcut
         && !background
-        && state.managing_apps()
+        && state.can_move_app()
         && favorite
         && !state.preferences.hidden.iter().any(|item| item == id);
     let height = if shortcut {
@@ -4814,20 +4837,34 @@ fn update_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
         );
         y += height + 20.;
     }
-    for (index, (target, key)) in [
-        (Target::CloseDialog, "close"),
-        (Target::ConfirmUpdate, "homeChooserUpgradeConfirm"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    confirmation_actions(
+        out,
+        state,
+        panel,
+        [
+            (Target::CloseDialog, "close"),
+            (Target::ConfirmUpdate, "homeChooserUpgradeConfirm"),
+        ],
+    );
+}
+
+fn confirmation_actions<const N: usize>(
+    out: &mut Scene,
+    state: &State,
+    panel: Rect,
+    actions: [(impl Into<Option<Target>>, &str); N],
+) {
+    let language = state.preferences.language;
+    let pitch = (panel.w - 48.) / N as f32;
+    for (index, (target, key)) in actions.into_iter().enumerate() {
         let rect = Rect::new(
-            panel.x + 32. + index as f32 * (width / 2. - 24.),
+            panel.x + 32. + index as f32 * pitch,
             panel.y + panel.h - 96.,
-            width / 2. - 40.,
+            pitch - 16.,
             64.,
         );
-        let focused = state.focus == target;
+        let target = target.into();
+        let focused = target.as_ref() == Some(&state.focus);
         out.pill(rect, focused, false);
         let label_style = text(21., 600, -0.02);
         let label_height = label_style.size * label_style.line_height;
@@ -4840,10 +4877,18 @@ fn update_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
                 label_height,
             ),
             label_style,
-            if focused { c(0x242424, 1.) } else { WHITE },
+            if target.is_none() {
+                c(0xffffff, 0.45)
+            } else if focused {
+                c(0x242424, 1.)
+            } else {
+                WHITE
+            },
             true,
         );
-        out.control(target, rect, false);
+        if let Some(target) = target {
+            out.control(target, rect, false);
+        }
     }
 }
 
@@ -5089,16 +5134,6 @@ fn toast(out: &mut Scene, state: &State, assets: &Assets, notice: &str) {
         && let Some((_, opened)) = &state.notice
     {
         out.fade(start, (opened.elapsed().as_secs_f32() / 0.12).min(1.), 1.);
-    }
-}
-
-/// A corner-less, borderless fill of the whole logical screen.
-fn full_screen_fill(draw: &Draw) -> bool {
-    let whole = |r: &Rect| r.x <= 0. && r.y <= 0. && r.x + r.w >= 1920. && r.y + r.h >= 1080.;
-    match draw {
-        Draw::Shape(rect, radius, border, _) => whole(rect) && *radius <= 0. && *border <= 0.,
-        Draw::RoundedGradient(rect, radius, ..) => whole(rect) && *radius <= 0.,
-        _ => false,
     }
 }
 

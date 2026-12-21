@@ -842,6 +842,9 @@ fn home_keeps_pinned_order_without_extra_labels_even_while_reordering() {
     );
     assert_eq!(state.focus, Target::App("amazon".into()));
     state.hold();
+    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
+    state.focus = Target::MoveApp;
+    state.activate();
     let rendered = scene(&state);
     for label in ["apps", "moveApps"] {
         assert!(!rendered.draw.iter().any(|draw| matches!(draw,
@@ -1519,10 +1522,13 @@ fn settings_move_action_reorders_only_saved_favorites() {
     let filler = state.dock_apps()[2].id.clone();
     state.focus = Target::App(filler.clone());
     state.hold();
+    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
+    assert!(!state.has_control(&Target::MoveApp));
     assert!(
         state.moving.is_none(),
         "backfilled cards cannot enter reorder mode"
     );
+    state.back();
     manage_apps(&mut state);
     state.focus = Target::App(filler);
     state.options();

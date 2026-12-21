@@ -241,6 +241,7 @@ struct Pin {
 
 #[derive(Default)]
 struct Shared {
+    runtime: String,
     stock_search: Option<crate::markets::SearchClient>,
     stop: bool,
     enabled: bool,
@@ -302,6 +303,7 @@ impl Service {
     /// `weather` looks up places for the page's weather location search.
     pub fn new(
         path: PathBuf,
+        tv_preferences: Option<&std::path::Path>,
         loopback_only: bool,
         weather: crate::weather_service::Client,
         stock_search: Option<crate::markets::SearchClient>,
@@ -310,8 +312,22 @@ impl Service {
         let language = Arc::new(AtomicUsize::new(0));
         let worker_language = language.clone();
         let devices = load_devices(&path);
+        // Capture the running process, not appinfo.json from a possibly newer installation.
+        // Desktop and custom preference paths can include personal directory names.
+        let mut runtime = format!(
+            "Luma {} · {}",
+            env!("CARGO_PKG_VERSION"),
+            option_env!("LUMA_REVISION").unwrap_or("local")
+        );
+        if let Some(preferences) = tv_preferences {
+            if let Ok(exe) = std::env::current_exe() {
+                runtime.push_str(&format!("\nexe: {}", exe.display()));
+            }
+            runtime.push_str(&format!("\npreferences: {}", preferences.display()));
+        }
         let shared = Arc::new(Mutex::new(Shared {
             devices,
+            runtime,
             stock_search,
             ..Shared::default()
         }));
@@ -353,6 +369,9 @@ impl Service {
         self.language
             .store(settings.language.index(), Ordering::Relaxed);
         let mut shared = self.shared.lock().unwrap();
+        if shared.catalog.assets_root != catalog.assets_root {
+            shared.catalog.assets_root.clone_from(&catalog.assets_root);
+        }
         // A change from the page stays visible until the launcher has applied it.
         if shared.catalog.backgrounds != catalog.backgrounds {
             shared.catalog.backgrounds = catalog.backgrounds.clone();
@@ -494,6 +513,12 @@ impl Service {
 }
 
 impl Shared {
+    fn listing(&self) -> serde_json::Value {
+        let mut body = listing(&self.settings, &self.catalog);
+        body["runtime"] = serde_json::json!(self.runtime);
+        body
+    }
+
     fn authorized(&self, epoch: u64, id: &str) -> bool {
         self.enabled
             && !self.stop
@@ -1046,12 +1071,12 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 );
             };
             if api == "tv-status" {
-                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote, "error": shared.catalog.tv_remote_error});
+                let status = serde_json::json!({"enabled": shared.settings.tv_remote, "status": shared.catalog.tv_remote, "error": shared.catalog.tv_remote_error, "runtime": shared.runtime});
                 drop(shared);
                 return json(stream, "200 OK", &status);
             }
             if api == "settings" {
-                let mut body = listing(&shared.settings, &shared.catalog);
+                let mut body = shared.listing();
                 body["device"] = serde_json::json!(device.name);
                 drop(shared);
                 // Refresh the browser's storage lifetime on authenticated page
@@ -1064,6 +1089,35 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                     &device_cookie(&device.id, key),
                     body.to_string().as_bytes(),
                 );
+            }
+            if api == "whats-new" {
+                let language = shared.settings.language;
+                drop(shared);
+                return json(stream, "200 OK", &crate::whats_new::web_guide(language));
+            }
+            if let Some(index) = api.strip_prefix("whats-new/") {
+                use crate::whats_new::{SLIDES, Visual};
+                // Resolve only a slide index, never a filename supplied by the browser.
+                let slide = index.parse::<usize>().ok().and_then(|i| SLIDES.get(i));
+                let root = shared.catalog.assets_root.clone();
+                drop(shared);
+                match slide.map(|s| &s.visual) {
+                    Some(Visual::Screenshot(path)) => {
+                        if let Ok(bytes) = std::fs::read(root.join(path)) {
+                            return response(stream, "200 OK", "image/jpeg", &bytes);
+                        }
+                    }
+                    Some(Visual::SignOff) => {
+                        return response(
+                            stream,
+                            "200 OK",
+                            "image/svg+xml",
+                            include_bytes!("../assets/ui-icons/signature.svg"),
+                        );
+                    }
+                    _ => {}
+                }
+                return refuse(stream, context, "404 Not Found", "Not found");
             }
             if let Some(id) = api.strip_prefix("thumbnail/") {
                 // Only files from the catalog; the id is never used as a path.
@@ -1128,6 +1182,10 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
                 include_bytes!("../assets/web-access/icon-512.png"),
             ),
             // Luma's own interface icons for the page's buttons.
+            "/icon/bell.svg" => (
+                "image/svg+xml",
+                include_bytes!("../assets/ui-icons/bell.svg"),
+            ),
             "/icon/heart.svg" => (
                 "image/svg+xml",
                 include_bytes!("../assets/ui-icons/heart.svg"),
@@ -1494,7 +1552,7 @@ fn arrange(
     shared.catalog.library.favorites = next.favorites.clone();
     shared.catalog.library.hidden = next.hidden.clone();
     shared.arranging = true;
-    let mut reply = listing(&shared.settings, &shared.catalog);
+    let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
     context.send(Event::Arrange(next))?;
@@ -1539,7 +1597,7 @@ fn change_input(
     input.mode = change.mode;
     input.icon = change.icon.clone();
     shared.inputting = true;
-    let mut reply = listing(&shared.settings, &shared.catalog);
+    let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
     context.send(Event::Input(change))?;
@@ -1611,7 +1669,7 @@ fn reply_listing(
         drop(shared);
         return unpaired(stream, context);
     };
-    let mut reply = listing(&shared.settings, &shared.catalog);
+    let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
     if let (Some(reply), serde_json::Value::Object(extra)) = (reply.as_object_mut(), extra) {
@@ -1698,6 +1756,9 @@ fn edit_lua(
             source: Source,
             previous: Option<String>,
         },
+        Reset {
+            revision: String,
+        },
         Delete {
             revision: String,
         },
@@ -1750,6 +1811,12 @@ fn edit_lua(
                     "icons": luma_widget_runtime::ICONS,
                     "forecast": include_str!("../skills/luma-widget/examples/forecast.lua"),
                     "watchlist": include_str!("../skills/luma-widget/examples/watchlist.lua"),
+                    "media": include_str!("../skills/luma-widget/examples/media.lua"),
+                    "mediaSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/media.json")).unwrap(),
+                    "lights": include_str!("../skills/luma-widget/examples/lights.lua"),
+                    "lightsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/lights.json")).unwrap(),
+                    "visitors": include_str!("../skills/luma-widget/examples/visitors.lua"),
+                    "visitorsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/visitors.json")).unwrap(),
                     "sdk": include_str!("../examples/widgets/prompt.txt"),
                 }),
             );
@@ -1782,7 +1849,13 @@ fn edit_lua(
                 Ok(m) => m,
                 Err(e) => return invalid(stream, &e),
             };
-            let input = if manifest.provider.is_some() {
+            let input = if manifest.provider.is_some()
+                && !matches!(
+                    manifest.provider,
+                    Some(
+                        luma_widget_runtime::Provider::Apps | luma_widget_runtime::Provider::Inputs
+                    )
+                ) {
                 let (send, recv) = mpsc::channel();
                 context.send(Event::LuaSnapshot(manifest, send))?;
                 let Ok(Some(snapshot)) = recv.recv_timeout(Duration::from_secs(3)) else {
@@ -1814,6 +1887,7 @@ fn edit_lua(
         }
         Command::Read { revision } => Edit::Read(revision),
         Command::Delete { revision } => Edit::Delete(revision),
+        Command::Reset { revision } => Edit::Reset(revision),
         Command::Save { source, previous } => {
             let manifest = match source.inspect() {
                 Ok(m) => m,
@@ -1944,6 +2018,9 @@ fn send_text(
 }
 
 fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
+    if let Some(value) = action.strip_prefix("switcher_") {
+        return shortcut_visible && luma_tv_helper::shortcut_setting::switcher::valid(value);
+    }
     crate::button_mapper::valid(action)
         || matches!(
             action,
@@ -1960,6 +2037,16 @@ fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
 
 #[test]
 fn shortcut_actions_accept_only_status_and_picker_options() {
+    assert!(valid_system_action("switcher_back_long", true));
+    assert!(!valid_system_action("switcher_back_long", false));
+    for action in [
+        "switcher_back_short",
+        "switcher_home_extra",
+        "switcher_off extra",
+        "switcher_back_long/blue",
+    ] {
+        assert!(!valid_system_action(action, true));
+    }
     assert!(valid_system_action("shortcut_status", true));
     assert!(!valid_system_action("shortcut_status", false));
     assert!(!valid_system_action("shortcut_red", false));
@@ -2142,7 +2229,7 @@ fn edit_tile(
     };
     shared.catalog.tiles = tiles.clone();
     shared.tiling = true;
-    let mut reply = listing(&shared.settings, &shared.catalog);
+    let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
     reply["id"] = serde_json::json!(id);
@@ -2301,7 +2388,7 @@ fn choose_place(
         shared.catalog.weather_location = place.clone();
     }
     shared.locating = true;
-    let mut reply = listing(&shared.settings, &shared.catalog);
+    let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
     context.send(Event::WeatherLocation(choice.widget, place))?;
@@ -2519,6 +2606,19 @@ fn save(
             "These settings are not valid. Reload the page.",
         );
     };
+    // A cached or stale page cannot re-enable automatic guides on an unrelated edit.
+    if request.target != "/api/settings?change=show_whats_new" {
+        next.show_whats_new = shared.settings.show_whats_new;
+    } else if next.show_whats_new.is_none() {
+        drop(shared);
+        return reload_required(stream, context);
+    }
+    if request.target != "/api/settings?change=update_notifications" {
+        next.update_notifications = shared.settings.update_notifications;
+    } else if next.update_notifications.is_none() {
+        drop(shared);
+        return reload_required(stream, context);
+    }
     // A cached page's old boolean default must not pin an automatic clock.
     if request.target != "/api/settings?change=hour_24" {
         next.hour_24 = shared.settings.hour_24;
@@ -2540,7 +2640,7 @@ fn save(
         shared.revision += 1;
         Event::Settings(shared.revision, next)
     });
-    let mut reply = listing(&shared.settings, &shared.catalog);
+    let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
     // Queue the change before replying; it applies even if the phone misses the reply.

@@ -333,7 +333,11 @@ function showRemote() {
   }
   // With the TV's remote interface every button works in any app; otherwise inside Luma only.
   const whole = state?.settings.tv_remote && state.tvRemote === 'ready';
-  const diagnostic = [state?.settings.tv_remote ? state.tvRemoteError : null, previewError]
+  const diagnostic = [
+    state?.runtime,
+    state?.settings.tv_remote ? state.tvRemoteError : null,
+    previewError,
+  ]
     .filter(Boolean)
     .join('\n');
   element('tv-remote-error').hidden = !diagnostic;
@@ -1009,6 +1013,29 @@ function homeScreenGuide() {
 
 let shortcutAsked = false;
 
+function switcherSection() {
+  const { labels, choices, system } = state;
+  const row = choiceControl(
+    labels.remoteSwitcher,
+    'switcher',
+    choices.switcher,
+    system.switcher,
+    (value) => {
+      select.disabled = true;
+      runAction(`switcher_${value}`).finally(() => {
+        select.disabled = false;
+      });
+    },
+  );
+  const select = row.querySelector('select');
+  select.disabled = system.button_mapper?.busy === true || system.switcher_notice === 'pleaseWait';
+  const notice = labels[system.switcher_notice];
+  if (!notice) return group(null, row);
+  const warning = create('p', 'hint', notice);
+  warning.setAttribute('role', 'status');
+  return group(null, row, warning);
+}
+
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
@@ -1125,7 +1152,10 @@ function buttonMapperSection() {
     rows.push(header);
   }
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
-  if (panel.root && panel.shortcut) rows.push(shortcutSection());
+  if (panel.root && panel.shortcut) {
+    rows.push(shortcutSection());
+    if (state.choices?.switcher) rows.push(switcherSection());
+  }
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
     status.setAttribute('role', 'status');
@@ -1282,9 +1312,145 @@ function showMapperPrompt() {
   return true;
 }
 
+// A replay belongs to this browser, not the TV. Keep it outside the settings
+// rows (replaced by polls) and the dialogs that require Full Control.
+async function replayWhatsNew() {
+  if (!state || element('whats-new-dialog')?.open) return;
+  const l = state.labels;
+  const dialog = create('dialog', 'whats-new');
+  dialog.id = 'whats-new-dialog';
+  dialog.lang = document.documentElement.lang;
+  dialog.dir = document.documentElement.dir;
+  dialog.setAttribute('aria-label', l.whatsNew);
+  const header = create('div', 'pairing-info-header');
+  const caption = create('span', 'muted', l.pleaseWait);
+  const close = create('button', 'pill-button', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', l.close);
+  let back = () => dialog.close();
+  close.addEventListener('click', () => back());
+  header.append(caption, close);
+  const content = create('div', 'whats-new-slide');
+  content.setAttribute('aria-live', 'polite');
+  content.setAttribute('aria-atomic', 'true');
+  dialog.append(header, content);
+  const controller = new AbortController();
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    dialog.remove();
+    if (state) element('whats-new-open')?.focus();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+
+  try {
+    const guide = await call('api/whats-new', undefined, controller.signal);
+    if (!dialog.open) return;
+    if (!guide?.slides?.length) throw new Error(strings.offline);
+    const { slides, version } = guide;
+    const actions = create('div', 'pairing-info-actions');
+    const previous = create('button', 'pill-button', l.whatsNewPrevious);
+    const next = create('button', 'pill-button strong');
+    previous.type = next.type = 'button';
+    actions.append(previous, next);
+    dialog.append(actions);
+    let page = 0;
+    function display(index) {
+      const slide = slides[index];
+      if (!slide) return;
+      page = index;
+      const last = page === slides.length - 1;
+      caption.dir = page === 0 ? dialog.dir : 'ltr';
+      caption.textContent =
+        page === 0 ? `${l.whatsNew} · ${version}` : `${page + 1} / ${slides.length}`;
+      close.classList.toggle('whats-new-exit', page === 0);
+      close.setAttribute('aria-label', page === 0 ? l.whatsNewExit : l.close);
+      close.textContent = page === 0 ? l.whatsNewExit : '×';
+      if (page === 0) close.prepend(element('key-back').querySelector('svg').cloneNode(true));
+      const parts = [create('h2', '', slide.title)];
+      if (slide.body) parts.push(create('p', '', slide.body));
+      if (slide.note) parts.push(create('p', 'muted', slide.note));
+      if (slide.credit) parts.push(create('p', 'whats-new-credit', slide.credit));
+      if (slide.image) {
+        const url = new URL(slide.image, location.href);
+        if (url.origin === location.origin) {
+          const image = create('img');
+          image.alt = '';
+          image.src = url.href;
+          image.width = last ? 268 : 640;
+          image.height = last ? 146 : 360;
+          parts.push(image);
+        }
+      }
+      content.classList.toggle('sign-off', last);
+      content.replaceChildren(...parts);
+      content.scrollTop = 0;
+      previous.hidden = page === 0;
+      next.textContent = last ? l.whatsNewFinish : l.whatsNewNext;
+      if (page === 0) next.focus();
+    }
+    previous.addEventListener('click', () => display(page - 1));
+    next.addEventListener('click', () =>
+      page === slides.length - 1 ? dialog.close() : display(page + 1),
+    );
+    dialog.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      // Repeated Escape presses can otherwise force a non-cancelable native close.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!event.repeat) back();
+        return;
+      }
+      if (content.hidden || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      const forward = dialog.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      display(page + (event.key === forward ? 1 : -1));
+    });
+    display(0);
+
+    // Escape and native Back request a close. Keep the slide intact while we ask;
+    // an explicit Finish or loss of pairing still closes the dialog directly.
+    const question = create('div', 'whats-new-slide');
+    question.hidden = true;
+    const hint = create('p', 'muted', guide.replayHint);
+    hint.id = 'whats-new-replay-hint';
+    const choices = create('div', 'pairing-info-actions');
+    const cancel = create('button', 'pill-button strong', l.cancel);
+    const finish = create('button', 'pill-button', l.whatsNewFinish);
+    cancel.type = finish.type = 'button';
+    cancel.setAttribute('aria-describedby', hint.id);
+    choices.append(cancel, finish);
+    question.append(create('h2', '', guide.finishTitle), hint, choices);
+    dialog.append(question);
+    back = () => {
+      const ask = question.hidden;
+      header.hidden = content.hidden = actions.hidden = ask;
+      question.hidden = !ask;
+      dialog.setAttribute('aria-label', ask ? guide.finishTitle : l.whatsNew);
+      (ask ? cancel : next).focus();
+    };
+    cancel.addEventListener('click', back);
+    finish.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      back();
+    });
+  } catch (error) {
+    if (!dialog.open) return;
+    if (error instanceof PairingNeeded) return startPairing(error.message);
+    caption.textContent = l.whatsNew;
+    content.append(create('p', 'pairing-info-error', error.message));
+  }
+}
+
 function systemSection() {
   const l = state.labels;
   const system = state.system;
+  const replay = create('button', 'row action-row', l.whatsNew);
+  replay.id = 'whats-new-open';
+  replay.type = 'button';
+  replay.setAttribute('aria-haspopup', 'dialog');
+  replay.addEventListener('click', replayWhatsNew);
   const update = create('div', 'row stacked update-card');
   update.append(
     create('span', 'title', system.update_title),
@@ -1319,8 +1485,11 @@ function systemSection() {
   });
   tvInput.querySelector('input').disabled = ['unknown', 'busy'].includes(system.tv_input);
 
+  const automatic = toggleRow('show_whats_new', l.whatsNewAutomatic);
+  automatic.id = 'whats-new-updates';
   return [
-    group(null, update),
+    group(null, update, toggleRow('update_notifications', l.updateNotifications)),
+    group(null, replay, automatic),
     group(
       null,
       action(system.refreshing ? l.refreshNotice : l.refreshApps, 'refresh', system.refreshing),
@@ -1371,9 +1540,13 @@ setInterval(() => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (document.activeElement?.name === 'shortcut') return;
+        if (['shortcut', 'switcher'].includes(document.activeElement?.name)) return;
         const panel = state.system?.button_mapper;
-        const shortcutChanged = panel?.root && state.system.shortcut !== result.system.shortcut;
+        const shortcutChanged =
+          panel?.root &&
+          (state.system.shortcut !== result.system.shortcut ||
+            state.system.switcher !== result.system.switcher ||
+            state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&
           panel.revision === result.system?.button_mapper?.revision &&
@@ -1391,16 +1564,18 @@ setInterval(() => {
       });
   } else if (remoteOpen) {
     call('api/tv-status')
-      .then(({ enabled, status, error }) => {
+      .then(({ enabled, status, error, runtime }) => {
         if (
           !state ||
           (state.tvRemote === status &&
             state.settings.tv_remote === enabled &&
-            state.tvRemoteError === error)
+            state.tvRemoteError === error &&
+            state.runtime === runtime)
         )
           return;
         state.tvRemote = status;
         state.tvRemoteError = error;
+        state.runtime = runtime;
         state.settings.tv_remote = enabled;
         showRemote();
       })
@@ -2436,6 +2611,14 @@ function luaPreview(result) {
       tint(progress, row.color);
       progress.style.accentColor = 'currentColor';
       parent.append(progress);
+    } else if (row.item) {
+      // A preview describes the TV action; it never invokes the owner's binding.
+      const { label, detail, action } = row.item;
+      const line = create('div', 'lua-line');
+      line.append(create('span', '', label));
+      if (detail) line.append(create('span', 'hint', detail));
+      if (action) line.append(create('code', 'lua-item-badge', action));
+      parent.append(line);
     } else if (row.row) {
       const line = create('div', 'lua-line');
       for (const item of row.row.items) {
@@ -2533,6 +2716,14 @@ function luaSettings(draft, holder, raw) {
       holder.append(wrap);
     }
   }
+}
+
+function luaBindings(key, text) {
+  const entries = JSON.parse(text);
+  const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
+  if (!record(entries) || !Object.values(entries).every(record))
+    throw new Error(`${key} · JSON · {…}`);
+  return entries;
 }
 
 function luaEditor() {
@@ -2645,7 +2836,7 @@ function luaEditor() {
   }
   const draft = luaDraft;
   const { source, examples, revision } = draft;
-  const field = (label, owner, key, rows) => {
+  const field = (label, owner, key, rows, onInput) => {
     const wrap = create('label', 'lua-field', label);
     const input = create(rows ? 'textarea' : 'input', 'text-field');
     input.autocomplete = 'off';
@@ -2655,6 +2846,7 @@ function luaEditor() {
     input.value = owner[key];
     input.addEventListener('input', () => {
       owner[key] = input.value;
+      onInput?.();
     });
     wrap.append(input);
     box.append(wrap);
@@ -2662,12 +2854,29 @@ function luaEditor() {
   };
   box.append(create('p', 'hint', l.luaHint));
   const templates = create('div', 'tile-actions');
-  importFile(templates, (code) => {
+  const replaceCode = (code, sample = draft.sample) => {
     source.code = code;
     delete source.size;
+    // Keep ordinary feed configuration, but never transfer owner permissions to new code.
+    delete source.inventory;
+    delete source.mirror;
+    delete source.actions;
+    draft.actions = '';
+    delete source.feeds;
+    if (draft.feeds.trim()) {
+      try {
+        const feeds = luaBindings('feeds', draft.feeds);
+        for (const feed of Object.values(feeds)) delete feed.auth;
+        draft.feeds = JSON.stringify(feeds, null, 2);
+      } catch {
+        draft.feeds = '';
+      }
+    }
     draft.manifest = undefined;
+    draft.sample = sample;
     if (luaDraft === draft) render();
-  });
+  };
+  importFile(templates, replaceCode);
   if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
@@ -2703,16 +2912,12 @@ function luaEditor() {
         l.stocks,
         JSON.stringify({ quotes: [{ symbol: 'ACME', price: 42, history: [0.2, 0.5, 0.3, 0.8] }] }),
       ],
-    ])
-      templates.append(
-        button(label, () => {
-          source.code = examples[key];
-          delete source.size;
-          draft.manifest = undefined;
-          draft.sample = sample;
-          render();
-        }),
-      );
+      ['lights', 'lights.lua', JSON.stringify(examples.lightsSample)],
+      ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
+      ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
+    ]) {
+      if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
+    }
   }
   box.append(templates);
   const help = create('details');
@@ -2723,12 +2928,21 @@ function luaEditor() {
     create('p', 'hint', `ui.icon · ${examples.icons?.join(', ') ?? ''}`),
   );
   box.append(help);
-  const codeInput = field('Lua 5.4', source, 'code', 12);
+  const codeInput = field('Lua 5.4', source, 'code', 12, () => {
+    // Pasting new code can change which inventory the script would receive.
+    if (draft.manifest) {
+      delete source.inventory;
+      draft.manifest = undefined;
+      showSettings();
+    }
+  });
   const controls = create('div', 'lua-settings');
   box.append(controls);
-  const raw = field(`${l.settings} · JSON`, source, 'settings', 2);
-  const showSettings = () => luaSettings(draft, controls, raw);
-  raw.addEventListener('input', showSettings);
+  const raw = field(`${l.settings} · JSON`, source, 'settings', 2, () => showSettings());
+  const showSettings = () => {
+    luaSettings(draft, controls, raw);
+    syncEndpoint();
+  };
   const inspect = async () => {
     const code = source.code;
     try {
@@ -2746,32 +2960,92 @@ function luaEditor() {
     }
   };
   codeInput.addEventListener('change', inspect);
-  if (draft.manifest) showSettings();
-  else if (source.code.includes('sizes') || source.code.includes('settings')) void inspect();
-  const url = field('JSON · GET', source, 'url');
-  url.placeholder = 'https://…';
-  const local = create('label', '', 'LAN · HTTP(S) · IPv4');
-  const lan = create('input');
-  lan.type = 'checkbox';
-  lan.checked = source.lan;
-  lan.addEventListener('change', () => {
-    source.lan = lan.checked;
+  const url = field('JSON · GET', source, 'url', 0, () => {
+    if (!source.url.trim()) {
+      source.url = '';
+      source.lan = false;
+      delete source.mirror;
+    }
+    syncEndpoint();
   });
-  local.prepend(lan);
-  box.append(local);
-  draft.feeds ??= source.feeds ? JSON.stringify(source.feeds, null, 2) : '';
-  field('ctx.feeds · JSON · GET', draft, 'feeds', 2).placeholder =
-    '{"calendar":{"url":"https://…"}}';
-  draft.images ??= source.images ? JSON.stringify(source.images, null, 2) : '';
-  field('ui.image · JSON · GET', draft, 'images', 2).placeholder = '{"poster":{"url":"https://…"}}';
+  url.placeholder = 'https://…';
+  const option = (key, label) => {
+    const row = create('label', 'lua-option');
+    const input = create('input');
+    input.type = 'checkbox';
+    input.name = key;
+    input.addEventListener('change', () => {
+      if (input.checked || key === 'lan') source[key] = input.checked;
+      else delete source[key];
+      syncEndpoint();
+    });
+    const caption = create('span', '', label);
+    row.append(input, caption);
+    box.append(row);
+    return { row, input, caption };
+  };
+  const lan = option('lan', 'LAN · HTTP(S) · IPv4');
+  const mirror = option('mirror', `${l.weather} · mirror`);
+  mirror.row.append(create('small', 'hint', l.luaMirrorHint));
+  const inventory = option('inventory');
+  const syncEndpoint = () => {
+    const provider = draft.manifest?.provider;
+    mirror.row.hidden = provider !== 'weather' && !source.mirror;
+    inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
+    if (!inventory.row.hidden) inventory.caption.textContent = `${l[provider]} · inventory`;
+    url.disabled = !!source.inventory;
+    lan.input.checked = source.lan;
+    lan.input.disabled = !!source.mirror || !!source.inventory;
+    mirror.input.checked = !!source.mirror;
+    mirror.input.disabled = !source.url || source.lan;
+    inventory.input.checked = !!source.inventory;
+    inventory.input.disabled = !!source.url || source.lan;
+  };
+  showSettings();
+  if (!draft.manifest && /sizes|settings|provider/.test(source.code)) void inspect();
+
+  const maps = [
+    ['ctx.feeds · JSON · GET', 'feeds', '{"calendar":{"url":"https://…","refresh":300}}'],
+    ['ui.image · JSON · GET', 'images', '{"poster":{"url":"https://…","refresh":3600}}'],
+    [
+      'actions · JSON',
+      'actions',
+      '{"turnOn":{"url":"http://192.168.1.10/on","lan":true,"method":"POST"},"open":{"app":"com.example.app"}}',
+    ],
+  ];
+  const refreshHint = 'ctx.feeds / ui.image · refresh: 60–86400 s';
+  box.append(create('small', 'hint', refreshHint));
+  for (const [label, key, placeholder] of maps) {
+    draft[key] ??= source[key] ? JSON.stringify(source[key], null, 2) : '';
+    field(label, draft, key, key === 'actions' ? 4 : 2).placeholder = placeholder;
+  }
   const sample = field(l.luaSample, draft, 'sample', 3);
   sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
   const configuredSource = () => {
     const configured = { ...source };
-    if (draft.feeds.trim()) configured.feeds = JSON.parse(draft.feeds);
-    else delete configured.feeds;
-    if (draft.images.trim()) configured.images = JSON.parse(draft.images);
-    else delete configured.images;
+    if (source.mirror && !/^https:\/\/[^?#\s]+$/i.test(source.url))
+      throw new Error(l.luaMirrorHint);
+    for (const [, key] of maps) {
+      if (!draft[key].trim()) {
+        delete configured[key];
+        continue;
+      }
+      const entries = luaBindings(key, draft[key]);
+      for (const { auth, lan, refresh } of Object.values(entries)) {
+        // Only a host-side credential alias belongs in a public feed binding.
+        if (auth !== undefined) {
+          const alias = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+          if (key !== 'feeds' || lan || typeof auth !== 'string' || !alias.test(auth))
+            throw new Error(`ctx.feeds · HTTPS · auth: ${alias.source}`);
+        }
+        if (
+          refresh !== undefined &&
+          (key === 'actions' || !Number.isInteger(refresh) || refresh < 60 || refresh > 86400)
+        )
+          throw new Error(refreshHint);
+      }
+      configured[key] = entries;
+    }
     return configured;
   };
   const result = create('div');
@@ -2792,11 +3066,13 @@ function luaEditor() {
   actions.append(
     button(strings.preview, async () => {
       try {
+        const configured = configuredSource();
         const reply = await call('api/lua', {
           action: 'preview',
-          source: configuredSource(),
+          source: configured,
           sample: draft.sample,
         });
+        if (luaDraft !== draft || source.code !== configured.code) return;
         draft.manifest = reply.manifest;
         showSettings();
         result.replaceChildren(luaPreview(reply));
@@ -2808,18 +3084,23 @@ function luaEditor() {
     button(l.cancel, close),
   );
   if (revision) {
-    let armed = false;
-    actions.append(
-      button(
-        l.delete,
-        (b) => {
-          if (armed) return update({ action: 'delete', revision });
-          armed = true;
-          b.textContent = `${l.delete}?`;
-        },
-        'danger',
-      ),
-    );
+    for (const [action, label] of [
+      ['reset', `${l.reset} · ctx.state`],
+      ['delete', l.delete],
+    ]) {
+      let armed = false;
+      actions.append(
+        button(
+          label,
+          (b) => {
+            if (armed) return update({ action, revision });
+            armed = true;
+            b.textContent = `${label}?`;
+          },
+          'danger',
+        ),
+      );
+    }
   }
   actions.append(
     button(
@@ -3064,7 +3345,6 @@ function sections() {
         choiceRow('language', l.language),
         toggleRow('reduced_motion', l.reducedMotion),
         toggleRow('ui_sounds', l.uiSounds),
-        choiceRow('recent_apps_behavior', l.recentApps),
       ),
       group(
         l.appDrawer,
@@ -3164,9 +3444,11 @@ function render() {
   if (!homeGuideDismissed || tab === 'system') {
     const guide = homeScreenGuide();
     if (guide && homeGuideDismissed) rows.push(guide);
-    else if (guide) rows.unshift(guide);
+    else if (guide) rows.splice(tab === 'system' ? 2 : 0, 0, guide);
   }
+  const replayFocused = document.activeElement?.id === 'whats-new-open';
   element('sections').replaceChildren(...rows);
+  if (replayFocused) element('whats-new-open')?.focus({ preventScroll: true });
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
   element('pairing-info-open').setAttribute('aria-label', state.labels.webAccess);
@@ -3182,9 +3464,13 @@ function render() {
 function show(view) {
   element('view-toggle').hidden = view !== 'app';
   element('pairing-info-open').hidden = view !== 'app';
-  if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
-  if (view !== 'app') closeRemoteDialogs();
-  if (view !== 'app') closeInputs();
+  if (view !== 'app') {
+    if (element('pairing-info').open) element('pairing-info').close();
+    const replay = element('whats-new-dialog');
+    if (replay?.open) replay.close();
+    closeRemoteDialogs();
+    closeInputs();
+  }
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }
@@ -3221,7 +3507,14 @@ function changeMany(values) {
     if (!state) return;
     message(strings.saving, false, true);
     try {
-      const explicit = ['tv_remote', 'web_access', 'guest_wifi', 'hour_24'].includes(key);
+      const explicit = [
+        'tv_remote',
+        'web_access',
+        'guest_wifi',
+        'hour_24',
+        'show_whats_new',
+        'update_notifications',
+      ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);
       if (key === 'web_access' && !result.settings.web_access) {
