@@ -307,10 +307,12 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
     for metadata in [
         json!({"lumaSwitcher":true}),
         json!({"params":{"lumaSwitcher":true}}),
+        json!({"appId":platform::APP_ID,"parameters":{"lumaSwitcher":true}}),
         json!({"launchParams":r#"{"lumaSwitcher":true}"#}),
     ] {
         options.apply_launch_metadata(&metadata);
         assert!(options.switcher);
+        assert!(!options.redirect_on_start());
     }
     for metadata in [
         json!({"lumaSwitcher":"true"}),
@@ -321,6 +323,12 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
         options.apply_launch_metadata(&metadata);
         assert!(!options.switcher);
     }
+    for id in [platform::HOME_ID, platform::FULL_HOME_ID] {
+        options.apply_launch_metadata(&json!({"appId":id}));
+        assert!(!options.redirect_on_start());
+    }
+    options.apply_launch_metadata(&json!({"appId":platform::APP_ID}));
+    assert!(options.redirect_on_start());
     assert_eq!(
         Lifecycle::from_reply(&json!({"event":"relaunch","parameters":{"lumaSwitcher":true}})),
         Some(Lifecycle::Switcher)
