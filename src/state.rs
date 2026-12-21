@@ -1476,7 +1476,7 @@ impl State {
     pub fn pointer_focus(&mut self, target: Target) {
         if self.remote_page()
             && matches!(target, Target::Setting(REMOTE_SHORTCUT_ROW..=SWITCHER_ROW))
-            && self.buttons.model.as_ref().is_some_and(|m| m.busy)
+            && !self.remote_shortcuts_focusable()
         {
             return;
         }
@@ -1859,6 +1859,12 @@ impl State {
         self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
     }
 
+    // The shortcut rows stay visible until the mapper is ready to listen.
+    // Keep focus on the mapper so it follows the captured button into its editor.
+    fn remote_shortcuts_focusable(&self) -> bool {
+        self.buttons.shortcut_visible() && self.buttons.model.as_ref().is_some_and(|m| !m.busy)
+    }
+
     fn section_entry(&self) -> Target {
         match self.section {
             1 => Target::Background(
@@ -1883,7 +1889,7 @@ impl State {
                     Target::App(app.id.clone())
                 }),
             SYSTEM_SECTION => self.update_target(),
-            REMOTE_SECTION if self.buttons.shortcut_visible() => {
+            REMOTE_SECTION if self.remote_shortcuts_focusable() => {
                 Target::Setting(REMOTE_SHORTCUT_ROW)
             }
             REMOTE_SECTION => Target::Choice(
@@ -2657,7 +2663,10 @@ impl State {
                         }
                         return vec![];
                     }
-                    if !m.busy && self.focus == first && matches!(direction, Direction::Up) {
+                    if self.focus == first
+                        && matches!(direction, Direction::Up)
+                        && self.remote_shortcuts_focusable()
+                    {
                         self.focus = Target::Setting(SWITCHER_ROW);
                         self.dirty = true;
                         return vec![];

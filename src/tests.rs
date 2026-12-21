@@ -5365,6 +5365,9 @@ fn setup_opens_the_same_button_from_either_receiver_without_a_settings_write() {
             assert_eq!(s.focus, row);
             s.pointer_focus(Target::Setting(crate::state::SWITCHER_ROW));
             assert_eq!(s.focus, row);
+            s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
+            s.activate();
+            assert_eq!(s.focus, row);
             s.buttons
                 .discovery_ready(job.revision.wrapping_sub(1), false);
             assert!(!s.buttons.listening());
