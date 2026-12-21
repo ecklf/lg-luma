@@ -622,3 +622,46 @@ fn superseded_input_completion_does_not_publish_stale_snapshot_or_clear_backoff(
     assert!(!refresh.due_with(now + Duration::from_secs(11), true, || 3));
     assert!(refresh.due_with(now + Duration::from_secs(12), true, || 3));
 }
+
+#[test]
+fn deferred_pending_snapshot_waits_for_newer_generation_and_recovers_on_failure() {
+    let now = Instant::now();
+    let mut snapshot_a = demo_inventory().inputs;
+    snapshot_a[0].connected = Some(false);
+    let mut snapshot_b = demo_inventory().inputs;
+    snapshot_b[0].connected = Some(true);
+    snapshot_b[0].signal = Some(true);
+
+    // Case 1: generation 1 completes during an interaction, generation 2 starts before release,
+    // then generation 2 succeeds -> snapshot A must never flash; snapshot B is published.
+    let mut refresh = Refresh::default();
+    refresh.started(1);
+    assert!(refresh.completed(now, 1, Ok(snapshot_a.clone())).unwrap());
+    assert!(refresh.take_pending(false).is_none());
+    refresh.started(2);
+    // Releasing the interaction while gen 2 is still in flight must defer gen 1.
+    assert!(refresh.take_pending(true).is_none());
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(1), 2, Ok(snapshot_b.clone()))
+            .unwrap()
+    );
+    assert_eq!(refresh.take_pending(true).unwrap(), snapshot_b);
+
+    // Case 2: generation 1 completes during an interaction, generation 2 starts before release,
+    // then generation 2 fails -> snapshot A stays deferred while gen 2 runs, then is published
+    // as the last valid snapshot once gen 2 fails.
+    let mut refresh = Refresh::default();
+    refresh.started(1);
+    assert!(refresh.completed(now, 1, Ok(snapshot_a.clone())).unwrap());
+    assert!(refresh.take_pending(false).is_none());
+    refresh.started(2);
+    assert!(refresh.take_pending(true).is_none());
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(1), 2, Err("timeout".into()))
+            .is_err()
+    );
+    assert_eq!(refresh.take_pending(true).unwrap(), snapshot_a);
+    assert!(refresh.take_pending(true).is_none());
+}

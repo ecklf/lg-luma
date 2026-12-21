@@ -9,7 +9,8 @@ pub struct Refresh {
     generation: u64,
     /// Generation currently in flight, if any.
     in_flight: Option<u64>,
-    pending: Option<Vec<Input>>,
+    /// Latest completed snapshot and the generation that produced it.
+    pending: Option<(u64, Vec<Input>)>,
 }
 
 impl Refresh {
@@ -68,13 +69,26 @@ impl Refresh {
                 Self::RETRY
             },
         );
-        self.pending = Some(result?);
+        self.pending = Some((generation, result?));
         Ok(true)
     }
 
     /// Keep the latest snapshot until the current interaction has finished.
+    /// If a newer generation is already in flight, defer an older pending
+    /// snapshot until that read resolves (replaced on success, or published as
+    /// the last valid snapshot if the newer read fails).
     pub fn take_pending(&mut self, ready: bool) -> Option<Vec<Input>> {
-        ready.then(|| self.pending.take()).flatten()
+        if !ready {
+            return None;
+        }
+        let &(pending_generation, _) = self.pending.as_ref()?;
+        if self
+            .in_flight
+            .is_some_and(|active| pending_generation < active)
+        {
+            return None;
+        }
+        self.pending.take().map(|(_, inputs)| inputs)
     }
 
     /// A later complete inventory already contains newer input data.
