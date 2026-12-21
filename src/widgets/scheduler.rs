@@ -405,10 +405,11 @@ impl Scheduler {
                 continue;
             }
             let due = at >= job.cache.next(job.next);
-            let native = matches!(
-                manifest.provider,
-                Some(Provider::Weather | Provider::Greeting | Provider::Crypto | Provider::Stocks)
-            ) && (source.url.is_empty() || source.mirror);
+            let native = matches!(manifest.provider, Some(Provider::Weather))
+                || (matches!(
+                    manifest.provider,
+                    Some(Provider::Greeting | Provider::Crypto | Provider::Stocks)
+                ) && source.url.is_empty());
             if !due && !native {
                 continue;
             }

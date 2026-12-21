@@ -175,3 +175,117 @@ fn no_automatic_or_deferred_actions_and_reset_invalidates_old_results() {
     memory::deactivate(&path, 0);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn weather_rename_rerenders_mirror_and_fixed_url_without_refetching_cache() {
+    let path = std::env::temp_dir().join(format!("luma-weather-sched-{}.json", std::process::id()));
+    let vienna = crate::weather::Location {
+        name: "Vienna".into(),
+        region: "Vienna".into(),
+        country: "Austria".into(),
+        latitude: 48.2085,
+        longitude: 16.3721,
+        id: Some(2761369),
+    };
+    let wien = crate::weather::Location {
+        name: "Wien".into(),
+        region: "Wien".into(),
+        country: "Österreich".into(),
+        ..vienna.clone()
+    };
+    let berlin = crate::weather::Location {
+        name: "Berlin".into(),
+        region: "Berlin".into(),
+        country: "Germany".into(),
+        latitude: 52.52437,
+        longitude: 13.41053,
+        id: Some(2950159),
+    };
+    let mut state = State::new(Preferences {
+        language: crate::i18n::Language::En,
+        show_weather: false,
+        weather_location: Some(vienna),
+        ..Default::default()
+    });
+    let code = r#"return {name="Card", provider="weather", size={1,1},
+        render=function(ctx)
+            return ui.card {ui.text(ctx.data.location .. ", " .. ctx.data.country), ui.text(ctx.data.formatted)}
+        end}"#;
+    let mut mirror = script(code);
+    mirror.source.mirror = true;
+    mirror.source.url = "https://weather.example.org/v1/forecast".into();
+    let mut fixed = script(code);
+    fixed.revision = "hgfedcba".into();
+    fixed.source.mirror = false;
+    fixed.source.url =
+        "https://weather.example.org/v1/forecast?latitude=48.2085&longitude=16.3721".into();
+    state.preferences.lua_widgets.insert(0, mirror);
+    state.preferences.lua_widgets.insert(1, fixed);
+
+    let mut scheduler = Scheduler::new(&path);
+    let now = OffsetDateTime::UNIX_EPOCH;
+    let future = Instant::now() + Duration::from_secs(300);
+    let cached_feed = json!({"current":{"temperature_2m":14.2,"weather_code":2,"is_day":1}});
+    for (id, rev) in [(0, "abcdefgh"), (1, "hgfedcba")] {
+        let mut job = Job::new(&path, id, rev, future);
+        job.cache.primary = Some(cached_feed.clone());
+        job.cache.readings.insert(
+            Slot::Primary,
+            Reading {
+                next: future,
+                updated: Some(100),
+                stale: false,
+            },
+        );
+        scheduler.jobs.insert(id, job);
+    }
+
+    let wait_for = |scheduler: &mut Scheduler, state: &mut State, expected: &str| {
+        for _ in 0..200 {
+            scheduler.tick(state, now, true, false);
+            let done = [0, 1].iter().all(|id| {
+                state.lua_cards.get(id).is_some_and(|c| {
+                    !c.refreshing && c.rows.first() == Some(&Line::Text(expected.into()))
+                })
+            });
+            if done {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("timed out waiting for cards to render {expected:?}");
+    };
+
+    wait_for(&mut scheduler, &mut state, "Vienna, Austria");
+    for id in [0, 1] {
+        assert_eq!(state.lua_cards[&id].rows[1], Line::Text("14°C".into()));
+        assert!(!state.lua_cards[&id].failed);
+        assert_eq!(
+            scheduler.jobs[&id].cache.readings[&Slot::Primary].updated,
+            Some(100)
+        );
+        assert!(!scheduler.jobs[&id].cache.stale());
+    }
+
+    // Rename saved place: both mirror and fixed-URL weather widgets rerender immediately
+    // without refetching or invalidating their cached feed.
+    assert!(state.rename_location(crate::model::HomeWidget::Weather, wien));
+    wait_for(&mut scheduler, &mut state, "Wien, Österreich");
+    for id in [0, 1] {
+        assert_eq!(state.lua_cards[&id].rows[1], Line::Text("14°C".into()));
+        assert!(!state.lua_cards[&id].failed);
+        assert_eq!(
+            scheduler.jobs[&id].cache.readings[&Slot::Primary].updated,
+            Some(100),
+            "renaming must not refetch cached feed"
+        );
+        assert!(!scheduler.jobs[&id].cache.stale());
+    }
+
+    // Changing coordinates invalidates the mirror's cache as before.
+    state.preferences.weather_location = Some(berlin);
+    scheduler.tick(&mut state, now, false, false);
+    assert!(scheduler.jobs[&0].cache.primary.is_none());
+    memory::deactivate(&path, 0);
+    memory::deactivate(&path, 1);
+}
