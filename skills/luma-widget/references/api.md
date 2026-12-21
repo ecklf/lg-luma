@@ -70,7 +70,8 @@ the original settings and service, including when the original is hidden.
 - `weather`: `style` (`one_line`, `compact`, `standard`, `no_icon`), `small`,
   `icons`, `show_location`, optional `location` label, `loading`, `failed`.
   A reading adds `temperature` (Celsius), `formatted`, `icon` and `condition`.
-  Configured locations include `latitude`, `longitude`, `region` and `country`.
+  Configured locations include `latitude`, `longitude`, `region` and `country`,
+  which follow the interface language for active Weather instances.
   The owner can enable a [forecast mirror](networking.md). Set `forecast=true`
   in the manifest to request additional data on visible Home. Keep the primary
   feed URL empty. Guard `ctx.data.forecast` and all optional values, including
