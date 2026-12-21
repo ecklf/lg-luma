@@ -857,6 +857,21 @@ function gradientRow() {
   );
 }
 
+function rotationRow() {
+  const { wallpaper_cycle, wallpaper_interval_minutes } = state.settings;
+  return choiceControl(
+    state.labels.wallpaperCycle,
+    'wallpaper_rotation',
+    state.choices.wallpaper_rotation,
+    wallpaper_cycle ? wallpaper_interval_minutes : null,
+    (minutes) =>
+      changeMany({
+        wallpaper_cycle: minutes !== null,
+        wallpaper_interval_minutes: minutes ?? wallpaper_interval_minutes,
+      }),
+  );
+}
+
 function choiceRow(key, label) {
   return pickerRow(key, label);
 }
@@ -3392,10 +3407,7 @@ function sections() {
     ...(state.inputs.length
       ? { inputs: () => state.inputs.map(inputCard).map((card) => group(null, card)) }
       : {}),
-    background: () => [
-      group(null, wallpapers()),
-      group(null, gradientRow(), pickerRow('wallpaper_cycle', l.wallpaperCycle)),
-    ],
+    background: () => [group(null, wallpapers()), group(null, gradientRow(), rotationRow())],
     widgets: () => [
       group(l.widgetPosition, widgetGrid()),
       ...(editingTile ? [group(l.invokeEndpoint, tileEditor())] : []),

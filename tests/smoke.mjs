@@ -717,15 +717,23 @@ try {
   const resetIcons = await scenario('reset-icon-cache', `${resetIconsRow},enter`);
   assert.deepEqual(resetIcons.focus, { Setting: 9 });
   assert.deepEqual(resetIcons.preferences, system.preferences);
-  assert.ok(system.ui_text.includes('Show as TV input (older webOS versions)'));
-  assert.ok(system.ui_text.includes('Show What’s new updates'));
-  assert.ok(system.ui_text.includes('On'));
-  assert.ok(system.ui_text.includes('Off'));
+  // System rows draw their value immediately after the title. Check each
+  // toggle independently so unrelated switches cannot satisfy the assertion.
+  const assertToggle = (screen, title, expected) => {
+    const index = screen.ui_text.indexOf(title);
+    assert.notEqual(index, -1, `Missing System control: ${title}`);
+    assert.equal(screen.ui_text[index + 1], expected, title);
+  };
   // Desktop previews keep the registration in memory, so the row can be toggled safely.
   const tvInput = await scenario('tv-input', `${tvInputRow},enter`);
   assert.deepEqual(tvInput.focus, { Setting: 18 });
-  assert.equal(tvInput.ui_text.filter((label) => label === 'On').length, 2);
-  assert.ok(!tvInput.ui_text.includes('Off'));
+  for (const screen of [system, tvInput]) {
+    assertToggle(screen, 'Notifications', 'On');
+    assertToggle(screen, 'Show What’s new updates', 'On');
+  }
+  const tvInputTitle = 'Show as TV input (older webOS versions)';
+  assertToggle(system, tvInputTitle, 'Off');
+  assertToggle(tvInput, tvInputTitle, 'On');
   const updatePreview = await scenario('update-preview', systemPage, [
     '--test-update-version',
     '99.0.0',
@@ -906,11 +914,13 @@ try {
   assert.equal(gradientEnabled.preferences.subtle_photo_gradient, false);
   const cycleEnabled = await scenario(
     'wallpaper-cycle-enabled',
-    `${backgroundsPage},up,right,right,enter`,
+    `${backgroundsPage},up,right,right,enter,down,down,enter`,
   );
   assert.equal(cycleEnabled.subpage, null);
   assert.equal(cycleEnabled.focus, 'WallpaperCycle');
   assert.equal(cycleEnabled.preferences.wallpaper_cycle, true);
+  assert.equal(cycleEnabled.preferences.wallpaper_interval_minutes, 5);
+  assert.ok(cycleEnabled.ui_text.includes('5 min'));
   assert.ok(cycleEnabled.ui_text.includes('Rotation'));
   const cycledAfterRestart = await scenario('wallpaper-cycle-restart', 'down');
   assert.equal(
@@ -920,7 +930,7 @@ try {
   );
   const cycleDisabled = await scenario(
     'wallpaper-cycle-disabled',
-    `${backgroundsPage},up,right,right,enter`,
+    `${backgroundsPage},up,right,right,enter,up,up,enter`,
   );
   assert.equal(cycleDisabled.preferences.wallpaper_cycle, false);
   assert.ok(cycleDisabled.ui_text.includes('Rotation'));
