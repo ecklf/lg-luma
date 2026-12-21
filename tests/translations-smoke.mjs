@@ -12,16 +12,26 @@ const temporary = await fs.mkdtemp(path.join(out, 'translations-smoke-'));
 const preferences = path.join(temporary, 'preferences.json');
 const binary = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target', 'debug/luma');
 const requests = [];
+const placeId = 2761369;
 const places = {
-  ca: { name: 'Viena', region: 'Viena', country: 'Àustria' },
-  hu: { name: 'Bécs', region: 'Bécs', country: 'Ausztria' },
   bg: { name: 'Виена', region: 'Виена', country: 'Австрия' },
-  uk: { name: 'Відень', region: 'Відень', country: 'Австрія' },
-  en: { name: 'Vienna', region: 'Vienna', country: 'Austria' },
+  ca: { name: 'Viena', region: 'Viena', country: 'Àustria' },
+  cs: { name: 'Vídeň', region: 'Vídeň', country: 'Rakousko' },
   de: { name: 'Wien', region: 'Wien', country: 'Österreich' },
-  zh: { name: '维也纳', region: '维也纳', country: '奥地利' },
+  en: { name: 'Vienna', region: 'Vienna', country: 'Austria' },
+  es: { name: 'Viena', region: 'Viena', country: 'Austria' },
+  fr: { name: 'Vienne', region: 'Vienne', country: 'Autriche' },
+  he: { name: 'וינה', region: 'וינה', country: 'אוסטריה' },
+  hu: { name: 'Bécs', region: 'Bécs', country: 'Ausztria' },
+  it: { name: 'Vienna', region: 'Vienna', country: 'Austria' },
+  nl: { name: 'Wenen', region: 'Wenen', country: 'Oostenrijk' },
+  pl: { name: 'Wiedeń', region: 'Wiedeń', country: 'Austria' },
   pt: { name: 'Viena', region: 'Viena', country: 'Áustria' },
+  ru: { name: 'Вена', region: 'Вена', country: 'Австрия' },
+  sv: { name: 'Wien', region: 'Wien', country: 'Österrike' },
+  uk: { name: 'Відень', region: 'Відень', country: 'Австрія' },
   vi: { name: 'Viên', region: 'Viên', country: 'Áo' },
+  zh: { name: '维也纳', region: '维也纳', country: '奥地利' },
 };
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
@@ -32,7 +42,22 @@ const server = http.createServer((request, response) => {
     assert.ok(place, 'Geocoding must use a supported UI language');
     response.end(
       JSON.stringify({
-        results: [{ ...place, admin1: place.region, latitude: 48.2085, longitude: 16.3721 }],
+        results: [
+          { id: placeId, ...place, admin1: place.region, latitude: 48.2085, longitude: 16.3721 },
+        ],
+      }),
+    );
+  } else if (url.pathname === '/v1/get') {
+    assert.equal(Number(url.searchParams.get('id')), placeId);
+    const place = places[url.searchParams.get('language')];
+    assert.ok(place, 'Geocoding lookup must use a supported UI language');
+    response.end(
+      JSON.stringify({
+        id: placeId,
+        ...place,
+        admin1: place.region,
+        latitude: 48.2085,
+        longitude: 16.3721,
       }),
     );
   } else if (url.pathname === '/v1/forecast') {
@@ -159,6 +184,7 @@ try {
     `${location},type:Vienna,back,enter,await-search,down,enter,home,await-weather`,
   );
   assert.equal(selected.preferences.weather_location.name, '维也纳');
+  assert.equal(selected.preferences.weather_location.id, placeId);
   containsWeatherCondition(selected, 'zh');
   assert.equal(requests.find((request) => request.path === '/v1/search').query.language, 'zh');
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
@@ -167,7 +193,16 @@ try {
     `${picker},${Array(16).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
-  assert.equal(changed.preferences.weather_location.name, '维也纳');
+  assert.equal(changed.preferences.weather_location.name, 'Wien');
+  assert.equal(changed.preferences.weather_location.country, 'Österreich');
+  assert.equal(changed.preferences.weather_location.id, placeId);
+  const persistedWeather = JSON.parse(await fs.readFile(preferences, 'utf8')).weather_location;
+  assert.equal(persistedWeather.name, 'Wien');
+  assert.equal(persistedWeather.id, placeId);
+  assert.equal(
+    requests.filter((request) => request.path === '/v1/get').at(-1).query.language,
+    'de',
+  );
   containsWeatherCondition(changed, 'de');
   assert.equal(
     requests.filter((request) => request.path === '/v1/forecast').length,

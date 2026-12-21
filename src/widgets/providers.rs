@@ -107,6 +107,13 @@ fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     })
 }
 
+pub fn bound(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+    prefs
+        .lua_widgets
+        .values()
+        .any(|w| w.enabled && binding(&w.manifest) == Some(widget))
+}
+
 pub fn subscribed(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
     prefs
         .lua_widgets
@@ -237,6 +244,7 @@ impl Snapshot {
                         country: String::new(),
                         latitude: 48.2085,
                         longitude: 16.3721,
+                        id: None,
                     });
                 }
                 Data::Weather {

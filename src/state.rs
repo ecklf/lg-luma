@@ -487,6 +487,104 @@ impl State {
             _ => &mut self.weather,
         }
     }
+    fn weather_active(&self, widget: HomeWidget) -> bool {
+        let enabled = match widget {
+            HomeWidget::Weather => self.preferences.show_weather,
+            HomeWidget::ExtraWeather(index) => self
+                .preferences
+                .extra_weather
+                .get(usize::from(index))
+                .is_some_and(|config| config.enabled),
+            _ => return false,
+        };
+        enabled || crate::widgets::bound(&self.preferences, widget)
+    }
+    pub(crate) fn cancel_inactive_weather_renames(&mut self) {
+        if !self.weather_active(HomeWidget::Weather) {
+            self.weather.cancel_rename();
+        }
+        for index in 0..self
+            .preferences
+            .extra_weather
+            .len()
+            .min(self.extra_weather.len())
+        {
+            if !self.weather_active(HomeWidget::ExtraWeather(index as u8)) {
+                self.extra_weather[index].cancel_rename();
+            }
+        }
+    }
+    fn rename_weather_locations(&mut self, from: Language, to: Language) -> Vec<Effect> {
+        if from == to {
+            return vec![];
+        }
+        let mut effects = Vec::new();
+        if self.weather_active(HomeWidget::Weather)
+            && let Some(location) = self.preferences.weather_location.clone()
+        {
+            effects.push(Effect::Weather(self.weather.rename(
+                HomeWidget::Weather,
+                &location,
+                from,
+                to,
+            )));
+        }
+        for index in 0..self
+            .preferences
+            .extra_weather
+            .len()
+            .min(self.extra_weather.len())
+        {
+            let widget = HomeWidget::ExtraWeather(index as u8);
+            if self.weather_active(widget)
+                && let Some(location) = self.preferences.extra_weather[index].location.clone()
+            {
+                effects.push(Effect::Weather(
+                    self.extra_weather[index].rename(widget, &location, from, to),
+                ));
+            }
+        }
+        effects
+    }
+    /// Takes a saved place's names, and its id, from a lookup in the current language, if it
+    /// is still the saved place for that active weather instance. True when anything changed
+    /// and the preferences need saving.
+    pub fn rename_location(&mut self, widget: HomeWidget, place: crate::weather::Location) -> bool {
+        if !self.weather_active(widget) {
+            return false;
+        }
+        let location = match widget {
+            HomeWidget::Weather => self.preferences.weather_location.as_mut(),
+            HomeWidget::ExtraWeather(index) => self
+                .preferences
+                .extra_weather
+                .get_mut(usize::from(index))
+                .and_then(|config| config.location.as_mut()),
+            _ => return false,
+        };
+        let Some(location) = location.filter(|location| location.key() == place.key()) else {
+            return false;
+        };
+        if location.id.is_some() && place.id.is_some() && location.id != place.id {
+            return false;
+        }
+        let id = location.id.or(place.id);
+        if (
+            &location.name,
+            &location.region,
+            &location.country,
+            location.id,
+        ) == (&place.name, &place.region, &place.country, id)
+        {
+            return false;
+        }
+        location.name = place.name;
+        location.region = place.region;
+        location.country = place.country;
+        location.id = id;
+        self.dirty = true;
+        true
+    }
     pub fn new(preferences: Preferences) -> Self {
         Self {
             page: Page::Home,
@@ -3883,17 +3981,45 @@ impl State {
         &mut self,
         widget: HomeWidget,
         place: Option<crate::weather::Location>,
+        search_language: Option<Language>,
     ) -> Vec<Effect> {
-        if widget.kind() != HomeWidget::Weather
-            || !self.preferences.widgets().contains(&widget)
-            || self.preferences.weather_settings(widget).location == place
+        if widget.kind() != HomeWidget::Weather || !self.preferences.widgets().contains(&widget) {
+            return vec![];
+        }
+        let current = self.preferences.weather_settings(widget).location;
+        if let (Some(current), Some(chosen)) = (&current, &place)
+            && current.key() == chosen.key()
+            && (current.id.is_none() || chosen.id.is_none() || current.id == chosen.id)
         {
+            if let Some(from) = search_language
+                && from != self.preferences.language
+            {
+                if current == chosen && self.weather_active(widget) {
+                    let to = self.preferences.language;
+                    return vec![Effect::Weather(
+                        self.widget_weather_mut(widget)
+                            .rename(widget, current, from, to),
+                    )];
+                }
+                return vec![];
+            }
+            if current == chosen {
+                return vec![];
+            }
+            self.dirty = true;
+            self.preferences
+                .edit_weather(widget, |config| config.location = place);
+            self.widget_weather_mut(widget).cancel_rename();
+            self.weather.cancel_search();
+            return vec![Effect::Save];
+        }
+        if current == place {
             return vec![];
         }
         self.dirty = true;
         let cleared = place.is_none();
         self.preferences
-            .edit_weather(widget, |config| config.location = place);
+            .edit_weather(widget, |config| config.location = place.clone());
         if cleared {
             self.widget_weather_mut(widget).remove_location();
             return vec![
@@ -3904,9 +4030,22 @@ impl State {
                 }),
             ];
         }
-        self.widget_weather_mut(widget).invalidate_forecast();
+        let weather = self.widget_weather_mut(widget);
+        weather.cancel_rename();
+        weather.invalidate_forecast();
         self.weather.cancel_search();
-        vec![Effect::Save]
+        let mut effects = vec![Effect::Save];
+        if let (Some(place), Some(from)) = (place, search_language)
+            && from != self.preferences.language
+            && self.weather_active(widget)
+        {
+            let to = self.preferences.language;
+            effects.push(Effect::Weather(
+                self.widget_weather_mut(widget)
+                    .rename(widget, &place, from, to),
+            ));
+        }
+        effects
     }
 
     /// A Home widget layout change from a paired phone or computer, with the TV's placement rules:
@@ -4037,6 +4176,7 @@ impl State {
         for widget in weather {
             self.widget_weather_mut(widget).invalidate_forecast();
         }
+        self.cancel_inactive_weather_renames();
         self.reconcile_focus();
         self.dirty = true;
         vec![Effect::Save]
@@ -4072,7 +4212,8 @@ impl State {
             self.preferences.text_rendering = settings.text_rendering;
             self.notify(self.preferences.language.t("textRenderingRestart"));
         }
-        if self.preferences.language != settings.language {
+        let previous_language = self.preferences.language;
+        if previous_language != settings.language {
             self.weather.cancel_search();
         }
         let interval = settings
@@ -4125,10 +4266,12 @@ impl State {
         preferences.subtle_photo_gradient = settings.subtle_photo_gradient;
         preferences.smooth_drawer_fade = settings.smooth_drawer_fade;
         self.dirty = true;
+        let mut effects = vec![Effect::Save];
         if subtle {
-            return vec![Effect::Save, Effect::PrepareSubtleWallpapers];
+            effects.push(Effect::PrepareSubtleWallpapers);
         }
-        vec![Effect::Save]
+        effects.extend(self.rename_weather_locations(previous_language, settings.language));
+        effects
     }
 
     fn edit_shortcut(&mut self, cell: usize, draft: CustomTile) {
@@ -4677,6 +4820,7 @@ impl State {
             }
             Target::WidgetReset => {
                 if self.preferences.reset_widgets() {
+                    self.cancel_inactive_weather_renames();
                     return vec![Effect::Save];
                 }
             }
@@ -4751,6 +4895,7 @@ impl State {
                     if widget.kind() == HomeWidget::Weather {
                         self.widget_weather_mut(widget).invalidate_forecast();
                     }
+                    self.cancel_inactive_weather_renames();
                     self.focus = Target::WidgetCell(cell);
                     self.panel_started = None;
                     return vec![Effect::Save];
@@ -4928,8 +5073,9 @@ impl State {
                 if let Some(place) = self.weather.results.get(index).cloned() {
                     self.preferences
                         .edit_weather(self.active_weather, |config| config.location = Some(place));
-                    self.widget_weather_mut(self.active_weather)
-                        .invalidate_forecast();
+                    let weather = self.widget_weather_mut(self.active_weather);
+                    weather.cancel_rename();
+                    weather.invalidate_forecast();
                     self.weather.cancel_search();
                     self.focus = Target::WeatherSearch;
                     return vec![Effect::Save];
@@ -5200,9 +5346,18 @@ impl State {
                             });
                     }
                     Some(Subpage::Language) => {
-                        self.preferences.language =
-                            Language::ALL[index.min(Language::ALL.len() - 1)];
+                        let language = Language::ALL[index.min(Language::ALL.len() - 1)];
+                        let previous = self.preferences.language;
+                        self.preferences.language = language;
                         self.weather.cancel_search();
+                        // Place names come from the search in the language it ran in. With
+                        // a weather instance inactive, Luma contacts no weather service for it.
+                        if language != previous {
+                            let mut effects = vec![Effect::Save];
+                            effects.extend(self.rename_weather_locations(previous, language));
+                            self.close_subpage();
+                            return effects;
+                        }
                     }
                     None if self.remote_page() => {
                         if self

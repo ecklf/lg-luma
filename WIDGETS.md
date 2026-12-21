@@ -94,8 +94,9 @@ server. Use a fixed path (no query, fragment or template). Luma supplies the
 Open-Meteo parameters and parses the same bounded fields as native Weather,
 including `forecast=true`. No location means no mirror request. Clear the URL
 to return to the native provider. For a different city, configure another
-Weather instance and select its `instance` in the script. The name, region
-and country reflect the language used when choosing the place.
+Weather instance and select its `instance` in the script. Saved place names,
+regions and countries follow the interface language for active Weather instances
+(keeping the saved names if a lookup fails).
 
 Without the mirror checkbox you can still use a fixed full URL like
 `https://mirror.example.org/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m,weather_code,is_day`.

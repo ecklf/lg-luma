@@ -886,9 +886,10 @@ fn pairs_once_and_then_changes_settings() {
     let (status, _, _) = post("/api/location", &cookie, r#"{"index":null}"#);
     assert_eq!(status, 200);
     loop {
-        if let Event::WeatherLocation(widget, place) = next_event(&service) {
+        if let Event::WeatherLocation(widget, place, search_language) = next_event(&service) {
             assert_eq!(widget, crate::model::HomeWidget::Weather);
             assert!(place.is_none());
+            assert!(search_language.is_none());
             break;
         }
     }

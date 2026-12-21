@@ -187,8 +187,12 @@ pub enum Event {
     ),
     /// The complete shortcut tile list after a change from the page.
     Tiles(Vec<crate::model::CustomTile>),
-    /// A place from the page's search, or `None` to remove the weather location.
-    WeatherLocation(HomeWidget, Option<crate::weather::Location>),
+    /// A place from the page's search (with the language that search ran in), or `None` to remove.
+    WeatherLocation(
+        HomeWidget,
+        Option<crate::weather::Location>,
+        Option<crate::i18n::Language>,
+    ),
     /// Volume, screen or sleep timer changes from the page, answered with the TV's state.
     Tv(TvChange, mpsc::Sender<TvAnswer>),
 }
@@ -268,9 +272,9 @@ struct Shared {
     inputting: bool,
     locating: bool,
     tiling: bool,
-    /// The page's last place search; the page chooses among these by position.
+    /// The page's last place search (with the language it ran in); the page chooses among these by position.
     /// Kept per device, so two pages searching at once each choose from their own list.
-    places: BTreeMap<String, Vec<crate::weather::Location>>,
+    places: BTreeMap<String, (crate::i18n::Language, Vec<crate::weather::Location>)>,
     sheets: std::collections::BTreeMap<usize, Picture>,
 }
 
@@ -2324,7 +2328,7 @@ fn search_places(
                 .places
                 .retain(|id, _| devices.iter().any(|device| &device.id == id));
             if devices.iter().any(|device| device.id == id) {
-                shared.places.insert(id, places);
+                shared.places.insert(id, (language, places));
             }
             drop(shared);
             json(stream, "200 OK", &body)
@@ -2369,9 +2373,13 @@ fn choose_place(
         drop(shared);
         return reload_required(stream, context);
     };
-    let place = match choice.index {
-        Some(index) => match shared.places.get(&id).and_then(|places| places.get(index)) {
-            Some(place) => Some(place.clone()),
+    let (place, search_language) = match choice.index {
+        Some(index) => match shared
+            .places
+            .get(&id)
+            .and_then(|(lang, places)| places.get(index).map(|place| (*lang, place)))
+        {
+            Some((lang, place)) => (Some(place.clone()), Some(lang)),
             None => {
                 drop(shared);
                 return refuse(
@@ -2382,7 +2390,7 @@ fn choose_place(
                 );
             }
         },
-        None => None,
+        None => (None, None),
     };
     if choice.widget == HomeWidget::Weather {
         shared.catalog.weather_location = place.clone();
@@ -2391,7 +2399,11 @@ fn choose_place(
     let mut reply = shared.listing();
     drop(shared);
     reply["device"] = serde_json::json!(name);
-    context.send(Event::WeatherLocation(choice.widget, place))?;
+    context.send(Event::WeatherLocation(
+        choice.widget,
+        place,
+        search_language,
+    ))?;
     json(stream, "200 OK", &reply)
 }
 

@@ -161,3 +161,173 @@ fn mirror_obeys_forecast_bounds_and_reset_restores_native_data() {
         [Line::Text("20°C".into())]
     );
 }
+
+#[test]
+fn language_change_renames_weather_instances_bound_by_lua_widgets_and_mirrors() {
+    let mirror_source = mirror(
+        r#"return {name="Mirror", instance=1, provider="weather", size={1,1},
+        render=function(ctx)
+            return ui.card {ui.text(ctx.data.location .. ", " .. ctx.data.country)}
+        end}"#,
+    );
+    let mirror_manifest = mirror_source.inspect().unwrap();
+    let native_source = Source {
+        code: r#"return {name="Native", provider="weather", size={1,1},
+        render=function(ctx)
+            return ui.card {ui.text(ctx.data.location .. ", " .. ctx.data.country)}
+        end}"#
+            .into(),
+        ..Default::default()
+    };
+    let native_manifest = native_source.inspect().unwrap();
+    let cologne = weather::Location {
+        name: "Cologne".into(),
+        region: "North Rhine-Westphalia".into(),
+        country: "Germany".into(),
+        latitude: 50.93333,
+        longitude: 6.95,
+        id: Some(2886242),
+    };
+    let cologne_de = weather::Location {
+        name: "Köln".into(),
+        region: "Nordrhein-Westfalen".into(),
+        country: "Deutschland".into(),
+        ..cologne.clone()
+    };
+    let vienna_en = weather::Location {
+        name: "Vienna".into(),
+        region: "Vienna".into(),
+        country: "Austria".into(),
+        latitude: 48.2085,
+        longitude: 16.3721,
+        id: Some(2761369),
+    };
+    let vienna_de = weather::Location {
+        name: "Wien".into(),
+        region: "Wien".into(),
+        country: "Österreich".into(),
+        ..vienna_en.clone()
+    };
+
+    let mut state = State::new(Preferences {
+        language: Language::En,
+        show_weather: false,
+        weather_location: Some(cologne.clone()),
+        extra_weather: vec![WeatherWidgetSettings {
+            enabled: false,
+            location: Some(vienna_en.clone()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    state.preferences.lua_widgets.insert(
+        0,
+        Installed {
+            source: native_source.clone(),
+            manifest: native_manifest.clone(),
+            enabled: true,
+            revision: "11111111".into(),
+            position: Default::default(),
+        },
+    );
+    state.preferences.lua_widgets.insert(
+        1,
+        Installed {
+            source: mirror_source.clone(),
+            manifest: mirror_manifest.clone(),
+            enabled: true,
+            revision: "22222222".into(),
+            position: Default::default(),
+        },
+    );
+    assert!(bound(&state.preferences, HomeWidget::Weather));
+    assert!(bound(&state.preferences, HomeWidget::ExtraWeather(0)));
+    assert!(!subscribed(&state.preferences, HomeWidget::ExtraWeather(0)));
+
+    let before_mirror = Snapshot::for_script(&state, &mirror_manifest).unwrap();
+    let before_url = before_mirror
+        .mirror_url(&mirror_source, &mirror_manifest)
+        .unwrap();
+
+    // Language change via paired web UI renames both Lua-bound instances, including the mirror.
+    let mut web = crate::web_settings::Settings::of(&state.preferences);
+    web.language = Language::De;
+    let effects = state.apply_web_settings(web);
+    let renames: Vec<_> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            crate::state::Effect::Weather(weather::Command::Rename {
+                widget,
+                id,
+                from,
+                to,
+                ..
+            }) => Some((*widget, *id, *from, *to)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(renames.len(), 2);
+    let primary_id = renames
+        .iter()
+        .find_map(|(w, id, from, to)| {
+            (*w == HomeWidget::Weather && *from == Language::En && *to == Language::De)
+                .then_some(*id)
+        })
+        .expect("primary weather rename");
+    let extra_id = renames
+        .iter()
+        .find_map(|(w, id, from, to)| {
+            (*w == HomeWidget::ExtraWeather(0) && *from == Language::En && *to == Language::De)
+                .then_some(*id)
+        })
+        .expect("mirrored extra weather rename");
+
+    let found_primary = state
+        .weather
+        .accept_rename(primary_id, Ok(Some(cologne_de)))
+        .expect("primary rename accepted");
+    assert!(state.rename_location(HomeWidget::Weather, found_primary));
+    let found_extra = state.extra_weather[0]
+        .accept_rename(extra_id, Ok(Some(vienna_de)))
+        .expect("mirror rename accepted");
+    assert!(state.rename_location(HomeWidget::ExtraWeather(0), found_extra));
+
+    // Mirror URL is unchanged (coordinates unchanged), so forecast cache stays valid,
+    // while the snapshot updates and renders the localized place names.
+    let after_mirror = Snapshot::for_script(&state, &mirror_manifest).unwrap();
+    assert!(before_mirror != after_mirror);
+    assert_eq!(
+        after_mirror
+            .mirror_url(&mirror_source, &mirror_manifest)
+            .unwrap(),
+        before_url
+    );
+    let feed = json!({"current":{"temperature_2m":12,"weather_code":2,"is_day":1}});
+    assert_eq!(
+        after_mirror
+            .render(&mirror_source, OffsetDateTime::UNIX_EPOCH, Some(&feed))
+            .unwrap()
+            .1,
+        [Line::Text("Wien, Österreich".into())]
+    );
+    let after_native = Snapshot::for_script(&state, &native_manifest).unwrap();
+    assert_eq!(
+        after_native
+            .render(&native_source, OffsetDateTime::UNIX_EPOCH, None)
+            .unwrap()
+            .1,
+        [Line::Text("Köln, Deutschland".into())]
+    );
+
+    // Disabling the Lua widgets makes both weather instances inactive: no rename is sent.
+    state.preferences.lua_widgets.get_mut(&0).unwrap().enabled = false;
+    state.preferences.lua_widgets.get_mut(&1).unwrap().enabled = false;
+    let mut web = crate::web_settings::Settings::of(&state.preferences);
+    web.language = Language::En;
+    let effects = state.apply_web_settings(web);
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, crate::state::Effect::Weather(_)))
+    );
+}
