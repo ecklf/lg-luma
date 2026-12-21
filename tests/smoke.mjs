@@ -724,7 +724,8 @@ try {
   // Desktop previews keep the registration in memory, so the row can be toggled safely.
   const tvInput = await scenario('tv-input', `${tvInputRow},enter`);
   assert.deepEqual(tvInput.focus, { Setting: 18 });
-  assert.equal(tvInput.ui_text.filter((label) => label === 'On').length, 2);
+  // Update notifications, What’s new updates and the toggled TV input row.
+  assert.equal(tvInput.ui_text.filter((label) => label === 'On').length, 3);
   assert.ok(!tvInput.ui_text.includes('Off'));
   const updatePreview = await scenario('update-preview', systemPage, [
     '--test-update-version',
