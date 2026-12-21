@@ -253,6 +253,9 @@ fn capture(runtime: &Runtime, id: &str, wait_for_arm: bool) -> Result<Value> {
         if wait_for_arm && result["armed"] == true {
             return Ok(result);
         }
+        if !wait_for_arm && result["pending"] == true && result["current"] == false {
+            return Err("cancelled".into());
+        }
         if result["pending"] != true {
             return match result["ok"].as_bool() {
                 Some(true) => Ok(result),
