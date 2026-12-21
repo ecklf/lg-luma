@@ -327,6 +327,14 @@ fn is_back(key: Keycode, webos: bool) -> bool {
         || (webos && i32::from(key) == WEBOS_BACK_KEYCODE)
 }
 
+fn is_settings(key: Keycode) -> bool {
+    matches!(key, Keycode::Menu) || i32::from(key) == sdl_events::WEBOS_SETTINGS_KEYCODE
+}
+
+fn is_input_key(key: Keycode) -> bool {
+    i32::from(key) == sdl_events::WEBOS_INPUT_KEYCODE
+}
+
 fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Request)) {
     if scroll_preview::is_placeholder(&id) {
         state.notify(state.preferences.language.t("scrollTestOnly"));
@@ -2570,11 +2578,44 @@ fn run() -> Result<(), String> {
                             let length = state.editing_text().len() as i32;
                             state.delete_surrounding_text(-length, length);
                         }
-                        Keycode::M | Keycode::Menu
+                        // LG Settings (Linux KEY_MENU = 139): open Luma Settings.
+                        // Prefer the full Settings page over the context options panel.
+                        key if is_settings(key)
                             if !repeat
                                 && state.overlay.is_none()
-                                && (key == Keycode::Menu
-                                    || state.focused_text_field().is_none()) =>
+                                && state.focused_text_field().is_none() =>
+                        {
+                            press = None;
+                            // Same path as activating Target::LumaSettings.
+                            state.open(2);
+                            state.section = 0;
+                            state.focus = Target::Sidebar(0);
+                            state.dirty = true;
+                            cue = Some(Cue::Select);
+                        }
+                        // LG Input / TV_VIDEO (241): open Luma's input overlay.
+                        // Only helps when the key is delivered to the app. Under
+                        // Home Chooser the system may still consume Input before
+                        // Luma sees it; map the button in Settings → Remote then.
+                        key if is_input_key(key) if !repeat && state.overlay.is_none() => {
+                            press = None;
+                            state.overlay = Some(Overlay::Inputs);
+                            state.focus = state
+                                .inventory
+                                .inputs
+                                .iter()
+                                .find(|input| state.preferences.input_visible(input))
+                                .map_or(Target::InputsMenu, |input| {
+                                    Target::Input(input.id.clone())
+                                });
+                            state.dirty = true;
+                            cue = Some(Cue::Select);
+                        }
+                        // Keyboard "M" still opens the focused-item context menu.
+                        Keycode::M
+                            if !repeat
+                                && state.overlay.is_none()
+                                && state.focused_text_field().is_none() =>
                         {
                             press = None;
                             state.options();

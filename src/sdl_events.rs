@@ -5,6 +5,10 @@ use std::mem::MaybeUninit;
 
 pub const WEBOS_EXIT_KEYCODE: i32 = (1 << 30) | 505;
 pub const WEBOS_HOME_KEYCODE: i32 = (1 << 30) | 384;
+/// Linux KEY_MENU — LG Settings / Menu on many Magic Remotes.
+pub const WEBOS_SETTINGS_KEYCODE: i32 = 139;
+/// Linux keycode reported for the Input (TV_VIDEO) button.
+pub const WEBOS_INPUT_KEYCODE: i32 = 241;
 
 /// SDL's integer fields accumulate whole ticks; Wayland can deliver smaller
 /// movements in precise_x/y. Use one representation per axis, never both.
@@ -99,6 +103,14 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
                 // Cursor show/hide are notifications, not physical keys.
                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
                 raw.key.keysym.sym = 0;
+            } else if webos && scancode == WEBOS_INPUT_KEYCODE as u32 {
+                // Input (TV_VIDEO) is outside SDL's standard scancode table.
+                // Keep the Linux keycode in sym so the main loop can match it;
+                // otherwise the generic "unknown scancode" path drops the event.
+                raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
+                if raw.key.keysym.sym == 0 {
+                    raw.key.keysym.sym = WEBOS_INPUT_KEYCODE;
+                }
             } else if !matches!(scancode, 0 | 4..=129 | 133..=164 | 176..=221 | 224..=231 | 257..=290 | 512)
             {
                 // Do not probe Scancode::from_i32 here: rust-sdl2 transmutes
@@ -116,6 +128,8 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
                     81 => Some(Keycode::Down),
                     82 => Some(Keycode::Up),
                     88 => Some(Keycode::KpEnter),
+                    // Settings/Menu when the keymap left sym empty.
+                    139 => Some(Keycode::Menu),
                     _ => None,
                 };
                 if let Some(key) = key {
