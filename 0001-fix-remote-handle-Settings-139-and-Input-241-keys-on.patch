@@ -1,0 +1,128 @@
+From 43d751b8aabbc15ddcdda5e0661ae81e0c00a819 Mon Sep 17 00:00:00 2001
+From: patch <patch@local>
+Date: Mon, 21 Dec 2026 22:37:55 +0000
+Subject: [PATCH] fix(remote): handle Settings (139) and Input (241) keys on
+ webOS
+
+Map Linux KEY_MENU (139) to Luma Settings and TV_VIDEO/Input (241) to
+the Inputs overlay. Preserve scancode 241 in SDL decode so the key is
+not dropped on webOS. Keyboard M still opens the context options panel.
+
+Fixes the Settings button no-op and improves Input handling when the key
+reaches the app (Home Chooser may still consume Input system-wide).
+
+Refs: https://github.com/ecklf/lg-luma/issues/551
+---
+ src/main.rs       | 47 ++++++++++++++++++++++++++++++++++++++++++++---
+ src/sdl_events.rs | 14 ++++++++++++++
+ 2 files changed, 58 insertions(+), 3 deletions(-)
+
+diff --git a/src/main.rs b/src/main.rs
+index 23485e6..b83f139 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -327,6 +327,14 @@ fn is_back(key: Keycode, webos: bool) -> bool {
+         || (webos && i32::from(key) == WEBOS_BACK_KEYCODE)
+ }
+ 
++fn is_settings(key: Keycode) -> bool {
++    matches!(key, Keycode::Menu) || i32::from(key) == sdl_events::WEBOS_SETTINGS_KEYCODE
++}
++
++fn is_input_key(key: Keycode) -> bool {
++    i32::from(key) == sdl_events::WEBOS_INPUT_KEYCODE
++}
++
+ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Request)) {
+     if scroll_preview::is_placeholder(&id) {
+         state.notify(state.preferences.language.t("scrollTestOnly"));
+@@ -2570,11 +2578,44 @@ fn run() -> Result<(), String> {
+                             let length = state.editing_text().len() as i32;
+                             state.delete_surrounding_text(-length, length);
+                         }
+-                        Keycode::M | Keycode::Menu
++                        // LG Settings (Linux KEY_MENU = 139): open Luma Settings.
++                        // Prefer the full Settings page over the context options panel.
++                        key if is_settings(key)
++                            if !repeat
++                                && state.overlay.is_none()
++                                && state.focused_text_field().is_none() =>
++                        {
++                            press = None;
++                            // Same path as activating Target::LumaSettings.
++                            state.open(2);
++                            state.section = 0;
++                            state.focus = Target::Sidebar(0);
++                            state.dirty = true;
++                            cue = Some(Cue::Select);
++                        }
++                        // LG Input / TV_VIDEO (241): open Luma's input overlay.
++                        // Only helps when the key is delivered to the app. Under
++                        // Home Chooser the system may still consume Input before
++                        // Luma sees it; map the button in Settings → Remote then.
++                        key if is_input_key(key) if !repeat && state.overlay.is_none() => {
++                            press = None;
++                            state.overlay = Some(Overlay::Inputs);
++                            state.focus = state
++                                .inventory
++                                .inputs
++                                .iter()
++                                .find(|input| state.preferences.input_visible(input))
++                                .map_or(Target::InputsMenu, |input| {
++                                    Target::Input(input.id.clone())
++                                });
++                            state.dirty = true;
++                            cue = Some(Cue::Select);
++                        }
++                        // Keyboard "M" still opens the focused-item context menu.
++                        Keycode::M
+                             if !repeat
+                                 && state.overlay.is_none()
+-                                && (key == Keycode::Menu
+-                                    || state.focused_text_field().is_none()) =>
++                                && state.focused_text_field().is_none() =>
+                         {
+                             press = None;
+                             state.options();
+diff --git a/src/sdl_events.rs b/src/sdl_events.rs
+index c4b25e7..7672f35 100644
+--- a/src/sdl_events.rs
++++ b/src/sdl_events.rs
+@@ -5,6 +5,10 @@ use std::mem::MaybeUninit;
+ 
+ pub const WEBOS_EXIT_KEYCODE: i32 = (1 << 30) | 505;
+ pub const WEBOS_HOME_KEYCODE: i32 = (1 << 30) | 384;
++/// Linux KEY_MENU — LG Settings / Menu on many Magic Remotes.
++pub const WEBOS_SETTINGS_KEYCODE: i32 = 139;
++/// Linux keycode reported for the Input (TV_VIDEO) button.
++pub const WEBOS_INPUT_KEYCODE: i32 = 241;
+ 
+ /// SDL's integer fields accumulate whole ticks; Wayland can deliver smaller
+ /// movements in precise_x/y. Use one representation per axis, never both.
+@@ -99,6 +103,14 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
+                 // Cursor show/hide are notifications, not physical keys.
+                 raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
+                 raw.key.keysym.sym = 0;
++            } else if webos && scancode == WEBOS_INPUT_KEYCODE as u32 {
++                // Input (TV_VIDEO) is outside SDL's standard scancode table.
++                // Keep the Linux keycode in sym so the main loop can match it;
++                // otherwise the generic "unknown scancode" path drops the event.
++                raw.key.keysym.scancode = sys::SDL_Scancode::SDL_SCANCODE_UNKNOWN;
++                if raw.key.keysym.sym == 0 {
++                    raw.key.keysym.sym = WEBOS_INPUT_KEYCODE;
++                }
+             } else if !matches!(scancode, 0 | 4..=129 | 133..=164 | 176..=221 | 224..=231 | 257..=290 | 512)
+             {
+                 // Do not probe Scancode::from_i32 here: rust-sdl2 transmutes
+@@ -116,6 +128,8 @@ pub fn decode(mut raw: sys::SDL_Event, webos: bool) -> Event {
+                     81 => Some(Keycode::Down),
+                     82 => Some(Keycode::Up),
+                     88 => Some(Keycode::KpEnter),
++                    // Settings/Menu when the keymap left sym empty.
++                    139 => Some(Keycode::Menu),
+                     _ => None,
+                 };
+                 if let Some(key) = key {
+-- 
+2.43.0
+
