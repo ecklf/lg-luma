@@ -46,6 +46,7 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
   - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
 
 Luma is available in **19 languages**. Find the **in-app updater** under **Settings → System**.
+Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
 ## Compatibility
 

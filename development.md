@@ -869,7 +869,7 @@ Asset generation clears old generated wallpapers and thumbnails, and packaging r
 wallpaper IDs even when called directly with an older cache. Rotation stays idle with Midnight alone
 and cycles normally after custom images are uploaded.
 
-The gallery holds up to 20 uploaded images under `wallpapers/custom-<random-id>/` beside the
+The gallery holds up to 30 uploaded images under `wallpapers/custom-<random-id>/` beside the
 selected preferences file. The phone page shows this resolved absolute directory path. Names are
 trimmed, control-free and limited to 40 characters; they
 never become file paths. Files and metadata are committed in a new directory by atomic rename,
@@ -1593,7 +1593,9 @@ use the same endpoint and worker as TV. The card shows the current version and o
 **No newer version found** after a successful check, never while unchecked or offline.
 A newer version shows an **Update available** notice and a **Settings → System** card with both
 versions. Its **Install {version}** button explicitly starts installation on interactive TV runs.
-Only the inner action button is focusable/clickable; the surrounding card displays status.
+The bell beside Check or Install toggles **Notifications** (`update_notifications`,
+default on). The paired System page has the same switch. Muting hides the availability notice
+while checks, the status card, installation feedback and the separate What’s new setting stay active.
 The read-only checker never downloads an IPK. A separate installer worker rechecks release metadata,
 requires the exact offered version, and accepts only this project's ARM release assets with a bounded
 size and SHA-256. It downloads into a private random directory and verifies both before handing off

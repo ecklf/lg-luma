@@ -1488,7 +1488,7 @@ function systemSection() {
   const automatic = toggleRow('show_whats_new', l.whatsNewAutomatic);
   automatic.id = 'whats-new-updates';
   return [
-    group(null, update),
+    group(null, update, toggleRow('update_notifications', l.updateNotifications)),
     group(null, replay, automatic),
     group(
       null,
@@ -3513,6 +3513,7 @@ function changeMany(values) {
         'guest_wifi',
         'hour_24',
         'show_whats_new',
+        'update_notifications',
       ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);

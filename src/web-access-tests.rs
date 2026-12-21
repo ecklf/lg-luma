@@ -765,6 +765,27 @@ fn pairs_once_and_then_changes_settings() {
     assert!(body.contains("\"show_whats_new\":false"));
     assert!(service.receiver.try_recv().is_err());
 
+    let route = "/api/settings?change=update_notifications";
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("update_notifications");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["update_notifications"] = serde_json::json!("false");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["update_notifications"] = serde_json::json!(false);
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected update notification opt-out")
+    };
+    assert_eq!(updated.update_notifications, Some(false));
+    service.acknowledge(revision);
+    legacy["update_notifications"] = serde_json::json!(true);
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"update_notifications\":false"));
+    assert!(service.receiver.try_recv().is_err());
+
     // The sharing switch does not open a write path for private credentials.
     for key in ["guest_wifi_ssid", "guest_wifi_password"] {
         let mut private = legacy.clone();

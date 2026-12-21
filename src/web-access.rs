@@ -2613,6 +2613,12 @@ fn save(
         drop(shared);
         return reload_required(stream, context);
     }
+    if request.target != "/api/settings?change=update_notifications" {
+        next.update_notifications = shared.settings.update_notifications;
+    } else if next.update_notifications.is_none() {
+        drop(shared);
+        return reload_required(stream, context);
+    }
     // A cached page's old boolean default must not pin an automatic clock.
     if request.target != "/api/settings?change=hour_24" {
         next.hour_24 = shared.settings.hour_24;
