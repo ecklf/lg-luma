@@ -1,5 +1,19 @@
 # lg-luma
 
+## 3.26.0
+
+### Minor Changes
+
+- 539f1dc: Hold OK on a Home favorite to open its options. Remove it from favorites or choose Move to reorder it.
+- 2750e98: Extend Lua Home widgets with remote-friendly lists and details, owner-bound actions, independent feed and image schedules, private saved state, Weather mirrors and opt-in app and input data. Try the lights, media queue and visitor history examples in the paired editor.
+- 98026e0: Press a button during setup to map it. Bluetooth and infrared remotes work by default. To remove a mapping, choose **Restore default action**. The separate Undo row is gone.
+- 66e5ebe: Mute update notifications in Settings → System on the TV or a paired device. The wallpaper gallery now holds up to 30 photos.
+
+### Patch Changes
+
+- 152a47a: Keep the staged Home manifest, marker and splash readable by webOS when Luma restores Home takeover after an in-app update.
+- 55c581c: Show a crossed-out Wi-Fi icon beside the weather details instead of a separate “Last saved reading” line when a refresh fails and a saved reading is available.
+
 ## 3.25.0
 
 ### Minor Changes

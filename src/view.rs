@@ -1885,6 +1885,15 @@ fn gradient_value_width(assets: &Assets, language: Language) -> f32 {
         .ceil()
 }
 
+fn rotation_value_width(assets: &Assets, language: Language) -> f32 {
+    let style = text(18.4, 450, 0.);
+    crate::wallpaper_cycle::Interval::ALL
+        .into_iter()
+        .map(|interval| assets.width(&interval.label(language), style))
+        .fold(assets.width(language.t("stateOff"), style), f32::max)
+        .ceil()
+}
+
 fn toggle_value_width(assets: &Assets, language: Language) -> f32 {
     ["stateOn", "stateOff"]
         .into_iter()
@@ -1977,17 +1986,16 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = if state.remote_page()
-            && self.value.is_some()
-            && self.icon.is_none()
-        {
+        let compact_value_width = if self.target == Target::WallpaperCycle {
+            Some(rotation_value_width(assets, state.preferences.language))
+        } else if state.remote_page() && self.value.is_some() && self.icon.is_none() {
             Some(
                 mapper_detail_width(assets, self.title) - if self.app.is_some() { 80. } else { 0. },
             )
         } else {
             matches!(
                 self.target,
-                Target::WallpaperCycle | Target::WallpaperGradient | Target::UpdateNotifications
+                Target::WallpaperGradient | Target::UpdateNotifications
             )
             .then(|| toggle_value_width(assets, state.preferences.language))
         };
@@ -2564,6 +2572,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
+                Some(Subpage::WallpaperRotation) => language.t("wallpaperCycle"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::GuestWifi) => language.t("guestWifi"),
                 Some(Subpage::Attributions) => language.t("attributions"),
@@ -3014,7 +3023,20 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             return;
         }
         let switcher_options;
+        let rotation_labels;
         let options: Vec<(&str, Option<&str>, bool)> = match subpage {
+            Subpage::WallpaperRotation => {
+                rotation_labels = crate::wallpaper_cycle::Interval::ALL.map(|i| i.label(language));
+                let selected = state
+                    .preferences
+                    .wallpaper_cycle
+                    .then_some(state.preferences.wallpaper_interval_minutes);
+                std::iter::once(language.t("stateOff"))
+                    .chain(rotation_labels.iter().map(String::as_str))
+                    .zip(crate::wallpaper_cycle::Interval::choices())
+                    .map(|(label, interval)| (label, None, interval == selected))
+                    .collect()
+            }
             Subpage::SwitcherShortcut => {
                 switcher_options = crate::web_settings::switcher_options(language);
                 switcher_options
@@ -3279,12 +3301,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 .ceil()
                 .min(520.);
             let cycle_label = language.t("wallpaperCycle");
+            let interval_label = state.preferences.wallpaper_interval_minutes.label(language);
             let gradient_label = language.t("wallpaperGradient");
             let label_style = text(20.8, 550, -0.02);
             let gradient =
                 assets.width(gradient_label, label_style) + gradient_value_width(assets, language);
             let cycle =
-                assets.width(cycle_label, label_style) + toggle_value_width(assets, language);
+                assets.width(cycle_label, label_style) + rotation_value_width(assets, language);
             // Share the remaining toolbar space after the upload button and two gaps.
             let width = (gradient.max(cycle) + 111.6)
                 .ceil()
@@ -3299,11 +3322,11 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             } else {
                 "refresh-off"
             }))
-            .value(Some(language.t(if state.preferences.wallpaper_cycle {
-                "stateOn"
+            .value(Some(if state.preferences.wallpaper_cycle {
+                &interval_label
             } else {
-                "stateOff"
-            })))
+                language.t("stateOff")
+            }))
             .draw(out, state, assets);
             Row::new(
                 Target::WallpaperGradient,
@@ -5518,11 +5541,7 @@ mod tests {
                     _ => None,
                 })
                 .unwrap();
-            let state_label =
-                state
-                    .preferences
-                    .language
-                    .t(if enabled { "stateOn" } else { "stateOff" });
+            let state_label = if enabled { "15 min" } else { "Off" };
             let (value, style) = scene
                 .draw
                 .iter()

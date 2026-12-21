@@ -892,10 +892,12 @@ alongside the shaded image. Discovery checks for originals on the worker, not th
 Older uploads keep their full-resolution shaded image when Off if no unshaded original exists.
 The setting does not affect gallery thumbnails or LG's static launch splash.
 
-The fixed **Rotation** button toggles cycling On/Off,
-defaulting to Off, without opening a subpage. All available images participate in gallery order;
-deleted and pending-deletion entries are excluded. The fixed 15-minute interval uses a persisted
-Unix timestamp; manual selection or enabling cycling restarts it, and a clock behind the last
+The fixed **Rotation** button and paired-device picker offer Off (default), 1, 5, 15 or 30 minutes,
+and 1, 3, 6 or 24 hours. Existing enabled installations default to 15 minutes. Older paired pages
+can still toggle `wallpaper_cycle` without changing `wallpaper_interval_minutes`.
+All available images participate in gallery order; deleted and pending-deletion entries are excluded.
+The timer uses a persisted Unix timestamp; manual selection, enabling cycling or changing the
+interval restarts it, and a clock behind the last
 change waits. On process start, rotation advances once after the gallery catalog loads, or after
 three seconds if the catalog is delayed. Changes wait until Luma is focused, visible, idle, and outside overlays. Automatic
 changes use a 1.6-second fade (instant with reduced motion) and save without affecting the static splash.

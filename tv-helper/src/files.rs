@@ -115,5 +115,5 @@ fn installed(system: &impl System, directory: &Path) -> Result<Value> {
 pub(crate) fn stage_splash(system: &impl System, directory: &Path) -> Result<()> {
     installed(system, directory)?;
     let bytes = system::read(system, directory.join("splash.png"), 32 * 1024 * 1024)?;
-    system::write(system, "/var/lib/luma-home/app/splash.png", &bytes, 0o644)
+    system::write_home_asset(system, "/var/lib/luma-home/app/splash.png", &bytes)
 }

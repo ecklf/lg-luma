@@ -1962,7 +1962,7 @@ fn run() -> Result<(), String> {
             && state.deleting_wallpaper.is_none()
             && !state.animating()
             && (startup_cycle
-                || wallpaper_cycle::due(
+                || state.preferences.wallpaper_interval_minutes.due(
                     state.preferences.wallpaper_cycle,
                     state.preferences.wallpaper_changed,
                     unix,
