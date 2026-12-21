@@ -52,6 +52,15 @@
         {
           default = pkgs.mkShell ({
             name = "luma";
+            shellHook = ''
+              if [ -z "''${WEBOS_NDK:-}" ]; then
+                luma_sdk="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot"
+                if [ -x "$luma_sdk/bin/arm-webos-linux-gnueabi-gcc" ]; then
+                  export WEBOS_NDK="$luma_sdk"
+                fi
+                unset luma_sdk
+              fi
+            '';
             packages = [
               pkgs.nodejs_24
               pnpm
@@ -61,6 +70,7 @@
               pkgs.woff2
               (pkgs.python3.withPackages (python: [ python.fonttools ]))
               pkgs.cmake
+              pkgs.gawk
               pkgs.git
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.flock ]

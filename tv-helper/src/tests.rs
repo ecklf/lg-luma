@@ -12,6 +12,10 @@ use std::{
 const DIR: &str = "/media/developer/apps/usr/palm/applications/com.ecklf.luma";
 const EXE: &str = "/usr/bin/com.webos.app.home";
 const FILTER_SOURCE: &str = include_str!("../../tv/home-filter.js");
+// A child inherits open flock descriptors until exec, even with CLOEXEC. Keep
+// process launches out of shortcut fixtures that release and reacquire locks.
+pub(crate) static PROCESS_SPAWN: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 struct Fixture {
     root: PathBuf,
     calls: RefCell<Vec<String>>,
@@ -90,7 +94,6 @@ impl Fixture {
         f.put(&format!("{DIR}/luma-helper"), b"native-helper");
         f.put(&format!("{DIR}/luma-early"), b"native-early");
         f.put(&format!("{DIR}/home-filter.js"), FILTER_SOURCE.as_bytes());
-        f.put(&format!("{DIR}/boot-logo.png"), b"png");
         f.put(&format!("{DIR}/home.sh"), b"#!/bin/sh\n");
         f.put_json(
             "/var/lib/eim/lastinput",
@@ -296,6 +299,13 @@ impl System for Fixture {
             }
             _ => panic!("Unexpected Luna method: {method}"),
         };
+        if args[0] == "-t" {
+            return Ok(Output {
+                stdout: vec![],
+                stderr: format!("timingServiceResponse: {reply}\n").into_bytes(),
+                success: true,
+            });
+        }
         Ok(ok(reply))
     }
 }
@@ -901,6 +911,7 @@ fn root_mutations_reject_non_root_callers() {
 }
 #[test]
 fn process_runner_enforces_combined_output_and_deadline() {
+    let _exclusive = PROCESS_SPAWN.write().unwrap();
     let out = system::run_bounded(
         "/bin/sh",
         &["-c".into(), "printf good; printf error >&2".into()],
@@ -1110,7 +1121,7 @@ fn enable_installs_the_early_start_and_disable_removes_it_again() {
     let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
     assert!(filter.contains("var lumaHomeTarget = 'com.webos.app.home';"));
     assert!(filter.contains("var lumaHomeInputOverride = false;"));
-    assert_eq!(f.read("/var/lib/luma-home/boot-logo.png"), b"png");
+    assert!(!system::exists(&f, "/var/lib/luma-home/boot-logo.png"));
     let status = home::dispatch(&f, "status", None, None).unwrap();
     assert_eq!(status["earlyStart"], true);
     assert_eq!(status["startupHome"], false);
@@ -1210,6 +1221,34 @@ fn startup_home_requires_executable_takeover_and_a_real_tv_input() {
     assert!(!system::exists(&f, "/var/lib/luma-home/startup-home"));
 }
 #[test]
+fn reinstall_removes_legacy_boot_overlay_files_and_preserves_input_policy() {
+    let f = Fixture::new();
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    home::dispatch(&f, "startup-home", Some("on"), None).unwrap();
+    f.put("/var/lib/luma-home/boot-logo.png", b"legacy-logo");
+    f.put("/var/lib/luma-home/no-loading-screen", b"off\n");
+    f.put(home::FILTER, b"var lumaHomeLoadingScreen = true;");
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    let filter = String::from_utf8(f.read(home::FILTER)).unwrap();
+    assert!(filter.contains("var lumaHomeInputOverride = true;"));
+    assert!(!filter.contains("lumaHomeLoadingScreen"));
+    assert!(!filter.contains("createQmlObject"));
+    assert!(!system::exists(&f, "/var/lib/luma-home/boot-logo.png"));
+    assert!(!system::exists(&f, "/var/lib/luma-home/no-loading-screen"));
+    assert_eq!(ours(&f), 1);
+    let status = home::dispatch(&f, "status", None, None).unwrap();
+    assert_eq!(status["earlyStart"], true);
+    assert_eq!(status["startupHome"], true);
+    assert!(status.get("loadingScreen").is_none());
+    assert!(home::dispatch(&f, "loading-screen", Some("on"), None).is_err());
+    home::dispatch(&f, "startup-home", Some("off"), None).unwrap();
+    assert!(
+        String::from_utf8(f.read(home::FILTER))
+            .unwrap()
+            .contains("var lumaHomeInputOverride = false;")
+    );
+}
+#[test]
 fn restoration_parses_arbitrary_json_and_restores_only_while_owned() {
     for input in ["com.webos.app.hdmi2", "com.webos.app.livetv"] {
         for pretty in [false, true] {
@@ -1287,5 +1326,854 @@ fn installed_filter_templates_are_strict() {
         "com.webos.app.hdmi1;reboot",
     ] {
         assert!(!home::valid_input(id), "{id}");
+    }
+}
+
+fn remote_event(ms: i32, kind: u16, code: u16, value: i32) -> [u8; 16] {
+    let mut event = [0; 16];
+    event[..4].copy_from_slice(&(ms / 1000).to_le_bytes());
+    event[4..8].copy_from_slice(&(ms % 1000 * 1000).to_le_bytes());
+    event[8..10].copy_from_slice(&kind.to_le_bytes());
+    event[10..12].copy_from_slice(&code.to_le_bytes());
+    event[12..].copy_from_slice(&value.to_le_bytes());
+    event
+}
+
+fn listen_blue(f: &Fixture) -> std::io::Result<()> {
+    shortcut::listen(
+        f,
+        shortcut::Shortcut::parse("hold", "blue").unwrap(),
+        |_| panic!("hold must not grab"),
+        |notice| {
+            if notice == shortcut::Notice::Launch {
+                let _ = shortcut::launch(f);
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn shortcut_launches_only_on_a_complete_hold_and_recovers_from_service_failures() {
+    let f = Fixture::new();
+    f.put(
+        "/sys/class/input/event7/device/name",
+        b"LGE M-RCU - Builtin [0]\n",
+    );
+    f.reply("launch", Ok(json!({"returnValue":false})));
+    f.reply("launch", Err("deadline exceeded".into()));
+    let mut events = vec![
+        remote_event(0, 1, 401, 0),
+        remote_event(10, 1, 401, 1),
+        remote_event(1009, 1, 401, 0),
+        remote_event(1200, 1, 398, 1),
+        remote_event(2500, 1, 398, 0),
+        remote_event(2700, 1, 401, 1),
+        remote_event(2900, 0, 3, 0),
+        remote_event(3000, 1, 401, 1),
+        remote_event(3100, 0, 0, 0),
+        remote_event(4200, 1, 401, 0),
+    ];
+    for ms in [4500, 6500, 8500] {
+        events.extend([
+            remote_event(ms, 1, 401, 1),
+            remote_event(ms + 800, 1, 401, 2),
+            remote_event(ms + 1000, 1, 401, 0),
+            remote_event(ms + 1100, 1, 401, 0),
+        ]);
+    }
+    f.put("/dev/input/event7", &events.concat());
+    assert_eq!(
+        listen_blue(&f).unwrap_err().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!(f.calls().len(), 3);
+    assert_eq!(*f.front.borrow(), APP);
+}
+
+#[test]
+fn shortcut_ignores_replay_nodes_and_discards_holds_on_disconnect() {
+    let f = Fixture::new();
+    assert!(shortcut::run(&f, "hold", "home").is_err());
+    f.uid.set(1000);
+    assert!(shortcut::run(&f, "hold", "blue").is_err());
+    f.uid.set(0);
+    f.put(
+        "/sys/class/input/event1/device/name",
+        b"LGE M-RCU - Builtin [1]",
+    );
+    assert_eq!(
+        listen_blue(&f).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    f.put(
+        "/sys/class/input/event2/device/name",
+        b"LGE M-RCU - Builtin [0]",
+    );
+    f.put("/dev/input/event2", &remote_event(0, 1, 401, 1));
+    assert!(listen_blue(&f).is_err());
+    fs::remove_dir_all(f.p("/sys/class/input/event2")).unwrap();
+    f.put(
+        "/sys/class/input/event12/device/name",
+        b"LGE M-RCU - Builtin [0]",
+    );
+    f.put("/dev/input/event12", &remote_event(1500, 1, 401, 0));
+    assert_eq!(
+        listen_blue(&f).unwrap_err().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
+    assert!(f.calls().is_empty());
+}
+
+fn evdev(f: &Fixture, number: u8, name: &str, events: &[[u8; 16]]) {
+    f.put(
+        &format!("/sys/class/input/event{number}/device/name"),
+        name.as_bytes(),
+    );
+    f.put(&format!("/dev/input/event{number}"), &events.concat());
+}
+
+#[test]
+fn shortcut_replaces_only_the_requested_button_on_bluetooth_or_ir() {
+    for (mode, source, release, output) in [
+        ("replace", "LGE M-RCU - Builtin [0]", "release 10.3.1", 1),
+        ("replace-ir", "LGE RCU", "release 6.5.3", 2),
+    ] {
+        let f = Fixture::new();
+        f.put("/etc/starfish-release", release.as_bytes());
+        evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+        evdev(&f, 2, "LGE M-RCU - Builtin [2]", &[]);
+        let back = remote_event(1, 1, 412, 1);
+        let release = remote_event(5, 1, 412, 0);
+        let wheel = remote_event(6, 2, 8, -1);
+        let sync = remote_event(7, 0, 0, 0);
+        evdev(
+            &f,
+            8,
+            source,
+            &[
+                remote_event(0, 1, 1037, 1),
+                back,
+                remote_event(2, 1, 1037, 2),
+                remote_event(3, 1, 1037, 0),
+                release,
+                wheel,
+                sync,
+            ],
+        );
+        let mut grabs = 0;
+        let mut launches = 0;
+        let result = shortcut::listen(
+            &f,
+            shortcut::Shortcut::parse(mode, "netflix").unwrap(),
+            |_| {
+                grabs += 1;
+                Ok(())
+            },
+            |notice| {
+                if notice == shortcut::Notice::Launch {
+                    launches += 1;
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!((grabs, launches), (1, 1));
+        assert_eq!(
+            fs::read(f.p(&format!("/dev/input/event{output}"))).unwrap(),
+            [back, release, wheel, sync].concat()
+        );
+        assert_eq!(
+            fs::metadata(f.p(&format!("/dev/input/event{}", 3 - output)))
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+}
+
+#[test]
+fn shortcut_never_grabs_without_safe_replay_or_launches_after_a_refused_grab() {
+    let f = Fixture::new();
+    let mapping = shortcut::Shortcut::parse("replace", "prime").unwrap();
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[remote_event(0, 1, 1038, 1)],
+    );
+    evdev(&f, 2, "LGE M-RCU - Builtin [2]", &[]);
+    f.put("/etc/starfish-release", b"release 10.3.1");
+    assert!(shortcut::listen(&f, mapping, |_| panic!("wrong replay node"), |_| panic!()).is_err());
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    let busy = shortcut::listen(
+        &f,
+        mapping,
+        |_| Err(std::io::ErrorKind::ResourceBusy.into()),
+        |_| panic!(),
+    );
+    assert_eq!(busy.unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
+    assert!(shortcut::Shortcut::parse("replace", "power").is_err());
+    assert!(shortcut::Shortcut::parse("replace", "code_1040").is_err());
+    assert!(shortcut::Shortcut::parse("replace", "code-1040").is_err());
+    assert!(shortcut::Shortcut::parse("anything", "red").is_err());
+}
+
+#[test]
+fn shortcut_stops_forwarding_on_queue_overflow() {
+    let f = Fixture::new();
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[remote_event(0, 0, 3, 0), remote_event(1, 1, 773, 1)],
+    );
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    let result = shortcut::listen(
+        &f,
+        shortcut::Shortcut::parse("replace", "home").unwrap(),
+        |_| Ok(()),
+        |notice| {
+            assert_eq!(notice, shortcut::Notice::Ready);
+            Ok(())
+        },
+    );
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Other);
+}
+
+#[test]
+fn shortcut_keeps_forwarding_while_luna_is_stalled_and_stops_if_worker_exits() {
+    let f = Fixture::new();
+    let back = remote_event(7, 1, 412, 1);
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[remote_event(0, 1, 773, 1), back],
+    );
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    let pending = std::sync::atomic::AtomicBool::new(false);
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let listen = || {
+        shortcut::listen(
+            &f,
+            shortcut::Shortcut::parse("replace", "home").unwrap(),
+            |_| Ok(()),
+            |event| shortcut::enqueue(&tx, &pending, event),
+        )
+    };
+    assert_eq!(
+        listen().unwrap_err().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!(
+        fs::read(f.p("/dev/input/event1")).unwrap(),
+        [back, remote_event(0, 1, 412, 0), remote_event(0, 0, 0, 0)].concat()
+    );
+    drop(rx);
+    assert_eq!(listen().unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn shortcut_releases_forwarded_volume_on_disconnect_and_overflow() {
+    for overflow in [false, true] {
+        let f = Fixture::new();
+        let press = remote_event(7, 1, 115, 1);
+        let mut events = vec![press];
+        if overflow {
+            events.push(remote_event(8, 0, 3, 0));
+        }
+        evdev(&f, 0, "LGE M-RCU - Builtin [0]", &events);
+        evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+        assert!(
+            shortcut::listen(
+                &f,
+                shortcut::Shortcut::parse("replace", "home").unwrap(),
+                |_| Ok(()),
+                |_| Ok(())
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read(f.p("/dev/input/event1")).unwrap(),
+            [press, remote_event(0, 1, 115, 0), remote_event(0, 0, 0, 0)].concat()
+        );
+    }
+}
+
+#[test]
+fn shortcut_coalesces_presses_until_the_worker_finishes() {
+    use shortcut::Notice::Launch;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let pending = AtomicBool::new(false);
+    let (tx, rx) = std::sync::mpsc::sync_channel(2);
+    shortcut::enqueue(&tx, &pending, Launch).unwrap();
+    shortcut::enqueue(&tx, &pending, Launch).unwrap();
+    assert_eq!(rx.try_recv().unwrap(), Launch);
+    shortcut::enqueue(&tx, &pending, Launch).unwrap();
+    assert!(rx.try_recv().is_err());
+    pending.store(false, Ordering::Relaxed);
+    shortcut::enqueue(&tx, &pending, Launch).unwrap();
+    assert_eq!(rx.try_recv().unwrap(), Launch);
+}
+
+#[test]
+fn shortcut_flushes_the_last_release_when_the_remote_disconnects_before_sync() {
+    let f = Fixture::new();
+    let events = [
+        remote_event(7, 1, 115, 1),
+        remote_event(8, 0, 0, 0),
+        remote_event(9, 1, 115, 0),
+    ];
+    evdev(&f, 0, "LGE M-RCU - Builtin [0]", &events);
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    assert!(
+        shortcut::listen(
+            &f,
+            shortcut::Shortcut::parse("replace", "home").unwrap(),
+            |_| Ok(()),
+            |_| Ok(())
+        )
+        .is_err()
+    );
+    let mut expected = events.concat();
+    expected.extend([0; 16]);
+    assert_eq!(fs::read(f.p("/dev/input/event1")).unwrap(), expected);
+}
+
+#[test]
+fn shortcut_accepts_every_shared_button_and_reads_both_devices() {
+    for (_, name) in magic_mapper_webos::core::BUTTONS {
+        shortcut::Shortcut::parse("replace-both", name).unwrap();
+    }
+    let f = Fixture::new();
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[remote_event(0, 1, 1083, 1), remote_event(2, 1, 1083, 0)],
+    );
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    evdev(
+        &f,
+        2,
+        "LGE RCU",
+        &[remote_event(1, 1, 1083, 1), remote_event(3, 1, 1083, 0)],
+    );
+    let mut presses = 0;
+    let mut grabs = 0;
+    let result = shortcut::listen(
+        &f,
+        shortcut::Shortcut::parse("replace-both", "search").unwrap(),
+        |_| {
+            grabs += 1;
+            Ok(())
+        },
+        |event| {
+            if event == shortcut::Notice::Launch {
+                presses += 1;
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(
+        result.unwrap_err().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!((grabs, presses), (2, 2));
+}
+
+#[test]
+fn shortcut_launch_uses_timing_mode_on_webos_10_and_newer() {
+    for (major, flag) in [(6, "-n"), (10, "-t"), (11, "-t")] {
+        let f = Fixture::new();
+        f.put(
+            "/etc/starfish-release",
+            format!("Rockhopper release {major}.3.1").as_bytes(),
+        );
+        shortcut::launch(&f).unwrap();
+        let calls = f.calls();
+        let probe = if major == 10 { 2 } else { 0 };
+        assert_eq!(calls.len(), 1 + probe);
+        if major == 10 {
+            assert!(
+                calls[0].ends_with("luna://com.webos.applicationManager/getForegroundAppInfo {}")
+            );
+            assert!(calls[1].ends_with("luna://com.webos.applicationManager/running {}"));
+        }
+        assert!(
+            calls[probe].starts_with(&format!("/usr/bin/luna-send {flag} 1 ")),
+            "{calls:?}"
+        );
+        assert!(calls[probe].ends_with(&format!(
+            "luna://com.webos.applicationManager/launch {}",
+            json!({"id":APP})
+        )));
+    }
+}
+
+#[test]
+fn shortcut_cancellation_releases_the_held_key_before_processing_more_input() {
+    use std::sync::atomic::AtomicBool;
+    let f = Fixture::new();
+    let stop = AtomicBool::new(false);
+    let press = remote_event(1, 1, 115, 1);
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[
+            press,
+            remote_event(2, 1, 773, 1),
+            remote_event(3, 1, 114, 1),
+        ],
+    );
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    shortcut::listen_until(
+        &f,
+        shortcut::Shortcut::parse("replace", "home").unwrap(),
+        |_| Ok(()),
+        |notice| {
+            if notice == shortcut::Notice::Launch {
+                stop.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        },
+        &stop,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        f.read("/dev/input/event1"),
+        [press, remote_event(0, 1, 115, 0), remote_event(0, 0, 0, 0)].concat()
+    );
+}
+
+#[test]
+fn shortcut_retries_ir_during_continuous_bluetooth_input() {
+    use std::sync::atomic::AtomicBool;
+    let f = Fixture::new();
+    let stop = AtomicBool::new(false);
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[remote_event(0, 2, 8, 1); 8],
+    );
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    let mut grabs = 0;
+    let result = shortcut::listen_until(
+        &f,
+        shortcut::Shortcut::parse("replace-both", "home").unwrap(),
+        |_| {
+            grabs += 1;
+            // The IR receiver is still busy on the first retry.
+            if grabs == 2 {
+                return Err(std::io::ErrorKind::ResourceBusy.into());
+            }
+            Ok(())
+        },
+        |notice| {
+            match notice {
+                shortcut::Notice::Ready => evdev(&f, 2, "LGE RCU", &[remote_event(1, 1, 773, 1)]),
+                shortcut::Notice::Launch => stop.store(true, Ordering::Relaxed),
+            }
+            Ok(())
+        },
+        &stop,
+        Duration::ZERO,
+    );
+    assert_eq!(grabs, 3);
+    assert!(stop.load(Ordering::Relaxed));
+    result.unwrap();
+}
+
+#[cfg(all(unix, feature = "webos"))]
+#[test]
+fn shortcut_signals_release_forwarded_keys() {
+    // Installing signal handlers and requesting shutdown affect the whole process.
+    const CHILD: &str = "LUMA_SHORTCUT_TEST_SIGNAL";
+    let Ok(signal) = std::env::var(CHILD) else {
+        let _exclusive = PROCESS_SPAWN.write().unwrap();
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "tests::shortcut_signals_release_forwarded_keys"])
+                .env(CHILD, signal.to_string())
+                .status()
+                .unwrap();
+            assert!(status.success(), "signal {signal}: {status}");
+        }
+        return;
+    };
+    let signal = signal.parse::<i32>().unwrap();
+    assert!(matches!(
+        signal,
+        libc::SIGINT | libc::SIGTERM | libc::SIGHUP
+    ));
+    shortcut::install_stop_handlers().unwrap();
+    let f = Fixture::new();
+    let press = remote_event(1, 1, 115, 1);
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[press, remote_event(2, 1, 773, 1)],
+    );
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    shortcut::listen(
+        &f,
+        shortcut::Shortcut::parse("replace", "home").unwrap(),
+        |_| Ok(()),
+        |notice| {
+            if notice == shortcut::Notice::Launch {
+                // SAFETY: this test process installed its handler for the selected signal.
+                assert_eq!(unsafe { libc::raise(signal) }, 0);
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        f.read("/dev/input/event1"),
+        [press, remote_event(0, 1, 115, 0), remote_event(0, 0, 0, 0)].concat()
+    );
+}
+
+#[test]
+fn shortcut_guards_only_a_young_luma_and_never_retries_launch() {
+    for (uptime, first, second, launches) in [
+        ("3.15", "mapper", "mapper", 1),
+        ("3.15", "mapper", "other", 0),
+        ("3.15", APP, APP, 0),
+        ("3.15", "mapper", "", 0),
+        ("4.00", "mapper", "other", 1),
+    ] {
+        let f = Fixture::new();
+        f.put("/etc/starfish-release", b"Rockhopper release 10.3.1");
+        f.put("/proc/uptime", uptime.as_bytes());
+        f.put(
+            "/proc/42/stat",
+            format!("42 (Luma ) test) S {}0 1234", "0 ".repeat(18)).as_bytes(),
+        );
+        f.reply(
+            "running",
+            Ok(json!({"running":[{"id":APP,"processid":"42"}]})),
+        );
+        *f.front.borrow_mut() = second.to_owned();
+        for app in [first, second] {
+            f.reply(
+                "getForegroundAppInfo",
+                if app.is_empty() {
+                    Err("deadline".into())
+                } else {
+                    Ok(json!({"appId":app}))
+                },
+            );
+        }
+        let result = shortcut::launch(&f);
+        assert_eq!(result.is_ok(), !second.is_empty());
+        assert_eq!(
+            f.calls().iter().filter(|s| s.contains("/launch ")).count(),
+            launches
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn shortcut_setting_waits_for_a_short_press_on_the_same_remote() {
+    let f = Fixture::new();
+    evdev(&f, 1, "LGE M-RCU - Builtin [1]", &[]);
+    evdev(
+        &f,
+        0,
+        "LGE M-RCU - Builtin [0]",
+        &[
+            remote_event(0, 1, 398, 0),
+            remote_event(1, 1, 398, 1),
+            remote_event(999, 1, 398, 2),
+            remote_event(1002, 1, 398, 0),
+            remote_event(1003, 1, 398, 1),
+            remote_event(1004, 1, 398, 0),
+            remote_event(1005, 1, 398, 1),
+        ],
+    );
+    let mut launches = 0;
+    let mut key = shortcut::Shortcut::parse("replace-both", "red").unwrap();
+    key.short_only = true;
+    let result = shortcut::listen(
+        &f,
+        key,
+        |_| Ok(()),
+        |event| {
+            if event == shortcut::Notice::Launch {
+                launches += 1
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(
+        result.unwrap_err().kind(),
+        std::io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!(launches, 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn shortcut_setting_refuses_unowned_hooks_and_legacy_readers() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
+    let f = Fixture::new();
+    let select = |s| shortcut_setting::setting(&f, s);
+    f.uid.set(1);
+    assert!(select("blue").is_err());
+    f.uid.set(0);
+    for s in ["back", "red;echo", "", "conflict", "off extra"] {
+        assert!(select(s).is_err());
+    }
+    let hook = "/var/lib/webosbrew/init.d/66-luma-shortcut";
+    f.put(hook, b"foreign");
+    assert_eq!(select("off").unwrap()["button"], "blocked");
+    assert_eq!(f.read(hook), b"foreign");
+    fs::remove_file(f.p(hook)).unwrap();
+    f.put(
+        "/proc/45/cmdline",
+        b"/usr/bin/python3\0/home/root/magic_mapper.py\0",
+    );
+    assert_eq!(select("red").unwrap()["button"], "blocked");
+    assert!(f.calls().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn shortcut_legacy_pause_preserves_native_and_requires_reboot() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let action = |s| {
+        shortcut_setting::setting(&f, s).unwrap()["button"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let startup = "/var/lib/webosbrew/init.d/start_magic_mapper";
+    let input = "/var/lib/webosbrew/init.d/inputhook";
+    let native = "/var/lib/webosbrew/init.d/z-magic-mapper";
+    let boot = "/proc/sys/kernel/random/boot_id";
+    let python=b"#!/bin/bash\n  nohup /usr/bin/python3 -u /home/root/magic_mapper.py > /tmp/magic_mapper.log 2>&1 &\n";
+    let hook = br#"#!/bin/sh
+output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')
+"#;
+    f.put(boot, b"boot-1");
+    assert_eq!(action("diagnose"), "clear");
+    let process = "/proc/123/cmdline";
+    for cmd in [
+        b"vi\0/home/root/magic_mapper.py\0".as_slice(),
+        b"python3\0other.py\0/home/root/magic_mapper.py\0",
+        b"python3\0-c\0managed_mapper.py\0",
+    ] {
+        f.put(process, cmd);
+        assert_eq!(action("diagnose"), "clear");
+    }
+    for cmd in [
+        b"/usr/bin/python3\0-u\0/home/root/magic_mapper.py\0".as_slice(),
+        b"python3\0-u\0managed_mapper.py\0",
+        b"/opt/bin/python3.11\0./managed_mapper.py\0",
+    ] {
+        f.put(process, cmd);
+        assert_eq!(action("diagnose"), "live-python");
+    }
+    assert_eq!(action("status"), "blocked");
+    f.put("/tmp/inputhook", b"");
+    assert_eq!(action("diagnose"), "live-both");
+    fs::remove_file(f.p(process)).unwrap();
+    assert_eq!(action("status"), "blocked");
+    assert_eq!(action("diagnose"), "live-inputhook");
+    fs::remove_file(f.p("/tmp/inputhook")).unwrap();
+    f.put(input, hook);
+    assert_eq!(action("diagnose"), "inputhook");
+    assert_eq!(action("status"), "blocked");
+    f.put(startup, python);
+    fs::set_permissions(f.p(startup), fs::Permissions::from_mode(0o751)).unwrap();
+    f.put(native, b"untouched");
+    assert_eq!(action("diagnose"), "both");
+    assert_eq!(action("pause-inputhook"), "both");
+    assert_eq!(action("pause-python"), "both");
+    assert!(shortcut_setting::setting(&f, "pause").is_err());
+    assert_eq!(f.read(input), hook);
+    assert_eq!(f.read(startup), python);
+    assert_eq!(action("pause-both"), "paused");
+    assert_eq!(action("pause-both"), "paused");
+    assert_eq!(action("diagnose"), "paused");
+    assert_eq!(action("restore"), "inuse");
+    assert_eq!(f.read(native), b"untouched");
+    fs::remove_file(f.p(native)).unwrap();
+    assert_eq!(action("status"), "blocked");
+    f.put(boot, b"boot-2");
+    assert_eq!(action("status"), "off");
+    f.put("/var/lib/webosbrew/luma-shortcut/button", b"red");
+    assert_eq!(action("restore"), "inuse");
+    fs::remove_file(f.p("/var/lib/webosbrew/luma-shortcut/button")).unwrap();
+    assert_eq!(action("diagnose"), "paused");
+    assert!(!f.p(input).exists() && !f.p(startup).exists());
+    f.put(input, b"unrelated");
+    assert_eq!(action("restore"), "blocked");
+    assert_eq!(f.read(input), b"unrelated");
+    assert!(!f.p(startup).exists());
+    fs::remove_file(f.p(input)).unwrap();
+    assert_eq!(action("restore"), "both");
+    assert_eq!(f.read(input), hook);
+    assert_eq!(f.read(startup), python);
+    assert_eq!(
+        fs::metadata(f.p(startup)).unwrap().permissions().mode() & 0o777,
+        0o751
+    );
+    assert!(f.calls().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn shortcut_legacy_refuses_foreign_symlinks_and_modified_backups() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
+    let f = Fixture::new();
+    let action = |s| {
+        shortcut_setting::setting(&f, s).unwrap()["button"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let old = "/var/lib/webosbrew/init.d/70-magic-mapper";
+    let other = "/var/lib/webosbrew/init.d/50-magic-mapper";
+    let data =
+        br#"APP_DIR=/media/developer/apps/usr/palm/applications/com.github.afonsojramos.magicmapper
+/usr/bin/python3 "$APP_DIR/runtime/mapperctl.py" start >/dev/null 2>&1
+"#;
+    f.put("/proc/sys/kernel/random/boot_id", b"now");
+    f.put(old, data);
+    assert_eq!(action("diagnose"), "python");
+    std::os::unix::fs::symlink(f.p(old), f.p(other)).unwrap();
+    assert_eq!(action("pause-python"), "blocked");
+    assert_eq!(f.read(old), data);
+    fs::remove_file(f.p(other)).unwrap();
+    f.put(other, b"echo magic_mapper.py");
+    assert_eq!(action("pause-python"), "blocked");
+    fs::remove_file(f.p(other)).unwrap();
+    assert_eq!(action("pause-python"), "paused");
+    f.put(
+        "/var/lib/webosbrew/luma-shortcut/paused/70-magic-mapper",
+        b"changed",
+    );
+    assert_eq!(action("restore"), "blocked");
+    assert!(!f.p(old).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn shortcut_legacy_distinguishes_python_from_native_at_the_same_path() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
+    let f = Fixture::new();
+    let action = |s| {
+        shortcut_setting::setting(&f, s).unwrap()["button"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let hook = "/var/lib/webosbrew/init.d/z-magic-mapper";
+    let dir = "/media/developer/apps/usr/palm/applications/com.github.afonsojramos.magicmapper";
+    f.put("/proc/sys/kernel/random/boot_id", b"now");
+    let python = format!(
+        r#"#!/bin/sh
+APP_DIR={dir}
+STATE_DIR=/var/lib/webosbrew/magic-mapper
+if [ ! -f "$APP_DIR/runtime/mapperctl.py" ]; then
+  rm -rf "$STATE_DIR"
+  rm -f "$0"
+  exit 0
+fi
+/bin/sh "$APP_DIR/runtime/mapperctl.sh" start >/dev/null 2>&1
+"#
+    );
+    f.put(hook, python.as_bytes());
+    assert_eq!(action("diagnose"), "python");
+    assert_eq!(action("pause-python"), "paused");
+    assert_eq!(action("restore"), "blocked");
+    f.put(&format!("{dir}/runtime/mapperctl.py"), b"managed");
+    f.put(&format!("{dir}/runtime/mapperctl"), b"native");
+    assert_eq!(action("restore"), "blocked");
+    fs::remove_file(f.p(&format!("{dir}/runtime/mapperctl"))).unwrap();
+    assert_eq!(action("restore"), "python");
+    assert_eq!(f.read(hook), python.as_bytes());
+    let lg = "/var/lib/webosbrew/init.d/inputhook";
+    let script = br#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#;
+    f.put(lg, script);
+    assert_eq!(action("pause-both"), "paused");
+    fs::remove_file(f.p(&format!("{dir}/runtime/mapperctl.py"))).unwrap();
+    assert_eq!(action("restore"), "inputhook");
+    assert_eq!(f.read(lg), script);
+    assert!(!f.p(hook).exists());
+    assert_eq!(action("diagnose"), "inputhook");
+    assert_eq!(action("pause-inputhook"), "paused");
+    f.put(&format!("{dir}/runtime/mapperctl.py"), b"managed");
+    assert_eq!(action("restore"), "both");
+    assert_eq!(f.read(hook), python.as_bytes());
+    fs::remove_file(f.p(lg)).unwrap();
+    let native = format!(
+        "APP_DIR={dir}\nexec /bin/sh \"$APP_DIR/runtime/mapperctl.sh\" start >/dev/null 2>&1\n"
+    );
+    f.put(hook, native.as_bytes());
+    assert_eq!(action("pause-python"), "clear");
+    assert_eq!(f.read(hook), native.as_bytes());
+}
+
+#[cfg(unix)]
+#[test]
+fn shortcut_legacy_restores_interrupted_moves_without_diagnostic_writes() {
+    let _no_spawn = PROCESS_SPAWN.read().unwrap();
+    for phase in ["active", "linked", "mixed"] {
+        let f = Fixture::new();
+        let action = |s| {
+            shortcut_setting::setting(&f, s).unwrap()["button"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let src = "/var/lib/webosbrew/init.d";
+        let dst = "/var/lib/webosbrew/luma-shortcut/paused";
+        f.put("/proc/sys/kernel/random/boot_id", b"now");
+        f.put(
+            &format!("{src}/start_magic_mapper"),
+            b"/usr/bin/python3 -u /home/root/magic_mapper.py",
+        );
+        f.put(
+            &format!("{src}/inputhook"),
+            br#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
+        );
+        assert_eq!(action("pause-both"), "paused");
+        let (a, b) = (
+            f.p(&format!("{src}/inputhook")),
+            f.p(&format!("{dst}/inputhook")),
+        );
+        fs::hard_link(&b, &a).unwrap();
+        if phase != "linked" {
+            fs::remove_file(&b).unwrap();
+        }
+        if phase == "active" {
+            fs::rename(
+                f.p(&format!("{dst}/start_magic_mapper")),
+                f.p(&format!("{src}/start_magic_mapper")),
+            )
+            .unwrap();
+        }
+        assert_eq!(action("diagnose"), "paused");
+        assert_eq!(action("status"), "blocked");
+        assert_eq!(b.exists(), phase == "linked");
+        assert!(a.exists());
+        assert_eq!(action("restore"), "both");
+        assert!(!b.exists());
+        assert!(a.exists());
+        assert_eq!(action("diagnose"), "both");
     }
 }

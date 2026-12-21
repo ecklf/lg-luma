@@ -1,5 +1,6 @@
 //! A small GLES2-compatible GPU painter. Rust owns vector glyphs and the draw list;
 //! SDL only supplies the context. No browser, LVGL or Qt runtime.
+use crate::bidi::{is_hebrew, is_rtl, visual_line};
 use crate::{
     font::Font,
     raster::{Size, Viewport},
@@ -66,6 +67,38 @@ impl TextStyle {
     }
 }
 
+/// Identifies what a scene would look like, so an unchanged scene need not be drawn again.
+/// App artwork counts by identity: a changed icon is a new shared image.
+pub fn fingerprint(commands: &[Draw]) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for command in commands {
+        let text = match command {
+            Draw::Glass(rect, radius, color) => format!("g{rect:?}{radius}{color:?}"),
+            Draw::Shape(rect, radius, blur, color) => format!("s{rect:?}{radius}{blur}{color:?}"),
+            Draw::RoundedGradient(rect, radius, top, bottom) => {
+                format!("r{rect:?}{radius}{top:?}{bottom:?}")
+            }
+            Draw::Shadow(rect, radius, blur, color) => format!("h{rect:?}{radius}{blur}{color:?}"),
+            Draw::Text(text, rect, style, color, centered) => {
+                format!("t{text}{rect:?}{style:?}{color:?}{centered}")
+            }
+            Draw::Image(path, rect, radius, contain) => format!("i{path}{rect:?}{radius}{contain}"),
+            Draw::TintedImage(path, rect, radius, contain, tint) => {
+                format!("n{path}{rect:?}{radius}{contain}{tint:?}")
+            }
+            Draw::AppImage(image, rect, radius, tint) => {
+                format!("a{:p}{rect:?}{radius}{tint:?}", Arc::as_ptr(image))
+            }
+            Draw::Clip(clip) => format!("c{clip:?}"),
+            Draw::EdgeFade(fade) => format!("e{fade:?}"),
+            Draw::Perspective(p) => format!("p{p:?}"),
+        };
+        hasher.write(text.as_bytes());
+    }
+    hasher.finish()
+}
+
 #[derive(Clone)]
 pub enum Draw {
     /// Shared, downsampled wallpaper backdrop; text/artwork remain separate sharp draws.
@@ -80,6 +113,7 @@ pub enum Draw {
     AppImage(Arc<crate::app_artwork::Artwork>, Rect, f32, Color),
     Clip(Option<Rect>),
     EdgeFade(Option<[f32; 4]>),
+    Perspective([f32; 3]),
 }
 
 struct Texture {
@@ -161,7 +195,6 @@ pub struct RenderStats {
     pub vector_meshes: usize,
     pub vector_bytes: usize,
     pub vector_triangles: usize,
-    pub high_resolution_wallpaper: bool,
     pub draw_calls: usize,
     pub cpu_submission_ms: f64,
     /// Share of the drawable redrawn in the last frame (1 without partial redraw).
@@ -198,7 +231,6 @@ impl RenderStats {
             vector_meshes: 0,
             vector_bytes: 0,
             vector_triangles: 0,
-            high_resolution_wallpaper: false,
             draw_calls: 0,
             cpu_submission_ms: 0.,
             redrawn_fraction: 1.,
@@ -230,6 +262,7 @@ enum BatchKind {
 }
 
 struct Batch {
+    perspective: [f32; 3],
     kind: BatchKind,
     clip: Option<Rect>,
     fade: Option<[f32; 4]>,
@@ -289,6 +322,25 @@ unsafe fn uniform_location(program: GLuint, name: *const std::ffi::c_char) -> GL
             .entry((program, name as usize))
             .or_insert_with(|| unsafe { gl::GetUniformLocation(program, name) })
     })
+}
+
+// The paint vertex layout is shared by the VAO, startup pass and GLES fallback.
+unsafe fn bind_paint_attributes() {
+    unsafe {
+        let mut offset = 0;
+        for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
+            gl::EnableVertexAttribArray(index as u32);
+            gl::VertexAttribPointer(
+                index as u32,
+                size,
+                gl::FLOAT,
+                gl::FALSE,
+                56,
+                (offset * size_of::<f32>()) as *const _,
+            );
+            offset += size as usize;
+        }
+    }
 }
 
 fn full_screen(rect: &Rect) -> bool {
@@ -381,6 +433,7 @@ fn profile_skip(command: &Draw) -> bool {
         Draw::Shadow(..) => "shadow",
         Draw::Text(..) => "text",
         Draw::Clip(_) | Draw::EdgeFade(_) => return false,
+        Draw::Perspective(_) => return false,
     };
     skip.iter().any(|entry| entry == kind || entry == "all")
 }
@@ -498,6 +551,7 @@ impl PaintPrograms {
 }
 
 pub struct Renderer {
+    pub transparent: bool,
     /// Bakes resting glass interiors for the current backdrop (glass-bake.frag), or 0.
     glass_bake_program: GLuint,
     /// The baked interior and the (backdrop texture, drawable size, viewport) it was made for.
@@ -531,9 +585,9 @@ pub struct Renderer {
     pending_shadows: Vec<(Rect, f32, f32)>,
     preparing_shadow: bool,
     vectors: HashMap<String, Option<vector::Mesh>>,
-    artwork_variants: HashMap<String, String>,
     vertices: Vec<f32>,
     batches: Vec<Batch>,
+    perspective: [f32; 3],
     clip: Option<Rect>,
     fade: Option<[f32; 4]>,
     frame: u64,
@@ -542,8 +596,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(font: &Path, gles: bool, text_embolden: f32) -> Result<Self, String> {
-        let directory = font.parent().ok_or("Invalid font path")?;
+    pub fn new(directory: &Path, gles: bool, text_embolden: f32) -> Result<Self, String> {
         let mut fonts = HashMap::new();
         // Open only the common face. Metrics and outlines stay lazy even when
         // the much larger CJK fallback is needed later.
@@ -582,6 +635,7 @@ impl Renderer {
             "#version 150\n#define attribute in\n#define varying out\n#define PAINT_PRECISION\n"
                 .into()
         };
+        let vertex_prefix = vertex_prefix + include_str!("shaders/perspective.glsl");
         let fragment_prefix = if gles {
             format!(
                 "#version 100\nprecision {qualifier} float;\n#define PAINT_PRECISION {qualifier}\n"
@@ -695,19 +749,7 @@ impl Renderer {
                 gl::GenVertexArrays(1, &mut paint_array);
                 gl::BindVertexArray(paint_array);
                 gl::BindBuffer(gl::ARRAY_BUFFER, buffer);
-                let mut offset = 0;
-                for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
-                    gl::EnableVertexAttribArray(index as u32);
-                    gl::VertexAttribPointer(
-                        index as u32,
-                        size,
-                        gl::FLOAT,
-                        gl::FALSE,
-                        56,
-                        (offset * size_of::<f32>()) as *const _,
-                    );
-                    offset += size as usize;
-                }
+                bind_paint_attributes();
                 gl::BindVertexArray(vao);
             }
             gl::Enable(gl::BLEND);
@@ -724,6 +766,7 @@ impl Renderer {
         }
         let white = texture(1, 1, &[255; 4]);
         Ok(Self {
+            transparent: false,
             program,
             glass_bake_program,
             glass_interior: None,
@@ -750,9 +793,9 @@ impl Renderer {
             pending_shadows: Vec::new(),
             preparing_shadow: false,
             vectors: HashMap::new(),
-            artwork_variants: HashMap::new(),
             vertices: Vec::with_capacity(65536),
             batches: Vec::new(),
+            perspective: [0.; 3],
             clip: None,
             fade: None,
             frame: 0,
@@ -1024,7 +1067,11 @@ impl Renderer {
     /// The interior of an app face or image that completely covers earlier draws.
     fn opaque_cover(&self, next: Option<&Draw>) -> Option<Rect> {
         let (rect, radius) = match next? {
-            Draw::AppImage(_, rect, radius, tint) if tint[3] >= 1. => (*rect, *radius),
+            Draw::AppImage(image, rect, radius, tint)
+                if tint[3] >= 1. && !image.key.starts_with("widget-image:") =>
+            {
+                (*rect, *radius)
+            }
             Draw::Image(path, rect, radius, false)
             | Draw::TintedImage(path, rect, radius, false, [_, _, _, 1.])
                 if !path.ends_with(".lvec")
@@ -1204,19 +1251,7 @@ impl Renderer {
                     quad.as_ptr().cast(),
                     gl::STATIC_DRAW,
                 );
-                let mut offset = 0;
-                for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
-                    gl::EnableVertexAttribArray(index as u32);
-                    gl::VertexAttribPointer(
-                        index as u32,
-                        size,
-                        gl::FLOAT,
-                        gl::FALSE,
-                        56,
-                        (offset * size_of::<f32>()) as *const _,
-                    );
-                    offset += size as usize;
-                }
+                bind_paint_attributes();
                 gl::DrawArrays(gl::TRIANGLES, 0, 6);
                 gl::DeleteBuffers(1, &buffer);
                 gl::Enable(gl::BLEND);
@@ -1420,6 +1455,7 @@ impl Renderer {
                 (Some(a), Some(b)) => a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h,
                 _ => false,
             };
+            let same_clip = same_clip && self.perspective == batch.perspective;
             if same_clip
                 && batch.fade == self.fade
                 && let BatchKind::Paint {
@@ -1440,6 +1476,7 @@ impl Renderer {
             }
         }
         self.batches.push(Batch {
+            perspective: self.perspective,
             kind: BatchKind::Paint {
                 texture,
                 start,
@@ -1592,30 +1629,36 @@ impl Renderer {
         let font_id = style.weight + if style.size >= 32. { 1000 } else { 0 };
         let cjk_id = if style.weight >= 500 { 2500 } else { 2400 };
         let hangul_id = cjk_id + 1000;
+        let hebrew_id = cjk_id + 2000;
         if !self.ensure_font(font_id) {
             self.stats.glyph_failures += text.chars().count();
             return;
         }
-        let (mut needs_cjk, mut needs_hangul) = (false, false);
+        let (mut needs_cjk, mut needs_hangul, mut needs_hebrew) = (false, false, false);
         for c in text.chars() {
             if !c.is_ascii_control() && self.fonts[&font_id].lookup_glyph_index(c) == 0 {
                 if is_hangul(c) {
                     needs_hangul = true;
+                } else if is_hebrew(c) {
+                    needs_hebrew = true;
                 } else {
                     needs_cjk = true;
                 }
             }
         }
-        // Each fallback loads only when a run needs it, so Korean text never
-        // pulls in the larger Chinese font and vice versa.
+        // Each fallback loads only when a run needs it, so Korean or Hebrew
+        // text never pulls in the larger Chinese font and vice versa.
         let cjk_ready = needs_cjk && self.ensure_font(cjk_id);
         let hangul_ready = needs_hangul && self.ensure_font(hangul_id);
+        let hebrew_ready = needs_hebrew && self.ensure_font(hebrew_id);
         let fonts = &self.fonts;
         let choose_font = |c: char| {
             if fonts[&font_id].lookup_glyph_index(c) != 0 {
                 font_id
             } else if is_hangul(c) {
                 if hangul_ready { hangul_id } else { font_id }
+            } else if is_hebrew(c) {
+                if hebrew_ready { hebrew_id } else { font_id }
             } else if cjk_ready {
                 cjk_id
             } else {
@@ -1665,6 +1708,13 @@ impl Renderer {
         }
         if !line.is_empty() {
             lines.push(line.trim_end().into());
+        }
+        // Hebrew wraps in logical order, then each line is drawn in visual
+        // order. Alignment follows the layout (see Scene::mirror), not the text.
+        if is_rtl(text) {
+            for line in &mut lines {
+                *line = visual_line(line);
+            }
         }
         let mut placed = Vec::new();
         for (index, line) in lines.iter().enumerate() {
@@ -1793,6 +1843,7 @@ impl Renderer {
         if let Some(mesh) = &run.mesh {
             self.stats.text_triangles += mesh.vertices as usize / 3;
             self.batches.push(Batch {
+                perspective: self.perspective,
                 kind: BatchKind::Text { key, origin, tint },
                 clip: self.clip,
                 fade: self.fade,
@@ -1817,54 +1868,24 @@ impl Renderer {
             self.vector_image(path, rect, contain, tint);
             return;
         }
-        let path = if self.stats.viewport.scale > 1.
-            && self.info.max_texture_size >= 3840
-            && Path::new(path)
-                .parent()
-                .and_then(Path::file_name)
-                .is_some_and(|p| p == "wallpapers")
-        {
-            self.artwork_variants
-                .entry(path.into())
-                .or_insert_with(|| {
-                    let original = Path::new(path);
-                    let variant = original.with_file_name(format!(
-                        "{}@2x.jpg",
-                        original.file_stem().unwrap_or_default().to_string_lossy()
-                    ));
-                    if variant.is_file() {
-                        variant.to_string_lossy().into_owned()
-                    } else {
-                        path.into()
-                    }
-                })
-                .clone()
-        } else {
-            path.into()
-        };
-        if path.ends_with("@2x.jpg") {
-            self.stats.high_resolution_wallpaper = true;
-        }
         let frame = self.frame;
-        let started = Instant::now();
-        let loaded = !self.textures.contains_key(&path);
-        let entry = self.textures.entry(path.clone()).or_insert_with(|| {
-            let decoded = match crate::preload::take(&path) {
+        if !self.textures.contains_key(path) {
+            let started = Instant::now();
+            let decoded = match crate::preload::take(path) {
                 Some(Some(image)) => Ok(image),
-                Some(None) | None => image::open(&path).map(image::DynamicImage::into_rgba8),
+                Some(None) | None => image::open(path).map(image::DynamicImage::into_rgba8),
             };
-            match decoded {
+            let image = match decoded {
                 Ok(image) => Some(texture(image.width(), image.height(), image.as_raw())),
                 Err(error) => {
                     eprintln!("Artwork {path}: {error}");
                     None
                 }
-            }
-        });
-        if loaded {
+            };
+            self.textures.insert(path.to_owned(), image);
             self.stats.image_load_ms += started.elapsed().as_secs_f64() * 1000.;
         }
-        let Some(texture) = entry else {
+        let Some(Some(texture)) = self.textures.get_mut(path) else {
             self.stats.missing_images += 1;
             return;
         };
@@ -1962,12 +1983,19 @@ impl Renderer {
         }
         self.stats.vector_triangles += mesh.vertices as usize / 3;
         self.batches.push(Batch {
+            perspective: self.perspective,
             kind: BatchKind::Vector {
                 path: path.into(),
                 rect,
                 tint,
             },
-            clip: Some(clip),
+            clip: {
+                if self.perspective[2] != 0. {
+                    self.clip
+                } else {
+                    Some(clip)
+                }
+            },
             fade: self.fade,
         });
     }
@@ -1993,6 +2021,10 @@ impl Renderer {
         tint: Color,
     ) {
         self.prepare_app_image(image);
+        if image.key.starts_with("widget-image:") {
+            self.image(&image.key, rect, radius, true, tint);
+            return;
+        }
         let Some(Some(texture)) = self.textures.get_mut(&image.key) else {
             return;
         };
@@ -2065,6 +2097,9 @@ impl Renderer {
         self.build(commands, width, height, None);
         self.vertices.clear();
         self.batches.clear();
+        {
+            self.perspective = [0.; 3];
+        }
         self.stats = stats;
     }
 
@@ -2270,6 +2305,7 @@ impl Renderer {
                 }
                 Draw::Clip(clip) => self.clip = *clip,
                 Draw::EdgeFade(fade) => self.fade = *fade,
+                Draw::Perspective(p) => self.perspective = *p,
             }
         }
     }
@@ -2367,6 +2403,9 @@ impl Renderer {
             gl::Viewport(0, 0, width as i32, height as i32);
             scissor(damage);
             gl::ClearColor(0.04, 0.04, 0.05, 1.);
+            if self.transparent {
+                gl::ClearColor(0., 0., 0., 0.);
+            }
             gl::Clear(gl::COLOR_BUFFER_BIT);
             gl::Viewport(vx, vy, vw, vh);
             if self.vao != 0 {
@@ -2425,7 +2464,23 @@ impl Renderer {
             let mut bound_texture = 0;
             // u_app of the paint program (it keeps its value across program switches).
             let mut app_uniform: Option<bool> = None;
+            let mut perspective = None;
             for batch in &self.batches {
+                if perspective != Some(batch.perspective) {
+                    let [x, y, k] = batch.perspective;
+                    for program in [self.program, self.vector_program, self.text_program] {
+                        gl::UseProgram(program);
+                        gl::Uniform3f(
+                            uniform_location(program, c"u_perspective".as_ptr()),
+                            x,
+                            y,
+                            k,
+                        );
+                    }
+                    perspective = Some(batch.perspective);
+                    paint_bound = false;
+                    mesh_state.program = 0;
+                }
                 if self.applied_fade != batch.fade {
                     // The same cheap alpha mask applies to shapes, textures,
                     // icons and text; the unmasked wallpaper remains beneath.
@@ -2476,7 +2531,14 @@ impl Renderer {
                         let program = self
                             .paint_programs
                             .as_ref()
-                            .filter(|_| batch.fade.is_none())
+                            .filter(|_| {
+                                // Tilted cards use the main paint program, which
+                                // receives the same projection as text and vectors.
+                                if batch.perspective[2] != 0. {
+                                    return false;
+                                }
+                                batch.fade.is_none()
+                            })
                             .map_or(self.program, |programs| {
                                 let selected = programs.select(
                                     &self.vertices[start * 14..(start + count) * 14],
@@ -2517,19 +2579,7 @@ impl Renderer {
                         if !paint_bound {
                             mesh_state.program = 0;
                             gl::BindBuffer(gl::ARRAY_BUFFER, self.buffer);
-                            let mut offset = 0;
-                            for (index, size) in [2, 2, 4, 4, 2].into_iter().enumerate() {
-                                gl::EnableVertexAttribArray(index as u32);
-                                gl::VertexAttribPointer(
-                                    index as u32,
-                                    size,
-                                    gl::FLOAT,
-                                    gl::FALSE,
-                                    56,
-                                    (offset * size_of::<f32>()) as *const _,
-                                );
-                                offset += size as usize;
-                            }
+                            bind_paint_attributes();
                             paint_bound = true;
                         }
                         if bound_texture != *texture {
@@ -2739,6 +2789,12 @@ impl Renderer {
     }
 
     pub fn screenshot(&self, path: &Path, width: u32, height: u32) -> Result<(), String> {
+        self.read_image(width, height)?
+            .save(path)
+            .map_err(|e| e.to_string())
+    }
+
+    fn read_image(&self, width: u32, height: u32) -> Result<image::RgbaImage, String> {
         let mut pixels = vec![0; width as usize * height as usize * 4];
         unsafe {
             gl::ReadPixels(
@@ -2754,16 +2810,40 @@ impl Renderer {
         let mut image = image::RgbaImage::from_raw(width, height, pixels)
             .ok_or("Invalid framebuffer dimensions")?;
         image::imageops::flip_vertical_in_place(&mut image);
-        image.save(path).map_err(|e| e.to_string())
+        Ok(image)
     }
 
     /// Capture the authored TV surface, independent of desktop HiDPI/window limits.
-    pub fn capture(
+    pub fn capture(&mut self, commands: &[Draw], path: &Path) -> Result<RenderStats, String> {
+        let size = Size::HD;
+        self.offscreen(commands, size, |renderer| {
+            renderer.screenshot(path, size.width, size.height)
+        })
+        .map(|((), stats)| stats)
+    }
+
+    /// The scene's pixels, upright, for the companion page's app tiles and live preview. Encoding happens
+    /// elsewhere so the SDL thread only pays for drawing and reading back.
+    pub fn capture_rgba(
         &mut self,
         commands: &[Draw],
-        path: &Path,
         size: Size,
-    ) -> Result<RenderStats, String> {
+    ) -> Result<image::RgbaImage, String> {
+        let stats = self.stats.clone();
+        let result = self.offscreen(commands, size, |renderer| {
+            renderer.read_image(size.width, size.height)
+        });
+        // A capture must not replace the statistics of the frames the TV shows.
+        self.stats = stats;
+        result.map(|(image, _)| image)
+    }
+
+    fn offscreen<T>(
+        &mut self,
+        commands: &[Draw],
+        size: Size,
+        read: impl FnOnce(&Self) -> Result<T, String>,
+    ) -> Result<(T, RenderStats), String> {
         if size.width > self.info.max_texture_size
             || size.height > self.info.max_texture_size
             || size.width > self.info.max_viewport[0] as u32
@@ -2794,12 +2874,12 @@ impl Renderer {
         }
         self.render(commands, size.width, size.height, None);
         let stats = self.stats.clone();
-        let result = self.screenshot(path, size.width, size.height);
+        let result = read(self);
         unsafe {
             gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
             gl::DeleteFramebuffers(1, &framebuffer);
         }
-        result.map(|_| stats)
+        result.map(|value| (value, stats))
     }
 
     /// Verification aid (LUMA_DAMAGE_VERIFY=1): compares the window's back buffer after a
@@ -2905,10 +2985,12 @@ fn is_hangul(c: char) -> bool {
 }
 
 fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
-    let name = if id >= 3000 {
-        format!("font-kr-{}.ttf", id - 3000)
+    let name = if id >= 4000 {
+        format!("font-he-{}.ttf", id - 4000)
+    } else if id >= 3000 {
+        format!("font-kr-{}.ttf.zst", id - 3000)
     } else if id >= 2000 {
-        format!("font-cjk-{}.ttf", id - 2000)
+        format!("font-cjk-{}.ttf.zst", id - 2000)
     } else if id >= 1000 {
         format!("font-display-{}.ttf", id - 1000)
     } else {
@@ -2918,6 +3000,19 @@ fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
     let started = Instant::now();
     let bytes = std::fs::read(&path)
         .map_err(|e| format!("Font {}: {e}. Regenerate native assets.", path.display()))?;
+    let bytes = if name.ends_with(".zst") {
+        let size = zstd_safe::get_frame_content_size(&bytes)
+            .ok()
+            .flatten()
+            .filter(|n| (1..=16 * 1024 * 1024).contains(n))
+            .ok_or_else(|| format!("Invalid font size: {name}"))?;
+        let mut face = Vec::with_capacity(size as usize);
+        zstd_safe::decompress(&mut face, &bytes)
+            .map_err(|e| format!("Font {name}: {}", zstd_safe::get_error_name(e)))?;
+        face
+    } else {
+        bytes
+    };
     let font = Font::from_bytes(bytes).map_err(|e| format!("Font {}: {e}", path.display()))?;
     if cfg!(feature = "webos") {
         eprintln!(

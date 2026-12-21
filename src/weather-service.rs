@@ -110,20 +110,116 @@ impl Client {
             ],
         )?)
     }
-    pub fn forecast(&self, location: &Location) -> Result<Reading, String> {
+    fn forecast(&self, location: &Location, extended: bool) -> Result<(Reading, Value), String> {
         let latitude = location.latitude.to_string();
         let longitude = location.longitude.to_string();
-        parse_reading(&self.request(
-            &self.forecast,
-            &[
-                ("latitude", &latitude),
-                ("longitude", &longitude),
-                ("current", "temperature_2m,is_day,weather_code"),
-                ("temperature_unit", "celsius"),
-                ("timezone", "auto"),
-            ],
-        )?)
+        let query = forecast_query(&latitude, &longitude, extended);
+        parse_forecast(&self.request(&self.forecast, &query)?, extended)
     }
+}
+
+// Native and mirrored forecasts always request the same fields in the same units.
+pub(crate) fn forecast_query<'a>(
+    latitude: &'a str,
+    longitude: &'a str,
+    extended: bool,
+) -> Vec<(&'static str, &'a str)> {
+    let current = if extended {
+        "temperature_2m,is_day,weather_code,relative_humidity_2m,wind_speed_10m,uv_index"
+    } else {
+        "temperature_2m,is_day,weather_code"
+    };
+    let mut query = vec![
+        ("latitude", latitude),
+        ("longitude", longitude),
+        ("current", current),
+        ("temperature_unit", "celsius"),
+        ("timezone", "auto"),
+    ];
+    if extended {
+        query.extend([
+            ("daily", "weather_code,temperature_2m_min,temperature_2m_max,precipitation_sum,sunrise,sunset,uv_index_max"),
+            ("hourly", "temperature_2m,weather_code,precipitation,precipitation_probability,relative_humidity_2m,wind_speed_10m,uv_index"),
+            ("minutely_15", "precipitation"),
+            ("forecast_days", "4"),
+            ("forecast_hours", "24"),
+            ("forecast_minutely_15", "12"),
+        ]);
+    }
+    query
+}
+
+pub(crate) fn parse_forecast(raw: &Value, extended: bool) -> Result<(Reading, Value), String> {
+    Ok((
+        parse_reading(raw)?,
+        if extended { details(raw) } else { Value::Null },
+    ))
+}
+
+// Keep optional fields independent: a malformed interval must not discard current conditions.
+fn details(raw: &Value) -> Value {
+    use serde_json::json;
+    let mut result = json!({});
+    for (group, limit) in [
+        ("current", 1),
+        ("daily", 4),
+        ("hourly", 24),
+        ("minutely_15", 12),
+    ] {
+        let input = &raw[group];
+        let mut rows = vec![];
+        for i in 0..limit {
+            let get = |key: &str| {
+                if group == "current" {
+                    &input[key]
+                } else {
+                    &input[key][i]
+                }
+            };
+            let timestamp = |key: &str| {
+                get(key).as_str().filter(|s| {
+                    matches!(s.len(), 10 | 16)
+                        && s.bytes()
+                            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b':' | b'T'))
+                })
+            };
+            let mut row = json!({});
+            if let Some(time) = timestamp("time") {
+                row["time"] = json!(time);
+            } else if group != "current" {
+                continue;
+            }
+            for key in ["sunrise", "sunset"] {
+                if let Some(value) = timestamp(key) {
+                    row[key] = json!(value);
+                }
+            }
+            for (key, min, max) in [
+                ("temperature_2m", -100., 70.),
+                ("temperature_2m_min", -100., 70.),
+                ("temperature_2m_max", -100., 70.),
+                ("weather_code", 0., 99.),
+                ("precipitation", 0., 2000.),
+                ("precipitation_sum", 0., 4000.),
+                ("precipitation_probability", 0., 100.),
+                ("relative_humidity_2m", 0., 100.),
+                ("wind_speed_10m", 0., 600.),
+                ("uv_index", 0., 50.),
+                ("uv_index_max", 0., 50.),
+            ] {
+                if let Some(n) = get(key).as_f64().filter(|n| (min..=max).contains(n)) {
+                    row[key] = json!(n);
+                }
+            }
+            rows.push(row);
+        }
+        result[group] = if group == "current" {
+            rows.pop().unwrap()
+        } else {
+            Value::Array(rows)
+        };
+    }
+    result
 }
 
 pub enum Response {
@@ -134,7 +230,7 @@ pub enum Response {
     Forecast {
         id: u64,
         key: String,
-        result: Result<Reading, String>,
+        result: Result<(Reading, Value), String>,
     },
 }
 #[derive(Default)]
@@ -192,12 +288,15 @@ impl Service {
                         pending.job.take().unwrap()
                     };
                     let id = match &job {
-                        Command::Search { id, .. } | Command::Forecast { id, .. } => *id,
+                        Command::Search { id, .. }
+                        | Command::Forecast { id, .. }
+                        | Command::Extended { id, .. } => *id,
                         _ => continue,
                     };
                     if worker.generation.load(Ordering::SeqCst) != id {
                         continue;
                     }
+                    let extended = matches!(job, Command::Extended { .. });
                     let response = match job {
                         Command::Search {
                             id,
@@ -207,11 +306,13 @@ impl Service {
                             id,
                             result: client.search(&query, language),
                         },
-                        Command::Forecast { id, location } => Response::Forecast {
-                            id,
-                            key: location.key(),
-                            result: client.forecast(&location),
-                        },
+                        Command::Forecast { id, location } | Command::Extended { id, location } => {
+                            Response::Forecast {
+                                id,
+                                key: location.key(),
+                                result: client.forecast(&location, extended),
+                            }
+                        }
                         _ => continue,
                     };
                     if worker.generation.load(Ordering::SeqCst) == id
@@ -265,7 +366,9 @@ impl Service {
     pub fn send(&self, command: Command) {
         match command {
             job @ Command::Search { id, .. } => self.search.submit(id, job),
-            job @ Command::Forecast { id, .. } => self.forecast.submit(id, job),
+            job @ (Command::Forecast { id, .. } | Command::Extended { id, .. }) => {
+                self.forecast.submit(id, job)
+            }
             Command::Persist(cache) => {
                 if let Some(sender) = &self.cache {
                     let _ = sender.send((None, Some(cache)));
@@ -316,6 +419,20 @@ pub(crate) fn save_cache(path: &Path, cache: &Cache) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_forecast_data_is_bounded_and_tolerates_missing_values() {
+        let value = details(&serde_json::json!({
+            "current":{"relative_humidity_2m":101,"uv_index":4},
+            "daily":{"time":["2026-12-19"],"sunset":["2026-12-19T16:58"]},
+            "minutely_15":{"time":vec!["2026-12-19T15:00";40],"precipitation":[0.5,-1]}
+        }));
+        assert_eq!(value["current"]["uv_index"], 4.);
+        assert!(value["current"]["relative_humidity_2m"].is_null());
+        assert_eq!(value["daily"][0]["sunset"], "2026-12-19T16:58");
+        assert_eq!(value["minutely_15"].as_array().unwrap().len(), 12);
+        assert!(value["minutely_15"][1]["precipitation"].is_null());
+    }
+
     #[test]
     fn mock_origins_are_loopback_only_and_never_follow_redirects() {
         assert!(Client::new(Some("http://127.0.0.1:1234")).is_ok());

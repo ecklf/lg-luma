@@ -9,7 +9,8 @@ scripts in `tests/`. There is no React/JSX/browser application. Read `developmen
 
 Use pnpm, Oxlint and Oxfmt for build tools; Cargo/rustfmt/Clippy for Rust. `nix develop` supplies
 pinned Rust 1.93, ARMv7 std, Node 24, pnpm 10.34.5, SDL2, woff2 and Python/fontTools. The webOS
-SDK is separate: `pnpm sdk`, then set `WEBOS_NDK` to `.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot`.
+SDK is separate: run `pnpm sdk` once. Nix and the ARM build detect it automatically unless
+`WEBOS_NDK` points to a custom SDK.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -63,11 +64,17 @@ remote focus/reordering reveals the whole selected card. Apps Up/Down follows si
 indices, including offscreen rows, so headers cannot steal mid-grid navigation. Back restores
 setting subpage parents and supports SDL-webOS Back. OK finishes move mode without launching.
 
+When adding or changing settings, implement the corresponding controls in the paired-device
+web UI in the same change, including new settings categories such as Control Center. Update
+the companion settings API, validation, translations and web controls together; do not treat
+TV-only implementation as complete. Preserve intentional privacy/security exclusions (such as
+pairing codes, device credentials and Guest Wi-Fi secrets) and document any TV-only exceptions.
+
 Vector icon/logo assets are standalone SVGs compiled to `.lvec` at build time. Font outlines
 are tessellated only as needed; text runs use bounded GPU caches, lazy CJK and no glyph bitmap
 atlas. Text AA prefers MSAA of intact outlines, with a narrow fringe fallback; keep physical
-origin/baseline snapping and logical 1920×1080 layout. `--resolution 4k` is experimental, not a
-shipping-default claim. Profiles count presentations; ordinary `--frames` is event-loop iterations.
+origin/baseline snapping and logical 1920×1080 layout. Screenshots use a fixed 1920×1080 target.
+Profiles count presentations; ordinary `--frames` is event-loop iterations.
 
 Weather uses ureq/rustls, fixed Open-Meteo origins, bounded replies/timeouts, no proxy/redirects,
 separate workers/cache and generation IDs. Cache Celsius and convert units without replacing it.
@@ -106,7 +113,9 @@ mocked desktop rendering, SDK setup, ARM cross-build, actual IPK verification/ch
 artifacts and guarded publication. Keep existing published-version/draft/tag-commit checks.
 `.github/workflows/changeset-status.yml` maintains an informational changeset status comment on
 PRs, including forks, with semantic-version guidance for code changes. It skips the generated
-version PR. Its `pull_request_target` jobs must not install dependencies or run code from the PR.
+version PR. Keep `changeset-status.yml` and `pr-test-ipk.yml` read-only. Only the default-branch
+`pr-comments.yml` workflow writes comments. Its `workflow_run` job must never check out PR code,
+download artifacts or post PR-supplied Markdown.
 `.github/workflows/release-pr.yml` maintains the Changesets version PR and dispatches its CI
 checks with the built-in token. Only a merged `changeset-release/main` PR with a version increase
 can publish after the main-branch CI build passes. Ordinary PRs, other merges and manual CI runs

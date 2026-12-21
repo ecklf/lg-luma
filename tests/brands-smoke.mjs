@@ -49,7 +49,6 @@ try {
       JSON.stringify({
         reduced_motion: true,
         show_weather: false,
-        show_app_names: true,
         favorites: [app.id],
       }),
     );
@@ -57,13 +56,11 @@ try {
       '--preferences',
       preferences,
       '--script',
-      'settings,down,enter',
+      'settings,down,down,enter',
       '--frames',
       '18',
       '--screenshot',
       screenshot,
-      '--capture-scale',
-      '1',
       '--dump-state',
       dump,
       '--diagnostics',

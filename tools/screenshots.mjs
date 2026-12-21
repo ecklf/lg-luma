@@ -9,8 +9,8 @@ const scratch = path.join(root, '.build');
 await fs.mkdir(docs, { recursive: true });
 await fs.mkdir(scratch, { recursive: true });
 
-function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', timeout: 120000 });
+function run(command, args, env = process.env) {
+  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', timeout: 120000, env });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} exited with status ${result.status}`);
 }
@@ -23,8 +23,7 @@ const preferences = path.join(temporary, 'preferences.json');
 const configuration = {
   language: 'en',
   background: 'midnight',
-  hour_24: false,
-  show_home_names: false,
+  clock_hour_24: false,
   show_weather: true,
   weather_location: {
     name: 'Vienna',
@@ -59,8 +58,37 @@ const weatherConfiguration = (name) => ({
     ? { weather_position: { column: 0, row: 1 } }
     : {}),
 });
-const widgetsPage = 'settings,down,down,down,down,right';
+const widgetsPage = 'settings,down,down,down,down,down,right';
+const updateRow = 'settings,down,down,down,down,down,down,down,right';
 const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
+const webPage = 'settings,down,right,enter';
+const remotePage = 'settings,down,down,down,down,down,down,right';
+const remotePreviews = process.argv.includes('--remote');
+const remoteRunning = `${remotePage},enter,button:back,up,up`;
+const remoteCaptures = [
+  ['remote-setup', remotePage],
+  ['remote-existing', remotePage, 'native'],
+  ['remote-running', remoteRunning],
+  ['remote-settings', `${remoteRunning},down,down,down,down,right`],
+  ['remote-listening', `${remotePage},enter`],
+  ['remote-override', `${remotePage},enter,button:blue`],
+  ['remote-inactive', remotePage, 'inactive'],
+  ['remote-restart', remotePage, 'live-inputhook'],
+  ['remote-blocked', remotePage, 'blocked'],
+];
+const webPreviews = process.argv.includes('--web');
+const controlCenterPreviews = process.argv.includes('--control-center');
+const controlCenterPage = 'settings,down,right';
+const controlCenterCaptures = [
+  ['control-center', controlCenterPage],
+  ['control-center-menu', 'home,up,right,right,enter'],
+  ['guest-wifi-settings', `${controlCenterPage},down,enter`],
+  ['guest-wifi', 'home,up,right,right,enter,down,left,enter'],
+];
+const webCaptures = [
+  ['web-devices', webPage],
+  ['web-pairing', `${webPage},enter,await-web-pairing`],
+];
 const captures = weatherIconPreviews
   ? [
       ['weather-icon-picker', `${weatherPage},down,down,enter,up,enter`],
@@ -76,10 +104,7 @@ const captures = weatherIconPreviews
       ['weather-style-no-icon', 'home'],
       ['weather-style-picker', `${weatherPage},down,down,enter`],
       ['weather-setup', 'home,up,down'],
-      [
-        'attributions',
-        'settings,down,down,down,down,down,right,down,down,down,down,down,down,enter',
-      ],
+      ['attributions', `${updateRow},down,down,down,down,down,down,down,down,enter`],
     ]
   : widgetPreviews
     ? [
@@ -89,7 +114,7 @@ const captures = weatherIconPreviews
         ['home-widget-actions', `${widgetsPage},down,enter`],
         ['home-widget-add', `${widgetsPage},enter`],
         ['home-widget-shortcuts', `${widgetsPage},left,left,enter`],
-        ['input-settings', 'settings,down,down,right'],
+        ['input-settings', 'settings,down,down,down,right'],
       ]
     : weatherPreviews
       ? [
@@ -104,8 +129,8 @@ const captures = weatherIconPreviews
         ]
       : sortingPreviews
         ? [
-            ['app-sorting-general', 'settings,right,down,down'],
-            ['app-sorting-picker', 'settings,right,down,down,enter'],
+            ['app-sorting-general', 'settings,right,down,down,down,enter,down'],
+            ['app-sorting-picker', 'settings,right,down,down,down,enter,down,enter'],
             ['app-sorting-az', 'apps,down'],
             ['app-sorting-usage', 'apps,down'],
             ['disc-input', 'home'],
@@ -115,17 +140,47 @@ const captures = weatherIconPreviews
             ['weather-setup', 'home,up,down'],
             ['apps', 'apps,down'],
             ['settings', 'settings'],
-            ['update-card', 'settings,down,down,down,down,down,right'],
+            ['update-card', updateRow],
             ['inputs', 'home,up'],
             ['clock-menu', 'home,up,right,right,enter'],
-            ['manage-apps', 'settings,down,enter'],
-            ['app-actions', 'settings,down,enter,enter'],
+            ['manage-apps', 'settings,down,down,enter'],
+            ['app-actions', 'settings,down,down,enter,enter'],
           ];
 try {
-  for (const [name, script] of captures) {
+  for (const [name, script, mapper = ''] of remotePreviews
+    ? remoteCaptures
+    : controlCenterPreviews
+      ? controlCenterCaptures
+      : webPreviews
+        ? webCaptures
+        : captures) {
     const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice(7);
     if (only && name !== only) continue;
+    if (controlCenterPreviews) {
+      configuration.web_access = true;
+      configuration.guest_wifi = true;
+      configuration.guest_wifi_ssid = 'Luma Guest';
+      configuration.guest_wifi_password = 'sample-wifi-password';
+    }
     // Independent state makes screenshots stable regardless of capture order.
+    if (webPreviews) {
+      // Sample records have no usable credentials. Scripted previews bind to loopback only.
+      configuration.web_access = true;
+      const now = Math.floor(Date.now() / 1000);
+      await fs.writeFile(
+        path.join(temporary, 'web-devices.json'),
+        JSON.stringify(
+          ['iPhone · Safari', 'MacBook · Firefox', 'Pixel · Chrome'].map((device, i) => ({
+            id: `preview-${i}`,
+            hash: '',
+            name: device,
+            paired: now - (i + 1) * 86400 * 7,
+            last_seen: now - i * 86400,
+            last_ip: `192.168.1.${21 + i}`,
+          })),
+        ),
+      );
+    }
     await fs.writeFile(
       preferences,
       JSON.stringify(
@@ -169,25 +224,27 @@ try {
         reading: { temperature: 14.2, code: 2, is_day: true },
       }),
     );
-    run(binary, [
-      '--assets',
-      path.join(scratch, 'assets'),
-      '--preferences',
-      preferences,
-      '--weather-test-server',
-      'http://127.0.0.1:1',
-      '--time',
-      '2026-10-22T20:41:00+02:00',
-      '--script',
-      script,
-      ...(name === 'update-card' ? ['--test-update-version', '99.0.0'] : []),
-      '--frames',
-      '90',
-      '--capture-scale',
-      '1',
-      '--screenshot',
-      path.join(docs, `${name}.png`),
-    ]);
+    run(
+      binary,
+      [
+        '--assets',
+        path.join(scratch, 'assets'),
+        '--preferences',
+        preferences,
+        '--weather-test-server',
+        'http://127.0.0.1:1',
+        '--time',
+        webPreviews ? new Date().toISOString() : '2026-10-22T20:41:00+02:00',
+        '--script',
+        script,
+        ...(name === 'update-card' ? ['--test-update-version', '99.0.0'] : []),
+        '--frames',
+        '90',
+        '--screenshot',
+        path.join(docs, `${name}.png`),
+      ],
+      { ...process.env, LUMA_TEST_MAPPER: mapper },
+    );
     console.log(`Native screenshot: docs/${name}.png (1920×1080)`);
   }
 } finally {

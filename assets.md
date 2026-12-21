@@ -2,6 +2,9 @@
 
 - `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight SVG wallpaper:
   original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
+- `assets/whats-new/app-switcher.jpg`: author-supplied capture of Luma over ARTE, resized to
+  1120×630 for the guide. Third-party artwork and trademarks belong to their respective owners.
+  `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
 - Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.
 - Noto Sans SC: copyright 2014–2021 Adobe, SIL OFL 1.1. Source/license in `assets/fonts/`;
   `tools/font-assets.mjs` pins the Google Fonts revision and checksums. Generated regular/medium
@@ -9,9 +12,13 @@
 - Noto Sans KR: copyright 2014–2021 Adobe, SIL OFL 1.1 (same license text as Noto Sans SC,
   `assets/fonts/noto-ofl.txt`). Pinned the same way. Google Fonts ships Hangul only in this family,
   not in Noto Sans SC; generated Hangul-only regular/medium subsets are renamed Luma KR.
-- Lucide interface icons: exported standalone SVG sources in `assets/ui-icons/`, ISC license
-  bundled at `assets/licenses/lucide.txt`. The Luma upload icon and the small `luma-mark.svg` reuse
-  original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
+- Noto Sans Hebrew: copyright 2022 The Noto Project Authors, SIL OFL 1.1,
+  `assets/fonts/noto-hebrew-ofl.txt`. Pinned the same way. Inter has no Hebrew; generated
+  Hebrew-only regular/medium subsets (wdth pinned at 100) are renamed Luma HE.
+- Lucide interface icons (including the Back symbol shared with the paired remote):
+  exported standalone SVG sources in `assets/ui-icons/`, ISC license
+  bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg`, `wifi-off.svg` and
+  the small `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
   the brand marks belong to Sony/Apple. The Shield and Xbox input icons are the NVIDIA eye and Xbox logo from Simple
   Icons (CC0); the marks belong to NVIDIA and Microsoft. The Steam input icon is from
   [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/steam.svg)
@@ -26,8 +33,8 @@
 - Local interface discovery (`if-addrs`): MaidSafe.net limited and messense, MIT;
   `assets/licenses/if-addrs.txt`.
 - `assets/ui-icons/upload.svg`, `assets/ui-icons/input-disk.svg` and `assets/wallpaper-upload/`: original Luma artwork/UI, MIT.
-- `assets/ui-icons/volume.svg` and the synthesized UI cues in `src/feedback.rs`: original Luma
-  artwork/audio, MIT. No Apple/tvOS sound recordings are included.
+- `assets/ui-icons/bell.svg`, `assets/ui-icons/volume.svg` and the synthesized UI cues in
+  `src/feedback.rs`: original Luma artwork/audio, MIT. No Apple/tvOS sound recordings are included.
 - `assets/ui-icons/market-up.svg` and `market-down.svg`: original Luma direction arrows, MIT.
 - Weather icon choices retain separate asset licenses: Breezy Weather (LGPL-3.0-only with
   upstream additional terms), Lucide (ISC/MIT), KickstandApps WeatherIcons (SIL OFL 1.1), and

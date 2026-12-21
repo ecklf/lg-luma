@@ -1,0 +1,220 @@
+use luma_widget_runtime::{Line, Source, validate_url};
+use serde_json::{Value, json};
+
+fn widget(code: &str) -> Source {
+    Source {
+        code: code.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/adaptive-weather.lua"
+    ));
+    let data = json!({"formatted":"8°C","forecast":{"daily":[{"time":"2026-12-19","temperature_2m_min":3,"temperature_2m_max":9,"precipitation_sum":2.5}]}});
+    let (manifest, compact) = source.run(&json!({}), &data).unwrap();
+    assert_eq!(manifest.sizes, [[1, 1], [2, 1], [2, 2]]);
+    assert!(matches!(compact[1], Line::Headline(_)));
+    source.size = Some([2, 1]);
+    let (_, wide) = source.run(&json!({}), &data).unwrap();
+    assert!(serde_json::to_string(&wide).unwrap().contains("2.5 mm"));
+    source.size = Some([2, 2]);
+    source.settings = r#"{"rain":false,"label":"Prague"}"#.into();
+    let (_, large) = source.run(&json!({}), &data).unwrap();
+    let rendered = serde_json::to_string(&large).unwrap();
+    assert_eq!(large.len(), 2);
+    assert!(rendered.contains("Prague") && !rendered.contains("2.5 mm"));
+    source.size = Some([3, 1]);
+    assert!(source.inspect().is_err());
+    source.size = None;
+    for bad in [r#"{"rain":1}"#, r#"{"accent":"red"}"#] {
+        source.settings = bad.into();
+        assert!(source.inspect().is_err());
+    }
+}
+
+#[test]
+fn malformed_size_lists_cannot_select_an_invalid_footprint() {
+    for sizes in ["{}", "{{1,1},{1,1}}", "{{1.5,1}}", "{{5,1}}", "{{1,3}}"] {
+        let code = format!(
+            "return {{name='Size', sizes={sizes},render=function()return ui.card{{ui.text('x')}}end}}"
+        );
+        assert!(widget(&code).inspect().is_err(), "{sizes}");
+    }
+}
+
+#[test]
+fn configuration_ranges_and_options_are_enforced() {
+    let mut source = widget(
+        r#"return {name="Test",size={1,1},settings={
+        {type="date",label="Date",key="date",default="2024-02-29"},
+        {type="url",label="URL",key="url",default="https://example.org"},
+        {type="number",label="Days",key="days",min=1,max=7,default=3},
+        {type="select",label="Mode",key="mode",options={"A","B"},default="A"}
+    },render=function(ctx)return ui.card{ui.text(ctx.settings.mode)} end}"#,
+    );
+    assert_eq!(
+        source.run(&json!({}), &Value::Null).unwrap().1[0],
+        Line::Text("A".into())
+    );
+    for bad in [
+        r#"{"date":"2025-02-29"}"#,
+        r#"{"url":"file:///tmp/x"}"#,
+        r#"{"days":8}"#,
+        r#"{"mode":"C"}"#,
+    ] {
+        source.settings = bad.into();
+        assert!(source.inspect().is_err());
+    }
+}
+
+#[test]
+fn nested_layouts_are_bounded_and_icon_names_come_from_assets() {
+    let mut source = widget(
+        r#"return {name="Layout",size={2,1},render=function()
+        return ui.card{ui.stack{ui.image("poster"),ui.badge("LIVE")},ui.divider(),ui.lineChart({0,1})}
+    end}"#,
+    );
+    assert!(source.run(&Value::Null, &Value::Null).is_ok());
+    assert!(luma_widget_runtime::ICONS.contains(&"wifi"));
+    source.code =
+        "return {name='x',size={1,1},render=function() local t={} t[1]={'stack',t} return t end}"
+            .into();
+    assert!(source.run(&Value::Null, &Value::Null).is_err());
+}
+
+#[test]
+fn example_widgets_accept_mock_data() {
+    let time = json!({"hour":9,"minute":4,"unix":60});
+    let (_, clock) = widget(include_str!("../../skills/luma-widget/examples/clock.lua"))
+        .run(&time, &json!(null))
+        .unwrap();
+    assert_eq!(clock[1], Line::Headline("09:04".into()));
+    let forecast = json!({"daily":{"temperature_2m_min":[5,6,7],"temperature_2m_max":[11,12,13],"time":["Mon","Tue","Wed"]}});
+    let (_, rows) = widget(include_str!(
+        "../../skills/luma-widget/examples/forecast.lua"
+    ))
+    .run(&time, &forecast)
+    .unwrap();
+    assert_eq!(rows[1], Line::Headline("5° – 11°".into()));
+    let quotes = json!({"quotes":[{},{"symbol":"ACME","price":23,"history":[0,0.5,1]}]});
+    let (_, rows) = widget(include_str!(
+        "../../skills/luma-widget/examples/watchlist.lua"
+    ))
+    .run(&time, &quotes)
+    .unwrap();
+    assert_eq!(rows[0], Line::Text("ACME".into()));
+}
+
+#[test]
+fn rejects_escape_attempts_runaways_and_invalid_output() {
+    for code in [
+        "while true do end",
+        "local a={} while true do a={a,a,a,a,a,a,a,a} end",
+        "return require('io')",
+        "return load('return 1')()",
+        "return ('x'):rep(999999)",
+        "return pcall(function() while true do end end)",
+        "return {name='x',size={1,1},render=function() return {ui.progress(0/0)} end}",
+        "return {name='x',size={1,1},render=function() while true do end end}",
+        "local s='xxxxx' for i=1,30 do s=s..s end return s",
+    ] {
+        assert!(widget(code).run(&json!({}), &json!({})).is_err(), "{code}");
+    }
+}
+
+#[test]
+fn rich_rows_validate_untrusted_layout_and_asset_names() {
+    let time = json!({});
+    for expr in [
+        "ui.icon('../secret')",
+        "ui.weatherIcon('unknown')",
+        "ui.text('x',{size=0/0})",
+        "ui.spacer(-1)",
+        "ui.text('x',{color='red'})",
+        "ui.text('x',{color='#1234'})",
+        "ui.icon('heart',{color='#00gg00'})",
+        "ui.row{ui.text('nested')}",
+    ] {
+        let code = format!(
+            "return {{name='row',size={{1,1}},render=function() return ui.column{{ui.row{{{expr}}}}} end}}"
+        );
+        assert!(widget(&code).run(&time, &time).is_err(), "{expr}");
+    }
+    let (_,rows)=widget("return {name='row',size={1,1},render=function(ctx) return ui.column{ui.row{ui.icon('heart'),ui.spacer(8),ui.text(ctx.format.temperature(-1.5),{color=ctx.theme.success})},ui.sparkline({0,0.5,1})} end}")
+        .run(&time,&time).unwrap();
+    assert!(matches!(&rows[0],Line::Row(row) if row.items[2].value=="-1°C"));
+    assert_eq!(
+        serde_json::to_value(&rows[1]).unwrap(),
+        json!({"sparkline":[0.0,0.5,1.0],"color":"white"})
+    );
+}
+
+#[test]
+fn colors_are_validated_and_shared_by_text_icons_and_charts() {
+    let script = widget(
+        r##"return {name="Colors", size={2,2}, render=function()
+        return ui.card{
+            ui.row{ui.text("label",{color="#ABC"}),ui.icon("heart",{color="#654321"})},
+            ui.number(12,{color="#01020380",opacity=0.5}),
+            ui.progress(0.5,{color="#a00"}), ui.bars({0,1},{color="success"}),
+            ui.sparkline({1,0},{color="#aabbccdd"})
+        }
+    end}"##,
+    );
+    let (_, rows) = script.run(&json!({}), &Value::Null).unwrap();
+    let rows = serde_json::to_value(rows).unwrap();
+    assert_eq!(rows[0]["row"]["items"][0]["color"], "#AABBCC");
+    assert_eq!(rows[0]["row"]["items"][1]["color"], "#654321");
+    assert_eq!(rows[1]["row"]["items"][0]["color"], "#01020380");
+    assert_eq!(rows[2]["color"], "#aa0000");
+    assert_eq!(rows[3]["color"], "success");
+    assert_eq!(rows[4]["color"], "#aabbccdd");
+    let invalid = widget(&script.code.replace("#a00", "#a00;"));
+    assert!(invalid.run(&json!({}), &Value::Null).is_err());
+}
+
+#[test]
+fn named_feeds_validate_each_target_independently() {
+    let mut source = widget(include_str!("../../skills/luma-widget/examples/clock.lua"));
+    let lan = luma_widget_runtime::Feed {
+        url: "http://192.168.1.10/state".into(),
+        lan: true,
+        ..Default::default()
+    };
+    source.feeds.insert("lights".into(), lan.clone());
+    assert!(source.inspect().is_ok());
+    source.feeds.get_mut("lights").unwrap().lan = false;
+    assert!(source.inspect().is_err());
+    source.feeds.clear();
+    source.feeds.insert("bad name".into(), lan.clone());
+    assert!(source.inspect().is_err());
+    source.feeds.clear();
+    for key in ["one", "two", "three", "four"] {
+        source.feeds.insert(key.into(), lan.clone());
+    }
+    assert!(source.inspect().is_err());
+}
+
+#[test]
+fn network_is_explicit_and_local_is_separate() {
+    assert!(validate_url(
+        "https://mirror.example.org/v1/forecast?latitude=50",
+        false
+    ));
+    assert!(validate_url("http://192.168.1.9:8080/status", true));
+    for url in [
+        "http://example.org",
+        "https://127.0.0.1:3001",
+        "https://[::1]",
+        "https://169.254.169.254",
+        "https://user:pass@feed.example.org",
+        "file:///tmp/x",
+    ] {
+        assert!(!validate_url(url, false) && !validate_url(url, true));
+    }
+    assert!(!validate_url("https://192.168.1.9", false));
+    assert!(!validate_url("https://mirror.example.org", true));
+}

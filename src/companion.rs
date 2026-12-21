@@ -5,7 +5,7 @@ use std::{
     collections::BTreeMap,
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 // Base58 excludes easily confused 0/O and I/l while staying URL-safe.
@@ -40,20 +40,24 @@ pub fn local_peer(ip: IpAddr) -> bool {
     ip.is_loopback() || matches!(ip, IpAddr::V4(ip) if ip.is_private() || ip.is_link_local())
 }
 
-pub fn listen(loopback_only: bool) -> Result<TcpListener, String> {
-    let address = if loopback_only {
-        Ipv4Addr::LOCALHOST
-    } else {
-        if_addrs::get_if_addrs()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .filter_map(|interface| match interface.ip() {
-                IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => Some(ip),
-                _ => None,
-            })
-            .next()
-            .ok_or("Connect the TV to your local network, then reopen this dialog")?
-    };
+/// The TV's address on its private network, or loopback for desktop scripts and tests.
+pub fn local_address(loopback_only: bool) -> Result<Ipv4Addr, String> {
+    if loopback_only {
+        return Ok(Ipv4Addr::LOCALHOST);
+    }
+    if_addrs::get_if_addrs()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter_map(|interface| match interface.ip() {
+            IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => Some(ip),
+            _ => None,
+        })
+        .next()
+        .ok_or_else(|| "Connect the TV to your local network, then reopen this dialog".into())
+}
+
+fn listen(loopback_only: bool) -> Result<TcpListener, String> {
+    let address = local_address(loopback_only)?;
     // Bind only the chosen local interface, not every interface or a public address.
     let listener =
         TcpListener::bind((address, 0)).map_err(|e| format!("Local server unavailable: {e}"))?;
@@ -62,7 +66,60 @@ pub fn listen(loopback_only: bool) -> Result<TcpListener, String> {
 }
 
 pub fn session(address: SocketAddr, token: &str) -> Result<Session, String> {
-    let url = format!("http://{address}/{token}/");
+    qr(format!("http://{address}/{token}/"))
+}
+
+pub const SESSION_TIME: Duration = Duration::from_secs(600);
+
+pub struct Server {
+    listener: TcpListener,
+    pub host: String,
+    pub token: String,
+}
+
+impl Server {
+    pub fn open(loopback_only: bool) -> Result<(Self, Session), String> {
+        let listener = listen(loopback_only)?;
+        let address = listener.local_addr().map_err(|e| e.to_string())?;
+        let token = random_token()?;
+        let info = session(address, &token)?;
+        Ok((
+            Self {
+                listener,
+                host: address.to_string(),
+                token,
+            },
+            info,
+        ))
+    }
+
+    pub fn connections(
+        &self,
+        valid: impl Fn() -> bool,
+        limit: usize,
+    ) -> impl Iterator<Item = TcpStream> {
+        std::iter::from_fn(move || {
+            while valid() {
+                match self.listener.accept() {
+                    Ok((stream, peer)) if local_peer(peer.ip()) => return Some(stream),
+                    Ok(_) => continue,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(error) => {
+                        eprintln!("Luma companion server: {error}");
+                        break;
+                    }
+                }
+            }
+            None
+        })
+        .take(limit)
+    }
+}
+
+/// A session showing `url` as a QR code.
+pub fn qr(url: String) -> Result<Session, String> {
     // Highest correction reserves capacity for the small branded center mark.
     let qr = qrcodegen::QrCode::encode_text(&url, qrcodegen::QrCodeEcc::High)
         .map_err(|e| e.to_string())?;
@@ -185,13 +242,35 @@ pub fn request(
     })
 }
 
+pub fn serve_asset(
+    stream: &mut TcpStream,
+    page: crate::bundle::Page,
+    route: &str,
+) -> Result<(), String> {
+    match page.asset(route) {
+        Some((kind, body)) => response(stream, "200 OK", kind, &body),
+        None => error_response(stream, "404 Not Found", "Not found"),
+    }
+}
+
 pub fn response(
     stream: &mut TcpStream,
     status: &str,
     kind: &str,
     body: &[u8],
 ) -> Result<(), String> {
-    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n\r\n", body.len())
+    response_with(stream, status, kind, "", body)
+}
+
+/// `extra` holds further complete header lines, each ending in CRLF.
+pub fn response_with(
+    stream: &mut TcpStream,
+    status: &str,
+    kind: &str,
+    extra: &str,
+    body: &[u8],
+) -> Result<(), String> {
+    write!(stream, "HTTP/1.1 {status}\r\n{extra}Content-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n\r\n", body.len())
         .and_then(|_| stream.write_all(body)).map_err(|e| e.to_string())
 }
 

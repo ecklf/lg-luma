@@ -7,6 +7,58 @@ use lyon_tessellation::{
 };
 use std::collections::BTreeMap;
 
+/// Decode LUMAVEC2 after its common 20-byte header. All offsets are bounded
+/// before allocation, including on 32-bit TVs. 0xffff is reserved by GLES.
+pub fn decode_indexed(data: &[u8], count: usize) -> Option<(Vec<f32>, Vec<u16>)> {
+    let unique = u32::from_le_bytes(data.get(..4)?.try_into().ok()?) as usize;
+    if !(1..=65535).contains(&unique)
+        || !(3..=1_000_000).contains(&count)
+        || !count.is_multiple_of(3)
+        || data.len() != 4 + 36 * unique + 2 * count
+    {
+        return None;
+    }
+    let (planes, deltas) = data[4..].split_at(36 * unique);
+    let mut vertices = vec![0.; unique * 9];
+    for (field, bytes) in planes.chunks_exact(4 * unique).enumerate() {
+        for i in 0..unique {
+            let value = f32::from_le_bytes(std::array::from_fn(|b| bytes[b * unique + i]));
+            if !value.is_finite() {
+                return None;
+            }
+            vertices[9 * i + field] = value;
+        }
+    }
+    let mut indices = Vec::with_capacity(count);
+    let mut index = 0u16;
+    for i in 0..count {
+        index = index.wrapping_add(u16::from_le_bytes([deltas[i], deltas[i + count]]));
+        if usize::from(index) >= unique {
+            return None;
+        }
+        indices.push(index);
+    }
+    Some((vertices, indices))
+}
+
+#[test]
+fn indexed_artwork_rejects_invalid_buffers_before_upload() {
+    // Two vertices, then indices 0, 1, 0 encoded as wrapping deltas.
+    let mut data = 2u32.to_le_bytes().to_vec();
+    data.resize(4 + 2 * 36, 0);
+    data.extend_from_slice(&[0, 1, 255, 0, 0, 255]);
+    assert_eq!(decode_indexed(&data, 3).unwrap().1, [0, 1, 0]);
+    assert!(decode_indexed(&data[..data.len() - 1], 3).is_none());
+    assert!(decode_indexed(&data, usize::MAX).is_none());
+    *data.last_mut().unwrap() = 0;
+    assert!(decode_indexed(&data, 3).is_none());
+    *data.last_mut().unwrap() = 255;
+    for (i, byte) in f32::NAN.to_le_bytes().into_iter().enumerate() {
+        data[4 + i * 2] = byte;
+    }
+    assert!(decode_indexed(&data, 3).is_none());
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Vertex {
     pub position: Point,

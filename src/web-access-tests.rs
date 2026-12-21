@@ -1,0 +1,1162 @@
+use super::*;
+use std::io::{Read, Write};
+
+fn http(request: &str) -> (u16, String, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).unwrap();
+    let reply = String::from_utf8_lossy(&bytes).into_owned();
+    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    let status = head[9..12].parse().unwrap();
+    (status, head.to_owned(), body.to_owned())
+}
+
+fn get(route: &str, cookie: &str) -> (u16, String, String) {
+    http(&format!(
+        "GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n"
+    ))
+}
+
+fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
+    http(&format!(
+        "POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    ))
+}
+
+fn next_event(service: &Service) -> Event {
+    let delivery = service
+        .receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("web access event");
+    service.accept(delivery).expect("authorized event").0
+}
+
+fn pairing(service: &Service) -> Pairing {
+    loop {
+        if let Event::Pairing(_, result) = next_event(service) {
+            return result.unwrap();
+        }
+    }
+}
+
+#[test]
+fn pin_digits_are_uniform_width() {
+    for _ in 0..200 {
+        let pin = new_pin().unwrap();
+        assert_eq!(pin.len(), 6);
+        assert!(pin.bytes().all(|byte| byte.is_ascii_digit()));
+    }
+}
+
+#[test]
+fn secrets_compare_by_content_and_length() {
+    assert!(same(b"123456", b"123456"));
+    assert!(!same(b"123456", b"123457"));
+    assert!(!same(b"123456", b"12345"));
+}
+
+#[test]
+fn cookie_must_match_a_stored_key_hash() {
+    let mut devices = Shared {
+        enabled: true,
+        devices: vec![Device {
+            verified: false,
+            id: "abc".into(),
+            name: "Phone".into(),
+            hash: key_hash("secret"),
+            paired: unix_now(),
+            last_seen: 0,
+            last_ip: None,
+        }],
+        ..Shared::default()
+    };
+    let request = |cookie: &str| Request {
+        method: "GET".into(),
+        target: "/".into(),
+        headers: [("cookie".to_owned(), cookie.to_owned())].into(),
+        length: 0,
+    };
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_some());
+    assert!(device(&request("other=1; luma_device=abc.secret"), &devices).is_some());
+    assert!(device(&request("luma_device=abc.wrong"), &devices).is_none());
+    assert!(device(&request("luma_device=xyz.secret"), &devices).is_none());
+    assert!(device(&request("luma_device=abc"), &devices).is_none());
+    // A request still arriving when web access is turned off is no longer trusted.
+    devices.devices[0].paired = unix_now() - INACTIVITY;
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_none());
+    devices.devices[0].last_seen = unix_now();
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_some());
+    // A file cannot serve as a parent directory. Failure must not falsely report success.
+    let invalid = std::env::current_exe().unwrap().join("devices.json");
+    assert!(devices.revoke(&invalid, None, None).is_err());
+    assert_eq!(devices.devices.len(), 1);
+    assert!(!devices.devices_changed);
+    devices.enabled = false;
+    assert!(device(&request("luma_device=abc.secret"), &devices).is_none());
+}
+
+#[test]
+fn one_address_cannot_take_every_connection() {
+    let peers = Mutex::default();
+    let phone: IpAddr = [192, 168, 1, 20].into();
+    let laptop: IpAddr = [192, 168, 1, 21].into();
+    for _ in 0..PEER_LIMIT {
+        assert!(take_slot(&peers, phone));
+    }
+    assert!(!take_slot(&peers, phone));
+    assert!(take_slot(&peers, laptop));
+    give_slot(&peers, phone);
+    assert!(take_slot(&peers, phone));
+    const { assert!(PEER_LIMIT < CONNECTION_LIMIT) };
+}
+
+#[test]
+fn an_older_settings_revision_never_replaces_a_newer_one() {
+    let weather = crate::weather_service::Client::new(None).unwrap();
+    let path = std::env::temp_dir().join(format!("luma-web-order-{}.json", std::process::id()));
+    let mut service = Service::new(path, None, true, weather, None).unwrap();
+    assert!(service.newer(2));
+    assert!(!service.newer(1));
+    assert!(!service.newer(2));
+    assert!(service.newer(3));
+}
+
+/// The whole flow over loopback: pair with the PIN, change a setting, unpair.
+#[test]
+fn pairs_once_and_then_changes_settings() {
+    let path = std::env::temp_dir().join(format!("luma-web-devices-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let weather = crate::weather_service::Client::new(None).unwrap();
+    let prefs = std::path::Path::new("/media/internal/.com.ecklf.luma/preferences.json");
+    let mut service = Service::new(path.clone(), Some(prefs), true, weather, None).unwrap();
+    let settings = Settings::of(&crate::model::Preferences {
+        web_access: true,
+        ..Default::default()
+    });
+    let thumbnail = path.with_extension("jpg");
+    std::fs::write(&thumbnail, b"jpeg").unwrap();
+    let backgrounds = vec![crate::web_settings::Background {
+        id: "dunes".into(),
+        name: "Monument Valley".into(),
+        thumbnail: thumbnail.clone(),
+    }];
+    let catalog = Catalog {
+        assets_root: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"),
+        backgrounds,
+        tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
+        inputs: vec![crate::web_settings::WebInput {
+            id: "com.webos.app.hdmi1".into(),
+            port: "HDMI 1".into(),
+            name: String::new(),
+            mode: crate::model::InputMode::Auto,
+            icon: String::new(),
+            auto_icon: "hdmi".into(),
+        }],
+        ..Catalog::default()
+    };
+
+    service.sync(true, true, &settings, &catalog);
+    let first = pairing(&service);
+    assert!(first.session.url.ends_with(&format!("/#pin={}", first.pin)));
+
+    // Mobile launchers can fetch metadata without the browser cookie. A shortcut
+    // must reopen the plain address rather than replay the pairing fragment.
+    let (status, headers, _) = get("/", "");
+    assert_eq!(status, 200);
+    assert!(headers.contains("manifest-src 'self'"));
+    let (status, headers, body) = get("/manifest.webmanifest", "");
+    assert_eq!(status, 200);
+    assert!(headers.contains("application/manifest+json"));
+    let manifest: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(manifest["start_url"], "/");
+    for path in ["/icon-180.png", "/icon-192.png", "/icon-512.png"] {
+        let (status, headers, _) = get(path, "");
+        assert_eq!(status, 200);
+        assert!(headers.contains("Content-Type: image/png"));
+    }
+
+    // Unpaired browsers are still asked to pair for settings.
+    let (status, _, body) = get("/api/settings", "");
+    assert_eq!(status, 401);
+    assert!(body.contains("\"pair\":true"));
+    assert!(!body.contains("preferences.json"));
+    let (status, _, body) = get("/api/tv-status", "");
+    assert_eq!(status, 401);
+    assert!(!body.contains("test failure"));
+
+    // Another site, a rebinding host name, and writes without the custom header are refused.
+    let (status, _, _) = http(&format!(
+        "GET /api/settings HTTP/1.1\r\nHost: evil.example:{PORT}\r\n\r\n"
+    ));
+    assert_eq!(status, 403);
+    let (status, _, _) = http(&format!(
+        "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+    ));
+    assert_eq!(status, 403);
+
+    // Guessing is capped: after the fifth wrong PIN pairing locks, even for the right PIN, until
+    // someone at the TV reopens the dialog.
+    let wrong = if first.pin == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    for _ in 0..PIN_ATTEMPTS {
+        let (status, _, _) = post("/api/pair", "", &format!(r#"{{"pin":"{wrong}"}}"#));
+        assert_eq!(status, 403);
+    }
+    loop {
+        if let Event::Pairing(_, result) = next_event(&service) {
+            assert_eq!(result.err().as_deref(), Some(LOCKED));
+            break;
+        }
+    }
+    let (status, _, _) = post("/api/pair", "", &format!(r#"{{"pin":"{}"}}"#, first.pin));
+    assert_eq!(status, 409, "locked until the dialog is reopened");
+    service.sync(true, false, &settings, &catalog);
+    service.sync(true, true, &settings, &catalog);
+    let first = pairing(&service);
+
+    let (status, head, _) = post(
+        "/api/pair",
+        "",
+        &format!(
+            r#"{{"pin":"{} {}","name":"Test phone"}}"#,
+            &first.pin[..3],
+            &first.pin[3..]
+        ),
+    );
+    assert_eq!(status, 200);
+    let cookie = head
+        .lines()
+        .find_map(|line| line.strip_prefix("Set-Cookie: "))
+        .unwrap();
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    // The key itself is never stored, only its hash.
+    let stored = std::fs::read_to_string(&path).unwrap();
+    assert!(stored.contains("Test phone"));
+    assert!(!stored.contains(cookie.split('.').nth(1).unwrap()));
+    assert_eq!(service.devices().len(), 1);
+
+    // A PIN pairs one device only.
+    let (status, _, _) = post("/api/pair", "", &format!(r#"{{"pin":"{}"}}"#, first.pin));
+    assert_eq!(status, 409);
+
+    // Pairing is done; the page now works with the dialog closed.
+    service.sync(true, false, &settings, &catalog);
+    service.shared.lock().unwrap().devices = load_devices(&path);
+    assert!(!service.devices()[0].verified);
+    let (status, headers, body) = get("/api/settings", &cookie);
+    assert!(headers.contains(&format!("Set-Cookie: {cookie}; Path=/; Max-Age=")));
+    assert!(service.devices()[0].verified);
+    assert!(!load_devices(&path)[0].verified);
+    assert!(body.contains("test failure"));
+    let settings_reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let runtime = settings_reply["runtime"].as_str().unwrap();
+    assert!(runtime.contains(env!("CARGO_PKG_VERSION")));
+    assert!(runtime.contains(prefs.to_str().unwrap()));
+    assert!(runtime.contains(std::env::current_exe().unwrap().to_str().unwrap()));
+    let preview = serde_json::json!({
+        "action": "preview",
+        "source": {"code":include_str!("../skills/luma-widget/examples/forecast.lua"),"url":"https://mirror.invalid/forecast"},
+        "sample":r#"{"daily":{"time":["Mon","Tue","Wed"],"temperature_2m_min":[1,2,3],"temperature_2m_max":[7,8,9]}}"#
+    }).to_string();
+    assert_eq!(post("/api/lua", "", &preview).0, 401);
+    let (code, _, card) = post("/api/lua", &cookie, &preview);
+    assert_eq!(code, 200);
+    assert!(card.contains("1° – 7°"));
+    {
+        // Even when URLs and permissions exist, preview uses only supplied data,
+        // never calls an action, and never returns the owner configuration.
+        let (code, _, body) = post("/api/lua", &cookie, r#"{"action":"examples"}"#);
+        assert_eq!(code, 200);
+        let examples: serde_json::Value = serde_json::from_str(&body).unwrap();
+        for (key, expected) in [
+            ("lights", "living_room_off"),
+            ("media", "Night Trains"),
+            ("visitors", "1234"),
+        ] {
+            let sample = &examples[format!("{key}Sample")];
+            let request = serde_json::json!({
+                "action":"preview", "source":{
+                    "code": examples[key], "url":"https://example.invalid/data",
+                    "actions":{"living_room_off":{"method":"POST","url":"https://example.invalid/off"}}
+                }, "sample":sample.to_string()
+            });
+            let (status, _, reply) = post("/api/lua", &cookie, &request.to_string());
+            assert_eq!(status, 200, "{reply}");
+            assert!(!reply.contains("example.invalid"));
+            assert!(reply.contains(expected));
+        }
+        let inventory = serde_json::json!({
+            "action":"preview", "source":{
+                "code":"return {name='Apps',provider='apps',size={1,1},render=function(c) return ui.card{ui.number(#c.data.apps)} end}", "inventory":true
+            }, "sample":r#"{"apps":[]}"#
+        });
+        let (status, _, preview) = post("/api/lua", &cookie, &inventory.to_string());
+        assert_eq!(status, 200);
+        assert!(preview.contains(r#""headline":"0""#));
+    }
+    {
+        let state = crate::state::State::new(crate::model::Preferences {
+            greeting_name: "Mira".into(),
+            ..Default::default()
+        });
+        service.shared.lock().unwrap().catalog.widgets =
+            crate::web_settings::WebWidget::all(&state.preferences);
+        let (status, _, body) = post(
+            "/api/lua",
+            &cookie,
+            r#"{"action":"export","widget":"greeting"}"#,
+        );
+        assert_eq!(status, 200);
+        assert!(!body.contains("Mira"));
+        let export: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(export.as_object().unwrap().len(), 1);
+        let code = export["code"].as_str().unwrap().replace(
+            "ctx.format.date()",
+            r#"ctx.format.isoDate() .. " " .. ctx.format.monthDay() .. " " .. ctx.locale.language .. " " .. ctx.feeds.calendar.name_day"#,
+        );
+        let preview = serde_json::json!({
+            "action":"preview",
+            "source":{"code":code,"feeds":{"calendar":{"url":"https://example.invalid/calendar"}}},
+            "sample":r#"{"feeds":{"calendar":{"name_day":"Štěpán"}}}"#
+        });
+        let cookie = cookie.clone();
+        let browser = thread::spawn(move || post("/api/lua", &cookie, &preview.to_string()));
+        let (manifest, reply) = loop {
+            if let Event::LuaSnapshot(manifest, reply) = next_event(&service) {
+                break (manifest, reply);
+            }
+        };
+        assert!(
+            reply
+                .send(crate::widgets::Snapshot::for_script(&state, &manifest))
+                .is_ok()
+        );
+        let (status, _, card) = browser.join().unwrap();
+        assert_eq!(status, 200);
+        assert!(card.contains("Mira"));
+        assert!(card.contains("Štěpán"));
+        service.shared.lock().unwrap().catalog.widgets.clear();
+    }
+    let (tv_status, _, tv_body) = get("/api/tv-status", &cookie);
+    assert_eq!(tv_status, 200);
+    assert!(tv_body.contains("test failure"));
+    let tv_status_reply: serde_json::Value = serde_json::from_str(&tv_body).unwrap();
+    assert_eq!(tv_status_reply["runtime"], settings_reply["runtime"]);
+    assert_eq!(status, 200);
+    assert!(body.contains("\"device\":\"Test phone\""));
+
+    // Replay is read-only, localized, and never exposes the TV's acknowledgement.
+    assert_eq!(settings_reply["settings"]["show_whats_new"], true);
+    assert!(settings_reply["settings"].get("whats_new").is_none());
+    assert_eq!(settings_reply["labels"]["whatsNew"], "What’s new");
+    assert_eq!(
+        settings_reply["labels"]["whatsNewAutomatic"],
+        "Show What’s new updates"
+    );
+    assert_eq!(get("/icon/bell.svg", "").0, 200);
+    assert_eq!(get("/api/whats-new", "").0, 401);
+    assert_eq!(get("/api/whats-new/0", "").0, 401);
+    let (status, _, body) = get("/api/whats-new", &cookie);
+    assert_eq!(status, 200);
+    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(guide["version"], crate::update::CURRENT);
+    let slides = guide["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    assert_eq!(
+        guide["finishTitle"],
+        settings.language.t("whatsNewFinishTitle")
+    );
+    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
+    assert_eq!(
+        slides[1]["credit"],
+        "Thanks to Afonso Jorge Ramos for the underlying API."
+    );
+    assert_eq!(
+        slides[2]["body"],
+        crate::whats_new::SLIDES[2]
+            .localized(settings.language)
+            .body
+            .unwrap()
+    );
+    assert!(slides[2]["image"].is_null());
+    assert!(slides[2]["note"].is_null());
+    assert_eq!(
+        guide["replayHint"],
+        "You can revisit this update summary in Settings › System › What’s new."
+    );
+    for (i, slide) in slides.iter().enumerate() {
+        assert_eq!(
+            slide["title"],
+            settings.language.t(crate::whats_new::SLIDES[i].title)
+        );
+        if let Some(image) = slide["image"].as_str() {
+            let (status, headers, bytes) = get(&format!("/{image}"), &cookie);
+            assert_eq!(status, 200);
+            assert!(headers.contains("Content-Type: image/"));
+            assert!(!bytes.is_empty());
+        }
+    }
+    assert_eq!(get("/api/whats-new/1", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/9999", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/../preferences.json", &cookie).0, 404);
+
+    // Pictures need pairing too: a custom wallpaper can be a private photo.
+    assert_eq!(get("/api/thumbnail/dunes", "").0, 401);
+    let (status, head, body) = get("/api/thumbnail/dunes", &cookie);
+    assert_eq!(status, 200);
+    assert!(head.contains("image/jpeg") && body == "jpeg");
+    assert_eq!(get("/api/thumbnail/..%2Fpreferences", &cookie).0, 404);
+    assert_eq!(get("/inter.woff2", "").0, 200);
+    {
+        let (status, head, body) = get("/pip.js", "");
+        assert_eq!(status, 200);
+        assert!(head.contains("text/javascript"));
+        assert!(!body.is_empty());
+    }
+    assert_eq!(get("/glass.js", "").0, 404);
+    assert_eq!(get("/vendor/liquidGL.js", "").0, 404);
+    assert_eq!(
+        post("/api/launch", &cookie, r#"{"id":"example.not.installed"}"#).0,
+        422
+    );
+    assert!(get("/api/strings", "").2.contains("\"pairTitle\""));
+
+    {
+        // App tiles are drawn by the launcher thread; an unchanged sheet is not drawn again.
+        assert_eq!(get("/api/apps.jpg?page=0", "").0, 401);
+        let ask = |known: &str, answer: Frame| {
+            let cookie = cookie.clone();
+            let route = format!("/api/apps.jpg?page=0&known={known}");
+            let request = thread::spawn(move || get(&route, &cookie));
+            let mut answer = Some(answer);
+            loop {
+                if let Event::AppSheet { page, known, reply } = next_event(&service) {
+                    assert_eq!(page, 0);
+                    let frame = answer.take().unwrap();
+                    if frame.image.is_none() {
+                        assert_eq!(known, Some(frame.key), "the server offers its cached sheet");
+                    }
+                    reply.send(Ok(frame)).unwrap();
+                    break;
+                }
+            }
+            request.join().unwrap()
+        };
+        let pixels = || {
+            Some(image::RgbaImage::from_pixel(
+                4,
+                4,
+                image::Rgba([200, 30, 30, 255]),
+            ))
+        };
+        let (status, head, body) = ask(
+            "",
+            Frame {
+                key: 7,
+                on_screen: true,
+                image: pixels(),
+            },
+        );
+        assert_eq!(status, 200);
+        assert!(head.contains("X-Luma-Frame: 7") && body.len() > 100);
+        // The page already shows sheet 7 and nothing changed: nothing to send.
+        let (status, _, body) = ask(
+            "7",
+            Frame {
+                key: 7,
+                on_screen: true,
+                image: None,
+            },
+        );
+        assert_eq!((status, body.len()), (204, 0));
+        // Another device without the sheet gets the cached one without a new drawing.
+        let (status, head, _) = ask(
+            "",
+            Frame {
+                key: 7,
+                on_screen: true,
+                image: None,
+            },
+        );
+        assert!(status == 200 && head.contains("X-Luma-Frame: 7"));
+        let (status, head, _) = ask(
+            "7",
+            Frame {
+                key: 8,
+                on_screen: true,
+                image: pixels(),
+            },
+        );
+        assert!(status == 200 && head.contains("X-Luma-Frame: 8"));
+    }
+
+    // The live preview is drawn by the launcher thread; an unchanged scene is not drawn again.
+    assert_eq!(get("/api/preview.jpg", "").0, 401);
+    assert_eq!(post("/api/key", "", r#"{"key":"ok"}"#).0, 401);
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"unknown"}"#).0, 422);
+    assert_eq!(post("/api/tap", &cookie, r#"{"x":-1,"y":0}"#).0, 422);
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"back"}"#).0, 200);
+    assert!(matches!(next_event(&service), Event::Key("back")));
+    let ask = |known: &str, answer: Frame| {
+        // Past the shared check interval, so the server asks the launcher again.
+        thread::sleep(PREVIEW_CHECK);
+        let cookie = cookie.clone();
+        let route = format!("/api/preview.jpg?known={known}");
+        let request = thread::spawn(move || get(&route, &cookie));
+        let mut answer = Some(answer);
+        loop {
+            if let Event::Preview { known, reply } = next_event(&service) {
+                let frame = answer.take().unwrap();
+                if frame.image.is_none() {
+                    assert_eq!(known, Some(frame.key), "the server offers its cached frame");
+                }
+                reply.send(Ok(Preview::Luma(frame))).unwrap();
+                break;
+            }
+        }
+        request.join().unwrap()
+    };
+    let pixels = || {
+        Some(image::RgbaImage::from_pixel(
+            4,
+            4,
+            image::Rgba([200, 30, 30, 255]),
+        ))
+    };
+    let (status, head, body) = ask(
+        "",
+        Frame {
+            key: 7,
+            on_screen: true,
+            image: pixels(),
+        },
+    );
+    assert_eq!(status, 200);
+    assert!(head.contains("X-Luma-Frame: 7") && body.len() > 100);
+    // The page already shows frame 7 and nothing changed: nothing to send.
+    let (status, _, body) = ask(
+        "7",
+        Frame {
+            key: 7,
+            on_screen: true,
+            image: None,
+        },
+    );
+    assert_eq!((status, body.len()), (204, 0));
+    // Another device without the frame gets the cached picture without a new drawing.
+    let (status, head, _) = ask(
+        "",
+        Frame {
+            key: 7,
+            on_screen: true,
+            image: None,
+        },
+    );
+    assert!(status == 200 && head.contains("X-Luma-Frame: 7"));
+    let (status, head, _) = ask(
+        "7",
+        Frame {
+            key: 8,
+            on_screen: false,
+            image: pixels(),
+        },
+    );
+    assert!(status == 200 && head.contains("X-Luma-Frame: 8"));
+    assert!(head.contains("X-Luma-On-Screen: false"));
+
+    // Long polling: held while the screen is unchanged, answered when it changes.
+    thread::sleep(PREVIEW_CHECK);
+    let started = Instant::now();
+    let request = {
+        let cookie = cookie.clone();
+        thread::spawn(move || get("/api/preview.jpg?known=8&wait=1", &cookie))
+    };
+    let mut answers = 0;
+    loop {
+        if let Event::Preview { reply, .. } = next_event(&service) {
+            answers += 1;
+            // Unchanged twice, then the screen changes.
+            let frame = if answers < 3 {
+                Frame {
+                    key: 8,
+                    on_screen: false,
+                    image: None,
+                }
+            } else {
+                Frame {
+                    key: 9,
+                    on_screen: true,
+                    image: pixels(),
+                }
+            };
+            reply.send(Ok(Preview::Luma(frame))).unwrap();
+            if answers == 3 {
+                break;
+            }
+        }
+    }
+    let (status, head, _) = request.join().unwrap();
+    assert!(status == 200 && head.contains("X-Luma-Frame: 9"));
+    assert!(
+        started.elapsed() >= PREVIEW_CHECK * 2,
+        "held while unchanged"
+    );
+
+    // Two pages waiting for the same change share one capture.
+    thread::sleep(PREVIEW_CHECK);
+    let waiting: Vec<_> = (0..2)
+        .map(|_| {
+            let cookie = cookie.clone();
+            thread::spawn(move || get("/api/preview.jpg?known=9&wait=1", &cookie))
+        })
+        .collect();
+    loop {
+        if let Event::Preview { reply, .. } = next_event(&service) {
+            let frame = Frame {
+                key: 10,
+                on_screen: true,
+                image: pixels(),
+            };
+            reply.send(Ok(Preview::Luma(frame))).unwrap();
+            break;
+        }
+    }
+    for page in waiting {
+        let (status, head, _) = page.join().unwrap();
+        assert!(status == 200 && head.contains("X-Luma-Frame: 10"));
+    }
+    assert!(service.next_event().is_none(), "one capture for both pages");
+
+    assert_eq!(post("/api/tv", &cookie, r#"{"volume":101}"#).0, 422);
+    assert_eq!(get("/api/tv-status", "").0, 401);
+    assert_eq!(post("/api/text", "", r#"{"text":"hello"}"#).0, 401);
+    // Volume, picture and sleep timer go to the launcher, which answers with the TV's state.
+    assert_eq!(post("/api/tv", &cookie, r#"{"sleep":999}"#).0, 422);
+    assert_eq!(post("/api/tv", &cookie, r#"{"brightness":3}"#).0, 422);
+    assert_eq!(post("/api/tv", "", r#"{"volume":20}"#).0, 401);
+    let request = {
+        let cookie = cookie.clone();
+        thread::spawn(move || post("/api/tv", &cookie, r#"{"volume":20,"sleep":30}"#))
+    };
+    loop {
+        if let Event::Tv(change, reply) = next_event(&service) {
+            assert_eq!(
+                (change.volume, change.screen, change.sleep),
+                (Some(20), None, Some(30))
+            );
+            let (reading, answer) = mpsc::channel();
+            reading
+                .send(crate::tv_remote::Reading {
+                    volume: 20,
+                    max_volume: 100,
+                    muted: false,
+                    screen_off: false,
+                })
+                .unwrap();
+            reply
+                .send(TvAnswer {
+                    sleep_left: Some(Duration::from_secs(1800)),
+                    reading: answer,
+                })
+                .unwrap();
+            break;
+        }
+    }
+    let (status, _, body) = request.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(body.contains("\"volume\":20") && body.contains("\"sleepLeft\":1800"));
+
+    let mut changed = settings.clone();
+    changed.hour_24 = Some(true);
+    changed.tv_remote = true;
+    changed.web_access = false;
+    changed.guest_wifi = true;
+    let (status, _, _) = post(
+        "/api/settings?change=hour_24",
+        &cookie,
+        &serde_json::to_string(&changed).unwrap(),
+    );
+    assert_eq!(status, 200);
+    let applied = loop {
+        if let Event::Settings(revision, settings) = next_event(&service) {
+            service.acknowledge(revision);
+            break settings;
+        }
+    };
+    assert_eq!(applied.hour_24, Some(true));
+    changed.hour_24 = None;
+    assert!(!applied.tv_remote, "a stale snapshot cannot opt in");
+    assert!(
+        applied.web_access,
+        "a stale snapshot cannot disconnect everyone"
+    );
+    assert!(!applied.guest_wifi, "sharing requires an explicit change");
+    assert_eq!(
+        post(
+            "/api/settings?change=tv_remote",
+            &cookie,
+            &serde_json::to_string(&changed).unwrap()
+        )
+        .0,
+        200
+    );
+    let Event::Settings(revision, enabled) = next_event(&service) else {
+        panic!("expected TV opt-in")
+    };
+    assert!(enabled.tv_remote);
+    assert_eq!(
+        enabled.hour_24,
+        Some(true),
+        "unrelated saves preserve the clock choice"
+    );
+    assert!(enabled.web_access);
+    assert!(!enabled.guest_wifi);
+    service.acknowledge(revision);
+
+    let (status, _, body) = post(
+        "/api/settings?change=guest_wifi",
+        &cookie,
+        &serde_json::to_string(&changed).unwrap(),
+    );
+    assert_eq!(status, 200);
+    assert!(body.contains("\"guest_wifi\":true"));
+    let Event::Settings(revision, enabled) = next_event(&service) else {
+        panic!("expected sharing opt-in")
+    };
+    assert!(enabled.guest_wifi);
+    assert!(enabled.web_access);
+    assert!(enabled.tv_remote);
+    service.acknowledge(revision);
+    // A cached page predating Control Center omits the fields entirely.
+    let mut legacy = serde_json::to_value(&enabled).unwrap();
+    legacy.as_object_mut().unwrap().remove("web_access");
+    legacy.as_object_mut().unwrap().remove("guest_wifi");
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"web_access\":true"));
+    assert!(body.contains("\"guest_wifi\":true"));
+    assert!(
+        service.receiver.try_recv().is_err(),
+        "legacy save is a no-op"
+    );
+
+    // Only an explicit, boolean opt-out may change automatic guide display.
+    let route = "/api/settings?change=show_whats_new";
+    legacy.as_object_mut().unwrap().remove("show_whats_new");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["show_whats_new"] = serde_json::json!("false");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["show_whats_new"] = serde_json::json!(false);
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected automatic guide opt-out")
+    };
+    assert_eq!(updated.show_whats_new, Some(false));
+    service.acknowledge(revision);
+    legacy["show_whats_new"] = serde_json::json!(true);
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"show_whats_new\":false"));
+    assert!(service.receiver.try_recv().is_err());
+
+    let route = "/api/settings?change=update_notifications";
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("update_notifications");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["update_notifications"] = serde_json::json!("false");
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 422);
+    legacy["update_notifications"] = serde_json::json!(false);
+    assert_eq!(post(route, &cookie, &legacy.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected update notification opt-out")
+    };
+    assert_eq!(updated.update_notifications, Some(false));
+    service.acknowledge(revision);
+    legacy["update_notifications"] = serde_json::json!(true);
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    assert!(body.contains("\"update_notifications\":false"));
+    assert!(service.receiver.try_recv().is_err());
+
+    // The sharing switch does not open a write path for private credentials.
+    for key in ["guest_wifi_ssid", "guest_wifi_password"] {
+        let mut private = legacy.clone();
+        private[key] = serde_json::json!("must stay on the TV");
+        assert_eq!(
+            post(
+                "/api/settings?change=guest_wifi",
+                &cookie,
+                &private.to_string()
+            )
+            .0,
+            422
+        );
+    }
+
+    // An input change reaches the launcher cleaned; unknown icons and inputs are refused.
+    let (status, _, body) = post(
+        "/api/inputs",
+        &cookie,
+        r#"{"id":"com.webos.app.hdmi1","name":"  PS5\u0007 ","mode":"On","icon":"playstation"}"#,
+    );
+    assert_eq!(status, 200);
+    assert!(body.contains("\"name\":\"PS5\""));
+    let change = loop {
+        if let Event::Input(change) = next_event(&service) {
+            break change;
+        }
+    };
+    assert_eq!(change.name, "PS5");
+    assert_eq!(change.mode, crate::model::InputMode::On);
+    let bad_icon = r#"{"id":"com.webos.app.hdmi1","name":"","mode":"On","icon":"../x"}"#;
+    assert_eq!(post("/api/inputs", &cookie, bad_icon).0, 422);
+    let unknown = r#"{"id":"com.webos.app.hdmi9","name":"","mode":"On","icon":""}"#;
+    assert_eq!(post("/api/inputs", &cookie, unknown).0, 422);
+    assert_eq!(get("/icon/input-playstation.svg", "").0, 200);
+    assert_eq!(get("/icon/input-..%2Fx.svg", "").0, 404);
+
+    // A stock lookup is paired and read-only. Never pass an unchecked query
+    // through to the provider, even if a companion does not enforce limits.
+    let lookup = r#"{"query":"brk.b"}"#;
+    assert_eq!(post("/api/stocks", "", lookup).0, 401);
+    for invalid in [
+        r#"{"query":" "}"#,
+        r#"{"query":"A","url":"https://example.test"}"#,
+    ] {
+        assert_eq!(post("/api/stocks", &cookie, invalid).0, 422);
+    }
+    assert_eq!(post("/api/stocks", &cookie, lookup).0, 502);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    service.shared.lock().unwrap().stock_search =
+        crate::markets::Service::new(Some(&origin), false)
+            .unwrap()
+            .search;
+    let mock = thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut request = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(&client), &mut request).unwrap();
+        assert!(
+            request.starts_with("GET /v1/finance/search?q=BRK-B&"),
+            "{request}"
+        );
+        let reply = r#"{"quotes":[{"symbol":"BRK-B","quoteType":"EQUITY","shortname":"Berkshire","exchange":"NYSE"}]}"#;
+        write!(
+            client,
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",
+            reply.len()
+        )
+        .unwrap();
+    });
+    let (status, _, body) = post("/api/stocks", &cookie, lookup);
+    assert_eq!(status, 200, "{body}");
+    mock.join().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"results":[{"symbol":"BRK-B","name":"Berkshire","exchange":"NYSE"}]})
+    );
+
+    // A market symbol the TV would not accept is refused with the TV's own explanation.
+    let symbol =
+        r#"{"action":"market","widget":"stocks","symbol":"not a symbol!","currency":"USD"}"#;
+    let (status, _, body) = post("/api/widgets", &cookie, symbol);
+    assert_eq!(status, 422);
+    assert!(
+        body.contains(
+            &crate::i18n::Language::En
+                .t("invalidMarketSymbol")
+                .replace('"', "\\\"")
+        )
+    );
+    // Further widgets are named like { "extra_weather": 0 }, and an unknown field is refused.
+    let extra = r#"{"action":"remove","widget":{"extra_weather":0},"x":1}"#;
+    assert_eq!(post("/api/widgets", &cookie, extra).0, 422);
+
+    // A place is chosen by position in the last search, never by coordinates from the page.
+    assert_eq!(post("/api/location", &cookie, r#"{"index":0}"#).0, 422);
+    assert_eq!(post("/api/places", &cookie, r#"{"query":"a"}"#).0, 422);
+    let (status, _, _) = post("/api/location", &cookie, r#"{"index":null}"#);
+    assert_eq!(status, 200);
+    loop {
+        if let Event::WeatherLocation(widget, place) = next_event(&service) {
+            assert_eq!(widget, crate::model::HomeWidget::Weather);
+            assert!(place.is_none());
+            break;
+        }
+    }
+
+    // Shortcut tiles follow the TV tile editor's rules and reach the launcher as a full list.
+    let tile = r#"{"id":"","title":"Lights","url":"http://homeassistant.local:8123/api/webhook/x","method":"POST","icon":"sparkles"}"#;
+    let (status, _, body) = post("/api/tiles/save", &cookie, tile);
+    assert_eq!(status, 200);
+    let tiles = loop {
+        if let Event::Tiles(tiles) = next_event(&service) {
+            break tiles;
+        }
+    };
+    assert_eq!(tiles.len(), 1);
+    assert!(!body.contains("/api/webhook/x"));
+    assert!(!get("/api/settings", &cookie).2.contains("/api/webhook/x"));
+    let mut renamed = serde_json::from_str::<serde_json::Value>(tile).unwrap();
+    renamed["id"] = tiles[0].id.clone().into();
+    renamed["url"] = "".into();
+    renamed["title"] = "Hall".into();
+    assert_eq!(
+        post("/api/tiles/save", &cookie, &renamed.to_string()).0,
+        200
+    );
+    let Event::Tiles(edited) = next_event(&service) else {
+        panic!("expected tiles")
+    };
+    assert_eq!(edited[0].url, tiles[0].url);
+    assert_eq!(edited[0].title, "Hall");
+    assert!(body.contains(&format!("\"id\":\"{}\"", tiles[0].id)));
+    let bad = r#"{"id":"","title":"Bad","url":"ftp://x","method":"POST","icon":""}"#;
+    assert_eq!(post("/api/tiles/save", &cookie, bad).0, 422);
+    let remove = format!(r#"{{"id":"{}"}}"#, tiles[0].id);
+    assert_eq!(post("/api/tiles/remove", &cookie, &remove).0, 200);
+    loop {
+        if let Event::Tiles(tiles) = next_event(&service) {
+            assert!(tiles.is_empty());
+            break;
+        }
+    }
+    assert_eq!(get("/icon/tile-sparkles.svg", "").0, 200);
+    assert_eq!(get("/icon/tile-nope.svg", "").0, 404);
+
+    // Photos: only paired devices, only JPEG; stored by the wallpaper worker, then listed.
+    let upload = |cookie: &str, kind: &str| {
+        http(&format!(
+            "POST /api/photo HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: {kind}\r\nContent-Length: 4\r\n\r\njpeg"
+        ))
+    };
+    assert_eq!(upload("", "image/jpeg").0, 401);
+    assert_eq!(upload(&cookie, "image/png").0, 415);
+    let photo = {
+        let cookie = cookie.clone();
+        thread::spawn(move || upload(&cookie, "image/jpeg"))
+    };
+    let id = "custom-0123456789abcdef0123456789abcdef".to_owned();
+    let upload_valid = loop {
+        if let Event::Photo {
+            bytes,
+            valid,
+            reply,
+        } = next_event(&service)
+        {
+            assert!(valid());
+            assert_eq!(bytes, b"jpeg");
+            reply.send(Ok(id.clone())).unwrap();
+            break valid;
+        }
+    };
+    let mut with_photo = catalog.clone();
+    with_photo
+        .backgrounds
+        .push(crate::web_settings::Background {
+            id: id.clone(),
+            name: String::new(),
+            thumbnail: thumbnail.clone(),
+        });
+    service.sync(true, false, &settings, &with_photo);
+    let (status, _, body) = photo.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(body.contains(&format!("\"id\":\"{id}\"")));
+    // Packaged backgrounds cannot be deleted from the page.
+    assert_eq!(
+        post("/api/photo/delete", &cookie, r#"{"id":"dunes"}"#).0,
+        422
+    );
+
+    // System actions are a fixed set; the page cannot enumerate or revoke other devices.
+    assert_eq!(post("/api/action", &cookie, r#"{"action":"quit"}"#).0, 422);
+    let (status, _, body) = post("/api/action", &cookie, r#"{"action":"refresh"}"#);
+    assert_eq!(status, 200);
+    assert!(!body.contains("\"devices\""));
+    loop {
+        if let Event::Action(action) = next_event(&service) {
+            assert_eq!(action, "refresh");
+            break;
+        }
+    }
+    assert_eq!(
+        post("/api/devices/remove", &cookie, r#"{"id":"nope"}"#).0,
+        404
+    );
+
+    // JSON escaping can more than double a mapper field on the wire.
+    let action = format!("buttons_1_text_{}", "\n".repeat(4096));
+    let payload = serde_json::json!({"action":action}).to_string();
+    assert_eq!(post("/api/action", &cookie, &payload).0, 200);
+    loop {
+        if let Event::Action(value) = next_event(&service) {
+            assert_eq!(value, action);
+            break;
+        }
+    }
+    let too_large = serde_json::json!({"action":format!("{action}x")}).to_string();
+    assert_eq!(post("/api/action", &cookie, &too_large).0, 422);
+    assert_eq!(
+        post(
+            "/api/action",
+            &cookie,
+            r#"{"action":"buttons_1_uninstall"}"#
+        )
+        .0,
+        422
+    );
+
+    // Unknown fields cannot reach other preferences.
+    let (status, _, _) = post("/api/settings", &cookie, r#"{"hidden":["x"]}"#);
+    assert_eq!(status, 422);
+
+    let before: serde_json::Value = serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    let (status, _, body) = post(
+        "/api/settings?change=web_access",
+        &cookie,
+        &serde_json::to_string(&changed).unwrap(),
+    );
+    assert_eq!(status, 200);
+    assert!(body.contains("\"web_access\":false"));
+    let Event::Settings(revision, disabled) = next_event(&service) else {
+        panic!("expected explicit web access shutdown")
+    };
+    assert!(!disabled.web_access);
+    assert_eq!(
+        disabled.guest_wifi,
+        before["settings"]["guest_wifi"].as_bool().unwrap()
+    );
+    service.acknowledge(revision);
+
+    // A save whose body is still arriving when web access is turned off is dropped.
+    let mut late = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    let body = r#"{"clock24":false}"#;
+    write!(
+        late,
+        "POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        &body[..4]
+    )
+    .unwrap();
+    thread::sleep(Duration::from_millis(200));
+    service.sync(false, false, &settings, &catalog);
+    thread::sleep(Duration::from_millis(200));
+    let _ = late.write_all(&body.as_bytes()[4..]);
+    let mut reply = Vec::new();
+    let _ = late.read_to_end(&mut reply);
+    assert!(!String::from_utf8_lossy(&reply).starts_with("HTTP/1.1 200"));
+    assert!(service.receiver.try_recv().is_err());
+    service.sync(true, false, &settings, &catalog);
+    assert!(
+        !upload_valid(),
+        "re-enabling cannot revive an earlier upload"
+    );
+    thread::sleep(Duration::from_millis(400));
+
+    // Leave a long poll waiting for its frame during revocation, alongside an upload.
+    let mut waiting = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    waiting
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(waiting, "GET /api/preview.jpg?known=10&wait=1 HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n").unwrap();
+    let Event::Preview { reply: capture, .. } = next_event(&service) else {
+        panic!("expected preview")
+    };
+    let id = service.devices()[0].id.clone();
+    let mut pending = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+    pending
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(pending, "POST /api/photo HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nj").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !service.shared.lock().unwrap().uploading {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(upload(&cookie, "image/jpeg").0, 503);
+    assert_eq!(
+        service.devices()[0].last_ip,
+        Some("127.0.0.1".parse().unwrap())
+    );
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"ok"}"#).0, 200);
+    let (_, grant) = service.next_event().unwrap();
+    let grant = grant.unwrap();
+    assert!(grant.valid());
+    assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 200);
+    service.forget(Some(&id)).unwrap();
+    assert!(!grant.valid());
+    assert_eq!(waiting.read(&mut [0]).unwrap(), 0);
+    drop(capture);
+    assert!(load_devices(&path).is_empty());
+    assert_eq!(pending.read(&mut [0]).unwrap(), 0);
+    assert!(service.next_event().is_none());
+    assert_eq!(get("/api/settings", &cookie).0, 401);
+
+    // A browser can forget itself, but not another device. Revoking all invalidates
+    // queued operations as well as future requests, and survives a restart.
+    let mut pair_another = || {
+        service.sync(true, true, &settings, &catalog);
+        let code = pairing(&service).pin;
+        let (status, head, _) = post("/api/pair", "", &format!(r#"{{"pin":"{code}"}}"#));
+        assert_eq!(status, 200);
+        assert!(matches!(next_event(&service), Event::Paired(_)));
+        service.sync(true, false, &settings, &catalog);
+        head.lines()
+            .find_map(|line| line.strip_prefix("Set-Cookie: "))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let first = pair_another();
+    let second = pair_another();
+    let other = service.devices()[1].id.clone();
+    assert_eq!(
+        post(
+            "/api/devices/remove",
+            &first,
+            &format!(r#"{{"id":"{other}"}}"#)
+        )
+        .0,
+        404
+    );
+    assert_eq!(post("/api/forget", &first, "{}").0, 200);
+    assert_eq!(get("/api/settings", &first).0, 401);
+    assert_eq!(get("/api/settings", &second).0, 200);
+    assert_eq!(load_devices(&path).len(), 1);
+    assert_eq!(
+        post("/api/action", &second, r#"{"action":"refresh"}"#).0,
+        200
+    );
+    service.forget(None).unwrap();
+    assert!(service.next_event().is_none());
+    assert_eq!(get("/api/settings", &second).0, 401);
+    assert!(load_devices(&path).is_empty());
+
+    // Turning web access off closes the server.
+    service.sync(false, false, &settings, &catalog);
+    thread::sleep(Duration::from_millis(400));
+    assert!(TcpStream::connect(("127.0.0.1", PORT)).is_err());
+    drop(service);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&thumbnail);
+}
+
+#[test]
+fn every_input_icon_the_tv_offers_reaches_the_page() {
+    for (icon, _) in crate::model::INPUT_ICONS {
+        assert!(
+            input_icon(&format!("/icon/input-{icon}.svg")).is_some(),
+            "the page cannot load the {icon} input icon"
+        );
+    }
+}

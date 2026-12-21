@@ -96,11 +96,7 @@ fn app_sorting_picker_supports_remote_pointer_and_parent_navigation() {
         state.activate();
         assert!(scene(&state).draw.iter().any(|draw| matches!(draw,
             Draw::TintedImage(path, ..) if path.ends_with("arrow-up-down.lvec"))));
-        assert!(
-            controls(&state)
-                .iter()
-                .any(|c| c.target == Target::Setting(10))
-        );
+        assert!(state.has_control(&Target::Setting(10)));
         state.focus = Target::Setting(10);
         state.pointer = pointer;
         state.activate();
@@ -111,11 +107,11 @@ fn app_sorting_picker_supports_remote_pointer_and_parent_navigation() {
                 Draw::Text(text, ..) if text == label)));
         }
         assert_eq!(state.focus, Target::Choice(0));
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         assert_eq!(state.focus, Target::Choice(1));
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         assert_eq!(state.focus, Target::Choice(0));
-        state.direction(Direction::Down, &controls(&state));
+        state.navigate(Direction::Down);
         assert_eq!(state.activate(), [Effect::Save]);
         assert_eq!(state.preferences.app_sorting, AppSorting::Usage);
         assert_eq!(state.focus, Target::Setting(10));

@@ -2,7 +2,7 @@
 
 A native launcher for rooted LG webOS TVs, inspired by Apple TV.
 
-https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
+https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
 
 <details>
 <summary>Screenshots</summary>
@@ -30,23 +30,36 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 
 ## Features
 
-- Customizable app drawer with optional names beneath selected non-favorite apps (General → App drawer → App names, off by default), input icons and recent app switching.
-- Left/right navigation wraps between the first and last app in favorites and the app drawer.
-- Open one app instead of Luma when the TV turns on: hold OK on it in the app drawer (or open it in Settings → Apps) and choose **Open at power-on**. It applies when the TV turns on to Luma, for example with Luma as the last input under Home Chooser; the Home key still opens Luma.
-- Movable greeting, weather, stock and crypto widgets.
-- Choose Kuankuan (default), Breezy, Lucide or Kickstand weather artwork, toggle icons on/off, and optionally hide the location name. Layout previews follow these settings.
-- Offline credits in System → Attributions, with remote and mouse-wheel scrolling.
-- Midnight background and custom uploads, with optional rotation.
-- Webhook shortcuts and 16 interface languages.
+- **Apps and inputs**
+  - Organize apps, pin favorites and customize input names and icons.
+  - Hold OK on an app in the drawer or select it in Settings → Apps and choose **Open at power-on**.
+    When the TV starts in Luma (for example, as the last input with Home Chooser), the chosen app
+    opens automatically. The Home key still opens Luma.
+  - Jump to a recent app or input without returning to Home. The [App Switcher](#app-switcher)
+    opens as a native overlay.
+- **Home screen**
+  - Upload your photos and rotate them as backgrounds.
+  - Use built-in weather, stock and crypto widgets or build your own with the [Lua Widget SDK](WIDGETS.md).
+- **Remote and automation**
+  - [Remap remote buttons](#remap-buttons) by app and assign actions to single, double or long presses.
+  - Trigger webhooks from Home with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
+- **Control Center**
+  - [Pair a phone or computer](#device-pairing-web-access) to manage Luma. Enable **Full Control**
+    to use it as a TV remote with a live preview.
+  - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
+
+Luma is available in **19 languages**. Find the **in-app updater** under **Settings → System**.
+Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
 ## Compatibility
 
-> [!NOTE]
-> Luma should start on any TV running webOS 4 or newer. The following configurations have been
-> reported working by the community.
+Luma targets rooted LG TVs running **webOS 4 or newer**. Support for replacing LG Home varies
+by model and firmware.
 
 <details>
-<summary>webOS 4</summary>
+<summary>Community reports by webOS version and TV model</summary>
+
+### webOS 4
 
 | TV                                                                              | Model identifier | Home Chooser | Home (old takeover)  |
 | ------------------------------------------------------------------------------- | ---------------- | ------------ | -------------------- |
@@ -58,10 +71,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 | LG UM7450                                                                       | `UM74507LA`      | ✅           | ❌                   |
 | [LG UM7600](https://github.com/ecklf/lg-luma/issues/98#issuecomment-6504239681) | `65UM7600PTA`    | ✅           | Patched scripts only |
 
-</details>
-
-<details>
-<summary>webOS 5</summary>
+### webOS 5
 
 | TV                                                                           | Model identifier | Home Chooser | Home (old takeover) |
 | ---------------------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
@@ -69,10 +79,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 | [LG GX](https://github.com/ecklf/lg-luma/issues/205)                         | `OLED65GXPUA`    | ✅           | ✅                  |
 | LG UN7100                                                                    | `49UN71006LB`    | ✅           | ✅                  |
 
-</details>
-
-<details>
-<summary>webOS 6</summary>
+### webOS 6
 
 | TV                                                            | Model identifier | Home Chooser                                               | Home (old takeover)  |
 | ------------------------------------------------------------- | ---------------- | ---------------------------------------------------------- | -------------------- |
@@ -85,28 +92,19 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 | [LG NANO77](https://github.com/ecklf/lg-luma/issues/399)      | `50NANO773PA`    | ✅, 0.2.0 failed                                           | ✅                   |
 | LG UP8000                                                     | `86UP80009LA`    | ✅                                                         | Unknown              |
 
-</details>
-
-<details>
-<summary>webOS 22 (7.x)</summary>
+### webOS 22 (7.x)
 
 | TV / monitor                                                                     | Model identifier | Home Chooser | Home (old takeover) |
 | -------------------------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
 | [LG SQ700S](https://github.com/ecklf/lg-luma/issues/181#issuecomment-6530301629) | `43SQ700S-WB`    | ✅           | ❌                  |
 
-</details>
-
-<details>
-<summary>webOS 23 (8.x)</summary>
+### webOS 23 (8.x)
 
 | TV / monitor                                            | Model identifier | Home Chooser | Home (old takeover) |
 | ------------------------------------------------------- | ---------------- | ------------ | ------------------- |
 | [LG SR50F](https://github.com/ecklf/lg-luma/issues/181) | `32SR50F`        | ✅           | ❌                  |
 
-</details>
-
-<details>
-<summary>webOS 24</summary>
+### webOS 24
 
 | TV        | Model identifier | Home Chooser | Home (old takeover) |
 | --------- | ---------------- | ------------ | ------------------- |
@@ -114,10 +112,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 | LG B2     | `OLED65B29LA`    | ✅           | ✅                  |
 | LG QNED81 | `50QNED816RE`    | ✅           | ✅                  |
 
-</details>
-
-<details>
-<summary>webOS 25</summary>
+### webOS 25
 
 | TV                                                                          | Model identifier | Home Chooser | Home (old takeover) |
 | --------------------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
@@ -133,10 +128,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 | LG QNED86                                                                   | `55QNED86T6A`    | ✅           | Unknown             |
 | LG UT8050                                                                   | `50UT8050*`      | ✅           | ✅                  |
 
-</details>
-
-<details>
-<summary>webOS 26</summary>
+### webOS 26
 
 | TV                                                                          | Model identifier      | Home Chooser | Home (old takeover)                               |
 | --------------------------------------------------------------------------- | --------------------- | ------------ | ------------------------------------------------- |
@@ -152,10 +144,7 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 | LG G5                                                                       | `OLED83G5WUA.BUSYDJR` | ✅           | ✅                                                |
 | LG G5                                                                       | `OLED77G5WUA.DUSQLJR` | ✅           | ✅                                                |
 
-</details>
-
-<details>
-<summary>webOS version not reported</summary>
+### webOS version not reported
 
 | TV                                                            | Model identifier | Home Chooser | Home (old takeover) |
 | ------------------------------------------------------------- | ---------------- | ------------ | ------------------- |
@@ -165,21 +154,31 @@ https://github.com/user-attachments/assets/cae57643-f6b4-47b5-ad7d-0483b32eeb2d
 
 ## Installation
 
-> [!IMPORTANT]
-> Enabling **Quick Start+** (if available) is recommended.
-
 ### Homebrew Channel
 
-Open Homebrew Channel, find **Luma** in the default
-[webOS Homebrew apps repository](https://github.com/webosbrew/apps-repo), and select **Install**.
-No custom repository needs to be added manually.
+1. Give Homebrew Channel root access. On webOS 26, use version **0.8.0 or newer**.
+2. Find **Luma** in the default [webOS Homebrew apps repository](https://github.com/webosbrew/apps-repo) and select **Install**.
+3. Open **Luma** from the TV menu. To open it with the Home button, see [Replacing LG Home](#replacing-lg-home).
+
+We recommend enabling **Quick Start+** if your TV supports it.
+
+<details>
+<summary>Install an IPK manually with webOS Dev Manager or SSH</summary>
+
+Download the ARM IPK from [Releases](https://github.com/ecklf/lg-luma/releases/latest) or
+[build it from source](#development). Homebrew Channel still needs root access.
+
+### webOS Dev Manager
+
+Open [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), connect to the TV's
+IP address on port **22** as **root**, and install the IPK.
 
 ### SSH
 
-On your computer, replace `TV_IP`:
+On your computer, replace `TV_IP` with your TV's IP address and adjust the IPK path if needed:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.14.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.25.0_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -190,62 +189,53 @@ luna-send -i luna://com.webos.appInstallService/dev/install \
   '{"id":"com.ecklf.luma","ipkUrl":"/tmp/luma.ipk","subscribe":true}'
 ```
 
+Wait for installation to succeed, then press Ctrl+C to close the subscription.
+Fully close and reopen Luma after a manual update.
+
+</details>
+
 ## Replacing LG Home
 
 ### Home Chooser
 
-[Home Chooser](https://github.com/webosbrew/home-chooser/) is the recommended way to override
-your default Home application.
+We recommend [Home Chooser](https://github.com/webosbrew/home-chooser/) to make Luma your default Home screen.
 
 > [!IMPORTANT]
-> Disable any previous takeover, autostart or Home-key mapping **before selecting Luma in
-> Home Chooser**. See the **Old methods** block below for disable instructions.
+> Disable any previous takeover, autostart or Home button mapping **before selecting Luma**.
+> See **Old methods** below for instructions.
 
-1. Install Home Chooser from Homebrew Channel and open it once to finish its root setup.
-2. Install or update Luma, then open Home Chooser, select **Luma**, and confirm. Press Home to try it.
+1. Install **Home Chooser** from Homebrew Channel and open it to finish root setup.
+2. Select **Luma** and confirm.
+3. Press **Home** on your remote to try it.
 
 <details>
 <summary>Old methods</summary>
 
+### Switching to Home Chooser
+
+Disable only the methods you previously enabled. Run shell commands over SSH as root on the TV.
+
+- **Home takeover:** `sh /var/lib/luma-home/home.sh disable` (`restore` also works).
+- **Autostart:** `sh /media/developer/apps/usr/palm/applications/com.ecklf.luma/autostart.sh disable`.
+- **Home button mapping:** Set **Settings → Remote → Open Luma with** to **Off**, or remove the Home action in [LG Input Hook](https://github.com/Simon34545/lginputhook) or your other mapper.
+
 ### Takeover Method
 
-> [!NOTE]
-> Takeover is supported on **webOS 5, 6, 24, 25 and 26**.\
-> On 5, 6 and 24 it replaces the Home executable; on 25 and 26 it mounts Luma's Home app.\
-> The takeover does not delete LG Home: it remains underneath a temporary mount, which is cleared by
-> a reboot. If Luma is uninstalled first, LG Home returns on reboot, but the separate takeover boot
-> hook remains and logs an error because it can no longer find Luma. No TV reset is needed. For
-> clean removal, disable takeover before uninstalling.
+Takeover temporarily mounts Luma over LG Home on **webOS 5, 6, 24, 25 and 26**. It does not
+delete LG Home. **Disable takeover before uninstalling Luma.** Otherwise LG Home returns on
+reboot, but the leftover boot hook logs an error. You don't need to reset the TV.
 
-Install Luma and verify that it opens normally. Disable any Home-button mapping in
-[LG Input Hook](https://github.com/Simon34545/lginputhook) (remove its Home-key action) and any
-other Home replacement, then run in the TV's root SSH shell:
-
-If you enabled Lumas autostart method earlier, disable it first:
-
-```sh
-APP=/media/developer/apps/usr/palm/applications/com.ecklf.luma
-sh "$APP/autostart.sh" disable
-```
-
-To enable the takeover run:
+Check that Luma opens normally. Disable autostart, any Home button mapping and any other Home
+replacement before enabling takeover:
 
 ```sh
 APP=/media/developer/apps/usr/palm/applications/com.ecklf.luma
 sh "$APP/home.sh" enable
 ```
 
-To see the status or disable the home override use:
-
-```sh
-sh /var/lib/luma-home/home.sh status
-sh /var/lib/luma-home/home.sh disable
-```
-
-`restore` is an alias for `disable`.
-
-Boot log: `/var/lib/luma-home/boot.log`. See the
-[development guide](development.md#optional-native-home-integration) for implementation details.
+Check the status with `sh /var/lib/luma-home/home.sh status`. The boot log is at
+`/var/lib/luma-home/boot.log`. See the [development guide](development.md#optional-native-home-integration)
+for implementation details.
 
 <details>
 <summary>Method for webOS 5 / 6 / 24</summary>
@@ -271,9 +261,10 @@ On webOS 5/6, Home takeover preserves the TV's input policy. An experimental
 [power-on and Back/Exit policy](#optional-power-on-and-backexit-policy-webos-56) can open Luma
 instead of the last input; tested on webOS 5.6.2 only, not verified on webOS 24.
 
-Until Luma's window opens in a cold boot, the key filter shows a loading screen in LG's compositor:
-Luma's mark on black and, after 2 s, a spinner. It ends as soon as an app is in front, on any key,
-or after 90 s.
+The key filter does not draw a boot logo or spinner. LG controls the boot display until Luma's
+window opens. After updating an existing takeover installation, rerun the updated package's
+`home.sh enable` to replace the copied filter, then reboot to clear its old compositor context.
+The former `loading-screen` command is no longer available.
 
 </details>
 
@@ -325,88 +316,199 @@ last-input file read-only; tested on webOS 5.6.2 only. Disabling takeover also r
 input. Existing draft installations without a saved prior setting use the input recorded in
 EIM's `appId` as their migration fallback.
 
-### LG Input Hook Method
+### Remote button shortcut (experimental)
 
-You can use [LG Input Hook](https://repo.webosbrew.org/apps/org.webosbrew.inputhook/), configure an Execute action with this one-line command:
+After you [set up the mapper](#remap-buttons), open **Settings → Remote → Open Luma with** and
+pick Home, a color button, or a spare app button. Choose **Off** to remove the shortcut.
+Leave Home unmapped if you use Home Chooser or Home takeover.
+
+#### Test other buttons from a root shell
+
+Stop any other remapper first. Nothing is saved.
 
 ```sh
-/usr/bin/luna-send -n 1 -w 5000 luna://com.webos.service.applicationmanager/launch '{"id":"com.ecklf.luma"}'
+cd /media/developer/apps/usr/palm/applications/com.ecklf.luma
+./luma-helper shortcut replace netflix
 ```
 
-Test on a spare button first. Disable the mapping in Input Hook to restore normal Home behavior.
+Wait for `Luma shortcut ready`, press **Netflix**, and check Back, volume, and navigation.
+Press Ctrl+C to restore the button.
+
+| `./luma-helper shortcut` arguments        | What happens                                                                     |
+| ----------------------------------------- | -------------------------------------------------------------------------------- |
+| `replace netflix` or `replace-ir netflix` | Remap Netflix on Bluetooth or infrared. Other buttons pass through.              |
+| `replace-both netflix`                    | Use Bluetooth (required) and infrared (if available).                            |
+| `hold blue`                               | Hold Blue for at least one second and release. The app still receives the press. |
+| `buttons`                                 | List supported button names. Codes vary by remote.                               |
+
+On webOS 10, the helper waits until Luma has run for 3.2 seconds before relaunching it.
+If another app takes focus during the wait, the helper drops the request.
 
 </details>
 
-### TV Input Method
+<details>
+<summary>Open Luma as a TV input on older webOS versions</summary>
 
-Turn on **Settings → System → Show as TV input** to open Luma from LG's input picker,
-just like HDMI or Live TV. Select Luma there and, where supported, use the TV's last-input
-startup option to return to Luma when the TV turns on without Home takeover. Startup support
-depends on your TV's firmware.
+1. Turn on **Settings → System → Show as TV input (older webOS versions)**.
+2. Select **Luma** in LG’s input picker.
+3. To start in Luma, choose **Last Input** in the TV’s startup settings if available.
+4. Switch to HDMI or Live TV before turning this feature off.
 
-This does not automatically change Home Auto Launch, the selected input, or power-on settings.
-Select HDMI or Live TV before turning the feature off.
+</details>
+
+## Feature setup
+
+### Remap buttons
+
+Luma includes a button mapper. On the TV or a [paired device](#device-pairing-web-access),
+choose **Settings → Remote → Set up mapper**. It starts now and at boot.
+
+1. On first setup, press a remote button. **OK** opens the button list. **Back** skips this step.
+2. Choose **Single press**, **Long press**, or **Double press**.
+3. Choose **Open an app** and select an app to save.
+
+Use **Map button** to add another mapping. To remove one, open the button and choose
+**Restore default action**.
+
+<details>
+<summary>App rules, Home Assistant, backups and troubleshooting</summary>
+
+If Luma misses a press, choose **Try again** or **Choose a button by name**. Check the key
+code if the label differs. Keep another way to navigate before remapping navigation keys.
+
+- **Advanced → Open an app with parameters** lets you test a launch or edit parameters.
+- **App rules** override a button in specific apps. Other apps use the default mapping
+  or the button's usual action.
+- **Devices & automation → Home Assistant** takes a webhook URL. Confirming a test runs
+  the action immediately. Only pair devices you trust.
+
+Under **Remote → Settings**, you can toggle the **Magic Remote pointer** for the whole TV.
+
+- **Backup and restore** saves mappings on the TV. Copy
+  `/var/lib/webosbrew/magic-mapper/mappings.json` over SSH for an external backup.
+  Keep it private. It can contain webhook URLs and headers.
+- **Reset to defaults** clears all mappings, including Luma and App Switcher shortcuts,
+  and turns the pointer on. The mapper stays enabled and keeps your backup.
+
+To switch to Luma, back up and uninstall the other mapper, then select **Check again**.
+For leftover startup scripts, choose **Disable at startup**, review the filenames, and
+confirm. **Restore at startup** restores eligible backups. If prompted, restart the TV
+fully. Standby keeps the session alive.
+
+Before switching away or uninstalling Luma, choose **Remote → Settings → Disable mapper**.
+If startup failed, choose **Disable mapper** under **Remote**. This removes the startup
+script and clears the Luma shortcut unless there's a conflict. Other mappings stay saved.
+
+</details>
+
+### App Switcher
+
+The App Switcher shows recent apps and inputs over the app you’re using.
+
+- **New mapper setup:** [Set up the mapper](#remap-buttons), then hold **Back** for more than a second.
+- **Existing mappings:** Luma keeps your shortcuts. Open **Settings → Remote → Open App Switcher with**
+  and choose **Back (Long press)** or another shortcut. Choose **Off** to disable it.
+
+Use **Left** and **Right** to browse recent apps and **OK** to open one. Press **Up** on the
+Luma card to choose an input or **Down** to cycle through the tvOS, Wings and Cover Flow layouts.
+Tap **Back** to dismiss the overlay.
+
+### Device Pairing (web access)
+
+1. On the TV, open **Settings → Control Center → Device Pairing → Pair a device**.
+2. On a phone or computer on the same trusted network, scan the QR code or open the address shown and enter the PIN.
+3. Choose **Settings** to customize Luma or **Remote** to control it.
+4. To control the TV outside Luma, enable **Full Control** in **Device Pairing** and approve the prompt on the TV. This applies to all paired devices.
+
+On wide screens, **Remote** opens with a live preview. On phones, tap the monitor button to
+show or hide it. Protected video may appear black. The remote works without the preview.
+
+After an update, open the same TV address in the same browser. If the address changed or the
+browser lost its cookie, pair again and remove the old entry from the TV.
+
+### Control Center and guest Wi-Fi
+
+1. On the TV, open **Settings → Control Center → Guest Wi-Fi**.
+2. Enter your guest network name and password, then enable sharing.
+3. Select the clock in the top-right corner, then **Guest Wi-Fi**. Guests can scan the QR code to join.
+
+The password and QR code stay on the TV. Neither appears in the paired device’s live preview.
+
+### Home widgets
+
+Open **Settings → Widgets → Add widget** on the TV or a paired device. Select a widget in the
+grid to move or configure it. For example, **Stocks** lets you find stocks, funds and indices by
+name or symbol.
+
+To create your own, open **Widgets → Lua widgets** on a paired device. Start with a
+[copy of a built-in widget](WIDGETS.md#customize-a-built-in-widget) or follow the
+[Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or
+**media.lua** to browse a queue. Use **visitors.lua** for a daily history.
+[Bind actions](WIDGETS.md#lists-details-and-actions)
+separately from the script. Preview never sends a request.
+
+#### Invoke Endpoint widgets
+
+1. Choose **Add widget → Invoke Endpoint**. To set it up on another device, select
+   **Edit on phone or computer** on the TV and scan the QR code.
+2. Enter a name and URL, choose **POST** or **GET**, pick an icon and save.
+3. On Home, highlight the widget and press **OK** to send the request once.
+
+Removing a widget from Home keeps its configuration under **Invoke Endpoint**. Recreate any
+old app-style shortcuts here.
+
+#### Build a widget with a coding agent
+
+Install the [Luma widget skill](skills/luma-widget/SKILL.md) in your project directory.
+You can also copy this command from **Widgets → Lua widgets** on a paired device:
+
+```sh
+npx skills add ecklf/lg-luma --skill luma-widget
+```
+
+Ask your agent, for example:
+
+> Use the luma-widget skill to build a 2×1 forecast widget for my Open-Meteo mirror.
+> Show today's low and high and the next two days. Include sample JSON so I can preview it offline.
+
+On a [paired phone or computer](#device-pairing-web-access), open **Widgets → Lua widgets → Import .lua**.
+Choose the generated file, paste the sample JSON and select **Preview**. For a live feed,
+enter the URL under **JSON · GET**, then **Save**. Offline widgets need no URL.
+
+Use **Export .lua** to share the script without your settings or feed URL.
 
 ## Development
-
-### Setup & Building
 
 From the repository root, with Nix flakes enabled:
 
 ```sh
 nix develop
 pnpm install --frozen-lockfile
-pnpm sdk
-export WEBOS_NDK="$PWD/.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot"
-pnpm run package
 ```
 
-The first native runtime preparation also downloads a
-checksum-pinned SDL-webOS library; both downloads are cached under `.build/`.
-
-Output:
-
-```text
-dist/com.ecklf.luma_3.14.0_arm.ipk
-dist/sha256sums
-dist/repo.json
-dist/app-icon-large.png
-```
-
-Open [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), connect to the TV's
-IP on port **22** as **root**, and install the IPK. Open **Luma** from the TV menu. Homebrew
-Channel must be elevated; on webOS 26 use **0.8.0-rc1 or newer** for its `lunabus.query` mapping.
-
-The native package uses **`com.ecklf.luma`**. Preferences are stored in local JSON files
-separately for each installation.
-
-Wait for installation success; Ctrl+C closes an ongoing subscription. Fully close and reopen
-Luma after updating. The [development guide](development.md#tv-startup-diagnostics) has a jailed
-launch command that exposes errors hidden by the normal menu launch.
-
-## Preview
+### Preview
 
 ```sh
-nix develop
-pnpm install --frozen-lockfile
 pnpm assets
 pnpm dev
 ```
 
-The desktop preview uses sample inventory and never calls TV services. To manually exercise a
-longer app grid:
+The desktop preview uses sample apps and separate preferences. It never calls TV services.
+Run `pnpm dev --test-extra-apps 120` to try a longer app grid.
+
+### Build for webOS
 
 ```sh
-pnpm dev --test-extra-apps 120
+pnpm sdk
+pnpm run package
 ```
 
-Preview preferences are separate from normal preferences. See [development.md](development.md)
-for controls, vector rendering, diagnostics, tests and the source layout.
+Run `pnpm sdk` once per checkout. Set `WEBOS_NDK` only to use a different SDK. The build
+writes `com.ecklf.luma_3.25.0_arm.ipk`, checksums and the Homebrew feed to `dist/`.
 
-SDL-recognized game controllers can navigate with the D-pad or left stick, select with
-Cross / A, go back with Circle / B, and open options with Options / Start. Controller
-availability, including PS5 DualSense USB/Bluetooth connections, depends on TV firmware
-and the SDL backend and requires verification on your TV.
+See the [development guide](development.md) for controls, tests, rendering and
+[TV startup diagnostics](development.md#tv-startup-diagnostics). The
+[App Switcher notes](docs/integrated-switcher.md) cover testing the overlay on a TV.
 
 ## License
 

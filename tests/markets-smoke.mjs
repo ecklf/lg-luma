@@ -26,6 +26,39 @@ const server = http.createServer((request, response) => {
   response.writeHead(mode === 'fail' ? 503 : 200, { 'Content-Type': 'application/json' });
   if (mode === 'fail') return response.end('{}');
   if (mode === 'oversized') return response.end(JSON.stringify({ padding: 'x'.repeat(70000) }));
+  if (url.pathname === '/v1/finance/search') {
+    assert.equal(url.searchParams.get('newsCount'), '0');
+    assert.equal(url.searchParams.get('quotesCount'), '12');
+    assert.equal(url.searchParams.get('listsCount'), '0');
+    const query = url.searchParams.get('q');
+    assert.equal([...url.searchParams].length, 4);
+    assert.ok(['Berkshire & Co', '^STOXX', 'BRK-B', 'nothing'].includes(query), query);
+    const index = {
+      symbol: '^STOXX',
+      quoteType: 'INDEX',
+      shortname: 'STOXX Europe 600',
+      exchDisp: 'STOXX',
+    };
+    const equity = {
+      symbol: 'BRK-B',
+      quoteType: 'EQUITY',
+      shortname: 'Berkshire Hathaway',
+      exchDisp: 'NYSE',
+    };
+    const quotes =
+      query === 'nothing'
+        ? []
+        : query === '^STOXX'
+          ? [index]
+          : [
+              { symbol: 'BTC-USD', quoteType: 'CRYPTOCURRENCY' },
+              { symbol: '../../path', quoteType: 'EQUITY' },
+              equity,
+              equity,
+              index,
+            ];
+    return response.end(JSON.stringify({ quotes }));
+  }
   const crypto = url.pathname.match(/^\/v2\/prices\/([A-Z0-9]+)-([A-Z]+)\/spot$/);
   if (crypto) {
     const [, base, currency] = crypto;
@@ -46,7 +79,7 @@ const server = http.createServer((request, response) => {
     );
     return;
   }
-  const stock = url.pathname.match(/^\/v8\/finance\/chart\/([A-Z0-9.-]+)$/);
+  const stock = decodeURIComponent(url.pathname).match(/^\/v8\/finance\/chart\/(\^?[A-Z0-9.-]+)$/);
   assert.ok(stock, `Unexpected market endpoint ${url.pathname}`);
   assert.equal(url.searchParams.get('range'), '1d');
   assert.equal(url.searchParams.get('interval'), '1d');
@@ -128,7 +161,7 @@ async function scenario(name, script = 'home', mock = true) {
   assert.equal((await sharp(screenshot).stats()).channels[3].min, 255);
   return state;
 }
-const grid = 'settings,down,down,down,down,enter';
+const grid = 'settings,down,down,down,down,down,enter';
 try {
   if (process.env.LUMA_SMOKE_SKIP_BUILD !== '1')
     await run('cargo', ['build', '--locked', '--package', 'luma']);
@@ -199,6 +232,30 @@ try {
   const restarted = await scenario('restart');
   assert.equal(restarted.preferences.crypto.symbol, 'ETH');
   assert.equal(restarted.preferences.stocks.symbol, 'MSFT');
+  const stocksPage = grid + ',click:900:560,enter';
+  const search = (q) => stocksPage + ',down,enter,type:' + q + ',click:1480:725,await-stocks';
+  const choices = await scenario('stock-search', search('Berkshire & Co'));
+  assert.deepEqual(
+    choices.ui_text.filter((label) => label.includes('Berkshire Hathaway')),
+    ['BRK-B · Berkshire Hathaway · NYSE'],
+  );
+  assert.ok(choices.ui_text.includes('^STOXX · STOXX Europe 600 · STOXX'));
+  assert.equal(choices.preferences.stocks.symbol, 'MSFT');
+  const selected = await scenario('stock-selected', search('BRK.B') + ',down,enter,home');
+  assert.equal(selected.preferences.stocks.symbol, 'BRK-B');
+  assert.ok(selected.ui_text.includes('123.45 USD'));
+  const index = await scenario('stock-index', search('SXXP') + ',click:700:384,home');
+  assert.equal(index.preferences.stocks.symbol, '^STOXX');
+  assert.ok(index.ui_text.includes('123.45 USD'));
+  assert.ok(requests.includes('/v8/finance/chart/%5ESTOXX'));
+  const none = await scenario('stock-empty', search('nothing'));
+  assert.ok(none.ui_text.includes('No matches. Try another name or symbol.'));
+  const offline = await scenario('stock-offline', search('BRK.B'), false);
+  assert.ok(offline.ui_text.includes('Search unavailable. Try again or enter a symbol.'));
+  assert.equal(offline.preferences.stocks.symbol, '^STOXX');
+  mode = 'fail';
+  const failedSearch = await scenario('stock-failed', search('BRK.B'));
+  assert.ok(failedSearch.ui_text.includes('Search unavailable. Try again or enter a symbol.'));
   mode = 'history-fail';
   const noHistory = await scenario('history-unavailable');
   assert.ok(noHistory.ui_text.includes('60000.12 EUR'));

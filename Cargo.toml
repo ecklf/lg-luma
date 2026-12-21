@@ -1,26 +1,35 @@
 [package]
 name = "luma"
-version = "3.14.0"
+version = "3.25.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 default-run = "luma"
 license = "MIT"
 description = "A remote-first native launcher for rooted LG webOS TVs"
 
 [workspace]
-members = ["vector-geometry", "tools/vector-assets", "tv-helper"]
+members = ["vector-geometry", "tools/vector-assets", "tv-helper", "widget-runtime"]
 resolver = "3"
 
 [features]
-default = []
+default = ["fast-preview"]
 webos = ["dep:libc", "luma-tv-helper/webos"]
+# Encodes the companion page's live preview with jpeg-encoder, about 2.4x faster on the TV
+# (87 instead of 210 ms per 1024x576 frame). Without it, image's own encoder is used.
+fast-preview = ["dep:jpeg-encoder"]
 
 [dependencies]
+luma-widget-runtime = { path = "widget-runtime" }
+magic-mapper-runtime = "1.5"
+magic-mapper-core = "1"
+miniz_oxide = "0.9"
+base64 = "0.22"
 luma-tv-helper = { path = "tv-helper" }
 getrandom = "0.2"
 gl = "0.14"
 if-addrs = "0.14"
+jpeg-encoder = { version = "0.6", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 libc = { version = "0.2", optional = true }
 luma-vector-geometry = { path = "vector-geometry" }
@@ -32,18 +41,33 @@ owned_ttf_parser = { version = "0.25", default-features = false, features = [
 ] }
 qrcodegen = "1.8"
 ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 sdl2 = { version = "0.38", features = ["use-pkgconfig"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["local-offset", "formatting", "parsing"] }
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
+zstd-safe = { version = "7.2.4", default-features = false, features = ["std"] }
+
+[build-dependencies]
+miniz_oxide = "0.9"
 
 [profile.release]
-# Whole-program optimization reduces shipped code without using size-first
-# optimization on the renderer, image processing or glyph tessellation.
+# Whole-program optimization across the launcher and its dependencies.
 lto = "fat"
 strip = true
 codegen-units = 1
+
+# Keep latency-sensitive glyph and live preview work speed-optimized even
+# when the TV build selects the size-oriented release profile.
+[profile.release.package.lyon_tessellation]
+opt-level = 3
+
+[profile.release.package.ttf-parser]
+opt-level = 3
+
+[profile.release.package.jpeg-encoder]
+opt-level = 3
 
 # Keep on-demand glyph geometry responsive in desktop debug previews.
 [profile.dev.package.lyon_tessellation]

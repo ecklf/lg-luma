@@ -7,7 +7,7 @@ type Messages = BTreeMap<String, BTreeMap<String, String>>;
 fn messages() -> &'static Messages {
     static CATALOG: OnceLock<Messages> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/messages.json"))
+        serde_json::from_slice(&crate::bundle::translations())
             .expect("Bundled translations must be valid")
     })
 }
@@ -33,9 +33,12 @@ pub enum Language {
     Cs,
     Ca,
     Hu,
+    Bg,
+    Uk,
+    He,
 }
 impl Language {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 19] = [
         Self::Ca,
         Self::De,
         Self::En,
@@ -49,7 +52,10 @@ impl Language {
         Self::Sv,
         Self::Vi,
         Self::Cs,
+        Self::Bg,
         Self::Ru,
+        Self::Uk,
+        Self::He,
         Self::Zh,
         Self::ZhTw,
     ];
@@ -71,6 +77,9 @@ impl Language {
             Self::Cs => "cs",
             Self::Ca => "ca",
             Self::Hu => "hu",
+            Self::Bg => "bg",
+            Self::Uk => "uk",
+            Self::He => "he",
         }
     }
     pub fn name(self) -> &'static str {
@@ -91,7 +100,14 @@ impl Language {
             Self::Cs => "Čeština",
             Self::Ca => "Català",
             Self::Hu => "Magyar",
+            Self::Bg => "Български",
+            Self::Uk => "Українська",
+            Self::He => "עברית",
         }
+    }
+    /// Languages whose interface is laid out right to left.
+    pub fn is_rtl(self) -> bool {
+        self == Self::He
     }
     pub fn index(self) -> usize {
         Self::ALL
@@ -314,6 +330,25 @@ impl Language {
                 ][month]
             )
             .to_uppercase(),
+            Self::He => format!(
+                "יום {}, {} ב{}",
+                ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"][weekday],
+                now.day(),
+                [
+                    "ינואר",
+                    "פברואר",
+                    "מרץ",
+                    "אפריל",
+                    "מאי",
+                    "יוני",
+                    "יולי",
+                    "אוגוסט",
+                    "ספטמבר",
+                    "אוקטובר",
+                    "נובמבר",
+                    "דצמבר"
+                ][month]
+            ),
             Self::Ru => format!(
                 "{}, {} {}",
                 [
@@ -339,6 +374,34 @@ impl Language {
                     "октября",
                     "ноября",
                     "декабря"
+                ][month]
+            )
+            .to_uppercase(),
+            Self::Uk => format!(
+                "{}, {} {}",
+                [
+                    "понеділок",
+                    "вівторок",
+                    "середа",
+                    "четвер",
+                    "п’ятниця",
+                    "субота",
+                    "неділя"
+                ][weekday],
+                now.day(),
+                [
+                    "січня",
+                    "лютого",
+                    "березня",
+                    "квітня",
+                    "травня",
+                    "червня",
+                    "липня",
+                    "серпня",
+                    "вересня",
+                    "жовтня",
+                    "листопада",
+                    "грудня"
                 ][month]
             )
             .to_uppercase(),
@@ -529,6 +592,34 @@ impl Language {
                 ][month]
             )
             .to_uppercase(),
+            Self::Bg => format!(
+                "{}, {} {}",
+                [
+                    "понеделник",
+                    "вторник",
+                    "сряда",
+                    "четвъртък",
+                    "петък",
+                    "събота",
+                    "неделя"
+                ][weekday],
+                now.day(),
+                [
+                    "януари",
+                    "февруари",
+                    "март",
+                    "април",
+                    "май",
+                    "юни",
+                    "юли",
+                    "август",
+                    "септември",
+                    "октомври",
+                    "ноември",
+                    "декември"
+                ][month]
+            )
+            .to_uppercase(),
         }
     }
     pub fn clock(self, now: OffsetDateTime, hour24: bool, seconds: bool) -> String {
@@ -566,6 +657,12 @@ impl Language {
                 (Self::Ca, true) => "p. m.",
                 (Self::Hu, false) => "de.",
                 (Self::Hu, true) => "du.",
+                (Self::Bg, false) => "пр.об.",
+                (Self::Bg, true) => "сл.об.",
+                (Self::Uk, false) => "дп",
+                (Self::Uk, true) => "пп",
+                (Self::He, false) => "לפנה״צ",
+                (Self::He, true) => "אחה״צ",
                 (_, false) => "AM",
                 (_, true) => "PM",
             };
@@ -576,26 +673,12 @@ impl Language {
 pub fn deserialize_language<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Language, D::Error> {
-    Ok(
-        match serde_json::Value::deserialize(deserializer)?.as_str() {
-            Some("de") => Language::De,
-            Some("zh") => Language::Zh,
-            Some("zh-tw" | "zh-TW" | "zh-Hant") => Language::ZhTw,
-            Some("es") => Language::Es,
-            Some("pt") => Language::Pt,
-            Some("it") => Language::It,
-            Some("ru") => Language::Ru,
-            Some("pl") => Language::Pl,
-            Some("fr") => Language::Fr,
-            Some("vi") => Language::Vi,
-            Some("nl") => Language::Nl,
-            Some("sv") => Language::Sv,
-            Some("cs") => Language::Cs,
-            Some("ca") => Language::Ca,
-            Some("hu") => Language::Hu,
-            _ => Language::En,
-        },
-    )
+    let value = serde_json::Value::deserialize(deserializer)?;
+    // Only string preferences are language codes; tolerate old or malformed values.
+    Ok(match value {
+        serde_json::Value::String(_) => Language::deserialize(value).unwrap_or_default(),
+        _ => Language::default(),
+    })
 }
 
 #[cfg(test)]
@@ -671,6 +754,9 @@ mod tests {
                 super::Language::Cs => "Czech",
                 super::Language::Ca => "Catalan",
                 super::Language::Hu => "Hungarian",
+                super::Language::Bg => "Bulgarian",
+                super::Language::Uk => "Ukrainian",
+                super::Language::He => "Hebrew",
             };
             assert!(
                 description.contains(name),
@@ -759,20 +845,33 @@ mod tests {
             "Netflix toegevoegd aan favorieten."
         );
         assert_eq!(Language::Nl.greeting(2, "Ana"), "Nog wakker, Ana?");
-        assert_eq!(Language::Nl.t("categoryGaming"), "Games");
+        assert_eq!(Language::Nl.t("apps"), "Apps");
         assert_eq!(
             Language::Sv.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix har lagts till bland favoriterna."
         );
         assert_eq!(Language::Sv.greeting(2, "Ana"), "Fortfarande uppe, Ana?");
-        assert_eq!(Language::Sv.t("categoryGaming"), "Spel");
+        assert_eq!(Language::Sv.t("apps"), "Appar");
         assert_eq!(
             Language::Cs.format("favoriteAdded", &[("app", "Netflix")]),
             "Přidáno do oblíbených: Netflix."
         );
         assert_eq!(Language::Cs.greeting(2, "Ana"), "Ještě vzhůru, Ana?");
-        assert_eq!(Language::Cs.t("categoryGaming"), "Hry");
-        assert_eq!(Language::De.t("categoryGaming"), "Spiele");
+        assert_eq!(Language::Cs.t("apps"), "Aplikace");
+        assert_eq!(
+            Language::Bg.format("favoriteAdded", &[("app", "Netflix")]),
+            "Netflix вече е в любими."
+        );
+        assert_eq!(Language::Bg.greeting(2, "Ана"), "Още не спите, Ана?");
+        assert_eq!(Language::Bg.t("apps"), "Приложения");
+        assert_eq!(Language::De.t("apps"), "Apps");
+        assert_eq!(
+            Language::He.format("favoriteAdded", &[("app", "Netflix")]),
+            "Netflix נוסף למועדפים."
+        );
+        assert_eq!(Language::He.greeting(2, "Ana"), "עדיין ערים, Ana?");
+        assert_eq!(Language::He.greeting(9, ""), "בוקר טוב.");
+        assert_eq!(Language::He.t("apps"), "אפליקציות");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
         assert_eq!(Language::Es.greeting(2, "Ana"), "¿Aún despiertos, Ana?");
@@ -816,6 +915,16 @@ mod tests {
         assert_eq!(Language::Sv.clock(now, true, false), "20:41");
         assert_eq!(Language::Cs.date(now), "STŘEDA 21. ŘÍJNA");
         assert_eq!(Language::Cs.clock(now, true, false), "20:41");
+        assert_eq!(Language::Bg.date(now), "СРЯДА, 21 ОКТОМВРИ");
+        assert_eq!(Language::Bg.clock(now, true, false), "20:41");
+        assert_eq!(Language::Bg.clock(now, false, true), "8:41:00 сл.об.");
+        assert_eq!(Language::Uk.date(now), "СЕРЕДА, 21 ЖОВТНЯ");
+        assert_eq!(Language::Uk.clock(now, true, false), "20:41");
+        assert_eq!(Language::Uk.clock(now, false, true), "8:41:00 пп");
+        assert_eq!(
+            Language::Uk.clock(now.replace_hour(8).unwrap(), false, false),
+            "8:41 дп"
+        );
         assert_eq!(Language::Zh.clock(now, false, false), "下午8:41");
         assert_eq!(Language::Zh.clock(now, false, true), "下午8:41:00");
         assert_eq!(Language::En.clock(now, true, false), "20:41");
@@ -824,6 +933,9 @@ mod tests {
         assert_eq!(Language::Hu.date(now), "2026. OKTÓBER 21., SZERDA");
         assert_eq!(Language::Hu.clock(now, true, false), "20:41");
         assert_eq!(Language::Hu.clock(now, false, true), "8:41:00 du.");
+        assert_eq!(Language::He.date(now), "יום רביעי, 21 באוקטובר");
+        assert_eq!(Language::He.clock(now, true, false), "20:41");
+        assert_eq!(Language::He.clock(now, false, true), "8:41:00 אחה״צ");
     }
     #[test]
     fn portuguese_dates_include_accented_names_and_handle_leap_days() {
@@ -909,5 +1021,92 @@ mod tests {
         .unwrap();
         assert_eq!(Language::Ca.clock(now, true, false), "20:41");
         assert_eq!(Language::Ca.clock(now, false, true), "8:41:00 p. m.");
+    }
+
+    #[test]
+    fn bulgarian_dates_and_clock_use_local_conventions() {
+        for (date, expected) in [
+            ("2024-02-29T00:05:00+02:00", "ЧЕТВЪРТЪК, 29 ФЕВРУАРИ"),
+            ("2026-03-03T09:05:04+02:00", "ВТОРНИК, 3 МАРТ"),
+            ("2026-05-24T12:00:00+03:00", "НЕДЕЛЯ, 24 МАЙ"),
+            ("2026-09-26T20:41:00+03:00", "СЪБОТА, 26 СЕПТЕМВРИ"),
+        ] {
+            let now = OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+            assert_eq!(Language::Bg.date(now), expected);
+        }
+        let morning = OffsetDateTime::parse(
+            "2026-03-03T09:05:04+02:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        assert_eq!(Language::Bg.clock(morning, true, true), "9:05:04");
+        assert_eq!(Language::Bg.clock(morning, false, false), "9:05 пр.об.");
+        assert_eq!(Language::Bg.clock(morning, false, true), "9:05:04 пр.об.");
+        let preferences: crate::model::Preferences =
+            serde_json::from_value(serde_json::json!({"language": "bg"})).unwrap();
+        assert_eq!(preferences.language, Language::Bg);
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["language"],
+            "bg"
+        );
+    }
+
+    #[test]
+    fn bundled_fallback_font_covers_every_bulgarian_message_and_date() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/fonts/noto-sans-sc.ttf"
+        ))
+        .unwrap();
+        let font = crate::font::Font::from_bytes(bytes).unwrap();
+        let start = OffsetDateTime::parse(
+            "2026-01-01T09:05:00+02:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        let mut text: String = messages()
+            .values()
+            .map(|entry| entry["bg"].as_str())
+            .collect();
+        for day in 0..365 {
+            text.push_str(&Language::Bg.date(start + time::Duration::days(day)));
+        }
+        for hour in [9, 21] {
+            text.push_str(&Language::Bg.clock(start.replace_hour(hour).unwrap(), false, true));
+        }
+        text.push_str(Language::Bg.name());
+        // Inter ships as WOFF2 and covers Cyrillic; anything it lacks falls back to
+        // this font's bundled subset (code points below U+A000), which must cover it.
+        for character in text.chars().filter(|character| !character.is_ascii()) {
+            assert_ne!(
+                font.lookup_glyph_index(character),
+                0,
+                "Missing Bulgarian glyph {character}"
+            );
+        }
+    }
+
+    #[test]
+    fn hebrew_dates_cover_leap_days_and_the_week_starting_sunday() {
+        for (date, expected) in [
+            ("2024-02-29T00:05:00+02:00", "יום חמישי, 29 בפברואר"),
+            ("2026-05-01T12:00:00+03:00", "יום שישי, 1 במאי"),
+            ("2026-09-19T09:00:00+03:00", "יום שבת, 19 בספטמבר"),
+            ("2026-12-27T20:41:00+02:00", "יום ראשון, 27 בדצמבר"),
+        ] {
+            let now = OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+            assert_eq!(Language::He.date(now), expected);
+        }
+        assert_eq!(Language::He.code(), "he");
+        assert_eq!(Language::He.name(), "עברית");
+        let preferences: crate::model::Preferences =
+            serde_json::from_value(serde_json::json!({"language": "he"})).unwrap();
+        assert_eq!(preferences.language, Language::He);
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["language"],
+            "he"
+        );
     }
 }

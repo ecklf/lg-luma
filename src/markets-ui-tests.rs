@@ -16,11 +16,7 @@ fn repeated_widgets_have_independent_configuration_placement_and_removal() {
             let widget = state.preferences.available_widget(kind).unwrap();
             state.focus = Target::WidgetAdd;
             state.activate();
-            assert!(
-                controls(&state)
-                    .iter()
-                    .any(|control| control.target == Target::AddWidget(widget))
-            );
+            assert!(state.has_control(&Target::AddWidget(widget)));
             state.pointer_focus(Target::AddWidget(widget));
             assert!(state.activate().is_empty());
             assert!(!state.preferences.has_widget(widget));
@@ -66,7 +62,7 @@ fn repeated_widgets_have_independent_configuration_placement_and_removal() {
                 });
                 assert_eq!(state.back(), [Effect::Save]);
                 if kind == HomeWidget::Crypto {
-                    state.direction(Direction::Down, &controls(&state));
+                    state.navigate(Direction::Down);
                     assert_eq!(state.focus, Target::MarketCurrency);
                     state.activate();
                     assert_eq!(
@@ -157,13 +153,13 @@ fn move_instructions_are_not_controls_and_remote_can_confirm_and_cancel() {
     assert!(rendered.draw.iter().any(|draw| matches!(
         draw, Draw::TintedImage(path, ..) if path.ends_with("ui-icons/backspace.lvec")
     )));
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.preferences.widget_position(widget), saved);
     state.back();
     assert_eq!(state.preferences.widget_position(widget), saved);
     state.focus = Target::MoveWidget(widget);
     state.activate();
-    state.direction(Direction::Down, &controls(&state));
+    state.navigate(Direction::Down);
     assert_eq!(state.activate(), [Effect::Save]);
     assert_eq!(state.preferences.widget_position(widget).row, saved.row + 1);
     assert_eq!(canvas(&state), original_canvas);
@@ -191,7 +187,7 @@ fn unconfigured_markets_show_not_set_and_settings_hint_and_help_is_in_a_card() {
         state.preferences.language = language;
         for kind in [HomeWidget::Crypto, HomeWidget::Stocks] {
             state.subpage = Some(Subpage::Market(kind));
-            let rendered = scene(&state);
+            let rendered = ltr_scene(&state);
             let panel = rendered
                 .draw
                 .iter()
@@ -223,11 +219,7 @@ fn optional_market_widgets_add_configure_move_remove_and_preserve_settings_on_re
         state.section = WIDGETS_SECTION;
         state.focus = Target::WidgetAdd;
         state.activate();
-        assert!(
-            controls(&state)
-                .iter()
-                .any(|control| control.target == Target::AddWidget(kind))
-        );
+        assert!(state.has_control(&Target::AddWidget(kind)));
         state.pointer_focus(Target::AddWidget(kind));
         state.activate();
         let anchor = state.preferences.widget_position(kind);
@@ -253,7 +245,7 @@ fn optional_market_widgets_add_configure_move_remove_and_preserve_settings_on_re
         };
         assert_eq!(markets::settings(&state.preferences, kind).symbol, symbol);
         if kind == HomeWidget::Crypto {
-            state.direction(Direction::Down, &controls(&state));
+            state.navigate(Direction::Down);
             assert_eq!(state.focus, Target::MarketCurrency);
             assert_eq!(state.activate(), [Effect::Save]);
             assert_eq!(state.preferences.crypto.currency, "EUR");
@@ -355,7 +347,7 @@ fn market_defaults_and_corrupt_settings_preserve_existing_preferences() {
         serde_json::from_value(json!({"crypto":null,"stocks":{"symbol":42},"hour_24":true}))
             .unwrap();
     preferences.sanitize();
-    assert!(preferences.hour_24);
+    assert_eq!(preferences.clock_hour_24, Some(true));
     assert!(!preferences.crypto.enabled && !preferences.stocks.enabled);
     preferences.crypto.enabled = true;
     preferences.stocks.enabled = true;
@@ -469,4 +461,82 @@ fn market_trends_have_matching_colored_arrows_and_neutral_zeroes_have_no_arrow()
                 .any(|draw| matches!(draw, Draw::Text(label, ..) if label == expected))
         );
     }
+}
+
+#[test]
+fn search_cancel_offline_and_back_leave_the_extra_stock_symbol_intact() {
+    let mut state = ready();
+    let kind = HomeWidget::ExtraStocks(0);
+    state.preferences.extra_stocks.push(markets::Settings {
+        symbol: "VOD.L".into(),
+        ..Default::default()
+    });
+    state.open(2);
+    state.focus = Target::ConfigureWidget(kind);
+    state.activate();
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::StockSearch);
+    state.activate();
+    state.text("Berkshire");
+    assert!(state.back().is_empty());
+    assert!(state.stock_search.query.is_empty());
+    state.activate();
+    state.text("Berkshire");
+    state.overlay = Some(Overlay::SystemKeyboard);
+    assert!(state.submit_text_input().is_empty());
+    assert!(state.stock_search.searching);
+    state.stock_search.tick(None);
+    assert!(state.stock_search.failed);
+    assert_eq!(markets::settings(&state.preferences, kind).symbol, "VOD.L");
+    state.back();
+    assert!(state.stock_search.query.is_empty());
+    assert_eq!(state.subpage, None);
+}
+
+#[test]
+fn stock_queries_need_explicit_submission_and_cancel_on_sidebar_navigation() {
+    for pointer in [true, false] {
+        let mut state = ready();
+        state.open(2);
+        state.focus = Target::ConfigureWidget(HomeWidget::Stocks);
+        state.activate();
+        state.focus = Target::StockSearch;
+        state.hardware_keyboard_connected = true;
+        state.activate();
+        state.text("private");
+        state.direction(Direction::Down, &controls(&state));
+        assert!(!state.stock_search.searching);
+        state.focus = Target::StockSearch;
+        state.activate();
+        state.text("unfinished");
+        state.finish_text_input();
+        assert!(state.stock_search.query.is_empty());
+        state.activate();
+        state.text("Apple");
+        state.submit_hardware_text();
+        assert_eq!(state.stock_search.query, "Apple");
+        assert!(state.stock_search.searching);
+        if pointer {
+            state.pointer_focus(Target::Sidebar(0))
+        } else {
+            state.focus(Target::Sidebar(0), &[])
+        }
+        assert!(!state.stock_search.searching);
+        assert!(state.stock_search.query.is_empty());
+    }
+}
+
+#[test]
+fn long_stock_names_leave_room_for_the_exchange() {
+    let mut state = ready();
+    state.open(2);
+    state.focus = Target::ConfigureWidget(HomeWidget::Stocks);
+    state.activate();
+    state.stock_search.query = "Global".into();
+    state.stock_search.results.push(markets::Listing {
+        symbol: "ABC.DE".into(),
+        exchange: "XETRA".into(),
+        name: "W".repeat(100),
+    });
+    assert!(scene(&state).draw.iter().any(|d|matches!(d, Draw::Text(label,..) if label.starts_with("ABC.DE · ") && label.ends_with("… · XETRA"))));
 }

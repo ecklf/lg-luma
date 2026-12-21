@@ -2,8 +2,7 @@
 //! Network I/O, decoding, normalization, metadata discovery and QR generation stay on this worker.
 pub use crate::companion::Session;
 use crate::companion::{
-    Request, error_response, listen, local_peer, random_token, read_exact, redirect_to_page,
-    response, session,
+    Request, SESSION_TIME, Server, error_response, read_exact, redirect_to_page, response,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,8 +20,7 @@ use std::{
 };
 
 const MAX_BODY: usize = 12 * 1024 * 1024;
-const MAX_WALLPAPERS: usize = 20;
-const SESSION_TIME: Duration = Duration::from_secs(600);
+const MAX_WALLPAPERS: usize = 30;
 const SESSION_REQUEST_LIMIT: usize = 64;
 const REQUEST_TIME: Duration = Duration::from_secs(20);
 const STOP: u64 = u64::MAX;
@@ -94,11 +92,19 @@ pub enum Event {
     Ended(u64),
 }
 
+pub type UploadCheck = Box<dyn Fn() -> bool + Send>;
+
 enum Command {
     Wake,
     Delete {
         id: String,
         selected: String,
+    },
+    /// A 1920×1080 image from the companion page; replies with the new wallpaper's id.
+    Store {
+        valid: UploadCheck,
+        bytes: Vec<u8>,
+        reply: mpsc::Sender<Result<String, String>>,
     },
     /// Give older uploads their subtle variant (they predate it).
     PrepareSubtle,
@@ -159,6 +165,22 @@ impl Service {
 
     pub fn delete(&self, id: String, selected: String) {
         let _ = self.wake.send(Command::Delete { id, selected });
+    }
+
+    /// Adds a cropped image to the gallery off the SDL thread, like an upload session does.
+    pub fn store(
+        &self,
+        bytes: Vec<u8>,
+        valid: UploadCheck,
+        reply: mpsc::Sender<Result<String, String>>,
+    ) {
+        if let Err(mpsc::SendError(Command::Store { reply, .. })) = self.wake.send(Command::Store {
+            bytes,
+            valid,
+            reply,
+        }) {
+            let _ = reply.send(Err("Wallpapers are unavailable".into()));
+        }
     }
 
     /// Prepares the subtle variant of uploads that lack it, then reports the catalog again.
@@ -466,7 +488,9 @@ fn jpeg(image: &image::RgbImage, quality: u8) -> Result<Vec<u8>, String> {
 
 fn store(directory: &Path, bytes: &[u8], valid: impl Fn() -> bool) -> Result<Wallpaper, String> {
     if catalog(directory).len() >= MAX_WALLPAPERS {
-        return Err("The wallpaper gallery is full (20 images)".into());
+        return Err(format!(
+            "The wallpaper gallery is full ({MAX_WALLPAPERS} images)"
+        ));
     }
     let mut image = decode(bytes)?;
     let original = jpeg(&image, 94)?;
@@ -571,6 +595,20 @@ fn worker(
             sender.send(Event::Deleted(id, result)).is_ok()
                 && sender.send(Event::Catalog(catalog(directory))).is_ok()
         }
+        Command::Store {
+            bytes,
+            valid,
+            reply,
+        } => {
+            let result = if valid() {
+                store(directory, &bytes, valid).map(|item| item.id)
+            } else {
+                Err("Upload session ended".into())
+            };
+            let stored = result.is_ok();
+            let _ = reply.send(result);
+            !stored || sender.send(Event::Catalog(catalog(directory))).is_ok()
+        }
         Command::PrepareSubtle => {
             let missing: Vec<_> = catalog(directory)
                 .into_iter()
@@ -608,14 +646,7 @@ fn worker(
             continue;
         }
         handled = generation;
-        let opened = (|| {
-            let listener = listen(loopback_only)?;
-            let token = random_token()?;
-            let address = listener.local_addr().map_err(|e| e.to_string())?;
-            let info = session(address, &token)?;
-            Ok::<_, String>((listener, token, address, info))
-        })();
-        let (listener, token, address, info) = match opened {
+        let (server, info) = match Server::open(loopback_only) {
             Ok(opened) => opened,
             Err(error) => {
                 let _ = sender.send(Event::Session(generation, Err(error)));
@@ -626,40 +657,19 @@ fn worker(
             break;
         }
         let deadline = Instant::now() + SESSION_TIME;
-        let mut requests = 0;
-        while desired.load(Ordering::Acquire) == generation
-            && Instant::now() < deadline
-            && requests < SESSION_REQUEST_LIMIT
-        {
-            match listener.accept() {
-                Ok((mut stream, peer)) => {
-                    if !local_peer(peer.ip()) {
-                        continue;
-                    }
-                    requests += 1;
-                    let valid = || {
-                        desired.load(Ordering::Acquire) == generation && Instant::now() < deadline
-                    };
-                    match serve(&mut stream, &address.to_string(), &token, directory, valid) {
-                        Ok(true) => {
-                            if sender.send(Event::Catalog(catalog(directory))).is_err() {
-                                return;
-                            }
-                        }
-                        Ok(false) => {}
-                        Err(error) => eprintln!("Luma wallpaper upload: {error}"),
+        let valid = || desired.load(Ordering::Acquire) == generation && Instant::now() < deadline;
+        for mut stream in server.connections(valid, SESSION_REQUEST_LIMIT) {
+            match serve(&mut stream, &server.host, &server.token, directory, valid) {
+                Ok(true) => {
+                    if sender.send(Event::Catalog(catalog(directory))).is_err() {
+                        return;
                     }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(25))
-                }
-                Err(error) => {
-                    eprintln!("Luma wallpaper server: {error}");
-                    break;
-                }
+                Ok(false) => {}
+                Err(error) => eprintln!("Luma wallpaper upload: {error}"),
             }
         }
-        drop(listener);
+        drop(server);
         if sender.send(Event::Ended(generation)).is_err() {
             break;
         }
@@ -722,34 +732,7 @@ fn serve(
             )?;
             return Ok(false);
         }
-        let (kind, body): (&str, &[u8]) = match route {
-            "" => (
-                "text/html; charset=utf-8",
-                include_bytes!("../assets/wallpaper-upload/index.html"),
-            ),
-            "app.css" => (
-                "text/css; charset=utf-8",
-                include_bytes!("../assets/wallpaper-upload/app.css"),
-            ),
-            "app.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/wallpaper-upload/app.js"),
-            ),
-            "crop.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/wallpaper-upload/crop.js"),
-            ),
-            "storage.js" => (
-                "text/javascript; charset=utf-8",
-                include_bytes!("../assets/wallpaper-upload/storage.js"),
-            ),
-            "luma-mark.svg" => ("image/svg+xml", include_bytes!("../assets/app-icon.svg")),
-            _ => {
-                error_response(stream, "404 Not Found", "Not found")?;
-                return Ok(false);
-            }
-        };
-        response(stream, "200 OK", kind, body)?;
+        crate::companion::serve_asset(stream, crate::bundle::Page::Wallpaper, route)?;
         return Ok(false);
     }
     if request.method != "POST"
