@@ -1,16 +1,18 @@
 # JSON feeds and preview fixtures
 
-Luma performs one read-only GET per configured URL per widget refresh.
-Lua receives `ctx.data`, never a network client. Settings cannot interpolate
-URL parameters. Leave the URL empty and LAN off for offline widgets.
+Only Luma can perform requests. Lua receives data, never a network client.
+Settings cannot interpolate URL parameters. Leave the URL empty and LAN off
+for offline widgets. A feed is a read-only GET; actions are separate.
 
 - Public: HTTPS with public IPv4 resolution. LAN: explicitly enable LAN and
   use a literal private IPv4 address over HTTP or HTTPS.
 - Maximum 2048-byte ASCII URL, 64 KiB JSON response, five-second timeout.
-  No redirects, proxies, embedded credentials, custom headers or POSTs.
-- Paired devices can read source, URLs and settings. For authentication
-  or dynamic queries, have an owner-controlled service
-  expose only the required fields. Keep credentials on that service.
+  No redirects, proxies, embedded credentials or script-supplied headers.
+- Paired devices can read source, URLs and settings. Prefer an owner-controlled
+  service that exposes only the required fields. Never put secrets in Lua or
+  the editor. A public HTTPS named JSON feed can reference an `auth` alias
+  provisioned separately by the owner for that exact URL (not LAN or images).
+  The alias is not a token. Preview never resolves it.
 - Preview uses sample JSON only. A failed refresh marks the previous good
   card stale for the current launcher session. Save validates the manifest;
   preview the render function separately.
@@ -34,6 +36,27 @@ top-level `data` replaces `ctx.data` in the preview. Lua reads
 `ctx.feeds.calendar` and `ctx.feeds.lights`. Guard missing data. If a request
 fails, its previous response is retained and the card is marked stale.
 
+A named feed or image can include `"refresh":600` (60–86400 seconds).
+Without it the widget interval applies. Use `ctx.status.feeds.calendar` to
+read optional `updated` (Unix seconds) and `stale`. A new render is not
+proof of a new reading. Preview has empty status maps and no saved state.
+
+## Action bindings
+
+For `ui.item("Kitchen", {id="kitchen", action="switchOn"})`, supply an
+**actions · JSON** object separately, for example:
+
+```json
+{ "switchOn": { "url": "http://192.168.1.10/on", "lan": true, "method": "POST" } }
+```
+
+Replace the sample URL. Bind up to 12 names to a fixed GET or empty POST
+with the usual public/LAN policy, or `{"app":"com.example.app"}` for an
+installed, visible app. No custom body, headers, tokens or deep links. Only
+explicit activation can send a request; never simulate one in Preview. Luma
+forces a refresh on success and keeps the last reading on failure. Unknown
+bindings and stale readings cannot trigger actions.
+
 ## Primary feed
 
 A primary URL or a plain sample without named feeds replaces native provider data. A Weather
@@ -43,6 +66,13 @@ copy also understands Open-Meteo `current` data. Request
 derives the localized condition, icon and formatted temperature. The source
 widget's location label and unit still apply. For daily forecasts use the
 raw feed example below without a provider.
+
+For a Weather copy that should follow a selected location, the owner can
+instead set the **mirror** option and enter a public HTTPS endpoint without
+query or fragment, e.g. `https://mirror.example.org/v1/forecast`. This sends
+that Weather instance's selected coordinates to the mirror. Luma builds the
+query and exposes normalized fields including optional `forecast`, not raw
+mirror JSON. Clear the URL to return to the native provider.
 
 ## Images
 

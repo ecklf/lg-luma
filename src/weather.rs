@@ -24,21 +24,17 @@ impl Location {
         let latitude = value.get("latitude")?.as_f64()?;
         let longitude = value.get("longitude")?.as_f64()?;
         let name = label(value.get("name"));
-        if name.is_empty()
-            || !latitude.is_finite()
-            || !longitude.is_finite()
-            || latitude.abs() > 90.
-            || longitude.abs() > 180.
-        {
-            return None;
-        }
-        Some(Self {
+        let place = Self {
             name,
             region: label(value.get("region").or_else(|| value.get("admin1"))),
             country: label(value.get("country")),
             latitude,
             longitude,
-        })
+        };
+        (!place.name.is_empty() && place.valid_coordinates()).then_some(place)
+    }
+    pub fn valid_coordinates(&self) -> bool {
+        self.latitude.abs() <= 90. && self.longitude.abs() <= 180.
     }
     pub fn key(&self) -> String {
         format!(

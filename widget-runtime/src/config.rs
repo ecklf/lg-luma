@@ -122,10 +122,7 @@ pub(super) fn fields(widget: &Table, settings: &mut Value) -> Result<Vec<Field>>
     for i in 1..=list.raw_len() {
         let t: Table = list.raw_get(i)?;
         let key = label(t.raw_get("key")?, 32)?;
-        if !key.as_bytes()[0].is_ascii_alphabetic()
-            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            || result.iter().any(|field: &Field| field.key == key)
-        {
+        if !super::valid_key(&key) || result.iter().any(|field: &Field| field.key == key) {
             return Err(invalid("Invalid or duplicate setting key"));
         }
         let kind: Kind = serde_json::from_value(Value::String(t.raw_get("type")?))

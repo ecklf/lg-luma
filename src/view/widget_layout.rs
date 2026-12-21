@@ -56,7 +56,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
             let failed = card.is_some_and(|c| c.failed);
             let rows = card.map_or(&[][..], |c| &c.rows);
             if rows.is_empty() {
-                paint(
+                paint_lines(
                     out,
                     assets,
                     cell,
@@ -72,27 +72,39 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                                 .into(),
                         ),
                     ],
-                    false,
-                    p.language,
+                    None,
+                    None,
                 );
             } else {
-                out.draw.push(Draw::Clip(Some(cell)));
+                let interactive = rows.iter().any(|line| matches!(line, Line::Item(_)));
+                let has_status = card.is_some_and(|c| c.failed || c.action_failed || c.pending);
+                // Reserve status space even when idle. A request or error must
+                // never move the row under a pointer between down and up.
+                let content = Rect {
+                    h: cell.h - if interactive || has_status { 20. } else { 0. },
+                    ..cell
+                };
+                out.draw.push(Draw::Clip(Some(content)));
                 paint_lines(
                     out,
                     assets,
-                    cell,
+                    content,
                     rows,
-                    failed,
-                    p.language,
                     card.map(|c| &c.images),
+                    interactive.then_some((state, i)),
                 );
+                if has_status {
+                    let footer = Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.);
+                    out.draw.push(Draw::Clip(Some(footer)));
+                    status(out, state, assets, i, footer);
+                }
                 out.draw.push(Draw::Clip(None));
             }
             continue;
         }
         let rows = state.builtin_cards.rows(state, widget, now, None);
         let first = out.draw.len();
-        paint(out, assets, cell, &rows, false, p.language);
+        paint_lines(out, assets, cell, &rows, None, None);
         // Focus and actions belong to the launcher, never to untrusted code.
         if widget.kind() == HomeWidget::Weather {
             let config = p.weather_settings(widget);
@@ -148,13 +160,13 @@ pub(super) fn preview(
         _ => 222.,
     };
     let first = out.draw.len();
-    paint(
+    paint_lines(
         out,
         assets,
         Rect::new(0., 0., 1000., 280.),
         &rows,
-        false,
-        state.preferences.language,
+        None,
+        None,
     );
     for item in &mut out.draw[first..] {
         let r = match item {
@@ -171,6 +183,185 @@ pub(super) fn preview(
             r.w * 0.5,
             r.h * 0.5,
         );
+    }
+}
+
+fn item_row(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    slot: Rect,
+    widget: u32,
+    item: &luma_widget_runtime::Item,
+) {
+    let Some(selection) = state.lua_selection(widget, Some(&item.id)) else {
+        return;
+    };
+    let enabled = selection.actionable || item.detail.is_some();
+    let target = Target::LuaItem(widget, selection);
+    let focused = state.focus == target && state.overlay.is_none();
+    let pressed = state.pressed.as_ref() == Some(&target);
+    let rect = Rect::new(slot.x, slot.y + 2., slot.w, slot.h - 4.);
+    let radius = 14_f32.min(rect.h / 2.);
+    out.shape(rect, radius, c(0x151515, if focused { 0.72 } else { 0.44 }));
+    if focused {
+        out.border(rect, radius, 2., WHITE);
+    }
+    if pressed {
+        out.shape(rect, radius, c(0xffffff, 0.18));
+    }
+    let width = rect.w - 32. - if enabled { 24. } else { 0. };
+    let (label, style) = assets.fit_line(&item.label, text(22., 600, -0.02), width, 16.);
+    let height = style.size * style.line_height;
+    out.text(
+        label,
+        Rect::new(rect.x + 16., rect.y + (rect.h - height) / 2., width, height),
+        style,
+        c(0xffffff, if enabled { 1. } else { 0.55 }),
+        false,
+    );
+    if enabled {
+        out.icon(
+            assets,
+            if item.detail.is_some() {
+                "right"
+            } else {
+                "arrow"
+            },
+            Rect::new(rect.x + rect.w - 32., rect.y + rect.h / 2. - 9., 18., 18.),
+            WHITE,
+        );
+    }
+    out.control(target, slot, true);
+}
+
+fn status(out: &mut Scene, state: &State, assets: &Assets, widget: u32, mut rect: Rect) {
+    let Some(card) = state.lua_cards.get(&widget) else {
+        return;
+    };
+    let lang = state.preferences.language;
+    let message = if card.action_failed || card.pending {
+        let label = widget_label(state, HomeWidget::Lua(widget));
+        lang.format(
+            if card.action_failed {
+                "tileFailed"
+            } else {
+                "tileSending"
+            },
+            &[("tile", &label)],
+        )
+    } else if card.failed {
+        lang.t("lastReading").to_owned()
+    } else {
+        return;
+    };
+    let color = if card.action_failed {
+        let color = c(0xffc1b8, 1.);
+        out.icon(
+            assets,
+            "alert",
+            Rect::new(rect.x, rect.y + 1., 16., 16.),
+            color,
+        );
+        rect.x += 21.;
+        rect.w -= 21.;
+        color
+    } else {
+        WHITE
+    };
+    let (label, style) = assets.fit_line(&message, text(14., 400, 0.), rect.w, 13.);
+    out.text(label, rect, style, color, false);
+}
+
+pub(super) fn detail(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    widget: u32,
+    selection: &crate::state::LuaSelection,
+) {
+    let item = &selection.item;
+    let description = item.detail.as_deref().unwrap_or_default();
+    let inner = 800.;
+    let body = text(24., 400, -0.01).leading(1.3);
+    // Size the panel for the longest detail, including a permanent status
+    // slot. Neither browsing nor a refresh should move the pointer controls.
+    let details = state.lua_details(widget);
+    let paged = details.len() > 1;
+    let lines = details
+        .iter()
+        .filter_map(|i| i.detail.as_deref())
+        .map(|detail| assets.lines(detail, body, inner))
+        .max()
+        .unwrap_or(1);
+    let body_height = (lines as f32 * body.size * body.line_height).ceil();
+    let height = (body_height + 228.).max(if paged { 312. } else { 0. });
+    let width = inner + if paged { 168. } else { 80. };
+    let panel = Rect::new((1920. - width) / 2., (1080. - height) / 2., width, height);
+    out.modal = Some(panel);
+    out.shadow(panel, 28., 100., 24., 0.47);
+    out.modal_surface(panel, 28.);
+    out.border(panel, 28., 1., c(0xffffff, 0.12));
+    let (title, style) = assets.fit_line(&item.label, text(34., 600, -0.03), inner, 22.);
+    out.text(
+        title,
+        Rect::new(panel.x + 40., panel.y + 32., inner, 48.),
+        style,
+        WHITE,
+        true,
+    );
+    out.text(
+        description,
+        Rect::new(panel.x + 40., panel.y + 90., inner, body_height),
+        body,
+        c(0xf5f5f5, 0.85),
+        true,
+    );
+    status(
+        out,
+        state,
+        assets,
+        widget,
+        Rect::new(panel.x + 40., panel.y + 98. + body_height, inner, 19.),
+    );
+    if paged && let Some(index) = details.iter().position(|i| i.id == item.id) {
+        let x = panel.x + panel.w - 96.;
+        let middle = panel.y + (panel.h - 96.) / 2.;
+        for (target, icon, y) in [
+            (Target::LuaPrevious, "market-up", middle - 84.),
+            (Target::LuaNext, "market-down", middle + 24.),
+        ] {
+            let button = Rect::new(x, y, 60., 60.);
+            let focused = state.focus == target;
+            out.pill(button, focused, false);
+            out.icon(
+                assets,
+                icon,
+                button.inset(16.),
+                if focused { c(0x242424, 1.) } else { WHITE },
+            );
+            out.control(target, button, false);
+        }
+        out.text(
+            format!("{} / {}", index + 1, details.len()),
+            Rect::new(x - 10., middle - 12., 80., 24.),
+            text(19., 500, 0.),
+            WHITE,
+            true,
+        );
+    }
+    if item.action.is_some() {
+        confirmation_actions(
+            out,
+            state,
+            panel,
+            [
+                (Some(Target::CloseDialog), "close"),
+                (selection.confirm(widget), "confirm"),
+            ],
+        );
+    } else {
+        confirmation_actions(out, state, panel, [(Target::CloseDialog, "close")]);
     }
 }
 
@@ -329,18 +520,13 @@ fn paint_row(
     }
 }
 
-fn paint(out: &mut Scene, assets: &Assets, cell: Rect, rows: &[Line], stale: bool, lang: Language) {
-    paint_lines(out, assets, cell, rows, stale, lang, None);
-}
-
 fn paint_lines(
     out: &mut Scene,
     assets: &Assets,
     cell: Rect,
     rows: &[Line],
-    stale: bool,
-    lang: Language,
     images: Option<&crate::widgets::Images>,
+    interactive: Option<(&State, u32)>,
 ) {
     if rows.is_empty() {
         return;
@@ -353,10 +539,20 @@ fn paint_lines(
         })
         .sum::<f32>();
     let mut centered = cell.y + ((cell.h - total) * 0.5).max(0.);
-    let height = (cell.h - if stale { 20. } else { 0. }) / rows.len() as f32;
+    let height = cell.h / rows.len() as f32;
     for (n, line) in rows.iter().enumerate() {
         let y = cell.y + n as f32 * height;
+        let slot = Rect::new(cell.x, y, cell.w, height);
+        if interactive.is_some() {
+            // Neither text nor images in other rows may cover a control.
+            out.draw.push(Draw::Clip(Some(slot)));
+        }
         match line {
+            Line::Item(item) => {
+                if let Some((state, widget)) = interactive {
+                    item_row(out, state, assets, slot, widget, item);
+                }
+            }
             Line::Divider(color) => out.shape(
                 Rect::new(cell.x, y + height / 2., cell.w, 1.),
                 0.,
@@ -387,15 +583,7 @@ fn paint_lines(
                         h,
                     );
                     out.draw.push(Draw::Clip(Some(child)));
-                    paint_lines(
-                        out,
-                        assets,
-                        child,
-                        std::slice::from_ref(item),
-                        false,
-                        lang,
-                        images,
-                    );
+                    paint_lines(out, assets, child, std::slice::from_ref(item), images, None);
                     out.draw.push(Draw::Clip(Some(cell)));
                 }
             }
@@ -470,14 +658,5 @@ fn paint_lines(
                 );
             }
         }
-    }
-    if stale {
-        out.text(
-            lang.t("lastReading"),
-            Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.),
-            text(14., 400, 0.),
-            WHITE,
-            false,
-        );
     }
 }

@@ -825,6 +825,7 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         | Overlay::Delete { .. }
         | Overlay::BackgroundOptions { .. }
         | Overlay::BackgroundDelete { .. }
+        | Overlay::LuaDetail { .. }
         | Overlay::WidgetOptions { .. }
         | Overlay::WidgetCatalog { .. }
         | Overlay::Keyboard
@@ -868,6 +869,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
                 "webWidgetReset",
                 false,
             ),
+            Overlay::LuaDetail { widget, selection } => {
+                widget_layout::detail(&mut out, state, assets, *widget, selection)
+            }
             Overlay::WidgetOptions { cell } => widget_menu(&mut out, state, assets, *cell, false),
             Overlay::WidgetCatalog { cell, .. } => {
                 widget_menu(&mut out, state, assets, *cell, true)
@@ -4796,17 +4800,23 @@ fn update_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
     );
 }
 
-fn confirmation_actions(out: &mut Scene, state: &State, panel: Rect, actions: [(Target, &str); 2]) {
+fn confirmation_actions<const N: usize>(
+    out: &mut Scene,
+    state: &State,
+    panel: Rect,
+    actions: [(impl Into<Option<Target>>, &str); N],
+) {
     let language = state.preferences.language;
-    let width = panel.w;
+    let pitch = (panel.w - 48.) / N as f32;
     for (index, (target, key)) in actions.into_iter().enumerate() {
         let rect = Rect::new(
-            panel.x + 32. + index as f32 * (width / 2. - 24.),
+            panel.x + 32. + index as f32 * pitch,
             panel.y + panel.h - 96.,
-            width / 2. - 40.,
+            pitch - 16.,
             64.,
         );
-        let focused = state.focus == target;
+        let target = target.into();
+        let focused = target.as_ref() == Some(&state.focus);
         out.pill(rect, focused, false);
         let label_style = text(21., 600, -0.02);
         let label_height = label_style.size * label_style.line_height;
@@ -4819,10 +4829,18 @@ fn confirmation_actions(out: &mut Scene, state: &State, panel: Rect, actions: [(
                 label_height,
             ),
             label_style,
-            if focused { c(0x242424, 1.) } else { WHITE },
+            if target.is_none() {
+                c(0xffffff, 0.45)
+            } else if focused {
+                c(0x242424, 1.)
+            } else {
+                WHITE
+            },
             true,
         );
-        out.control(target, rect, false);
+        if let Some(target) = target {
+            out.control(target, rect, false);
+        }
     }
 }
 

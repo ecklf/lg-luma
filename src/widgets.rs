@@ -1,19 +1,18 @@
 //! Persistent Lua widget slots and off-thread refresh. One outstanding job per slot.
+mod memory;
 mod providers;
+mod requests;
+mod scheduler;
 use crate::{
     model::{HOME_GRID_CELLS, HomeWidget, WidgetPosition},
     state::{Overlay, State, Subpage},
 };
 use luma_widget_runtime::{Line, Manifest, Source};
 pub use providers::{Builtins, Snapshot, export_source, extended, subscribed};
+pub use scheduler::Scheduler;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    path::Path,
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, path::Path, sync::mpsc, time::Instant};
 use time::OffsetDateTime;
 
 const LIBRARY_BYTES: usize = 1024 * 1024;
@@ -73,6 +72,16 @@ impl Installed {
     pub fn valid(&self) -> bool {
         let m = &self.manifest;
         self.source.bounded()
+            && (!self.source.mirror || m.provider == Some(luma_widget_runtime::Provider::Weather))
+            && (!self.source.inventory
+                || (self.source.url.is_empty()
+                    && matches!(
+                        m.provider,
+                        Some(
+                            luma_widget_runtime::Provider::Apps
+                                | luma_widget_runtime::Provider::Inputs
+                        )
+                    )))
             && self.revision.len() == 8
             && (1..=4).contains(&m.width)
             && (1..=2).contains(&m.height)
@@ -180,6 +189,7 @@ pub enum Edit {
         widget: Box<Installed>,
     },
     Delete(String),
+    Reset(String),
 }
 
 pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'static str> {
@@ -212,6 +222,13 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     let (index, replacement) = match edit {
         Edit::Read(_) | Edit::Export(_) => unreachable!(),
         Edit::Delete(id) => (find(&id)?, None),
+        Edit::Reset(revision) => {
+            let index = find(&revision)?;
+            let mut widget = prefs.lua_widgets[&index].clone();
+            widget.revision =
+                crate::companion::random_token().map_err(|_| "Could not reset widget.")?;
+            (index, Some(widget))
+        }
         Edit::Save {
             previous,
             mut widget,
@@ -256,9 +273,11 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     }
     crate::storage::save(path, &next).map_err(|_| "Could not save settings.")?;
     *prefs = next;
+    memory::clear(path, index);
     state.lua_cards.remove(&index);
+    state.reconcile_lua_focus();
     state.dirty = true;
-    Ok(json!({"widgets": crate::web_settings::WebWidget::all(prefs)}))
+    Ok(json!({"widgets": crate::web_settings::WebWidget::all(&state.preferences)}))
 }
 
 pub fn clock(now: OffsetDateTime) -> Value {
@@ -271,23 +290,64 @@ pub struct Card {
     pub rows: Vec<Line>,
     pub failed: bool,
     pub images: Images,
+    pub revision: String,
+    pub pending: bool,
+    pub refreshing: bool,
+    pub action_failed: bool,
+    pub expires: Option<Instant>,
+    pub request: Option<luma_widget_runtime::Action>,
 }
+impl Card {
+    pub fn action_ready(&self) -> bool {
+        !self.failed
+            && !self.pending
+            && !self.refreshing
+            && self.expires.is_none_or(|until| until > Instant::now())
+    }
+}
+
 pub type Images = BTreeMap<String, std::sync::Arc<crate::app_artwork::Artwork>>;
 pub type Cards = BTreeMap<u32, Card>;
 
-struct Job {
-    input: Option<Snapshot>,
-    revision: String,
-    next: Instant,
-    feeds: FeedCache,
-    result: Option<mpsc::Receiver<(FeedCache, Option<Vec<Line>>)>>,
-}
-
-#[derive(Default)]
-struct FeedCache {
-    data: Value,
-    stale: bool,
-    images: Images,
+/// Resolve only a binding from this installation and this exact rendered row.
+/// Lua never receives the destination or a way to invoke the action itself.
+pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effect> {
+    use luma_widget_runtime::Action;
+    if state.page != crate::state::Page::Home || state.overlay.is_some() || state.launching {
+        return vec![];
+    }
+    let Some(widget) = state.preferences.lua_widgets.get(&id).filter(|w| w.enabled) else {
+        return vec![];
+    };
+    let Some(card) = state.lua_cards.get_mut(&id) else {
+        return vec![];
+    };
+    if card.revision != widget.revision || !card.action_ready() {
+        return vec![];
+    }
+    let Some(binding) = card.rows.iter().find_map(|line| match line {
+        Line::Item(row) if row.id == item => widget.source.actions.get(row.action.as_ref()?),
+        _ => None,
+    }) else {
+        return vec![];
+    };
+    card.action_failed = false;
+    match binding {
+        Action::App { app } => {
+            if !state.preferences.hidden.contains(app)
+                && !crate::scroll_preview::is_placeholder(app)
+                && state.inventory.apps.iter().any(|entry| entry.id == *app)
+            {
+                return vec![crate::state::Effect::Launch(app.clone())];
+            }
+            card.action_failed = true;
+        }
+        Action::Endpoint { .. } => {
+            card.pending = true;
+            card.request = Some(binding.clone());
+        }
+    }
+    vec![]
 }
 
 fn decode_image(bytes: &[u8]) -> Option<std::sync::Arc<crate::app_artwork::Artwork>> {
@@ -310,154 +370,6 @@ fn decode_image(bytes: &[u8]) -> Option<std::sync::Arc<crate::app_artwork::Artwo
     }))
 }
 
-impl FeedCache {
-    fn refresh(&mut self, source: &Source, network: bool) {
-        self.stale = false;
-        for (name, feed) in &source.images {
-            if let Some(image) = network
-                .then(|| feed.image_bytes().ok())
-                .flatten()
-                .and_then(|bytes| decode_image(&bytes))
-            {
-                self.images.insert(name.clone(), image);
-            } else {
-                self.stale = true;
-            }
-        }
-        for (name, feed) in &source.feeds {
-            if let Some(data) = network.then(|| feed.fetch().ok()).flatten() {
-                self.data[name] = data;
-            } else {
-                self.stale = true;
-            }
-        }
-    }
-}
-
-#[derive(Default)]
-pub struct Scheduler {
-    jobs: BTreeMap<u32, Job>,
-}
-
-impl Scheduler {
-    pub fn tick(
-        &mut self,
-        state: &mut State,
-        now: OffsetDateTime,
-        visible: bool,
-        network: bool,
-    ) -> bool {
-        let mut dirty = false;
-        let at = Instant::now();
-        let prefs = &state.preferences;
-        let visible = visible && state.page == crate::state::Page::Home;
-        self.jobs.retain(|i, job| {
-            let current = prefs
-                .lua_widgets
-                .get(i)
-                .is_some_and(|s| s.revision == job.revision && (s.enabled || job.result.is_some()));
-            if !current {
-                state.lua_cards.remove(i);
-            }
-            current
-        });
-        let mut running = self
-            .jobs
-            .values()
-            .filter(|job| job.result.is_some())
-            .count();
-        for (&i, installed) in &prefs.lua_widgets {
-            if !installed.enabled && !self.jobs.contains_key(&i) {
-                continue;
-            }
-            let job = self.jobs.entry(i).or_insert_with(|| Job {
-                input: None,
-                revision: installed.revision.clone(),
-                next: at,
-                feeds: FeedCache::default(),
-                result: None,
-            });
-            if let Some(receiver) = &job.result {
-                let (feeds, rows) = match receiver.try_recv() {
-                    Ok(result) => result,
-                    Err(mpsc::TryRecvError::Disconnected) => (FeedCache::default(), None),
-                    Err(mpsc::TryRecvError::Empty) => continue,
-                };
-                job.result = None;
-                running -= 1;
-                let card = state.lua_cards.entry(i).or_default();
-                card.failed = rows.is_none() || feeds.stale;
-                card.images.clone_from(&feeds.images);
-                job.feeds = feeds;
-                if let Some(rows) = rows {
-                    card.rows = rows;
-                }
-                dirty = true;
-            }
-            if !visible || !installed.enabled || running >= MAX_REFRESHES {
-                continue;
-            }
-            if at < job.next && installed.manifest.provider.is_none() {
-                continue;
-            }
-            let Some(input) = Snapshot::for_script(state, &installed.manifest) else {
-                continue;
-            };
-            if at < job.next
-                && (job.input.as_ref() == Some(&input) || !installed.source.url.is_empty())
-            {
-                continue;
-            }
-            job.input = Some(input.clone());
-            let script = installed.clone();
-            let (send, receive) = mpsc::sync_channel(1);
-            job.result = Some(receive);
-            running += 1;
-            let refresh = i64::from(script.manifest.refresh);
-            // Offline clocks align to the next minute. Network feeds must wait a
-            // full interval even when installed just before a minute boundary.
-            let due = at >= job.next;
-            if due {
-                let delay = if script.source.url.is_empty()
-                    && script.source.feeds.is_empty()
-                    && script.source.images.is_empty()
-                {
-                    refresh - now.unix_timestamp().rem_euclid(refresh)
-                } else {
-                    refresh
-                };
-                job.next = at + Duration::from_secs(delay as u64);
-            }
-            let mut feeds = std::mem::take(&mut job.feeds);
-            let _ = std::thread::Builder::new()
-                .name("luma-widget".into())
-                .spawn(move || {
-                    let source = &script.source;
-                    if due {
-                        feeds.refresh(source, network);
-                    }
-                    let rows = (network || source.url.is_empty())
-                        .then(|| luma_widget_runtime::fetch(source).ok())
-                        .flatten()
-                        .and_then(|data| {
-                            input
-                                .render_with_feeds(
-                                    source,
-                                    now,
-                                    (!source.url.is_empty()).then_some(&data),
-                                    &feeds.data,
-                                )
-                                .ok()
-                        })
-                        .filter(|(manifest, _)| *manifest == script.manifest)
-                        .map(|(_, rows)| rows);
-                    let _ = send.send((feeds, rows));
-                });
-        }
-        dirty
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,7 +383,7 @@ mod tests {
             .unwrap();
         let image = decode_image(bytes.get_ref()).unwrap();
         assert_eq!(image.pixels.dimensions(), (320, 160));
-        let mut cache = FeedCache::default();
+        let mut cache = scheduler::FeedCache::default();
         cache.images.insert("photo".into(), image.clone());
         let mut source = Source::default();
         source.images.insert(
@@ -479,10 +391,11 @@ mod tests {
             luma_widget_runtime::Feed {
                 url: "https://example.invalid/photo".into(),
                 lan: false,
+                ..Default::default()
             },
         );
-        cache.refresh(&source, false);
-        assert!(cache.stale);
+        cache.offline(&source);
+        assert!(cache.stale());
         assert!(std::sync::Arc::ptr_eq(&cache.images["photo"], &image));
         let mut large = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(1025, 1)

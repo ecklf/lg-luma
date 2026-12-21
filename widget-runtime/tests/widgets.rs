@@ -182,6 +182,7 @@ fn named_feeds_validate_each_target_independently() {
     let lan = luma_widget_runtime::Feed {
         url: "http://192.168.1.10/state".into(),
         lan: true,
+        ..Default::default()
     };
     source.feeds.insert("lights".into(), lan.clone());
     assert!(source.inspect().is_ok());

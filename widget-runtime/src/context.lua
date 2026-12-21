@@ -2,6 +2,8 @@ local ctx, host = ...
 if type(host) ~= "table" then host = {} end
 ctx.theme = {text="white", secondary="secondary", success="success", danger="danger"}
 ctx.feeds = type(host.feeds) == "table" and host.feeds or {}
+ctx.status = type(host.status) == "table" and host.status or {feeds={}, images={}}
+ctx.state = type(host.state) == "table" and host.state or {}
 ctx.locale = {language=host.language or "en"}
 ctx.i18n = function(key) return (host.labels or {})[key] or key end
 ctx.format = {

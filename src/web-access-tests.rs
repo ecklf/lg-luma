@@ -269,6 +269,38 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(code, 200);
     assert!(card.contains("1° – 7°"));
     {
+        // Even when URLs and permissions exist, preview uses only supplied data,
+        // never calls an action, and never returns the owner configuration.
+        let (code, _, body) = post("/api/lua", &cookie, r#"{"action":"examples"}"#);
+        assert_eq!(code, 200);
+        let examples: serde_json::Value = serde_json::from_str(&body).unwrap();
+        for (key, expected) in [
+            ("lights", "living_room_off"),
+            ("media", "Night Trains"),
+            ("visitors", "1234"),
+        ] {
+            let sample = &examples[format!("{key}Sample")];
+            let request = serde_json::json!({
+                "action":"preview", "source":{
+                    "code": examples[key], "url":"https://example.invalid/data",
+                    "actions":{"living_room_off":{"method":"POST","url":"https://example.invalid/off"}}
+                }, "sample":sample.to_string()
+            });
+            let (status, _, reply) = post("/api/lua", &cookie, &request.to_string());
+            assert_eq!(status, 200, "{reply}");
+            assert!(!reply.contains("example.invalid"));
+            assert!(reply.contains(expected));
+        }
+        let inventory = serde_json::json!({
+            "action":"preview", "source":{
+                "code":"return {name='Apps',provider='apps',size={1,1},render=function(c) return ui.card{ui.number(#c.data.apps)} end}", "inventory":true
+            }, "sample":r#"{"apps":[]}"#
+        });
+        let (status, _, preview) = post("/api/lua", &cookie, &inventory.to_string());
+        assert_eq!(status, 200);
+        assert!(preview.contains(r#""headline":"0""#));
+    }
+    {
         let state = crate::state::State::new(crate::model::Preferences {
             greeting_name: "Mira".into(),
             ..Default::default()

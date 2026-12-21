@@ -167,6 +167,27 @@
     "bg": "Примерен JSON за преглед",
     "he": "דוגמת JSON לתצוגה מקדימה"
   },
+  "luaMirrorHint": {
+    "en": "Use a public HTTPS URL without a query. The mirror receives the coordinates of the selected weather location. Clear the URL to use the built-in provider again.",
+    "de": "Öffentliche HTTPS-URL ohne Abfrageparameter verwenden. Der Spiegelserver erhält die Koordinaten des gewählten Wetterorts. URL löschen, um wieder den integrierten Anbieter zu nutzen.",
+    "es": "Usa una URL HTTPS pública sin parámetros de consulta. El servidor espejo recibe las coordenadas de la ubicación meteorológica elegida. Borra la URL para volver al proveedor integrado.",
+    "zh": "请使用不含查询参数的公共 HTTPS 网址。镜像服务器会收到所选天气地点的坐标。清空网址即可恢复使用内置服务。",
+    "zh-tw": "請使用不含查詢參數的公開 HTTPS 網址。鏡像伺服器會收到所選天氣地點的座標。清空網址即可恢復使用內建服務。",
+    "pt": "Use uma URL HTTPS pública sem parâmetros de consulta. O servidor espelho recebe as coordenadas do local selecionado para a previsão do tempo. Apague a URL para voltar a usar o provedor integrado.",
+    "it": "Usa un URL HTTPS pubblico senza parametri di query. Il server mirror riceve le coordinate della località meteo selezionata. Cancella l’URL per tornare al servizio integrato.",
+    "ru": "Укажите общедоступный HTTPS-адрес без параметров запроса. Зеркало получит координаты места, выбранного для прогноза погоды. Очистите адрес, чтобы вернуться к встроенному сервису.",
+    "uk": "Укажіть загальнодоступну HTTPS-адресу без параметрів запиту. Дзеркало отримає координати місця, вибраного для прогнозу погоди. Очистьте адресу, щоб знову використовувати вбудований сервіс.",
+    "pl": "Użyj publicznego adresu HTTPS bez parametrów zapytania. Serwer lustrzany otrzyma współrzędne miejsca wybranego dla prognozy pogody. Wyczyść adres, aby wrócić do wbudowanej usługi.",
+    "fr": "Utilisez une URL HTTPS publique sans paramètres de requête. Le miroir reçoit les coordonnées du lieu choisi pour la météo. Effacez l’URL pour rétablir le service intégré.",
+    "vi": "Dùng URL HTTPS công khai không có tham số truy vấn. Máy chủ phản chiếu sẽ nhận tọa độ của địa điểm đã chọn để xem thời tiết. Xóa URL để dùng lại dịch vụ tích hợp.",
+    "nl": "Gebruik een openbare HTTPS-URL zonder queryparameters. De spiegelserver ontvangt de coördinaten van de gekozen weerlocatie. Wis de URL om de ingebouwde dienst weer te gebruiken.",
+    "sv": "Använd en offentlig HTTPS-adress utan frågeparametrar. Spegelservern får koordinaterna för den valda väderplatsen. Rensa adressen för att återgå till den inbyggda tjänsten.",
+    "cs": "Použijte veřejnou adresu HTTPS bez parametrů dotazu. Zrcadlový server obdrží souřadnice místa vybraného pro počasí. Vymazáním adresy se vrátíte k vestavěné službě.",
+    "ca": "Fes servir un URL HTTPS públic sense paràmetres de consulta. El servidor rèplica rep les coordenades del lloc triat per a la previsió del temps. Esborra l’URL per tornar al proveïdor integrat.",
+    "hu": "Nyilvános HTTPS-címet adj meg lekérdezési paraméterek nélkül. A tükörszerver megkapja az időjáráshoz kiválasztott hely koordinátáit. A beépített szolgáltatáshoz való visszatéréshez töröld a címet.",
+    "bg": "Използвайте публичен HTTPS адрес без параметри на заявката. Огледалният сървър получава координатите на мястото, избрано за прогнозата за времето. Изчистете адреса, за да се върнете към вградената услуга.",
+    "he": "יש להשתמש בכתובת HTTPS ציבורית ללא פרמטרים של שאילתה. שרת המראה יקבל את הקואורדינטות של המיקום שנבחר לתחזית מזג האוויר. כדי לחזור לשירות המובנה, יש למחוק את הכתובת."
+  },
   "luaHint": {
     "en": "Paste Lua or open a file. Only use trusted JSON URLs. Paired devices can read the code, URL and settings. Do not enter secrets.",
     "de": "Lua einfügen oder Datei öffnen. Nur vertrauenswürdige JSON-URLs verwenden. Gekoppelte Geräte können Code, URL und Einstellungen lesen. Keine Zugangsdaten eingeben.",

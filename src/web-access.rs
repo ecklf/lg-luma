@@ -1756,6 +1756,9 @@ fn edit_lua(
             source: Source,
             previous: Option<String>,
         },
+        Reset {
+            revision: String,
+        },
         Delete {
             revision: String,
         },
@@ -1808,6 +1811,12 @@ fn edit_lua(
                     "icons": luma_widget_runtime::ICONS,
                     "forecast": include_str!("../skills/luma-widget/examples/forecast.lua"),
                     "watchlist": include_str!("../skills/luma-widget/examples/watchlist.lua"),
+                    "media": include_str!("../skills/luma-widget/examples/media.lua"),
+                    "mediaSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/media.json")).unwrap(),
+                    "lights": include_str!("../skills/luma-widget/examples/lights.lua"),
+                    "lightsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/lights.json")).unwrap(),
+                    "visitors": include_str!("../skills/luma-widget/examples/visitors.lua"),
+                    "visitorsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/visitors.json")).unwrap(),
                     "sdk": include_str!("../examples/widgets/prompt.txt"),
                 }),
             );
@@ -1840,7 +1849,13 @@ fn edit_lua(
                 Ok(m) => m,
                 Err(e) => return invalid(stream, &e),
             };
-            let input = if manifest.provider.is_some() {
+            let input = if manifest.provider.is_some()
+                && !matches!(
+                    manifest.provider,
+                    Some(
+                        luma_widget_runtime::Provider::Apps | luma_widget_runtime::Provider::Inputs
+                    )
+                ) {
                 let (send, recv) = mpsc::channel();
                 context.send(Event::LuaSnapshot(manifest, send))?;
                 let Ok(Some(snapshot)) = recv.recv_timeout(Duration::from_secs(3)) else {
@@ -1872,6 +1887,7 @@ fn edit_lua(
         }
         Command::Read { revision } => Edit::Read(revision),
         Command::Delete { revision } => Edit::Delete(revision),
+        Command::Reset { revision } => Edit::Reset(revision),
         Command::Save { source, previous } => {
             let manifest = match source.inspect() {
                 Ok(m) => m,

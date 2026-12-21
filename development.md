@@ -255,16 +255,36 @@ formats localized data and caches results by input. A separate bounded queue for
 scripts keeps custom HTTP latency out of built-in rendering. The launcher owns placement,
 weather setup focus and actions. An enabled imported widget subscribes to its source provider
 even if the original card is hidden. A primary URL replaces the provider. Up to three
-supplementary GETs share the widget interval and preserve the provider. Provider-only
-updates reuse cached supplementary data. The paired editor can open bundled source
-as a new draft and save it as a separate widget.
+supplementary GETs preserve the provider. Named feeds and images can override the
+widget interval; provider-only changes reuse cached responses. `src/widgets/scheduler.rs`
+tracks monotonic deadlines and per-source last successful timestamps. Workers started
+in one tick share identical unauthenticated requests by exact URL, LAN grant and media
+kind. Authenticated requests, actions and later batches are never coalesced.
+`src/widgets/requests.rs` reads optional private, exact-URL bearer grants for named
+HTTPS feeds only. The [owner setup](WIDGETS.md#authenticated-feeds) is deliberately
+outside the paired HTTP UI. A Weather mirror uses the selected instance's coordinates,
+the host's fixed query and the same bounded forecast parser. Apps/Inputs snapshots
+are separately opt-in and exclude hidden apps, placeholders, storage and artwork.
+
+The paired editor can open bundled source as a draft and save it as a separate widget.
 The paired editor exports only Lua source, using a revision for installed scripts and
 a widget ID for built-ins. Imports stay in the browser until preview or save.
 `/api/lua` uses the existing paired-device authorization and write header. Authoring is
 companion-only; the TV can move, hide and restore installed widgets. Preview uses sample
 JSON or an existing provider snapshot and the companion renders the rows approximately.
 Scripted and capture runs disable custom
-feed requests. Run `cargo test -p luma-widget-runtime` for the offline SDK fixtures.
+feed and endpoint requests and do not load or write saved script state. Run
+`cargo test -p luma-widget-runtime` for the offline SDK fixtures.
+
+`ui.item` is a top-level row, not an event handler. `src/state/lua_items.rs` tracks
+focus by installation, stable ID, row geometry and rendered binding. Only an explicit
+activation of a current, fresh row can resolve an owner binding. Apps must still be
+visible in inventory. Endpoint requests run once on a worker; success invalidates
+feed deadlines, failure leaves the last reading visible. No action response goes
+to Lua. Private `preferences.widget-<slot>.json` files hold up to 4 KiB of validated
+`ctx.state` per installation revision. Replacement, deletion or reset revokes old
+writers; hiding keeps the file. Preview and export exclude saved state. Reset is a
+revision-checked authoring command on `/api/lua`, not a new global TV setting.
 
 `widget-runtime/src/config.rs` validates size lists and typed settings. The TV
 edits the persisted manifest's values and selected footprint without evaluating
@@ -275,6 +295,23 @@ stay in memory while the regular Celsius reading retains its existing disk cache
 The widget worker decodes owner-configured images and shares thumbnails with
 the renderer for upload. `widget-runtime/build.rs` derives allowed icon names
 from the SVG source directory.
+
+For manual hardware verification, use a test installation and synthetic data:
+
+- With inventory consent off, verify Apps/Inputs samples in Preview. After opting
+  in, compare visible entries with the launcher, then hide an app and an input
+  and verify they disappear on refresh. Check unplugged HDMI and attached USB.
+- With **media.lua**, browse details by D-pad and pointer. Back must restore the
+  displayed row. Bind a harmless installed app and confirm that browsing does
+  not launch it. Hide the app and confirm that activation no longer launches it.
+- With **lights.lua**, use a disposable bridge that logs dummy actions. Verify
+  one request per OK, no repeats on hold, a refresh on success, and preserved
+  readings with an error on failure. Test an old timestamp and a disconnected
+  bridge. Neither stale state should be actionable.
+
+These widgets reuse launcher inventory, not new TV services. Tuner access,
+programme guides and firmware-specific deep links need separate device support,
+maintainer ownership and hardware verification.
 
 ### Market price widgets
 

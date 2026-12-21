@@ -113,29 +113,47 @@ impl Client {
     fn forecast(&self, location: &Location, extended: bool) -> Result<(Reading, Value), String> {
         let latitude = location.latitude.to_string();
         let longitude = location.longitude.to_string();
-        let mut query = vec![
-            ("latitude", latitude.as_str()),
-            ("longitude", longitude.as_str()),
-            ("current", "temperature_2m,is_day,weather_code"),
-            ("temperature_unit", "celsius"),
-            ("timezone", "auto"),
-        ];
-        if extended {
-            query[2].1 =
-                "temperature_2m,is_day,weather_code,relative_humidity_2m,wind_speed_10m,uv_index";
-            query.extend([
-                ("daily","weather_code,temperature_2m_min,temperature_2m_max,precipitation_sum,sunrise,sunset,uv_index_max"),
-                ("hourly","temperature_2m,weather_code,precipitation,precipitation_probability,relative_humidity_2m,wind_speed_10m,uv_index"),
-                ("minutely_15","precipitation"),
-                ("forecast_days","4"),("forecast_hours","24"),("forecast_minutely_15","12"),
-            ]);
-        }
-        let raw = self.request(&self.forecast, &query)?;
-        Ok((
-            parse_reading(&raw)?,
-            if extended { details(&raw) } else { Value::Null },
-        ))
+        let query = forecast_query(&latitude, &longitude, extended);
+        parse_forecast(&self.request(&self.forecast, &query)?, extended)
     }
+}
+
+// Native and mirrored forecasts always request the same fields in the same units.
+pub(crate) fn forecast_query<'a>(
+    latitude: &'a str,
+    longitude: &'a str,
+    extended: bool,
+) -> Vec<(&'static str, &'a str)> {
+    let current = if extended {
+        "temperature_2m,is_day,weather_code,relative_humidity_2m,wind_speed_10m,uv_index"
+    } else {
+        "temperature_2m,is_day,weather_code"
+    };
+    let mut query = vec![
+        ("latitude", latitude),
+        ("longitude", longitude),
+        ("current", current),
+        ("temperature_unit", "celsius"),
+        ("timezone", "auto"),
+    ];
+    if extended {
+        query.extend([
+            ("daily", "weather_code,temperature_2m_min,temperature_2m_max,precipitation_sum,sunrise,sunset,uv_index_max"),
+            ("hourly", "temperature_2m,weather_code,precipitation,precipitation_probability,relative_humidity_2m,wind_speed_10m,uv_index"),
+            ("minutely_15", "precipitation"),
+            ("forecast_days", "4"),
+            ("forecast_hours", "24"),
+            ("forecast_minutely_15", "12"),
+        ]);
+    }
+    query
+}
+
+pub(crate) fn parse_forecast(raw: &Value, extended: bool) -> Result<(Reading, Value), String> {
+    Ok((
+        parse_reading(raw)?,
+        if extended { details(raw) } else { Value::Null },
+    ))
 }
 
 // Keep optional fields independent: a malformed interval must not discard current conditions.

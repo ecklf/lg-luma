@@ -9,6 +9,9 @@ use crate::weather::{self, Unit};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
+mod lua_items;
+pub use lua_items::LuaSelection;
+
 pub const WIDGETS_SECTION: usize = 2;
 pub const WIDGET_PAGE: usize = 7;
 pub const SYSTEM_SECTION: usize = 3;
@@ -131,6 +134,10 @@ pub enum Target {
     ShortcutIcon,
     SaveShortcut,
     HomeShortcut(String),
+    LuaItem(u32, #[serde(skip)] Box<LuaSelection>),
+    LuaAction(u32, #[serde(skip)] String),
+    LuaPrevious,
+    LuaNext,
     ConfigureWidget(HomeWidget),
     LuaSize(u32),
     LuaField(u32, usize),
@@ -258,6 +265,10 @@ pub enum Overlay {
     BackgroundDelete {
         id: String,
         restore: Target,
+    },
+    LuaDetail {
+        widget: u32,
+        selection: Box<LuaSelection>,
     },
     WidgetOptions {
         cell: usize,
@@ -1061,6 +1072,13 @@ impl State {
             .rev()
             .find(|control| {
                 // Moving presentations are not pointer targets until they reach their layout.
+                if matches!(control.target, Target::LuaItem(..))
+                    && (self.page != Page::Home
+                        || self.overlay.is_some()
+                        || self.drawer_visibility > 0.)
+                {
+                    return false;
+                }
                 if matches!(control.target, Target::App(_) | Target::DockApp(_))
                     && ((self.page == Page::Apps && self.drawer_visibility < 1.)
                         || (self.page == Page::Home && self.drawer_visibility > 0.))
@@ -1274,6 +1292,7 @@ impl State {
     }
 
     pub fn reconcile_focus(&mut self) {
+        self.reconcile_lua_focus();
         if let Target::HomeShortcut(id) = &self.focus
             && !self.preferences.shortcut_visible(id)
         {
@@ -1325,6 +1344,12 @@ impl State {
                         .values()
                         .find(|s| s.enabled)
                         .map(|s| Target::HomeShortcut(s.id.clone()))
+                })
+                .or_else(|| {
+                    self.lua_cards.keys().find_map(|&widget| {
+                        self.lua_selection(widget, None)
+                            .map(|s| Target::LuaItem(widget, s))
+                    })
                 })
                 .unwrap_or(if self.error.is_some() {
                     Target::Retry
@@ -2174,6 +2199,10 @@ impl State {
         };
         self.pointer = false;
         self.dirty = true;
+        if matches!(self.overlay, Some(Overlay::LuaDetail { .. })) {
+            self.navigate_lua_detail(direction);
+            return vec![];
+        }
         if let Some(Overlay::WhatsNew {
             page,
             confirming: false,
@@ -3077,23 +3106,26 @@ impl State {
     }
 
     // Route through interactive grid cells between the header and the dock.
-    // Screen coordinates already reflect RTL. Keep the existing routes when
-    // there are no shortcuts, including the default weather setup action.
+    // Screen coordinates already reflect RTL. Preserve the default weather
+    // setup route when there are neither shortcuts nor interactive lists.
     fn navigate_home_widgets(&mut self, direction: Direction, controls: &[Control]) -> bool {
-        if !controls
-            .iter()
-            .any(|c| matches!(c.target, Target::HomeShortcut(_)))
-        {
+        let interactive =
+            |target: &Target| matches!(target, Target::HomeShortcut(_) | Target::LuaItem(..));
+        let in_grid = |target: &Target| {
+            interactive(target)
+                || matches!(
+                    target,
+                    Target::WeatherConfigure | Target::ConfigureWidget(_)
+                )
+        };
+        if !controls.iter().any(|c| interactive(&c.target)) {
             return false;
         }
         let Some(current) = controls.iter().find(|c| c.target == self.focus) else {
             return false;
         };
         let (x, y) = current.rect.center();
-        let inside = matches!(
-            self.focus,
-            Target::HomeShortcut(_) | Target::WeatherConfigure | Target::ConfigureWidget(_)
-        );
+        let inside = in_grid(&self.focus);
         if !inside
             && !matches!(
                 (&self.focus, direction),
@@ -3108,12 +3140,7 @@ impl State {
         }
         let next = controls
             .iter()
-            .filter(|c| {
-                matches!(
-                    c.target,
-                    Target::HomeShortcut(_) | Target::WeatherConfigure | Target::ConfigureWidget(_)
-                )
-            })
+            .filter(|c| in_grid(&c.target))
             .filter_map(|c| {
                 let (cx, cy) = c.rect.center();
                 let (along, across) = match direction {
@@ -3122,10 +3149,13 @@ impl State {
                     Direction::Left => (x - cx, (cy - y).abs()),
                     Direction::Right => (cx - x, (cy - y).abs()),
                 };
-                (along > 1.).then_some((&c.target, along + across * 0.4))
+                // Up/Down must not skip a row in the same list, even if a
+                // heading or image separates it from its neighbour.
+                let same_list = matches!((&self.focus, &c.target), (Target::LuaItem(a, _), Target::LuaItem(b, _)) if a == b);
+                (along > 1.).then_some((&c.target, !same_list, along + across * 0.4))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((target, _)) = next {
+            .min_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.total_cmp(&b.2)));
+        if let Some((target, ..)) = next {
             self.focus(target.clone(), controls);
         } else if inside {
             match direction {
@@ -4280,6 +4310,9 @@ impl State {
         }
         self.dirty = true;
         match self.focus.clone() {
+            Target::LuaItem(..) | Target::LuaAction(..) => return self.activate_lua_item(),
+            Target::LuaPrevious => self.navigate_lua_detail(Direction::Up),
+            Target::LuaNext => self.navigate_lua_detail(Direction::Down),
             Target::HomeShortcut(id) => {
                 if self.page == Page::Home
                     && self.overlay.is_none()
@@ -5344,6 +5377,13 @@ impl State {
         }
         if let Some(overlay) = self.overlay.take() {
             self.panel_started = None;
+            if let Overlay::LuaDetail { widget, selection } = overlay {
+                self.focus = Target::LuaItem(widget, selection);
+                self.hover = None;
+                self.pressed = None;
+                self.reconcile_lua_focus();
+                return vec![];
+            }
             if let Overlay::MapperReset { index } = overlay {
                 self.focus = Target::Choice(index);
                 self.pressed = None;
