@@ -1296,11 +1296,55 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         let lock = guard(&host).unwrap();
         // The speculative caller has timed out. Its PicCap query is still
         // outstanding when the user enters Remote for a normal status read.
-        let result = mapper::status(&runtime, runtime.status().unwrap(), lock, |_| {
-            assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
-            false
-        });
+        let result = mapper::status(
+            &host,
+            &runtime,
+            runtime.status().unwrap(),
+            lock,
+            false,
+            |_| {
+                assert_eq!(ok(&host, json!("Status"))["status"]["active"], false);
+                false
+            },
+        )
+        .unwrap();
         assert_eq!(result["piccap"], false);
+    }
+
+    #[test]
+    fn remote_visit_upgrades_the_active_mapper_after_prefetch() {
+        let host = preview("ir-upgrade");
+        let runtime = mapper::connect(&host).unwrap();
+        let mut old = ok(&host, json!("Install"))["status"].clone();
+        old["version"] = json!("1.4.0");
+        host.put(
+            &format!("{STATE}/settings.json"),
+            r#"{"block_mouse":true,"ir_exclusive_mode":true,"ir_input_enabled":false}"#,
+        );
+        let visit = |state, prefetch| {
+            mapper::status(
+                &host,
+                &runtime,
+                state,
+                guard(&host).unwrap(),
+                prefetch,
+                |_| false,
+            )
+            .unwrap()
+        };
+        let prefetch = visit(old.clone(), true);
+        let untouched = runtime.status().unwrap();
+        let after = visit(old.clone(), false)["status"].take();
+        let current = ok(&host, json!("Status"));
+        ok(&host, json!("Stop"));
+        assert!(prefetch["status"].is_null());
+        assert_eq!(untouched["pid"], old["pid"]);
+        assert_eq!(untouched["settings"]["ir_input_enabled"], false);
+        assert_ne!(after["pid"], old["pid"]);
+        assert_eq!(after["config"], old["config"]);
+        assert_eq!(after["settings"]["block_mouse"], true);
+        assert_eq!(after["irInputDevice"], "preview");
+        assert_eq!(current["status"]["pid"], after["pid"]);
     }
 
     #[test]

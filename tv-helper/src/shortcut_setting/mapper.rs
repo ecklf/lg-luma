@@ -278,11 +278,28 @@ fn piccap(runtime: &Runtime) -> bool {
 }
 
 pub(super) fn status(
+    sys: &impl System,
     runtime: &Runtime,
-    state: Value,
+    mut state: Value,
     guard: super::Guard,
+    prefetch: bool,
     probe: impl FnOnce(&Runtime) -> bool,
-) -> Value {
+) -> Result<Value> {
+    // An app update can leave a pre-1.5 helper running with IR off. Only an
+    // explicit Remote visit may restart it and migrate the old receiver setting.
+    if state["active"] == true
+        && state["installed"] == true
+        && state["embedded"] == true
+        && let Some(version) = state["version"].as_str()
+        && let Some(rest) = version.strip_prefix("1.")
+        && let Some(("0" | "1" | "2" | "3" | "4", _)) = rest.split_once('.')
+        && owns_mapper(sys)?
+    {
+        if prefetch {
+            return Ok(json!({}));
+        }
+        state = runtime.restart().map_err(|_| FAILED)?["status"].take();
+    }
     // Resolve the shortcut under the same ownership guard, without a second
     // trip through Homebrew Channel after the menu has appeared.
     let mut result = json!({"status":state});
@@ -296,7 +313,7 @@ pub(super) fn status(
     // reads and edits must be able to acquire the lock in the meantime.
     drop(guard);
     result["piccap"] = json!(probe(runtime));
-    result
+    Ok(result)
 }
 
 fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value> {
@@ -359,7 +376,7 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
         if !explicit && !migrate {
             if matches!(command, Request::Status) {
                 state["installed"] = json!(hook == Hook::Mapper);
-                return Ok(status(&runtime, state, guard, piccap));
+                return status(sys, &runtime, state, guard, prefetch, piccap);
             }
             return Err(BLOCKED.into());
         }
@@ -381,12 +398,14 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
         return Err("Set up the mapper first.".into());
     }
     match command {
-        Request::Status => Ok(status(
+        Request::Status => status(
+            sys,
             &runtime,
             runtime.status().map_err(|_| FAILED)?,
             guard,
+            prefetch,
             piccap,
-        )),
+        ),
         Request::Install
             if hook == Hook::Missing
                 && !legacy
