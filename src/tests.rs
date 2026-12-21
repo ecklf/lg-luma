@@ -3633,15 +3633,14 @@ fn update_card_keeps_status_surface_and_separate_actions() {
             };
             let rendered = scene(&state);
             let control = rendered.require_control(&target);
+            let bell = rendered.require_control(&Target::UpdateNotifications).rect;
             assert_eq!(
-                (
-                    control.rect.x,
-                    control.rect.y,
-                    control.rect.w,
-                    control.rect.h
-                ),
-                (664., 296.8, 556., 64.)
+                (control.rect.x, control.rect.y, control.rect.h),
+                (664., 296.8, 64.)
             );
+            assert_eq!(control.rect.x + control.rect.w + 16., bell.x);
+            assert_eq!(bell.x + bell.w, 1736.);
+            assert!(bell.w < 320.);
             let replay = rendered.require_control(&Target::WhatsNew).rect;
             let automatic = rendered.require_control(&Target::WhatsNewAutomatic).rect;
             assert!(replay.y > 164.8 + 220.);

@@ -1881,7 +1881,7 @@ fn gradient_value_width(assets: &Assets, language: Language) -> f32 {
         .ceil()
 }
 
-fn rotation_value_width(assets: &Assets, language: Language) -> f32 {
+fn toggle_value_width(assets: &Assets, language: Language) -> f32 {
     ["stateOn", "stateOff"]
         .into_iter()
         .map(|key| assets.width(language.t(key), text(18.4, 450, 0.)))
@@ -1985,7 +1985,7 @@ impl<'a> Row<'a> {
                 self.target,
                 Target::WallpaperCycle | Target::WallpaperGradient | Target::UpdateNotifications
             )
-            .then(|| rotation_value_width(assets, state.preferences.language))
+            .then(|| toggle_value_width(assets, state.preferences.language))
         };
         let right_inset = if let Some(width) = compact_value_width {
             width + 24.2 + 24.
@@ -3279,7 +3279,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             let gradient =
                 assets.width(gradient_label, label_style) + gradient_value_width(assets, language);
             let cycle =
-                assets.width(cycle_label, label_style) + rotation_value_width(assets, language);
+                assets.width(cycle_label, label_style) + toggle_value_width(assets, language);
             // Share the remaining toolbar space after the upload button and two gaps.
             let width = (gradient.max(cycle) + 111.6)
                 .ceil()
@@ -3430,7 +3430,12 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 c(0xeeeeee, 0.73),
                 false,
             );
-            let notifications_width = 500.;
+            let notifications_label = language.t("updateNotifications");
+            // Match Row's side padding, icon slot and gap before the On/Off value.
+            let notifications_width = (assets.width(notifications_label, text(20.8, 550, -0.02))
+                + toggle_value_width(assets, language)
+                + 111.6)
+                .ceil();
             let action_width = rect.w - 48. - 16. - notifications_width;
             Row::new(
                 state.update_target(),
@@ -3451,7 +3456,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     notifications_width,
                     64.,
                 ),
-                language.t("updateNotifications"),
+                notifications_label,
             )
             .icon(Some("bell"))
             .value(Some(language.t(
