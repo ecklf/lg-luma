@@ -1343,6 +1343,27 @@
     "bg": "Звуци на интерфейса",
     "he": "צלילי ממשק"
   },
+  "weatherForecast": {
+    "en": "Weather forecast",
+    "de": "Wettervorhersage",
+    "es": "Previsión del tiempo",
+    "zh": "天气预报",
+    "zh-tw": "天氣預報",
+    "pt": "Previsão do tempo",
+    "it": "Previsioni meteo",
+    "ru": "Прогноз погоды",
+    "uk": "Прогноз погоди",
+    "pl": "Prognoza pogody",
+    "fr": "Prévisions météo",
+    "vi": "Dự báo thời tiết",
+    "nl": "Weersverwachting",
+    "sv": "Väderprognos",
+    "cs": "Předpověď počasí",
+    "ca": "Previsió del temps",
+    "hu": "Időjárás-előrejelzés",
+    "bg": "Прогноза за времето",
+    "he": "תחזית מזג האוויר"
+  },
   "weatherStyle": {
     "en": "Widget style",
     "de": "Widget-Stil",

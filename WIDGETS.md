@@ -26,6 +26,26 @@ For AI-assisted writing, [install the luma-widget agent skill](readme.md#build-a
 or copy the [SDK prompt](examples/widgets/prompt.txt) from the editor and describe
 your widget. Review the result before saving.
 
+## Weather forecast
+
+On a paired device, choose **Widgets → Lua widgets → Add widget → Weather forecast**.
+Use **Preview** to try the sample, choose a size, then **Save**. Leave **JSON · GET**
+empty. The [script](skills/luma-widget/examples/weather-timeline.lua) follows your first
+Weather widget's city, unit, icon set and location visibility. Set a city in Weather
+before removing the original card from the grid. The forecast keeps working without it.
+
+- [4×2](docs/weather-forecast.png) samples the next 24 hours in two-hour steps.
+  Today's low and high are beside the current conditions. Six more days appear below.
+- [2×2](docs/weather-forecast-compact.png) shows 12 hours and three more days.
+
+Times are local to the forecast city. The outlined tile marks the current hour.
+Dots trace temperature. Amber fills down with sunshine and blue fills up with rain or
+snow during the hour ending at the displayed time. The daily lows are blue and highs
+are amber. Missing temperatures show a dash. If only the saved reading is available,
+the header still shows it and a crossed-out Wi-Fi icon marks a failed refresh.
+
+![Weather forecast on Home with sample data, native desktop preview](docs/weather-forecast.png)
+
 ## Offer multiple sizes and controls
 
 Try **Widgets → Lua widgets → Add widget → Weather · 1×1 / 2×1 / 2×2**.
@@ -283,6 +303,8 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.progress(fraction)` or `ui.bars({0.1, 0.6, 1})` (1–32 values from 0 to 1)
 - `ui.sparkline({0.1, 0.6, 1})` for a trend
 - `ui.row {ui.icon("heart"), ui.text("Favorites", {size=22, weight=600})}`
+- `ui.row {equal=true, ui.band {upper=0.5, point=0.7}, ui.band {lower=0.3, point=0.4}}`
+  for up to 12 aligned columns, as in [Weather forecast](#weather-forecast)
 - `ui.grid {columns=2, ui.text("Left"), ui.badge("LIVE")}` for equal-width cells
 - `ui.stack {ui.image("poster"), ui.badge("NEW")}` to layer content in order
 - `ui.divider({color="#FFFFFF40"})` and `ui.lineChart({0, 0.4, 1})`

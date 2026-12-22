@@ -78,10 +78,11 @@ the original settings and service, including when the original is hidden.
   - `current`: `temperature_2m` (°C), `weather_code`, `relative_humidity_2m`
     (%), `wind_speed_10m` (km/h), `uv_index`.
   - `hourly`: up to 24 rows with `time`, the current fields, `precipitation`
-    (mm) and `precipitation_probability` (%).
-  - `daily`: up to four rows with `time`, `temperature_2m_min`,
-    `temperature_2m_max`, `weather_code`, `precipitation_sum` (mm), `sunrise`,
-    `sunset` and `uv_index_max`.
+    (mm), `precipitation_probability` (%), `sunshine_duration` (0–3600 seconds),
+    `is_day` (0 or 1) and `icon` when the code and day flag are available.
+  - `daily`: up to seven rows with `time`, `weekday` (Monday 1 through Sunday 7),
+    `temperature_2m_min`, `temperature_2m_max`, `weather_code`, `icon`,
+    `precipitation_sum` (mm), `sunrise`, `sunset` and `uv_index_max`.
   - `minutely_15`: up to twelve rows with `time` and `precipitation` (mm).
     Resolution depends on regional forecast availability.
 - `stocks` or `crypto`: `kind`, `symbol`, `configured`, `failed`. A quote adds
@@ -95,7 +96,8 @@ controls. Preview with sample JSON, not the TV's actual inventory.
 - `inputs`: `ctx.data.inputs`, up to 32 visible `{id, title, port, connected}` entries, no USB storage. `connected` may be unknown.
 
 Use `ctx.format.date()` for today's localized date, `ctx.format.temperature(celsius)`
-for local units and `ctx.format.currency(price, "EUR")` for a price with code.
+for local units, `ctx.format.temperature(celsius, true)` for degrees without the
+unit letter and `ctx.format.currency(price, "EUR")` for a price with code.
 Prefer provider `formatted` when present. `ctx.i18n(key)` returns a localized
 string or the key itself. Keys: `weather`, `greeting`, `stocks`, `crypto`,
 `notSet`, `lastReading`, `setWeatherLocation`, `loadingWeather`,

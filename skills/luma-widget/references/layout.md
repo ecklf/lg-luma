@@ -21,6 +21,16 @@ Normalize a flat series explicitly instead of dividing by zero.
 progress are full lines. Use a horizontal row for up to six text, icon or spacer
 items. Rows cannot contain other rows.
 
+Use `ui.row {equal=true, gap=6, ...}` to center up to 12 single-line labels,
+icons, spacers or chart bands in equal-width columns. Repeat the same item count,
+left inset and gap to align multiple rows. Do not combine `equal` with `fit`,
+`wrap`, badges or images. In an equal row, `ui.band {height=60, upper=0.4,
+lower=0.2, point=0.7}` draws an amber fill from the top, a blue fill from the
+bottom and a dot measured from the bottom. All three fractions are optional
+and must be in 0–1. `color` tints the dot and optional `highlight=true` outline.
+`footer` extends the tile backdrop by 0–280 pixels below the plot, behind later
+rows. See [Weather forecast](../examples/weather-timeline.lua).
+
 ```lua
 return ui.column {
     ui.row {gap=8, ui.icon("market-up", {color=ctx.theme.success}),

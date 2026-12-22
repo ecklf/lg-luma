@@ -22,6 +22,7 @@ return {
     stack = function(items) return {"stack", column(items)} end,
     divider = function(options) return {"divider", options or {}} end,
     badge = function(value, options) return {"badge", tostring(value), options} end,
+    band = function(options) return {"band", "band", options} end,
     image = function(name, options) return {"image", name, options} end,
     lineChart = function(values, options) return {"sparkline", values, options} end,
     spacer = function(width) return {"spacer", width} end,

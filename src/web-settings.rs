@@ -604,6 +604,7 @@ const LABELS: &[(&str, &str)] = &[
     ("date", "date"),
     ("dateFormat", "dateFormat"),
     ("weather", "weather"),
+    ("weatherForecast", "weatherForecast"),
     ("temperature", "temperature"),
     ("weatherStyle", "weatherStyle"),
     ("wallpaperCycle", "wallpaperCycle"),

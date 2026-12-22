@@ -381,6 +381,52 @@ fn centered_height(assets: &Assets, row: &LayoutRow, width: f32) -> f32 {
         .fold(0., f32::max)
 }
 
+fn paint_band(out: &mut Scene, bounds: Rect, span: &Span, band: &luma_widget_runtime::Band) {
+    let rect = Rect {
+        h: span.height.unwrap_or(span.size).min(bounds.h),
+        ..bounds
+    };
+    let tile = Rect {
+        h: (rect.h + band.footer).min(bounds.h),
+        ..rect
+    };
+    let radius = 10_f32.min(rect.w * 0.5).min(rect.h * 0.5);
+    let color = widget_color(&span.color, span.opacity);
+    out.shape(tile, radius, c(0x090e16, 0.36));
+    out.shape(rect, radius, c(0xffffff, 0.08));
+    if band.highlight {
+        out.shape(tile, radius, c(0x919dff, 0.14));
+    }
+    for (value, offset, tint) in [
+        (band.upper, 0., c(0xffbd49, 0.35)),
+        (band.lower, 1. - band.lower, c(0x55aaff, 0.75)),
+    ] {
+        if value > 0. {
+            let fill = Rect {
+                y: rect.y + rect.h * offset,
+                h: rect.h * value,
+                ..rect
+            };
+            out.shape(fill, radius.min(fill.h * 0.5), tint);
+        }
+    }
+    if band.highlight {
+        out.border(tile, radius, 2., color);
+    }
+    if let Some(point) = band.point {
+        let r = 6_f32.min(radius);
+        let x = rect.x + rect.w * 0.5;
+        let y = rect.y + r + (rect.h - 2. * r) * (1. - point);
+        for (radius, tint) in [(r, c(0x101214, 0.5)), (r * 0.67, color)] {
+            out.shape(
+                Rect::new(x - radius, y - radius, 2. * radius, 2. * radius),
+                radius,
+                tint,
+            );
+        }
+    }
+}
+
 fn paint_row(
     out: &mut Scene,
     assets: &Assets,
@@ -391,6 +437,7 @@ fn paint_row(
 ) {
     let mut x = cell.x + row.left;
     let right = cell.x + cell.w;
+    let column = (right - x + row.gap) / row.items.len() as f32 - row.gap;
     let fixed = |s: &Span| matches!(s.kind.as_str(), "icon" | "weather" | "spacer");
     let mut reserved = 0.;
     let mut shrink = 0.;
@@ -417,6 +464,9 @@ fn paint_row(
         }
     }
     for (i, s) in row.items.iter().enumerate() {
+        if row.equal {
+            x = cell.x + row.left + i as f32 * (column + row.gap);
+        }
         if row.fit && i > 0 {
             reserved -= row.gap;
         }
@@ -427,12 +477,30 @@ fn paint_row(
             (s.size - shrink).max(s.min)
         };
         let top = y + s.offset;
-        let space = right - x - reserved;
+        let space = if row.equal {
+            column
+        } else {
+            right - x - reserved
+        };
         if space < 2. || top >= cell.y + cell.h {
             break;
         }
+        if let Some(band) = &s.band {
+            paint_band(
+                out,
+                Rect::new(x, top, space, cell.y + cell.h - top),
+                s,
+                band,
+            );
+            continue;
+        }
         let color = widget_color(&s.color, s.opacity);
-        let rect = Rect::new(x, top, size, size);
+        let rect = if row.equal {
+            let side = size.min(space);
+            Rect::new(x + (space - side) * 0.5, top, side, side)
+        } else {
+            Rect::new(x, top, size, size)
+        };
         let advance = match s.kind.as_str() {
             "spacer" => size,
             "image" => {
@@ -505,6 +573,10 @@ fn paint_row(
                             1.
                         }
                 });
+                if row.equal {
+                    out.text(label, Rect::new(x, top, space, h), style, color, true);
+                    continue;
+                }
                 let advance = assets.width(&label, style);
                 let advance = if row.fit {
                     (advance + 2.).min(width)

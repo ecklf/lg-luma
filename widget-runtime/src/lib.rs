@@ -6,7 +6,7 @@ mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
 pub use feed::{Action, Method, fetch, validate_url};
-pub use layout::{ICONS, Row, Span};
+pub use layout::{Band, ICONS, Row, Span};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
 use mlua::{

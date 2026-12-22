@@ -36,6 +36,84 @@ fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
 }
 
 #[test]
+fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.lua"
+    ));
+    let sample: Value = serde_json::from_str(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.json"
+    ))
+    .unwrap();
+    let ctx = json!({"language":"de", "fahrenheit":true});
+    for (width, count) in [(4, 12), (2, 6)] {
+        source.size = Some([width, 2]);
+        let (manifest, lines) = source.run_with(&Value::Null, &sample, &ctx).unwrap();
+        assert!(manifest.forecast);
+        assert_eq!(lines.len(), 6);
+        for line in &lines[1..5] {
+            assert!(matches!(line, Line::Row(row) if row.equal && row.items.len() == count));
+        }
+        let rows = serde_json::to_value(&lines).unwrap();
+        assert_eq!(rows[0]["row"]["items"][1]["value"], "58°F");
+        let bands = &rows[1]["row"]["items"];
+        assert_eq!(bands[0]["band"]["highlight"], true);
+        assert_eq!(bands[1]["band"]["highlight"], false);
+        assert_eq!(bands[2]["band"]["upper"], 1.);
+        assert!(bands[5]["band"]["lower"].as_f64().unwrap() > 0.);
+        assert_eq!(rows[2]["row"]["items"][2]["value"], "66°");
+        assert_eq!(rows[4]["row"]["items"][0]["value"], "10:00");
+        assert_eq!(
+            rows[5]["layout"]["items"][0]["row"]["items"][0]["value"],
+            "Fr"
+        );
+        assert_eq!(
+            rows[5]["layout"]["items"].as_array().unwrap().len(),
+            count / 2
+        );
+    }
+    for data in [
+        json!({}),
+        json!({"location":"A","loading":true}),
+        json!({"temperature":5,"failed":true}),
+    ] {
+        assert_eq!(source.run(&json!({}), &data).unwrap().1.len(), 1);
+    }
+    let partial = json!({"temperature":0, "icons":"none", "location":"Private", "show_location":false,
+        "forecast":{"hourly":[{"time":"2026-04-03T23:00","temperature_2m":0}, {}, {"temperature_2m":null}]}});
+    let (_, lines) = source.run(&Value::Null, &partial).unwrap();
+    let text = serde_json::to_string(&lines).unwrap();
+    assert!(!text.contains("Private") && !text.contains("\"kind\":\"weather\""));
+    assert!(
+        matches!(&lines[1], Line::Row(r) if r.items[0].band.as_ref().unwrap().point == Some(0.5) && r.items[1].band.as_ref().unwrap().point.is_none())
+    );
+}
+
+#[test]
+fn equal_columns_bound_band_values_and_item_counts() {
+    for bad in [
+        "upper=-0.01",
+        "lower=1.01",
+        "point=0/0",
+        "point=1/0",
+        "footer=281",
+    ] {
+        let code = format!(
+            "return {{name='x',size={{1,1}},render=function() return ui.card{{ui.row{{equal=true,ui.band{{{bad}}}}}}} end}}"
+        );
+        assert!(
+            widget(&code).run(&Value::Null, &Value::Null).is_err(),
+            "{bad}"
+        );
+    }
+    for (equal, n) in [(false, 7), (true, 13)] {
+        let code = format!(
+            "return {{name='x',size={{1,1}},render=function() local row={{equal={equal}}} for i=1,{n} do row[i]=ui.text(i) end return ui.card{{ui.row(row)}} end}}"
+        );
+        assert!(widget(&code).run(&Value::Null, &Value::Null).is_err());
+    }
+}
+
+#[test]
 fn malformed_size_lists_cannot_select_an_invalid_footprint() {
     for sizes in ["{}", "{{1,1},{1,1}}", "{{1.5,1}}", "{{5,1}}", "{{1,3}}"] {
         let code = format!(

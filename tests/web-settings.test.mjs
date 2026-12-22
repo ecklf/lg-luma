@@ -410,6 +410,58 @@ function luaField(fields, label, value) {
 
 const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
 
+test('Weather forecast template previews aligned bands with no live feed', async () => {
+  const { context, editor } = luaHarness();
+  context.state.labels.weatherForecast = 'Weather forecast';
+  const timeline = await fs.readFile(
+    new URL('../skills/luma-widget/examples/weather-timeline.lua', import.meta.url),
+    'utf8',
+  );
+  const timelineSample = JSON.parse(
+    await fs.readFile(
+      new URL('../skills/luma-widget/examples/weather-timeline.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  context.call = async (_, body) => {
+    if (body.action === 'examples') return { timeline, timelineSample };
+    if (body.action === 'inspect') return { provider: 'weather' };
+    assert.equal(body.action, 'preview');
+    assert.equal(body.source.code, timeline);
+    assert.equal(body.source.url, '');
+    assert.deepEqual(JSON.parse(body.sample), timelineSample);
+    return {
+      manifest: { name: 'Weather forecast', width: 4, height: 2 },
+      rows: [
+        {
+          row: {
+            equal: true,
+            items: [
+              { band: { upper: 0.5, lower: 0, point: 0, highlight: true }, color: 'white' },
+              { band: { upper: 0, lower: 0.25, point: null }, color: 'white' },
+            ],
+          },
+        },
+      ],
+    };
+  };
+  await editor()[0].children[0].listeners.click();
+  const button = editor()[1].children.find(
+    (node) => node.textContent === 'Weather forecast · 4×2 / 2×2',
+  );
+  button.listeners.click();
+  const fields = editor();
+  await fields.at(-1).children[0].listeners.click();
+  const [, strip] = fields.at(-2).children[0].children;
+  assert.equal(strip.className, 'lua-columns');
+  const [sun, rain] = strip.children;
+  assert.ok(sun.className.includes('lua-highlight'));
+  assert.equal(sun.children[0].style.height, '50%');
+  assert.equal(sun.children[2].style.bottom, '0%');
+  assert.equal(rain.children[1].style.height, '25%');
+  assert.equal(rain.children.length, 2);
+});
+
 test('Lua preview shows inert item text and action names without saving the sample', async () => {
   const { context, editor } = luaHarness();
   const requests = [];
