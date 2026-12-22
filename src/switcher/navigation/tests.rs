@@ -8,7 +8,7 @@ fn apps() -> Vec<App> {
 #[test]
 fn switcher_opens_with_the_saved_style_but_remote_previews_only_last_one_session() {
     let legacy: Preferences = serde_json::from_str("{}").unwrap();
-    assert_eq!(Dock::new(&legacy).active_style(), Style::TvOs);
+    assert_eq!(Dock::new(&legacy).style, Style::TvOs);
     for (saved, value) in [
         (Style::TvOs, "tvos"),
         (Style::Wings, "wings"),
@@ -20,7 +20,7 @@ fn switcher_opens_with_the_saved_style_but_remote_previews_only_last_one_session
         .unwrap();
         let mut dock = Dock::new(&prefs);
         dock.set_history(Ok(apps()));
-        assert_eq!(dock.active_style(), saved);
+        assert_eq!(dock.style, saved);
         dock.key(Keycode::Right, false);
         dock.animate(1.);
         for (key, preview) in [
@@ -28,15 +28,14 @@ fn switcher_opens_with_the_saved_style_but_remote_previews_only_last_one_session
             (Keycode::Num2, Style::Wings),
         ] {
             dock.key(key, false);
-            assert_eq!(dock.active_style(), preview);
+            assert_eq!(dock.style, preview);
             dock.set_inputs(Ok(demo_inventory().inputs));
             dock.key(Keycode::Num1, false);
-            assert_eq!(dock.active_style(), Style::TvOs);
+            assert_eq!(dock.style, preview);
             assert!(dock.close_picker());
-            assert_eq!(dock.active_style(), preview);
-            assert_eq!(dock.row().selected, 1);
+            assert_eq!(dock.recents.selected, 1);
         }
-        assert_eq!(Dock::new(&prefs).active_style(), saved);
+        assert_eq!(Dock::new(&prefs).style, saved);
         assert_eq!(
             serde_json::to_value(&prefs).unwrap()["switcher_style"],
             value
@@ -64,12 +63,12 @@ fn first_recent_launches_and_every_card_can_be_removed_including_the_last() {
     }
     assert_eq!(dock.recents.status, "No recent apps");
     assert!(dock.activate().is_none());
-    assert!(dock.up().is_none());
+    assert!(dock.key(Keycode::Up, false).is_none());
     assert!(dock.picker.is_none());
 }
 
 #[test]
-fn down_browses_visible_inputs_and_up_does_not_leak_into_removal() {
+fn up_and_down_browse_only_visible_inputs_without_leaking_into_app_removal() {
     let mut inputs = demo_inventory().inputs;
     let mut prefs = Preferences {
         reduced_motion: true,
@@ -88,26 +87,140 @@ fn down_browses_visible_inputs_and_up_does_not_leak_into_removal() {
     dock.key(Keycode::Right, false);
     dock.key(Keycode::Right, true);
     dock.animate(1.);
-    let before = dock.row().position;
+    let before = dock.recents.position;
     let app = dock.apps[2].id.clone();
     dock.key(Keycode::Down, false);
     assert!(dock.activate().is_none());
-    assert!(!dock.animate_row());
-    assert_eq!(dock.row_progress, 1.);
+    assert!(!dock.animate_picker());
+    assert_eq!(dock.picker_progress, 1.);
     dock.set_inputs(Ok(inputs));
-    assert_eq!(dock.inputs().unwrap().len(), 2);
+    assert_eq!(dock.picker.as_ref().unwrap().inputs.len(), 2);
     assert!(matches!(dock.activate(),Some(Action::Input(i)) if i.port=="HDMI 2"));
-    dock.key(Keycode::Right, false);
     dock.key(Keycode::Down, false);
-    assert!(matches!(dock.activate(),Some(Action::Input(i)) if i.port=="HDMI 3"));
+    dock.key(Keycode::Down, true);
+    assert!(matches!(dock.key(Keycode::Return, false),Some(Action::Input(i)) if i.port=="HDMI 3"));
     assert!(dock.key(Keycode::Up, false).is_none());
     assert!(dock.key(Keycode::Up, true).is_none());
     assert!(dock.key(Keycode::Return, true).is_none());
-    assert!(dock.picker.is_none());
-    assert_eq!(dock.row().position, before);
+    assert!(matches!(dock.activate(),Some(Action::Input(i)) if i.port=="HDMI 2"));
+    assert!(dock.close_picker());
+    assert!(dock.visible_picker().is_none());
+    assert_eq!(dock.recents.position, before);
     assert!(matches!(dock.activate(),Some(Action::Recent(id)) if id==app));
-    assert!(!dock.animate_row());
-    assert_eq!(dock.row_progress, 0.);
+    assert!(!dock.animate_picker());
+    assert_eq!(dock.picker_progress, 0.);
+}
+
+#[test]
+fn signal_first_scrolling_and_hover_use_indices_after_filtering() {
+    let mut prefs = Preferences::default();
+    let mut inputs = vec![demo_inventory().inputs.remove(0); 10];
+    for (i, input) in inputs.iter_mut().enumerate() {
+        input.id = format!("source.{i}");
+        input.signal = Some(i == 0 || i == 8);
+    }
+    prefs
+        .input_modes
+        .insert(inputs[0].id.clone(), InputMode::Off);
+    let mut dock = Dock::new(&prefs);
+    dock.set_inputs(Ok(inputs));
+    let window = |dock: &Dock<'_>| {
+        let p = dock.picker.as_ref().unwrap();
+        (p.selected, p.first)
+    };
+    assert_eq!(window(&dock), (7, 2));
+    assert!(matches!(dock.activate(), Some(Action::Input(i)) if i.id == "source.8"));
+    assert!(dock.focus(2, false));
+    assert_eq!(window(&dock), (2, 2));
+    assert!(!dock.focus(0, false));
+    dock.step(-1);
+    assert_eq!(window(&dock), (1, 1));
+    dock.key(Keycode::Up, true);
+    assert_eq!(window(&dock), (0, 0));
+    for _ in 0..10 {
+        dock.key(Keycode::Down, true);
+    }
+    assert_eq!(window(&dock), (8, 3));
+}
+
+#[test]
+fn horizontal_close_and_held_repeats_preserve_pointer_focus_and_scroll() {
+    let prefs = Preferences::default();
+    for key in [Keycode::Left, Keycode::Right] {
+        let mut dock = Dock::new(&prefs);
+        dock.set_history(Ok(apps()));
+        dock.focus(2, true);
+        dock.animate(1.);
+        dock.focus(3, false);
+        dock.set_inputs(Ok(demo_inventory().inputs));
+        dock.key(key, true);
+        assert!(dock.picker.is_some());
+        dock.key(key, false);
+        assert!(dock.picker.is_none());
+        dock.key(key, true);
+        assert!(dock.key(Keycode::Up, true).is_none());
+        dock.key(Keycode::Down, true);
+        assert!(dock.picker.is_none());
+        assert_eq!(dock.recents.selected, 3);
+        assert_eq!((dock.recents.position, dock.recents.target), (2., 2.));
+        dock.key(key, false);
+        assert_eq!(
+            dock.recents.selected,
+            if key == Keycode::Left { 2 } else { 4 }
+        );
+    }
+}
+
+#[test]
+fn late_app_focus_animates_independently_behind_the_picker() {
+    let prefs = Preferences::default();
+    let mut dock = Dock::new(&prefs);
+    dock.style = Style::Wings;
+    dock.set_inputs(Ok(demo_inventory().inputs));
+    dock.set_history(Ok(apps()));
+    dock.focus_recent(2, true);
+    dock.animate(0.25);
+    let started = dock.focused_at;
+    dock.step(1);
+    assert_eq!(dock.focused_at, started);
+    assert_eq!(dock.recents.position, 2. * Style::Wings.progress(0.25));
+    dock.animate(1.);
+    assert_eq!(dock.recents.position, 2.);
+    assert!(matches!(dock.activate(), Some(Action::Input(i)) if i.port == "HDMI 2"));
+    dock.close_picker();
+    assert!(matches!(dock.activate(), Some(Action::Recent(id)) if id == "amazon"));
+}
+
+#[test]
+fn fading_list_cannot_be_clicked_or_reused_after_reopening() {
+    let prefs = Preferences::default();
+    let mut dock = Dock::new(&prefs);
+    dock.reveal = 1.;
+    dock.set_history(Ok(apps()));
+    dock.set_inputs(Ok(demo_inventory().inputs));
+    assert!(!dock.animate_picker());
+    assert!(dock.pointer_ready());
+    assert!(dock.close_picker());
+    assert!(dock.picker.is_none());
+    assert!(dock.visible_picker().is_some());
+    assert!(!dock.pointer_ready());
+    assert!(matches!(dock.activate(), Some(Action::Recent(_))));
+
+    // The first opening's unfinished read must never refill the new list.
+    let (tx, rx) = mpsc::channel();
+    dock.loading = Some(rx);
+    dock.open_inputs();
+    assert!(!dock.pointer_ready());
+    assert!(dock.visible_picker().unwrap().inputs.is_empty());
+    tx.send(Ok(demo_inventory().inputs)).unwrap();
+    assert!(!dock.poll_inputs());
+    assert!(dock.loading.is_some());
+    assert!(dock.activate().is_none());
+    dock.close_picker();
+    dock.picker_transition = Some((Instant::now() - std::time::Duration::from_secs(1), 1.));
+    assert!(!dock.animate_picker());
+    assert!(dock.visible_picker().is_none());
+    assert!(dock.pointer_ready());
 }
 
 #[test]
@@ -125,7 +238,7 @@ fn missing_rows_and_late_history_never_select_a_hidden_or_placeholder_card() {
             dock.step(-1);
             dock.animate(1.);
             assert!(dock.activate().is_none());
-            assert!(!dock.row().status.is_empty());
+            assert!(!dock.picker.as_ref().unwrap().status.is_empty());
         }
         assert!(dock.close_picker());
         assert!(!dock.close_picker());
@@ -145,7 +258,7 @@ fn left_stops_at_the_first_recent_and_empty_history_has_no_launch_target() {
     let mut dock = Dock::new(&prefs);
     dock.set_history(Ok(vec![App::new("netflix", "Netflix")]));
     dock.key(Keycode::Left, false);
-    assert_eq!(dock.row().selected, 0);
+    assert_eq!(dock.recents.selected, 0);
     assert!(matches!(dock.activate(), Some(Action::Recent(id)) if id == "netflix"));
     dock.dismiss();
     dock.animate(1.);

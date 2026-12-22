@@ -2,11 +2,12 @@
 
 - `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight SVG wallpaper:
   original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
-- `assets/whats-new/app-switcher.jpg`, `docs/switcher-inputs.jpg`, `docs/switcher-rows.jpg` and
-  `docs/switcher-animations.jpg`: native desktop App Switcher previews over the former
+- Native desktop App Switcher previews use the former
   [Dunes wallpaper](https://images.unsplash.com/photo-1509316785289-025f5b846b35)
-  ([Unsplash License](https://unsplash.com/license)), resized to 1120×630 for the full views and
-  cropped to compare the two rows and three animation styles.
+  ([Unsplash License](https://unsplash.com/license)). The 1120×630 full views show recent apps
+  (`assets/whats-new/app-switcher.jpg`) and the overlay with the input list open
+  (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` is a detail crop of the input panel
+  above the app shelf. `docs/switcher-animations.jpg` compares the three app animation styles.
   Third-party artwork and trademarks belong to their respective owners.
   `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
 - Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.
