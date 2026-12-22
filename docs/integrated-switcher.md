@@ -2,7 +2,7 @@
 
 This build uses Luma's existing `com.ecklf.luma` identity, executable and
 preferences. Installing it replaces the launcher on the TV. Keep a known-good
-Luma IPK for rollback and test with Home takeover disabled. The standalone
+Luma IPK for rollback. Start with Home takeover disabled for the baseline checks. The standalone
 probe can remain installed. Global shortcuts require mapper setup.
 
 With the SDK, CMake and gawk installed, run `pnpm run package`.
@@ -56,11 +56,40 @@ preference. Before rolling back to a build without overlay support, set the shor
    the launcher opens and still renders and accepts input. Check an ordinary
    launch again after closing the dock. Reinstall the regular IPK to roll back.
 
-This experiment targets ordinary Luma launches. Existing redirects to an
-active replacement Home still take precedence. There is no persistent style
-setting. The modal dock handles SDL events while regular launcher updates
-wait until dismissal. Firmware handling of the two surfaces and the timing
-of focus changes need hardware verification.
+## Home takeover (#535)
+
+With takeover active, the mapper still launches `com.ecklf.luma`. The dock runs
+under that identity while the launcher retains `com.webos.app.home` or
+`com.webos.app.fullhome`. Only a request for the full launcher checks for a
+redirect.
+
+[Homebar reports overlay tests on webOS 6.3 and 6.5](https://github.com/rawinek/webos-homebar/blob/f1e0ea20434e84a72fa17db39ef86f78d26cf89e/docs/compatibility.md).
+Its separate QML app and Luma's SDL dock both use `_WEBOS_WINDOW_TYPE_OVERLAY`.
+In [the first webOS 6.6 test](https://github.com/ecklf/lg-luma/issues/535#issuecomment-7914022326),
+Home shortcuts worked during Netflix playback but YouTube went black and returned to Home.
+
+1. With takeover active, start video playback from Home. Repeat the shell launch
+   above. Expect a **cold** dock launch even with Home running. Dismiss with Back
+   and confirm playback retains focus.
+2. Repeat with double and long presses of Back, Home and Blue, configuring one
+   gesture at a time. If only the shell launch works, check mapper delivery.
+3. Select the Luma card, then repeat with a parameterless `com.ecklf.luma`
+   launch while the dock is visible. Both should return to the takeover
+   instance. Check that no second full launcher remains running.
+4. Compare YouTube and Netflix. Time the first dock frame and the first recent card
+   separately. If holding Back exits the app, try **Exit (Single press)** and hold Back again.
+   This only helps when the mapper receives a separate Exit key. Check that a single Back
+   still navigates normally.
+
+If playback disappears even with the direct launch, run this in another TV shell before
+opening the dock and stop with Ctrl+C afterward:
+
+```sh
+luna-send -i luna://com.webos.applicationManager/getForegroundAppInfo '{"subscribe":true,"extraInfo":true}'
+```
+
+Note which app IDs and window types appear in order, especially whether the playing app's
+`CARD` disappears before Luma's `OVERLAY` appears. Omit private titles and launch parameters.
 
 ## Desktop
 

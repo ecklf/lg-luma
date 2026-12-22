@@ -5519,6 +5519,12 @@ fn switcher_binding_round_trips_between_remote_editors() {
     complete(&mut s, &mut preview, true);
     assert!(s.web_action("switcher_back_short").is_empty());
     assert_eq!(
+        s.web_action("switcher_exit_short"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.switcher_shortcut, "exit_short");
+    assert_eq!(
         s.web_action("switcher_off"),
         vec![Effect::ButtonMapper(true)]
     );

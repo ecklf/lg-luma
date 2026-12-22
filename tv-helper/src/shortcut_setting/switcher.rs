@@ -10,6 +10,9 @@ pub const GESTURES: &[(&str, &str)] = &[
 
 pub fn valid(value: &str) -> bool {
     value == "off"
+        // Some Magic Remotes report held Back as a distinct Exit key. Make
+        // this opt-in so choosing Back never takes over a separate Exit key.
+        || value == "exit_short"
         || value.rsplit_once('_').is_some_and(|(button, gesture)| {
             (super::button(button) || (button == "back" && gesture != "short"))
                 && GESTURES.iter().any(|&(g, _)| g == gesture)
@@ -78,6 +81,18 @@ pub fn change(config: &Value, value: &str) -> Option<Value> {
         map.insert(key.into(), binding);
     }
     Some(next)
+}
+
+#[test]
+fn exit_is_an_explicit_alternative_to_back_and_respects_existing_bindings() {
+    let back = change(&json!({}), DEFAULT).unwrap();
+    assert!(back.get("exit").is_none());
+    let exit = change(&back, "exit_short").unwrap();
+    assert_eq!(current(&exit), "exit_short");
+    assert_eq!(exit, json!({"exit":{"short":action()}}));
+    assert_eq!(change(&exit, "off"), Some(json!({})));
+    assert!(change(&json!({"exit":"disabled"}), "exit_short").is_none());
+    assert!(!valid("exit_long"));
 }
 
 #[test]

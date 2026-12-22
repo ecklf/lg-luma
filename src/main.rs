@@ -129,6 +129,11 @@ impl Options {
         self.webos_home && self.preload.is_some()
     }
 
+    fn redirect_on_start(&self) -> bool {
+        // The dock needs its own overlay surface even when Home owns the launcher.
+        !self.webos_home && !self.switcher
+    }
+
     fn parse() -> Result<Self, String> {
         let mut result = Self::default();
         let mut args = std::env::args().skip(1).peekable();
@@ -1035,7 +1040,7 @@ fn run() -> Result<(), String> {
         return Err("This desktop build cannot run on a TV. Build with --features webos.".into());
     }
     if webos {
-        if !options.webos_home && platform::redirect_to_home()? {
+        if options.redirect_on_start() && platform::redirect_to_home()? {
             return Ok(());
         }
         let surface_id = if options.webos_home {
@@ -1115,6 +1120,11 @@ fn run() -> Result<(), String> {
         #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
         let lifecycle = None;
         if switcher::cold(&sdl, &mut events, &root, lifecycle)? != switcher::Exit::Launcher {
+            return Ok(());
+        }
+        // The Luma card and ordinary relaunches both leave the dock here. Route
+        // them like a tile launch before opening a second copy of preferences.
+        if webos && platform::redirect_to_home()? {
             return Ok(());
         }
     }
@@ -2210,7 +2220,7 @@ fn run() -> Result<(), String> {
                         &assets,
                         lifecycle_event,
                         &mut input_events,
-                        Some(backdrop),
+                        switcher::Opening::start(Some(backdrop)),
                     )
                 } else {
                     switcher::warm(

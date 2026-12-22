@@ -366,8 +366,9 @@ pub fn switcher_label(language: crate::i18n::Language, button: &str, press: &str
 pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
     use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
     let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
-    for (button, label) in
-        std::iter::once(("back", "back")).chain(SHORTCUT_OPTIONS[1..].iter().copied())
+    for (button, label) in [("back", "back"), ("exit", "whatsNewExit")]
+        .into_iter()
+        .chain(SHORTCUT_OPTIONS[1..].iter().copied())
     {
         for &(gesture, press) in GESTURES {
             let key = format!("{button}_{gesture}");
@@ -810,6 +811,7 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
             let options = listing["choices"]["switcher"].as_array().unwrap();
             assert_eq!(options[0]["value"], "off");
             assert_eq!(options[1]["value"], "back_long");
+            assert_eq!(options[3]["value"], "exit_short");
             assert_eq!(
                 options[1]["label"],
                 format!("{} ({})", language.t("back"), language.t("mapperLong"))

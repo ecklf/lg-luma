@@ -2084,6 +2084,7 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   context.state.choices.switcher = [
     { value: 'off', label: 'Off' },
     { value: 'back_long', label: 'Back (Long press)' },
+    { value: 'exit_short', label: 'Exit (Single press)' },
   ];
   context.state.system.switcher = 'back_long';
   const switcher = () => context.switcherSection().children[0].children;
@@ -2091,10 +2092,13 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   context.state.system.button_mapper.busy = false;
   const picker = switcher()[0].querySelector('select');
   assert.equal(picker.children[1].selected, true);
-  picker.value = JSON.stringify('off');
-  picker.listeners.change();
-  await context.queue;
-  assert.equal(calls.at(-1), 'switcher_off');
+  for (const value of ['exit_short', 'off']) {
+    const choice = switcher()[0].querySelector('select');
+    choice.value = JSON.stringify(value);
+    choice.listeners.change();
+    await context.queue;
+    assert.equal(calls.at(-1), 'switcher_' + value);
+  }
   context.state.system.switcher_notice = 'shortcutConflict';
   assert.equal(switcher()[1].textContent, labels.shortcutConflict);
 });
