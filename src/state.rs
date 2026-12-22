@@ -167,6 +167,8 @@ pub enum Target {
     Option(usize),
     OpenApp,
     MoveApp,
+    /// Toggle the app the TV opens at power-on.
+    StartupApp,
     ConfirmDelete,
     CancelDelete,
     Key(usize),
@@ -428,6 +430,8 @@ pub struct State {
     /// System action consumed by the SDL loop, with disk work delegated to artwork's worker.
     pub reset_icon_cache: bool,
     pub launching: bool,
+    /// A pending webOS boot launch or relaunch.
+    pub power_on: bool,
     pub uninstalling: Option<String>,
     pub notice: Option<(String, Instant)>,
     pub error: Option<String>,
@@ -506,6 +510,7 @@ impl State {
             reload_artwork: false,
             reset_icon_cache: false,
             launching: false,
+            power_on: false,
             uninstalling: None,
             notice: None,
             error: None,
@@ -3259,6 +3264,17 @@ impl State {
         }
     }
 
+    /// Consume a boot request once, immediately for a hidden start or after a frame for a relaunch.
+    pub fn power_on_due(&mut self, ready: bool) -> Option<Effect> {
+        if !self.power_on || !ready {
+            return None;
+        }
+        self.power_on = false;
+        let id = self.preferences.startup_app.clone()?;
+        eprintln!("Luma power-on: opening {id}");
+        Some(Effect::Launch(id))
+    }
+
     pub fn button_mapper_due(&mut self) -> Option<Effect> {
         if self.page != Page::Settings
             || self.subpage.is_some()
@@ -5272,6 +5288,30 @@ impl State {
                     None => return vec![],
                 }
                 self.close_subpage();
+                return vec![Effect::Save];
+            }
+            Target::StartupApp => {
+                let Some(Overlay::Options { id, restore }) = self.overlay.take() else {
+                    return vec![];
+                };
+                self.panel_started = None;
+                let language = self.preferences.language;
+                if self.preferences.startup_app.as_ref() == Some(&id) {
+                    self.preferences.startup_app = None;
+                    self.notify(language.t("startupAppCleared"));
+                } else {
+                    let title = self
+                        .inventory
+                        .apps
+                        .iter()
+                        .find(|app| app.id == id)
+                        .map_or(id.clone(), |app| app.title.clone());
+                    self.preferences.startup_app = Some(id);
+                    self.notify(language.format("startupAppSet", &[("app", &title)]));
+                }
+                self.focus = restore;
+                self.pointer = false;
+                self.reconcile_focus();
                 return vec![Effect::Save];
             }
             Target::MoveApp => {

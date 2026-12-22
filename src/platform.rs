@@ -177,6 +177,8 @@ pub enum Lifecycle {
     Switcher,
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
+    /// A relaunch because the TV turned on (reason "boot").
+    PowerOn,
     /// Exit.
     Close,
 }
@@ -195,11 +197,19 @@ impl Lifecycle {
             .and_then(Value::as_str)?;
         match name {
             "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher),
+            "relaunch" if power_on_launch(reply) => Some(Self::PowerOn),
             "relaunch" => Some(Self::Relaunch),
             "close" => Some(Self::Close),
             _ => None,
         }
     }
+}
+
+/// SAM names why it started or relaunched an app. At power-on, bootd opens the last input, which
+/// is Luma when the owner chose it as an input: reason "boot" (webOS 5.6, Home Chooser). The Home
+/// key gives "hotKey", other launches their caller.
+pub fn power_on_launch(launch: &Value) -> bool {
+    launch.get("reason").and_then(Value::as_str) == Some("boot")
 }
 
 /// Directory holding assets/, lib/ and splash.png: next to the executable, or the installed

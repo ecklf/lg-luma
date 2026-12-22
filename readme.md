@@ -32,6 +32,9 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
 
 - **Apps and inputs**
   - Organize apps, pin favorites and customize input names and icons.
+  - Hold OK on an app in the drawer or select it in Settings → Apps and choose **Open at power-on**.
+    When the TV starts in Luma (for example, as the last input with Home Chooser), the chosen app
+    opens automatically. The Home key still opens Luma.
   - Jump to a recent app or input without returning to Home. The [App Switcher](#app-switcher)
     opens as a native overlay.
 - **Home screen**

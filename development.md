@@ -534,8 +534,12 @@ and the vector power-icon **Quit app** action separately from General preference
 worker without changing preferences. An active icon read finishes before disk entries are
 removed, so it cannot restore stale artwork after the reset.
 Home, the app drawer, Inputs and Recent apps launch directly on OK/click. **Settings → Apps** uses
-a three-column artwork gallery like Backgrounds, including hidden apps, and opens the action popup with **Open**, favorite, hide/show and
-**Delete app** actions. On Home, hold OK on a favorite to open its options. Select **Move**
+a three-column artwork gallery like Backgrounds, including hidden apps, and opens the action popup
+with **Open**, favorite, hide/show, **Open at power-on** and **Delete app** actions.
+The optional `startup_app` preference holds one app ID. When SAM starts Luma with reason `boot`,
+Luma stays hidden while launching that app and shows Home if the launch fails. A boot relaunch
+restores Home before opening the app. A Home key launch leaves the user in Luma.
+On Home, hold OK on a favorite to open its options. Select **Move**
 and press Left or Right to reorder it, then press OK or Back to finish.
 Background cards open the same side popup with **Use background** first and **Delete background**
 only for inactive backgrounds. Deletion requires confirmation with **Cancel** focused by default.

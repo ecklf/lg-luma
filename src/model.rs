@@ -506,6 +506,8 @@ pub struct Preferences {
     #[serde(rename = "endpoints")]
     pub custom_tiles: Vec<CustomTile>,
     pub hidden: Vec<String>,
+    /// Opened instead of staying on Home when webOS starts Luma at power-on.
+    pub startup_app: Option<String>,
     pub background: String,
     pub deleted_backgrounds: Vec<String>,
     /// The chosen clock format, if any; `None` follows the TV's setting/region, then the language.
@@ -591,6 +593,7 @@ impl Default for Preferences {
             custom_tiles: vec![],
             shortcut_widgets: Default::default(),
             hidden: vec![],
+            startup_app: None,
             background: DEFAULT_BACKGROUND.into(),
             deleted_backgrounds: vec![],
             clock_hour_24: None,

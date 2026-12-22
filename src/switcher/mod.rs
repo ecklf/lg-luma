@@ -284,7 +284,7 @@ impl Dock {
 pub enum Exit {
     Dismiss,
     Launched(String),
-    Launcher,
+    Launcher { power_on: bool },
     Quit,
 }
 
@@ -563,7 +563,11 @@ pub fn run(
             Event::User { type_, code, .. } if Some(type_) == lifecycle => {
                 eprintln!("Luma switcher: lifecycle {code}");
                 match code {
-                    1 => return Ok(Exit::Launcher),
+                    1 | crate::POWER_ON_EVENT => {
+                        return Ok(Exit::Launcher {
+                            power_on: code == crate::POWER_ON_EVENT,
+                        });
+                    }
                     2 => return Ok(Exit::Quit),
                     3 if foreground => continue,
                     _ => break,
@@ -596,7 +600,7 @@ pub fn run(
             Event::KeyDown {
                 keycode: Some(k), ..
             } if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE => {
-                return Ok(Exit::Launcher);
+                return Ok(Exit::Launcher { power_on: false });
             }
             Event::Window {
                 win_event: WindowEvent::Exposed,
@@ -689,7 +693,7 @@ pub fn run(
         last_input = Instant::now();
         if let Some(action) = action {
             if matches!(action, Action::Luma) {
-                return Ok(Exit::Launcher);
+                return Ok(Exit::Launcher { power_on: false });
             }
             let tx = sent.clone();
             pending = true;
