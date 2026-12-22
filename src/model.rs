@@ -213,6 +213,28 @@ impl AppDrawerStyle {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum SwitcherStyle {
+    #[default]
+    #[serde(rename = "tvos")]
+    TvOs,
+    Wings,
+    CoverFlow,
+}
+
+impl SwitcherStyle {
+    pub const ALL: [Self; 3] = [Self::TvOs, Self::Wings, Self::CoverFlow];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::TvOs => "appDrawerTvos",
+            Self::Wings => "switcherWings",
+            Self::CoverFlow => "switcherCoverFlow",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AppSorting {
     #[default]
     Alphabetical,
@@ -515,6 +537,8 @@ pub struct Preferences {
     #[serde(rename = "hour_24", skip_serializing)]
     pub legacy_hour_24: Option<bool>,
     pub reduced_motion: bool,
+    pub switcher_style: SwitcherStyle,
+    pub switcher_clock: bool,
     pub ui_sounds: bool,
     pub show_seconds: bool,
     pub show_greeting: bool,
@@ -596,6 +620,8 @@ impl Default for Preferences {
             clock_hour_24: None,
             legacy_hour_24: None,
             reduced_motion: false,
+            switcher_style: SwitcherStyle::default(),
+            switcher_clock: false,
             ui_sounds: false,
             show_seconds: false,
             show_greeting: true,
@@ -626,6 +652,12 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub fn hour_24_clock(&self, tv_hour_24: Option<bool>) -> bool {
+        self.clock_hour_24
+            .or(tv_hour_24)
+            .unwrap_or(self.language != crate::i18n::Language::En)
+    }
+
     /// Standard Wi-Fi QR payload. Escape every delimiter, including quotes and backslashes.
     pub fn guest_wifi_payload(&self) -> Option<String> {
         let ssid = &self.guest_wifi_ssid;

@@ -302,6 +302,60 @@ function harness(confirm = () => true) {
   return { context, calls, elements, documentListeners };
 }
 
+test('General offers only the App Switcher animation and clock and saves them independently', async () => {
+  const { context, calls } = harness();
+  Object.assign(context, { appsSection() {}, systemSection() {} });
+  context.state.inputs = [];
+  context.state.settings.switcher_style = 'wings';
+  context.state.settings.switcher_clock = false;
+  context.state.choices = {
+    hour_24: [],
+    show_seconds: [],
+    language: [],
+    app_drawer_style: [],
+    app_sorting: [],
+    switcher_style: [
+      { value: 'tvos', label: 'tvOS' },
+      { value: 'wings', label: 'Wings' },
+      { value: 'cover_flow', label: 'Cover Flow' },
+    ],
+  };
+  Object.assign(context.state.labels, {
+    appSwitcher: 'App Switcher',
+    switcherAnimation: 'Animation',
+    switcherClock: 'Show time and date',
+  });
+  vm.runInContext(
+    between('function pickerRow(', 'function wallpapers()') +
+      between('function sections()', '// Desktop sidebar'),
+    context,
+  );
+  const [heading, list] = context.sections().general().at(-1).children;
+  assert.equal(heading.textContent, 'App Switcher');
+  assert.equal(list.children.length, 2);
+  const [animation, clock] = list.children;
+  const select = animation.querySelector('select');
+  assert.equal(select.attributes['aria-label'], 'Animation');
+  assert.equal(select.children[1].selected, true);
+  select.value = select.children[2].value;
+  select.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=switcher_style');
+  assert.equal(calls[0].settings.switcher_style, 'cover_flow');
+  assert.equal(calls[0].settings.switcher_clock, false);
+
+  const input = clock.querySelector('input');
+  assert.equal(input.attributes['aria-label'], 'Show time and date');
+  assert.equal(input.role, 'switch');
+  assert.equal(input.checked, false);
+  input.checked = true;
+  input.listeners.change();
+  await context.queue;
+  assert.equal(calls[1].route, 'api/settings?change=switcher_clock');
+  assert.equal(calls[1].settings.switcher_clock, true);
+  assert.equal(calls[1].settings.switcher_style, 'cover_flow');
+});
+
 test('configuration choices use native selects and preserve typed values', () => {
   const { context } = harness();
   const selected = [];

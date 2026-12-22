@@ -383,8 +383,7 @@ impl Platform {
             let replies = responses.clone();
             thread::spawn(move || {
                 while refreshes.recv().is_ok() {
-                    let format = tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH))
-                        .or_else(tv_clock);
+                    let format = clock_format();
                     if replies.send(Response::Clock(format)).is_err() {
                         break;
                     }
@@ -922,7 +921,7 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
-pub(crate) fn call(uri: &str, payload: Value) -> Result<Value, String> {
+fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
         .map_err(|error| {
@@ -1178,6 +1177,11 @@ fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
     tv_clock_from_locale_file_bytes(&bytes)
 }
 
+/// Read on a worker, including for a cold App Switcher with no launcher state.
+pub(crate) fn clock_format() -> Option<bool> {
+    tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH)).or_else(tv_clock)
+}
+
 fn read_tv_clock(
     direct: impl FnOnce() -> Result<Value, String>,
     elevated: impl FnOnce() -> Result<Value, String>,
@@ -1320,6 +1324,23 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
     Ok(apps)
 }
 
+// Use the same exact identities in inventory and history. Physical sources
+// belong on the Inputs row where visibility settings and launch routing apply.
+pub(crate) fn physical_port(id: &str) -> Option<(&'static str, u8)> {
+    let (suffix, kind) = if let Some(n) = id.strip_prefix("com.webos.app.hdmi") {
+        (n, "HDMI")
+    } else {
+        (id.strip_prefix("com.webos.app.externalinput.av")?, "AV")
+    };
+    if !(1..=2).contains(&suffix.len())
+        || suffix.starts_with('0')
+        || !suffix.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((kind, suffix.parse().ok()?))
+}
+
 pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
     let entries = raw
         .as_array()
@@ -1330,24 +1351,14 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         let Some(id) = entry.get("appId").and_then(Value::as_str) else {
             continue;
         };
-        let (prefix, kind) = if id.starts_with("com.webos.app.hdmi") {
-            ("com.webos.app.hdmi", "HDMI")
-        } else {
-            ("com.webos.app.externalinput.av", "AV")
-        };
-        let Some(number) = id
-            .strip_prefix(prefix)
-            .and_then(|s| s.parse::<u8>().ok())
-            .filter(|n| *n > 0 && *n < 100)
-        else {
+        let Some((kind, number)) = physical_port(id) else {
             continue;
         };
-        if id != format!("{prefix}{number}")
-            || entries
-                .iter()
-                .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
-                .count()
-                != 1
+        if entries
+            .iter()
+            .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
+            .count()
+            != 1
         {
             continue;
         }

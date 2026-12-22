@@ -1005,6 +1005,20 @@ fn lifecycle_sender(
     }
 }
 
+fn configure_gl(attributes: &sdl2::video::gl_attr::GLAttr<'_>, gles: bool) {
+    if gles {
+        attributes.set_context_profile(GLProfile::GLES);
+        attributes.set_context_version(2, 0);
+    } else {
+        attributes.set_context_profile(GLProfile::Core);
+        attributes.set_context_version(3, 2);
+    }
+    attributes.set_double_buffer(true);
+    attributes.set_alpha_size(8);
+    attributes.set_depth_size(0);
+    attributes.set_stencil_size(0);
+}
+
 fn run() -> Result<(), String> {
     let startup = Instant::now();
     // In place of LG's Home, before parsing, so option errors are kept too.
@@ -1109,17 +1123,6 @@ fn run() -> Result<(), String> {
         None if webos => platform::install_dir()?.join("assets"),
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".build/assets"),
     };
-    if options.switcher || (!webos && std::env::var("LUMA_SWITCHER").as_deref() == Ok("1")) {
-        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-        let lifecycle = ordinary_event;
-        #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
-        let lifecycle = None;
-        if switcher::cold(&sdl, &mut events, &root, lifecycle)? != switcher::Exit::Launcher {
-            return Ok(());
-        }
-    }
-    let assets = view::Assets::load(root, webos)?;
-    startup_stage("asset metadata");
     let default_preferences = options
         .preferences
         .clone()
@@ -1140,6 +1143,25 @@ fn run() -> Result<(), String> {
     } else {
         storage::load(&preferences_path)?
     };
+    if options.switcher || (!webos && std::env::var("LUMA_SWITCHER").as_deref() == Ok("1")) {
+        #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
+        let lifecycle = ordinary_event;
+        #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+        let lifecycle = None;
+        let session = switcher::Session {
+            prefs: &initial_preferences,
+            tv_hour_24: None,
+            local_offset,
+            fixed_time: options.time,
+            lifecycle,
+            deferred: &mut VecDeque::new(),
+        };
+        if switcher::cold(&sdl, &mut events, &root, session)? != switcher::Exit::Launcher {
+            return Ok(());
+        }
+    }
+    let assets = view::Assets::load(root, webos)?;
+    startup_stage("asset metadata");
     let public_update_checks = update::public_checks_enabled(
         !options.script.is_empty(),
         options.test_update_version.is_some(),
@@ -1321,17 +1343,7 @@ fn run() -> Result<(), String> {
     eprintln!("Luma SDL video driver: {}", video.current_video_driver());
     startup_stage("SDL video");
     let attributes = video.gl_attr();
-    if gles {
-        attributes.set_context_profile(GLProfile::GLES);
-        attributes.set_context_version(2, 0);
-    } else {
-        attributes.set_context_profile(GLProfile::Core);
-        attributes.set_context_version(3, 2);
-    }
-    attributes.set_double_buffer(true);
-    attributes.set_alpha_size(8);
-    attributes.set_depth_size(0);
-    attributes.set_stencil_size(0);
+    configure_gl(&attributes, gles);
     let requested = if webos {
         Size::HD
     } else {
@@ -2187,17 +2199,24 @@ fn run() -> Result<(), String> {
                 press = None;
                 state.pressed = None;
                 pointer_motion.reset();
+                let session = switcher::Session {
+                    prefs: &state.preferences,
+                    tv_hour_24: state.tv_hour_24,
+                    local_offset,
+                    fixed_time: options.time,
+                    lifecycle: lifecycle_event,
+                    deferred: &mut input_events,
+                };
                 let result = if focused && visible && preview != Some(Keycode::F8) {
                     // Partial redraw transfers the last frame to the damage tracker.
                     // Compose a complete backdrop even when scene.draw is empty.
-                    let backdrop = compose(&mut state, &assets, now).draw;
+                    let backdrop = view::switcher_backdrop(&state, &assets, now);
                     switcher::run(
                         &window,
                         &mut events,
                         &mut renderer,
                         &assets,
-                        lifecycle_event,
-                        &mut input_events,
+                        session,
                         Some(backdrop),
                     )
                 } else {
@@ -2207,8 +2226,7 @@ fn run() -> Result<(), String> {
                         &mut events,
                         &mut renderer,
                         &assets,
-                        lifecycle_event,
-                        &mut input_events,
+                        session,
                     )
                 }?;
                 damage_tracker = damage::Tracker::default();
@@ -3268,6 +3286,8 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
         AppDrawer,
         AppSorting,
         AppDrawerStyle,
+        AppSwitcher,
+        SwitcherStyle,
     ]
     .into_iter()
     .map(|subpage| (0, subpage))

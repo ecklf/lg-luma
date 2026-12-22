@@ -406,9 +406,20 @@ The App Switcher shows recent apps and inputs over the app you’re using.
 - **Existing mappings:** Luma keeps your shortcuts. Open **Settings → Remote → Open App Switcher with**
   and choose **Back (Long press)** or another shortcut. Choose **Off** to disable it.
 
-Use **Left** and **Right** to browse recent apps and **OK** to open one. Press **Up** on the
-Luma card to choose an input or **Down** to cycle through the tvOS, Wings and Cover Flow layouts.
-Tap **Back** to dismiss the overlay.
+Use **Left** and **Right** to browse recent apps and **OK** to open one. Press **Down** to
+switch to inputs. Each card shows the device, port and connection status. Press **Up** or
+**Back** to return to the same app card. On the apps row, **Up** removes the selected app from
+history and **Back** dismisses the overlay.
+
+The switcher opens on the first recent app. In **Settings → General → App Switcher** on the TV
+or a paired device, choose **Animation** to set how recent apps move: **tvOS** (default),
+**Wings** or **Cover Flow**. Inputs always use the flat tvOS layout.
+
+By default, cards center across the screen. Turn on **Show time and date** to keep a clock on
+the right of both rows without changing the Home clock.
+
+To try the animations without changing your default, press **Red**, **Green** or **Yellow**
+(or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.
 
 ### Device Pairing (web access)
 

@@ -221,7 +221,9 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General orders Clock, Language, UI sounds, App drawer and Reduced motion.
+The native Settings columns align with the header at 84 px from either edge. A 560 px category
+column leaves room for nested paths, with a 72 px gap before the 1120 px detail column.
+General orders Clock, Language, UI sounds, App drawer, Reduced motion and App Switcher.
 App drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 
@@ -814,19 +816,34 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The first
-card opens Luma. Left reaches Settings, Network and Inputs. Down cycles tvOS, Wings
-and Cover Flow. Pointer hit testing starts at the front card and accounts for perspective.
-Up removes a recent app after confirmation from webOS. Held-Up repeats are ignored.
+The switcher opens on the first real recent. Each style centers the row across the screen,
+reserving space on the right only when the clock is enabled. Longer rows scroll to keep the
+focused card visible. A transparent gradient behind the row does not sample the app underneath.
 
-| Input                 | Action                                      |
-| --------------------- | ------------------------------------------- |
-| Left / Right or wheel | Browse recent cards                         |
-| OK on a card          | Launch the app                              |
-| Up from a recent card | Remove that app from history                |
-| Up from Luma          | Open the input picker                       |
-| Pointer               | Select a card                               |
-| Back                  | Return to the exact previous page and focus |
+In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
+tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
+TV clock-format requests and time-based redraws until enabled. The paired page sends explicit
+changes to `switcher_style` (`tvos`, `wings`, `cover_flow`) and `switcher_clock` so older pages
+preserve both choices.
+
+| Input                    | Action                                                     |
+| ------------------------ | ---------------------------------------------------------- |
+| Left / Right or wheel    | Browse the current row                                     |
+| OK or pointer click      | Open the selected app or input                             |
+| Down from recents        | Load visible inputs, preferring one with a signal          |
+| Up or Back from inputs   | Restore the previous recent selection                      |
+| Up from a recent card    | Remove from history after webOS confirms, ignoring repeats |
+| Back from recents        | Dismiss and restore the previous page and focus            |
+| Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
+
+After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
+Focus moves to the next app, or to the previous one if the removed card was last.
+
+The input row uses the default 16:9 stack, saved visibility, device names and icon overrides.
+The same six-pixel connection dots retain the Home colors even on dimmed cards. The local clock
+uses the launcher format and seconds preference. Only the cards move when changing rows. Reduced
+motion skips the transitions. Projected pointer hits use the frontmost visible card, and hover
+does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
 
 The platform worker uses the stock-Home operations captured on webOS 26:
 
@@ -842,8 +859,8 @@ application impersonation. Mutations are sent once and checked for `returnValue:
 Each opening owns its worker response channels so late replies cannot update a later session.
 Reopen the switcher to refresh history after a read failure.
 
-History order is preserved, including input entries, with Luma/Home identities and duplicates
-excluded. The native integration still needs manual verification in both normal-tile and
+History order is preserved. Luma/Home identities and duplicates are excluded, and physical HDMI
+and AV entries appear only on the input row. The native integration still needs manual verification in both normal-tile and
 Home-takeover modes, including app/input launching, closing individual apps, short/long Back,
 focus restoration and service-denial handling.
 
@@ -854,7 +871,8 @@ are bundled or saved into preferences. System and OTNCABI installation roots are
 bounded reader.
 
 Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
-to open the dock. The desktop smoke test captures the dock with `PROBE_SCREENSHOT`.
+to open the switcher, or add `PROBE_INPUTS=1` to preview the input row. `PROBE_FOCUS` is a zero-based
+card index in the active row. The desktop smoke test captures both rows with `PROBE_SCREENSHOT`.
 
 ## Custom wallpaper uploads
 

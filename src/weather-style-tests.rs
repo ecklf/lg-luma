@@ -112,14 +112,15 @@ fn icon_picker_matches_style_row_height_and_sidebar_keeps_only_the_last_three_le
         state.section = WIDGETS_SECTION;
         state.subpage = Some(Subpage::WeatherIcons);
         state.focus = Target::Choice(0);
-        let rendered = ltr_scene(&state);
+        let rendered = scene(&state);
+        let pill = rendered
+            .require_control(&Target::Sidebar(WIDGETS_SECTION))
+            .rect;
         let breadcrumb: Vec<_> = rendered
             .draw
             .iter()
             .filter_map(|draw| match draw {
-                Draw::Text(label, rect, ..)
-                    if rect.x >= 160. && rect.x < 564. && rect.y > 584. && rect.y < 658. =>
-                {
+                Draw::Text(label, rect, ..) if pill.contains(rect.x, rect.y) => {
                     Some(label.as_str())
                 }
                 _ => None,
@@ -160,7 +161,7 @@ fn weather_picker_insets_match_outer_corner_radii() {
         {
             assert!(rendered.draw.iter().any(|draw| matches!(draw,
                 Draw::Shape(inner, radius, ..)
-                    if inner.x == 1040.
+                    if inner.x + inner.w == row.rect.x + row.rect.w - 20.
                     && inner.y == row.rect.y + 20.
                     && inner.w == 700.
                     && inner.h == row.rect.h - 40.

@@ -305,7 +305,7 @@ try {
   await fs.rm(cache);
 
   forecastMode = 'slow';
-  const removed = await scenario('remove-in-flight', `home,${locationPage},click:1716:201,home`);
+  const removed = await scenario('remove-in-flight', `home,${locationPage},click:1792:203,home`);
   assert.equal(removed.preferences.weather_location, null);
   assert.equal(removed.weather.cache, null);
   await assert.rejects(fs.access(cache));

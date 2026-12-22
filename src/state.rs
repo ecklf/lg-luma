@@ -36,10 +36,18 @@ pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     REMOTE_SECTION,
     SYSTEM_SECTION,
 ];
+// Match the header's safe area. The detail column also fits three 360px cards
+// with 20px gutters and a 16:9 widget preview. Mirror both columns for RTL.
+pub const SETTINGS_MARGIN: f32 = 84.;
+pub const SETTINGS_RIGHT: f32 = 1920. - SETTINGS_MARGIN;
+pub const SETTINGS_WIDTH: f32 = 1120.;
+pub const SETTINGS_X: f32 = SETTINGS_RIGHT - SETTINGS_WIDTH;
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const REMOTE_SHORTCUT_ROW: usize = 20;
 pub const SWITCHER_ROW: usize = 21;
+/// General › App Switcher, separate from the Remote button binding.
+pub const APP_SWITCHER_SETTING: usize = 22;
 /// System row registering Luma as a TV input (luma-helper tv-input).
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
@@ -122,6 +130,8 @@ pub enum Target {
     Input(String),
     Sidebar(usize),
     Setting(usize),
+    SwitcherStyle,
+    SwitcherClock,
     WidgetCell(usize),
     WidgetAdd,
     WidgetReset,
@@ -205,6 +215,9 @@ pub struct Rect {
 impl Rect {
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
+    }
+    pub const fn settings_row(y: f32, height: f32) -> Self {
+        Self::new(SETTINGS_X, y, SETTINGS_WIDTH, height)
     }
     pub fn contains(self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
@@ -308,6 +321,8 @@ pub enum Subpage {
     AppSorting,
     AppDrawerStyle,
     AppDrawer,
+    AppSwitcher,
+    SwitcherStyle,
     RemoteShortcut,
     SwitcherShortcut,
     TextRendering,
@@ -557,10 +572,7 @@ impl State {
     /// Effective clock format: user's saved choice, else the TV's runtime setting/region,
     /// else 12-hour for English and 24-hour for the other interface languages.
     pub fn hour_24_clock(&self) -> bool {
-        self.preferences
-            .clock_hour_24
-            .or(self.tv_hour_24)
-            .unwrap_or(self.preferences.language != crate::i18n::Language::En)
+        self.preferences.hour_24_clock(self.tv_hour_24)
     }
 
     /// Hide the header clock text only while the effective format would fall back to the
@@ -1038,16 +1050,21 @@ impl State {
     }
 
     pub fn app_settings_viewport(&self) -> Rect {
-        Rect::new(620., 148.8, 1160., 1080. - 148.8)
+        Rect::new(SETTINGS_X - 20., 148.8, SETTINGS_WIDTH + 40., 1080. - 148.8)
     }
 
     pub fn backgrounds_viewport(&self) -> Rect {
         let content = self.content_viewport();
-        Rect::new(620., 244.8, 1160., content.y + content.h - 244.8)
+        Rect::new(
+            SETTINGS_X - 20.,
+            244.8,
+            SETTINGS_WIDTH + 40.,
+            content.y + content.h - 244.8,
+        )
     }
 
     pub fn attributions_viewport(&self) -> Rect {
-        Rect::new(640., 164.8, 1120., 1080. - 164.8 - SETTINGS_BOTTOM_PADDING)
+        Rect::settings_row(164.8, 1080. - 164.8 - SETTINGS_BOTTOM_PADDING)
     }
 
     fn scroll_attributions(&mut self, controls: &[Control], delta: f32) {
@@ -1997,6 +2014,11 @@ impl State {
             Some(Subpage::WebAccess) => Target::Setting(WEB_ACCESS_SETTING),
             Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
+            Some(Subpage::AppSwitcher) => Target::Setting(APP_SWITCHER_SETTING),
+            Some(Subpage::SwitcherStyle) => {
+                self.subpage = Some(Subpage::AppSwitcher);
+                Target::SwitcherStyle
+            }
             None => Target::Sidebar(self.section),
         };
         self.scroll = 0.;
@@ -2441,7 +2463,9 @@ impl State {
                     Direction::Down if self.subpage == Some(Subpage::WebAccess) => {
                         self.focus(Target::WebAccessPair, controls)
                     }
-                    Direction::Down if matches!(self.subpage, Some(Subpage::Lua(_))) => {
+                    Direction::Down
+                        if matches!(self.subpage, Some(Subpage::Lua(_) | Subpage::AppSwitcher)) =>
+                    {
                         if let Some(first) = controls.iter().find(|row| row.scrollable) {
                             self.focus(first.target.clone(), controls);
                         }
@@ -2584,6 +2608,7 @@ impl State {
                     Target::Choice(2),
                 ]),
                 Some(Subpage::Clock) => Some(&[Target::ClockFormat, Target::ClockTimeFormat]),
+                Some(Subpage::AppSwitcher) => Some(&[Target::SwitcherStyle, Target::SwitcherClock]),
                 _ => None,
             };
             if let Some(rows) = setting_rows
@@ -2606,6 +2631,7 @@ impl State {
                         if matches!(
                             self.focus,
                             Target::ClockFormat
+                                | Target::SwitcherStyle
                                 | Target::LuaField(..)
                                 | Target::LuaSize(_)
                                 | Target::ClockTimeFormat
@@ -2692,6 +2718,7 @@ impl State {
                         | Subpage::AppSorting
                         | Subpage::AppDrawerStyle,
                     ) => 2,
+                    Some(Subpage::SwitcherStyle) => crate::model::SwitcherStyle::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
@@ -2809,7 +2836,15 @@ impl State {
             if matches!(
                 self.focus,
                 Target::Setting(
-                    0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING | REMOTE_SHORTCUT_ROW
+                    0 | 1
+                        | 4
+                        | 7
+                        | 10
+                        | 13
+                        | 15
+                        | APP_SWITCHER_SETTING
+                        | WEB_ACCESS_SETTING
+                        | REMOTE_SHORTCUT_ROW
                 ) | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
@@ -4106,6 +4141,12 @@ impl State {
         preferences.app_drawer_style = settings.app_drawer_style;
         preferences.show_drawer_app_names = settings.show_drawer_app_names;
         preferences.reduced_motion = settings.reduced_motion;
+        if let Some(style) = settings.switcher_style {
+            preferences.switcher_style = style;
+        }
+        if let Some(enabled) = settings.switcher_clock {
+            preferences.switcher_clock = enabled;
+        }
         preferences.ui_sounds = settings.ui_sounds;
         if let Some(enabled) = settings.update_notifications {
             preferences.update_notifications = enabled;
@@ -4942,8 +4983,30 @@ impl State {
                 self.subpage = None;
                 self.focus = self.section_entry();
             }
+            Target::SwitcherStyle => {
+                self.subpage = Some(Subpage::SwitcherStyle);
+                self.focus = Target::Choice(
+                    crate::model::SwitcherStyle::ALL
+                        .iter()
+                        .position(|&style| style == self.preferences.switcher_style)
+                        .unwrap_or(0),
+                );
+                self.scroll = 0.;
+                self.animate_panel();
+            }
+            Target::SwitcherClock => {
+                self.preferences.switcher_clock = !self.preferences.switcher_clock;
+                return vec![Effect::Save];
+            }
             Target::Setting(index) => {
                 match index {
+                    APP_SWITCHER_SETTING => {
+                        self.subpage = Some(Subpage::AppSwitcher);
+                        self.focus = Target::SwitcherStyle;
+                        self.scroll = 0.;
+                        self.animate_panel();
+                        return vec![];
+                    }
                     WEB_ACCESS_SETTING => {
                         self.section = CONTROL_CENTER_SECTION;
                         self.subpage = Some(Subpage::WebAccess);
@@ -5160,6 +5223,12 @@ impl State {
                         self.preferences.app_drawer_style =
                             crate::model::AppDrawerStyle::ALL[index.min(1)];
                     }
+                    Some(Subpage::SwitcherStyle) => {
+                        let Some(&style) = crate::model::SwitcherStyle::ALL.get(index) else {
+                            return vec![];
+                        };
+                        self.preferences.switcher_style = style;
+                    }
                     Some(Subpage::AppSorting) => {
                         self.preferences.app_sorting = crate::model::AppSorting::ALL[index.min(1)];
                     }
@@ -5261,6 +5330,7 @@ impl State {
                         | Subpage::Greeting
                         | Subpage::Clock
                         | Subpage::AppDrawer
+                        | Subpage::AppSwitcher
                         | Subpage::Weather
                         | Subpage::ShortcutEdit { .. }
                         | Subpage::WebAccess
