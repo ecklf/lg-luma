@@ -98,11 +98,17 @@ pub fn normalize(reply: &Value) -> Result<Vec<Entry>, String> {
 
 /// Desktop-only sample history. Never substituted for failed TV reads.
 pub fn demo() -> Vec<Entry> {
-    demo_inventory()
-        .apps
-        .into_iter()
-        .skip(1)
-        .take(8)
-        .map(|app| Entry { app })
-        .collect()
+    // A stable sample for the guide and desktop captures, independent of inventory order.
+    let inventory = demo_inventory();
+    [
+        "netflix",
+        "youtube.leanback.v4",
+        "amazon",
+        "com.apple.appletv",
+        "spotify-beehive",
+    ]
+    .into_iter()
+    .filter_map(|id| inventory.apps.iter().find(|app| app.id == id).cloned())
+    .map(|app| Entry { app })
+    .collect()
 }

@@ -346,10 +346,58 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
     let mut state = ready();
     state.open(2);
     state.navigate(Direction::Right);
-    for index in [1, 4, 11, 13, 2] {
+    for index in [1, 4, 11, 13, 2, crate::state::APP_SWITCHER_SETTING] {
         assert_eq!(state.focus, Target::Setting(index));
         state.navigate(Direction::Down);
     }
+}
+
+#[test]
+fn app_switcher_shortcuts_are_opt_in_and_save_without_leaving_the_submenu() {
+    use crate::state::{APP_SWITCHER_SETTING, Subpage};
+    let flags = |prefs: &Preferences| {
+        [
+            prefs.switcher_luma,
+            prefs.switcher_network,
+            prefs.switcher_settings,
+        ]
+    };
+    let legacy: Preferences = serde_json::from_str("{}").unwrap();
+    assert_eq!(flags(&legacy), [false; 3]);
+    let mut state = ready();
+    assert_eq!(flags(&state.preferences), [false; 3]);
+    state.open(2);
+    state.focus = Target::Setting(APP_SWITCHER_SETTING);
+    assert!(state.navigate(Direction::Right).is_empty());
+    assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    let mut enabled = [false; 3];
+    for (i, target) in [
+        Target::SwitcherLuma,
+        Target::SwitcherNetwork,
+        Target::SwitcherSettings,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(state.focus, target);
+        assert_eq!(state.activate(), [Effect::Save]);
+        enabled[i] = true;
+        let restored: Preferences = serde_json::from_value(json!(state.preferences)).unwrap();
+        assert_eq!(flags(&restored), enabled);
+        assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+        assert_eq!(state.focus, target);
+        state.navigate(Direction::Down);
+    }
+    assert_eq!(state.focus, Target::SwitcherSettings);
+    state.navigate(Direction::Up);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert_eq!(flags(&state.preferences), [true, false, true]);
+    state.back();
+    assert_eq!(state.subpage, None);
+    assert_eq!(state.focus, Target::Setting(APP_SWITCHER_SETTING));
+    assert!(state.activate().is_empty());
+    state.navigate(Direction::Left);
+    assert_eq!(state.focus, Target::Setting(APP_SWITCHER_SETTING));
 }
 
 #[test]
@@ -4437,6 +4485,25 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
         crate::web_settings::Settings::of(&state.preferences),
         settings
     );
+}
+
+#[test]
+fn web_switcher_shortcuts_round_trip_and_preserve_omitted_switches() {
+    use crate::web_settings::Settings;
+    let mut state = ready();
+    let mut settings = Settings::of(&state.preferences);
+    settings.switcher_luma = Some(true);
+    settings.switcher_network = Some(false);
+    settings.switcher_settings = Some(true);
+    assert_eq!(state.apply_web_settings(settings.clone()), [Effect::Save]);
+    assert_eq!(Settings::of(&state.preferences), settings);
+    settings.switcher_luma = None;
+    settings.switcher_network = Some(true);
+    settings.switcher_settings = Some(false);
+    assert_eq!(state.apply_web_settings(settings), [Effect::Save]);
+    assert!(state.preferences.switcher_luma);
+    assert!(state.preferences.switcher_network);
+    assert!(!state.preferences.switcher_settings);
 }
 
 #[test]

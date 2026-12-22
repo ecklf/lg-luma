@@ -84,7 +84,7 @@ impl Assets {
         self.path(format!("wallpapers/{id}{suffix}.jpg"))
     }
 
-    fn width(&self, value: &str, style: TextStyle) -> f32 {
+    pub(crate) fn width(&self, value: &str, style: TextStyle) -> f32 {
         let key = format!(
             "{}{}",
             if style.size >= 32. { "display-" } else { "" },
@@ -696,7 +696,7 @@ fn companion(
     out.control(Target::CloseDialog, close, false);
 }
 
-fn c(rgb: u32, alpha: f32) -> Color {
+pub(crate) fn c(rgb: u32, alpha: f32) -> Color {
     [
         ((rgb >> 16) & 255) as f32 / 255.,
         ((rgb >> 8) & 255) as f32 / 255.,
@@ -724,7 +724,7 @@ fn mirrored_icon(path: &str) -> String {
 }
 
 pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
-    let mut out = scene_ltr(state, assets, now);
+    let mut out = scene_ltr(state, assets, now, false);
     if state.layout_rtl() {
         out.mirror();
     }
@@ -733,7 +733,18 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
 
 mod whats_new;
 
-fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
+/// A foreground switcher already supplies a clock and controls. Keep the original
+/// page and focus intact for Back, but do not stack two carousels on Home.
+pub(crate) fn switcher_backdrop(state: &State, assets: &Assets, now: OffsetDateTime) -> Vec<Draw> {
+    let mut out = scene_ltr(state, assets, now, true);
+    if state.layout_rtl() {
+        out.mirror();
+    }
+    out.shape(Rect::new(0., 0., 1920., 1080.), 0., c(0x000000, 0.30));
+    out.draw
+}
+
+fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switcher: bool) -> Scene {
     if let Some(Overlay::WhatsNew {
         page,
         indicator_from,
@@ -772,6 +783,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         out.draw.push(Draw::Clip(Some(viewport)));
     }
     match state.page {
+        Page::Home if behind_switcher && state.overlay.is_none() => {
+            home_widgets(&mut out, state, assets, now)
+        }
         Page::Home => home(&mut out, state, assets, now),
         Page::Apps => library(&mut out, state, assets, now),
         Page::Settings => settings(&mut out, state, assets, now),
@@ -814,7 +828,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     }
     out.draw.push(Draw::EdgeFade(None));
     out.draw.push(Draw::Clip(None));
-    header(&mut out, state, assets, now);
+    if !behind_switcher || state.overlay.is_some() {
+        header(&mut out, state, assets, now);
+    }
     if matches!(state.overlay, Some(Overlay::Inputs | Overlay::Settings)) {
         corner_menu(&mut out, state, assets);
     }
@@ -1396,6 +1412,19 @@ pub(crate) fn app_face(
     language: Language,
     radius: f32,
 ) -> Color {
+    app_face_inset(out, assets, app, rect, language, radius, rect)
+}
+
+/// The card surface extends under its neighbor. Center its artwork on the exposed part.
+pub(crate) fn app_face_inset(
+    out: &mut Scene,
+    assets: &Assets,
+    app: &App,
+    rect: Rect,
+    language: Language,
+    radius: f32,
+    visible: Rect,
+) -> Color {
     let logo = crate::branding::for_key(&app.brand);
     let artwork = logo
         .is_none()
@@ -1430,19 +1459,25 @@ pub(crate) fn app_face(
     if let Some(brand) = logo {
         let (ratio, height) = brand.artwork_size();
         let height = height * rect.h / FACE_HEIGHT;
+        let mut logo_rect = Rect::new(
+            rect.x + rect.w * (1. - ratio) / 2.,
+            rect.y + (rect.h - height) / 2.,
+            rect.w * ratio,
+            height,
+        );
+        if visible.w < rect.w {
+            let overlap = ((rect.w - visible.w) / 20.).min(1.);
+            logo_rect.w = logo_rect.w.min(visible.w * (1. - 0.26 * overlap));
+            logo_rect.x = visible.center().0 - logo_rect.w / 2.;
+        }
         out.image(
             assets.path(format!("logos/{}.lvec", app.brand)),
-            Rect::new(
-                rect.x + rect.w * (1. - ratio) / 2.,
-                rect.y + (rect.h - height) / 2.,
-                rect.w * ratio,
-                height,
-            ),
+            logo_rect,
             0.,
             true,
         );
     } else if !installed {
-        brand_mark(out, assets, app, rect, language);
+        brand_mark(out, assets, app, visible, language);
     }
     favorite_color
 }
@@ -2567,6 +2602,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
+                Some(Subpage::AppSwitcher) => language.t("appSwitcher"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WallpaperRotation) => language.t("wallpaperCycle"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
@@ -2940,6 +2976,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::WebAccess
                 | Subpage::GuestWifi
                 | Subpage::AppDrawer
+                | Subpage::AppSwitcher
                 | Subpage::WidgetPosition(_)
         ) {
             match subpage {
@@ -2955,6 +2992,38 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
+                Subpage::AppSwitcher => {
+                    let preferences = &state.preferences;
+                    for (position, (target, key, icon, enabled)) in [
+                        (
+                            Target::SwitcherLuma,
+                            "switcherLuma",
+                            "luma-mark",
+                            preferences.switcher_luma,
+                        ),
+                        (
+                            Target::SwitcherNetwork,
+                            "switcherNetwork",
+                            "wifi",
+                            preferences.switcher_network,
+                        ),
+                        (
+                            Target::SwitcherSettings,
+                            "switcherSettings",
+                            "settings",
+                            preferences.switcher_settings,
+                        ),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let value = language.t(if enabled { "stateOn" } else { "stateOff" });
+                        Row::setting(target, 164.8 + position as f32 * 84. - s, language.t(key))
+                            .icon(Some(icon))
+                            .value(Some(value))
+                            .draw(out, state, assets);
+                    }
+                }
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [
                         (
@@ -3131,6 +3200,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::WebAccess
             | Subpage::GuestWifi
             | Subpage::AppDrawer
+            | Subpage::AppSwitcher
             | Subpage::Market(_) => {
                 unreachable!()
             }
@@ -3274,6 +3344,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         language.t("stateOff")
                     }),
                     false,
+                ),
+                (
+                    crate::state::APP_SWITCHER_SETTING,
+                    "appSwitcher",
+                    "recent",
+                    None,
+                    true,
                 ),
             ]
             .into_iter()
@@ -4364,7 +4441,7 @@ fn device_icon(name: &str) -> &'static str {
         "hdmi"
     }
 }
-fn input_status_color(input: &Input) -> u32 {
+pub(crate) fn input_status_color(input: &Input) -> u32 {
     match (input.connected, input.signal) {
         (Some(true), Some(false)) => 0xf5b84b,
         (Some(true), _) => 0x60e6a0,

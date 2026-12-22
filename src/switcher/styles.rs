@@ -1,4 +1,4 @@
-use super::{Cover, FIRST_LEFT, MID, Rect};
+use super::{Cover, FRONT, RING, Rect};
 use sdl2::keyboard::Keycode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,15 +8,18 @@ pub(crate) enum Style {
     CoverFlow,
 }
 
+// One side of a symmetric stack. Interpolate the same quantities for the cards
+// and the scroll limits, so the first card stays put as the next one grows.
+struct Slot {
+    width: f32,
+    height: f32,
+    travel: f32,
+    covered: f32,
+    tilt: f32,
+}
+
 impl Style {
     pub(crate) const ALL: [Self; 3] = [Self::TvOs, Self::Wings, Self::CoverFlow];
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Self::TvOs => Self::Wings,
-            Self::Wings => Self::CoverFlow,
-            Self::CoverFlow => Self::TvOs,
-        }
-    }
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::TvOs => "tvos",
@@ -45,42 +48,67 @@ impl Style {
             _ => t * t * (3. - 2. * t),
         }
     }
-    fn travel(self, depth: f32) -> f32 {
-        let (near, far) = match self {
-            Self::TvOs => (222., 154.),
-            // The projected neighbour reaches 75px towards the 148px
-            // half-width centre card. Only the nearest pitch varies.
-            Self::Wings => (236., 125.),
-            Self::CoverFlow => (211., 125.),
+
+    fn slot(self, depth: f32) -> Slot {
+        let near = depth.min(1.);
+        let next = (depth - 1.).clamp(0., 1.);
+        let far = (depth - 2.).max(0.);
+        if self == Self::TvOs {
+            let blend = |a: f32, b: f32, c: f32, d: f32| {
+                a + (b - a) * near + (c - b) * next + (d - c) * far.min(1.)
+            };
+            let width = blend(FRONT, 264., 238., 226.);
+            // Distance between outer edges is the width less the overlap.
+            let advance = (264. - 30.) * near + (238. - 24.) * next + (226. - 20.) * far;
+            return Slot {
+                width,
+                height: width * 9. / 16.,
+                travel: advance + (FRONT - width) / 2.,
+                covered: blend(0., 30. + RING, 24., 20.),
+                tilt: 0.,
+            };
+        }
+
+        // A tilted side projects 75px toward the front and 96px away from it.
+        // Wings clears the ring by 9px; Cover Flow tucks 12px under the face.
+        let (pitch, overlap) = if self == Self::Wings {
+            (237., 0.)
+        } else {
+            (212., 20.)
         };
-        near * depth.min(1.) + far * (depth - 1.).max(0.)
-    }
-    fn size(self, depth: f32) -> (f32, f32) {
-        let focus = (1. - depth).max(0.);
-        match self {
-            Self::TvOs => {
-                let w = 298. / (1. + 0.22 * depth.min(2.6));
-                (w, w * 9. / 16.)
-            }
-            _ => (169. + 127. * focus, 133. + 33. * focus),
+        Slot {
+            width: FRONT + (169. - FRONT) * near,
+            height: FRONT * 9. / 16. + (133. - FRONT * 9. / 16.) * near,
+            travel: pitch * near + 125. * (depth - 1.).max(0.),
+            // Overlap in the card's own plane, before the shader projects it.
+            covered: overlap * (near - next) + 55. * next,
+            tilt: 0.00145 * near,
         }
     }
-    pub(super) fn card(self, index: usize, slot: f32, position: f32) -> Cover {
-        let offset = slot - position;
+
+    /// Distance from the front centre to the outermost projected edge.
+    pub(super) fn extent(self, depth: f32) -> f32 {
+        let slot = self.slot(depth);
+        let half = slot.width / 2.;
+        slot.travel + half / (1. - half * slot.tilt)
+    }
+
+    pub(super) fn card(self, index: usize, offset: f32, anchor: f32, mid: f32) -> Cover {
         let depth = offset.abs();
-        let (w, h) = self.size(depth);
-        let anchor = FIRST_LEFT + (self.size(position).0 / 2. + self.travel(position)).min(765.);
-        let x = anchor + offset.signum() * self.travel(depth);
-        let tilt = if self == Self::TvOs {
-            0.
-        } else {
-            -0.00145 * offset.clamp(-1., 1.)
-        };
+        let side = offset.signum();
+        let slot = self.slot(depth);
+        let x = anchor + side * slot.travel;
         Cover {
             index,
-            rect: Rect::new(x - w / 2., MID - h / 2., w, h),
+            rect: Rect::new(
+                x - slot.width / 2.,
+                mid - slot.height / 2.,
+                slot.width,
+                slot.height,
+            ),
             depth,
-            tilt,
+            tilt: -side * slot.tilt,
+            covered: side * slot.covered,
         }
     }
 }

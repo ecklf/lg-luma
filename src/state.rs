@@ -40,6 +40,8 @@ pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const REMOTE_SHORTCUT_ROW: usize = 20;
 pub const SWITCHER_ROW: usize = 21;
+/// General › App Switcher, separate from the Remote button binding.
+pub const APP_SWITCHER_SETTING: usize = 22;
 /// System row registering Luma as a TV input (luma-helper tv-input).
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
@@ -122,6 +124,9 @@ pub enum Target {
     Input(String),
     Sidebar(usize),
     Setting(usize),
+    SwitcherLuma,
+    SwitcherNetwork,
+    SwitcherSettings,
     WidgetCell(usize),
     WidgetAdd,
     WidgetReset,
@@ -308,6 +313,7 @@ pub enum Subpage {
     AppSorting,
     AppDrawerStyle,
     AppDrawer,
+    AppSwitcher,
     RemoteShortcut,
     SwitcherShortcut,
     TextRendering,
@@ -557,10 +563,7 @@ impl State {
     /// Effective clock format: user's saved choice, else the TV's runtime setting/region,
     /// else 12-hour for English and 24-hour for the other interface languages.
     pub fn hour_24_clock(&self) -> bool {
-        self.preferences
-            .clock_hour_24
-            .or(self.tv_hour_24)
-            .unwrap_or(self.preferences.language != crate::i18n::Language::En)
+        self.preferences.hour_24_clock(self.tv_hour_24)
     }
 
     /// Hide the header clock text only while the effective format would fall back to the
@@ -1997,6 +2000,7 @@ impl State {
             Some(Subpage::WebAccess) => Target::Setting(WEB_ACCESS_SETTING),
             Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
+            Some(Subpage::AppSwitcher) => Target::Setting(APP_SWITCHER_SETTING),
             None => Target::Sidebar(self.section),
         };
         self.scroll = 0.;
@@ -2441,7 +2445,9 @@ impl State {
                     Direction::Down if self.subpage == Some(Subpage::WebAccess) => {
                         self.focus(Target::WebAccessPair, controls)
                     }
-                    Direction::Down if matches!(self.subpage, Some(Subpage::Lua(_))) => {
+                    Direction::Down
+                        if matches!(self.subpage, Some(Subpage::Lua(_) | Subpage::AppSwitcher)) =>
+                    {
                         if let Some(first) = controls.iter().find(|row| row.scrollable) {
                             self.focus(first.target.clone(), controls);
                         }
@@ -2584,6 +2590,11 @@ impl State {
                     Target::Choice(2),
                 ]),
                 Some(Subpage::Clock) => Some(&[Target::ClockFormat, Target::ClockTimeFormat]),
+                Some(Subpage::AppSwitcher) => Some(&[
+                    Target::SwitcherLuma,
+                    Target::SwitcherNetwork,
+                    Target::SwitcherSettings,
+                ]),
                 _ => None,
             };
             if let Some(rows) = setting_rows
@@ -2809,7 +2820,15 @@ impl State {
             if matches!(
                 self.focus,
                 Target::Setting(
-                    0 | 1 | 4 | 7 | 10 | 13 | 15 | WEB_ACCESS_SETTING | REMOTE_SHORTCUT_ROW
+                    0 | 1
+                        | 4
+                        | 7
+                        | 10
+                        | 13
+                        | 15
+                        | APP_SWITCHER_SETTING
+                        | WEB_ACCESS_SETTING
+                        | REMOTE_SHORTCUT_ROW
                 ) | Target::MoveWidget(_)
                     | Target::InputMode(_)
                     | Target::WeatherLocation
@@ -4106,6 +4125,15 @@ impl State {
         preferences.app_drawer_style = settings.app_drawer_style;
         preferences.show_drawer_app_names = settings.show_drawer_app_names;
         preferences.reduced_motion = settings.reduced_motion;
+        if let Some(enabled) = settings.switcher_luma {
+            preferences.switcher_luma = enabled;
+        }
+        if let Some(enabled) = settings.switcher_network {
+            preferences.switcher_network = enabled;
+        }
+        if let Some(enabled) = settings.switcher_settings {
+            preferences.switcher_settings = enabled;
+        }
         preferences.ui_sounds = settings.ui_sounds;
         if let Some(enabled) = settings.update_notifications {
             preferences.update_notifications = enabled;
@@ -4942,8 +4970,27 @@ impl State {
                 self.subpage = None;
                 self.focus = self.section_entry();
             }
+            Target::SwitcherLuma => {
+                self.preferences.switcher_luma = !self.preferences.switcher_luma;
+                return vec![Effect::Save];
+            }
+            Target::SwitcherNetwork => {
+                self.preferences.switcher_network = !self.preferences.switcher_network;
+                return vec![Effect::Save];
+            }
+            Target::SwitcherSettings => {
+                self.preferences.switcher_settings = !self.preferences.switcher_settings;
+                return vec![Effect::Save];
+            }
             Target::Setting(index) => {
                 match index {
+                    APP_SWITCHER_SETTING => {
+                        self.subpage = Some(Subpage::AppSwitcher);
+                        self.focus = Target::SwitcherLuma;
+                        self.scroll = 0.;
+                        self.animate_panel();
+                        return vec![];
+                    }
                     WEB_ACCESS_SETTING => {
                         self.section = CONTROL_CENTER_SECTION;
                         self.subpage = Some(Subpage::WebAccess);
@@ -5261,6 +5308,7 @@ impl State {
                         | Subpage::Greeting
                         | Subpage::Clock
                         | Subpage::AppDrawer
+                        | Subpage::AppSwitcher
                         | Subpage::Weather
                         | Subpage::ShortcutEdit { .. }
                         | Subpage::WebAccess

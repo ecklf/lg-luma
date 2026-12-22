@@ -318,16 +318,43 @@ try {
   assert.equal(homeBack.modal, false);
   assert.equal(homeBack.page, 'Home');
   assert.deepEqual(homeBack.focus, { App: 'netflix' });
-  const dock = path.join(temporary, 'switcher.png');
-  run(binary, ['--preferences', preferences], {
-    LUMA_SWITCHER: '1',
-    PROBE_SCREENSHOT: dock,
-  });
-  const strip = await sharp(dock)
-    .extract({ left: 0, top: 848, width: 1920, height: 232 })
-    .png()
-    .toBuffer();
-  assert.ok((await sharp(strip).stats()).channels[0].stdev > 15);
+  const switcher = async (name, env) => {
+    const file = path.join(temporary, `switcher-${name}.png`);
+    run(binary, ['--preferences', preferences, ...fixedTime], {
+      LUMA_SWITCHER: '1',
+      PROBE_SCREENSHOT: file,
+      ...env,
+    });
+    const image = sharp(file);
+    const area = (left, top, width, height) =>
+      image.clone().extract({ left, top, width, height }).raw().toBuffer();
+    const cards = await area(48, 870, 1560, 210);
+    assert.ok(
+      cards.some((v, i) => i % 4 === 0 && v > 200),
+      `${name}: missing cards`,
+    );
+    const clock = await area(1677, 927, 176, 50);
+    const date = await area(1677, 978, 176, 42);
+    for (const line of [clock, date]) {
+      assert.ok(
+        line.some((v, i) => i % 4 === 0 && v > 140),
+        `${name}: missing clock or date`,
+      );
+    }
+    return { cards, clock, date };
+  };
+  const recents = await switcher('apps', {});
+  const sourceRow = await switcher('inputs', { PROBE_INPUTS: '1', PROBE_FOCUS: '1' });
+  assert.deepEqual(recents.clock, sourceRow.clock);
+  assert.deepEqual(recents.date, sourceRow.date);
+  assert.ok(!recents.cards.equals(sourceRow.cards));
+  assert.ok(
+    sourceRow.cards.some(
+      (v, i) =>
+        i % 4 === 0 && v === 96 && sourceRow.cards[i + 1] === 230 && sourceRow.cards[i + 2] === 160,
+    ),
+    'Connected input dot',
+  );
   const appOptions = await scenario('app-options', `${manageApps},enter`);
   assert.deepEqual(appOptions.focus, 'OpenApp');
   assert.ok(appOptions.ui_text.includes('Delete app'));

@@ -1,12 +1,14 @@
 //! Draw over the focused launcher or create a transparent window over another app.
 mod dock;
+mod navigation;
 use crate::{
-    model::{App, Input},
+    model::{App, Input, Preferences},
     platform, recents,
     renderer::Renderer,
     sdl_events, view,
 };
 use dock::Style;
+use navigation::Dock;
 use sdl2::{
     event::{Event, WindowEvent},
     keyboard::Keycode,
@@ -19,13 +21,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use time::{OffsetDateTime, UtcOffset};
 
 const ID: &str = "com.ecklf.luma.nativeprobe";
 const TV: bool = cfg!(all(target_os = "linux", target_arch = "arm"));
-const SHORTCUTS: [&str; 3] = ["input-hdmi", "wifi", "ribbon-gear"];
-const LUMA: usize = SHORTCUTS.len();
-const ROWS: usize = 7;
-
 fn history() -> Result<Vec<App>, String> {
     let entries = if TV {
         recents::normalize(&platform::recent_call(&recents::Command::List)?)?
@@ -38,6 +37,7 @@ fn history() -> Result<Vec<App>, String> {
         .filter(|a| {
             !matches!(a.id.as_str(), ID | "com.ecklf.luma.overlayprobe")
                 && !crate::scroll_preview::is_placeholder(&a.id)
+                && platform::physical_port(&a.id).is_none()
         })
         .collect())
 }
@@ -102,181 +102,6 @@ impl Action {
             Self::Luma => unreachable!("handled on the SDL thread"),
         };
         launch(payload)
-    }
-}
-
-#[derive(Default)]
-struct Picker {
-    inputs: Vec<Input>,
-    selected: usize,
-    first: usize,
-    status: &'static str,
-}
-
-impl Picker {
-    fn load(result: Result<Vec<Input>, String>) -> Self {
-        let mut picker = Self::default();
-        match result {
-            Ok(inputs) if inputs.is_empty() => picker.status = "No inputs found",
-            Ok(inputs) => {
-                picker.inputs = inputs;
-                let i = picker
-                    .inputs
-                    .iter()
-                    .position(|v| v.signal == Some(true))
-                    .or_else(|| picker.inputs.iter().position(|v| v.connected == Some(true)))
-                    .unwrap_or(0);
-                picker.select(i);
-            }
-            Err(error) => {
-                eprintln!("Inputs: {error}");
-                picker.status = "Inputs unavailable";
-            }
-        }
-        picker
-    }
-    fn select(&mut self, i: usize) {
-        self.selected = i.min(self.inputs.len().saturating_sub(1));
-        self.first = self
-            .first
-            .clamp((self.selected + 1).saturating_sub(ROWS), self.selected);
-    }
-}
-
-struct Dock {
-    style: Style,
-    opened: Instant,
-    reveal: f32,
-    apps: Vec<App>,
-    selected: usize,
-    position: f32,
-    dismissal: Option<f32>,
-    from: f32,
-    target: f32,
-    status: &'static str,
-    launch_status: Option<&'static str>,
-    picker: Option<Picker>,
-    // At most one inventory read, even when rapidly reopening the picker.
-    loading: Option<mpsc::Receiver<Result<Vec<Input>, String>>>,
-    focused_at: Instant,
-}
-
-impl Dock {
-    fn new() -> Self {
-        Self {
-            style: Style::TvOs,
-            opened: Instant::now(),
-            reveal: 0.,
-            apps: vec![App::new(platform::APP_ID, "Luma")],
-            selected: LUMA,
-            position: 0.,
-            dismissal: None,
-            from: 0.,
-            target: 0.,
-            status: "Loading recent apps…",
-            launch_status: None,
-            picker: None,
-            loading: None,
-            focused_at: Instant::now(),
-        }
-    }
-    fn focus(&mut self, i: usize, scroll: bool) {
-        self.launch_status = None;
-        if let Some(p) = &mut self.picker {
-            p.select(i);
-            return;
-        }
-        let next = i.min(LUMA + self.apps.len() - 1);
-        let target = if scroll {
-            next.saturating_sub(LUMA) as f32
-        } else {
-            self.position
-        };
-        if next != self.selected || target != self.target {
-            self.focused_at = Instant::now();
-            self.from = self.position;
-            self.target = target;
-        }
-        self.selected = next;
-    }
-    fn animate(&mut self, t: f32) {
-        let progress = if self.dismissal.is_none() {
-            self.style.progress(t)
-        } else {
-            1. - (1. - t).powi(3)
-        };
-        self.position = (self.from + (self.target - self.from) * progress)
-            .clamp(0., (self.apps.len() - 1) as f32);
-        if self.dismissal.is_some() {
-            if t < 1. {
-                self.dismissal = Some(t);
-            } else {
-                self.dismissal = None;
-                self.apps.remove(self.selected - LUMA);
-                self.focus(self.selected, true);
-                if self.apps.len() == 1 {
-                    self.status = "No recent apps";
-                }
-            }
-        }
-    }
-    fn up(&mut self) -> Option<Action> {
-        if self.selected > LUMA {
-            return Some(Action::Close(self.apps[self.selected - LUMA].id.clone()));
-        }
-        self.focus(0, true);
-        self.open_inputs();
-        None
-    }
-    // Navigation stays locked until the confirmed removal finishes animating.
-    fn dismiss(&mut self) {
-        self.launch_status = None;
-        self.dismissal = Some(0.);
-        self.focused_at = Instant::now();
-        self.from = self.position;
-        self.target = (self.selected - LUMA).min(self.apps.len() - 2) as f32;
-    }
-    fn step(&mut self, by: isize) {
-        let current = self.picker.as_ref().map_or(self.selected, |p| p.selected);
-        self.focus(current.saturating_add_signed(by), true);
-    }
-    fn open_inputs(&mut self) {
-        self.picker = Some(Picker {
-            status: "Looking for inputs…",
-            ..Picker::default()
-        });
-        if self.loading.is_some() {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        self.loading = Some(rx);
-        thread::spawn(move || {
-            let inputs = if TV {
-                platform::switcher_inputs()
-            } else {
-                Ok(crate::model::demo_inventory().inputs)
-            };
-            let _ = tx.send(inputs);
-        });
-    }
-    fn close_picker(&mut self) -> bool {
-        self.launch_status = None;
-        self.picker.take().is_some()
-    }
-    fn activate(&mut self) -> Option<Action> {
-        if let Some(p) = &self.picker {
-            return p.inputs.get(p.selected).cloned().map(Action::Input);
-        }
-        match self.selected {
-            0 => {
-                self.open_inputs();
-                None
-            }
-            1 => Some(Action::Network),
-            2 => Some(Action::Settings),
-            LUMA => Some(Action::Luma),
-            i => Some(Action::Recent(self.apps[i - LUMA].id.clone())),
-        }
     }
 }
 
@@ -369,37 +194,39 @@ fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Per-opening state shared by cold, warm and foreground launches. The ordinary
+/// launcher remains suspended until its modal switcher returns.
+pub struct Session<'a> {
+    pub prefs: &'a Preferences,
+    pub tv_hour_24: Option<bool>,
+    pub local_offset: UtcOffset,
+    pub fixed_time: Option<OffsetDateTime>,
+    pub lifecycle: Option<u32>,
+    pub deferred: &'a mut std::collections::VecDeque<(Event, bool)>,
+}
+
 pub fn cold(
     sdl: &sdl2::Sdl,
     pump: &mut sdl2::EventPump,
     root: &std::path::Path,
-    lifecycle: Option<u32>,
+    session: Session<'_>,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: cold launch");
     let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
     let video = sdl.video()?;
     let attr = video.gl_attr();
-    attr.set_context_profile(sdl2::video::GLProfile::GLES);
-    attr.set_context_version(2, 0);
-    attr.set_alpha_size(8);
+    let gles = TV || std::env::var("LUMA_GLES").as_deref() == Ok("1");
+    crate::configure_gl(&attr, gles);
     let window = window(&video)?;
     let _context = window.gl_create_context()?;
     gl::load_with(|name| video.gl_get_proc_address(name).cast());
     if attr.alpha_size() == 0 {
         return Err("No alpha channel".into());
     }
-    let mut renderer = Renderer::new(root, true, 0.)?;
+    let mut renderer = Renderer::new(root, gles, 0.)?;
     renderer.transparent = true;
     let assets = view::Assets::load(root.into(), TV)?;
-    run(
-        &window,
-        pump,
-        &mut renderer,
-        &assets,
-        lifecycle,
-        &mut Default::default(),
-        None,
-    )
+    run(&window, pump, &mut renderer, &assets, session, None)
 }
 
 pub fn warm(
@@ -408,8 +235,7 @@ pub fn warm(
     pump: &mut sdl2::EventPump,
     renderer: &mut Renderer,
     assets: &view::Assets,
-    lifecycle: Option<u32>,
-    deferred: &mut std::collections::VecDeque<(Event, bool)>,
+    session: Session<'_>,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: warm launch");
     // Keep the launcher alive if this firmware rejects a second surface.
@@ -418,7 +244,7 @@ pub fn warm(
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
         renderer.transparent = true;
-        run(&window, pump, renderer, assets, lifecycle, deferred, None)
+        run(&window, pump, renderer, assets, session, None)
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
@@ -449,10 +275,18 @@ pub fn run(
     pump: &mut sdl2::EventPump,
     renderer: &mut Renderer,
     assets: &view::Assets,
-    lifecycle: Option<u32>,
-    deferred: &mut std::collections::VecDeque<(Event, bool)>,
+    session: Session<'_>,
     backdrop: Option<Vec<crate::renderer::Draw>>,
 ) -> Result<Exit, String> {
+    let Session {
+        prefs,
+        mut tv_hour_24,
+        local_offset,
+        fixed_time,
+        lifecycle,
+        deferred,
+    } = session;
+    let lang = prefs.language;
     let foreground = backdrop.is_some();
     let mut draw = backdrop.unwrap_or_default();
     let base = draw.len();
@@ -463,7 +297,16 @@ pub fn run(
     thread::spawn(move || {
         let _ = tx.send(history());
     });
-    let mut dock = Dock::new();
+    let (clock_tx, clock_rx) = mpsc::channel();
+    if TV && prefs.clock_hour_24.is_none() && tv_hour_24.is_none() {
+        thread::spawn(move || {
+            let _ = clock_tx.send(platform::clock_format());
+        });
+    }
+    let mut clock_slot = None;
+    let mut clock = String::new();
+    let mut date = String::new();
+    let mut dock = Dock::new(prefs);
     if !TV
         && let Ok(style) = std::env::var("PROBE_STYLE")
         && let Some(s) = Style::ALL.into_iter().find(|s| s.name() == style)
@@ -471,9 +314,11 @@ pub fn run(
         dock.style = s;
     }
     if !TV && std::env::var_os("PROBE_INPUTS").is_some() {
-        dock.focus(0, true);
         dock.open_inputs();
     }
+    let preview_index = (!TV)
+        .then(|| std::env::var("PROBE_FOCUS").ok()?.parse::<usize>().ok())
+        .flatten();
     let started = Instant::now();
     let mut last_input = started;
     let mut dirty = true;
@@ -481,34 +326,37 @@ pub fn run(
     let (sent, completed) = mpsc::channel();
     while last_input.elapsed() < Duration::from_secs(20) {
         if let Ok(result) = rx.try_recv() {
-            dock.status = match result {
-                Ok(apps) if apps.is_empty() => "No recent apps",
-                Ok(apps) => {
-                    dock.apps.extend(apps);
-                    if !TV
-                        && dock.picker.is_none()
-                        && let Ok(index) = std::env::var("PROBE_FOCUS")
-                        && let Ok(index) = index.parse::<usize>()
-                    {
-                        dock.focus(LUMA.saturating_add(index), true);
-                    }
-                    ""
-                }
-                Err(e) => {
-                    eprintln!("Recent apps: {e}");
-                    "Recent apps unavailable"
-                }
-            };
+            dock.set_history(result);
+            if let Some(index) = preview_index
+                && dock.picker.is_none()
+            {
+                dock.focus(dock.shortcuts().len().saturating_add(index), true);
+            }
             dirty = true;
         }
         if let Some(input_rx) = &dock.loading
             && let Ok(result) = input_rx.try_recv()
         {
             if dock.picker.is_some() {
-                dock.picker = Some(Picker::load(result));
+                dock.set_inputs(result);
+                if let Some(index) = preview_index {
+                    dock.focus(index, true);
+                }
                 dirty = true;
             }
             dock.loading = None;
+        }
+        if let Ok(format) = clock_rx.try_recv() {
+            tv_hour_24 = format;
+            clock_slot = None;
+        }
+        let now = fixed_time.unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
+        let slot = now.unix_timestamp() / if prefs.show_seconds { 1 } else { 60 };
+        if clock_slot != Some(slot) {
+            clock_slot = Some(slot);
+            clock = lang.clock(now, prefs.hour_24_clock(tv_hour_24), prefs.show_seconds);
+            date = lang.short_date(now);
+            dirty = true;
         }
         if let Ok((closing, launched, result)) = completed.try_recv() {
             pending = false;
@@ -519,11 +367,11 @@ pub fn run(
                 (Ok(()), None) => break,
                 (Err(e), _) => {
                     eprintln!("Dock action: {e}");
-                    dock.launch_status = Some(if closing {
-                        "Couldn’t close"
+                    dock.launch_status = Some(lang.t(if closing {
+                        "switcherRemoveError"
                     } else {
-                        "Couldn’t open"
-                    });
+                        "switcherOpenError"
+                    }));
                 }
             }
         }
@@ -531,20 +379,29 @@ pub fn run(
         if dirty {
             let (w, h) = window.drawable_size();
             let duration = if dock.dismissal.is_none() {
-                dock.style.duration()
+                dock.active_style().duration()
             } else {
                 0.22
             };
-            dock.reveal = 1. - (1. - (dock.opened.elapsed().as_secs_f32() / 0.26).min(1.)).powi(3);
-            let t = (dock.focused_at.elapsed().as_secs_f32() / duration).min(1.);
+            let progress = |start: Instant, seconds: f32| {
+                if prefs.reduced_motion {
+                    1.
+                } else {
+                    (start.elapsed().as_secs_f32() / seconds).min(1.)
+                }
+            };
+            dock.reveal = 1. - (1. - progress(dock.opened, 0.26)).powi(3);
+            let t = progress(dock.focused_at, duration);
             dock.animate(t);
+            let switching = dock.animate_row();
             draw.truncate(base);
-            draw.extend(dock.scene(assets));
+            draw.extend(dock.scene(assets, &clock, &date));
             renderer.render(&draw, w, h, None);
             if !TV
                 && t >= 1.
                 && dock.reveal >= 1.
-                && dock.apps.len() > 1
+                && !switching
+                && (dock.picker.is_some() || !dock.apps.is_empty())
                 && dock.loading.is_none()
                 && let Some(file) = std::env::var_os("PROBE_SCREENSHOT")
             {
@@ -552,7 +409,7 @@ pub fn run(
                 break;
             }
             window.gl_swap_window();
-            dirty = t < 1. || dock.reveal < 1.;
+            dirty = t < 1. || dock.reveal < 1. || switching;
         }
         let Some(event) = sdl_events::wait(pump, if dirty { 8 } else { 40 }, TV) else {
             continue;
@@ -640,29 +497,12 @@ pub fn run(
                 keycode: Some(k),
                 repeat,
                 ..
-            } => match k {
-                _ if !repeat && Style::key(k).is_some() && dock.picker.is_none() => {
-                    dock.style = Style::key(k).unwrap();
-                    dock.focus(dock.selected, true);
-                    dock.opened = Instant::now();
-                }
-                Keycode::Up if dock.picker.is_some() => dock.step(-1),
-                Keycode::Down if dock.picker.is_some() => dock.step(1),
-                Keycode::Down if !repeat => {
-                    dock.style = dock.style.next();
-                    dock.focus(dock.selected, true);
-                }
-                Keycode::Up if !repeat => action = dock.up(),
-                Keycode::Left | Keycode::Right if dock.picker.is_some() => {
-                    dock.close_picker();
-                }
-                Keycode::Left => dock.step(-1),
-                Keycode::Right => dock.step(1),
-                Keycode::Return | Keycode::KpEnter if !repeat => action = dock.activate(),
-                _ => continue,
-            },
+            } => action = dock.key(k, repeat),
             Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
-                if dock.reveal < 1. {
+                if dock.reveal < 1.
+                    || (dock.picker.is_some() && dock.row_progress < 1.)
+                    || (dock.picker.is_none() && dock.row_progress > 0.)
+                {
                     continue;
                 }
                 let (w, h) = window.size();
@@ -670,8 +510,8 @@ pub fn run(
                 if let Some(i) = dock.hit(x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32)
                 {
                     if !click
-                        && dock.position == dock.target
-                        && dock.picker.as_ref().map_or(dock.selected, |p| p.selected) == i
+                        && dock.row().position == dock.row().target
+                        && dock.row().selected == i
                     {
                         continue;
                     }
@@ -694,7 +534,11 @@ pub fn run(
             let tx = sent.clone();
             pending = true;
             let closing = matches!(action, Action::Close(_));
-            dock.launch_status = Some(if closing { "Closing…" } else { "Opening…" });
+            dock.launch_status = Some(lang.t(if closing {
+                "switcherRemoving"
+            } else {
+                "opening"
+            }));
             thread::spawn(move || {
                 let launched = match &action {
                     Action::Recent(id) if TV => Some(id.clone()),

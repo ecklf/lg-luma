@@ -515,6 +515,9 @@ pub struct Preferences {
     #[serde(rename = "hour_24", skip_serializing)]
     pub legacy_hour_24: Option<bool>,
     pub reduced_motion: bool,
+    pub switcher_luma: bool,
+    pub switcher_network: bool,
+    pub switcher_settings: bool,
     pub ui_sounds: bool,
     pub show_seconds: bool,
     pub show_greeting: bool,
@@ -596,6 +599,9 @@ impl Default for Preferences {
             clock_hour_24: None,
             legacy_hour_24: None,
             reduced_motion: false,
+            switcher_luma: false,
+            switcher_network: false,
+            switcher_settings: false,
             ui_sounds: false,
             show_seconds: false,
             show_greeting: true,
@@ -626,6 +632,12 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub fn hour_24_clock(&self, tv_hour_24: Option<bool>) -> bool {
+        self.clock_hour_24
+            .or(tv_hour_24)
+            .unwrap_or(self.language != crate::i18n::Language::En)
+    }
+
     /// Standard Wi-Fi QR payload. Escape every delimiter, including quotes and backslashes.
     pub fn guest_wifi_payload(&self) -> Option<String> {
         let ssid = &self.guest_wifi_ssid;

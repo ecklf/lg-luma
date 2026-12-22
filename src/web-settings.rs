@@ -24,6 +24,10 @@ pub struct Settings {
     /// The drawer grid turns opaque before its motion ends.
     pub smooth_drawer_fade: bool,
     pub reduced_motion: bool,
+    /// Older pages omit these switches. Each edit names just one shortcut.
+    pub switcher_luma: Option<bool>,
+    pub switcher_network: Option<bool>,
+    pub switcher_settings: Option<bool>,
     pub ui_sounds: bool,
     /// Older paired pages omit this switch. Only explicit edits may change it.
     #[serde(default)]
@@ -70,6 +74,9 @@ impl Settings {
             show_drawer_app_names: preferences.show_drawer_app_names,
             smooth_drawer_fade: preferences.smooth_drawer_fade,
             reduced_motion: preferences.reduced_motion,
+            switcher_luma: Some(preferences.switcher_luma),
+            switcher_network: Some(preferences.switcher_network),
+            switcher_settings: Some(preferences.switcher_settings),
             ui_sounds: preferences.ui_sounds,
             show_whats_new: Some(preferences.show_whats_new),
             update_notifications: Some(preferences.update_notifications),
@@ -614,6 +621,10 @@ const LABELS: &[(&str, &str)] = &[
     ("drawerStyle", "style"),
     ("showAppNames", "showAppNames"),
     ("smoothDrawerFade", "smoothDrawerFade"),
+    ("appSwitcher", "appSwitcher"),
+    ("switcherLuma", "switcherLuma"),
+    ("switcherNetwork", "switcherNetwork"),
+    ("switcherSettings", "switcherSettings"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("remoteSwitcher", "remoteSwitcher"),
@@ -828,6 +839,10 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
             "done",
             "pleaseWait",
             "mapperResetHint",
+            "appSwitcher",
+            "switcherLuma",
+            "switcherNetwork",
+            "switcherSettings",
         ] {
             assert_eq!(listing["labels"][key], language.t(key));
         }

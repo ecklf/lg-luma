@@ -3410,6 +3410,12 @@ function sections() {
         toggleRow('show_drawer_app_names', l.showAppNames),
         toggleRow('smooth_drawer_fade', l.smoothDrawerFade),
       ),
+      group(
+        l.appSwitcher,
+        toggleRow('switcher_luma', l.switcherLuma),
+        toggleRow('switcher_network', l.switcherNetwork),
+        toggleRow('switcher_settings', l.switcherSettings),
+      ),
     ],
     controlCenter: controlCenterSection,
     apps: appsSection,
@@ -3568,6 +3574,9 @@ function changeMany(values) {
         'hour_24',
         'show_whats_new',
         'update_notifications',
+        'switcher_luma',
+        'switcher_network',
+        'switcher_settings',
       ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);

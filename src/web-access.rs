@@ -2608,34 +2608,57 @@ fn save(
             "These settings are not valid. Reload the page.",
         );
     };
-    // A cached or stale page cannot re-enable automatic guides on an unrelated edit.
-    if request.target != "/api/settings?change=show_whats_new" {
-        next.show_whats_new = shared.settings.show_whats_new;
-    } else if next.show_whats_new.is_none() {
-        drop(shared);
-        return reload_required(stream, context);
-    }
-    if request.target != "/api/settings?change=update_notifications" {
-        next.update_notifications = shared.settings.update_notifications;
-    } else if next.update_notifications.is_none() {
-        drop(shared);
-        return reload_required(stream, context);
+    // Older pages omit these switches. A stale snapshot must not undo changes
+    // made on the TV or another browser, even to another shortcut in the same group.
+    let change = request.target.strip_prefix("/api/settings?change=");
+    let current = &shared.settings;
+    for (key, incoming, saved) in [
+        (
+            "show_whats_new",
+            &mut next.show_whats_new,
+            current.show_whats_new,
+        ),
+        (
+            "update_notifications",
+            &mut next.update_notifications,
+            current.update_notifications,
+        ),
+        (
+            "switcher_luma",
+            &mut next.switcher_luma,
+            current.switcher_luma,
+        ),
+        (
+            "switcher_network",
+            &mut next.switcher_network,
+            current.switcher_network,
+        ),
+        (
+            "switcher_settings",
+            &mut next.switcher_settings,
+            current.switcher_settings,
+        ),
+    ] {
+        if change != Some(key) {
+            *incoming = saved;
+        } else if incoming.is_none() {
+            drop(shared);
+            return reload_required(stream, context);
+        }
     }
     // A cached page's old boolean default must not pin an automatic clock.
-    if request.target != "/api/settings?change=hour_24" {
-        next.hour_24 = shared.settings.hour_24;
+    if change != Some("hour_24") {
+        next.hour_24 = current.hour_24;
     }
     // Saving a stale settings snapshot must not re-enable whole-TV control.
-    if request.target != "/api/settings?change=tv_remote" {
-        next.tv_remote = shared.settings.tv_remote;
+    if change != Some("tv_remote") {
+        next.tv_remote = current.tv_remote;
     }
-    // Control Center switches are also explicit changes. Old pages omit these fields,
-    // and stale snapshots must not undo changes made on the TV or another browser.
-    if request.target != "/api/settings?change=web_access" {
-        next.web_access = shared.settings.web_access;
+    if change != Some("web_access") {
+        next.web_access = current.web_access;
     }
-    if request.target != "/api/settings?change=guest_wifi" {
-        next.guest_wifi = shared.settings.guest_wifi;
+    if change != Some("guest_wifi") {
+        next.guest_wifi = current.guest_wifi;
     }
     let event = (next != shared.settings).then(|| {
         shared.settings = next.clone();

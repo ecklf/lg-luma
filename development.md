@@ -221,7 +221,7 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General orders Clock, Language, UI sounds, App drawer and Reduced motion.
+General orders Clock, Language, UI sounds, App drawer, Reduced motion and App Switcher.
 App drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 
@@ -814,19 +814,26 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The first
-card opens Luma. Left reaches Settings, Network and Inputs. Down cycles tvOS, Wings
-and Cover Flow. Pointer hit testing starts at the front card and accounts for perspective.
-Up removes a recent app after confirmation from webOS. Held-Up repeats are ignored.
+The 210 px full-width band opens on the first real recent. **General → App Switcher** on the TV
+and paired device enables Luma Home, Network and TV Settings independently. All three default off.
+The left shortcuts never occupy a recent slot. The paired page sends explicit changes to
+`switcher_luma`, `switcher_network` and `switcher_settings` so older pages preserve these choices.
 
-| Input                 | Action                                      |
-| --------------------- | ------------------------------------------- |
-| Left / Right or wheel | Browse recent cards                         |
-| OK on a card          | Launch the app                              |
-| Up from a recent card | Remove that app from history                |
-| Up from Luma          | Open the input picker                       |
-| Pointer               | Select a card                               |
-| Back                  | Return to the exact previous page and focus |
+| Input                    | Action                                                     |
+| ------------------------ | ---------------------------------------------------------- |
+| Left / Right or wheel    | Browse the current row                                     |
+| OK or pointer click      | Open the selected app, input or optional shortcut          |
+| Down from recents        | Load visible inputs, preferring one with a signal          |
+| Up or Back from inputs   | Restore the previous recent selection                      |
+| Up from a recent card    | Remove from history after webOS confirms, ignoring repeats |
+| Back from recents        | Dismiss and restore the previous page and focus            |
+| Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
+
+The input row uses the default 16:9 stack, saved visibility, device names and icon overrides.
+The same six-pixel connection dots retain the Home colors even on dimmed cards. The local clock
+uses the launcher format and seconds preference. Only the cards move when changing rows. Reduced
+motion skips the transitions. Projected pointer hits use the frontmost visible card, and hover
+does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
 
 The platform worker uses the stock-Home operations captured on webOS 26:
 
@@ -842,8 +849,8 @@ application impersonation. Mutations are sent once and checked for `returnValue:
 Each opening owns its worker response channels so late replies cannot update a later session.
 Reopen the switcher to refresh history after a read failure.
 
-History order is preserved, including input entries, with Luma/Home identities and duplicates
-excluded. The native integration still needs manual verification in both normal-tile and
+History order is preserved. Luma/Home identities and duplicates are excluded, and physical HDMI
+and AV entries appear only on the input row. The native integration still needs manual verification in both normal-tile and
 Home-takeover modes, including app/input launching, closing individual apps, short/long Back,
 focus restoration and service-denial handling.
 
@@ -854,7 +861,8 @@ are bundled or saved into preferences. System and OTNCABI installation roots are
 bounded reader.
 
 Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
-to open the dock. The desktop smoke test captures the dock with `PROBE_SCREENSHOT`.
+to open the switcher, or add `PROBE_INPUTS=1` to preview the input row. `PROBE_FOCUS` is a zero-based
+card index excluding shortcuts. The desktop smoke test captures both rows with `PROBE_SCREENSHOT`.
 
 ## Custom wallpaper uploads
 

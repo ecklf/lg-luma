@@ -12,6 +12,11 @@ IPK in `dist/` using the usual development install procedure.
 
 ## Remote shortcut
 
+![Desktop preview of the App Switcher with recent apps above and the input row below](switcher-rows.jpg)
+
+Only one row appears at a time. Press **Down** for inputs and **Up** or **Back** to return to
+recent apps. The preview uses [sample imagery](../assets.md) behind the native overlay.
+
 On the TV or paired page, go to **Settings → Remote → Open App Switcher with**.
 Set up the mapper first if needed. A fresh setup with no saved mappings uses
 **Back (Long press)**. Existing setups keep their mappings. Choose that option
@@ -33,7 +38,7 @@ preference. Before rolling back to a build without overlay support, set the shor
    Look for `Luma switcher: cold launch` in the process log. Only the dock
    should appear. Check for a launcher flash, a black background or a pause
    in audio or video. Back should dismiss the dock and restore input to the
-   playing app. Repeat and select the Luma card to enter the full launcher.
+   playing app. Repeat and press Home to enter the full launcher.
 
 2. Launch a video app from Luma. Confirm Luma is still running, then repeat
    the command. Look for `Luma switcher: warm launch`. This path creates a
@@ -46,11 +51,14 @@ preference. Before rolling back to a build without overlay support, set the shor
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Down cycles tvOS (default), Wings and Cover Flow (12 px overlap).
-   Red/1, Green/2 and Yellow/3 select them directly. Left from Luma reaches
-   Settings, Network and Inputs. Check pointer selection, launching, and Up
-   to remove a recent app. Up on Luma opens Inputs. Back closes the picker
-   first. Leave the dock idle for 20 seconds to test dismissal.
+4. Check that the first recent is focused. Press Down to open the horizontal input row,
+   browse with Left and Right, and return with Up or Back. Check that a held Up does not
+   remove the restored app. Verify input visibility, renamed devices, USB, signal colors,
+   clock and date on both rows. Test OK and pointer selection, including the last card.
+   On the apps row, Red/1, Green/2 and Yellow/3 select tvOS, Wings and Cover Flow.
+   Check Up to remove an app, including the last one. Leave it idle for 20 seconds to test dismissal.
+   Enable the optional shortcuts in Settings → General → App Switcher and check Left from
+   the first recent, then disable them from a paired device and reopen.
 
 5. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
    the launcher opens and still renders and accepts input. Check an ordinary

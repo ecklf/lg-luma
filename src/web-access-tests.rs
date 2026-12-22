@@ -786,6 +786,39 @@ fn pairs_once_and_then_changes_settings() {
     assert!(body.contains("\"update_notifications\":false"));
     assert!(service.receiver.try_recv().is_err());
 
+    // Each shortcut needs its own explicit boolean edit. Saving a stale snapshot
+    // (including one from before these settings existed) cannot affect its siblings.
+    let shortcuts = ["switcher_luma", "switcher_network", "switcher_settings"];
+    for (index, key) in shortcuts.into_iter().enumerate() {
+        assert_eq!(settings_reply["settings"][key], false);
+        let route = format!("/api/settings?change={key}");
+        let mut edit = legacy.clone();
+        edit.as_object_mut().unwrap().remove(key);
+        assert_eq!(post(&route, &cookie, &edit.to_string()).0, 422);
+        edit[key] = serde_json::json!("true");
+        assert_eq!(post(&route, &cookie, &edit.to_string()).0, 422);
+        edit[key] = serde_json::json!(true);
+        assert_eq!(post(&route, &cookie, &edit.to_string()).0, 200);
+        let Event::Settings(revision, updated) = next_event(&service) else {
+            panic!("expected {key} opt-in")
+        };
+        let updated = serde_json::to_value(updated).unwrap();
+        for (i, other) in shortcuts.into_iter().enumerate() {
+            assert_eq!(updated[other], i <= index);
+        }
+        service.acknowledge(revision);
+    }
+    for key in shortcuts {
+        legacy.as_object_mut().unwrap().remove(key);
+    }
+    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+    assert_eq!(status, 200);
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    for key in shortcuts {
+        assert_eq!(reply["settings"][key], true);
+    }
+    assert!(service.receiver.try_recv().is_err());
+
     // The sharing switch does not open a write path for private credentials.
     for key in ["guest_wifi_ssid", "guest_wifi_password"] {
         let mut private = legacy.clone();

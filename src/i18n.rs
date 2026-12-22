@@ -3,6 +3,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
 use time::OffsetDateTime;
 
+const CHINESE_WEEKDAYS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
+
 type Messages = BTreeMap<String, BTreeMap<String, String>>;
 fn messages() -> &'static Messages {
     static CATALOG: OnceLock<Messages> = OnceLock::new();
@@ -244,7 +246,7 @@ impl Language {
                 "{}月{}日星期{}",
                 now.month() as u8,
                 now.day(),
-                ["一", "二", "三", "四", "五", "六", "日"][weekday]
+                CHINESE_WEEKDAYS[weekday]
             ),
             Self::Es => format!(
                 "{}, {} de {}",
@@ -622,6 +624,129 @@ impl Language {
             .to_uppercase(),
         }
     }
+    /// Compact switcher date, in local calendar order and without the year.
+    pub fn short_date(self, now: OffsetDateTime) -> String {
+        let weekday = now.weekday().number_days_from_monday() as usize;
+        let day = now.day();
+        let month = now.month() as u8;
+        // CLDR short forms (weekday: short, day: numeric, month: short). Many
+        // abbreviations and their punctuation aren't prefixes of the full names.
+        let weekday = match self {
+            Self::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            Self::De => ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."],
+            Self::Zh | Self::ZhTw => CHINESE_WEEKDAYS,
+            Self::Es => ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"],
+            Self::Pt => ["seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom."],
+            Self::It => ["lun", "mar", "mer", "gio", "ven", "sab", "dom"],
+            Self::Ru => ["пн", "вт", "ср", "чт", "пт", "сб", "вс"],
+            Self::Pl => ["pon.", "wt.", "śr.", "czw.", "pt.", "sob.", "niedz."],
+            Self::Fr => ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."],
+            Self::Vi => ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "CN"],
+            Self::Nl => ["ma", "di", "wo", "do", "vr", "za", "zo"],
+            Self::Sv => ["mån", "tis", "ons", "tors", "fre", "lör", "sön"],
+            Self::Cs => ["po", "út", "st", "čt", "pá", "so", "ne"],
+            Self::Ca => ["dl.", "dt.", "dc.", "dj.", "dv.", "ds.", "dg."],
+            Self::Hu => ["H", "K", "Sze", "Cs", "P", "Szo", "V"],
+            Self::Bg | Self::Uk => ["пн", "вт", "ср", "чт", "пт", "сб", "нд"],
+            Self::He => [
+                "יום ב׳",
+                "יום ג׳",
+                "יום ד׳",
+                "יום ה׳",
+                "יום ו׳",
+                "שבת",
+                "יום א׳",
+            ],
+        }[weekday];
+        let month = match self {
+            Self::En => [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ],
+            Self::De => [
+                "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.",
+                "Nov.", "Dez.",
+            ],
+            Self::Zh => return format!("{month}月{day}日周{weekday}"),
+            Self::ZhTw => return format!("{month}月{day}日週{weekday}"),
+            Self::Es => [
+                "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+            ],
+            Self::Pt => [
+                "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.",
+                "nov.", "dez.",
+            ],
+            Self::It => [
+                "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
+            ],
+            Self::Ru => [
+                "янв.",
+                "февр.",
+                "мар.",
+                "апр.",
+                "мая",
+                "июн.",
+                "июл.",
+                "авг.",
+                "сент.",
+                "окт.",
+                "нояб.",
+                "дек.",
+            ],
+            Self::Pl => [
+                "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
+            ],
+            Self::Fr => [
+                "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
+                "nov.", "déc.",
+            ],
+            Self::Vi => return format!("{weekday}, {day} thg {month}"),
+            Self::Nl => [
+                "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+            ],
+            Self::Sv => [
+                "jan.", "feb.", "mars", "apr.", "maj", "juni", "juli", "aug.", "sep.", "okt.",
+                "nov.", "dec.",
+            ],
+            Self::Cs => return format!("{weekday} {day}. {month}."),
+            Self::Ca => [
+                "de gen.", "de febr.", "de març", "d’abr.", "de maig", "de juny", "de jul.",
+                "d’ag.", "de set.", "d’oct.", "de nov.", "de des.",
+            ],
+            Self::Hu => [
+                "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.",
+                "nov.", "dec.",
+            ],
+            Self::Bg => return format!("{weekday}, {day}.{month:02}"),
+            Self::Uk => [
+                "січ.",
+                "лют.",
+                "бер.",
+                "квіт.",
+                "трав.",
+                "черв.",
+                "лип.",
+                "серп.",
+                "вер.",
+                "жовт.",
+                "лист.",
+                "груд.",
+            ],
+            Self::He => [
+                "ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳",
+                "נוב׳", "דצמ׳",
+            ],
+        }[usize::from(month) - 1];
+        match self {
+            Self::En => format!("{weekday}, {month} {day}"),
+            Self::De => format!("{weekday}, {day}. {month}"),
+            Self::Pt => format!("{weekday}, {day} de {month}"),
+            Self::Fr if day == 1 => format!("{weekday} 1er {month}"),
+            Self::Fr | Self::It | Self::Nl | Self::Sv => format!("{weekday} {day} {month}"),
+            Self::Hu => format!("{month} {day}., {weekday}"),
+            Self::He => format!("{weekday}, {day} ב{month}"),
+            _ => format!("{weekday}, {day} {month}"),
+        }
+    }
     pub fn clock(self, now: OffsetDateTime, hour24: bool, seconds: bool) -> String {
         let base = self.clock_base(now, hour24);
         if !seconds {
@@ -937,6 +1062,55 @@ mod tests {
         assert_eq!(Language::He.clock(now, true, false), "20:41");
         assert_eq!(Language::He.clock(now, false, true), "8:41:00 אחה״צ");
     }
+    #[test]
+    fn short_dates_follow_local_order_and_use_the_supplied_offset() {
+        let now = OffsetDateTime::parse(
+            "2026-10-22T00:05:00+02:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        for language in Language::ALL {
+            let expected = match language {
+                Language::En => "Thu, Oct 22",
+                Language::De => "Do., 22. Okt.",
+                Language::Zh => "10月22日周四",
+                Language::ZhTw => "10月22日週四",
+                Language::Es => "jue, 22 oct",
+                Language::Pt => "qui., 22 de out.",
+                Language::It => "gio 22 ott",
+                Language::Ru => "чт, 22 окт.",
+                Language::Pl => "czw., 22 paź",
+                Language::Fr => "jeu. 22 oct.",
+                Language::Vi => "Thứ 5, 22 thg 10",
+                Language::Nl => "do 22 okt",
+                Language::Sv => "tors 22 okt.",
+                Language::Cs => "čt 22. 10.",
+                Language::Ca => "dj., 22 d’oct.",
+                Language::Hu => "okt. 22., Cs",
+                Language::Bg => "чт, 22.10",
+                Language::Uk => "чт, 22 жовт.",
+                Language::He => "יום ה׳, 22 באוק׳",
+            };
+            assert_eq!(language.short_date(now), expected, "{language:?}");
+        }
+    }
+
+    #[test]
+    fn short_dates_handle_weekends_and_month_boundaries() {
+        let first = OffsetDateTime::parse(
+            "2026-08-01T12:00:00Z",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        assert_eq!(Language::Fr.short_date(first), "sam. 1er août");
+        assert_eq!(Language::He.short_date(first), "שבת, 1 באוג׳");
+        assert_eq!(Language::Bg.short_date(first), "сб, 1.08");
+        let sunday = first + time::Duration::DAY;
+        assert_eq!(Language::Vi.short_date(sunday), "CN, 2 thg 8");
+        assert_eq!(Language::Ru.short_date(sunday), "вс, 2 авг.");
+        assert_eq!(Language::Uk.short_date(sunday), "нд, 2 серп.");
+    }
+
     #[test]
     fn portuguese_dates_include_accented_names_and_handle_leap_days() {
         for (date, expected) in [
