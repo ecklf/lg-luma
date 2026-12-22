@@ -400,6 +400,17 @@ fn intersect(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
     [x, y, (right - x).max(0), (top - y).max(0)]
 }
 
+/// TV drivers on which the split paint programs were measured faster and compared pixel by pixel
+/// with the general program: webOS 5 (LG UN71) and webOS 6 (LG B1).
+fn verified_mali(renderer: &str, version: &str) -> bool {
+    [
+        ("Mali-TDVX", "OpenGL ES 3.2 v1.r11p0"),
+        ("Mali-G52", "OpenGL ES 3.2 v1.r23p0"),
+    ]
+    .iter()
+    .any(|(name, driver)| renderer == *name && version.starts_with(driver))
+}
+
 /// Square images skip the rounded-rectangle distance field: a negative radius selects the
 /// shader's plain texture path. Per pixel that field cost as much as the rest of the Home scene
 /// on a webOS 5 Mali for the full-screen wallpaper.
@@ -620,9 +631,7 @@ impl Renderer {
         let fragment_highp = !gles || precision > 0;
         let renderer_name = gl_string(gl::RENDERER);
         let version_name = gl_string(gl::VERSION);
-        let verified_mali = gles
-            && renderer_name == "Mali-TDVX"
-            && version_name.starts_with("OpenGL ES 3.2 v1.r11p0");
+        let verified_mali = gles && verified_mali(&renderer_name, &version_name);
         let use_paint_programs = match std::env::var("LUMA_PAINT_SHADERS").as_deref() {
             Ok("1") => true,
             Ok("0") => false,
