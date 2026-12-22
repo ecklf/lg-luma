@@ -36,6 +36,31 @@ fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
 }
 
 #[test]
+fn weather_timeline_uses_turkish_weekdays_in_both_sizes() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.lua"
+    ));
+    let ctx = json!({"language": "tr"});
+    let names = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+    for (width, count) in [(2, 3), (4, 6)] {
+        source.size = Some([width, 2]);
+        for start in [0, 3, 6] {
+            let days: Vec<_> = (start..start + 7)
+                .map(|day| json!({"weekday": day % 7 + 1}))
+                .collect();
+            let data = json!({"forecast": {"daily": days}});
+            let (_, lines) = source.run_with(&Value::Null, &data, &ctx).unwrap();
+            let grid = serde_json::to_value(lines.last().unwrap()).unwrap();
+            let rows = grid["layout"]["items"].as_array().unwrap();
+            assert_eq!(rows.len(), count);
+            for (index, row) in rows.iter().enumerate() {
+                assert_eq!(row["row"]["items"][0]["value"], names[(start + index) % 7]);
+            }
+        }
+    }
+}
+
+#[test]
 fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
     let mut source = widget(include_str!(
         "../../skills/luma-widget/examples/weather-timeline.lua"

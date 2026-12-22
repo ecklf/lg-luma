@@ -959,6 +959,8 @@ fn context_label(l: Language, part: &str) -> String {
     let translated = label(l, &name);
     if translated == name {
         part.to_owned()
+    } else if l == Language::Tr {
+        translated.replace('i', "İ").to_uppercase()
     } else {
         translated.to_uppercase()
     }
@@ -991,9 +993,58 @@ fn runtime_text(l: Language, s: &str) -> String {
         "Choose a group. Back returns one level." => "mapperChooseGroup",
         "On" => "stateOn",
         "Off" => "stateOff",
+        _ if l == Language::Tr => return turkish_runtime_text(s),
         _ => return czech_runtime_text(l, s),
     };
     l.t(key).to_owned()
+}
+
+fn turkish_runtime_text(s: &str) -> String {
+    static TR: std::sync::LazyLock<std::collections::BTreeMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/mapper-tr.json"))
+                .expect("Turkish mapper translations")
+        });
+    if let Some(text) = TR.get(s) {
+        return (*text).into();
+    }
+    if let Some(rest) = s.strip_prefix("Labels vary by region. ") {
+        return format!(
+            "Tuş adları bölgeye göre değişir. {}",
+            runtime_text(Language::Tr, rest)
+        );
+    }
+    if let Some(app) = s.strip_prefix("Open ") {
+        return format!("{app} uygulamasını aç");
+    }
+    if let Some(app) = s.strip_prefix("Opens ") {
+        return format!("{app} uygulamasını açar");
+    }
+    if let Some(value) = s.strip_prefix("Set OLED light to ") {
+        return format!("OLED ışığını {value} olarak ayarla");
+    }
+    if let Some(value) = s.strip_prefix("Decrease OLED light by ") {
+        return format!("OLED ışığını {value} azalt");
+    }
+    if let Some(value) = s.strip_prefix("Increase OLED light by ") {
+        return format!("OLED ışığını {value} artır");
+    }
+    if let Some(code) = s.strip_prefix("HDMI-CEC key ") {
+        return format!("HDMI-CEC tuşu {code}");
+    }
+    s.into()
+}
+
+#[test]
+fn turkish_mapper_preserves_app_names_and_capitalizes_dotted_i() {
+    let tr = Language::Tr;
+    assert_eq!(context_label(tr, "GREEN"), "YEŞİL");
+    assert_eq!(runtime_text(tr, "Opens İzTV"), "İzTV uygulamasını açar");
+    assert_eq!(
+        runtime_text(tr, "Set OLED light to 45"),
+        "OLED ışığını 45 olarak ayarla"
+    );
+    assert_eq!(label(tr, "Accessibility"), "Erişilebilirlik");
 }
 
 fn czech_runtime_text(l: Language, s: &str) -> String {
