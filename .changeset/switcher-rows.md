@@ -2,4 +2,6 @@
 "lg-luma": minor
 ---
 
-Give recent apps and inputs separate rows in the App Switcher. Press Down for inputs and Up or Back to return to the same app. The clock and date stay visible, and input cards show the device, port and connection status. Enable optional Luma Home, Network and TV Settings shortcuts in Settings → General → App Switcher on the TV or a paired device.
+Browse recent apps and inputs in a larger carousel over a soft fade at the bottom of the screen. Press Down for inputs and Up or Back to return to the same app. The clock and date stay visible, and input cards show the device, port and connection status.
+
+In Settings → General → App Switcher on the TV or a paired device, choose a default animation for recent apps (tvOS, Wings or Cover Flow) and enable optional Luma Home, Network and TV Settings shortcuts. Wider category buttons on the TV give nested settings names more room.

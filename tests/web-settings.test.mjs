@@ -302,22 +302,49 @@ function harness(confirm = () => true) {
   return { context, calls, elements, documentListeners };
 }
 
-test('General lets each App Switcher shortcut be opted into independently', async () => {
+test('General saves the App Switcher animation and each shortcut independently', async () => {
   const { context, calls } = harness();
-  Object.assign(context, { choiceRow: () => ({}), appsSection() {}, systemSection() {} });
+  Object.assign(context, { appsSection() {}, systemSection() {} });
   context.state.inputs = [];
+  context.state.settings.switcher_style = 'wings';
+  context.state.choices = {
+    hour_24: [],
+    show_seconds: [],
+    language: [],
+    app_drawer_style: [],
+    app_sorting: [],
+    switcher_style: [
+      { value: 'tvos', label: 'tvOS' },
+      { value: 'wings', label: 'Wings' },
+      { value: 'cover_flow', label: 'Cover Flow' },
+    ],
+  };
   Object.assign(context.state.labels, {
     appSwitcher: 'App Switcher',
+    switcherAnimation: 'Animation',
     switcherLuma: 'Luma Home',
     switcherNetwork: 'Network',
     switcherSettings: 'TV Settings',
   });
   const keys = ['switcher_luma', 'switcher_network', 'switcher_settings'];
   for (const key of keys) context.state.settings[key] = false;
-  vm.runInContext(between('function sections()', '// Desktop sidebar'), context);
+  vm.runInContext(
+    between('function pickerRow(', 'function wallpapers()') +
+      between('function sections()', '// Desktop sidebar'),
+    context,
+  );
   const [heading, list] = context.sections().general().at(-1).children;
   assert.equal(heading.textContent, 'App Switcher');
-  const inputs = list.children.map((row) => row.querySelector('input'));
+  const [animation, ...switches] = list.children;
+  const select = animation.querySelector('select');
+  assert.equal(select.attributes['aria-label'], 'Animation');
+  assert.equal(select.children[1].selected, true);
+  select.value = select.children[2].value;
+  select.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=switcher_style');
+  assert.equal(calls[0].settings.switcher_style, 'cover_flow');
+  const inputs = switches.map((row) => row.querySelector('input'));
   assert.deepEqual(
     inputs.map((input) => input.attributes['aria-label']),
     ['Luma Home', 'Network', 'TV Settings'],
@@ -328,8 +355,10 @@ test('General lets each App Switcher shortcut be opted into independently', asyn
     input.checked = true;
     input.listeners.change();
     await context.queue;
-    assert.equal(calls[index].route, `api/settings?change=${keys[index]}`);
-    for (const [i, key] of keys.entries()) assert.equal(calls[index].settings[key], i <= index);
+    const saved = calls[index + 1];
+    assert.equal(saved.route, `api/settings?change=${keys[index]}`);
+    assert.equal(saved.settings.switcher_style, 'cover_flow');
+    for (const [i, key] of keys.entries()) assert.equal(saved.settings[key], i <= index);
   }
 });
 

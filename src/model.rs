@@ -213,6 +213,28 @@ impl AppDrawerStyle {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum SwitcherStyle {
+    #[default]
+    #[serde(rename = "tvos")]
+    TvOs,
+    Wings,
+    CoverFlow,
+}
+
+impl SwitcherStyle {
+    pub const ALL: [Self; 3] = [Self::TvOs, Self::Wings, Self::CoverFlow];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::TvOs => "appDrawerTvos",
+            Self::Wings => "switcherWings",
+            Self::CoverFlow => "switcherCoverFlow",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AppSorting {
     #[default]
     Alphabetical,
@@ -515,6 +537,7 @@ pub struct Preferences {
     #[serde(rename = "hour_24", skip_serializing)]
     pub legacy_hour_24: Option<bool>,
     pub reduced_motion: bool,
+    pub switcher_style: SwitcherStyle,
     pub switcher_luma: bool,
     pub switcher_network: bool,
     pub switcher_settings: bool,
@@ -599,6 +622,7 @@ impl Default for Preferences {
             clock_hour_24: None,
             legacy_hour_24: None,
             reduced_motion: false,
+            switcher_style: SwitcherStyle::default(),
             switcher_luma: false,
             switcher_network: false,
             switcher_settings: false,

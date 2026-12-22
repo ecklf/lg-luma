@@ -3,7 +3,7 @@
 use crate::i18n::Language;
 use crate::model::{
     AppDrawerStyle, AppSorting, DateFormat, HomeWidget, INPUT_ICONS, InputMode, Preferences,
-    WeatherIconStyle, WeatherStyle,
+    SwitcherStyle, WeatherIconStyle, WeatherStyle,
 };
 use crate::text_rendering::TextRendering;
 use crate::weather::Unit;
@@ -24,7 +24,8 @@ pub struct Settings {
     /// The drawer grid turns opaque before its motion ends.
     pub smooth_drawer_fade: bool,
     pub reduced_motion: bool,
-    /// Older pages omit these switches. Each edit names just one shortcut.
+    /// Older pages may omit these settings. Each edit names just one field.
+    pub switcher_style: Option<SwitcherStyle>,
     pub switcher_luma: Option<bool>,
     pub switcher_network: Option<bool>,
     pub switcher_settings: Option<bool>,
@@ -74,6 +75,7 @@ impl Settings {
             show_drawer_app_names: preferences.show_drawer_app_names,
             smooth_drawer_fade: preferences.smooth_drawer_fade,
             reduced_motion: preferences.reduced_motion,
+            switcher_style: Some(preferences.switcher_style),
             switcher_luma: Some(preferences.switcher_luma),
             switcher_network: Some(preferences.switcher_network),
             switcher_settings: Some(preferences.switcher_settings),
@@ -622,6 +624,7 @@ const LABELS: &[(&str, &str)] = &[
     ("showAppNames", "showAppNames"),
     ("smoothDrawerFade", "smoothDrawerFade"),
     ("appSwitcher", "appSwitcher"),
+    ("switcherAnimation", "switcherAnimation"),
     ("switcherLuma", "switcherLuma"),
     ("switcherNetwork", "switcherNetwork"),
     ("switcherSettings", "switcherSettings"),
@@ -698,6 +701,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .iter()
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
+        "switcher_style": SwitcherStyle::ALL.map(|style| choice(style, t(style.label_key()))),
         "weather_small": [choice(false, "2 × 2"), choice(true, "1 × 1")],
         "weather_icons": WeatherIconStyle::ALL
             .iter()
@@ -797,6 +801,30 @@ fn paired_widget_actions_use_the_selected_language() {
         ] {
             assert_eq!(listing["labels"][label], language.t(key));
         }
+    }
+}
+
+#[test]
+fn paired_switcher_animation_lists_the_tv_styles_in_order() {
+    for language in Language::ALL {
+        let settings = Settings::of(&Preferences {
+            language,
+            ..Default::default()
+        });
+        let listing = listing(&settings, &Catalog::default());
+        assert_eq!(
+            listing["labels"]["switcherAnimation"],
+            language.t("switcherAnimation")
+        );
+        assert_eq!(listing["settings"]["switcher_style"], "tvos");
+        assert_eq!(
+            listing["choices"]["switcher_style"],
+            serde_json::json!([
+                choice("tvos", language.t("appDrawerTvos")),
+                choice("wings", language.t("switcherWings")),
+                choice("cover_flow", language.t("switcherCoverFlow")),
+            ])
+        );
     }
 }
 

@@ -221,6 +221,8 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
+The native Settings columns align with the header at 84 px from either edge. A 560 px category
+column leaves room for nested paths, with a 72 px gap before the 1120 px detail column.
 General orders Clock, Language, UI sounds, App drawer, Reduced motion and App Switcher.
 App drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
@@ -814,10 +816,13 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The 210 px full-width band opens on the first real recent. **General → App Switcher** on the TV
-and paired device enables Luma Home, Network and TV Settings independently. All three default off.
-The left shortcuts never occupy a recent slot. The paired page sends explicit changes to
-`switcher_luma`, `switcher_network` and `switcher_settings` so older pages preserve these choices.
+The switcher opens on the first real recent. A transparent gradient behind the bottom row
+keeps the clock and date readable without sampling the app underneath. In **General → App Switcher**,
+choose **Animation** for recent apps: tvOS (default), Wings or Cover Flow. The TV and paired page
+also let you enable Luma Home, Network and TV Settings independently. All three default off.
+These shortcuts sit to the left of recents and never occupy a recent slot. The paired page sends
+explicit changes to `switcher_style` (`tvos`, `wings`, `cover_flow`), `switcher_luma`,
+`switcher_network` and `switcher_settings` so older pages preserve these choices.
 
 | Input                    | Action                                                     |
 | ------------------------ | ---------------------------------------------------------- |

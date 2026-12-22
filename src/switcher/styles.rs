@@ -1,12 +1,7 @@
-use super::{Cover, FRONT, RING, Rect};
+use super::{Cover, FRONT, RING, Rect, SCALE};
 use sdl2::keyboard::Keycode;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Style {
-    TvOs,
-    Wings,
-    CoverFlow,
-}
+pub(crate) use crate::model::SwitcherStyle as Style;
 
 // One side of a symmetric stack. Interpolate the same quantities for the cards
 // and the scroll limits, so the first card stays put as the next one grows.
@@ -19,7 +14,6 @@ struct Slot {
 }
 
 impl Style {
-    pub(crate) const ALL: [Self; 3] = [Self::TvOs, Self::Wings, Self::CoverFlow];
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::TvOs => "tvos",
@@ -90,25 +84,23 @@ impl Style {
     pub(super) fn extent(self, depth: f32) -> f32 {
         let slot = self.slot(depth);
         let half = slot.width / 2.;
-        slot.travel + half / (1. - half * slot.tilt)
+        (slot.travel + half / (1. - half * slot.tilt)) * SCALE
     }
 
     pub(super) fn card(self, index: usize, offset: f32, anchor: f32, mid: f32) -> Cover {
         let depth = offset.abs();
         let side = offset.signum();
         let slot = self.slot(depth);
-        let x = anchor + side * slot.travel;
+        let x = anchor + side * slot.travel * SCALE;
+        let (w, h) = (slot.width * SCALE, slot.height * SCALE);
         Cover {
             index,
-            rect: Rect::new(
-                x - slot.width / 2.,
-                mid - slot.height / 2.,
-                slot.width,
-                slot.height,
-            ),
+            rect: Rect::new(x - w / 2., mid - h / 2., w, h),
             depth,
-            tilt: -side * slot.tilt,
-            covered: side * slot.covered,
+            // Projection uses the product of the horizontal offset and tilt.
+            // Scale the offset, not the angle, in both drawing and hit testing.
+            tilt: -side * slot.tilt / SCALE,
+            covered: side * slot.covered * SCALE,
         }
     }
 }

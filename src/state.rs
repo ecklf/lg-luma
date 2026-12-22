@@ -36,6 +36,12 @@ pub const SETTINGS_ORDER: [usize; SECTION_COUNT] = [
     REMOTE_SECTION,
     SYSTEM_SECTION,
 ];
+// Match the header's safe area. The detail column also fits three 360px cards
+// with 20px gutters and a 16:9 widget preview. Mirror both columns for RTL.
+pub const SETTINGS_MARGIN: f32 = 84.;
+pub const SETTINGS_RIGHT: f32 = 1920. - SETTINGS_MARGIN;
+pub const SETTINGS_WIDTH: f32 = 1120.;
+pub const SETTINGS_X: f32 = SETTINGS_RIGHT - SETTINGS_WIDTH;
 pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const REMOTE_SHORTCUT_ROW: usize = 20;
@@ -124,6 +130,7 @@ pub enum Target {
     Input(String),
     Sidebar(usize),
     Setting(usize),
+    SwitcherStyle,
     SwitcherLuma,
     SwitcherNetwork,
     SwitcherSettings,
@@ -210,6 +217,9 @@ pub struct Rect {
 impl Rect {
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
+    }
+    pub const fn settings_row(y: f32, height: f32) -> Self {
+        Self::new(SETTINGS_X, y, SETTINGS_WIDTH, height)
     }
     pub fn contains(self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
@@ -314,6 +324,7 @@ pub enum Subpage {
     AppDrawerStyle,
     AppDrawer,
     AppSwitcher,
+    SwitcherStyle,
     RemoteShortcut,
     SwitcherShortcut,
     TextRendering,
@@ -1041,16 +1052,21 @@ impl State {
     }
 
     pub fn app_settings_viewport(&self) -> Rect {
-        Rect::new(620., 148.8, 1160., 1080. - 148.8)
+        Rect::new(SETTINGS_X - 20., 148.8, SETTINGS_WIDTH + 40., 1080. - 148.8)
     }
 
     pub fn backgrounds_viewport(&self) -> Rect {
         let content = self.content_viewport();
-        Rect::new(620., 244.8, 1160., content.y + content.h - 244.8)
+        Rect::new(
+            SETTINGS_X - 20.,
+            244.8,
+            SETTINGS_WIDTH + 40.,
+            content.y + content.h - 244.8,
+        )
     }
 
     pub fn attributions_viewport(&self) -> Rect {
-        Rect::new(640., 164.8, 1120., 1080. - 164.8 - SETTINGS_BOTTOM_PADDING)
+        Rect::settings_row(164.8, 1080. - 164.8 - SETTINGS_BOTTOM_PADDING)
     }
 
     fn scroll_attributions(&mut self, controls: &[Control], delta: f32) {
@@ -2001,6 +2017,10 @@ impl State {
             Some(Subpage::GuestWifi) => Target::GuestWifiSettings,
             Some(Subpage::AppDrawer) => Target::Setting(13),
             Some(Subpage::AppSwitcher) => Target::Setting(APP_SWITCHER_SETTING),
+            Some(Subpage::SwitcherStyle) => {
+                self.subpage = Some(Subpage::AppSwitcher);
+                Target::SwitcherStyle
+            }
             None => Target::Sidebar(self.section),
         };
         self.scroll = 0.;
@@ -2591,6 +2611,7 @@ impl State {
                 ]),
                 Some(Subpage::Clock) => Some(&[Target::ClockFormat, Target::ClockTimeFormat]),
                 Some(Subpage::AppSwitcher) => Some(&[
+                    Target::SwitcherStyle,
                     Target::SwitcherLuma,
                     Target::SwitcherNetwork,
                     Target::SwitcherSettings,
@@ -2617,6 +2638,7 @@ impl State {
                         if matches!(
                             self.focus,
                             Target::ClockFormat
+                                | Target::SwitcherStyle
                                 | Target::LuaField(..)
                                 | Target::LuaSize(_)
                                 | Target::ClockTimeFormat
@@ -2703,6 +2725,7 @@ impl State {
                         | Subpage::AppSorting
                         | Subpage::AppDrawerStyle,
                     ) => 2,
+                    Some(Subpage::SwitcherStyle) => crate::model::SwitcherStyle::ALL.len(),
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
@@ -4125,6 +4148,9 @@ impl State {
         preferences.app_drawer_style = settings.app_drawer_style;
         preferences.show_drawer_app_names = settings.show_drawer_app_names;
         preferences.reduced_motion = settings.reduced_motion;
+        if let Some(style) = settings.switcher_style {
+            preferences.switcher_style = style;
+        }
         if let Some(enabled) = settings.switcher_luma {
             preferences.switcher_luma = enabled;
         }
@@ -4970,6 +4996,17 @@ impl State {
                 self.subpage = None;
                 self.focus = self.section_entry();
             }
+            Target::SwitcherStyle => {
+                self.subpage = Some(Subpage::SwitcherStyle);
+                self.focus = Target::Choice(
+                    crate::model::SwitcherStyle::ALL
+                        .iter()
+                        .position(|&style| style == self.preferences.switcher_style)
+                        .unwrap_or(0),
+                );
+                self.scroll = 0.;
+                self.animate_panel();
+            }
             Target::SwitcherLuma => {
                 self.preferences.switcher_luma = !self.preferences.switcher_luma;
                 return vec![Effect::Save];
@@ -4986,7 +5023,7 @@ impl State {
                 match index {
                     APP_SWITCHER_SETTING => {
                         self.subpage = Some(Subpage::AppSwitcher);
-                        self.focus = Target::SwitcherLuma;
+                        self.focus = Target::SwitcherStyle;
                         self.scroll = 0.;
                         self.animate_panel();
                         return vec![];
@@ -5206,6 +5243,12 @@ impl State {
                     Some(Subpage::AppDrawerStyle) => {
                         self.preferences.app_drawer_style =
                             crate::model::AppDrawerStyle::ALL[index.min(1)];
+                    }
+                    Some(Subpage::SwitcherStyle) => {
+                        let Some(&style) = crate::model::SwitcherStyle::ALL.get(index) else {
+                            return vec![];
+                        };
+                        self.preferences.switcher_style = style;
                     }
                     Some(Subpage::AppSorting) => {
                         self.preferences.app_sorting = crate::model::AppSorting::ALL[index.min(1)];

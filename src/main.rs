@@ -3290,6 +3290,7 @@ fn idle_subpages(state: &state::State) -> Vec<(usize, state::Subpage)> {
         AppSorting,
         AppDrawerStyle,
         AppSwitcher,
+        SwitcherStyle,
     ]
     .into_iter()
     .map(|subpage| (0, subpage))

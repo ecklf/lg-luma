@@ -89,9 +89,9 @@ fn widget_toolbar_pills_are_fixed_ordered_and_remote_and_pointer_accessible() {
         let add = rendered.require_control(&Target::WidgetAdd);
         assert!(!state.has_control(&Target::TileEditor));
         assert_eq!((reset.rect.y, reset.rect.h), (164.8, 64.));
-        assert!(reset.rect.x >= 640.);
+        assert!(reset.rect.x >= SETTINGS_X);
         assert!(reset.rect.x + reset.rect.w + 20. <= add.rect.x);
-        assert_eq!(add.rect.x + add.rect.w, 1760.);
+        assert_eq!(add.rect.x + add.rect.w, SETTINGS_RIGHT);
         assert!(!reset.scrollable && !add.scrollable);
         for control in [reset, add] {
             let (x, y) = control.rect.center();
@@ -917,13 +917,14 @@ fn app_gallery_clips_pointer_hits_and_reveals_remote_focus_without_scrolling_sid
     assert_eq!(first.rect.h, 202.5);
     assert!(rendered.draw.iter().any(|draw| matches!(draw,
         Draw::TintedImage(path, rect, ..) if path.ends_with("eye-off.lvec") && first.rect.contains(rect.x, rect.y))));
-    state.wheel_scroll(&rendered.controls, Some((300., 500.)), 0., -3.);
+    let category = rendered.require_control(&Target::Sidebar(APPS_SECTION));
+    state.wheel_scroll(&rendered.controls, Some(category.rect.center()), 0., -3.);
     assert_eq!(state.scroll, 0.);
-    state.wheel_scroll(&rendered.controls, Some((800., 500.)), 0., -3.);
+    state.wheel_scroll(&rendered.controls, Some(first.rect.center()), 0., -3.);
     assert!(state.scroll > 0.);
     let scrolled = scene(&state);
     assert_ne!(
-        state.hit_test(&scrolled.controls, 800., 170.),
+        state.hit_test(&scrolled.controls, first.rect.center().0, first.rect.y + 5.),
         Some(first.target.clone())
     );
     let last = Target::App(state.apps().last().unwrap().id.clone());

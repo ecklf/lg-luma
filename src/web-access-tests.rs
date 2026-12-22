@@ -786,6 +786,27 @@ fn pairs_once_and_then_changes_settings() {
     assert!(body.contains("\"update_notifications\":false"));
     assert!(service.receiver.try_recv().is_err());
 
+    // Only an explicit, valid animation choice can change the saved style.
+    assert_eq!(settings_reply["settings"]["switcher_style"], "tvos");
+    let route = "/api/settings?change=switcher_style";
+    let mut edit = legacy.clone();
+    edit.as_object_mut().unwrap().remove("switcher_style");
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    for invalid in [serde_json::Value::Null, "unknown".into(), 1.into()] {
+        edit["switcher_style"] = invalid;
+        assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    }
+    edit["switcher_style"] = "cover_flow".into();
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected a switcher animation change")
+    };
+    assert_eq!(
+        updated.switcher_style,
+        Some(crate::model::SwitcherStyle::CoverFlow)
+    );
+    service.acknowledge(revision);
+
     // Each shortcut needs its own explicit boolean edit. Saving a stale snapshot
     // (including one from before these settings existed) cannot affect its siblings.
     let shortcuts = ["switcher_luma", "switcher_network", "switcher_settings"];
@@ -811,9 +832,11 @@ fn pairs_once_and_then_changes_settings() {
     for key in shortcuts {
         legacy.as_object_mut().unwrap().remove(key);
     }
+    legacy.as_object_mut().unwrap().remove("switcher_style");
     let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
     assert_eq!(status, 200);
     let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["settings"]["switcher_style"], "cover_flow");
     for key in shortcuts {
         assert_eq!(reply["settings"][key], true);
     }

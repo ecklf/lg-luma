@@ -6,6 +6,45 @@ fn apps() -> Vec<App> {
 }
 
 #[test]
+fn switcher_opens_with_the_saved_style_but_remote_previews_only_last_one_session() {
+    let legacy: Preferences = serde_json::from_str("{}").unwrap();
+    assert_eq!(Dock::new(&legacy).active_style(), Style::TvOs);
+    for (saved, value) in [
+        (Style::TvOs, "tvos"),
+        (Style::Wings, "wings"),
+        (Style::CoverFlow, "cover_flow"),
+    ] {
+        let prefs: Preferences = serde_json::from_value(serde_json::json!({
+            "switcher_style": value,
+        }))
+        .unwrap();
+        let mut dock = Dock::new(&prefs);
+        dock.set_history(Ok(apps()));
+        assert_eq!(dock.active_style(), saved);
+        dock.key(Keycode::Right, false);
+        dock.animate(1.);
+        for (key, preview) in [
+            (Keycode::Num3, Style::CoverFlow),
+            (Keycode::Num2, Style::Wings),
+        ] {
+            dock.key(key, false);
+            assert_eq!(dock.active_style(), preview);
+            dock.set_inputs(Ok(demo_inventory().inputs));
+            dock.key(Keycode::Num1, false);
+            assert_eq!(dock.active_style(), Style::TvOs);
+            assert!(dock.close_picker());
+            assert_eq!(dock.active_style(), preview);
+            assert_eq!(dock.row().selected, 1);
+        }
+        assert_eq!(Dock::new(&prefs).active_style(), saved);
+        assert_eq!(
+            serde_json::to_value(&prefs).unwrap()["switcher_style"],
+            value
+        );
+    }
+}
+
+#[test]
 fn first_recent_launches_and_every_card_can_be_removed_including_the_last() {
     let prefs = Preferences::default();
     let mut dock = Dock::new(&prefs);

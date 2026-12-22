@@ -87,7 +87,7 @@ impl<'a> Dock<'a> {
         let opened = Instant::now();
         Self {
             prefs,
-            style: Style::TvOs,
+            style: prefs.switcher_style,
             opened,
             reveal: 0.,
             apps: Vec::new(),

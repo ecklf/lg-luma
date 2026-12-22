@@ -3412,6 +3412,7 @@ function sections() {
       ),
       group(
         l.appSwitcher,
+        choiceRow('switcher_style', l.switcherAnimation),
         toggleRow('switcher_luma', l.switcherLuma),
         toggleRow('switcher_network', l.switcherNetwork),
         toggleRow('switcher_settings', l.switcherSettings),
@@ -3574,6 +3575,7 @@ function changeMany(values) {
         'hour_24',
         'show_whats_new',
         'update_notifications',
+        'switcher_style',
         'switcher_luma',
         'switcher_network',
         'switcher_settings',

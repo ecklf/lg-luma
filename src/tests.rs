@@ -1,7 +1,10 @@
 use crate::{
     model::{App, Input, InputMode, Preferences, demo_inventory},
     platform::{normalize_apps, normalize_inputs},
-    state::{Direction, Effect, Overlay, Page, State, Target},
+    state::{
+        Direction, Effect, Overlay, Page, SETTINGS_MARGIN, SETTINGS_RIGHT, SETTINGS_WIDTH,
+        SETTINGS_X, State, Target,
+    },
     storage, view,
 };
 use serde_json::json;
@@ -353,6 +356,108 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
 }
 
 #[test]
+fn settings_center_the_switcher_breadcrumb_and_picker_with_matching_hit_bounds() {
+    use crate::{
+        i18n::Language,
+        renderer::Draw,
+        state::{APP_SWITCHER_SETTING, Subpage},
+    };
+    for language in [Language::En, Language::He] {
+        let mut state = ready();
+        state.preferences.language = language;
+        state.open(2);
+        state.focus = Target::Setting(APP_SWITCHER_SETTING);
+        state.activate();
+        state.activate();
+        assert_eq!(state.subpage, Some(Subpage::SwitcherStyle));
+        let rendered = scene(&state);
+        let pill = rendered.require_control(&Target::Sidebar(0)).rect;
+        let choice = rendered.require_control(&Target::Choice(0)).rect;
+        let (left, right) = if language.is_rtl() {
+            (choice, pill)
+        } else {
+            (pill, choice)
+        };
+        assert_eq!((pill.w, choice.w), (560., SETTINGS_WIDTH));
+        assert_eq!(left.x, SETTINGS_MARGIN);
+        assert_eq!(1920. - right.x - right.w, left.x);
+        assert_eq!(right.x - left.x - left.w, 72.);
+        for (rect, target) in [(pill, Target::Sidebar(0)), (choice, Target::Choice(0))] {
+            let y = rect.center().1;
+            for x in [rect.x + 1., rect.x + rect.w - 1.] {
+                assert_eq!(
+                    state.hit_test(&rendered.controls, x, y),
+                    Some(target.clone())
+                );
+            }
+            for x in [rect.x - 1., rect.x + rect.w + 1.] {
+                assert_eq!(state.hit_test(&rendered.controls, x, y), None);
+            }
+        }
+        let path: Vec<_> = rendered
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, rect, ..) if pill.contains(rect.x, rect.y) => {
+                    assert!(rect.x + rect.w <= pill.x + pill.w);
+                    Some(label.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            path,
+            ["interface", "appSwitcher", "switcherAnimation"].map(|key| language.t(key))
+        );
+    }
+}
+
+#[test]
+fn app_switcher_animation_picker_restores_the_parent_and_saves_only_on_selection() {
+    use crate::{
+        model::SwitcherStyle,
+        renderer::Draw,
+        state::{APP_SWITCHER_SETTING, Subpage},
+    };
+    let mut state = ready();
+    state.preferences.reduced_motion = true;
+    state.open(2);
+    state.focus = Target::Setting(APP_SWITCHER_SETTING);
+    state.activate();
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    assert!(state.navigate(Direction::Right).is_empty());
+    assert_eq!(state.subpage, Some(Subpage::SwitcherStyle));
+    assert_eq!(state.focus, Target::Choice(0));
+    let picker = scene(&state);
+    for expected in ["App Switcher", "Animation", "tvOS", "Wings", "Cover Flow"] {
+        assert!(
+            picker
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(label, ..) if label == expected))
+        );
+    }
+    state.navigate(Direction::Down);
+    assert!(state.back().is_empty());
+    assert_eq!(state.preferences.switcher_style, SwitcherStyle::TvOs);
+    assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    for (index, expected) in [
+        (1, SwitcherStyle::Wings),
+        (2, SwitcherStyle::CoverFlow),
+        (0, SwitcherStyle::TvOs),
+    ] {
+        assert!(state.activate().is_empty());
+        state.navigate(Direction::Down);
+        assert_eq!(state.focus, Target::Choice(index));
+        assert_eq!(state.activate(), [Effect::Save]);
+        assert_eq!(state.preferences.switcher_style, expected);
+        assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+        assert_eq!(state.focus, Target::SwitcherStyle);
+    }
+}
+
+#[test]
 fn app_switcher_shortcuts_are_opt_in_and_save_without_leaving_the_submenu() {
     use crate::state::{APP_SWITCHER_SETTING, Subpage};
     let flags = |prefs: &Preferences| {
@@ -370,6 +475,8 @@ fn app_switcher_shortcuts_are_opt_in_and_save_without_leaving_the_submenu() {
     state.focus = Target::Setting(APP_SWITCHER_SETTING);
     assert!(state.navigate(Direction::Right).is_empty());
     assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    state.navigate(Direction::Down);
     let mut enabled = [false; 3];
     for (i, target) in [
         Target::SwitcherLuma,
@@ -982,10 +1089,11 @@ fn hebrew_app_settings_accept_clicks_and_scrolling_in_the_leftmost_column() {
     state.pointer_focus(Target::Sidebar(crate::state::APPS_SECTION));
     let rows = controls(&state);
     let target = Target::App(state.apps()[2].id.clone());
-    assert_eq!(state.hit_test(&rows, 340., 266.), Some(target));
-    state.wheel_scroll(&rows, Some((1580., 266.)), 0., -1.);
+    let x = SETTINGS_MARGIN + 32.;
+    assert_eq!(state.hit_test(&rows, x, 266.), Some(target));
+    state.wheel_scroll(&rows, Some((1920. - x, 266.)), 0., -1.);
     assert_eq!(state.scroll, 0.);
-    state.wheel_scroll(&rows, Some((340., 266.)), 0., -1.);
+    state.wheel_scroll(&rows, Some((x, 266.)), 0., -1.);
     assert!(state.scroll > 0.);
 }
 
@@ -1007,11 +1115,12 @@ fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
     state.focus = Target::Background(0);
     state.preferences.language = crate::i18n::Language::He;
     let gallery = controls(&state);
+    let x = SETTINGS_MARGIN + 32.;
     assert_eq!(
-        state.hit_test(&gallery, 340., 350.),
+        state.hit_test(&gallery, x, 350.),
         Some(Target::Background(2))
     );
-    state.wheel_scroll(&gallery, Some((340., 350.)), 0., -1.);
+    state.wheel_scroll(&gallery, Some((x, 350.)), 0., -1.);
     assert!(state.scroll > 0.);
     state.scroll = 0.;
     state.preferences.language = crate::i18n::Language::En;
@@ -1388,7 +1497,7 @@ fn input_name_actions_only_highlight_the_focused_row_and_keep_the_saved_mode() {
             .iter()
             .filter_map(|draw| match draw {
                 crate::renderer::Draw::Glass(rect, _, tint)
-                    if rect.x == 640. && rect.w == 1120. && tint[0] > 0.5 =>
+                    if rect.x == SETTINGS_X && rect.w == SETTINGS_WIDTH && tint[0] > 0.5 =>
                 {
                     Some(rect.y)
                 }
@@ -1430,7 +1539,7 @@ fn clock_choices_only_highlight_focus_while_preserving_saved_checkmarks() {
             .iter()
             .filter_map(|draw| match draw {
                 crate::renderer::Draw::Glass(rect, _, tint)
-                    if rect.x == 640. && rect.w == 1120. && tint[0] > 0.5 =>
+                    if rect.x == SETTINGS_X && rect.w == SETTINGS_WIDTH && tint[0] > 0.5 =>
                 {
                     Some(rect.y)
                 }
@@ -1525,14 +1634,17 @@ fn system_version_is_inside_the_update_status_card_without_a_separate_row() {
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Glass(rect, _, color)
-            if rect.x == 640. && rect.y == 164.8 && rect.w == 1120. && rect.h == 220. && color[3] == 0.96
+            if rect.x == SETTINGS_X && rect.y == 164.8 && rect.w == SETTINGS_WIDTH && rect.h == 220. && color[3] == 0.96
     )));
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Text(label, _, style, color, _)
             if label == "Current version: test" && style.size == 20.8 && style.weight == 450 && color[3] == 0.73
     )));
-    assert_eq!(state.hit_test(&system.controls, 900., 200.), None);
+    assert_eq!(
+        state.hit_test(&system.controls, SETTINGS_X + 24., 200.),
+        None
+    );
     state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
     state.direction(Direction::Right, &system.controls);
     assert_eq!(state.focus, Target::CheckUpdates);
@@ -3682,24 +3794,24 @@ fn update_card_keeps_status_surface_and_separate_actions() {
             let rendered = scene(&state);
             let control = rendered.require_control(&target);
             let bell = rendered.require_control(&Target::UpdateNotifications).rect;
+            let card = crate::state::Rect::settings_row(164.8, 220.);
             assert_eq!(
                 (control.rect.x, control.rect.y, control.rect.h),
-                (664., 296.8, 64.)
+                (card.x + 24., card.y + 132., 64.)
             );
             assert_eq!(control.rect.x + control.rect.w + 16., bell.x);
-            assert_eq!(bell.x + bell.w, 1736.);
+            assert_eq!(bell.x + bell.w, card.x + card.w - 24.);
             assert!(bell.w < 320.);
             let replay = rendered.require_control(&Target::WhatsNew).rect;
             let automatic = rendered.require_control(&Target::WhatsNewAutomatic).rect;
-            assert!(replay.y > 164.8 + 220.);
+            assert!(replay.y > card.y + card.h);
             assert!(automatic.y > replay.y + replay.h);
             let surfaces: Vec<_> = rendered
                 .draw
                 .iter()
                 .filter_map(|draw| match draw {
                     Draw::Glass(rect, _, color) | Draw::Shape(rect, _, 0., color)
-                        if crate::state::Rect::new(640., 164.8, 1120., 220.)
-                            .contains(rect.x, rect.y) =>
+                        if card.contains(rect.x, rect.y) =>
                     {
                         Some((rect, color))
                     }
@@ -3715,13 +3827,15 @@ fn update_card_keeps_status_surface_and_separate_actions() {
             assert_eq!(surfaces[0].1[3], 0.96);
             assert_eq!(surfaces[1].0.h, control.rect.h);
             assert_eq!(surfaces[1].1[3], if focused { 1. } else { 0.96 });
-            for (x, y) in [(650., 175.), (1200., 275.), (1750., 375.)] {
+            for (x, y) in [
+                (card.x + 10., card.y + 10.),
+                card.center(),
+                (card.x + card.w - 10., card.y + card.h - 10.),
+            ] {
                 assert_eq!(state.hit_test(&rendered.controls, x, y), None);
             }
-            assert_eq!(
-                state.hit_test(&rendered.controls, 1000., 328.),
-                Some(target)
-            );
+            let (x, y) = control.rect.center();
+            assert_eq!(state.hit_test(&rendered.controls, x, y), Some(target));
         }
     }
 }
@@ -4488,19 +4602,23 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
 }
 
 #[test]
-fn web_switcher_shortcuts_round_trip_and_preserve_omitted_switches() {
-    use crate::web_settings::Settings;
+fn web_switcher_settings_round_trip_and_preserve_omitted_values() {
+    use crate::{model::SwitcherStyle, web_settings::Settings};
     let mut state = ready();
     let mut settings = Settings::of(&state.preferences);
+    assert_eq!(settings.switcher_style, Some(SwitcherStyle::TvOs));
+    settings.switcher_style = Some(SwitcherStyle::CoverFlow);
     settings.switcher_luma = Some(true);
     settings.switcher_network = Some(false);
     settings.switcher_settings = Some(true);
     assert_eq!(state.apply_web_settings(settings.clone()), [Effect::Save]);
     assert_eq!(Settings::of(&state.preferences), settings);
+    settings.switcher_style = None;
     settings.switcher_luma = None;
     settings.switcher_network = Some(true);
     settings.switcher_settings = Some(false);
     assert_eq!(state.apply_web_settings(settings), [Effect::Save]);
+    assert_eq!(state.preferences.switcher_style, SwitcherStyle::CoverFlow);
     assert!(state.preferences.switcher_luma);
     assert!(state.preferences.switcher_network);
     assert!(!state.preferences.switcher_settings);
@@ -5339,7 +5457,9 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
             .iter()
             .any(|draw| matches!(draw, crate::renderer::Draw::Text(t, ..) if t == "…"))
     );
-    assert!(loading.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Glass(rect, ..) if rect.x == 640. && rect.h == 60.)));
+    assert!(loading.draw.iter().any(|draw| matches!(
+        draw, crate::renderer::Draw::Glass(rect, ..) if rect.x == SETTINGS_X && rect.h == 60.
+    )));
     let job = state.buttons.take(false).unwrap();
     state.button_reply(job, Ok(json!({"status":{"installed":false}})));
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));

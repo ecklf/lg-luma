@@ -2646,6 +2646,12 @@ fn save(
             return reload_required(stream, context);
         }
     }
+    if change != Some("switcher_style") {
+        next.switcher_style = current.switcher_style;
+    } else if next.switcher_style.is_none() {
+        drop(shared);
+        return reload_required(stream, context);
+    }
     // A cached page's old boolean default must not pin an automatic clock.
     if change != Some("hour_24") {
         next.hour_24 = current.hour_24;

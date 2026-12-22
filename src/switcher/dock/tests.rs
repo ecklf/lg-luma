@@ -55,13 +55,20 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
         let mut cards = d.covers();
         assert_eq!(cards.last().unwrap().index, focus);
         cards.sort_by_key(|c| c.index);
-        assert_eq!(cards[0].rect.x, 68.);
+        assert!((cards[0].rect.x - 82.).abs() < 0.25);
+        if focus == 2 {
+            let front = cards[focus].rect;
+            assert_eq!(front.center(), (834., 921.));
+            assert!((front.w - 375.48).abs() < 0.001 && (front.h - 211.2075).abs() < 0.001);
+            assert!((cards[0].rect.x - 81.78).abs() < 0.001);
+            assert!((cards[4].rect.x + cards[4].rect.w - 1586.22).abs() < 0.001);
+        }
         for card in &cards {
             let depth = card.index.abs_diff(focus).min(3);
             let r = card.rect;
-            assert_eq!(r.w, [298., 264., 238., 226.][depth]);
-            assert_eq!(r.h, r.w * 9. / 16.);
-            assert_eq!(r.center().1, 975.);
+            assert_eq!(r.w, [298., 264., 238., 226.][depth] * SCALE);
+            assert!((r.h - r.w * 9. / 16.).abs() < 0.001);
+            assert_eq!(r.center().1, 921.);
             let visible = card.exposed();
             if depth != 0 {
                 let nearer = &cards[if card.index < focus {
@@ -71,8 +78,9 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
                 }];
                 let overlap =
                     (r.w + nearer.rect.w) / 2. - (r.center().0 - nearer.rect.center().0).abs();
-                assert_eq!(overlap, [0., 30., 24., 20.][depth]);
-                assert_eq!(r.w - visible.w, overlap + if depth == 1 { 4. } else { 0. });
+                assert!((overlap - [0., 30., 24., 20.][depth] * SCALE).abs() < 0.001);
+                let hidden = [0., 34., 24., 20.][depth] * SCALE;
+                assert!((r.w - visible.w - hidden).abs() < 0.001);
             }
             let mut scene = Scene::new();
             d.paint_card(&mut scene, &assets, card);
@@ -117,7 +125,8 @@ fn animated_focus_stays_in_the_strip_and_clips_before_the_clock_and_shortcuts() 
                     let front = cards.last().unwrap();
                     assert!(front.depth <= 0.5);
                     let r = front.rect;
-                    assert!(r.y - RING > TOP && r.y + r.h + RING < 1080.);
+                    assert!(r.y - RING > 810. && r.y + r.h + RING < 1031.);
+                    assert_eq!(front.opacity(d.strip()), 1.);
                     assert!(d.strip().contains(r.x - RING, MID));
                     assert!(d.strip().contains(r.x + r.w + RING, MID));
                     assert_eq!(d.hit(d.strip().x - 1., MID), None);
@@ -130,6 +139,27 @@ fn animated_focus_stays_in_the_strip_and_clips_before_the_clock_and_shortcuts() 
             }
         }
     }
+}
+
+#[test]
+fn partially_exposed_cards_fade_and_hidden_slivers_are_not_clickable() {
+    let prefs = Preferences::default();
+    let mut d = dock(&prefs, 12);
+    d.focus(2, true);
+    d.animate(1.);
+    assert_eq!(d.hit(STRIP_END - 2., MID), None);
+    assert!(d.covers().iter().all(|c| c.opacity(d.strip()) == 1.));
+
+    d.recents.position = 2.5;
+    let partial = d.covers().into_iter().find(|c| c.index == 5).unwrap();
+    let opacity = partial.opacity(d.strip());
+    assert!(opacity > 0. && opacity < 1.);
+    assert_eq!(d.hit(STRIP_END - 2., MID), Some(5));
+    assert_eq!(d.hit(STRIP_END + 2., MID), None);
+    let draw = d.scene(&assets(), "8:41 PM", "Thu, Oct 22");
+    assert!(draw.iter().any(|cmd| matches!(cmd,
+        Draw::Shadow(r, _, _, color) if r.x == partial.rect.x && color[3] == 0.55 * opacity
+    )));
 }
 
 #[test]
@@ -153,9 +183,9 @@ fn perspective_matches_the_shader_and_the_front_wins_overlapping_hits() {
                 - half / (1. + side.tilt.abs() * half)
                 - front.rect.w / 2.;
             if style == Style::Wings {
-                assert!((6. ..=12.).contains(&(gap - RING)));
+                assert!((6. ..=12.).contains(&(gap / SCALE - RING)));
             } else {
-                assert!((gap + 12.).abs() < 0.5);
+                assert!((gap / SCALE + 12.).abs() < 0.5);
                 let direction = (x - front.rect.center().0).signum();
                 let overlap = front.rect.center().0 + direction * (front.rect.w + gap) / 2.;
                 assert!(side.contains(overlap, y));
@@ -182,8 +212,8 @@ fn hovering_a_neighbour_keeps_the_same_hit_and_card_positions_on_both_rows() {
                 .collect::<Vec<_>>()
         };
         let before = bounds(&d);
-        assert_eq!(d.hit(68. + 269., MID), Some(0));
-        let x = 68. + 349.;
+        assert_eq!(d.hit(82. + 269. * SCALE, MID), Some(0));
+        let x = 82. + 349. * SCALE;
         assert_eq!(d.hit(x, MID), Some(1));
         d.focus(1, false);
         d.animate(1.);
@@ -193,7 +223,7 @@ fn hovering_a_neighbour_keeps_the_same_hit_and_card_positions_on_both_rows() {
         d.animate(0.3);
         let position = d.row().position;
         assert!(position > 0. && position < 1.);
-        assert!((d.covers().iter().find(|c| c.index == 0).unwrap().rect.x - 68.).abs() < 0.001);
+        assert!((d.covers().iter().find(|c| c.index == 0).unwrap().rect.x - 82.).abs() < 0.001);
     }
 }
 
@@ -217,7 +247,7 @@ fn long_input_rows_reveal_the_last_source_without_reusing_the_app_layout() {
             assert!(cards.len() < 10 && cards.iter().all(|c| c.tilt == 0.));
             let r = cards.last().unwrap().rect;
             assert_eq!(d.hit(r.center().0, MID), Some(index));
-            assert!(r.x >= 68. && r.x + r.w + RING < STRIP_END);
+            assert!(r.x >= 81. && r.x + r.w + RING < STRIP_END);
         }
     }
 }
@@ -234,13 +264,13 @@ fn confirmed_removal_lifts_the_card_and_smoothly_closes_the_gap() {
     let cards = d.covers();
     let leaving = cards.last().unwrap();
     assert_eq!(leaving.index, 1);
-    assert!(leaving.rect.y < TOP);
+    assert!(leaving.rect.y + leaving.rect.h < 800.);
     assert!(cards.iter().find(|c| c.index == 2).unwrap().rect.x > start);
     d.animate(0.99);
     let next = d.covers().into_iter().find(|c| c.index == 2).unwrap().rect;
     d.animate(1.);
     assert!((next.x - d.covers().last().unwrap().rect.x).abs() < 0.01);
-    assert_eq!(d.hit(start + 149., MID), Some(1));
+    assert_eq!(d.hit(start + 149. * SCALE, MID), Some(1));
 }
 
 #[test]
@@ -280,12 +310,18 @@ fn inputs_fit_both_lines_and_keep_a_native_status_dot_at_every_depth() {
             let visible = card.exposed();
             let left = icon.x - visible.x;
             let right = visible.x + visible.w - (title.x + title.w - 3.);
-            assert!(left >= 25. && (left - right).abs() < 0.001);
+            assert!(left >= 25. * SCALE && (left - right).abs() < 0.001);
             assert!(assets.width(name, *style) < title.w);
             assert!(assets.width(detail, *port_style) < port.w);
+            assert!(style.size >= 17. * SCALE && port_style.size >= 15. * SCALE);
+            if card.index == 1 && focus == 1 {
+                assert_eq!(icon.h, 47. * SCALE);
+                assert_eq!(style.size, 25. * SCALE);
+                assert_eq!(port_style.size, 20. * SCALE);
+            }
             assert_eq!((dot.w, dot.h), (6., 6.));
             assert_eq!(dot.center().1, port.center().1);
-            assert_eq!(dot.x + 13., port.x);
+            assert_eq!(dot.x + 13. * SCALE, port.x);
             assert_eq!(*color, view::c(view::input_status_color(input), 1.));
             if card.index == 0 {
                 assert!(path.ends_with("input-switch.lvec") && name.starts_with("Living"));
@@ -298,7 +334,7 @@ fn inputs_fit_both_lines_and_keep_a_native_status_dot_at_every_depth() {
 }
 
 #[test]
-fn row_switch_leaves_the_band_and_fitted_clock_fixed_and_hides_shortcuts() {
+fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed_and_hides_shortcuts() {
     let prefs = Preferences {
         switcher_luma: true,
         switcher_network: true,
@@ -310,39 +346,38 @@ fn row_switch_leaves_the_band_and_fitted_clock_fixed_and_hides_shortcuts() {
     d.style = Style::Wings;
     let render = |d: &Dock<'_>| d.scene(&assets, "11:59:59 PM", "quinta-feira, 22 de outubro");
     let apps = render(&d);
-    assert!(matches!(
-        apps[1],
-        Draw::RoundedGradient(
-            Rect {
-                x: 0.,
-                y: 870.,
-                w: 1920.,
-                h: 210.
-            },
-            ..
-        )
-    ));
+    for (i, y, strength) in [(0, 670., 0.83), (1, 706., 0.52)] {
+        let Draw::RoundedGradient(r, 0., start, end) = apps[i] else {
+            panic!("missing shelf gradient")
+        };
+        assert_eq!((r.x, r.y, r.w, r.y + r.h), (0., y, 1920., 1080.));
+        assert_eq!(start, [0.022, 0.032, 0.056, 0.]);
+        assert_eq!(end, [0.022, 0.032, 0.056, strength]);
+    }
     assert!(apps.iter().any(|cmd| matches!(cmd,
         Draw::Clip(Some(r)) if r.x > d.divider() && r.x + r.w == STRIP_END
     )));
     assert!(matches!(apps[apps.len() - 3], Draw::Clip(None)));
     let clock = |scene: &[Draw]| fingerprint(&scene[scene.len() - 2..]);
-    for draw in &apps[apps.len() - 2..] {
+    for (draw, dy) in apps[apps.len() - 2..].iter().zip([-17., 23.]) {
         let Draw::Text(label, r, style, ..) = draw else {
             panic!("missing clock")
         };
-        assert!(style.align_right && r.x > STRIP_END && r.x + r.w == 1853.);
+        assert!(style.align_right && r.x > STRIP_END && r.x + r.w == 1846.);
+        assert_eq!(r.w, 196. * 1.13);
+        assert!((r.center().1 - (921. + dy * 1.13)).abs() < 0.001);
         assert!(assets.width(label, *style) <= r.w);
     }
     d.set_inputs(Ok(demo_inventory().inputs));
     for t in [0., 0.5, 1.] {
         d.row_progress = t;
         let inputs = render(&d);
-        assert_eq!(fingerprint(&apps[..3]), fingerprint(&inputs[..3]));
+        assert_eq!(fingerprint(&apps[..2]), fingerprint(&inputs[..2]));
         assert_eq!(clock(&apps), clock(&inputs));
         assert!(!inputs.iter().any(|cmd| matches!(cmd, Draw::Perspective(_))));
         let front = d.covers().pop().unwrap().rect;
-        assert_eq!((front.x, front.w, front.h), (68., 298., 167.625));
+        assert!((front.x - 82.).abs() < 0.001);
+        assert_eq!((front.w, front.h), (298. * SCALE, 167.625 * SCALE));
         assert_eq!(d.hit(front.center().0, front.center().1), Some(0));
     }
     assert!(d.close_picker());

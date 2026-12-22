@@ -76,13 +76,13 @@ fn upload_sits_left_of_rotation_and_both_remain_fixed_in_every_language() {
             .find(|c| c.target == Target::UploadWallpaper)
             .unwrap()
             .rect;
-        assert!(cycle.x >= 640.);
+        assert_eq!(cycle.x + cycle.w, SETTINGS_RIGHT);
         let gradient = before
             .iter()
             .find(|c| c.target == Target::WallpaperGradient)
             .unwrap()
             .rect;
-        assert!(upload.x >= 640., "{}: {}", language.code(), upload.x);
+        assert!(upload.x >= SETTINGS_X, "{}: {}", language.code(), upload.x);
         assert_eq!(upload.x + upload.w + 20., gradient.x);
         assert_eq!(gradient.x + gradient.w + 20., cycle.x);
         assert_eq!(gradient.w, cycle.w);
@@ -521,7 +521,12 @@ fn gallery_scrolls_behind_fixed_controls_without_clipping_or_fades() {
     state.section = 1;
     state.set_wallpapers((1..=16).map(custom).collect());
     let before = controls(&state);
-    state.wheel_scroll(&before, Some((1000., 600.)), 0., -3.);
+    state.wheel_scroll(
+        &before,
+        Some(state.backgrounds_viewport().center()),
+        0.,
+        -3.,
+    );
     assert!(state.scroll > 0.);
     let scrolled = scene(&state);
     for target in [
@@ -573,7 +578,8 @@ fn gallery_scrolls_behind_fixed_controls_without_clipping_or_fades() {
         assert!(fixed > last_card, "{key} must be drawn above the gallery");
     }
     let scroll = state.scroll;
-    state.wheel_scroll(&scrolled.controls, Some((300., 300.)), 0., -3.);
+    let sidebar = scrolled.require_control(&Target::Sidebar(1));
+    state.wheel_scroll(&scrolled.controls, Some(sidebar.rect.center()), 0., -3.);
     assert_eq!(state.scroll, scroll);
 }
 
@@ -583,24 +589,16 @@ fn scrolled_backgrounds_cannot_capture_upload_or_sidebar_pointer_hits() {
     state.open(2);
     state.section = 1;
     state.scroll = 150.;
-    let gallery = controls(&state);
-    let upload = gallery
-        .iter()
-        .find(|c| c.target == Target::UploadWallpaper)
-        .unwrap()
-        .rect;
-    let (x, y) = upload.center();
+    let gallery = scene(&state);
+    let upload = gallery.require_control(&Target::UploadWallpaper).rect;
+    let sidebar = gallery.require_control(&Target::Sidebar(1)).rect;
+    let card = gallery.require_control(&Target::Background(0)).rect;
+    let hit = |(x, y)| state.hit_test(&gallery.controls, x, y);
+    assert_eq!(hit(upload.center()), Some(Target::UploadWallpaper));
+    assert_eq!(hit((card.center().0, upload.center().1)), None);
+    assert_eq!(hit(sidebar.center()), Some(Target::Sidebar(1)));
     assert_eq!(
-        state.hit_test(&gallery, x, y),
-        Some(Target::UploadWallpaper)
-    );
-    assert_eq!(state.hit_test(&gallery, 1000., 200.), None);
-    assert_eq!(
-        state.hit_test(&gallery, 300., 532.),
-        Some(Target::Sidebar(1))
-    );
-    assert_eq!(
-        state.hit_test(&gallery, 900., 260.),
+        hit((card.center().0, state.backgrounds_viewport().y + 1.)),
         Some(Target::Background(0))
     );
 }

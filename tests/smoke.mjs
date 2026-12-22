@@ -168,17 +168,17 @@ try {
   // #350: preserve bright glass and verify actual dark glyphs, not just scene colors.
   await fs.writeFile(preferences, JSON.stringify({ language: 'it' }));
   for (const [name, script, label, environment] of [
-    ['settings-focus', 'settings', { left: 184, top: 188, width: 330, height: 25 }, {}],
+    ['settings-focus', 'settings', { left: 108, top: 188, width: 330, height: 25 }, {}],
     [
       'settings-focus-gles',
       'settings',
-      { left: 184, top: 188, width: 330, height: 25 },
+      { left: 108, top: 188, width: 330, height: 25 },
       { LUMA_GLES: '1' },
     ],
     [
       'settings-row-focus-fallback',
       'settings,right',
-      { left: 704, top: 186, width: 300, height: 32 },
+      { left: 780, top: 186, width: 300, height: 32 },
       { LUMA_GLASS: '0' },
     ],
     [
@@ -202,7 +202,7 @@ try {
     [
       'wallpaper-action-focus-gles',
       `${backgroundsPage},enter`,
-      { left: 1072, top: 292, width: 350, height: 28 },
+      { left: 1148, top: 292, width: 350, height: 28 },
       { LUMA_GLES: '1' },
     ],
   ]) {
@@ -328,13 +328,18 @@ try {
     const image = sharp(file);
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
-    const cards = await area(48, 870, 1560, 210);
+    // Outside the cards, the transparent picture should fade gradually to the bottom.
+    const fade = await area(12, 660, 1, 420);
+    const alpha = (y) => fade[(y - 660) * 4 + 3];
+    assert.equal(alpha(660), 0);
+    assert.ok(alpha(750) > 0 && alpha(750) < alpha(900) && alpha(900) < alpha(1070));
+    const cards = await area(58, 800, 1552, 240);
     assert.ok(
       cards.some((v, i) => i % 4 === 0 && v > 200),
       `${name}: missing cards`,
     );
-    const clock = await area(1677, 927, 176, 50);
-    const date = await area(1677, 978, 176, 42);
+    const clock = await area(1624, 872, 222, 52);
+    const date = await area(1624, 925, 222, 46);
     for (const line of [clock, date]) {
       assert.ok(
         line.some((v, i) => i % 4 === 0 && v > 140),
@@ -343,8 +348,20 @@ try {
     }
     return { cards, clock, date };
   };
-  const recents = await switcher('apps', {});
+  const recents = await switcher('apps', { PROBE_FOCUS: '2' });
+  const animation = await scenario(
+    'switcher-animation',
+    'settings,right,down,down,down,down,down,enter,enter,down,down,enter',
+  );
+  assert.equal(animation.subpage, 'AppSwitcher');
+  assert.equal(animation.focus, 'SwitcherStyle');
+  assert.equal(animation.preferences.switcher_style, 'cover_flow');
+  assert.ok(animation.ui_text.includes('Cover Flow'));
+  // A new switcher process must use the saved choice, not just the settings label.
+  const coverFlow = await switcher('cover-flow', { PROBE_FOCUS: '2' });
+  assert.ok(!recents.cards.equals(coverFlow.cards));
   const sourceRow = await switcher('inputs', { PROBE_INPUTS: '1', PROBE_FOCUS: '1' });
+  await fs.writeFile(preferences, originalPreferences);
   assert.deepEqual(recents.clock, sourceRow.clock);
   assert.deepEqual(recents.date, sourceRow.date);
   assert.ok(!recents.cards.equals(sourceRow.cards));

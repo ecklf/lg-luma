@@ -1,4 +1,4 @@
-use super::{Assets, Cover, Dock, Draw, Rect, TextStyle, WHITE, icon, line, view};
+use super::{Assets, Cover, Dock, Draw, Rect, SCALE, TextStyle, WHITE, icon, line, view};
 use crate::model::Input;
 
 impl Dock<'_> {
@@ -38,26 +38,28 @@ impl Dock<'_> {
         // Content follows the animated slot, not pointer selection. Even long
         // renamed devices keep a readable icon and a gutter on both sides.
         let focus = (1. - card.depth).max(0.);
-        let padding = 26. + 10. * focus;
-        let gap = 11. + 6. * focus;
-        let mut height = 34. + 13. * focus;
+        let padding = (26. + 10. * focus) * SCALE;
+        let gap = (11. + 6. * focus) * SCALE;
+        let mut height = (34. + 13. * focus) * SCALE;
         if matches!(kind, "switch" | "switch2") {
             height *= 1.35;
         }
         let available = visible.w - 2. * padding - gap;
-        let title_style = |size| TextStyle::new(size).weight(600).tracking(-0.024);
+        let title_style = |size| TextStyle::new(size * SCALE).weight(600).tracking(-0.024);
         let title_min = assets.width(title, title_style(17.)).ceil() + 2.;
-        let icon_width = (height * aspect).min((available - title_min).max(33.));
+        let icon_width = (height * aspect).min((available - title_min).max(33. * SCALE));
         let width = available - icon_width;
-        let (label, style) = assets.fit_line(title, title_style(21. + 4. * focus), width, 17.);
-        const DOT_SLOT: f32 = 13.;
+        let (label, style) =
+            assets.fit_line(title, title_style(21. + 4. * focus), width, 17. * SCALE);
+        // The slot follows the typography, but the status light stays six pixels.
+        const DOT_SLOT: f32 = 13. * SCALE;
         let (port, port_style) = assets.fit_line(
             port,
-            TextStyle::new(17. + 3. * focus)
+            TextStyle::new((17. + 3. * focus) * SCALE)
                 .weight(500)
                 .tracking(-0.015),
             width - DOT_SLOT,
-            15.,
+            15. * SCALE,
         );
 
         let text_width = assets
@@ -72,14 +74,14 @@ impl Dock<'_> {
             WHITE,
         ));
         let tx = x + icon_width + gap;
-        let port_y = cy + 13. + 2. * focus;
+        let port_y = cy + (13. + 2. * focus) * SCALE;
         // The renderer needs a few spare pixels against wrap. They aren't ink,
         // so exclude them above when centering the entire icon/label group.
         draw.push(line(
             label,
             style,
             tx,
-            cy - 11. - 2. * focus,
+            cy - (11. + 2. * focus) * SCALE,
             text_width + 3.,
             1.,
         ));

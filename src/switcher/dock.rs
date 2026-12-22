@@ -14,14 +14,17 @@ mod tests;
 
 const WHITE: Color = [1.; 4];
 const INK: Color = [0.06, 0.08, 0.11, 1.];
-const BAND_HEIGHT: f32 = 210.;
-const FALLOFF: f32 = 120.;
-const TOP: f32 = 1080. - BAND_HEIGHT;
-const MID: f32 = (TOP + 1080.) / 2.;
-const STRIP_END: f32 = 1665.;
+const SCALE: f32 = 1.26;
+const MID: f32 = 1080. - 159.;
 const FRONT: f32 = 298.;
 const RING: f32 = 4.;
-const GUTTER: f32 = 23.;
+// The shelf centres a full stack at x=834. Short rows start at x=82,
+// with space on both edges for the card shadow before the clock/shortcuts.
+const STRIP_START: f32 = 58.;
+const STRIP_END: f32 = 1610.;
+const GUTTER: f32 = 24.;
+const CLOCK_SCALE: f32 = 1.13;
+const CLOCK_WIDTH: f32 = 196. * CLOCK_SCALE;
 
 struct Cover {
     index: usize,
@@ -40,6 +43,18 @@ impl Cover {
             self.rect.w - self.covered.abs(),
             self.rect.h,
         )
+    }
+
+    // Fade clipped cards as a unit. A fully exposed face, including a tilted
+    // one, keeps the original artwork and avoids any extra rendering work.
+    fn opacity(&self, strip: Rect) -> f32 {
+        let r = self.exposed();
+        let cx = self.rect.center().0;
+        let project = |x: f32| cx + (x - cx) / (1. + (x - cx) * self.tilt);
+        let (left, right) = (project(r.x), project(r.x + r.w));
+        let visible = right.min(strip.x + strip.w) - left.max(strip.x);
+        let t = (visible / (right - left)).clamp(0., 1.);
+        t * t * (3. - 2. * t)
     }
 
     fn contains(&self, x: f32, y: f32) -> bool {
@@ -75,11 +90,11 @@ fn line(label: String, style: TextStyle, x: f32, cy: f32, width: f32, alpha: f32
 }
 
 impl Dock<'_> {
-    fn band_mid(&self) -> f32 {
-        MID + 70. * (1. - self.reveal)
+    fn shelf_mid(&self) -> f32 {
+        MID + 70. * SCALE * (1. - self.reveal)
     }
 
-    // Only the incoming row moves. The band and both clock lines stay put.
+    // Only the incoming row moves. The backdrop and both clock lines stay put.
     fn row_delta(&self) -> f32 {
         if self.inputs().is_some() {
             1. - self.row_progress
@@ -89,26 +104,27 @@ impl Dock<'_> {
     }
 
     fn row_mid(&self) -> f32 {
-        self.band_mid() + 20. * self.row_delta()
+        self.shelf_mid() + 20. * SCALE * self.row_delta()
     }
 
     fn shortcut(&self, index: usize) -> Rect {
-        Rect::new(59. + index as f32 * 87., self.row_mid() - 37., 74., 74.)
+        let size = 74. * SCALE;
+        let x = (59. + index as f32 * 87.) * SCALE;
+        Rect::new(x, self.row_mid() - size / 2., size, size)
     }
 
     fn divider(&self) -> f32 {
-        81. + 87. * self.shortcuts().len() as f32
+        (81. + 87. * self.shortcuts().len() as f32) * SCALE
     }
 
     fn strip(&self) -> Rect {
-        let first = if self.shortcuts().is_empty() {
-            68.
-        } else {
-            self.divider() + 39.
-        };
         // Leave the top open for the upward dismissal, but never draw over
         // shortcuts or the clock, even on very long rows.
-        let left = first - GUTTER;
+        let left = if self.shortcuts().is_empty() {
+            STRIP_START
+        } else {
+            self.divider() + 39. * SCALE - GUTTER
+        };
         Rect::new(left, 0., STRIP_END - left, 1080.)
     }
 
@@ -142,8 +158,8 @@ impl Dock<'_> {
             {
                 card.rect.y -= 1100. * t * t;
             }
-            // Allow for both the projected edge and its shadow.
-            if card.rect.x + card.rect.w > strip.x - 48. && card.rect.x < STRIP_END + 48. {
+            // Omit near-invisible slivers from both drawing and pointer hits.
+            if card.opacity(strip) > 0.03 {
                 cards.push(card);
             }
         }
@@ -229,7 +245,7 @@ impl Dock<'_> {
         let mid = self.row_mid();
         if !self.shortcuts().is_empty() {
             draw.push(Draw::Shape(
-                Rect::new(self.divider(), mid - 41., 1., 82.),
+                Rect::new(self.divider(), mid - 41. * SCALE, SCALE, 82. * SCALE),
                 0.,
                 0.,
                 [1., 1., 1., 0.24],
@@ -250,22 +266,27 @@ impl Dock<'_> {
             draw.push(icon(
                 assets,
                 name,
-                r.inset(if name == "luma-mono" { 11. } else { 20. }),
+                r.inset(SCALE * if name == "luma-mono" { 11. } else { 20. }),
                 if selected { INK } else { WHITE },
             ));
         }
         let strip = self.strip();
         draw.push(Draw::Clip(Some(strip)));
         for card in self.covers() {
+            let start = scene.draw.len();
             self.paint_card(scene, assets, &card);
+            let opacity = card.opacity(strip);
+            if opacity < 1. {
+                scene.fade(start, opacity, 1.);
+            }
         }
         if !self.row().status.is_empty() {
             let width = strip.w - 2. * GUTTER;
             let (label, style) = assets.fit_line(
                 self.row().status,
-                TextStyle::new(25.).weight(500).tracking(-0.02),
+                TextStyle::new(25. * SCALE).weight(500).tracking(-0.02),
                 width,
-                19.,
+                19. * SCALE,
             );
             scene
                 .draw
@@ -276,48 +297,45 @@ impl Dock<'_> {
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
         let mut scene = Scene::new();
-        let mid = self.band_mid();
-        let top = TOP + (mid - MID);
-        // The TV owns the picture behind us. A transparent falloff keeps it
-        // visible without sampling or copying the underlying application's frame.
-        scene.draw.push(Draw::RoundedGradient(
-            Rect::new(0., top - FALLOFF, 1920., BAND_HEIGHT + FALLOFF),
-            0.,
-            [0.025, 0.035, 0.055, 0.],
-            [0.025, 0.035, 0.055, 0.94],
-        ));
-        scene.draw.push(Draw::RoundedGradient(
-            Rect::new(0., top, 1920., BAND_HEIGHT),
-            0.,
-            [0.095, 0.115, 0.145, 0.74],
-            [0.05, 0.06, 0.08, 0.95],
-        ));
-        scene.draw.push(Draw::Shape(
-            Rect::new(0., top, 1920., 1.),
-            0.,
-            0.,
-            [1., 1., 1., 0.14],
-        ));
+        let mid = self.shelf_mid();
+        // Two soft falloffs keep the TV picture visible above the shelf without
+        // sampling the underlying frame or introducing a horizontal seam.
+        for (height, strength) in [(410., 0.83), (374., 0.52)] {
+            scene.draw.push(Draw::RoundedGradient(
+                Rect::new(0., 1080. - height, 1920., height),
+                0.,
+                [0.022, 0.032, 0.056, 0.],
+                [0.022, 0.032, 0.056, strength],
+            ));
+        }
         let start = scene.draw.len();
         self.paint_row(&mut scene, assets);
         if self.row_delta() != 0. {
             scene.fade(start, 1. - self.row_delta().abs(), 1.);
         }
-        for (value, cy, size, weight, alpha) in [
-            (clock, mid - 17., 38., 550, 0.98),
-            (date, mid + 23., 24., 500, 0.75),
-        ] {
-            let x = STRIP_END + 12.;
-            let width = 1853. - x;
+        for (value, dy, size, weight, alpha) in
+            [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
+        {
             let (label, style) = assets.fit_line(
                 value,
-                TextStyle::new(size).weight(weight).tracking(-0.025).right(),
-                width,
+                TextStyle::new(size * CLOCK_SCALE)
+                    .weight(weight)
+                    .tracking(-0.025)
+                    .right(),
+                CLOCK_WIDTH,
                 18.,
             );
-            scene.draw.push(line(label, style, x, cy, width, alpha));
+            scene.draw.push(line(
+                label,
+                style,
+                1846. - CLOCK_WIDTH,
+                mid + dy * CLOCK_SCALE,
+                CLOCK_WIDTH,
+                alpha,
+            ));
         }
         if let Some(message) = self.launch_status {
+            let top = mid - FRONT * SCALE * 9. / 32. - RING;
             launch_message(&mut scene.draw, assets, message, top);
         }
         if self.reveal < 1. {
@@ -330,24 +348,25 @@ impl Dock<'_> {
 fn launch_message(draw: &mut Vec<Draw>, assets: &Assets, message: &str, top: f32) {
     let (label, style) = assets.fit_line(
         message,
-        TextStyle::new(24.).weight(550).tracking(-0.02),
-        720.,
-        19.,
+        TextStyle::new(24. * SCALE).weight(550).tracking(-0.02),
+        720. * SCALE,
+        19. * SCALE,
     );
-    let width = (assets.width(&label, style).ceil() + 56.).max(260.);
-    let r = Rect::new(960. - width / 2., top - 80., width, 58.);
+    let width = (assets.width(&label, style).ceil() + 56. * SCALE).max(260. * SCALE);
+    let r = Rect::new(960. - width / 2., top - 80. * SCALE, width, 58. * SCALE);
+    let radius = r.h / 2.;
     draw.push(Draw::Shadow(
         Rect::new(r.x, r.y + 10., r.w, r.h),
-        29.,
+        radius,
         32.,
         [0., 0., 0., 0.38],
     ));
     draw.push(Draw::RoundedGradient(
         r,
-        29.,
+        radius,
         [0.19, 0.22, 0.26, 0.96],
         [0.075, 0.085, 0.11, 0.98],
     ));
-    draw.push(Draw::Shape(r, 29., 1.5, [1., 1., 1., 0.18]));
-    draw.push(Draw::Text(label, r.inset(14.), style, WHITE, true));
+    draw.push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.18]));
+    draw.push(Draw::Text(label, r.inset(14. * SCALE), style, WHITE, true));
 }
