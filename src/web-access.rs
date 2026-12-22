@@ -1808,6 +1808,8 @@ fn edit_lua(
                 &serde_json::json!({
                     "clock": include_str!("../skills/luma-widget/examples/clock.lua"),
                     "outlook": include_str!("../skills/luma-widget/examples/adaptive-weather.lua"),
+                    "timeline": include_str!("../skills/luma-widget/examples/weather-timeline.lua"),
+                    "timelineSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/weather-timeline.json")).unwrap(),
                     "icons": luma_widget_runtime::ICONS,
                     "forecast": include_str!("../skills/luma-widget/examples/forecast.lua"),
                     "watchlist": include_str!("../skills/luma-widget/examples/watchlist.lua"),

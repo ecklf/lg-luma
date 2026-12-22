@@ -19,6 +19,8 @@ below; resolve links relative to this file.
    Adapt it to the request. Keep the manifest constant. Offer `sizes` and
    typed `settings` when useful. [Adaptive weather](examples/adaptive-weather.lua)
    shows three footprints, native forecast data and user-selectable options.
+   [Weather forecast](examples/weather-timeline.lua) and its [sample](examples/weather-timeline.json)
+   show aligned hourly chart bands and a six-day outlook.
    For controls, start with [lights](examples/lights.lua) and its [sample](examples/lights.json).
    For a browsable queue, try [media](examples/media.lua) and its [sample](examples/media.json).
    For bounded local history, see [visitors](examples/visitors.lua) and its [sample](examples/visitors.json).

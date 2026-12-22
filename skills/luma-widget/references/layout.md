@@ -21,6 +21,16 @@ Normalize a flat series explicitly instead of dividing by zero.
 progress are full lines. Use a horizontal row for up to six text, icon or spacer
 items. Rows cannot contain other rows.
 
+Use `ui.row {equal=true, gap=6, ...}` to center up to 12 single-line labels,
+icons, spacers or chart bands in equal-width columns. Repeat the same item count,
+left and right insets and gap to align multiple rows. Do not combine `equal` with `fit`,
+`wrap`, badges or images. In an equal row, `ui.band {height=60, upper=0.4,
+lower=0.2, point=0.7}` draws an amber fill from the top, a blue fill from the
+bottom and a dot measured from the bottom. All three fractions are optional
+and must be in 0–1. `color` tints the dot and optional `highlight=true` outline.
+`footer` extends the tile backdrop by 0–280 pixels below the plot, behind later
+rows. See [Weather forecast](../examples/weather-timeline.lua).
+
 ```lua
 return ui.column {
     ui.row {gap=8, ui.icon("market-up", {color=ctx.theme.success}),
@@ -41,7 +51,7 @@ return ui.column {
 - `ui.weatherIcon(name, {size=32, icons="kuankuan"})` accepts `sun`, `moon`,
   `partly-cloudy`, `partly-cloudy-night`, `cloud`, `fog`, `drizzle`, `rain`,
   `snow`, `storm`. Sets: `kuankuan`, `lucide`, `kickstand`, `breezy`.
-- Row options: `left`, `top`, `gap` (default 8), `fit=true` to shrink text
+- Row options: `left` and `right` insets, `top`, `gap` (default 8), `fit=true` to shrink text
   together, `center=true` to center a stack vertically. One cell measures
   272×128 logical pixels, with 24-pixel gutters. Up to six explicit `top`
   rows can share a card. Check that they fit the chosen footprint.
@@ -67,7 +77,7 @@ layout. Luma manages focus, Back, pointer input and stale/action feedback.
 
 ## Composing layouts
 
-Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to six
+Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to seven
 items in row-major order. Columns default to the number of items. Use
 `ui.column {...}` in a cell for equal-height rows. `ui.stack {...}` draws
 layers in order in the same space. Children are clipped to their cells.

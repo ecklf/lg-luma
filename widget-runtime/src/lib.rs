@@ -6,7 +6,7 @@ mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
 pub use feed::{Action, Method, fetch, validate_url};
-pub use layout::{ICONS, Row, Span};
+pub use layout::{Band, ICONS, Row, Span};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
 use mlua::{
@@ -347,7 +347,7 @@ impl Program {
         ctx.set("data", self.lua.to_value(data)?)?;
         let card: Table = self.render.call(ctx)?;
         let state = memory::parse(&card)?;
-        let lines = parse_lines(card, 0, &mut 32)?;
+        let lines = parse_lines(card, 0, &mut 32, 6)?;
         if lines.iter().any(|line| matches!(line, Line::Item(_)))
             && lines
                 .iter()
@@ -370,9 +370,14 @@ impl Program {
     }
 }
 
-fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Vec<Line>> {
+fn parse_lines(
+    card: Table,
+    depth: usize,
+    budget: &mut usize,
+    limit: usize,
+) -> mlua::Result<Vec<Line>> {
     let len = card.raw_len();
-    if !(1..=6).contains(&len) || depth > 3 || len > *budget {
+    if !(1..=limit).contains(&len) || depth > 3 || len > *budget {
         return Err(invalid("Layout exceeds depth, item or line budget"));
     }
     *budget -= len;
@@ -415,7 +420,9 @@ fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Ve
             "row" => Line::Row(Row::parse(row.raw_get(2)?)?),
             "divider" => Line::Divider(layout::color(&row.raw_get(2)?)?),
             kind @ ("grid" | "stack" | "column") => {
-                let items = parse_lines(row.raw_get(2)?, depth + 1, budget)?;
+                // A week fits in one grid. Cards, stacks and columns retain the six-line limit.
+                let limit = if kind == "grid" { 7 } else { 6 };
+                let items = parse_lines(row.raw_get(2)?, depth + 1, budget, limit)?;
                 let columns = if kind == "grid" {
                     row.raw_get::<Option<usize>>("columns")?
                         .unwrap_or(items.len())
@@ -425,7 +432,7 @@ fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Ve
                 let gap = row
                     .raw_get::<Option<f32>>("gap")?
                     .unwrap_or(if kind == "grid" { 8. } else { 0. });
-                if !(1..=6).contains(&columns) || !(0.0..=48.).contains(&gap) {
+                if !(1..=limit).contains(&columns) || !(0.0..=48.).contains(&gap) {
                     return Err(invalid("Invalid columns or gap"));
                 }
                 Line::Layout {

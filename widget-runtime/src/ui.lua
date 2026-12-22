@@ -7,10 +7,10 @@ local function normalize(line)
         or kind == "badge" or kind == "image" then return row {line} end
     return line
 end
-local function column(rows)
+local function column(rows, grid)
     local result = {state=rows.state}
     for i, line in ipairs(rows) do
-        if i > 6 then error("Too many rows") end
+        if i > (grid and 7 or 6) then error("Too many rows") end
         result[i] = normalize(line)
     end
     return result
@@ -18,10 +18,11 @@ end
 return {
     card = column, column = column, row = row,
     item = function(label, options) return {"item", tostring(label), options} end,
-    grid = function(items) return {"grid", column(items), columns=items.columns, gap=items.gap} end,
+    grid = function(items) return {"grid", column(items, true), columns=items.columns, gap=items.gap} end,
     stack = function(items) return {"stack", column(items)} end,
     divider = function(options) return {"divider", options or {}} end,
     badge = function(value, options) return {"badge", tostring(value), options} end,
+    band = function(options) return {"band", "band", options} end,
     image = function(name, options) return {"image", name, options} end,
     lineChart = function(values, options) return {"sparkline", values, options} end,
     spacer = function(width) return {"spacer", width} end,

@@ -2605,6 +2605,18 @@ function luaPreview(result) {
     if (color?.startsWith('#')) element.style.color = color;
     else if (color) element.className += ` lua-${color}`;
   };
+  const weather = {
+    sun: '☀️',
+    moon: '🌙',
+    'partly-cloudy': '⛅',
+    'partly-cloudy-night': '☁️',
+    cloud: '☁️',
+    rain: '🌧️',
+    drizzle: '🌦️',
+    snow: '🌨️',
+    storm: '⛈️',
+    fog: '🌫️',
+  };
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
   card.append(create('small', 'hint', `${name} · ${width} × ${height}`));
@@ -2635,10 +2647,39 @@ function luaPreview(result) {
       if (action) line.append(create('code', 'lua-item-badge', action));
       parent.append(line);
     } else if (row.row) {
-      const line = create('div', 'lua-line');
+      const line = create('div', row.row.equal ? 'lua-columns' : 'lua-line');
+      const { left, right, gap } = row.row;
+      if (left) line.style.paddingInlineStart = `${left}px`;
+      if (right) line.style.paddingInlineEnd = `${right}px`;
+      if (gap != null) line.style.gap = `${gap}px`;
       for (const item of row.row.items) {
+        if (item.band) {
+          const band = create('span', item.band.highlight ? 'lua-band lua-highlight' : 'lua-band');
+          tint(band, item.color);
+          const { upper, lower, point } = item.band;
+          const top = create('span', 'lua-upper');
+          const bottom = create('span', 'lua-lower');
+          top.style.height = `${upper * 100}%`;
+          bottom.style.height = `${lower * 100}%`;
+          band.append(top, bottom);
+          if (point !== null) {
+            const dot = create('span', 'lua-dot');
+            dot.style.bottom = `${point * 100}%`;
+            band.append(dot);
+          }
+          line.append(band);
+          continue;
+        }
         const label = item.kind === 'spacer' ? '' : item.value;
-        const value = create('span', `lua-item-${item.kind}`, label);
+        const value = create(
+          'span',
+          `lua-item-${item.kind}`,
+          item.kind === 'weather' ? weather[label] : label,
+        );
+        if (item.kind === 'weather') {
+          value.setAttribute('role', 'img');
+          value.setAttribute('aria-label', label);
+        }
         tint(value, item.color);
         value.style.fontSize = `${Math.min(40, item.size)}px`;
         value.style.fontWeight = String(item.weight);
@@ -2895,6 +2936,7 @@ function luaEditor() {
   if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
+      ['timeline', `${l.weatherForecast} · 4×2 / 2×2`, JSON.stringify(examples.timelineSample)],
       [
         'outlook',
         `${l.weather} · 1×1 / 2×1 / 2×2`,

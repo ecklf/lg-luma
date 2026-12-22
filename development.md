@@ -292,6 +292,14 @@ Lua on SDL. The paired editor inspects source on its HTTP worker. Widget revisio
 invalidate stale edits and renders. The native weather worker requests bounded
 forecast intervals only for active subscribers to that location. Extended fields
 stay in memory while the regular Celsius reading retains its existing disk cache.
+The paired editor's [Weather forecast](WIDGETS.md#weather-forecast) template uses
+`forecast=true` to receive up to 24 local hours and seven calendar days. It displays
+six days at 4×2 or three at 2×2, each centered under two hourly tiles. The provider
+validates timestamps, maps condition icons and supplies numeric weekdays independently
+of the TV clock. `ui.row {equal=true, ...}` aligns the chart, readings, icons and times.
+Run `pnpm screenshots --weather-forecast` to capture both sizes with the same offline
+sample served over loopback by the screenshot tool.
+
 The widget worker decodes owner-configured images and shares thumbnails with
 the renderer for upload. `widget-runtime/build.rs` derives allowed icon names
 from the SVG source directory.
@@ -493,7 +501,8 @@ Invalid positions are red and cannot be committed. Removing a widget frees its c
 its settings. Adding is atomic: browsing/cancelling placement does not install or save a widget.
 The legacy `show_greeting` and `show_weather` fields now store whether each widget is installed;
 old hidden widgets start removed. Configuration menus have no widget visibility or position rows.
-`show_date` optionally hides the combined Greeting's date line. Removed Weather never requests forecasts.
+`show_date` optionally hides the combined Greeting's date line. Removed Weather only requests forecasts
+when an enabled Lua widget still subscribes to that location.
 Greeting settings contain the date toggle, format picker, Name and Clear name actions,
 with no separate Date widget or position.
 The date uses 18.4px/600/+0.12 tracking at 72% opacity; Greeting uses
