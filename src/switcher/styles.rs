@@ -3,8 +3,8 @@ use sdl2::keyboard::Keycode;
 
 pub(crate) use crate::model::SwitcherStyle as Style;
 
-// One side of a symmetric stack. Interpolate the same quantities for the cards
-// and the scroll limits, so the first card stays put as the next one grows.
+// One side of a symmetric stack. Use the same interpolated geometry for
+// rendering, centering the stack and calculating its scroll limits.
 struct Slot {
     width: f32,
     height: f32,

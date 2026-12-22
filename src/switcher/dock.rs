@@ -18,11 +18,12 @@ const SCALE: f32 = 1.26;
 const MID: f32 = 1080. - 159.;
 const FRONT: f32 = 298.;
 const RING: f32 = 4.;
-// The shelf centres a full stack at x=834. Short rows start at x=82,
-// with space on both edges for the card shadow before the clock/shortcuts.
+// Keep the available shelf centred at x=834 regardless of the clock text.
+// Optional shortcuts move only its left boundary.
 const STRIP_START: f32 = 58.;
 const STRIP_END: f32 = 1610.;
-const GUTTER: f32 = 24.;
+// Leave room for the 22px shadow without forcing a five-card row to scroll.
+const GUTTER: f32 = 23.;
 const CLOCK_SCALE: f32 = 1.13;
 const CLOCK_WIDTH: f32 = 196. * CLOCK_SCALE;
 
@@ -137,11 +138,16 @@ impl Dock<'_> {
         let closing = self.dismissal.map(|_| row.selected - shortcuts);
         let shift = self.dismissal.map_or(0., |t| 1. - (1. - t).powi(3));
         let remaining = (count.saturating_sub(1) as f32 - shift - row.position).max(0.);
-        // Short rows keep their left edge. Scroll under a central focus only
-        // while there are enough cards on both sides to fill the strip.
+        // Positions of the focus if the projected stack were flush left or right.
         let left = strip.x + GUTTER + style.extent(row.position);
         let right = STRIP_END - GUTTER - style.extent(remaining);
-        let anchor = left.min(right.max(strip.center().0));
+        let anchor = if left <= right {
+            // Split spare room equally, including while the cards change size.
+            left.midpoint(right)
+        } else {
+            // A longer row scrolls under the focus until it reaches either end.
+            strip.center().0.clamp(right, left)
+        };
         let mid = self.row_mid();
         // Even the tightest pitch is 125px. Bound work by the viewport, not
         // history length, including a spare slot for the closing animation.

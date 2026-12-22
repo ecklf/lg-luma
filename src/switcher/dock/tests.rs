@@ -55,7 +55,7 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
         let mut cards = d.covers();
         assert_eq!(cards.last().unwrap().index, focus);
         cards.sort_by_key(|c| c.index);
-        assert!((cards[0].rect.x - 82.).abs() < 0.25);
+        assert_centered(&d, &cards);
         if focus == 2 {
             let front = cards[focus].rect;
             assert_eq!(front.center(), (834., 921.));
@@ -94,6 +94,50 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
                 .unwrap();
             assert!((logo.center().0 - visible.center().0).abs() < 0.001);
             assert!(depth == 0 || logo.w <= visible.w * 0.74 + 0.001);
+        }
+    }
+}
+
+// Measure the rendered outside edges, including perspective, rather than the
+// unprojected card rectangles or the position of the current focus.
+fn assert_centered(d: &Dock<'_>, cards: &[Cover]) {
+    let first = cards.iter().min_by_key(|c| c.index).unwrap();
+    let last = cards.iter().max_by_key(|c| c.index).unwrap();
+    let edge = |card: &Cover, side: f32| {
+        let dx = side * card.rect.w / 2.;
+        card.rect.center().0 + dx / (1. + dx * card.tilt)
+    };
+    let strip = d.strip();
+    let left = edge(first, -1.) - strip.x;
+    let right = strip.x + strip.w - edge(last, 1.);
+    assert!(
+        left > RING && (left - right).abs() < 0.001,
+        "{left} vs {right}"
+    );
+}
+
+#[test]
+fn short_stacks_stay_centered_through_focus_changes_in_every_style() {
+    for style in Style::ALL {
+        for (shortcuts, max_count) in [(false, 5), (true, 3)] {
+            let prefs = Preferences {
+                switcher_style: style,
+                switcher_network: shortcuts,
+                switcher_settings: shortcuts,
+                ..Default::default()
+            };
+            for count in 1..=max_count {
+                let mut d = dock(&prefs, count);
+                for i in 0..count {
+                    d.focus(d.shortcuts().len() + i, true);
+                    for t in [0., 0.25, 0.5, 0.75, 1.] {
+                        d.animate(t);
+                        let cards = d.covers();
+                        assert_eq!(cards.len(), count);
+                        assert_centered(&d, &cards);
+                    }
+                }
+            }
         }
     }
 }
@@ -212,8 +256,9 @@ fn hovering_a_neighbour_keeps_the_same_hit_and_card_positions_on_both_rows() {
                 .collect::<Vec<_>>()
         };
         let before = bounds(&d);
-        assert_eq!(d.hit(82. + 269. * SCALE, MID), Some(0));
-        let x = 82. + 349. * SCALE;
+        let start = d.covers().last().unwrap().rect.x;
+        assert_eq!(d.hit(start + 269. * SCALE, MID), Some(0));
+        let x = start + 349. * SCALE;
         assert_eq!(d.hit(x, MID), Some(1));
         d.focus(1, false);
         d.animate(1.);
@@ -223,7 +268,7 @@ fn hovering_a_neighbour_keeps_the_same_hit_and_card_positions_on_both_rows() {
         d.animate(0.3);
         let position = d.row().position;
         assert!(position > 0. && position < 1.);
-        assert!((d.covers().iter().find(|c| c.index == 0).unwrap().rect.x - 82.).abs() < 0.001);
+        assert_centered(&d, &d.covers());
     }
 }
 
@@ -247,7 +292,12 @@ fn long_input_rows_reveal_the_last_source_without_reusing_the_app_layout() {
             assert!(cards.len() < 10 && cards.iter().all(|c| c.tilt == 0.));
             let r = cards.last().unwrap().rect;
             assert_eq!(d.hit(r.center().0, MID), Some(index));
-            assert!(r.x >= 81. && r.x + r.w + RING < STRIP_END);
+            assert!(r.x - RING > STRIP_START && r.x + r.w + RING < STRIP_END);
+            match index {
+                0 => assert!((r.x - STRIP_START - GUTTER).abs() < 0.001),
+                35 => assert!((STRIP_END - r.x - r.w - GUTTER).abs() < 0.001),
+                _ => assert_eq!(r.center().0, d.strip().center().0),
+            }
         }
     }
 }
@@ -375,8 +425,9 @@ fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed_and_hides_shortcuts(
         assert_eq!(fingerprint(&apps[..2]), fingerprint(&inputs[..2]));
         assert_eq!(clock(&apps), clock(&inputs));
         assert!(!inputs.iter().any(|cmd| matches!(cmd, Draw::Perspective(_))));
-        let front = d.covers().pop().unwrap().rect;
-        assert!((front.x - 82.).abs() < 0.001);
+        let cards = d.covers();
+        assert_centered(&d, &cards);
+        let front = cards.last().unwrap().rect;
         assert_eq!((front.w, front.h), (298. * SCALE, 167.625 * SCALE));
         assert_eq!(d.hit(front.center().0, front.center().1), Some(0));
     }

@@ -816,8 +816,10 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The switcher opens on the first real recent. A transparent gradient behind the bottom row
-keeps the clock and date readable without sampling the app underneath. In **General → App Switcher**,
+The switcher opens on the first real recent. Each style centers the whole row in the space
+before the clock, leaving room for any shortcuts on the left. Longer rows scroll to keep the
+focused card visible. A transparent gradient behind the bottom row keeps the clock and date
+readable without sampling the app underneath. In **General → App Switcher**,
 choose **Animation** for recent apps: tvOS (default), Wings or Cover Flow. The TV and paired page
 also let you enable Luma Home, Network and TV Settings independently. All three default off.
 These shortcuts sit to the left of recents and never occupy a recent slot. The paired page sends
