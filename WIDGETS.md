@@ -34,8 +34,8 @@ empty. The [script](skills/luma-widget/examples/weather-timeline.lua) uses your 
 Weather widget's city, unit and icon set without displaying the city name. Set a city
 in Weather before removing the original card from the grid. The forecast keeps working without it.
 
-- [4×2](docs/weather-forecast.png) samples the next 24 hours in two-hour steps and shows seven days below.
-- [2×2](docs/weather-forecast-compact.png) shows 12 hours and four days.
+- [4×2](docs/weather-forecast.png) samples the next 24 hours in two-hour steps and shows six days below.
+- [2×2](docs/weather-forecast-compact.png) shows 12 hours and three days.
 
 Times are local to the forecast city. The outlined tile marks the current hour.
 The first tile shows the temperature unit. Dots trace temperature. Amber fills down

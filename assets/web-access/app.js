@@ -2648,6 +2648,10 @@ function luaPreview(result) {
       parent.append(line);
     } else if (row.row) {
       const line = create('div', row.row.equal ? 'lua-columns' : 'lua-line');
+      const { left, right, gap } = row.row;
+      if (left) line.style.paddingInlineStart = `${left}px`;
+      if (right) line.style.paddingInlineEnd = `${right}px`;
+      if (gap != null) line.style.gap = `${gap}px`;
       for (const item of row.row.items) {
         if (item.band) {
           const band = create('span', item.band.highlight ? 'lua-band lua-highlight' : 'lua-band');

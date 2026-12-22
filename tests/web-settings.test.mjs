@@ -440,6 +440,25 @@ test('Weather forecast template previews aligned bands with no live feed', async
               { band: { upper: 0.5, lower: 0, point: 0, highlight: true }, color: 'white' },
               { band: { upper: 0, lower: 0.25, point: null }, color: 'white' },
             ],
+            gap: 6,
+          },
+        },
+        {
+          layout: {
+            kind: 'grid',
+            columns: 1,
+            gap: 6,
+            items: [
+              {
+                row: {
+                  equal: true,
+                  left: 16,
+                  right: 16,
+                  gap: 0,
+                  items: [{ kind: 'text', value: 'Thu', size: 20 }],
+                },
+              },
+            ],
           },
         },
       ],
@@ -452,8 +471,14 @@ test('Weather forecast template previews aligned bands with no live feed', async
   button.listeners.click();
   const fields = editor();
   await fields.at(-1).children[0].listeners.click();
-  const [, strip] = fields.at(-2).children[0].children;
+  const [, strip, daily] = fields.at(-2).children[0].children;
   assert.equal(strip.className, 'lua-columns');
+  assert.equal(strip.style.gap, '6px');
+  assert.equal(daily.style.gap, strip.style.gap);
+  const [day] = daily.children;
+  assert.equal(day.style.paddingInlineStart, '16px');
+  assert.equal(day.style.paddingInlineEnd, '16px');
+  assert.equal(day.style.gap, '0px');
   const [sun, rain] = strip.children;
   assert.ok(sun.className.includes('lua-highlight'));
   assert.equal(sun.children[0].style.height, '50%');

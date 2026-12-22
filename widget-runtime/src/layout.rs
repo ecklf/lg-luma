@@ -34,6 +34,7 @@ pub(super) fn color(options: &Table) -> Result<String> {
 pub struct Row {
     pub top: Option<f32>,
     pub left: f32,
+    pub right: f32,
     pub gap: f32,
     pub fit: bool,
     pub center: bool,
@@ -105,6 +106,7 @@ impl Row {
         Ok(Self {
             top: number(&t, "top", 0., 280.)?,
             left: number(&t, "left", 0., 1752.)?.unwrap_or_default(),
+            right: number(&t, "right", 0., 1752.)?.unwrap_or_default(),
             gap: number(&t, "gap", 0., 128.)?.unwrap_or(8.),
             fit,
             center: t.raw_get("center")?,

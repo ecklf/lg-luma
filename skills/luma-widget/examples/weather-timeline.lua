@@ -1,5 +1,5 @@
 -- Choose a city in Weather. Leave JSON · GET empty to share its forecast.
--- At 4×2: the next 24 hours and a week. At 2×2: 12 hours and four days.
+-- At 4×2: 24 hours and six days. At 2×2: 12 hours and three days.
 local weekdays = {
     en={"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}, de={"Mo","Di","Mi","Do","Fr","Sa","So"},
     es={"Lun","Mar","Mié","Jue","Vie","Sáb","Dom"}, ca={"Dl","Dt","Dc","Dj","Dv","Ds","Dg"},
@@ -26,6 +26,7 @@ return {
         local hours, days = object(f.hourly), object(f.daily)
         local wide = ctx.size.width == 4
         local count = wide and 12 or 6
+        local gap = 6
         local show = d.icons ~= "none"
         local function icon(row, size)
             if type(row.icon) ~= "string" then return ui.spacer(size) end
@@ -53,10 +54,10 @@ return {
             local v = number(object(hours[i*2-1]).temperature_2m)
             if v then low, high = math.min(low, v), math.max(high, v) end
         end
-        local bars = {equal=true, top=0, gap=6}
-        local temps = {equal=true, top=show and 106 or 128, gap=6}
-        local icons = {equal=true, top=144, gap=6}
-        local times = {equal=true, top=184, gap=6}
+        local bars = {equal=true, top=0, gap=gap}
+        local temps = {equal=true, top=show and 106 or 128, gap=gap}
+        local icons = {equal=true, top=144, gap=gap}
+        local times = {equal=true, top=184, gap=gap}
         for i = 1, n do
             local h = object(hours[i*2-1])
             local v = number(h.temperature_2m)
@@ -81,20 +82,20 @@ return {
             table.insert(rows, ui.row(times))
         end
         local names = weekdays[ctx.locale.language] or weekdays.en
-        local week = {gap=8,columns=wide and 7 or 4}
-        local size = wide and 20 or 18
-        for i = 1, math.min(#days, week.columns) do
+        -- Match the hourly gutter so each day spans exactly two tiles.
+        local week = {gap=gap, columns=math.min(#days, count / 2)}
+        for i = 1, week.columns do
             local day = object(days[i])
             local name = names[day.weekday] or (type(day.time)=="string" and #day.time==10 and string.sub(day.time,6)) or "–"
-            local row = {top=show and 16 or 22,gap=wide and 7 or 5,fit=true,
-                ui.text(name,{size=size,opacity=0.85})}
+            local row = {top=show and 16 or 22, left=16, right=16, gap=0, equal=true,
+                ui.text(name,{size=20,opacity=0.85})}
             if d.failed and n == 0 and i == 1 then
                 table.insert(row, ui.icon("wifi-off", {size=22}))
             elseif show then
-                table.insert(row, icon(day, wide and 24 or 20))
+                table.insert(row, icon(day, 24))
             end
-            table.insert(row, ui.text(degrees(day.temperature_2m_min), {size=size,color=cool}))
-            table.insert(row, ui.text(degrees(day.temperature_2m_max), {size=size,color=warm}))
+            table.insert(row, ui.text(degrees(day.temperature_2m_min), {size=20,color=cool}))
+            table.insert(row, ui.text(degrees(day.temperature_2m_max), {size=20,color=warm}))
             table.insert(week, ui.row(row))
         end
         if #week > 0 then table.insert(rows, ui.grid(week)) end

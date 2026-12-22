@@ -436,7 +436,7 @@ fn paint_row(
     images: Option<&crate::widgets::Images>,
 ) {
     let mut x = cell.x + row.left;
-    let right = cell.x + cell.w;
+    let right = cell.x + cell.w - row.right;
     let column = (right - x + row.gap) / row.items.len() as f32 - row.gap;
     let fixed = |s: &Span| matches!(s.kind.as_str(), "icon" | "weather" | "spacer");
     let mut reserved = 0.;

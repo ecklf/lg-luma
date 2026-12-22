@@ -430,13 +430,14 @@ try {
       '20:00',
       'Thu',
       'Fri',
-      'Sun',
+      'Sat',
       wide ? '19°' : '66°',
     ]) {
       assert.ok(card.ui_text.includes(label), label);
     }
-    for (const label of ['00:00', '08:00', 'Wed'])
+    for (const label of ['00:00', '08:00', 'Sun', 'Mon', 'Tue'])
       assert.equal(card.ui_text.includes(label), wide, label);
+    assert.ok(!card.ui_text.includes('Wed'));
   }
   console.log(
     'Native weather smoke checks passed: explicit search, request encoding, cached restart, units, widget removal, offline/expired data, removal races, response limits and stale-search suppression.',

@@ -293,7 +293,8 @@ invalidate stale edits and renders. The native weather worker requests bounded
 forecast intervals only for active subscribers to that location. Extended fields
 stay in memory while the regular Celsius reading retains its existing disk cache.
 The paired editor's [Weather forecast](WIDGETS.md#weather-forecast) template uses
-`forecast=true` to receive up to 24 local hours and seven calendar days. The provider
+`forecast=true` to receive up to 24 local hours and seven calendar days. It displays
+six days at 4×2 or three at 2×2, each centered under two hourly tiles. The provider
 validates timestamps, maps condition icons and supplies numeric weekdays independently
 of the TV clock. `ui.row {equal=true, ...}` aligns the chart, readings, icons and times.
 Run `pnpm screenshots --weather-forecast` to capture both sizes with the same offline

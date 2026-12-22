@@ -65,7 +65,15 @@ fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
         assert_eq!(rows[1]["row"]["items"][2]["value"], "66°");
         assert_eq!(rows[3]["row"]["items"][0]["value"], "10:00");
         let days = rows[4]["layout"]["items"].as_array().unwrap();
-        assert_eq!(days.len(), count / 2 + 1);
+        assert_eq!(days.len(), count / 2);
+        assert_eq!(rows[4]["layout"]["columns"], days.len());
+        assert_eq!(rows[4]["layout"]["gap"], rows[0]["row"]["gap"]);
+        for day in days {
+            let row = &day["row"];
+            assert_eq!(row["equal"], true);
+            assert_eq!(row["left"], row["right"]);
+            assert_eq!(row["gap"], 0.);
+        }
         assert_eq!(days[0]["row"]["items"][0]["value"], "Do");
         assert_eq!(days[0]["row"]["items"][2]["value"], "46°");
         assert_eq!(days[0]["row"]["items"][3]["value"], "66°");

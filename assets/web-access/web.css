@@ -2222,6 +2222,13 @@ select {
   gap: 4px;
   text-align: center;
 }
+.lua-grid:has(> .lua-columns) {
+  min-width: max-content;
+}
+.lua-grid > .lua-columns {
+  grid-auto-columns: minmax(40px, 1fr);
+  align-items: center;
+}
 .lua-band {
   position: relative;
   height: 64px;
