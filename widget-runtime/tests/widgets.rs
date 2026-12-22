@@ -49,27 +49,26 @@ fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
         source.size = Some([width, 2]);
         let (manifest, lines) = source.run_with(&Value::Null, &sample, &ctx).unwrap();
         assert!(manifest.forecast);
-        assert_eq!(lines.len(), 6);
-        for line in &lines[1..5] {
+        assert_eq!(lines.len(), 5);
+        for line in &lines[..4] {
             assert!(matches!(line, Line::Row(row) if row.equal && row.items.len() == count));
         }
         let rows = serde_json::to_value(&lines).unwrap();
-        assert_eq!(rows[0]["row"]["items"][1]["value"], "58°F");
-        let bands = &rows[1]["row"]["items"];
+        assert!(!rows.to_string().contains("Vienna"));
+        assert_eq!(rows[0]["row"]["top"], 0.);
+        let bands = &rows[0]["row"]["items"];
         assert_eq!(bands[0]["band"]["highlight"], true);
         assert_eq!(bands[1]["band"]["highlight"], false);
         assert_eq!(bands[2]["band"]["upper"], 1.);
         assert!(bands[5]["band"]["lower"].as_f64().unwrap() > 0.);
-        assert_eq!(rows[2]["row"]["items"][2]["value"], "66°");
-        assert_eq!(rows[4]["row"]["items"][0]["value"], "10:00");
-        assert_eq!(
-            rows[5]["layout"]["items"][0]["row"]["items"][0]["value"],
-            "Fr"
-        );
-        assert_eq!(
-            rows[5]["layout"]["items"].as_array().unwrap().len(),
-            count / 2
-        );
+        assert_eq!(rows[1]["row"]["items"][0]["value"], "57°F");
+        assert_eq!(rows[1]["row"]["items"][2]["value"], "66°");
+        assert_eq!(rows[3]["row"]["items"][0]["value"], "10:00");
+        let days = rows[4]["layout"]["items"].as_array().unwrap();
+        assert_eq!(days.len(), count / 2 + 1);
+        assert_eq!(days[0]["row"]["items"][0]["value"], "Do");
+        assert_eq!(days[0]["row"]["items"][2]["value"], "46°");
+        assert_eq!(days[0]["row"]["items"][3]["value"], "66°");
     }
     for data in [
         json!({}),
@@ -84,8 +83,37 @@ fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
     let text = serde_json::to_string(&lines).unwrap();
     assert!(!text.contains("Private") && !text.contains("\"kind\":\"weather\""));
     assert!(
-        matches!(&lines[1], Line::Row(r) if r.items[0].band.as_ref().unwrap().point == Some(0.5) && r.items[1].band.as_ref().unwrap().point.is_none())
+        matches!(&lines[0], Line::Row(r) if r.items[0].band.as_ref().unwrap().point == Some(0.5) && r.items[1].band.as_ref().unwrap().point.is_none())
     );
+    let mut stale = sample;
+    stale["failed"] = json!(true);
+    let (_, lines) = source.run(&Value::Null, &stale).unwrap();
+    assert!(matches!(&lines[0], Line::Row(r) if !r.items[0].band.as_ref().unwrap().highlight));
+    assert!(matches!(&lines[3], Line::Row(r) if r.items[0].value == "wifi-off"));
+}
+
+#[test]
+fn only_grids_allow_a_seventh_cell() {
+    for (container, count, valid) in [
+        ("grid", 7, true),
+        ("grid", 8, false),
+        ("card", 7, false),
+        ("column", 7, false),
+        ("stack", 7, false),
+    ] {
+        let code = format!(
+            r#"return {{name='Week',size={{4,2}},render=function()
+            local items = {{}}
+            for i=1,{count} do items[i] = ui.text(i) end
+            return ui.card{{ui.{container}(items)}}
+        end}}"#
+        );
+        assert_eq!(
+            widget(&code).run(&Value::Null, &Value::Null).is_ok(),
+            valid,
+            "{container} {count}"
+        );
+    }
 }
 
 #[test]

@@ -30,19 +30,18 @@ your widget. Review the result before saving.
 
 On a paired device, choose **Widgets → Lua widgets → Add widget → Weather forecast**.
 Use **Preview** to try the sample, choose a size, then **Save**. Leave **JSON · GET**
-empty. The [script](skills/luma-widget/examples/weather-timeline.lua) follows your first
-Weather widget's city, unit, icon set and location visibility. Set a city in Weather
-before removing the original card from the grid. The forecast keeps working without it.
+empty. The [script](skills/luma-widget/examples/weather-timeline.lua) uses your first
+Weather widget's city, unit and icon set without displaying the city name. Set a city
+in Weather before removing the original card from the grid. The forecast keeps working without it.
 
-- [4×2](docs/weather-forecast.png) samples the next 24 hours in two-hour steps.
-  Today's low and high are beside the current conditions. Six more days appear below.
-- [2×2](docs/weather-forecast-compact.png) shows 12 hours and three more days.
+- [4×2](docs/weather-forecast.png) samples the next 24 hours in two-hour steps and shows seven days below.
+- [2×2](docs/weather-forecast-compact.png) shows 12 hours and four days.
 
 Times are local to the forecast city. The outlined tile marks the current hour.
-Dots trace temperature. Amber fills down with sunshine and blue fills up with rain or
-snow during the hour ending at the displayed time. The daily lows are blue and highs
-are amber. Missing temperatures show a dash. If only the saved reading is available,
-the header still shows it and a crossed-out Wi-Fi icon marks a failed refresh.
+The first tile shows the temperature unit. Dots trace temperature. Amber fills down
+with sunshine and blue fills up with rain or snow during the hour ending at the displayed
+time. The daily row starts with today, with lows in blue and highs in amber. Missing
+temperatures show a dash. A crossed-out Wi-Fi icon marks a failed refresh.
 
 ![Weather forecast on Home with sample data, native desktop preview](docs/weather-forecast.png)
 

@@ -77,7 +77,7 @@ layout. Luma manages focus, Back, pointer input and stale/action feedback.
 
 ## Composing layouts
 
-Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to six
+Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to seven
 items in row-major order. Columns default to the number of items. Use
 `ui.column {...}` in a cell for equal-height rows. `ui.stack {...}` draws
 layers in order in the same space. Children are clipped to their cells.

@@ -421,14 +421,14 @@ try {
     const before = forecastCount();
     const card = await scenario(`timeline-${width}`, 'home,await-weather,wait,wait,wait');
     assert.equal(forecastCount(), before + 1);
-    assert.equal(
-      card.ui_text.some((text) => text.includes('Vienna')),
-      wide,
+    assert.ok(
+      !card.ui_text.some((text) => text.includes('Vienna') || text.includes('Partly cloudy')),
     );
     for (const label of [
-      wide ? '14°C' : '58°F',
+      wide ? '14°C' : '57°F',
       '10:00',
       '20:00',
+      'Thu',
       'Fri',
       'Sun',
       wide ? '19°' : '66°',
