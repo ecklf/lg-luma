@@ -2,7 +2,7 @@
 #[path = "../../src/webos-compat.rs"]
 mod webos_compat;
 use luma_tv_helper::{
-    files, home, input, shortcut,
+    files, home, input, panel, shortcut,
     system::{System, Tv},
     uninstall,
 };
@@ -11,7 +11,7 @@ fn run() -> luma_tv_helper::Result<Value> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|s| s == "--help") {
         println!(
-            "luma-helper: home COMMAND [APP_DIR] [HOME_ID] | read-app-icon JSON | capture-display | uninstall-app ID | tv-input COMMAND [APP_DIR] | button-mapper BASE64 | shortcut hold COLOR | shortcut replace BUTTON | shortcut replace-ir BUTTON | shortcut replace-both BUTTON | shortcut-setting status|off|BUTTON|diagnose|pause-python|pause-inputhook|pause-both|restore"
+            "luma-helper: home COMMAND [APP_DIR] [HOME_ID] | read-app-icon JSON | capture-display | uninstall-app ID | panel-60hz APP_ID | tv-input COMMAND [APP_DIR] | button-mapper BASE64 | shortcut hold COLOR | shortcut replace BUTTON | shortcut replace-ir BUTTON | shortcut replace-both BUTTON | shortcut-setting status|off|BUTTON|diagnose|pause-python|pause-inputhook|pause-both|restore"
         );
         return Ok(serde_json::json!({"returnValue":true}));
     }
@@ -42,6 +42,7 @@ fn run() -> luma_tv_helper::Result<Value> {
             files::read_icons(&sys, &source)
         }
         "uninstall-app" => Ok(uninstall::remove(arg(1)?, sys.uid())),
+        "panel-60hz" if args.len() == 2 => panel::restore_60hz(&sys, arg(1)?),
         "home" => home::dispatch(
             &sys,
             arg(1)?,
