@@ -1,103 +1,176 @@
-use super::{Assets, Cover, Dock, Draw, Rect, SCALE, TextStyle, WHITE, icon, line, view};
-use crate::model::Input;
+use super::{Assets, Dock, Draw, Rect, Scene, TextStyle, WHITE, icon, line, view};
+use crate::{
+    model::Input,
+    switcher::navigation::{Picker, VISIBLE_INPUTS},
+};
+
+const WIDTH: f32 = 556.;
+const PAD: f32 = 12.;
+const HEIGHT: f32 = 78.;
+const PITCH: f32 = HEIGHT + 6.;
+
+impl Picker {
+    pub(super) fn rows(&self, panel: Rect) -> impl Iterator<Item = (usize, Rect)> {
+        (self.first..self.inputs.len())
+            .take(VISIBLE_INPUTS)
+            .enumerate()
+            .map(move |(slot, index)| {
+                let y = panel.y + PAD + slot as f32 * PITCH;
+                (
+                    index,
+                    Rect::new(panel.x + PAD, y, panel.w - PAD * 2., HEIGHT),
+                )
+            })
+    }
+
+    pub(super) fn hit(&self, panel: Rect, x: f32, y: f32) -> Option<usize> {
+        self.rows(panel)
+            .find(|(_, row)| row.contains(x, y))
+            .map(|(index, _)| index)
+    }
+}
 
 impl Dock<'_> {
-    /// Returns the status dot for compositing after the card's depth shading.
-    pub(super) fn input_face(
+    pub(super) fn input_panel(&self, picker: &Picker) -> Rect {
+        let slots = picker.inputs.len().clamp(1, VISIBLE_INPUTS);
+        let height = 2. * PAD + HEIGHT + (slots - 1) as f32 * PITCH;
+        let bottom = self.card_top() - 28. + 22. * (1. - self.picker_progress);
+        Rect::new(
+            self.strip().center().0 - WIDTH / 2.,
+            (bottom - height).round(),
+            WIDTH,
+            height,
+        )
+    }
+
+    pub(super) fn paint_inputs(&self, scene: &mut Scene, assets: &Assets, picker: &Picker) {
+        // Mirror only the list contents, keeping its anchor above the app strip
+        // even when the clock reserves space on the right.
+        let rtl = self.prefs.language.is_rtl();
+        let mut panel = self.input_panel(picker);
+        if rtl {
+            panel.mirror();
+        }
+        let mut list = Scene::new();
+        let draw = &mut list.draw;
+        draw.push(Draw::Shadow(
+            Rect::new(panel.x, panel.y + 12., panel.w, panel.h),
+            33.,
+            36.,
+            [0., 0., 0., 0.48],
+        ));
+        draw.push(Draw::RoundedGradient(
+            panel,
+            33.,
+            [0.14, 0.16, 0.19, 0.96],
+            [0.06, 0.075, 0.095, 0.97],
+        ));
+        draw.push(Draw::Shape(panel, 33., 1.5, [1., 1., 1., 0.18]));
+        if picker.inputs.is_empty() {
+            let r = panel.inset(24.);
+            let (label, style) =
+                assets.fit_line(picker.status, TextStyle::new(25.).weight(500), r.w, 20.);
+            draw.push(Draw::Text(label, r, style, WHITE, true));
+        }
+        for (index, row) in picker.rows(panel) {
+            self.paint_input(
+                draw,
+                assets,
+                &picker.inputs[index],
+                row,
+                index == picker.selected,
+            );
+        }
+        if picker.inputs.len() > VISIBLE_INPUTS {
+            let track = panel.h - 60.;
+            let thumb = (track * VISIBLE_INPUTS as f32 / picker.inputs.len() as f32).max(22.);
+            let offset = picker.first as f32 / (picker.inputs.len() - VISIBLE_INPUTS) as f32;
+            let y = panel.y + 30. + (track - thumb) * offset;
+            draw.push(Draw::Shape(
+                Rect::new(panel.x + panel.w - 8., y, 4., thumb),
+                2.,
+                0.,
+                [1., 1., 1., 0.55],
+            ));
+        }
+        if rtl {
+            list.mirror();
+        }
+        if self.picker_progress < 1. {
+            list.fade(0, self.picker_progress, 1.);
+        }
+        scene.draw.extend(list.draw);
+    }
+
+    fn paint_input(
         &self,
         draw: &mut Vec<Draw>,
         assets: &Assets,
         input: &Input,
-        card: &Cover,
-        radius: f32,
-    ) -> Draw {
+        row: Rect,
+        selected: bool,
+    ) {
+        let fg = if selected {
+            draw.push(Draw::Shape(row, 21., 0., [0.95, 0.96, 0.97, 1.]));
+            [0.075, 0.09, 0.11, 1.]
+        } else {
+            WHITE
+        };
+        let cy = row.center().1;
         let custom = self.prefs.input_name(input);
         let kind = self
             .prefs
             .input_icon(&input.id)
             .unwrap_or_else(|| view::input_icon(input, custom));
-        let (top, base, aspect) = match kind {
-            "playstation" => ([0.09, 0.32, 0.65, 1.], [0.025, 0.11, 0.31, 1.], 1.30),
-            "apple-tv" => ([0.24, 0.25, 0.28, 1.], [0.045, 0.05, 0.065, 1.], 1.92),
-            "switch" | "switch2" => ([0.75, 0.11, 0.16, 1.], [0.37, 0.035, 0.065, 1.], 1.),
-            _ => ([0.13, 0.35, 0.40, 1.], [0.035, 0.11, 0.15, 1.], 1.12),
-        };
-        draw.push(Draw::RoundedGradient(card.rect, radius, top, base));
+        draw.push(icon(
+            assets,
+            &format!("input-{kind}"),
+            Rect::new(row.x + 22., cy - 21., 48., 42.),
+            fg,
+        ));
 
-        let title = custom.unwrap_or(&input.title).trim();
-        let title = if title.is_empty() { &input.port } else { title };
+        let name = custom.unwrap_or(&input.title).trim();
+        let name = if name.is_empty() { &input.port } else { name };
         let status;
-        let port = if title == input.port {
+        let detail = if name == input.port {
             status = view::input_status(input, false, self.prefs.language);
             status.as_str()
         } else {
             &input.port
         };
-        let visible = card.exposed();
-        let (cx, cy) = visible.center();
-        // Content follows the animated slot, not pointer selection. Even long
-        // renamed devices keep a readable icon and a gutter on both sides.
-        let focus = (1. - card.depth).max(0.);
-        let padding = (26. + 10. * focus) * SCALE;
-        let gap = (11. + 6. * focus) * SCALE;
-        let mut height = (34. + 13. * focus) * SCALE;
-        if matches!(kind, "switch" | "switch2") {
-            height *= 1.35;
-        }
-        let available = visible.w - 2. * padding - gap;
-        let title_style = |size| TextStyle::new(size * SCALE).weight(600).tracking(-0.024);
-        let title_min = assets.width(title, title_style(17.)).ceil() + 2.;
-        let icon_width = (height * aspect).min((available - title_min).max(33. * SCALE));
-        let width = available - icon_width;
-        let (label, style) =
-            assets.fit_line(title, title_style(21. + 4. * focus), width, 17. * SCALE);
-        // The slot follows the typography, but the status light stays six pixels.
-        const DOT_SLOT: f32 = 13. * SCALE;
-        let (port, port_style) = assets.fit_line(
-            port,
-            TextStyle::new((17. + 3. * focus) * SCALE)
-                .weight(500)
-                .tracking(-0.015),
-            width - DOT_SLOT,
-            15. * SCALE,
+        // Give the port a stable trailing edge. Long custom names truncate before
+        // they can crowd the connection light or push it out of the panel.
+        let (detail, style) = assets.fit_line(
+            detail,
+            TextStyle::new(21.).weight(500).tracking(-0.015),
+            180.,
+            18.,
         );
-
-        let text_width = assets
-            .width(&label, style)
-            .ceil()
-            .max(DOT_SLOT + assets.width(&port, port_style).ceil());
-        let x = cx - (icon_width + gap + text_width) / 2.;
-        draw.push(icon(
-            assets,
-            &format!("input-{kind}"),
-            Rect::new(x, cy - height / 2., icon_width, height),
-            WHITE,
-        ));
-        let tx = x + icon_width + gap;
-        let port_y = cy + (13. + 2. * focus) * SCALE;
-        // The renderer needs a few spare pixels against wrap. They aren't ink,
-        // so exclude them above when centering the entire icon/label group.
-        draw.push(line(
-            label,
-            style,
-            tx,
-            cy - (11. + 2. * focus) * SCALE,
-            text_width + 3.,
-            1.,
-        ));
-        draw.push(line(
-            port,
-            port_style,
-            tx + DOT_SLOT,
-            port_y,
-            text_width + 3. - DOT_SLOT,
-            0.76,
-        ));
-        Draw::Shape(
-            Rect::new(tx, port_y - 3., 6., 6.),
+        let width = assets.width(&detail, style).ceil() + 3.;
+        let x = row.x + row.w - 24. - width;
+        let title = if selected && self.picker.is_some() {
+            self.launch_status.unwrap_or(name)
+        } else {
+            name
+        };
+        let title_x = row.x + 88.;
+        let dot_x = x - 15.;
+        let title_width = dot_x - 23. - title_x;
+        let (label, title_style) = assets.fit_line(
+            title,
+            TextStyle::new(26.).weight(600).tracking(-0.02),
+            title_width,
+            21.,
+        );
+        draw.push(line(label, title_style, title_x, cy, title_width, fg));
+        let mut secondary = fg;
+        secondary[3] = 0.74;
+        draw.push(line(detail, style.right(), x, cy, width, secondary));
+        draw.push(Draw::Shape(
+            Rect::new(dot_x, cy - 3., 6., 6.),
             3.,
             0.,
             view::c(view::input_status_color(input), 1.),
-        )
+        ));
     }
 }

@@ -97,12 +97,12 @@ fn icon(assets: &Assets, name: &str, r: Rect, tint: Color) -> Draw {
     )
 }
 
-fn line(label: String, style: TextStyle, x: f32, cy: f32, width: f32, alpha: f32) -> Draw {
+fn line(label: String, style: TextStyle, x: f32, cy: f32, width: f32, color: Color) -> Draw {
     Draw::Text(
         label,
         Rect::new(x, cy - 0.6 * style.size, width, 1.2 * style.size),
         style,
-        [1., 1., 1., alpha],
+        color,
         false,
     )
 }
@@ -112,17 +112,8 @@ impl Dock<'_> {
         MID + 70. * SCALE * (1. - self.reveal)
     }
 
-    // Only the incoming row moves. The backdrop and both clock lines stay put.
-    fn row_delta(&self) -> f32 {
-        if self.inputs().is_some() {
-            1. - self.row_progress
-        } else {
-            -self.row_progress
-        }
-    }
-
-    fn row_mid(&self) -> f32 {
-        self.shelf_mid() + 20. * SCALE * self.row_delta()
+    fn card_top(&self) -> f32 {
+        self.shelf_mid() - FRONT * SCALE * 9. / 32. - RING
     }
 
     fn strip(&self) -> Rect {
@@ -135,14 +126,14 @@ impl Dock<'_> {
     }
 
     fn covers(&self) -> Vec<Cover> {
-        let row = self.row();
+        let row = &self.recents;
         let strip = self.strip();
-        let count = self.inputs().map_or(self.apps.len(), <[_]>::len);
-        let style = self.active_style();
+        let count = self.apps.len();
+        let style = self.style;
         let shift = self.dismissal.map_or(0., close_gap);
         let last = count.saturating_sub(1) as f32;
         let anchor = style.anchor(strip, row.position, last - shift);
-        let mid = self.row_mid();
+        let mid = self.shelf_mid();
         // Even the tightest pitch is 125px. Bound work by the viewport, not
         // history length, including a spare slot for the closing animation.
         let center = row.position as usize;
@@ -174,6 +165,9 @@ impl Dock<'_> {
     }
 
     pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        if let Some(picker) = &self.picker {
+            return picker.hit(self.input_panel(picker), x, y);
+        }
         if !self.strip().contains(x, y) {
             return None;
         }
@@ -184,9 +178,17 @@ impl Dock<'_> {
             .map(|c| c.index)
     }
 
+    pub(super) fn dismiss_outside(&mut self, x: f32, y: f32) -> bool {
+        // Gaps between input rows and the scroll indicator are still inside the panel.
+        self.picker
+            .as_ref()
+            .is_some_and(|p| !self.input_panel(p).contains(x, y))
+            && self.close_picker()
+    }
+
     fn paint_card(&self, scene: &mut Scene, assets: &Assets, card: &Cover) {
         let r = card.rect;
-        let selected = card.index == self.row().selected;
+        let selected = card.index == self.recents.selected;
         let radius = 20. * r.w / FRONT;
         if card.tilt != 0. {
             let (x, y) = r.center();
@@ -198,20 +200,15 @@ impl Dock<'_> {
             22.,
             [0., 0., 0., 0.55],
         ));
-        let dot = if let Some(inputs) = self.inputs() {
-            Some(self.input_face(&mut scene.draw, assets, &inputs[card.index], card, radius))
-        } else {
-            view::app_face_inset(
-                scene,
-                assets,
-                &self.apps[card.index],
-                r,
-                self.prefs.language,
-                radius,
-                card.exposed(),
-            );
-            None
-        };
+        view::app_face_inset(
+            scene,
+            assets,
+            &self.apps[card.index],
+            r,
+            self.prefs.language,
+            radius,
+            card.exposed(),
+        );
         if !selected {
             if card.depth > 0. {
                 scene.draw.push(Draw::Shape(
@@ -226,7 +223,7 @@ impl Dock<'_> {
                 .push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.2]));
         }
         let ring = if selected {
-            1.
+            1. - self.picker_progress
         } else if let Some(t) = self.dismissal
             && self.successor() == Some(card.index)
         {
@@ -241,10 +238,6 @@ impl Dock<'_> {
                 3.,
                 [1., 1., 1., ring],
             ));
-        }
-        // Status colours must survive depth shading, including on the rear cards.
-        if let Some(dot) = dot {
-            scene.draw.push(dot);
         }
         if card.tilt != 0. {
             scene.draw.push(Draw::Perspective([0.; 3]));
@@ -273,10 +266,10 @@ impl Dock<'_> {
                 scene.fade(start, opacity, 1.);
             }
         }
-        if !self.row().status.is_empty() {
+        if !self.recents.status.is_empty() {
             let width = strip.w - 2. * GUTTER;
             let (label, style) = assets.fit_line(
-                self.row().status,
+                self.recents.status,
                 TextStyle::new(25. * SCALE).weight(500).tracking(-0.02),
                 width,
                 19. * SCALE,
@@ -285,9 +278,9 @@ impl Dock<'_> {
                 label,
                 style,
                 strip.x + GUTTER,
-                self.row_mid(),
+                self.shelf_mid(),
                 width,
-                0.74,
+                [1., 1., 1., 0.74],
             ));
         }
         scene.draw.push(Draw::Clip(None));
@@ -308,8 +301,13 @@ impl Dock<'_> {
         }
         let start = scene.draw.len();
         self.paint_row(&mut scene, assets);
-        if self.row_delta() != 0. {
-            scene.fade(start, 1. - self.row_delta().abs(), 1.);
+        // Leave the app stack in place. Dim the faces, not their opacity: the
+        // overlapping cards must not become visible through each other.
+        if self.picker_progress > 0.
+            && let Some(picker) = self.visible_picker()
+        {
+            scene.fade(start, 1., 1. - 0.4 * self.picker_progress);
+            self.paint_inputs(&mut scene, assets, picker);
         }
         if self.prefs.switcher_clock {
             for (value, dy, size, weight, alpha) in
@@ -330,13 +328,14 @@ impl Dock<'_> {
                     1846. - CLOCK_WIDTH,
                     mid + dy * CLOCK_SCALE,
                     CLOCK_WIDTH,
-                    alpha,
+                    [1., 1., 1., alpha],
                 ));
             }
         }
-        if let Some(message) = self.launch_status {
-            let top = mid - FRONT * SCALE * 9. / 32. - RING;
-            launch_message(&mut scene.draw, assets, message, top);
+        if self.picker.is_none()
+            && let Some(message) = self.launch_status
+        {
+            launch_message(&mut scene.draw, assets, message, self.card_top());
         }
         if self.reveal < 1. {
             scene.fade(0, self.reveal, 1.);

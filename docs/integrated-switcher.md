@@ -12,14 +12,17 @@ IPK in `dist/` using the usual development install procedure.
 
 ## Remote shortcut
 
-![Desktop preview of the App Switcher with recent apps above and the input row below](switcher-rows.jpg)
+![Detail of the input list centered above the recent app shelf](switcher-rows.jpg)
 
-Only one row appears at a time. Press **Down** for [inputs](switcher-inputs.jpg) and **Up** or
-**Back** to return to [recent apps](../assets/whats-new/app-switcher.jpg). The previews use
-[sample imagery](../assets.md) behind the native overlay.
+From [recent apps](../assets/whats-new/app-switcher.jpg), press **Down** to open the input list.
+The [full overlay](switcher-inputs.jpg) keeps the app shelf visible below the list. Browse inputs
+with **Up** and **Down** or the wheel. Press **OK** or click an input to select it. To close only
+the list and return to the same app card, press **Back**, **Left** or **Right**, or click outside
+the list. The desktop previews use [sample imagery](../assets.md) behind the native overlay.
 
 In [Settings → General → App Switcher](switcher-settings.png), turn on **Show time and date** to
-add the clock to both rows. By default, the clock is hidden and the cards use the full width.
+add a clock that stays on the right while you browse inputs. By default, the clock is hidden and
+the app cards use the full width.
 Choose **Animation** to [compare tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from
 top to bottom.
 
@@ -28,7 +31,7 @@ Set up the mapper first if needed. A fresh setup with no saved mappings uses
 **Back (Long press)**. Existing setups keep their mappings. Choose that option
 manually after upgrading. Hold Back for over one second while playing a video.
 
-The picker also offers other buttons and gestures. Single Back stays available for
+The shortcut menu also offers other buttons and gestures. Single Back stays available for
 navigation. Choosing an occupied gesture leaves the previous shortcut intact.
 Off removes only the switcher binding. Luma ignores the former General → Recent apps
 preference. Before rolling back to a build without overlay support, set the shortcut to Off.
@@ -57,24 +60,33 @@ preference. Before rolling back to a build without overlay support, set the shor
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check that the first recent is focused. Press Down to open the horizontal input row,
-   browse with Left and Right, and return with Up or Back. Check that a held Up does not
-   remove the restored app. Verify input visibility, renamed devices, USB and signal colors.
-   The time and date are hidden by default. Enable **Settings → General → App Switcher →
-   Show time and date** and check both rows. Turn it off from a paired device and reopen to
-   verify that the cards use the full width again. Test OK and pointer selection, including
-   the last card.
-   In **Settings → General → App Switcher → Animation**, choose Wings on the TV and then
-   Cover Flow from a paired device. Reopen the switcher after each change. On the apps row,
-   Red/1, Green/2 and Yellow/3 preview tvOS, Wings and Cover Flow. Check that Inputs always uses
-   tvOS and that reopening restores the saved animation. Press Up on the first, middle and last
-   recent cards. Each should shrink in place behind its neighbors as they close the gap. Focus
-   should move to the next app, or the previous one at the end of the row. With Reduced motion on,
-   verify that both browsing and removal are instant. Check that Left stops at the first app and
-   that Down still opens inputs after removing the only remaining app. Leave the switcher idle
-   for 20 seconds to test dismissal.
+4. Check that the first recent app has focus and there are no fixed utility buttons. Move to
+   another app and press Down. The vertical list should open centered above the visible shelf.
+   Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
+   USB devices and connection dot colors. With more than six inputs, check that the list scrolls
+   to reveal the last entry. Test OK and pointer selection, including the last input.
 
-5. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
+5. Reopen the list and try Back, Left, Right and a click outside the list in turn. Each should
+   close only the list and restore focus to the exact same app. Click a different app card while
+   the list is open and check that the click neither selects nor launches that app.
+
+6. The time and date are hidden by default. Enable **Settings → General → App Switcher →
+   Show time and date** and check that the clock stays on the right as you open, scroll and
+   dismiss the list. Turn it off from a paired device and reopen the switcher to verify that
+   the app cards use the full width again.
+
+7. In **Settings → General → App Switcher → Animation**, choose Wings on the TV and then
+   Cover Flow from a paired device. Reopen the switcher after each change. On the app shelf,
+   Red/1, Green/2 and Yellow/3 preview tvOS, Wings and Cover Flow. Check that the input list
+   works with each style and that reopening restores the saved animation. Test OK and pointer
+   selection, including the last app. Press Up on the first, middle and last recent cards. Each
+   should shrink in place behind its neighbors as they close the gap. Focus should move to the
+   next app, or the previous one at the end of the row. With Reduced motion on, verify that both
+   browsing and removal are instant. Check that Left stops at the first app and that Down still
+   opens inputs after removing the only remaining app. Leave the switcher idle for 20 seconds
+   to test dismissal.
+
+8. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
    the launcher opens and still renders and accepts input. Check an ordinary
    launch again after closing the dock. Reinstall the regular IPK to roll back.
 
@@ -85,6 +97,14 @@ surfaces and the timing of focus changes need hardware verification.
 
 ## Desktop
 
-Run `pnpm assets` and `cargo run --bin luma`. Press F8
-to exercise the second window or F9 for the focused launcher. Set `LUMA_SWITCHER=1` to exercise a cold
-start. Desktop previews use sample apps and cannot verify webOS compositing.
+Run `pnpm assets` and `cargo run --bin luma`. Press F8 to exercise the second window or F9
+for the focused launcher. Set `LUMA_SWITCHER=1` to exercise a cold start. Desktop previews use
+sample apps and cannot verify webOS compositing.
+
+`PROBE_FOCUS` sets the zero-based index of the active app or input. With `PROBE_INPUTS=1`,
+use the optional `PROBE_APP_FOCUS` to set the app selection behind the list. For example, to
+focus the second input above the third app:
+
+```sh
+LUMA_SWITCHER=1 PROBE_INPUTS=1 PROBE_FOCUS=1 PROBE_APP_FOCUS=2 pnpm dev
+```

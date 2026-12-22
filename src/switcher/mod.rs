@@ -274,12 +274,21 @@ pub fn run(
     {
         dock.style = s;
     }
-    if !TV && std::env::var_os("PROBE_INPUTS").is_some() {
+    let preview_index = |name: &str| {
+        if TV {
+            return None;
+        }
+        std::env::var(name).ok()?.parse::<usize>().ok()
+    };
+    let preview_focus = preview_index("PROBE_FOCUS");
+    let preview_inputs = !TV && std::env::var_os("PROBE_INPUTS").is_some();
+    let app_focus = if preview_inputs {
         dock.open_inputs();
-    }
-    let preview_index = (!TV)
-        .then(|| std::env::var("PROBE_FOCUS").ok()?.parse::<usize>().ok())
-        .flatten();
+        preview_index("PROBE_APP_FOCUS")
+    } else {
+        preview_focus
+    };
+    let mut history_loaded = false;
     let started = Instant::now();
     let mut last_input = started;
     let mut dirty = true;
@@ -288,24 +297,17 @@ pub fn run(
     while last_input.elapsed() < Duration::from_secs(20) {
         if let Ok(result) = rx.try_recv() {
             dock.set_history(result);
-            if let Some(index) = preview_index
-                && dock.picker.is_none()
-            {
-                dock.focus(index, true);
+            history_loaded = true;
+            if let Some(index) = app_focus {
+                dock.focus_recent(index, true);
             }
             dirty = true;
         }
-        if let Some(input_rx) = &dock.loading
-            && let Ok(result) = input_rx.try_recv()
-        {
-            if dock.picker.is_some() {
-                dock.set_inputs(result);
-                if let Some(index) = preview_index {
-                    dock.focus(index, true);
-                }
-                dirty = true;
+        if dock.poll_inputs() {
+            if preview_inputs && let Some(index) = preview_focus {
+                dock.focus(index, true);
             }
-            dock.loading = None;
+            dirty = true;
         }
         if prefs.switcher_clock {
             if let Some(rx) = &clock_rx
@@ -345,7 +347,7 @@ pub fn run(
         if dirty {
             let (w, h) = window.drawable_size();
             let duration = if dock.dismissal.is_none() {
-                dock.active_style().duration()
+                dock.style.duration()
             } else {
                 0.267
             };
@@ -359,7 +361,7 @@ pub fn run(
             dock.reveal = 1. - (1. - progress(dock.opened, 0.26)).powi(3);
             let t = progress(dock.focused_at, duration);
             dock.animate(t);
-            let switching = dock.animate_row();
+            let switching = dock.animate_picker();
             draw.truncate(base);
             draw.extend(dock.scene(assets, &clock, &date));
             renderer.render(&draw, w, h, None);
@@ -367,7 +369,7 @@ pub fn run(
                 && t >= 1.
                 && dock.reveal >= 1.
                 && !switching
-                && (dock.picker.is_some() || !dock.apps.is_empty())
+                && history_loaded
                 && dock.loading.is_none()
                 && let Some(file) = std::env::var_os("PROBE_SCREENSHOT")
             {
@@ -465,27 +467,20 @@ pub fn run(
                 ..
             } => action = dock.key(k, repeat),
             Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
-                if dock.reveal < 1.
-                    || (dock.picker.is_some() && dock.row_progress < 1.)
-                    || (dock.picker.is_none() && dock.row_progress > 0.)
-                {
+                if !dock.pointer_ready() {
                     continue;
                 }
                 let (w, h) = window.size();
                 let click = matches!(event, Event::MouseButtonDown { .. });
-                if let Some(i) = dock.hit(x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32)
-                {
-                    if !click
-                        && dock.row().position == dock.row().target
-                        && dock.row().selected == i
-                    {
-                        continue;
-                    }
-                    dock.focus(i, false);
+                let (x, y) = (x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32);
+                if let Some(i) = dock.hit(x, y) {
+                    let changed = dock.focus(i, false);
                     if click {
                         action = dock.activate();
+                    } else if !changed {
+                        continue;
                     }
-                } else if !click || !dock.close_picker() {
+                } else if !click || !dock.dismiss_outside(x, y) {
                     continue;
                 }
             }

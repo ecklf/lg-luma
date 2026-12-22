@@ -816,9 +816,10 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The switcher opens on the first real recent. Each style centers the row across the screen,
-reserving space on the right only when the clock is enabled. Longer rows scroll to keep the
-focused card visible. A transparent gradient behind the row does not sample the app underneath.
+The switcher focuses the first recent app, with no fixed utility buttons. Each style centers the
+app shelf across the screen, reserving space on the right only when the clock is enabled. Longer
+shelves scroll to keep the focused card visible. A transparent gradient behind the shelf does
+not sample the app underneath.
 
 In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
 tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
@@ -826,24 +827,29 @@ TV clock-format requests and time-based redraws until enabled. The paired page s
 changes to `switcher_style` (`tvos`, `wings`, `cover_flow`) and `switcher_clock` so older pages
 preserve both choices.
 
-| Input                    | Action                                                     |
+| App shelf control        | Action                                                     |
 | ------------------------ | ---------------------------------------------------------- |
-| Left / Right or wheel    | Browse the current row                                     |
-| OK or pointer click      | Open the selected app or input                             |
-| Down from recents        | Load visible inputs, preferring one with a signal          |
-| Up or Back from inputs   | Restore the previous recent selection                      |
-| Up from a recent card    | Remove from history after webOS confirms, ignoring repeats |
-| Back from recents        | Dismiss and restore the previous page and focus            |
+| Left / Right or wheel    | Browse recent apps                                         |
+| OK or pointer click      | Open the selected app                                      |
+| Down                     | Open the input list, preferring an input with a signal     |
+| Up                       | Remove from history after webOS confirms, ignoring repeats |
+| Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
 
-The input row uses the default 16:9 stack, saved visibility, device names and icon overrides.
-The same six-pixel connection dots retain the Home colors even on dimmed cards. The local clock
-uses the launcher format and seconds preference. Only the cards move when changing rows. Reduced
-motion skips the transitions. Projected pointer hits use the frontmost visible card, and hover
-does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
+The compact vertical input list opens centered above the still-visible app shelf. It honors saved
+visibility, custom names and device icon overrides. Each entry shows the port and a 6px connection
+dot using the Home colors. Up to six entries are visible at once; longer lists scroll.
+
+Browse the list with **Up** and **Down** or the wheel. Press **OK** or click an input to select it.
+To close only the list, press **Back**, **Left** or **Right**, or click outside it. Focus returns
+to the same app. An outside click never activates the card underneath.
+
+The optional clock stays on the right and uses the launcher format and seconds preference.
+Reduced motion skips transitions. Projected pointer hits use the frontmost visible app card, and
+hover does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
 
 The platform worker uses the stock-Home operations captured on webOS 26:
 
@@ -860,9 +866,9 @@ Each opening owns its worker response channels so late replies cannot update a l
 Reopen the switcher to refresh history after a read failure.
 
 History order is preserved. Luma/Home identities and duplicates are excluded, and physical HDMI
-and AV entries appear only on the input row. The native integration still needs manual verification in both normal-tile and
-Home-takeover modes, including app/input launching, closing individual apps, short/long Back,
-focus restoration and service-denial handling.
+and AV entries appear only in the input list. The native integration still needs manual verification
+in both normal-tile and Home-takeover modes, including app/input launching, closing individual apps,
+short/long Back, focus restoration and service-denial handling.
 
 Cards share the Home/Apps face renderer: the same exact-ID curated vectors, surfaces, relative logo
 proportions, installed icons and generic fallbacks. Recent splash/snapshot artwork is not loaded.
@@ -870,9 +876,11 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
-to open the switcher, or add `PROBE_INPUTS=1` to preview the input row. `PROBE_FOCUS` is a zero-based
-card index in the active row. The desktop smoke test captures both rows with `PROBE_SCREENSHOT`.
+Desktop preview uses sample history and simulated actions. Run `LUMA_SWITCHER=1 pnpm dev`
+to open the switcher. `PROBE_FOCUS` is the zero-based index of the active item: an app by
+default, or an input with `PROBE_INPUTS=1`. With the input list open, `PROBE_APP_FOCUS` can
+also set the zero-based index of the app that stays selected underneath. The desktop smoke
+test uses `PROBE_SCREENSHOT` to capture the shelf with and without the list.
 
 ## Custom wallpaper uploads
 

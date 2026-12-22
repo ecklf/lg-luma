@@ -334,14 +334,16 @@ try {
     assert.equal(alpha(660), 0);
     assert.ok(alpha(750) > 0 && alpha(750) < alpha(900) && alpha(900) < alpha(1070));
     const cards = await area(58, 800, 1552, 240);
+    const picker = await area(540, 500, 588, 280);
+    const minInk = env.PROBE_INPUTS ? 130 : 200;
     assert.ok(
-      cards.some((v, i) => i % 4 === 0 && v > 200),
-      `${name}: missing cards`,
+      cards.some((v, i) => i % 4 === 0 && v > minInk),
+      `${name}: missing app cards`,
     );
     // The last demo card ends before x=1720 even at full shelf width.
     const clock = await area(1720, 872, 126, 52);
     const date = await area(1720, 925, 126, 46);
-    return { cards, clock, date };
+    return { cards, clock, date, picker };
   };
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
@@ -361,15 +363,19 @@ try {
   const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
   assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
   assert.ok(!coverFlow.cards.equals(withClock.cards));
-  const sourceRow = await switcher('inputs', { PROBE_INPUTS: '1', PROBE_FOCUS: '1' });
+  const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };
+  const first = await switcher('inputs-first', { ...list, PROBE_FOCUS: '0' });
+  const second = await switcher('inputs', { ...list, PROBE_FOCUS: '1' });
   await fs.writeFile(preferences, originalPreferences);
-  assert.deepEqual(withClock.clock, sourceRow.clock);
-  assert.deepEqual(withClock.date, sourceRow.date);
-  assert.ok(!withClock.cards.equals(sourceRow.cards));
+  assert.deepEqual(withClock.clock, second.clock);
+  assert.deepEqual(withClock.date, second.date);
+  assert.ok(!hasInk(withClock.picker) && hasInk(second.picker), 'Input list above the shelf');
+  assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the list');
+  assert.deepEqual(first.cards, second.cards, 'Browsing inputs must not move the apps');
   assert.ok(
-    sourceRow.cards.some(
+    second.picker.some(
       (v, i) =>
-        i % 4 === 0 && v === 96 && sourceRow.cards[i + 1] === 230 && sourceRow.cards[i + 2] === 160,
+        i % 4 === 0 && v === 96 && second.picker[i + 1] === 230 && second.picker[i + 2] === 160,
     ),
     'Connected input dot',
   );

@@ -243,66 +243,78 @@ fn perspective_matches_the_shader_and_the_front_wins_overlapping_hits() {
 }
 
 #[test]
-fn hovering_a_neighbour_keeps_the_same_hit_and_card_positions_on_both_rows() {
+fn hovering_an_app_keeps_the_same_hit_and_card_positions() {
     let prefs = Preferences::default();
     let mut d = dock(&prefs, 5);
-    for inputs in [false, true] {
-        if inputs {
-            d.style = Style::CoverFlow;
-            d.set_inputs(Ok(demo_inventory().inputs));
-            d.row_progress = 1.;
+    let bounds = |d: &Dock<'_>| {
+        d.covers()
+            .iter()
+            .map(|c| (c.index, c.rect.x, c.rect.w, c.tilt))
+            .collect::<Vec<_>>()
+    };
+    let before = bounds(&d);
+    let start = d.covers().last().unwrap().rect.x;
+    assert_eq!(d.hit(start + 269. * SCALE, MID), Some(0));
+    let x = start + 349. * SCALE;
+    assert_eq!(d.hit(x, MID), Some(1));
+    d.focus(1, false);
+    d.animate(1.);
+    assert_eq!(d.hit(x, MID), Some(1));
+    assert_eq!(before, bounds(&d));
+    d.focus(1, true);
+    d.animate(0.3);
+    assert!(d.recents.position > 0. && d.recents.position < 1.);
+    assert_centered(&d, &d.covers());
+}
+
+#[test]
+fn scrolling_the_input_list_keeps_every_source_reachable_without_moving_the_apps() {
+    use crate::switcher::navigation::VISIBLE_INPUTS;
+    let prefs = Preferences::default();
+    let mut d = dock(&prefs, 5);
+    d.focus(2, true);
+    d.animate(1.);
+    let mut inputs = vec![demo_inventory().inputs.remove(0); 36];
+    inputs[35].signal = Some(true);
+    d.set_inputs(Ok(inputs));
+    d.picker_progress = 1.;
+    for index in (0..36).rev().chain(0..36) {
+        d.focus(index, true);
+        let picker = d.picker.as_ref().unwrap();
+        let panel = d.input_panel(picker);
+        assert!(panel.y > 0. && panel.y + panel.h < d.card_top());
+        let first = picker.first;
+        assert!((first..first + VISIBLE_INPUTS).contains(&index));
+        let rows: Vec<_> = picker.rows(panel).collect();
+        assert_eq!(rows.len(), VISIBLE_INPUTS);
+        for (i, row) in rows {
+            let (x, y) = row.center();
+            assert_eq!(d.hit(x, y), Some(i));
+            d.focus(i, false);
+            assert_eq!(d.hit(x, y), Some(i));
+            assert_eq!(d.picker.as_ref().unwrap().first, first);
         }
-        let bounds = |d: &Dock<'_>| {
-            d.covers()
-                .iter()
-                .map(|c| (c.index, c.rect.x, c.rect.w, c.tilt))
-                .collect::<Vec<_>>()
-        };
-        let before = bounds(&d);
-        let start = d.covers().last().unwrap().rect.x;
-        assert_eq!(d.hit(start + 269. * SCALE, MID), Some(0));
-        let x = start + 349. * SCALE;
-        assert_eq!(d.hit(x, MID), Some(1));
-        d.focus(1, false);
-        d.animate(1.);
-        assert_eq!(d.hit(x, MID), Some(1));
-        assert_eq!(before, bounds(&d));
-        d.focus(1, true);
-        d.animate(0.3);
-        let position = d.row().position;
-        assert!(position > 0. && position < 1.);
-        assert_centered(&d, &d.covers());
+        assert_eq!(d.hit(panel.x - 1., panel.center().1), None);
+        assert_eq!(d.hit(panel.center().0, MID), None);
+        assert_eq!(d.recents.selected, 2);
+        assert_eq!(d.recents.position, 2.);
     }
 }
 
 #[test]
-fn long_input_rows_reveal_the_last_source_without_reusing_the_app_layout() {
+fn empty_or_failed_input_list_never_hits_an_app_or_a_placeholder() {
     let prefs = Preferences::default();
-    let mut d = dock(&prefs, 1);
-    let mut inputs = vec![demo_inventory().inputs.remove(0); 36];
-    inputs[35].signal = Some(true);
-    d.set_inputs(Ok(inputs));
-    d.row_progress = 1.;
-    for style in Style::ALL {
-        d.style = style;
-        for index in [35, 23, 0] {
-            d.focus(index, true);
-            d.animate(1.);
-            let cards = d.covers();
-            assert!(cards.len() < 10 && cards.iter().all(|c| c.tilt == 0.));
-            let r = cards.last().unwrap().rect;
-            assert_eq!(d.hit(r.center().0, MID), Some(index));
-            let end = 1920. - STRIP_MARGIN;
-            assert!(r.x - RING > STRIP_MARGIN && r.x + r.w + RING < end);
-            match index {
-                0 => assert!((r.x - STRIP_MARGIN - GUTTER).abs() < 0.001),
-                35 => {
-                    assert!((end - r.x - r.w - GUTTER).abs() < 0.001);
-                    assert_eq!(d.hit(1800., MID), Some(index));
-                }
-                _ => assert_eq!(r.center().0, d.strip().center().0),
-            }
-        }
+    let mut d = dock(&prefs, 3);
+    for result in [Ok(vec![]), Err("offline".into())] {
+        d.set_inputs(result);
+        d.picker_progress = 1.;
+        let picker = d.picker.as_ref().unwrap();
+        let (x, y) = d.input_panel(picker).center();
+        assert_eq!(d.hit(x, y), None);
+        assert_eq!(d.hit(x, MID), None);
+        assert!(!picker.status.is_empty());
+        assert!(d.scene(&assets(), "", "").iter().any(|cmd| matches!(cmd,
+            Draw::Text(text, rect, _, _, true) if text == picker.status && rect.contains(x,y))));
     }
 }
 
@@ -343,8 +355,8 @@ fn confirmed_removal_tucks_in_place_and_closes_the_gap_in_every_style() {
             d.animate(1.);
             let front = d.covers().last().unwrap().rect;
             assert!((end.x - front.x).abs() < 0.01 && (end.w - front.w).abs() < 0.01);
-            assert_eq!(d.apps[d.row().selected].id, successor);
-            assert_eq!(d.hit(front.center().0, MID), Some(d.row().selected));
+            assert_eq!(d.apps[d.recents.selected].id, successor);
+            assert_eq!(d.hit(front.center().0, MID), Some(d.recents.selected));
         }
     }
 }
@@ -367,11 +379,11 @@ fn hovered_side_card_keeps_its_projected_origin_as_it_recedes() {
     assert!((leaving.rect.center().0 - side.rect.center().0).abs() < 0.001);
     assert!((leaving.rect.w * leaving.tilt - side.rect.w * side.tilt).abs() < 0.001);
     d.animate(1.);
-    assert_eq!(d.apps[d.row().selected].id, "app.3");
+    assert_eq!(d.apps[d.recents.selected].id, "app.3");
 }
 
 #[test]
-fn inputs_fit_both_lines_and_keep_a_native_status_dot_at_every_depth() {
+fn input_list_fits_names_and_ports_and_keeps_the_home_status_colors() {
     let assets = assets();
     let mut inputs = demo_inventory().inputs;
     let mut prefs = Preferences::default();
@@ -384,54 +396,59 @@ fn inputs_fit_both_lines_and_keep_a_native_status_dot_at_every_depth() {
     prefs.set_input_icon(&inputs[0].id, "switch");
     let mut d = dock(&prefs, 0);
     d.set_inputs(Ok(inputs));
-    d.row_progress = 1.;
+    d.picker_progress = 1.;
     for focus in 0..3 {
         d.focus(focus, true);
-        d.animate(1.);
-        for card in d.covers() {
-            let input = &d.inputs().unwrap()[card.index];
-            let mut scene = Scene::new();
-            d.paint_card(&mut scene, &assets, &card);
+        let picker = d.picker.as_ref().unwrap();
+        let panel = d.input_panel(picker);
+        let mut scene = Scene::new();
+        d.paint_inputs(&mut scene, &assets, picker);
+        for (i, row) in picker.rows(panel) {
+            let input = &picker.inputs[i];
+            let items: Vec<_> = scene
+                .draw
+                .iter()
+                .filter(|draw| match draw {
+                    Draw::TintedImage(_, r, ..) | Draw::Text(_, r, ..) | Draw::Shape(r, 3., ..) => {
+                        row.contains(r.center().0, r.center().1)
+                    }
+                    _ => false,
+                })
+                .collect();
             let [
-                _,
-                _,
                 Draw::TintedImage(path, icon, ..),
                 Draw::Text(name, title, style, ..),
                 Draw::Text(detail, port, port_style, ..),
-                ..,
                 Draw::Shape(dot, 3., 0., color),
-            ] = &scene.draw[..]
+            ] = &items[..]
             else {
-                panic!("expected an icon, two labels and a dot after the depth shading");
+                panic!("expected an icon, device name, port and connection dot")
             };
-            let visible = card.exposed();
-            let left = icon.x - visible.x;
-            let right = visible.x + visible.w - (title.x + title.w - 3.);
-            assert!(left >= 25. * SCALE && (left - right).abs() < 0.001);
-            assert!(assets.width(name, *style) < title.w);
-            assert!(assets.width(detail, *port_style) < port.w);
-            assert!(style.size >= 17. * SCALE && port_style.size >= 15. * SCALE);
-            if card.index == 1 && focus == 1 {
-                assert_eq!(icon.h, 47. * SCALE);
-                assert_eq!(style.size, 25. * SCALE);
-                assert_eq!(port_style.size, 20. * SCALE);
-            }
+            assert!(icon.x + icon.w < title.x && title.x + title.w < dot.x);
+            assert!(assets.width(name, *style) <= title.w && style.size >= 21.);
+            assert!(assets.width(detail, *port_style) <= port.w && port_style.size >= 18.);
+            assert!(dot.x + dot.w < port.x && port.x + port.w < row.x + row.w);
             assert_eq!((dot.w, dot.h), (6., 6.));
             assert_eq!(dot.center().1, port.center().1);
-            assert_eq!(dot.x + 13. * SCALE, port.x);
             assert_eq!(*color, view::c(view::input_status_color(input), 1.));
-            if card.index == 0 {
+            if i == 0 {
                 assert!(path.ends_with("input-switch.lvec") && name.starts_with("Living"));
-            } else if card.index == 2 {
+            } else if i == 2 {
                 assert_eq!(name, &input.port);
                 assert_ne!(detail, name);
             }
+            assert_eq!(
+                scene.draw.iter().any(
+                    |draw| matches!(draw, Draw::Shape(r,_,0.,_) if r.y == row.y && r.w == row.w)
+                ),
+                i == focus
+            );
         }
     }
 }
 
 #[test]
-fn clock_is_hidden_by_default_and_both_rows_use_the_full_shelf() {
+fn clock_is_hidden_by_default_with_and_without_the_list() {
     let prefs: Preferences = serde_json::from_str("{}").unwrap();
     assert!(!prefs.switcher_clock);
     let assets = assets();
@@ -441,7 +458,7 @@ fn clock_is_hidden_by_default_and_both_rows_use_the_full_shelf() {
     for inputs in [false, true] {
         if inputs {
             d.set_inputs(Ok(demo_inventory().inputs));
-            d.row_progress = 1.;
+            d.picker_progress = 1.;
         }
         assert_eq!(d.strip().center().0, 960.);
         assert_centered(&d, &d.covers());
@@ -453,7 +470,7 @@ fn clock_is_hidden_by_default_and_both_rows_use_the_full_shelf() {
 }
 
 #[test]
-fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed() {
+fn input_overlay_keeps_app_geometry_gradients_and_clock_fixed() {
     let prefs = Preferences {
         switcher_clock: true,
         ..Default::default()
@@ -485,20 +502,30 @@ fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed() {
         assert!((r.center().1 - (921. + dy * 1.13)).abs() < 0.001);
         assert!(assets.width(label, *style) <= r.w);
     }
+    let positions = |d: &Dock<'_>| {
+        d.covers()
+            .iter()
+            .map(|c| (c.index, c.rect.x, c.rect.y, c.rect.w, c.tilt))
+            .collect::<Vec<_>>()
+    };
+    let initial = positions(&d);
     d.set_inputs(Ok(demo_inventory().inputs));
     for t in [0., 0.5, 1.] {
-        d.row_progress = t;
+        d.picker_progress = t;
         let inputs = render(&d);
         assert_eq!(fingerprint(&apps[..2]), fingerprint(&inputs[..2]));
         assert_eq!(clock(&apps), clock(&inputs));
-        assert!(!inputs.iter().any(|cmd| matches!(cmd, Draw::Perspective(_))));
-        let cards = d.covers();
-        assert_centered(&d, &cards);
-        let front = cards.last().unwrap().rect;
-        assert_eq!((front.w, front.h), (298. * SCALE, 167.625 * SCALE));
-        assert_eq!(d.hit(front.center().0, front.center().1), Some(0));
+        assert!(inputs.iter().any(|cmd| matches!(cmd, Draw::Perspective(_))));
+        assert_eq!(positions(&d), initial);
+        let front = d.covers().last().unwrap().rect;
+        assert_eq!(d.hit(front.center().0, front.center().1), None);
+        let panel = d.input_panel(d.picker.as_ref().unwrap());
+        assert_eq!(panel.center().0, d.strip().center().0);
+        assert!(panel.y + panel.h < front.y);
     }
-    assert!(d.close_picker());
-    d.row_progress = 0.;
+    let panel = d.input_panel(d.picker.as_ref().unwrap());
+    assert!(!d.dismiss_outside(panel.x + 5., panel.center().1));
+    assert!(d.dismiss_outside(panel.center().0, MID));
+    d.picker_progress = 0.;
     assert_eq!(fingerprint(&render(&d)), fingerprint(&apps));
 }
