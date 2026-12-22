@@ -17,18 +17,19 @@ const EGL_BUFFER_AGE: i32 = 0x313D;
 type QuerySurface = unsafe extern "C" fn(Display, Surface, i32, *mut i32) -> u32;
 type SetDamage = unsafe extern "C" fn(Display, Surface, *const i32, i32) -> u32;
 
-/// Older webOS 4 drivers can advertise damage support yet leave stale/flashing tiles.
-/// A saved choice overrides the platform default, but the diagnostic off switch always wins.
-pub fn enabled(preference: Option<bool>, release: Option<&str>, environment: Option<&str>) -> bool {
-    let webos_four = release
-        .and_then(|release| {
-            release
-                .split_whitespace()
-                .skip_while(|word| *word != "release")
-                .nth(1)
-        })
-        .is_some_and(|version| version.starts_with("4."));
-    environment != Some("0") && preference.unwrap_or(!webos_four)
+/// None means automatic TV detection. Never start a host lookup for an override or desktop.
+pub fn policy(webos: bool, preference: Option<bool>, environment: Option<&str>) -> Option<bool> {
+    if environment == Some("0") {
+        Some(false)
+    } else {
+        preference.or_else(|| (!webos).then_some(true))
+    }
+}
+
+/// Older drivers can advertise damage support yet leave stale/flashing tiles.
+/// A missing release is common in SAM jails, so require a known newer release.
+pub fn automatic(major: Option<u8>) -> bool {
+    matches!(major, Some(5..))
 }
 
 #[cfg(target_os = "linux")]
@@ -57,6 +58,15 @@ pub struct PartialUpdate {
 }
 
 impl PartialUpdate {
+    pub fn configure(enabled: bool) -> Option<Self> {
+        let partial = enabled.then(Self::load).flatten();
+        eprintln!(
+            "Luma partial redraw: {}",
+            partial.as_ref().map_or("off", Self::describe)
+        );
+        partial
+    }
+
     /// For the current context's draw surface; call after the GL context is current.
     #[cfg(not(target_os = "linux"))]
     pub fn load() -> Option<Self> {
@@ -152,35 +162,22 @@ impl PartialUpdate {
 
 #[cfg(test)]
 mod tests {
-    use super::enabled;
+    use super::{automatic, policy};
 
     #[test]
-    fn platform_default_only_disables_webos_four() {
-        for release in [
-            "Rockhopper release 4.4.3-22",
-            "Rockhopper release 4.10.2-29 (goldilocks2-grampians)",
-        ] {
-            assert!(!enabled(None, Some(release), None));
-            assert!(enabled(Some(true), Some(release), None));
+    fn automatic_tv_redraw_requires_a_known_newer_release() {
+        assert_eq!(policy(true, None, None), None);
+        assert_eq!(policy(true, None, Some("1")), None);
+        assert!(!automatic(None));
+        assert!(!automatic(Some(4)));
+        assert!(automatic(Some(5)));
+        assert!(automatic(Some(11)));
+        assert_eq!(policy(false, None, None), Some(true));
+        for webos in [false, true] {
+            assert_eq!(policy(webos, Some(true), None), Some(true));
+            assert_eq!(policy(webos, Some(false), None), Some(false));
+            assert_eq!(policy(webos, Some(true), Some("0")), Some(false));
+            assert_eq!(policy(webos, None, Some("0")), Some(false));
         }
-        for release in [
-            None,
-            Some(""),
-            Some("unknown"),
-            Some("release"),
-            Some("release 14.0"),
-            Some("release 5.6.2"),
-            Some("release 11.2"),
-        ] {
-            assert!(enabled(None, release, None));
-            assert!(!enabled(Some(false), release, None));
-            assert!(!enabled(Some(true), release, Some("0")));
-            assert!(!enabled(None, release, Some("0")));
-        }
-        assert!(!enabled(
-            None,
-            Some("Rockhopper release 4.10.2-29"),
-            Some("1")
-        ));
     }
 }

@@ -255,6 +255,53 @@ fn launch_target(
     is_home_id(target.trim()).then(|| target.trim().to_owned())
 }
 
+/// SAM jails can omit /etc/starfish-release. Read the host's copy once on a
+/// worker when the local release is unavailable, including Home Chooser launches.
+pub fn webos_major() -> Option<u8> {
+    let local = std::fs::read_to_string("/etc/starfish-release").ok();
+    release_major(local.as_deref(), || {
+        let reply = call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            json!({"command":"head -c 256 /etc/starfish-release"}),
+        )
+        .ok()?;
+        Some(reply["stdoutString"].as_str()?.to_owned())
+    })
+}
+
+fn release_major(local: Option<&str>, host: impl FnOnce() -> Option<String>) -> Option<u8> {
+    fn parse(release: &str) -> Option<u8> {
+        let mut words = release.split_whitespace();
+        words.find(|word| *word == "release")?;
+        let (major, rest) = words.next()?.split_once('.')?;
+        rest.starts_with(|c: char| c.is_ascii_digit())
+            .then_some(())?;
+        major.parse().ok()
+    }
+    local
+        .and_then(parse)
+        .or_else(|| host().as_deref().and_then(parse))
+}
+
+#[test]
+fn jailed_release_detection_falls_back_to_the_host() {
+    for local in [None, Some(""), Some("release"), Some("release 5.invalid")] {
+        for (host, expected) in [
+            (
+                "Rockhopper release 4.10.2-29 (goldilocks2-grampians)\n",
+                Some(4),
+            ),
+            ("Rockhopper release 5.6.2", Some(5)),
+            ("release 11.2", Some(11)),
+            ("unknown", None),
+        ] {
+            assert_eq!(release_major(local, || Some(host.into())), expected);
+        }
+        assert_eq!(release_major(local, || None), None);
+    }
+    assert_eq!(release_major(Some("release 4.4.3"), || panic!()), Some(4));
+}
+
 fn host_home_target() -> Option<String> {
     // An EIM launch can be jailed with a private /var/run. Check the
     // host's live marker, not a possibly inactive saved Home configuration.

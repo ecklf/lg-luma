@@ -1225,6 +1225,19 @@ fn run() -> Result<(), String> {
         update::reported_path(&preferences_path),
     );
     let platform = Platform::new(webos);
+    let redraw_policy = egl_damage::policy(
+        webos,
+        state.preferences.partial_redraw,
+        std::env::var("LUMA_PARTIAL").ok().as_deref(),
+    );
+    // Let SDL start with full frames while the worker checks the TV outside the jail.
+    let mut release_probe = redraw_policy.is_none().then(|| {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(platform::webos_major());
+        });
+        receive
+    });
     let webhook_service = webhook::Service::new();
     let update_service = update::Service::new(public_update_checks);
     let services = EffectServices {
@@ -1384,32 +1397,7 @@ fn run() -> Result<(), String> {
     };
     let mut renderer = renderer::Renderer::new(&assets.root, gles, text_config.embolden)?;
     startup_stage("renderer");
-    // Only consult the TV release on TV, never change desktop defaults based on host files.
-    let release = webos
-        .then(|| std::fs::read_to_string("/etc/starfish-release").ok())
-        .flatten();
-    let partial_enabled = egl_damage::enabled(
-        state.preferences.partial_redraw,
-        release.as_deref(),
-        std::env::var("LUMA_PARTIAL").ok().as_deref(),
-    );
-    let partial = partial_enabled
-        .then(egl_damage::PartialUpdate::load)
-        .flatten();
-    if !partial_enabled {
-        eprintln!(
-            "Luma partial redraw disabled: preference {:?}, TV release {:?}, LUMA_PARTIAL {:?}",
-            state.preferences.partial_redraw,
-            release.as_deref().map(str::trim),
-            std::env::var("LUMA_PARTIAL").ok(),
-        );
-    }
-    eprintln!(
-        "Luma partial redraw: {}",
-        partial
-            .as_ref()
-            .map_or("off", egl_damage::PartialUpdate::describe)
-    );
+    let mut partial = redraw_policy.and_then(egl_damage::PartialUpdate::configure);
     let mut damage_tracker = damage::Tracker::default();
     // Hidden pages are demand-loaded. Only the explicit diagnostic script action
     // queues preparation: doing it automatically blocks SDL input/lifecycle events.
@@ -2867,6 +2855,15 @@ fn run() -> Result<(), String> {
             let compose_ms = compose_started.elapsed().as_secs_f64() * 1000.;
             let (width, height) = window.drawable_size();
             if width > 0 && height > 0 {
+                // Load EGL only on the SDL thread. The empty tracker forces a full
+                // baseline frame even if several swaps preceded release detection.
+                if let Some(probe) = &release_probe
+                    && let Ok(major) = probe.try_recv()
+                {
+                    release_probe = None;
+                    eprintln!("Luma TV release major: {major:?}");
+                    partial = egl_damage::PartialUpdate::configure(egl_damage::automatic(major));
+                }
                 if final_frame && let Some(path) = &options.screenshot {
                     captured = Some(renderer.capture(&scene.draw, path)?);
                 }
