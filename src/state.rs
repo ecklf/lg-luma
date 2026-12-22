@@ -1626,7 +1626,7 @@ impl State {
 
     pub fn web_private(&self) -> bool {
         (self.subpage == Some(Subpage::WebAccess) && !self.whole_tv_ready())
-            || self.editing_mapper()
+            || (self.remote_page() && (self.overlay.is_some() || self.buttons.private_editor()))
             || matches!(
                 self.subpage,
                 Some(Subpage::GuestWifi | Subpage::ShortcutEdit { .. })
@@ -1649,12 +1649,20 @@ impl State {
             && self.tv_remote == crate::tv_remote::Status::Ready
     }
 
+    pub fn web_key_to_tv(&self, key: &str, foreground: bool) -> bool {
+        // A key sent through webOS comes back as physical input, bypassing the
+        // read-only overview below. Keep navigation local, not volume or playback.
+        if !foreground || !self.remote_page() {
+            return self.whole_tv_ready();
+        }
+        self.whole_tv_ready()
+            && !self.web_private()
+            && !matches!(key, "up" | "down" | "left" | "right" | "ok" | "back")
+    }
+
     fn web_selectable(&self, target: &Target) -> bool {
-        // The paired remote can pass through this sidebar entry, but edits use
-        // the paired page's independent mapper session.
-        if *target == Target::Sidebar(REMOTE_SECTION)
-            || (self.remote_page() && !matches!(target, Target::Sidebar(_)))
-        {
+        // Browser edits use the paired page's independent mapper session.
+        if self.remote_page() && !matches!(target, Target::Sidebar(_)) {
             return false;
         }
         if self.whole_tv_ready()
@@ -1702,13 +1710,16 @@ impl State {
         match key {
             "up" => self.direction(Direction::Up, controls),
             "down" => self.direction(Direction::Down, controls),
-            // The paired remote may pass through the sidebar, but not enter the TV mapper.
-            "left" if !self.remote_page() || !self.layout_rtl() => {
-                self.direction(Direction::Left, controls)
+            // Enter the overview from the sidebar, but never follow a mapper chevron.
+            "left" | "right" if self.editing_mapper() => {
+                if (key == "right") == self.layout_rtl() {
+                    self.back()
+                } else {
+                    vec![]
+                }
             }
-            "right" if !self.remote_page() || self.layout_rtl() => {
-                self.direction(Direction::Right, controls)
-            }
+            "left" => self.direction(Direction::Left, controls),
+            "right" => self.direction(Direction::Right, controls),
             "ok" if self.web_selectable(&self.focus) => self.activate(),
             "back" => self.back(),
             "home" => self.return_home(),
@@ -1723,10 +1734,15 @@ impl State {
     pub fn web_tap(&mut self, controls: &[Control], x: f32, y: f32) -> Vec<Effect> {
         if !self.web_private()
             && let Some(target) = self.hit_test(controls, x, y)
-            && self.web_selectable(&target)
         {
-            self.pointer_focus(target);
-            return self.activate();
+            if self.web_selectable(&target) {
+                self.pointer_focus(target);
+                return self.activate();
+            }
+            // Like the D-pad, a tap may focus a row without running its action.
+            if self.remote_page() && matches!(target, Target::Choice(_) | Target::Setting(_)) {
+                self.pointer_focus(target);
+            }
         }
         vec![]
     }

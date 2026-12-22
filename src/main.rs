@@ -1725,20 +1725,7 @@ fn run() -> Result<(), String> {
             }
         }
         while let Some((event, grant)) = web_access_service.next_event() {
-            // Full Control normally forwards keys to webOS before Luma checks
-            // private screens. Keep the TV mapper keyboard local in either mode.
-            if focused
-                && visible
-                && state.editing_mapper()
-                && matches!(
-                    &event,
-                    web_access::Event::Key(_)
-                        | web_access::Event::Text(..)
-                        | web_access::Event::Tap(..)
-                )
-            {
-                continue;
-            }
+            let luma_active = focused && visible;
             let whole = state.whole_tv_ready();
             let send_tv = |command| {
                 if let Some(owner) = &grant {
@@ -1825,16 +1812,17 @@ fn run() -> Result<(), String> {
                     let pending = state.web_action(&action);
                     running &= services.apply(pending, &mut state);
                 }
-                // The whole TV when its remote interface is ready; otherwise Luma only.
-                web_access::Event::Key(key) if whole => match tv_remote::button(key) {
-                    Some(button) => send_tv(tv_remote::Command::Button(button)),
-                    None if key == "power" => send_tv(tv_remote::Command::PowerOff),
-                    None => {}
-                },
+                web_access::Event::Key(key) if state.web_key_to_tv(key, luma_active) => {
+                    match tv_remote::button(key) {
+                        Some(button) => send_tv(tv_remote::Command::Button(button)),
+                        None if key == "power" => send_tv(tv_remote::Command::PowerOff),
+                        None => {}
+                    }
+                }
                 // Consume each remote input on the SDL thread while it is still authorized.
                 // Re-queueing synthetic SDL events would lose their source and bypass TV-only controls.
                 input @ (web_access::Event::Key(_) | web_access::Event::Tap(..)) => {
-                    if !focused || !visible || state.web_private() || press.is_some() {
+                    if !luma_active || state.web_private() || press.is_some() {
                         continue;
                     }
                     if state.dirty {
@@ -1867,13 +1855,15 @@ fn run() -> Result<(), String> {
                     let pending = state.web_launch(&id);
                     running &= services.apply(pending, &mut state);
                 }
+                // Never inject text or Enter into the TV's mapper from a paired device.
+                web_access::Event::Text(..) if luma_active && state.remote_page() => continue,
                 web_access::Event::Text(text, enter) => {
                     if whole {
                         send_tv(tv_remote::Command::Text(text));
                         if enter {
                             send_tv(tv_remote::Command::Enter);
                         }
-                    } else if focused && visible && state.text_input_active() {
+                    } else if luma_active && state.text_input_active() {
                         // Without the TV interface, type into Luma's own field.
                         state.text(&text);
                         if enter {

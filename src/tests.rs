@@ -5469,10 +5469,21 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
     let job = state.buttons.take(false).unwrap();
     state.button_reply(job, Ok(json!({"status":{"installed":false}})));
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
-    for language in [crate::i18n::Language::He, crate::i18n::Language::En] {
+    for (language, inward, outward) in [
+        (crate::i18n::Language::He, "left", "right"),
+        (crate::i18n::Language::En, "right", "left"),
+    ] {
         state.preferences.language = language;
-        for key in ["ok", "left", "right"] {
-            state.web_key(key, &controls(&state));
+        for enter in [inward, "ok"] {
+            assert!(state.web_key(enter, &controls(&state)).is_empty());
+            assert_eq!(state.focus, Target::Choice(1));
+            assert!(!state.web_private());
+            // Entering the overview must not let a web key install the mapper.
+            for key in ["ok", inward] {
+                assert!(state.web_key(key, &controls(&state)).is_empty());
+                assert!(state.buttons.take(false).is_none());
+            }
+            state.web_key(outward, &controls(&state));
             assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
         }
     }
@@ -5531,6 +5542,46 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
     assert_eq!(state.button_mapper_due(), None);
     state.back();
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+}
+
+#[test]
+fn web_remote_browses_the_remote_overview_and_backs_out_with_or_without_full_control() {
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW, SWITCHER_ROW, SYSTEM_SECTION};
+    for whole in [false, true] {
+        let mut s = ready();
+        s.preferences.web_access = true;
+        s.preferences.tv_remote = whole;
+        s.tv_remote = crate::tv_remote::Status::Ready;
+        enter_remote(&mut s);
+        let job = s.buttons.take(false).unwrap();
+        s.button_reply(
+            job,
+            Ok(json!({"status":{"active":true,"installed":true,"config":{}}})),
+        );
+        assert_eq!(s.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+        assert_eq!(s.web_key_to_tv("volume_up", true), whole);
+        assert_eq!(s.web_key_to_tv("back", false), whole);
+        let press = |s: &mut State, key: &str| {
+            assert!(!s.web_private(), "overview must be previewable");
+            assert!(!s.web_key_to_tv(key, true));
+            assert!(s.web_key(key, &controls(s)).is_empty());
+        };
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Setting(SWITCHER_ROW));
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Choice(1));
+        for key in ["ok", "right"] {
+            press(&mut s, key);
+            assert!(s.buttons.take(false).is_none());
+        }
+        press(&mut s, "up");
+        assert_eq!(s.focus, Target::Setting(SWITCHER_ROW));
+        press(&mut s, "back");
+        assert_eq!(s.focus, Target::Sidebar(REMOTE_SECTION));
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Sidebar(SYSTEM_SECTION));
+        assert_eq!(s.web_key_to_tv("back", true), whole);
+    }
 }
 
 #[test]
@@ -6454,6 +6505,57 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert!(s.remote_page());
     s.back();
     assert_eq!(s.focus, Target::Sidebar(crate::state::REMOTE_SECTION));
+}
+
+#[test]
+fn web_remote_cannot_start_or_interfere_with_tv_button_capture() {
+    use crate::state::REMOTE_SECTION;
+    let mut s = ready();
+    s.preferences.web_access = true;
+    s.preferences.tv_remote = true;
+    s.tv_remote = crate::tv_remote::Status::Ready;
+    s.open(2);
+    let tap = |s: &mut State, target| {
+        let (x, y) = scene(s).require_control(&target).rect.center();
+        assert!(s.web_tap(&controls(s), x, y).is_empty());
+    };
+    tap(&mut s, Target::Sidebar(REMOTE_SECTION));
+    s.button_mapper_due();
+    let job = s.buttons.take(false).unwrap();
+    s.button_reply(
+        job,
+        Ok(json!({"status":{"active":true,"installed":true,"config":{}}})),
+    );
+    tap(&mut s, Target::Choice(1));
+    assert_eq!(s.focus, Target::Choice(1));
+    assert!(s.buttons.take(false).is_none());
+
+    // The physical remote starts capture. The browser must not feed keys to
+    // the receiver while it arms, while listening, or inside the editor.
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    let job = s.buttons.take(false).unwrap();
+    let private = |s: &mut State| {
+        let focus = s.focus.clone();
+        assert!(s.web_private());
+        for key in ["back", "home", "ok", "down", "volume_up"] {
+            assert!(!s.web_key_to_tv(key, true));
+            assert!(s.web_key(key, &controls(s)).is_empty());
+        }
+        assert_eq!(s.focus, focus);
+        assert!(s.web_key_to_tv("back", false));
+    };
+    private(&mut s);
+    s.buttons.discovery_ready(job.revision, false);
+    private(&mut s);
+    s.button_reply(
+        job,
+        Ok(json!({"button":"red","code":398,"source":"bluetooth"})),
+    );
+    private(&mut s);
+    s.back();
+    assert!(!s.web_private());
+    s.web_key("back", &controls(&s));
+    assert_eq!(s.focus, Target::Sidebar(REMOTE_SECTION));
 }
 
 #[test]
