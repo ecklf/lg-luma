@@ -22,6 +22,20 @@ navigation. Choosing an occupied gesture leaves the previous shortcut intact.
 Off removes only the switcher binding. Luma ignores the former General → Recent apps
 preference. Before rolling back to a build without overlay support, set the shortcut to Off.
 
+## Inputs shortcut
+
+**Settings → Remote → Open inputs with** binds a button, usually **Inputs
+(Single press)**, to the same overlay with `"lumaInputs":true` added to the
+params. Only the input list shows. OK switches input; Back, Left, Right, a
+click outside the list or another press of the shortcut closes the overlay.
+To try it without the mapper:
+
+```sh
+luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.ecklf.luma","params":{"lumaSwitcher":true,"lumaInputs":true}}'
+```
+
+Look for `Luma switcher: inputs` in the process log.
+
 ## Manual TV checks
 
 1. With Luma stopped, start playback in another app. From a TV shell run:

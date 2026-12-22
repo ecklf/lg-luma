@@ -86,6 +86,8 @@ use time::OffsetDateTime;
 #[derive(Default)]
 struct Options {
     switcher: bool,
+    /// The switcher request came from the Inputs shortcut.
+    switcher_inputs: bool,
     market_test_server: Option<String>,
     webos_home: bool,
     /// SAM preload launches must stay in the background until an ordinary Home launch.
@@ -117,6 +119,7 @@ impl Options {
         }) || platform::runs_as_lg_home();
         self.switcher =
             !self.webos_home && metadata.get("preload").is_none() && switcher::requested(metadata);
+        self.switcher_inputs = self.switcher && switcher::inputs_requested(metadata);
         self.preload = self
             .webos_home
             .then(|| metadata.get("preload").and_then(serde_json::Value::as_str))
@@ -992,7 +995,8 @@ fn lifecycle_sender(
         let code = match lifecycle {
             platform::Lifecycle::Relaunch => 1,
             platform::Lifecycle::Close => 2,
-            platform::Lifecycle::Switcher => 3,
+            platform::Lifecycle::Switcher { inputs: false } => 3,
+            platform::Lifecycle::Switcher { inputs: true } => 4,
         };
         let _ = sender.push_event(Event::User {
             timestamp: 0,
@@ -1114,7 +1118,9 @@ fn run() -> Result<(), String> {
         let lifecycle = ordinary_event;
         #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
         let lifecycle = None;
-        if switcher::cold(&sdl, &mut events, &root, lifecycle)? != switcher::Exit::Launcher {
+        if switcher::cold(&sdl, &mut events, &root, lifecycle, options.switcher_inputs)?
+            != switcher::Exit::Launcher
+        {
             return Ok(());
         }
     }
@@ -1708,6 +1714,7 @@ fn run() -> Result<(), String> {
                         .snapshot(state.preferences.language, &state.inventory),
                     shortcut: state.shortcut.clone(),
                     switcher: state.switcher_shortcut.clone(),
+                    inputs: state.inputs_shortcut.clone(),
                     switcher_notice: state.switcher_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
@@ -2192,10 +2199,15 @@ fn run() -> Result<(), String> {
                 } if !webos => Some(key),
                 _ => None,
             };
-            let event = if !options.webos_home
-                && (matches!(event, Event::User{type_,code:3,..} if Some(type_)==lifecycle_event)
-                    || preview.is_some())
+            let switcher_request = match event {
+                Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
+                    matches!(code, 3 | 4).then_some(code == 4)
+                }
+                _ => None,
+            };
+            let event = if !options.webos_home && (switcher_request.is_some() || preview.is_some())
             {
+                let inputs = switcher_request.unwrap_or(false);
                 press = None;
                 state.pressed = None;
                 pointer_motion.reset();
@@ -2211,6 +2223,7 @@ fn run() -> Result<(), String> {
                         lifecycle_event,
                         &mut input_events,
                         Some(backdrop),
+                        inputs,
                     )
                 } else {
                     switcher::warm(
@@ -2221,6 +2234,7 @@ fn run() -> Result<(), String> {
                         &assets,
                         lifecycle_event,
                         &mut input_events,
+                        inputs,
                     )
                 }?;
                 damage_tracker = damage::Tracker::default();

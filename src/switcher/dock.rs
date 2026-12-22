@@ -245,6 +245,10 @@ impl Dock {
                 false,
             ));
         }
+        if self.inputs_only {
+            // Like LG's own input list: nothing of the dock behind it.
+            draw.clear();
+        }
         if let Some(p) = &self.picker {
             p.paint(draw, assets, self.launch_status);
         } else if let Some(message) = self.launch_status {
@@ -276,7 +280,8 @@ impl Dock {
 impl Picker {
     fn panel(&self) -> Rect {
         let h = 24. + ROW * self.inputs.len().clamp(1, ROWS) as f32;
-        Rect::new(54., TOP - 22. - h, 490., h)
+        let bottom = if self.low { 1080. - 54. } else { TOP - 22. };
+        Rect::new(54., bottom - h, 490., h)
     }
     fn row(&self, slot: usize) -> Rect {
         let p = self.panel();
@@ -560,6 +565,43 @@ mod tests {
         assert!(d.close_picker());
         assert_eq!(d.selected, 0);
         assert!(!d.close_picker());
+    }
+    fn full_panel(inputs: &[crate::model::Input]) -> Rect {
+        Picker::load(Ok(inputs.to_vec())).panel()
+    }
+    #[test]
+    fn inputs_shortcut_shows_only_the_list_and_closing_it_dismisses() {
+        let root = std::env::temp_dir().join(format!("luma-inputs-only-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("version.txt"), "test").unwrap();
+        std::fs::write(root.join("font-metrics.json"), "{}").unwrap();
+        let assets = Assets::load(root, false).unwrap();
+        let mut d = Dock::new();
+        d.open_inputs_only();
+        assert!(d.picker.as_ref().unwrap().low);
+        d.show_inputs(Ok(demo_inventory().inputs));
+        d.reveal = 1.;
+        // Alone on screen, the list moves down into the corner the dock used.
+        let (low, high) = (
+            d.picker.as_ref().unwrap().panel(),
+            full_panel(&demo_inventory().inputs),
+        );
+        assert_eq!(low.y + low.h, 1080. - 54.);
+        assert!(low.y > high.y);
+        let (x, y) = d.picker.as_ref().unwrap().row(1).center();
+        assert_eq!(d.hit(x, y), Some(1));
+        let only = d.scene(&assets);
+        let mut full = Dock::new();
+        full.focus(0, true);
+        full.show_inputs(Ok(demo_inventory().inputs));
+        assert!(!full.picker.as_ref().unwrap().low);
+        full.reveal = 1.;
+        // The picker draws the same either way; the dock and its strip do not.
+        let dock = full.scene(&assets);
+        assert!(!only.is_empty() && only.len() < dock.len());
+        // Back has no dock to return to.
+        assert!(!d.close_picker());
+        assert!(d.picker.is_none());
     }
     #[test]
     fn picker_scrolls_to_signal_and_keeps_all_ports_reachable() {

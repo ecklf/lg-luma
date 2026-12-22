@@ -1332,12 +1332,19 @@ impl Preview {
                     s["settings"][key] = value.clone();
                 }
             }
-            Request::Configure(edit) if edit.get("switcher").is_some() => {
-                use luma_tv_helper::shortcut_setting::switcher;
-                let value = edit["switcher"].as_str().ok_or("Invalid shortcut")?;
-                if edit["previous"] != switcher::current(&s["config"]) {
+            Request::Configure(edit)
+                if edit.get("switcher").is_some() || edit.get("inputs").is_some() =>
+            {
+                use luma_tv_helper::shortcut_setting::switcher::Kind;
+                let (kind, field) = if edit.get("inputs").is_some() {
+                    (Kind::Inputs, "inputs")
+                } else {
+                    (Kind::Switcher, "switcher")
+                };
+                let value = edit[field].as_str().ok_or("Invalid shortcut")?;
+                if edit["previous"] != kind.current(&s["config"]) {
                     reply["stale"] = json!(true);
-                } else if let Some(next) = switcher::change(&s["config"], value) {
+                } else if let Some(next) = kind.change(&s["config"], value) {
                     s["config"] = next;
                 } else {
                     reply["switcherConflict"] = json!(true);

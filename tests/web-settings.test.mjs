@@ -2020,6 +2020,25 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   assert.equal(calls.at(-1), 'switcher_off');
   context.state.system.switcher_notice = 'shortcutConflict';
   assert.equal(switcher()[1].textContent, labels.shortcutConflict);
+  context.state.labels.remoteInputs = 'Open inputs with';
+  context.state.choices.inputs = [
+    { value: 'off', label: 'Off' },
+    { value: 'code_241_short', label: 'Inputs (Single press)' },
+  ];
+  context.state.system.inputs = 'off';
+  context.state.system.switcher_notice = '';
+  const inputs = () => context.inputsSection().children[0].children;
+  const inputsPicker = inputs()[0].querySelector('select');
+  assert.equal(inputsPicker.children[0].selected, true);
+  inputsPicker.value = JSON.stringify('code_241_short');
+  inputsPicker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'inputs_code_241_short');
+  context.state.system.switcher_notice = 'pleaseWait';
+  assert.equal(inputs()[0].querySelector('select').disabled, true);
+  assert.equal(inputs().length, 1);
+  context.state.system.inputs = 'conflict';
+  assert.equal(inputs()[1].textContent, labels.shortcutConflict);
 });
 
 test('remote button labels cover all TV languages', async () => {
@@ -2029,6 +2048,7 @@ test('remote button labels cover all TV languages', async () => {
   for (const key of [
     'remoteShortcut',
     'remoteSwitcher',
+    'remoteInputs',
     'remoteShortcutHelp',
     'pleaseWait',
     'mapperSearch',

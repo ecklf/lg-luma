@@ -174,7 +174,8 @@ pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'st
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
-    Switcher,
+    /// Open the App Switcher overlay; `inputs` opens only its input list.
+    Switcher { inputs: bool },
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
     /// Exit.
@@ -194,7 +195,9 @@ impl Lifecycle {
             .or_else(|| reply.get("message"))
             .and_then(Value::as_str)?;
         match name {
-            "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher),
+            "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher {
+                inputs: crate::switcher::inputs_requested(reply),
+            }),
             "relaunch" => Some(Self::Relaunch),
             "close" => Some(Self::Close),
             _ => None,

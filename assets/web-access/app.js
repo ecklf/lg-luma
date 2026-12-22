@@ -1051,6 +1051,30 @@ function switcherSection() {
   return group(null, row, warning);
 }
 
+// The Inputs picker shares the App Switcher's notices, shown under that row.
+function inputsSection() {
+  const { labels, choices, system } = state;
+  const row = choiceControl(
+    labels.remoteInputs,
+    'inputs',
+    choices.inputs,
+    system.inputs,
+    (value) => {
+      select.disabled = true;
+      runAction(`inputs_${value}`).finally(() => {
+        select.disabled = false;
+      });
+    },
+  );
+  const select = row.querySelector('select');
+  select.disabled = system.button_mapper?.busy === true || system.switcher_notice === 'pleaseWait';
+  // No option matches a conflicting binding, so say so here rather than show Off.
+  if (system.inputs !== 'conflict') return group(null, row);
+  const warning = create('p', 'hint', labels.shortcutConflict);
+  warning.setAttribute('role', 'status');
+  return group(null, row, warning);
+}
+
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
@@ -1170,6 +1194,7 @@ function buttonMapperSection() {
   if (panel.root && panel.shortcut) {
     rows.push(shortcutSection());
     if (state.choices?.switcher) rows.push(switcherSection());
+    if (state.choices?.inputs) rows.push(inputsSection());
   }
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
@@ -1555,12 +1580,13 @@ setInterval(() => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (['shortcut', 'switcher'].includes(document.activeElement?.name)) return;
+        if (['shortcut', 'switcher', 'inputs'].includes(document.activeElement?.name)) return;
         const panel = state.system?.button_mapper;
         const shortcutChanged =
           panel?.root &&
           (state.system.shortcut !== result.system.shortcut ||
             state.system.switcher !== result.system.switcher ||
+            state.system.inputs !== result.system.inputs ||
             state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&

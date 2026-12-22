@@ -2563,6 +2563,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::SwitcherShortcut) => language.t("remoteSwitcher"),
+                Some(Subpage::InputsShortcut) => language.t("remoteInputs"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
@@ -2798,6 +2799,23 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             .draw(out, state, assets);
             y += pitch;
         }
+        {
+            let options = crate::web_settings::inputs_options(language);
+            let value = options
+                .iter()
+                .find(|(key, _)| key == &state.inputs_shortcut)
+                .map(|(_, label)| label.as_str())
+                .unwrap_or_else(|| language.t("shortcutConflict"));
+            Row::new(
+                Target::Setting(crate::state::INPUTS_SHORTCUT_ROW),
+                Rect::new(640., y, 1120., 60.),
+                language.t("remoteInputs"),
+            )
+            .value(Some(value))
+            .chevron(true)
+            .draw(out, state, assets);
+            y += pitch;
+        }
     }
     if state.buttons.picking_app() {
         let query = if state.text_input_active() && state.keyboard_field == TextField::MapperSearch
@@ -3019,6 +3037,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             return;
         }
         let switcher_options;
+        let inputs_options;
         let rotation_labels;
         let options: Vec<(&str, Option<&str>, bool)> = match subpage {
             Subpage::WallpaperRotation => {
@@ -3038,6 +3057,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 switcher_options
                     .iter()
                     .map(|(key, label)| (label.as_str(), None, key == &state.switcher_shortcut))
+                    .collect()
+            }
+            Subpage::InputsShortcut => {
+                inputs_options = crate::web_settings::inputs_options(language);
+                inputs_options
+                    .iter()
+                    .map(|(key, label)| (label.as_str(), None, key == &state.inputs_shortcut))
                     .collect()
             }
             Subpage::DateFormat => crate::model::DateFormat::ALL

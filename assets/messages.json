@@ -9260,6 +9260,27 @@
     "bg": "Отваряне на превключвателя на приложения с",
     "he": "פתיחת מחליף האפליקציות באמצעות"
   },
+  "remoteInputs": {
+    "en": "Open inputs with",
+    "de": "Eingänge öffnen mit",
+    "es": "Abrir las entradas con",
+    "zh": "打开输入源的按键",
+    "zh-tw": "開啟輸入來源的按鍵",
+    "pt": "Abrir as entradas com",
+    "it": "Apri gli ingressi con",
+    "ru": "Открывать входы кнопкой",
+    "uk": "Кнопка вибору джерела",
+    "pl": "Otwórz wejścia przyciskiem",
+    "fr": "Ouvrir les entrées avec",
+    "vi": "Mở đầu vào bằng",
+    "nl": "Ingangen openen met",
+    "sv": "Öppna ingångar med",
+    "cs": "Otevřít vstupy tlačítkem",
+    "ca": "Obre les entrades amb",
+    "hu": "Bemenetek megnyitása ezzel",
+    "bg": "Отваряне на входовете с",
+    "he": "פתיחת הכניסות באמצעות"
+  },
   "remoteShortcut": {
     "en": "Open Luma with",
     "de": "Luma öffnen mit",

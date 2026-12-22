@@ -5327,8 +5327,25 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
         state.back();
         assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
         state.navigate(Direction::Down);
+        assert_eq!(
+            state.focus,
+            Target::Setting(crate::state::INPUTS_SHORTCUT_ROW)
+        );
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::InputsShortcut));
+        state.back();
+        assert_eq!(
+            state.focus,
+            Target::Setting(crate::state::INPUTS_SHORTCUT_ROW)
+        );
+        state.navigate(Direction::Down);
     }
     assert_eq!(state.focus, Target::Choice(1));
+    state.navigate(Direction::Up);
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::INPUTS_SHORTCUT_ROW)
+    );
     state.navigate(Direction::Up);
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
@@ -5509,6 +5526,7 @@ fn switcher_binding_round_trips_between_remote_editors() {
     complete(&mut s, &mut preview, false); // Back skips first-run discovery.
     assert_eq!(s.focus, Target::Choice(1));
     s.navigate(Direction::Up);
+    s.navigate(Direction::Up);
     s.activate();
     assert_eq!(s.focus, Target::Choice(1));
     s.navigate(Direction::Down);
@@ -5528,8 +5546,65 @@ fn switcher_binding_round_trips_between_remote_editors() {
     assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
 }
 
+#[test]
+fn inputs_binding_round_trips_between_remote_editors() {
+    let mut s = ready();
+    let mut preview = crate::button_mapper::Preview::desktop();
+    let complete = |s: &mut State, preview: &mut crate::button_mapper::Preview, paired| {
+        let session = if paired {
+            &mut s.web_buttons
+        } else {
+            &mut s.buttons
+        };
+        let job = session.take(paired).unwrap();
+        let reply = preview.handle(&job.request);
+        s.button_reply(job, reply);
+    };
+    assert!(s.web_action("inputs_code_241_short").is_empty());
+    enter_remote(&mut s);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.inputs_shortcut, "off");
+    complete(&mut s, &mut preview, false); // Back skips first-run discovery.
+    s.navigate(Direction::Up);
+    assert_eq!(s.focus, Target::Setting(crate::state::INPUTS_SHORTCUT_ROW));
+    s.activate();
+    assert_eq!(s.subpage, Some(crate::state::Subpage::InputsShortcut));
+    // Off, then the Input button's gestures lead the list.
+    let options = crate::web_settings::inputs_options(s.preferences.language);
+    assert_eq!(options[0].0, "off");
+    assert!(options[1].0.starts_with("code_241_"));
+    assert!(options.iter().any(|(key, _)| key == "code_241_short"));
+    assert!(!options.iter().any(|(key, _)| key == "back_short"));
+    assert_eq!(s.focus, Target::Choice(0));
+    let short = options
+        .iter()
+        .position(|(key, _)| key == "code_241_short")
+        .unwrap();
+    for _ in 0..short {
+        s.navigate(Direction::Down);
+    }
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.inputs_shortcut, "code_241_short");
+    // The App Switcher keeps its own binding.
+    assert_eq!(s.switcher_shortcut, "back_long");
+    s.web_action("buttons_open");
+    complete(&mut s, &mut preview, true);
+    // The App Switcher cannot take the Input button.
+    assert!(s.web_action("switcher_code_241_short").is_empty());
+    assert_eq!(s.web_action("inputs_off"), vec![Effect::ButtonMapper(true)]);
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.inputs_shortcut, "off");
+    assert_eq!(s.switcher_shortcut, "back_long");
+    s.back();
+    assert_eq!(s.focus, Target::Setting(crate::state::INPUTS_SHORTCUT_ROW));
+}
+
 fn select_mapper_action(s: &mut State) {
     if s.focus == Target::Setting(crate::state::REMOTE_SHORTCUT_ROW) {
+        s.navigate(Direction::Down);
         s.navigate(Direction::Down);
     }
     s.navigate(Direction::Down);

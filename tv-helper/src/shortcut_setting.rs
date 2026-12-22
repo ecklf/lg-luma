@@ -588,6 +588,23 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
             assert_eq!(switcher::current(&moved["status"]["config"]), "red_double");
             assert_eq!(change("back_long", "off")["stale"], true);
             assert_eq!(change("red_double", "off")["status"]["config"], json!({}));
+            let inputs = |previous: &str, value: &str| {
+                run(json!({"Configure":{"inputs":value,"previous":previous}}))
+            };
+            let input = inputs("off", "code_241_short");
+            let kind = switcher::Kind::Inputs;
+            assert_eq!(kind.current(&input["status"]["config"]), "code_241_short");
+            assert_eq!(switcher::current(&input["status"]["config"]), "off");
+            assert_eq!(inputs("off", "red_short")["stale"], true);
+            let refused = request(
+                &host,
+                json!({"Configure":{"switcher":"code_241_short","previous":"off"}}),
+            );
+            assert_ne!(refused["returnValue"], true);
+            assert_eq!(
+                inputs("code_241_short", "off")["status"]["config"],
+                json!({})
+            );
         }
         let settings = run(json!({"Settings":{"block_mouse":true}}));
         assert_eq!(settings["status"]["irInputDevice"], "preview");

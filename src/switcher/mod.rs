@@ -111,6 +111,9 @@ struct Picker {
     selected: usize,
     first: usize,
     status: &'static str,
+    /// Alone on screen: sit in the bottom-left corner, like LG's input list,
+    /// instead of above the dock.
+    low: bool,
 }
 
 impl Picker {
@@ -156,6 +159,9 @@ struct Dock {
     status: &'static str,
     launch_status: Option<&'static str>,
     picker: Option<Picker>,
+    /// Opened by the Inputs shortcut: only the input list shows, and closing
+    /// it dismisses the whole overlay.
+    inputs_only: bool,
     // At most one inventory read, even when rapidly reopening the picker.
     loading: Option<mpsc::Receiver<Result<Vec<Input>, String>>>,
     focused_at: Instant,
@@ -176,9 +182,15 @@ impl Dock {
             status: "Loading recent apps…",
             launch_status: None,
             picker: None,
+            inputs_only: false,
             loading: None,
             focused_at: Instant::now(),
         }
+    }
+    fn open_inputs_only(&mut self) {
+        self.inputs_only = true;
+        self.focus(0, true);
+        self.open_inputs();
     }
     fn focus(&mut self, i: usize, scroll: bool) {
         self.launch_status = None;
@@ -243,6 +255,7 @@ impl Dock {
     fn open_inputs(&mut self) {
         self.picker = Some(Picker {
             status: "Looking for inputs…",
+            low: self.inputs_only,
             ..Picker::default()
         });
         if self.loading.is_some() {
@@ -259,9 +272,17 @@ impl Dock {
             let _ = tx.send(inputs);
         });
     }
+    /// True when the picker was open and the dock stays: callers dismiss
+    /// the overlay otherwise.
+    fn show_inputs(&mut self, result: Result<Vec<Input>, String>) {
+        self.picker = Some(Picker {
+            low: self.inputs_only,
+            ..Picker::load(result)
+        });
+    }
     fn close_picker(&mut self) -> bool {
         self.launch_status = None;
-        self.picker.take().is_some()
+        self.picker.take().is_some() && !self.inputs_only
     }
     fn activate(&mut self) -> Option<Action> {
         if let Some(p) = &self.picker {
@@ -288,16 +309,24 @@ pub enum Exit {
     Quit,
 }
 
-pub fn requested(value: &serde_json::Value) -> bool {
-    value["lumaSwitcher"] == true
+fn flag(value: &serde_json::Value, name: &str) -> bool {
+    value[name] == true
         || ["params", "parameters", "launchParams"].iter().any(|key| {
             let nested = &value[*key];
-            nested["lumaSwitcher"] == true
+            nested[name] == true
                 || nested.as_str().is_some_and(|s| {
-                    serde_json::from_str::<serde_json::Value>(s)
-                        .is_ok_and(|v| v["lumaSwitcher"] == true)
+                    serde_json::from_str::<serde_json::Value>(s).is_ok_and(|v| v[name] == true)
                 })
         })
+}
+
+pub fn requested(value: &serde_json::Value) -> bool {
+    flag(value, "lumaSwitcher")
+}
+
+/// A switcher request from the Inputs shortcut, which opens only the input list.
+pub fn inputs_requested(value: &serde_json::Value) -> bool {
+    requested(value) && flag(value, "lumaInputs")
 }
 
 #[test]
@@ -323,7 +352,30 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
     }
     assert_eq!(
         Lifecycle::from_reply(&json!({"event":"relaunch","parameters":{"lumaSwitcher":true}})),
-        Some(Lifecycle::Switcher)
+        Some(Lifecycle::Switcher { inputs: false })
+    );
+    // Only the Inputs shortcut's request opens the inputs alone, once.
+    for (metadata, inputs) in [
+        (
+            json!({"params":{"lumaSwitcher":true,"lumaInputs":true}}),
+            true,
+        ),
+        (
+            json!({"launchParams":r#"{"lumaSwitcher":true,"lumaInputs":true}"#}),
+            true,
+        ),
+        (json!({"params":{"lumaSwitcher":true}}), false),
+        (json!({"params":{"lumaInputs":true}}), false),
+    ] {
+        assert_eq!(inputs_requested(&metadata), inputs, "{metadata}");
+        options.apply_launch_metadata(&metadata);
+        assert_eq!(options.switcher_inputs, inputs, "{metadata}");
+    }
+    assert_eq!(
+        Lifecycle::from_reply(
+            &json!({"event":"relaunch","parameters":{"lumaSwitcher":true,"lumaInputs":true}})
+        ),
+        Some(Lifecycle::Switcher { inputs: true })
     );
     assert_eq!(
         Lifecycle::from_reply(&json!({"event":"close","lumaSwitcher":true})),
@@ -374,6 +426,7 @@ pub fn cold(
     pump: &mut sdl2::EventPump,
     root: &std::path::Path,
     lifecycle: Option<u32>,
+    inputs: bool,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: cold launch");
     let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
@@ -399,9 +452,11 @@ pub fn cold(
         lifecycle,
         &mut Default::default(),
         None,
+        inputs,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn warm(
     launcher: &Window,
     context: &sdl2::video::GLContext,
@@ -410,6 +465,7 @@ pub fn warm(
     assets: &view::Assets,
     lifecycle: Option<u32>,
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
+    inputs: bool,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: warm launch");
     // Keep the launcher alive if this firmware rejects a second surface.
@@ -418,7 +474,9 @@ pub fn warm(
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
         renderer.transparent = true;
-        run(&window, pump, renderer, assets, lifecycle, deferred, None)
+        run(
+            &window, pump, renderer, assets, lifecycle, deferred, None, inputs,
+        )
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
@@ -444,6 +502,7 @@ fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
     assert!(!opening_exit(true, exit, Duration::from_secs(1)));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     window: &Window,
     pump: &mut sdl2::EventPump,
@@ -452,6 +511,7 @@ pub fn run(
     lifecycle: Option<u32>,
     deferred: &mut std::collections::VecDeque<(Event, bool)>,
     backdrop: Option<Vec<crate::renderer::Draw>>,
+    inputs: bool,
 ) -> Result<Exit, String> {
     let foreground = backdrop.is_some();
     let mut draw = backdrop.unwrap_or_default();
@@ -464,6 +524,10 @@ pub fn run(
         let _ = tx.send(history());
     });
     let mut dock = Dock::new();
+    if inputs {
+        eprintln!("Luma switcher: inputs");
+        dock.open_inputs_only();
+    }
     if !TV
         && let Ok(style) = std::env::var("PROBE_STYLE")
         && let Some(s) = Style::ALL.into_iter().find(|s| s.name() == style)
@@ -505,7 +569,7 @@ pub fn run(
             && let Ok(result) = input_rx.try_recv()
         {
             if dock.picker.is_some() {
-                dock.picker = Some(Picker::load(result));
+                dock.show_inputs(result);
                 dirty = true;
             }
             dock.loading = None;
@@ -565,7 +629,9 @@ pub fn run(
                 match code {
                     1 => return Ok(Exit::Launcher),
                     2 => return Ok(Exit::Quit),
-                    3 if foreground => continue,
+                    // A second press of the Inputs shortcut closes its list,
+                    // also over Luma itself.
+                    3 | 4 if foreground && !dock.inputs_only => continue,
                     _ => break,
                 }
             }
@@ -654,7 +720,9 @@ pub fn run(
                 }
                 Keycode::Up if !repeat => action = dock.up(),
                 Keycode::Left | Keycode::Right if dock.picker.is_some() => {
-                    dock.close_picker();
+                    if !dock.close_picker() {
+                        break;
+                    }
                 }
                 Keycode::Left => dock.step(-1),
                 Keycode::Right => dock.step(1),
@@ -679,7 +747,12 @@ pub fn run(
                     if click {
                         action = dock.activate();
                     }
-                } else if !click || !dock.close_picker() {
+                } else if !click {
+                    continue;
+                } else if !dock.close_picker() {
+                    if dock.inputs_only {
+                        break;
+                    }
                     continue;
                 }
             }

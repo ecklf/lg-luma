@@ -2021,6 +2021,10 @@ fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
     if let Some(value) = action.strip_prefix("switcher_") {
         return shortcut_visible && luma_tv_helper::shortcut_setting::switcher::valid(value);
     }
+    if let Some(value) = action.strip_prefix("inputs_") {
+        use luma_tv_helper::shortcut_setting::switcher::Kind;
+        return shortcut_visible && Kind::Inputs.valid(value);
+    }
     crate::button_mapper::valid(action)
         || matches!(
             action,

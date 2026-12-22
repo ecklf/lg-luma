@@ -410,6 +410,11 @@ Use **Left** and **Right** to browse recent apps and **OK** to open one. Press *
 Luma card to choose an input or **Down** to cycle through the tvOS, Wings and Cover Flow layouts.
 Tap **Back** to dismiss the overlay.
 
+To use Luma's input list instead of LG's input picker, open **Settings → Remote → Open inputs with**
+and choose **Inputs (Single press)**. The Input button then opens only the input list over the
+current app. Press **OK** to switch, or **Back** or **Input** to close it. Choose **Off** to
+restore LG's picker.
+
 ### Device Pairing (web access)
 
 1. On the TV, open **Settings → Control Center → Device Pairing → Pair a device**.

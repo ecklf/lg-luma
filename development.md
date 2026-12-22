@@ -2018,6 +2018,8 @@ The TV and paired **Settings → Remote** panels show **Open Luma with** and
 **Open App Switcher with** only while the built-in mapper is running. The switcher
 picker edits a `launch_app` action with `params: {"lumaSwitcher":true}`. The helper
 checks the previous binding and rejects occupied gestures before saving.
+**Open inputs with** works the same way with `params: {"lumaSwitcher":true,"lumaInputs":true}`
+and also offers the Input button (`code_241`), which the App Switcher picker never does.
 For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not

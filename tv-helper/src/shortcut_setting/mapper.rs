@@ -433,20 +433,23 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
         }
-        Request::Configure(v) if v.get("switcher").is_some() => {
-            let value = v["switcher"]
-                .as_str()
-                .filter(|s| super::switcher::valid(s))
-                .ok_or(INVALID)?;
+        Request::Configure(v) if v.get("switcher").is_some() || v.get("inputs").is_some() => {
+            use super::switcher::Kind;
+            let (kind, field) = if v.get("inputs").is_some() {
+                (Kind::Inputs, "inputs")
+            } else {
+                (Kind::Switcher, "switcher")
+            };
+            let value = v[field].as_str().filter(|s| kind.valid(s)).ok_or(INVALID)?;
             let state = runtime.status().map_err(|_| FAILED)?;
             if state["active"] != true || state["installed"] != true {
                 return Err("Set up the mapper first.".into());
             }
             let config = &state["config"];
-            if v["previous"] != super::switcher::current(config) {
+            if v["previous"] != kind.current(config) {
                 return Ok(json!({"stale":true,"status":state}));
             }
-            let Some(next) = super::switcher::change(config, value) else {
+            let Some(next) = kind.change(config, value) else {
                 return Ok(json!({"switcherConflict":true,"status":state}));
             };
             runtime.configure(&next).map_err(|_| FAILED.into())

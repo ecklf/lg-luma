@@ -338,6 +338,8 @@ pub struct SystemStatus {
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
     pub switcher: String,
+    /// Settings › Remote › Open inputs with.
+    pub inputs: String,
     pub switcher_notice: String,
     pub button_mapper: serde_json::Value,
 }
@@ -364,14 +366,33 @@ pub fn switcher_label(language: crate::i18n::Language, button: &str, press: &str
 }
 
 pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
-    use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
+    shortcut_options(
+        language,
+        luma_tv_helper::shortcut_setting::switcher::Kind::Switcher,
+    )
+}
+
+/// Settings › Remote › Open inputs with. The Input button leads the list.
+pub fn inputs_options(language: crate::i18n::Language) -> Vec<(String, String)> {
+    shortcut_options(
+        language,
+        luma_tv_helper::shortcut_setting::switcher::Kind::Inputs,
+    )
+}
+
+fn shortcut_options(
+    language: crate::i18n::Language,
+    kind: luma_tv_helper::shortcut_setting::switcher::Kind,
+) -> Vec<(String, String)> {
+    use luma_tv_helper::shortcut_setting::switcher::{GESTURES, INPUT_BUTTON};
     let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
-    for (button, label) in
-        std::iter::once(("back", "back")).chain(SHORTCUT_OPTIONS[1..].iter().copied())
+    for (button, label) in [(INPUT_BUTTON, "inputs"), ("back", "back")]
+        .into_iter()
+        .chain(SHORTCUT_OPTIONS[1..].iter().copied())
     {
         for &(gesture, press) in GESTURES {
             let key = format!("{button}_{gesture}");
-            if valid(&key) {
+            if kind.valid(&key) {
                 options.push((key, switcher_label(language, label, press)));
             }
         }
@@ -616,6 +637,7 @@ const LABELS: &[(&str, &str)] = &[
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("remoteSwitcher", "remoteSwitcher"),
+    ("remoteInputs", "remoteInputs"),
     ("pleaseWait", "pleaseWait"),
     ("mapperSearch", "mapperSearch"),
     ("mapperNoMatches", "mapperNoMatches"),
@@ -720,6 +742,12 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         let mut choices = choices;
         choices["switcher"] = serde_json::Value::Array(
             switcher_options(language)
+                .into_iter()
+                .map(|(key, label)| choice(key, &label))
+                .collect(),
+        );
+        choices["inputs"] = serde_json::Value::Array(
+            inputs_options(language)
                 .into_iter()
                 .map(|(key, label)| choice(key, &label))
                 .collect(),
