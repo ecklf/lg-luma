@@ -26,9 +26,7 @@ pub struct Settings {
     pub reduced_motion: bool,
     /// Older pages may omit these settings. Each edit names just one field.
     pub switcher_style: Option<SwitcherStyle>,
-    pub switcher_luma: Option<bool>,
-    pub switcher_network: Option<bool>,
-    pub switcher_settings: Option<bool>,
+    pub switcher_clock: Option<bool>,
     pub ui_sounds: bool,
     /// Older paired pages omit this switch. Only explicit edits may change it.
     #[serde(default)]
@@ -76,9 +74,7 @@ impl Settings {
             smooth_drawer_fade: preferences.smooth_drawer_fade,
             reduced_motion: preferences.reduced_motion,
             switcher_style: Some(preferences.switcher_style),
-            switcher_luma: Some(preferences.switcher_luma),
-            switcher_network: Some(preferences.switcher_network),
-            switcher_settings: Some(preferences.switcher_settings),
+            switcher_clock: Some(preferences.switcher_clock),
             ui_sounds: preferences.ui_sounds,
             show_whats_new: Some(preferences.show_whats_new),
             update_notifications: Some(preferences.update_notifications),
@@ -625,9 +621,7 @@ const LABELS: &[(&str, &str)] = &[
     ("smoothDrawerFade", "smoothDrawerFade"),
     ("appSwitcher", "appSwitcher"),
     ("switcherAnimation", "switcherAnimation"),
-    ("switcherLuma", "switcherLuma"),
-    ("switcherNetwork", "switcherNetwork"),
-    ("switcherSettings", "switcherSettings"),
+    ("switcherClock", "switcherClock"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("remoteSwitcher", "remoteSwitcher"),
@@ -805,18 +799,26 @@ fn paired_widget_actions_use_the_selected_language() {
 }
 
 #[test]
-fn paired_switcher_animation_lists_the_tv_styles_in_order() {
+fn paired_switcher_offers_only_the_tv_animation_and_clock() {
     for language in Language::ALL {
         let settings = Settings::of(&Preferences {
             language,
             ..Default::default()
         });
         let listing = listing(&settings, &Catalog::default());
+        for key in ["appSwitcher", "switcherAnimation", "switcherClock"] {
+            assert_eq!(listing["labels"][key], language.t(key));
+        }
+        let fields = listing["settings"].as_object().unwrap();
         assert_eq!(
-            listing["labels"]["switcherAnimation"],
-            language.t("switcherAnimation")
+            fields
+                .keys()
+                .filter(|key| key.starts_with("switcher_"))
+                .count(),
+            2
         );
-        assert_eq!(listing["settings"]["switcher_style"], "tvos");
+        assert_eq!(fields["switcher_clock"], false);
+        assert_eq!(fields["switcher_style"], "tvos");
         assert_eq!(
             listing["choices"]["switcher_style"],
             serde_json::json!([
@@ -867,10 +869,6 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
             "done",
             "pleaseWait",
             "mapperResetHint",
-            "appSwitcher",
-            "switcherLuma",
-            "switcherNetwork",
-            "switcherSettings",
         ] {
             assert_eq!(listing["labels"][key], language.t(key));
         }

@@ -1,4 +1,4 @@
-use super::{Cover, FRONT, RING, Rect, SCALE};
+use super::{Cover, FRONT, GUTTER, RING, Rect, SCALE, smoothstep};
 use sdl2::keyboard::Keycode;
 
 pub(crate) use crate::model::SwitcherStyle as Style;
@@ -39,7 +39,7 @@ impl Style {
     pub(crate) fn progress(self, t: f32) -> f32 {
         match self {
             Self::TvOs => 1. - (1. - t).powi(3),
-            _ => t * t * (3. - 2. * t),
+            _ => smoothstep(t, 0., 1.),
         }
     }
 
@@ -81,10 +81,23 @@ impl Style {
     }
 
     /// Distance from the front centre to the outermost projected edge.
-    pub(super) fn extent(self, depth: f32) -> f32 {
+    fn extent(self, depth: f32) -> f32 {
         let slot = self.slot(depth);
         let half = slot.width / 2.;
         (slot.travel + half / (1. - half * slot.tilt)) * SCALE
+    }
+
+    pub(super) fn anchor(self, strip: Rect, position: f32, last: f32) -> f32 {
+        // Positions of the focus if the projected stack were flush left or right.
+        let left = strip.x + GUTTER + self.extent(position);
+        let right = strip.x + strip.w - GUTTER - self.extent((last - position).max(0.));
+        if left <= right {
+            // Split spare room equally, including while the cards change size.
+            left.midpoint(right)
+        } else {
+            // A longer row scrolls under the focus until it reaches either end.
+            strip.center().0.clamp(right, left)
+        }
     }
 
     pub(super) fn card(self, index: usize, offset: f32, anchor: f32, mid: f32) -> Cover {

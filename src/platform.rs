@@ -874,7 +874,7 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
-pub(crate) fn call(uri: &str, payload: Value) -> Result<Value, String> {
+fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
         .map_err(|error| {

@@ -14,7 +14,6 @@ use sdl2::{
     keyboard::Keycode,
     video::Window,
 };
-use serde_json::json;
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -44,64 +43,21 @@ fn history() -> Result<Vec<App>, String> {
 
 #[derive(Debug)]
 enum Action {
-    Network,
-    Settings,
-    Luma,
     Recent(String),
     Close(String),
     Input(Input),
 }
-fn open_network(
-    mut launch: impl FnMut(serde_json::Value) -> Result<(), String>,
-) -> Result<(), String> {
-    // Older webOS releases lack the dedicated network overlay.
-    let request = |id: &str| json!({"id":id,"params":{"target":"network"}});
-    launch(request("com.webos.app.firstuse-overlay"))
-        .or_else(|_| launch(request("com.palm.app.settings")))
-}
 
-#[test]
-fn network_prefers_lg_overlay_and_only_retries_on_failure() {
-    for fallback in [false, true] {
-        let mut calls = Vec::new();
-        open_network(|payload| {
-            assert_eq!(payload["params"]["target"], "network");
-            calls.push(payload["id"].as_str().unwrap().to_owned());
-            if fallback && calls.len() == 1 {
-                Err("missing".into())
-            } else {
-                Ok(())
-            }
-        })
-        .unwrap();
-        assert_eq!(calls[0], "com.webos.app.firstuse-overlay");
-        assert_eq!(calls.len(), if fallback { 2 } else { 1 });
-        if fallback {
-            assert_eq!(calls[1], "com.palm.app.settings");
-        }
-    }
-}
 impl Action {
     fn execute(self) -> Result<(), String> {
         if !TV {
             return Ok(());
         }
-        let launch = |payload| {
-            platform::call("luna://com.webos.applicationManager/launch", payload).map(drop)
-        };
-        let payload = match self {
-            Self::Close(id) => {
-                return platform::recent_call(&recents::Command::Close(id)).map(drop);
-            }
-            Self::Input(input) => return platform::switcher_switch(&input),
-            Self::Recent(id) => {
-                return platform::recent_call(&recents::Command::Launch(id)).map(drop);
-            }
-            Self::Network => return open_network(launch),
-            Self::Settings => json!({"id":"com.palm.app.settings"}),
-            Self::Luma => unreachable!("handled on the SDL thread"),
-        };
-        launch(payload)
+        match self {
+            Self::Close(id) => platform::recent_call(&recents::Command::Close(id)).map(drop),
+            Self::Input(input) => platform::switcher_switch(&input),
+            Self::Recent(id) => platform::recent_call(&recents::Command::Launch(id)).map(drop),
+        }
     }
 }
 
@@ -128,6 +84,7 @@ pub fn requested(value: &serde_json::Value) -> bool {
 #[test]
 fn only_explicit_launch_requests_route_to_the_switcher() {
     use crate::{Options, platform::Lifecycle};
+    use serde_json::json;
     let mut options = Options::default();
     for metadata in [
         json!({"lumaSwitcher":true}),
@@ -297,12 +254,16 @@ pub fn run(
     thread::spawn(move || {
         let _ = tx.send(history());
     });
-    let (clock_tx, clock_rx) = mpsc::channel();
-    if TV && prefs.clock_hour_24.is_none() && tv_hour_24.is_none() {
-        thread::spawn(move || {
-            let _ = clock_tx.send(platform::clock_format());
-        });
-    }
+    let clock_rx =
+        (TV && prefs.switcher_clock && prefs.clock_hour_24.is_none() && tv_hour_24.is_none()).then(
+            || {
+                let (tx, rx) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = tx.send(platform::clock_format());
+                });
+                rx
+            },
+        );
     let mut clock_slot = None;
     let mut clock = String::new();
     let mut date = String::new();
@@ -330,7 +291,7 @@ pub fn run(
             if let Some(index) = preview_index
                 && dock.picker.is_none()
             {
-                dock.focus(dock.shortcuts().len().saturating_add(index), true);
+                dock.focus(index, true);
             }
             dirty = true;
         }
@@ -346,17 +307,22 @@ pub fn run(
             }
             dock.loading = None;
         }
-        if let Ok(format) = clock_rx.try_recv() {
-            tv_hour_24 = format;
-            clock_slot = None;
-        }
-        let now = fixed_time.unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
-        let slot = now.unix_timestamp() / if prefs.show_seconds { 1 } else { 60 };
-        if clock_slot != Some(slot) {
-            clock_slot = Some(slot);
-            clock = lang.clock(now, prefs.hour_24_clock(tv_hour_24), prefs.show_seconds);
-            date = lang.short_date(now);
-            dirty = true;
+        if prefs.switcher_clock {
+            if let Some(rx) = &clock_rx
+                && let Ok(format) = rx.try_recv()
+            {
+                tv_hour_24 = format;
+                clock_slot = None;
+            }
+            let now =
+                fixed_time.unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
+            let slot = now.unix_timestamp() / if prefs.show_seconds { 1 } else { 60 };
+            if clock_slot != Some(slot) {
+                clock_slot = Some(slot);
+                clock = lang.clock(now, prefs.hour_24_clock(tv_hour_24), prefs.show_seconds);
+                date = lang.short_date(now);
+                dirty = true;
+            }
         }
         if let Ok((closing, launched, result)) = completed.try_recv() {
             pending = false;
@@ -381,7 +347,7 @@ pub fn run(
             let duration = if dock.dismissal.is_none() {
                 dock.active_style().duration()
             } else {
-                0.22
+                0.267
             };
             let progress = |start: Instant, seconds: f32| {
                 if prefs.reduced_motion {
@@ -528,9 +494,6 @@ pub fn run(
         dirty = true;
         last_input = Instant::now();
         if let Some(action) = action {
-            if matches!(action, Action::Luma) {
-                return Ok(Exit::Launcher);
-            }
             let tx = sent.clone();
             pending = true;
             let closing = matches!(action, Action::Close(_));

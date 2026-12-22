@@ -458,47 +458,57 @@ fn app_switcher_animation_picker_restores_the_parent_and_saves_only_on_selection
 }
 
 #[test]
-fn app_switcher_shortcuts_are_opt_in_and_save_without_leaving_the_submenu() {
+fn app_switcher_clock_is_opt_in_and_saves_without_leaving_the_submenu() {
     use crate::state::{APP_SWITCHER_SETTING, Subpage};
-    let flags = |prefs: &Preferences| {
-        [
-            prefs.switcher_luma,
-            prefs.switcher_network,
-            prefs.switcher_settings,
-        ]
-    };
     let legacy: Preferences = serde_json::from_str("{}").unwrap();
-    assert_eq!(flags(&legacy), [false; 3]);
+    assert!(!legacy.switcher_clock);
     let mut state = ready();
-    assert_eq!(flags(&state.preferences), [false; 3]);
+    assert!(!state.preferences.switcher_clock);
+    state.preferences.show_date = false;
+    state.preferences.clock_hour_24 = Some(true);
+    state.preferences.show_seconds = true;
     state.open(2);
     state.focus = Target::Setting(APP_SWITCHER_SETTING);
     assert!(state.navigate(Direction::Right).is_empty());
     assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
     assert_eq!(state.focus, Target::SwitcherStyle);
     state.navigate(Direction::Down);
-    let mut enabled = [false; 3];
-    for (i, target) in [
-        Target::SwitcherLuma,
-        Target::SwitcherNetwork,
-        Target::SwitcherSettings,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_eq!(state.focus, target);
-        assert_eq!(state.activate(), [Effect::Save]);
-        enabled[i] = true;
-        let restored: Preferences = serde_json::from_value(json!(state.preferences)).unwrap();
-        assert_eq!(flags(&restored), enabled);
-        assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
-        assert_eq!(state.focus, target);
-        state.navigate(Direction::Down);
-    }
-    assert_eq!(state.focus, Target::SwitcherSettings);
-    state.navigate(Direction::Up);
+    assert_eq!(state.focus, Target::SwitcherClock);
     assert_eq!(state.activate(), [Effect::Save]);
-    assert_eq!(flags(&state.preferences), [true, false, true]);
+    let restored: Preferences = serde_json::from_value(json!(state.preferences)).unwrap();
+    assert!(restored.switcher_clock);
+    assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    assert_eq!(state.focus, Target::SwitcherClock);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::SwitcherClock);
+    state.navigate(Direction::Up);
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    assert!(!state.preferences.show_date);
+    assert!(state.preferences.show_seconds);
+    assert_eq!(state.preferences.clock_hour_24, Some(true));
+    let rendered = scene(&state);
+    let animation = rendered.require_control(&Target::SwitcherStyle).rect;
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::TintedImage(path, rect, ..)
+            if path.ends_with("ui-icons/slide-card.lvec") && animation.contains(rect.x, rect.y))));
+    let clock = rendered.require_control(&Target::SwitcherClock).rect;
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::Text(label, rect, ..)
+            if label == "Show time and date" && clock.contains(rect.x, rect.y))));
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::TintedImage(path, rect, ..)
+            if path.ends_with("ui-icons/clock.lvec") && clock.contains(rect.x, rect.y))));
+    assert_eq!(
+        rendered
+            .controls
+            .iter()
+            .filter(|row| row.scrollable)
+            .count(),
+        2
+    );
+    state.pointer_focus(Target::SwitcherClock);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert!(!state.preferences.switcher_clock);
     state.back();
     assert_eq!(state.subpage, None);
     assert_eq!(state.focus, Target::Setting(APP_SWITCHER_SETTING));
@@ -4602,26 +4612,22 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
 }
 
 #[test]
-fn web_switcher_settings_round_trip_and_preserve_omitted_values() {
+fn web_switcher_style_and_clock_round_trip_and_preserve_omitted_values() {
     use crate::{model::SwitcherStyle, web_settings::Settings};
     let mut state = ready();
     let mut settings = Settings::of(&state.preferences);
     assert_eq!(settings.switcher_style, Some(SwitcherStyle::TvOs));
+    assert_eq!(settings.switcher_clock, Some(false));
     settings.switcher_style = Some(SwitcherStyle::CoverFlow);
-    settings.switcher_luma = Some(true);
-    settings.switcher_network = Some(false);
-    settings.switcher_settings = Some(true);
+    settings.switcher_clock = Some(true);
     assert_eq!(state.apply_web_settings(settings.clone()), [Effect::Save]);
     assert_eq!(Settings::of(&state.preferences), settings);
     settings.switcher_style = None;
-    settings.switcher_luma = None;
-    settings.switcher_network = Some(true);
-    settings.switcher_settings = Some(false);
+    settings.switcher_clock = None;
+    settings.ui_sounds = !settings.ui_sounds;
     assert_eq!(state.apply_web_settings(settings), [Effect::Save]);
     assert_eq!(state.preferences.switcher_style, SwitcherStyle::CoverFlow);
-    assert!(state.preferences.switcher_luma);
-    assert!(state.preferences.switcher_network);
-    assert!(!state.preferences.switcher_settings);
+    assert!(state.preferences.switcher_clock);
 }
 
 #[test]

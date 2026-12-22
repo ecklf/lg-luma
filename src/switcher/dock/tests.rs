@@ -38,7 +38,10 @@ fn remote_and_number_keys_choose_the_same_styles() {
 
 #[test]
 fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
-    let prefs = Preferences::default();
+    let prefs = Preferences {
+        switcher_clock: true,
+        ..Default::default()
+    };
     let mut d = dock(&prefs, 0);
     let assets = assets();
     let apps = [
@@ -119,17 +122,16 @@ fn assert_centered(d: &Dock<'_>, cards: &[Cover]) {
 #[test]
 fn short_stacks_stay_centered_through_focus_changes_in_every_style() {
     for style in Style::ALL {
-        for (shortcuts, max_count) in [(false, 5), (true, 3)] {
+        for clock in [false, true] {
             let prefs = Preferences {
                 switcher_style: style,
-                switcher_network: shortcuts,
-                switcher_settings: shortcuts,
+                switcher_clock: clock,
                 ..Default::default()
             };
-            for count in 1..=max_count {
+            for count in 1..=5 {
                 let mut d = dock(&prefs, count);
                 for i in 0..count {
-                    d.focus(d.shortcuts().len() + i, true);
+                    d.focus(i, true);
                     for t in [0., 0.25, 0.5, 0.75, 1.] {
                         d.animate(t);
                         let cards = d.covers();
@@ -143,25 +145,23 @@ fn short_stacks_stay_centered_through_focus_changes_in_every_style() {
 }
 
 #[test]
-fn animated_focus_stays_in_the_strip_and_clips_before_the_clock_and_shortcuts() {
-    for enabled in [false, true] {
+fn animated_focus_stays_in_the_strip_with_or_without_the_clock() {
+    for clock in [false, true] {
         let prefs = Preferences {
-            switcher_luma: enabled,
-            switcher_network: enabled,
-            switcher_settings: enabled,
+            switcher_clock: clock,
             ..Default::default()
         };
         let mut d = dock(&prefs, 256);
-        let shortcuts = d.shortcuts().len();
-        for i in 0..shortcuts {
-            let (x, y) = d.shortcut(i).center();
-            assert_eq!(y, MID);
-            assert_eq!(d.hit(x, y), Some(i));
-        }
+        let end = if clock {
+            CLOCK_STRIP_END
+        } else {
+            1920. - STRIP_MARGIN
+        };
+        assert_eq!(d.strip().x + d.strip().w, end);
         for style in Style::ALL {
             d.style = style;
             for index in [0, 1, 2, 3, 4, 175, 254, 255] {
-                d.focus(index + shortcuts, true);
+                d.focus(index, true);
                 for t in [0., 0.25, 0.5, 0.75, 1.] {
                     d.animate(t);
                     let cards = d.covers();
@@ -174,8 +174,8 @@ fn animated_focus_stays_in_the_strip_and_clips_before_the_clock_and_shortcuts() 
                     assert!(d.strip().contains(r.x - RING, MID));
                     assert!(d.strip().contains(r.x + r.w + RING, MID));
                     assert_eq!(d.hit(d.strip().x - 1., MID), None);
-                    assert_eq!(d.hit(STRIP_END, MID), None);
-                    assert_eq!(d.hit(r.center().0, MID), Some(front.index + shortcuts));
+                    assert_eq!(d.hit(end, MID), None);
+                    assert_eq!(d.hit(r.center().0, MID), Some(front.index));
                     if t == 1. {
                         assert_eq!(front.index, index);
                     }
@@ -187,19 +187,22 @@ fn animated_focus_stays_in_the_strip_and_clips_before_the_clock_and_shortcuts() 
 
 #[test]
 fn partially_exposed_cards_fade_and_hidden_slivers_are_not_clickable() {
-    let prefs = Preferences::default();
+    let prefs = Preferences {
+        switcher_clock: true,
+        ..Default::default()
+    };
     let mut d = dock(&prefs, 12);
     d.focus(2, true);
     d.animate(1.);
-    assert_eq!(d.hit(STRIP_END - 2., MID), None);
+    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), None);
     assert!(d.covers().iter().all(|c| c.opacity(d.strip()) == 1.));
 
     d.recents.position = 2.5;
     let partial = d.covers().into_iter().find(|c| c.index == 5).unwrap();
     let opacity = partial.opacity(d.strip());
     assert!(opacity > 0. && opacity < 1.);
-    assert_eq!(d.hit(STRIP_END - 2., MID), Some(5));
-    assert_eq!(d.hit(STRIP_END + 2., MID), None);
+    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), Some(5));
+    assert_eq!(d.hit(CLOCK_STRIP_END + 2., MID), None);
     let draw = d.scene(&assets(), "8:41 PM", "Thu, Oct 22");
     assert!(draw.iter().any(|cmd| matches!(cmd,
         Draw::Shadow(r, _, _, color) if r.x == partial.rect.x && color[3] == 0.55 * opacity
@@ -274,10 +277,7 @@ fn hovering_a_neighbour_keeps_the_same_hit_and_card_positions_on_both_rows() {
 
 #[test]
 fn long_input_rows_reveal_the_last_source_without_reusing_the_app_layout() {
-    let prefs = Preferences {
-        switcher_settings: true,
-        ..Default::default()
-    };
+    let prefs = Preferences::default();
     let mut d = dock(&prefs, 1);
     let mut inputs = vec![demo_inventory().inputs.remove(0); 36];
     inputs[35].signal = Some(true);
@@ -292,10 +292,14 @@ fn long_input_rows_reveal_the_last_source_without_reusing_the_app_layout() {
             assert!(cards.len() < 10 && cards.iter().all(|c| c.tilt == 0.));
             let r = cards.last().unwrap().rect;
             assert_eq!(d.hit(r.center().0, MID), Some(index));
-            assert!(r.x - RING > STRIP_START && r.x + r.w + RING < STRIP_END);
+            let end = 1920. - STRIP_MARGIN;
+            assert!(r.x - RING > STRIP_MARGIN && r.x + r.w + RING < end);
             match index {
-                0 => assert!((r.x - STRIP_START - GUTTER).abs() < 0.001),
-                35 => assert!((STRIP_END - r.x - r.w - GUTTER).abs() < 0.001),
+                0 => assert!((r.x - STRIP_MARGIN - GUTTER).abs() < 0.001),
+                35 => {
+                    assert!((end - r.x - r.w - GUTTER).abs() < 0.001);
+                    assert_eq!(d.hit(1800., MID), Some(index));
+                }
                 _ => assert_eq!(r.center().0, d.strip().center().0),
             }
         }
@@ -303,24 +307,67 @@ fn long_input_rows_reveal_the_last_source_without_reusing_the_app_layout() {
 }
 
 #[test]
-fn confirmed_removal_lifts_the_card_and_smoothly_closes_the_gap() {
-    let prefs = Preferences::default();
-    let mut d = dock(&prefs, 4);
-    d.focus(1, true);
-    d.animate(1.);
-    let start = d.covers().last().unwrap().rect.x;
+fn confirmed_removal_tucks_in_place_and_closes_the_gap_in_every_style() {
+    for style in Style::ALL {
+        for (count, index) in [(2, 0), (5, 2), (5, 4), (30, 13), (30, 29)] {
+            let prefs = Preferences {
+                switcher_style: style,
+                ..Default::default()
+            };
+            let mut d = dock(&prefs, count);
+            d.focus(index, true);
+            d.animate(1.);
+            let start = d.covers().last().unwrap().rect;
+            let next = if index + 1 < count {
+                index + 1
+            } else {
+                index - 1
+            };
+            let successor = d.apps[next].id.clone();
+            d.dismiss();
+            d.animate(0.2);
+            let early = d.covers();
+            assert_eq!(early.last().unwrap().index, index);
+            assert!(early.last().unwrap().rect.w < start.w);
+            d.animate(0.6);
+            let cards = d.covers();
+            let leaving = &cards[0];
+            assert_eq!(leaving.index, index);
+            assert!((leaving.rect.center().0 - start.center().0).abs() < 0.001);
+            assert_eq!(leaving.rect.center().1, MID);
+            assert!(leaving.rect.w < early.last().unwrap().rect.w);
+            let incoming = |cards: &[Cover]| cards.iter().find(|c| c.index == next).unwrap().rect;
+            assert!(incoming(&cards).w > incoming(&early).w);
+            d.animate(0.999);
+            let end = incoming(&d.covers());
+            d.animate(1.);
+            let front = d.covers().last().unwrap().rect;
+            assert!((end.x - front.x).abs() < 0.01 && (end.w - front.w).abs() < 0.01);
+            assert_eq!(d.apps[d.row().selected].id, successor);
+            assert_eq!(d.hit(front.center().0, MID), Some(d.row().selected));
+        }
+    }
+}
+
+#[test]
+fn hovered_side_card_keeps_its_projected_origin_as_it_recedes() {
+    let prefs = Preferences {
+        switcher_style: Style::CoverFlow,
+        switcher_clock: true,
+        ..Default::default()
+    };
+    let mut d = dock(&prefs, 5);
+    let side = d.covers().into_iter().find(|c| c.index == 2).unwrap();
+    d.focus(side.index, false);
     d.dismiss();
-    d.animate(0.5);
+    d.animate(0.65);
     let cards = d.covers();
-    let leaving = cards.last().unwrap();
-    assert_eq!(leaving.index, 1);
-    assert!(leaving.rect.y + leaving.rect.h < 800.);
-    assert!(cards.iter().find(|c| c.index == 2).unwrap().rect.x > start);
-    d.animate(0.99);
-    let next = d.covers().into_iter().find(|c| c.index == 2).unwrap().rect;
+    let leaving = &cards[0];
+    assert_eq!(leaving.index, side.index);
+    assert!((leaving.rect.center().0 - side.rect.center().0).abs() < 0.001);
+    assert!((leaving.rect.w * leaving.tilt - side.rect.w * side.tilt).abs() < 0.001);
     d.animate(1.);
-    assert!((next.x - d.covers().last().unwrap().rect.x).abs() < 0.01);
-    assert_eq!(d.hit(start + 149. * SCALE, MID), Some(1));
+    assert_eq!(d.apps[d.row().selected].id, "app.3");
 }
 
 #[test]
@@ -384,11 +431,31 @@ fn inputs_fit_both_lines_and_keep_a_native_status_dot_at_every_depth() {
 }
 
 #[test]
-fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed_and_hides_shortcuts() {
+fn clock_is_hidden_by_default_and_both_rows_use_the_full_shelf() {
+    let prefs: Preferences = serde_json::from_str("{}").unwrap();
+    assert!(!prefs.switcher_clock);
+    let assets = assets();
+    let mut d = dock(&prefs, 5);
+    d.focus(2, true);
+    d.animate(1.);
+    for inputs in [false, true] {
+        if inputs {
+            d.set_inputs(Ok(demo_inventory().inputs));
+            d.row_progress = 1.;
+        }
+        assert_eq!(d.strip().center().0, 960.);
+        assert_centered(&d, &d.covers());
+        let draws = d.scene(&assets, "8:41 PM", "Thu, Oct 22");
+        assert!(!draws.iter().any(|draw| matches!(draw,
+            Draw::Text(s, ..) if s == "8:41 PM" || s == "Thu, Oct 22"
+        )));
+    }
+}
+
+#[test]
+fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed() {
     let prefs = Preferences {
-        switcher_luma: true,
-        switcher_network: true,
-        switcher_settings: true,
+        switcher_clock: true,
         ..Default::default()
     };
     let assets = assets();
@@ -405,7 +472,7 @@ fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed_and_hides_shortcuts(
         assert_eq!(end, [0.022, 0.032, 0.056, strength]);
     }
     assert!(apps.iter().any(|cmd| matches!(cmd,
-        Draw::Clip(Some(r)) if r.x > d.divider() && r.x + r.w == STRIP_END
+        Draw::Clip(Some(r)) if r.x == STRIP_MARGIN && r.x + r.w == CLOCK_STRIP_END
     )));
     assert!(matches!(apps[apps.len() - 3], Draw::Clip(None)));
     let clock = |scene: &[Draw]| fingerprint(&scene[scene.len() - 2..]);
@@ -413,7 +480,7 @@ fn row_switch_keeps_both_soft_gradients_and_the_clock_fixed_and_hides_shortcuts(
         let Draw::Text(label, r, style, ..) = draw else {
             panic!("missing clock")
         };
-        assert!(style.align_right && r.x > STRIP_END && r.x + r.w == 1846.);
+        assert!(style.align_right && r.x > CLOCK_STRIP_END && r.x + r.w == 1846.);
         assert_eq!(r.w, 196. * 1.13);
         assert!((r.center().1 - (921. + dy * 1.13)).abs() < 0.001);
         assert!(assets.width(label, *style) <= r.w);

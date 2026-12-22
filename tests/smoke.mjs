@@ -338,33 +338,34 @@ try {
       cards.some((v, i) => i % 4 === 0 && v > 200),
       `${name}: missing cards`,
     );
-    const clock = await area(1624, 872, 222, 52);
-    const date = await area(1624, 925, 222, 46);
-    for (const line of [clock, date]) {
-      assert.ok(
-        line.some((v, i) => i % 4 === 0 && v > 140),
-        `${name}: missing clock or date`,
-      );
-    }
+    // The last demo card ends before x=1720 even at full shelf width.
+    const clock = await area(1720, 872, 126, 52);
+    const date = await area(1720, 925, 126, 46);
     return { cards, clock, date };
   };
+  const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
-  const animation = await scenario(
-    'switcher-animation',
-    'settings,right,down,down,down,down,down,enter,enter,down,down,enter',
-  );
+  assert.ok(!hasInk(recents.clock) && !hasInk(recents.date));
+  const switcherPage = 'settings,right,down,down,down,down,down,enter';
+  const animation = await scenario('switcher-animation', `${switcherPage},enter,down,down,enter`);
   assert.equal(animation.subpage, 'AppSwitcher');
   assert.equal(animation.focus, 'SwitcherStyle');
   assert.equal(animation.preferences.switcher_style, 'cover_flow');
+  assert.equal(animation.preferences.switcher_clock, false);
   assert.ok(animation.ui_text.includes('Cover Flow'));
   // A new switcher process must use the saved choice, not just the settings label.
   const coverFlow = await switcher('cover-flow', { PROBE_FOCUS: '2' });
   assert.ok(!recents.cards.equals(coverFlow.cards));
+  const clockSetting = await scenario('switcher-clock', `${switcherPage},down,enter`);
+  assert.equal(clockSetting.preferences.switcher_clock, true);
+  const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
+  assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
+  assert.ok(!coverFlow.cards.equals(withClock.cards));
   const sourceRow = await switcher('inputs', { PROBE_INPUTS: '1', PROBE_FOCUS: '1' });
   await fs.writeFile(preferences, originalPreferences);
-  assert.deepEqual(recents.clock, sourceRow.clock);
-  assert.deepEqual(recents.date, sourceRow.date);
-  assert.ok(!recents.cards.equals(sourceRow.cards));
+  assert.deepEqual(withClock.clock, sourceRow.clock);
+  assert.deepEqual(withClock.date, sourceRow.date);
+  assert.ok(!withClock.cards.equals(sourceRow.cards));
   assert.ok(
     sourceRow.cards.some(
       (v, i) =>

@@ -3413,9 +3413,7 @@ function sections() {
       group(
         l.appSwitcher,
         choiceRow('switcher_style', l.switcherAnimation),
-        toggleRow('switcher_luma', l.switcherLuma),
-        toggleRow('switcher_network', l.switcherNetwork),
-        toggleRow('switcher_settings', l.switcherSettings),
+        toggleRow('switcher_clock', l.switcherClock),
       ),
     ],
     controlCenter: controlCenterSection,
@@ -3576,9 +3574,7 @@ function changeMany(values) {
         'show_whats_new',
         'update_notifications',
         'switcher_style',
-        'switcher_luma',
-        'switcher_network',
-        'switcher_settings',
+        'switcher_clock',
       ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);

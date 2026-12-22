@@ -807,40 +807,37 @@ fn pairs_once_and_then_changes_settings() {
     );
     service.acknowledge(revision);
 
-    // Each shortcut needs its own explicit boolean edit. Saving a stale snapshot
-    // (including one from before these settings existed) cannot affect its siblings.
-    let shortcuts = ["switcher_luma", "switcher_network", "switcher_settings"];
-    for (index, key) in shortcuts.into_iter().enumerate() {
-        assert_eq!(settings_reply["settings"][key], false);
-        let route = format!("/api/settings?change={key}");
-        let mut edit = legacy.clone();
-        edit.as_object_mut().unwrap().remove(key);
-        assert_eq!(post(&route, &cookie, &edit.to_string()).0, 422);
-        edit[key] = serde_json::json!("true");
-        assert_eq!(post(&route, &cookie, &edit.to_string()).0, 422);
-        edit[key] = serde_json::json!(true);
-        assert_eq!(post(&route, &cookie, &edit.to_string()).0, 200);
-        let Event::Settings(revision, updated) = next_event(&service) else {
-            panic!("expected {key} opt-in")
-        };
-        let updated = serde_json::to_value(updated).unwrap();
-        for (i, other) in shortcuts.into_iter().enumerate() {
-            assert_eq!(updated[other], i <= index);
+    // Enabling the clock from a stale snapshot must not reset the animation.
+    assert_eq!(settings_reply["settings"]["switcher_clock"], false);
+    let route = "/api/settings?change=switcher_clock";
+    let mut edit = legacy.clone();
+    edit.as_object_mut().unwrap().remove("switcher_clock");
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    for invalid in [serde_json::Value::Null, "true".into()] {
+        edit["switcher_clock"] = invalid;
+        assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    }
+    edit["switcher_clock"] = true.into();
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected switcher clock opt-in")
+    };
+    assert_eq!(updated.switcher_clock, Some(true));
+    service.acknowledge(revision);
+
+    // Both stale and older pages preserve the saved values on unrelated edits.
+    for omitted in [false, true] {
+        if omitted {
+            legacy.as_object_mut().unwrap().remove("switcher_style");
+            legacy.as_object_mut().unwrap().remove("switcher_clock");
         }
-        service.acknowledge(revision);
+        let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+        assert_eq!(status, 200);
+        let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply["settings"]["switcher_style"], "cover_flow");
+        assert_eq!(reply["settings"]["switcher_clock"], true);
+        assert!(service.receiver.try_recv().is_err());
     }
-    for key in shortcuts {
-        legacy.as_object_mut().unwrap().remove(key);
-    }
-    legacy.as_object_mut().unwrap().remove("switcher_style");
-    let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
-    assert_eq!(status, 200);
-    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(reply["settings"]["switcher_style"], "cover_flow");
-    for key in shortcuts {
-        assert_eq!(reply["settings"][key], true);
-    }
-    assert!(service.receiver.try_recv().is_err());
 
     // The sharing switch does not open a write path for private credentials.
     for key in ["guest_wifi_ssid", "guest_wifi_password"] {

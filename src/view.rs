@@ -736,8 +736,8 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
 
 mod whats_new;
 
-/// A foreground switcher already supplies a clock and controls. Keep the original
-/// page and focus intact for Back, but do not stack two carousels on Home.
+/// The switcher owns its controls and optional clock. Preserve the underlying
+/// page and focus for Back without drawing a second carousel on Home.
 pub(crate) fn switcher_backdrop(state: &State, assets: &Assets, now: OffsetDateTime) -> Vec<Draw> {
     let mut out = scene_ltr(state, assets, now, true);
     if state.layout_rtl() {
@@ -3001,39 +3001,20 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
                 Subpage::AppSwitcher => {
                     let preferences = &state.preferences;
-                    let mut y = 164.8 - s;
+                    let y = 164.8 - s;
                     Row::setting(Target::SwitcherStyle, y, language.t("switcherAnimation"))
-                        .icon(Some("motion"))
+                        .icon(Some("slide-card"))
                         .value(Some(language.t(preferences.switcher_style.label_key())))
                         .chevron(true)
                         .draw(out, state, assets);
-                    for (target, key, icon, enabled) in [
-                        (
-                            Target::SwitcherLuma,
-                            "switcherLuma",
-                            "luma-mark",
-                            preferences.switcher_luma,
-                        ),
-                        (
-                            Target::SwitcherNetwork,
-                            "switcherNetwork",
-                            "wifi",
-                            preferences.switcher_network,
-                        ),
-                        (
-                            Target::SwitcherSettings,
-                            "switcherSettings",
-                            "settings",
-                            preferences.switcher_settings,
-                        ),
-                    ] {
-                        y += 84.;
-                        let value = language.t(if enabled { "stateOn" } else { "stateOff" });
-                        Row::setting(target, y, language.t(key))
-                            .icon(Some(icon))
-                            .value(Some(value))
-                            .draw(out, state, assets);
-                    }
+                    Row::setting(Target::SwitcherClock, y + 84., language.t("switcherClock"))
+                        .icon(Some("clock"))
+                        .value(Some(language.t(if preferences.switcher_clock {
+                            "stateOn"
+                        } else {
+                            "stateOff"
+                        })))
+                        .draw(out, state, assets);
                 }
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [

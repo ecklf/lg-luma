@@ -48,7 +48,6 @@ fn switcher_opens_with_the_saved_style_but_remote_previews_only_last_one_session
 fn first_recent_launches_and_every_card_can_be_removed_including_the_last() {
     let prefs = Preferences::default();
     let mut dock = Dock::new(&prefs);
-    assert!(dock.shortcuts().is_empty());
     assert!(dock.activate().is_none());
     dock.set_history(Ok(apps()));
     assert!(matches!(dock.activate(), Some(Action::Recent(id)) if id == "netflix"));
@@ -141,36 +140,21 @@ fn missing_rows_and_late_history_never_select_a_hidden_or_placeholder_card() {
 }
 
 #[test]
-fn opt_in_shortcuts_never_replace_the_first_recent_or_become_removable() {
-    for mask in 0..8 {
-        let prefs = Preferences {
-            switcher_luma: mask & 1 != 0,
-            switcher_network: mask & 2 != 0,
-            switcher_settings: mask & 4 != 0,
-            ..Default::default()
-        };
-        let mut dock = Dock::new(&prefs);
-        dock.set_history(Ok(vec![App::new("netflix", "Netflix")]));
-        let start = dock.shortcuts().len();
-        assert_eq!(dock.row().selected, start);
-        assert!(matches!(dock.activate(),Some(Action::Recent(id)) if id=="netflix"));
-        for i in (0..start).rev() {
-            dock.step(-1);
-            assert!(dock.up().is_none());
-            assert!(matches!(
-                (dock.shortcuts()[i], dock.activate()),
-                (Shortcut::Luma, Some(Action::Luma))
-                    | (Shortcut::Network, Some(Action::Network))
-                    | (Shortcut::Settings, Some(Action::Settings))
-            ));
-        }
-        dock.focus(start, true);
-        dock.dismiss();
-        dock.animate(1.);
-        assert!(dock.apps.is_empty());
-        assert_eq!(dock.activate().is_some(), start > 0);
-        assert!(dock.up().is_none());
-    }
+fn left_stops_at_the_first_recent_and_empty_history_has_no_launch_target() {
+    let prefs = Preferences::default();
+    let mut dock = Dock::new(&prefs);
+    dock.set_history(Ok(vec![App::new("netflix", "Netflix")]));
+    dock.key(Keycode::Left, false);
+    assert_eq!(dock.row().selected, 0);
+    assert!(matches!(dock.activate(), Some(Action::Recent(id)) if id == "netflix"));
+    dock.dismiss();
+    dock.animate(1.);
+    assert!(dock.activate().is_none());
+    dock.key(Keycode::Down, false);
+    dock.set_inputs(Ok(demo_inventory().inputs));
+    assert!(matches!(dock.activate(), Some(Action::Input(_))));
+    assert!(dock.close_picker());
+    assert!(dock.activate().is_none());
 }
 
 #[test]

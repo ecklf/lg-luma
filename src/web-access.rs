@@ -2608,8 +2608,8 @@ fn save(
             "These settings are not valid. Reload the page.",
         );
     };
-    // Older pages omit these switches. A stale snapshot must not undo changes
-    // made on the TV or another browser, even to another shortcut in the same group.
+    // Older pages may omit these settings. A stale snapshot must not undo changes
+    // made on the TV or in another browser.
     let change = request.target.strip_prefix("/api/settings?change=");
     let current = &shared.settings;
     for (key, incoming, saved) in [
@@ -2624,19 +2624,9 @@ fn save(
             current.update_notifications,
         ),
         (
-            "switcher_luma",
-            &mut next.switcher_luma,
-            current.switcher_luma,
-        ),
-        (
-            "switcher_network",
-            &mut next.switcher_network,
-            current.switcher_network,
-        ),
-        (
-            "switcher_settings",
-            &mut next.switcher_settings,
-            current.switcher_settings,
+            "switcher_clock",
+            &mut next.switcher_clock,
+            current.switcher_clock,
         ),
     ] {
         if change != Some(key) {

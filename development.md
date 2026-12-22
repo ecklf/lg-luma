@@ -816,25 +816,28 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The switcher opens on the first real recent. Each style centers the whole row in the space
-before the clock, leaving room for any shortcuts on the left. Longer rows scroll to keep the
-focused card visible. A transparent gradient behind the bottom row keeps the clock and date
-readable without sampling the app underneath. In **General → App Switcher**,
-choose **Animation** for recent apps: tvOS (default), Wings or Cover Flow. The TV and paired page
-also let you enable Luma Home, Network and TV Settings independently. All three default off.
-These shortcuts sit to the left of recents and never occupy a recent slot. The paired page sends
-explicit changes to `switcher_style` (`tvos`, `wings`, `cover_flow`), `switcher_luma`,
-`switcher_network` and `switcher_settings` so older pages preserve these choices.
+The switcher opens on the first real recent. Each style centers the row across the screen,
+reserving space on the right only when the clock is enabled. Longer rows scroll to keep the
+focused card visible. A transparent gradient behind the row does not sample the app underneath.
+
+In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
+tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
+TV clock-format requests and time-based redraws until enabled. The paired page sends explicit
+changes to `switcher_style` (`tvos`, `wings`, `cover_flow`) and `switcher_clock` so older pages
+preserve both choices.
 
 | Input                    | Action                                                     |
 | ------------------------ | ---------------------------------------------------------- |
 | Left / Right or wheel    | Browse the current row                                     |
-| OK or pointer click      | Open the selected app, input or optional shortcut          |
+| OK or pointer click      | Open the selected app or input                             |
 | Down from recents        | Load visible inputs, preferring one with a signal          |
 | Up or Back from inputs   | Restore the previous recent selection                      |
 | Up from a recent card    | Remove from history after webOS confirms, ignoring repeats |
 | Back from recents        | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
+
+After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
+Focus moves to the next app, or to the previous one if the removed card was last.
 
 The input row uses the default 16:9 stack, saved visibility, device names and icon overrides.
 The same six-pixel connection dots retain the Home colors even on dimmed cards. The local clock
@@ -869,7 +872,7 @@ bounded reader.
 
 Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
 to open the switcher, or add `PROBE_INPUTS=1` to preview the input row. `PROBE_FOCUS` is a zero-based
-card index excluding shortcuts. The desktop smoke test captures both rows with `PROBE_SCREENSHOT`.
+card index in the active row. The desktop smoke test captures both rows with `PROBE_SCREENSHOT`.
 
 ## Custom wallpaper uploads
 

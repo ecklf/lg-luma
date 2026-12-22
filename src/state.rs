@@ -131,9 +131,7 @@ pub enum Target {
     Sidebar(usize),
     Setting(usize),
     SwitcherStyle,
-    SwitcherLuma,
-    SwitcherNetwork,
-    SwitcherSettings,
+    SwitcherClock,
     WidgetCell(usize),
     WidgetAdd,
     WidgetReset,
@@ -2610,12 +2608,7 @@ impl State {
                     Target::Choice(2),
                 ]),
                 Some(Subpage::Clock) => Some(&[Target::ClockFormat, Target::ClockTimeFormat]),
-                Some(Subpage::AppSwitcher) => Some(&[
-                    Target::SwitcherStyle,
-                    Target::SwitcherLuma,
-                    Target::SwitcherNetwork,
-                    Target::SwitcherSettings,
-                ]),
+                Some(Subpage::AppSwitcher) => Some(&[Target::SwitcherStyle, Target::SwitcherClock]),
                 _ => None,
             };
             if let Some(rows) = setting_rows
@@ -4151,14 +4144,8 @@ impl State {
         if let Some(style) = settings.switcher_style {
             preferences.switcher_style = style;
         }
-        if let Some(enabled) = settings.switcher_luma {
-            preferences.switcher_luma = enabled;
-        }
-        if let Some(enabled) = settings.switcher_network {
-            preferences.switcher_network = enabled;
-        }
-        if let Some(enabled) = settings.switcher_settings {
-            preferences.switcher_settings = enabled;
+        if let Some(enabled) = settings.switcher_clock {
+            preferences.switcher_clock = enabled;
         }
         preferences.ui_sounds = settings.ui_sounds;
         if let Some(enabled) = settings.update_notifications {
@@ -5007,16 +4994,8 @@ impl State {
                 self.scroll = 0.;
                 self.animate_panel();
             }
-            Target::SwitcherLuma => {
-                self.preferences.switcher_luma = !self.preferences.switcher_luma;
-                return vec![Effect::Save];
-            }
-            Target::SwitcherNetwork => {
-                self.preferences.switcher_network = !self.preferences.switcher_network;
-                return vec![Effect::Save];
-            }
-            Target::SwitcherSettings => {
-                self.preferences.switcher_settings = !self.preferences.switcher_settings;
+            Target::SwitcherClock => {
+                self.preferences.switcher_clock = !self.preferences.switcher_clock;
                 return vec![Effect::Save];
             }
             Target::Setting(index) => {

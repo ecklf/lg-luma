@@ -5,36 +5,18 @@ use super::{Action, App, Input, Instant, Keycode, Preferences, Style, TV, mpsc, 
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Shortcut {
-    Luma,
-    Network,
-    Settings,
-}
-
-impl Shortcut {
-    pub(super) fn icon(self) -> &'static str {
-        match self {
-            Self::Luma => "luma-mono",
-            Self::Network => "wifi",
-            Self::Settings => "ribbon-gear",
-        }
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Row {
     pub(super) selected: usize,
     pub(super) position: f32,
     pub(super) status: &'static str,
-    from: f32,
+    pub(super) from: f32,
     pub(super) target: f32,
 }
 
 impl Row {
-    fn new(index: usize, status: &'static str) -> Self {
+    fn new(status: &'static str) -> Self {
         Self {
-            selected: index,
             status,
             ..Self::default()
         }
@@ -63,7 +45,6 @@ pub(super) struct Dock<'a> {
     pub(super) reveal: f32,
     pub(super) apps: Vec<App>,
     pub(super) recents: Row,
-    shortcuts: Vec<Shortcut>,
     pub(super) dismissal: Option<f32>,
     pub(super) launch_status: Option<&'static str>,
     pub(super) picker: Option<Picker>,
@@ -76,14 +57,6 @@ pub(super) struct Dock<'a> {
 
 impl<'a> Dock<'a> {
     pub(super) fn new(prefs: &'a Preferences) -> Self {
-        let shortcuts: Vec<_> = [
-            (prefs.switcher_luma, Shortcut::Luma),
-            (prefs.switcher_network, Shortcut::Network),
-            (prefs.switcher_settings, Shortcut::Settings),
-        ]
-        .into_iter()
-        .filter_map(|(enabled, shortcut)| enabled.then_some(shortcut))
-        .collect();
         let opened = Instant::now();
         Self {
             prefs,
@@ -91,8 +64,7 @@ impl<'a> Dock<'a> {
             opened,
             reveal: 0.,
             apps: Vec::new(),
-            recents: Row::new(shortcuts.len(), prefs.language.t("switcherLoading")),
-            shortcuts,
+            recents: Row::new(prefs.language.t("switcherLoading")),
             dismissal: None,
             launch_status: None,
             picker: None,
@@ -105,14 +77,6 @@ impl<'a> Dock<'a> {
 
     pub(super) fn row(&self) -> &Row {
         self.picker.as_ref().map_or(&self.recents, |p| &p.row)
-    }
-
-    pub(super) fn shortcuts(&self) -> &[Shortcut] {
-        if self.picker.is_some() {
-            &[]
-        } else {
-            &self.shortcuts
-        }
     }
 
     pub(super) fn inputs(&self) -> Option<&[Input]> {
@@ -135,13 +99,6 @@ impl<'a> Dock<'a> {
                 lang.t("switcherUnavailable")
             }
         };
-        // Do not jump to a shortcut while waiting for the first usable card.
-        if self.apps.is_empty() {
-            self.recents.selected = self
-                .recents
-                .selected
-                .min(self.shortcuts.len().saturating_sub(1));
-        }
     }
 
     pub(super) fn set_inputs(&mut self, result: Result<Vec<Input>, String>) {
@@ -181,23 +138,15 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn focus(&mut self, i: usize, scroll: bool) {
-        let (row, count, start) = match &mut self.picker {
-            Some(p) => (&mut p.row, p.inputs.len(), 0),
-            None => (
-                &mut self.recents,
-                self.shortcuts.len() + self.apps.len(),
-                self.shortcuts.len(),
-            ),
+        let (row, count) = match &mut self.picker {
+            Some(p) => (&mut p.row, p.inputs.len()),
+            None => (&mut self.recents, self.apps.len()),
         };
         if count == 0 {
             return;
         }
         let next = i.min(count - 1);
-        let target = if scroll {
-            next.saturating_sub(start) as f32
-        } else {
-            row.position
-        };
+        let target = if scroll { next as f32 } else { row.position };
         if row.focus(next, target) {
             self.focused_at = Instant::now();
             self.launch_status = None;
@@ -225,7 +174,7 @@ impl<'a> Dock<'a> {
         let progress = if self.dismissal.is_none() {
             style.progress(t)
         } else {
-            1. - (1. - t).powi(3)
+            super::dock::close_gap(t)
         };
         row.position = row.from + (row.target - row.from) * progress;
         if self.dismissal.is_some() {
@@ -234,13 +183,9 @@ impl<'a> Dock<'a> {
                 return;
             }
             self.dismissal = None;
-            self.apps
-                .remove(self.recents.selected - self.shortcuts.len());
+            self.apps.remove(self.recents.selected);
             if self.apps.is_empty() {
-                self.recents = Row::new(
-                    self.shortcuts.len().saturating_sub(1),
-                    self.prefs.language.t("switcherEmpty"),
-                );
+                self.recents = Row::new(self.prefs.language.t("switcherEmpty"));
             } else {
                 self.focus(self.recents.selected, true);
             }
@@ -265,8 +210,7 @@ impl<'a> Dock<'a> {
     }
 
     fn recent(&self) -> Option<&App> {
-        self.apps
-            .get(self.recents.selected.checked_sub(self.shortcuts.len())?)
+        self.apps.get(self.recents.selected)
     }
 
     pub(super) fn up(&mut self) -> Option<Action> {
@@ -274,6 +218,16 @@ impl<'a> Dock<'a> {
             return None;
         }
         self.recent().map(|app| Action::Close(app.id.clone()))
+    }
+
+    /// Index of the next focus before the outgoing card is removed from the list.
+    pub(super) fn successor(&self) -> Option<usize> {
+        let i = self.recents.selected;
+        if i + 1 < self.apps.len() {
+            Some(i + 1)
+        } else {
+            i.checked_sub(1)
+        }
     }
 
     // Called only after webOS confirms the removal. Ignore navigation until the animation ends.
@@ -285,8 +239,7 @@ impl<'a> Dock<'a> {
         self.dismissal = Some(0.);
         self.focused_at = Instant::now();
         self.recents.from = self.recents.position;
-        self.recents.target = (self.recents.selected - self.shortcuts.len())
-            .min(self.apps.len().saturating_sub(2)) as f32;
+        self.recents.target = self.recents.selected.min(self.apps.len().saturating_sub(2)) as f32;
     }
 
     pub(super) fn open_inputs(&mut self) {
@@ -297,7 +250,7 @@ impl<'a> Dock<'a> {
         self.launch_status = None;
         self.picker = Some(Picker {
             inputs: Vec::new(),
-            row: Row::new(0, self.prefs.language.t("findingInputs")),
+            row: Row::new(self.prefs.language.t("findingInputs")),
         });
         if self.loading.is_some() {
             return;
@@ -330,12 +283,7 @@ impl<'a> Dock<'a> {
         if let Some(p) = &self.picker {
             return p.inputs.get(p.row.selected).cloned().map(Action::Input);
         }
-        match self.shortcuts.get(self.recents.selected) {
-            Some(Shortcut::Luma) => Some(Action::Luma),
-            Some(Shortcut::Network) => Some(Action::Network),
-            Some(Shortcut::Settings) => Some(Action::Settings),
-            None => self.recent().map(|app| Action::Recent(app.id.clone())),
-        }
+        self.recent().map(|app| Action::Recent(app.id.clone()))
     }
 
     pub(super) fn key(&mut self, key: Keycode, repeat: bool) -> Option<Action> {
