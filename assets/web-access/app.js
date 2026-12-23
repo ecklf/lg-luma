@@ -1363,6 +1363,15 @@ async function replayWhatsNew() {
     if (!dialog.open) return;
     if (!guide?.slides?.length) throw new Error(strings.offline);
     const { slides, version } = guide;
+    function replayNote() {
+      if (!guide.replayLines) return create('p', 'muted', guide.replayHint);
+      const note = create('p', 'muted');
+      guide.replayLines.forEach(({ before, label, after }, index) => {
+        if (index) note.append('\n');
+        note.append(before, create('strong', '', label), after);
+      });
+      return note;
+    }
     const actions = create('div', 'pairing-info-actions');
     const previous = create('button', 'pill-button', l.whatsNewPrevious);
     const next = create('button', 'pill-button strong');
@@ -1384,7 +1393,7 @@ async function replayWhatsNew() {
       if (page === 0) close.prepend(element('key-back').querySelector('svg').cloneNode(true));
       const parts = [create('h2', '', slide.title)];
       if (slide.body) parts.push(create('p', '', slide.body));
-      if (slide.note) parts.push(create('p', 'muted', slide.note));
+      if (slide.note) parts.push(last ? replayNote() : create('p', 'whats-new-path', slide.note));
       if (slide.credit) parts.push(create('p', 'whats-new-credit', slide.credit));
       if (slide.image) {
         const url = new URL(slide.image, location.href);
@@ -1427,7 +1436,7 @@ async function replayWhatsNew() {
     // an explicit Finish or loss of pairing still closes the dialog directly.
     const question = create('div', 'whats-new-slide');
     question.hidden = true;
-    const hint = create('p', 'muted', guide.replayHint);
+    const hint = replayNote();
     hint.id = 'whats-new-replay-hint';
     const choices = create('div', 'pairing-info-actions');
     const cancel = create('button', 'pill-button strong', l.cancel);

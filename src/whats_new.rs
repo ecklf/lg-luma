@@ -125,12 +125,37 @@ fn settings_path(lang: Language, keys: &[&str]) -> String {
     path
 }
 
-pub fn replay_hint(lang: Language) -> String {
-    let path = settings_path(lang, &["system", "whatsNew"]);
-    lang.format(
-        "whatsNewReplay",
-        &[("path", &path), ("automatic", lang.t("whatsNewAutomatic"))],
-    )
+/// Translators place the label within each sentence. Keep the runs separate so
+/// both renderers can emphasize the same words without parsing markup.
+#[derive(Serialize)]
+pub struct ReplayLine {
+    pub before: &'static str,
+    pub label: String,
+    pub after: &'static str,
+}
+
+pub fn replay_lines(lang: Language) -> [ReplayLine; 2] {
+    let mut lines = lang.t("whatsNewReplay").lines();
+    [
+        ("{path}", settings_path(lang, &["system", "whatsNew"])),
+        ("{automatic}", lang.t("whatsNewAutomatic").to_owned()),
+    ]
+    .map(|(placeholder, label)| {
+        let line = lines.next().unwrap_or_default();
+        let (before, after) = line.split_once(placeholder).unwrap_or((line, ""));
+        ReplayLine {
+            before,
+            label,
+            after,
+        }
+    })
+}
+
+// Keep the plain-text note and replayHint for existing paired pages.
+fn replay_hint(lang: Language) -> String {
+    replay_lines(lang)
+        .map(|line| [line.before, &line.label, line.after].concat())
+        .join("\n")
 }
 
 /// Use the same localized menu names in the TV guide and paired-device replay.
@@ -179,6 +204,7 @@ pub fn web_guide(lang: Language) -> serde_json::Value {
         "slides": slides,
         "finishTitle": lang.t("whatsNewFinishTitle"),
         "replayHint": replay_hint(lang),
+        "replayLines": replay_lines(lang),
     })
 }
 

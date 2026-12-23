@@ -111,13 +111,23 @@ try {
   assert.ok(signOff.ui_text.includes('Thanks for using Luma.'));
   assert.ok(signOff.ui_text.includes('Finish'));
   assert.ok(!signOff.ui_text.includes('OK'));
-  const replayHint =
-    'You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”.';
-  assert.ok(signOff.ui_text.includes(replayHint));
+  const checkReplayHint = ({ ui_text }) => {
+    const first = ui_text.findIndex((s) => s.startsWith('You can revisit'));
+    assert.notEqual(first, -1);
+    assert.deepEqual(ui_text.slice(first, first + 6), [
+      'You can revisit this guide in ',
+      'Settings › System › What’s new',
+      '.',
+      'To stop seeing guides, turn off “',
+      'Show What’s new updates',
+      '”.',
+    ]);
+  };
+  checkReplayHint(signOff);
   const finishPrompt = await scenario('whats-new-confirm', 'right,back', guide, 32);
   assert.equal(finishPrompt.focus, 'CloseDialog');
   assert.ok(finishPrompt.ui_text.includes('Cancel'));
-  assert.ok(finishPrompt.ui_text.includes(replayHint));
+  checkReplayHint(finishPrompt);
   const resumed = await scenario('whats-new-resumed', 'right,back,enter', guide, 32);
   assert.deepEqual(resumed.focus, { WhatsNewNext: 2 });
   assert.equal(JSON.parse(await fs.readFile(preferences, 'utf8')).whats_new, undefined);

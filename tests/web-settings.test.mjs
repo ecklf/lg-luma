@@ -232,6 +232,7 @@ function harness(confirm = () => true) {
     document: {
       createElement(tag) {
         const control = node();
+        control.tagName = tag.toUpperCase();
         if (tag === 'dialog') {
           control.showModal = () => {
             elements.set(control.id, control);
@@ -1779,6 +1780,18 @@ function whatsNewHarness(lang = 'en') {
     version: '3.26.0',
     finishTitle: 'Finish What’s New?',
     replayHint,
+    replayLines: [
+      {
+        before: 'You can revisit this guide in ',
+        label: 'Settings › System › What’s new',
+        after: '.',
+      },
+      {
+        before: 'To stop seeing guides, turn off “',
+        label: 'Show What’s new updates',
+        after: '”.',
+      },
+    ],
     slides: [
       {
         title: 'Revised App Switcher',
@@ -1924,6 +1937,15 @@ test('System keeps manual replay available after opting out of automatic guides'
   assert.deepEqual(calls.slice(1), [{ route: 'api/whats-new' }]);
 });
 
+function checkReplayNote(note, guide) {
+  assert.equal(note.className, 'muted');
+  assert.deepEqual(
+    note.children.filter((child) => child.tagName === 'STRONG').map((child) => child.textContent),
+    guide.replayLines.map((line) => line.label),
+  );
+  assert.equal(note.children.map((child) => child.textContent ?? child).join(''), guide.replayHint);
+}
+
 test('five-page replay survives a System poll and returns focus to the new trigger', async () => {
   const { context, calls, rows, dialog, guide, poll } = whatsNewHarness();
   const trigger = rows()[0];
@@ -1944,10 +1966,10 @@ test('five-page replay survives a System poll and returns focus to the new trigg
     assert.equal(previous.hidden, index === 0);
     assert.equal(next.textContent, last ? 'Finish' : 'Next');
     assert.deepEqual(
-      content.children.slice(0, -1).map((child) => child.textContent),
-      [slide.title, slide.body, slide.note, slide.credit].filter(Boolean),
+      content.children.slice(0, last ? -2 : -1).map((child) => child.textContent),
+      [slide.title, slide.body, !last && slide.note, slide.credit].filter(Boolean),
     );
-    if (slide.note) assert.equal(content.children.at(-2).className, 'muted');
+    if (slide.note && !last) assert.equal(content.children.at(-2).className, 'whats-new-path');
     if (slide.credit) assert.equal(content.children.at(-2).className, 'whats-new-credit');
     const image = content.children.at(-1);
     assert.equal(image.src, `http://luma.test/api/whats-new/${index}`);
@@ -1967,7 +1989,7 @@ test('five-page replay survives a System poll and returns focus to the new trigg
     next.listeners.click();
     checkPage(page);
   }
-  assert.equal(content.children[1].textContent, guide.replayHint);
+  checkReplayNote(content.children[1], guide);
   previous.listeners.click();
   checkPage(3);
   next.listeners.click();
@@ -2011,7 +2033,7 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     back();
     assert.equal(question.hidden, false);
     assert.equal(question.children[0].textContent, guide.finishTitle);
-    assert.equal(question.children[1].textContent, guide.replayHint);
+    checkReplayNote(question.children[1], guide);
     assert.equal(content.hidden && actions.hidden, true);
     assert.equal(cancel.textContent, 'Cancel');
     assert.equal(context.document.activeElement, cancel);

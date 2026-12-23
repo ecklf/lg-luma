@@ -82,12 +82,14 @@ fn back_prompts_on_every_slide_and_cancel_preserves_the_page() {
                 lang.t("system"),
                 lang.t("whatsNew")
             );
-            assert!(
-                modal
-                    .draw
-                    .iter()
-                    .any(|d| matches!(d, Draw::Text(s, ..) if s.contains(&path) && s.contains(lang.t("whatsNewAutomatic"))))
-            );
+            for label in [path.as_str(), lang.t("whatsNewAutomatic")] {
+                assert!(
+                    modal.draw.iter().any(|d| matches!(d,
+                        Draw::Text(s, _, style, ..) if s == label && style.weight == 650
+                    )),
+                    "{lang:?}: {label}"
+                );
+            }
             assert!(state.activate().is_empty());
             assert_eq!(state.focus, original);
             assert!(state.back().is_empty());
@@ -231,7 +233,8 @@ fn guide_shows_four_native_previews_then_signs_off_in_place() {
         )));
         assert!(
             slide.draw.iter().any(|draw| matches!(draw,
-                Draw::Text(s, ..) if s.contains(detail)
+                Draw::Text(s, _, style, ..) if s.contains(detail)
+                    && (!detail.starts_with("Settings ›") || style.weight == 650)
             )),
             "{file}: {detail}"
         );
@@ -254,9 +257,19 @@ fn guide_shows_four_native_previews_then_signs_off_in_place() {
     assert!(last.draw.iter().any(|draw| matches!(draw,
         Draw::Text(s, ..) if s == "Thanks for using Luma."
     )));
-    assert!(last.draw.iter().any(|draw| matches!(draw,
-        Draw::Text(s, ..) if s.contains("Settings › System › What’s new") && s.contains("Show What’s new updates")
-    )));
+    for (value, weight) in [
+        ("You can revisit this guide in ", 400),
+        ("Settings › System › What’s new", 650),
+        ("To stop seeing guides, turn off “", 400),
+        ("Show What’s new updates", 650),
+    ] {
+        assert!(
+            last.draw.iter().any(|draw| matches!(draw,
+                Draw::Text(s, _, style, ..) if s == value && style.weight == weight
+            )),
+            "{value}"
+        );
+    }
 }
 
 #[test]
@@ -377,15 +390,17 @@ fn every_guide_page_has_localized_text_and_a_primary_action() {
             let copy = slide.localized(lang);
             if page == SLIDES.len() - 1 {
                 let note = copy.note.unwrap();
-                let (replay, disable) = note
-                    .split_once('\n')
-                    .expect("separate replay and opt-out lines");
-                assert!(replay.contains(lang.t("whatsNew")), "{lang:?}: {replay}");
-                assert!(
-                    disable.contains(lang.t("whatsNewAutomatic")),
-                    "{lang:?}: {disable}"
+                let path = format!(
+                    "{} › {} › {}",
+                    lang.t("settings"),
+                    lang.t("system"),
+                    lang.t("whatsNew")
                 );
-                assert!(!disable.contains('\n'));
+                let expected = lang.format(
+                    "whatsNewReplay",
+                    &[("path", &path), ("automatic", lang.t("whatsNewAutomatic"))],
+                );
+                assert_eq!(note, expected, "{lang:?}");
             } else {
                 assert!(copy.body.is_some_and(|body| !body.is_empty()));
             }
