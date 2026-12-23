@@ -1,6 +1,6 @@
 //! Per-opening TV controls. Only the separate Down picker discovers inputs.
 use super::{
-    Action, Dock, Keycode, TV,
+    Action, Dock, Instant, Keycode, TV,
     advanced::{Panel, Section},
 };
 use crate::platform::{
@@ -39,6 +39,8 @@ pub(super) struct Menu {
     pub focus: Focus,
     pub values: Snapshot,
     pub panel: Option<Panel>,
+    pub expansion: f32,
+    pub resize: Option<(Instant, f32)>,
     pub choice: Option<usize>,
     pub first: usize,
     pub failed: bool,
@@ -66,6 +68,8 @@ impl Menu {
         self.brightness = None;
         self.hovered = false;
         self.panel = None;
+        self.expansion = 0.;
+        self.resize = None;
         if !TV {
             let controls: Vec<_> = Section::ALL
                 .into_iter()
@@ -188,6 +192,10 @@ impl Menu {
     pub fn step(&mut self, by: isize) {
         if let Some(index) = self.choice {
             self.select(index.saturating_add_signed(by));
+        } else if by > 0 && matches!(self.focus, Focus::ScreenOff | Focus::Advanced) {
+            // The footer is a continuation, not an extra remote stop. Preserve
+            // the originating row for Back and never activate Screen off here.
+            self.show(Some(Section::Picture));
         } else {
             let mut i = ROWS.iter().position(|row| *row == self.focus).unwrap();
             if by == 0 {

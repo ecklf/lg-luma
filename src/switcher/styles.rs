@@ -82,7 +82,7 @@ impl Style {
     }
 
     /// Distance from the front centre to the outermost projected edge.
-    fn extent(self, depth: f32) -> f32 {
+    pub(super) fn extent(self, depth: f32) -> f32 {
         let slot = self.slot(depth);
         let half = slot.width / 2.;
         (slot.travel + half / (1. - half * slot.tilt)) * SCALE

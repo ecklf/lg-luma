@@ -269,6 +269,9 @@ impl Menu {
     }
 
     pub fn show(&mut self, section: Option<Section>) {
+        if self.panel.is_some() != section.is_some() {
+            self.resize = Some((super::Instant::now(), self.expansion));
+        }
         self.panel = section.map(|section| Panel {
             section,
             ..Panel::default()
@@ -402,7 +405,15 @@ impl Dock<'_> {
         use Keycode as K;
         let panel = self.menu.panel.as_ref()?;
         match key {
-            K::Up | K::Down => self.step(if key == K::Up { -1 } else { 1 }),
+            K::Up => self.step(-1),
+            K::Down => {
+                // A hold from Quick Settings stops at Picture. A new Down in
+                // this panel may repeat normally through categories or rows.
+                if !repeat || self.repeat_arrow == Some(key) {
+                    self.repeat_arrow = Some(key);
+                    self.step(1);
+                }
+            }
             K::Return | K::KpEnter if !repeat => return self.advanced_activate(),
             K::Left | K::Right => {
                 let forward = (key == K::Right) != self.prefs.language.is_rtl();

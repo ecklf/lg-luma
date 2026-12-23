@@ -9,7 +9,7 @@ use crate::switcher::{
     advanced::{Item, Panel, Section},
 };
 
-const FRAME: Rect = Rect::new(60., 148., 980., 784.);
+pub(super) const FRAME: Rect = Rect::new(60., 148., 980., 784.);
 const PITCH: f32 = 74.;
 const CORNER: f32 = 22.;
 const DIVIDER: Color = [1., 1., 1., 0.105];
@@ -165,7 +165,6 @@ impl Dock<'_> {
         let mut pane = Scene::new();
         let draw = &mut pane.draw;
         let r = l.0;
-        panel(draw, r, 42.);
         draw.push(Draw::Shape(
             Rect::new(r.x + 321., r.y + PAD + 16., 1., 708.),
             0.,
@@ -239,9 +238,6 @@ impl Dock<'_> {
         }
         if lang.is_rtl() {
             pane.mirror();
-        }
-        if self.picker_progress < 1. {
-            pane.fade(0, self.picker_progress, 1.);
         }
         scene.draw.extend(pane.draw);
     }

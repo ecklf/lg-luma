@@ -494,7 +494,7 @@ pub fn run(
             } => {
                 let (dx, dy) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
                 let delta = if dx.abs() > dy.abs() { dx } else { -dy };
-                if delta == 0. {
+                if delta == 0. || dock.menu.resize.is_some() {
                     continue;
                 }
                 dock.step(if delta > 0. { 1 } else { -1 });

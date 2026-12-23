@@ -19,35 +19,36 @@ const PAD: f32 = 22.;
 const PANEL: Rect = Rect::new(60., 257., 514., 566.);
 
 impl Dock<'_> {
-    fn entry_bounds(&self) -> Rect {
-        Rect::new(32., self.shelf_mid() - 56., super::STRIP_MARGIN - 32., 112.)
-    }
-
     pub(super) fn entry(&self) -> Option<Rect> {
-        (self.picker.is_none() && self.dismissal.is_none()).then(|| self.entry_bounds())
+        if self.picker.is_some() || self.dismissal.is_some() {
+            return None;
+        }
+        // Follow the projected stack, not the focused card. Hover changes focus
+        // without moving the stack or the chevron's hit target.
+        let strip = self.strip();
+        let left = if self.apps.is_empty() {
+            strip.x + super::GUTTER
+        } else {
+            let pos = self.recents.position;
+            let anchor = self.style.anchor(strip, pos, (self.apps.len() - 1) as f32);
+            (anchor - self.style.extent(pos)).max(strip.x)
+        };
+        Some(Rect::new(left - 116., self.shelf_mid() - 54., 108., 108.))
     }
 
     pub(super) fn paint_entry(&self, scene: &mut Scene, assets: &Assets) {
-        let (x, y) = self.entry_bounds().center();
-        let first = self.recents.selected == 0 && self.picker.is_none();
-        let symbol = Rect::new(x - 12., y - 24., 48., 48.);
+        let Some(hit) = self.entry() else { return };
+        if self.recents.selected != 0 && !self.menu.hovered {
+            return;
+        }
         let tint = if self.menu.hovered {
-            paint::button(&mut scene.draw, symbol.inset(-14.), 38., true, SOFT)
+            paint::button(&mut scene.draw, hit.inset(16.), 38., true, SOFT)
         } else {
-            paint::dim(WHITE, if first { 0.94 } else { 0.65 })
+            paint::dim(WHITE, 0.88)
         };
         scene
             .draw
-            .push(icon(assets, "quick-controls", symbol, tint));
-        // Only hint at the physical Left key when it opens Quick Settings.
-        if first {
-            scene.draw.push(icon(
-                assets,
-                "chevron-left",
-                Rect::new(x - 54., y - 19., 38., 38.),
-                paint::dim(WHITE, 0.8),
-            ));
-        }
+            .push(icon(assets, "chevron-left", hit.inset(24.), tint));
     }
 
     pub(in crate::switcher) fn pointer(

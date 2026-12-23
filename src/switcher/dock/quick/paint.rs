@@ -119,17 +119,56 @@ pub(super) fn display(lang: Language, c: Control, value: &str) -> String {
 
 impl Dock<'_> {
     pub(in crate::switcher::dock) fn paint_quick(&self, scene: &mut Scene, assets: &Assets) {
+        // Expand one continuous surface. Its contents use their final positions
+        // throughout the reveal, including in RTL. Never scale text or hit boxes.
+        let resizing = self.menu.resize.is_some() && !self.settings.reduced_motion;
+        let expanded = self.menu.panel.is_some();
+        let frame = if resizing {
+            let t = self.menu.expansion;
+            let full = advanced::FRAME;
+            Rect::new(
+                PANEL.x,
+                PANEL.y + (full.y - PANEL.y) * t,
+                PANEL.w + (full.w - PANEL.w) * t,
+                PANEL.h + (full.h - PANEL.h) * t,
+            )
+        } else if expanded {
+            advanced::FRAME
+        } else {
+            Layout::new(self.picker_progress, false).0
+        };
+        let start = scene.draw.len();
+        panel(&mut scene.draw, frame, 42.);
+        let content = scene.draw.len();
+        if resizing {
+            scene.draw.push(Draw::Clip(Some(frame.inset(12.))));
+        }
         if let Some(panel) = &self.menu.panel {
             self.paint_advanced(scene, assets, panel);
-            return;
+        } else {
+            self.paint_controls(scene, assets);
         }
+        if resizing {
+            scene.draw.push(Draw::Clip(None));
+            let alpha = if expanded {
+                self.menu.expansion
+            } else {
+                1. - self.menu.expansion
+            };
+            scene.fade(content, alpha, 1.);
+        }
+        if self.picker_progress < 1. {
+            scene.fade(start, self.picker_progress, 1.);
+        }
+    }
+
+    fn paint_controls(&self, scene: &mut Scene, assets: &Assets) {
         let lang = self.prefs.language;
         let rtl = lang.is_rtl();
         let layout = Layout::new(self.picker_progress, rtl);
         let p = layout.0;
         let mut pane = Scene::new();
         let draw = &mut pane.draw;
-        panel(draw, p, 42.);
         self.paint_adjustments(draw, assets, layout);
         let advanced = layout.row(Focus::Advanced);
         let selected = self.menu.focus == Focus::Advanced;
@@ -149,7 +188,7 @@ impl Dock<'_> {
         draw.push(line(label, style, x, advanced.center().1, width, tint));
         draw.push(icon(
             assets,
-            "right",
+            "chevron-down",
             Rect::new(x + width + 4., advanced.center().1 - 14., 28., 28.),
             tint,
         ));
@@ -206,9 +245,6 @@ impl Dock<'_> {
         }
         if rtl {
             pane.mirror();
-        }
-        if self.picker_progress < 1. {
-            pane.fade(0, self.picker_progress, 1.);
         }
         scene.draw.extend(pane.draw);
     }

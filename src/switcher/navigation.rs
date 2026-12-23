@@ -113,7 +113,7 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn pointer_ready(&self) -> bool {
-        self.reveal >= 1. && self.picker_transition.is_none()
+        self.reveal >= 1. && self.picker_transition.is_none() && self.menu.resize.is_none()
     }
 
     pub(super) fn set_history(&mut self, result: Result<Vec<App>, String>) {
@@ -228,21 +228,37 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn animate_picker(&mut self) -> bool {
-        let target = if self.picker.is_some() { 1. } else { 0. };
-        if let Some((at, from)) = self.picker_transition
-            && !self.settings.reduced_motion
-            && from != target
-        {
-            let t = at.elapsed().as_secs_f32() / 0.18;
-            if t < 1. {
-                self.picker_progress = target + (from - target) * (1. - t).powi(3);
-                return true;
+        let reduced = self.settings.reduced_motion;
+        let advance = |transition: &mut Option<(Instant, f32)>, progress: &mut f32, open: bool| {
+            let target = if open { 1. } else { 0. };
+            if let Some((at, from)) = *transition
+                && !reduced
+                && from != target
+            {
+                let t = at.elapsed().as_secs_f32() / 0.18;
+                if t < 1. {
+                    *progress = target + (from - target) * (1. - t).powi(3);
+                    return true;
+                }
             }
+            *progress = target;
+            *transition = None;
+            false
+        };
+        let moving = advance(
+            &mut self.picker_transition,
+            &mut self.picker_progress,
+            self.picker.is_some(),
+        );
+        if !moving {
+            self.fading_picker = None;
         }
-        self.picker_progress = target;
-        self.picker_transition = None;
-        self.fading_picker = None;
-        false
+        let resizing = advance(
+            &mut self.menu.resize,
+            &mut self.menu.expansion,
+            self.menu.panel.is_some(),
+        );
+        moving || resizing
     }
 
     fn recent(&self) -> Option<&App> {

@@ -410,14 +410,14 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Left** from the first app or click the [two-toggle icon](docs/switcher-edge.jpg) at the
-far left to open [Quick Settings](docs/switcher-quick.jpg). Use **Left** and **Right** to adjust
+Press **Left** from the first app or click the [chevron beside the shelf](docs/switcher-edge.jpg)
+to open [Quick Settings](docs/switcher-quick.jpg). Use **Left** and **Right** to adjust
 brightness and **Up** and **Down** to move between rows. Press **OK** on a mode or the sleep
 timer to [choose a value](docs/switcher-picture.jpg).
 
-Choose [Advanced](docs/switcher-advanced.jpg) at the bottom of Quick Settings. From the first
-control, press **Up** to jump straight to that row.
-Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
+Press **Down** once more from **Screen off** to open [Advanced](docs/switcher-advanced.jpg)
+without pressing OK. You can also click **Advanced** or press **Up** then **OK** from the
+first control. Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
 [Calibration](docs/switcher-calibration.jpg), TV, Menu and Information. Press **Right** or **OK**
 to enter a section. Press **OK** to edit, then **OK** to confirm or **Back** to cancel.
 Unsupported controls are dimmed. [Information](docs/switcher-info.jpg) shows resolution, refresh

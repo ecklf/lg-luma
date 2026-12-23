@@ -38,8 +38,8 @@ preference. Before rolling back to a build without overlay support, set the shor
 
 ## Quick Settings
 
-Press **Left** from the first app or click the [two-toggle icon](switcher-edge.jpg) at the far
-left to open [Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
+Press **Left** from the first app or click the [chevron beside the shelf](switcher-edge.jpg)
+to open [Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
 [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
 replacement for LG Settings or remap the Settings button.
 
@@ -50,9 +50,11 @@ separate action, not power off.
 
 ## Advanced Settings
 
-Select **Advanced** at the bottom of Quick Settings. From the first control you can also press
-**Up** to reach it in one step, then **OK**. The native [advanced panel](switcher-advanced.jpg)
-opens with Picture selected. Browse categories with Up and Down or the wheel, then use Right
+From **Screen off**, press **Down** or scroll down one step to expand the [advanced panel](switcher-advanced.jpg).
+No OK press is needed. **Back** from the category list returns to Screen off. You can also
+click **Advanced** or press **Up** then **OK** from the first quick control.
+
+The panel opens on Picture. Browse categories with Up and Down or the wheel, then use Right
 or OK to enter the controls. Press OK on a row to open its editor. Use Left and Right for a
 slider or Up and Down for a list. Confirm with OK or press Back to discard the edit. With the
 pointer, click the slider and then Confirm, or select a value from a list. Dimmed controls are
@@ -94,8 +96,8 @@ unavailable for the current source.
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check the two-toggle icon and left chevron on the first app. The chevron should hide on
-   other apps. Press Down. The vertical list should open centered above the visible shelf.
+4. Check the single chevron beside the first app. It should disappear on other apps unless
+   the pointer is over it. Press Down. The input list should open centered above the shelf.
    Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
    USB devices and connection dot colors. With more than six inputs, check that the list scrolls
    to reveal the last entry. Test OK and pointer selection, including the last input.
@@ -126,7 +128,8 @@ unavailable for the current source.
    the picture mode, canceling the timer and waking after Screen off. Check that a denied read
    leaves that control disabled and Back still returns to the shelf.
 
-9. Choose Advanced below Screen off and compare Picture and Gaming on different inputs.
+9. Press Down past Screen off. Check that Advanced opens on Picture without OK, holding
+   Down stops there, and Back returns to Screen off. Compare Picture and Gaming on different inputs.
    Check the format marks under Information against a known source. The Dolby Atmos label
    in Sound identifies a setting, not the active audio codec. Verify that unsupported rows
    cannot be activated. Cancel an edit and verify that it did not change the TV. Switch

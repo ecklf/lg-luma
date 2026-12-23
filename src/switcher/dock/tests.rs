@@ -56,44 +56,83 @@ fn quick_entry_preserves_shelf_geometry_and_never_intercepts_app_or_input_clicks
 }
 
 #[test]
-fn controls_symbol_stays_put_and_only_the_first_card_hints_at_left() {
-    let prefs = Preferences {
-        switcher_clock: true,
-        reduced_motion: true,
-        ..Default::default()
-    };
+fn lone_chevron_follows_the_stack_and_hover_keeps_the_same_target() {
     let assets = assets();
-    let mut d = dock(&prefs, 5);
-    let entry = d.entry().unwrap();
-    let symbol = |d: &Dock<'_>, first: bool| {
-        let draws = d.scene(&assets, "8:41 PM", "Wed, Oct 21");
-        assert!(
-            !draws
-                .iter()
-                .any(|cmd| matches!(cmd, Draw::Text(_,r,..) if r.x < d.strip().x))
-        );
-        let icon = |suffix: &str| {
+    for style in Style::ALL {
+        let prefs = Preferences {
+            switcher_style: style,
+            switcher_clock: true,
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let mut d = dock(&prefs, 5);
+        let cue = |d: &Dock<'_>| {
+            let draws = d.scene(&assets, "8:41 PM", "Wed, Oct 21");
+            let left = d.entry().unwrap();
+            assert!(
+                !draws
+                    .iter()
+                    .any(|cmd| matches!(cmd, Draw::Text(_,r,..) if r.x < left.x + left.w))
+            );
             draws.iter().find_map(|cmd| match cmd {
-                Draw::TintedImage(path, r, ..) if path.ends_with(suffix) => Some(*r),
+                Draw::TintedImage(path, r, ..) if path.ends_with("/chevron-left.lvec") => {
+                    Some(r.center())
+                }
                 _ => None,
             })
         };
-        let r = icon("/quick-controls.lvec").unwrap();
-        assert_eq!(r.center().1, MID);
-        assert!(entry.contains(r.x, r.y) && entry.contains(r.x + r.w, r.y + r.h));
-        assert_eq!(icon("/chevron-left.lvec").is_some(), first);
-        r.center()
-    };
-    let (x, y) = symbol(&d, true);
-    d.focus(2, true);
-    d.animate(1.);
-    assert_eq!(symbol(&d, false), (x, y));
-    assert!(d.pointer(x, y, false).0);
-    assert_eq!(symbol(&d, false), (x, y));
-    assert!(d.pointer(x, y, true).1.is_none());
-    assert!(d.quick_open());
-    assert!(d.back());
-    assert_eq!(d.recents.selected, 2);
+        let first = d.covers().last().unwrap().rect;
+        let entry = d.entry().unwrap();
+        assert_eq!(cue(&d), Some(entry.center()));
+        assert!((first.x - entry.center().0 - 62.).abs() < 0.001);
+        d.focus(2, true);
+        d.animate(1.);
+        assert_eq!(cue(&d), None);
+        let (x, y) = d.entry().unwrap().center();
+        assert!(d.pointer(x, y, false).0);
+        assert_eq!(cue(&d), Some((x, y)));
+        assert!(d.pointer(x, y, true).1.is_none());
+        assert!(d.quick_open());
+        assert!(d.back());
+        assert_eq!(d.recents.selected, 2);
+    }
+}
+
+#[test]
+fn advanced_reveal_keeps_the_panel_anchored_and_clips_only_during_resize() {
+    use crate::{i18n::Language, switcher::quick::Focus};
+    let assets = assets();
+    for language in [Language::En, Language::He] {
+        let prefs = Preferences {
+            language,
+            ..Default::default()
+        };
+        let mut d = dock(&prefs, 5);
+        d.open_quick();
+        d.picker_progress = 1.;
+        d.menu.focus = Focus::ScreenOff;
+        d.step(1);
+        d.menu.expansion = 0.5;
+        let draws = d.scene(&assets, "", "");
+        let Draw::RoundedGradient(frame, 42., ..) = draws[1] else {
+            panic!("missing panel")
+        };
+        assert_eq!(
+            (frame.x, frame.center().1, frame.w, frame.h),
+            (60., 540., 747., 675.)
+        );
+        assert!(
+            draws
+                .iter()
+                .any(|cmd| matches!(cmd, Draw::Clip(Some(r)) if r.center() == frame.center()))
+        );
+        assert!(matches!(draws.last(), Some(Draw::Clip(None))));
+        d.settings.reduced_motion = true;
+        assert!(!d.animate_picker());
+        let full = d.scene(&assets, "", "");
+        assert!(matches!(full[1], Draw::RoundedGradient(r, 42., ..) if r.w == 980. && r.h == 784.));
+        assert!(!full.iter().any(|cmd| matches!(cmd, Draw::Clip(_))));
+    }
 }
 
 #[test]
@@ -123,6 +162,8 @@ fn video_marks_are_only_shown_in_information_and_atmos_labels_the_sound_control(
                 .iter()
                 .all(|cmd| !matches!(cmd,Draw::Text(_,r,..) if r.y>advanced.y))
         );
+        assert!(quick.iter().any(|cmd| matches!(cmd, Draw::TintedImage(path,r,..)
+            if path.ends_with("/chevron-down.lvec") && (r.center().1 - advanced.center().1).abs() < 0.01)));
         for section in Section::ALL {
             d.menu.switch_page(section);
             if section == Section::Info {

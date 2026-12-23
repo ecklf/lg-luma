@@ -333,17 +333,59 @@ fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
         dock.key(Keycode::Return, false),
         Some(Action::Tv(Command::ScreenOff))
     ));
-    dock.key(Keycode::Down, false);
-    dock.key(Keycode::Down, true);
-    assert_eq!(dock.menu.focus, Focus::Advanced);
-    assert!(dock.key(Keycode::Return, false).is_none());
-    assert!(dock.menu.panel.is_some());
+    assert_eq!(dock.menu.focus, Focus::ScreenOff);
+    assert!(dock.key(Keycode::Down, false).is_none());
+    assert!(!dock.animate_picker());
+    assert_eq!(dock.menu.expansion, 1.);
+    assert_eq!(
+        dock.menu.section(),
+        Some(crate::switcher::advanced::Section::Picture)
+    );
+    assert!(dock.menu.panel.as_ref().unwrap().row.is_none());
     assert!(dock.back());
     assert!(dock.menu.panel.is_none());
-    assert_eq!(dock.menu.focus, Focus::Advanced);
+    assert_eq!(dock.menu.focus, Focus::ScreenOff);
     assert!(dock.back());
     assert!(!dock.back());
     assert!(matches!(dock.activate(),Some(Action::Recent(id)) if id=="netflix"));
+}
+
+#[test]
+fn down_expands_once_and_back_collapses_to_the_originating_control() {
+    use crate::switcher::{advanced::Section, quick::Focus};
+    let prefs = Preferences::default();
+    let mut d = Dock::new(&prefs);
+    d.reveal = 1.;
+    d.open_quick();
+    d.picker_transition = None;
+    d.animate_picker();
+    d.menu.focus = Focus::ScreenOff;
+    for _ in 0..4 {
+        assert!(d.key(Keycode::Down, true).is_none());
+        assert_eq!(d.menu.section(), Some(Section::Picture));
+    }
+    assert!(!d.pointer_ready());
+    let past = Instant::now() - std::time::Duration::from_secs(1);
+    d.menu.resize = Some((past, 0.));
+    assert!(!d.animate_picker());
+    assert!(d.pointer_ready());
+    assert_eq!(d.menu.expansion, 1.);
+    d.key(Keycode::Down, false);
+    d.key(Keycode::Down, true);
+    assert_eq!(d.menu.section(), Some(Section::Network));
+    assert!(d.menu.resize.is_none());
+    assert!(d.back());
+    assert_eq!(d.menu.focus, Focus::ScreenOff);
+    assert!(!d.pointer_ready());
+    d.menu.resize = Some((past, 1.));
+    assert!(!d.animate_picker());
+    assert_eq!(d.menu.expansion, 0.);
+    assert!(d.pointer_ready());
+    d.step(1); // One wheel step past Screen off also expands without OK.
+    assert_eq!(d.menu.section(), Some(Section::Picture));
+    assert!(d.back());
+    assert!(!d.animate_picker());
+    assert!(d.pointer_ready());
 }
 
 #[test]

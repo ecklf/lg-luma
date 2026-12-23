@@ -328,7 +328,7 @@ try {
     const image = sharp(file);
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
-    if (env.PROBE_ADVANCED) {
+    if (env.PROBE_ADVANCED || name === 'quick-expand') {
       assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
       assert.ok(!hasInk(await area(95, 110, 920, 48)), 'No persistent title or signal header');
       assert.ok(!hasInk(await area(410, 938, 580, 38)), 'No persistent adjustment hint');
@@ -359,10 +359,9 @@ try {
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
     if (!env.PROBE_INPUTS) {
-      assert.ok(hasInk(await area(86, 927, 44, 44)), 'Missing Quick Settings symbol');
-      assert.ok(!hasInk(await area(140, 902, 166, 94)), 'No Settings text on the shelf');
+      assert.ok(!hasInk(await area(32, 902, 274, 94)), 'No separate Settings icon or label');
       assert.equal(
-        hasInk(await area(52, 930, 18, 38)),
+        hasInk(await area(348, 925, 42, 48)),
         !Number(env.PROBE_FOCUS),
         'Left cue only on first app',
       );
@@ -385,6 +384,7 @@ try {
   await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
   await switcher('advanced-info', { PROBE_ADVANCED: '9', PROBE_HDR: 'dolbyvision' });
   await switcher('quick', { PROBE_QUICK: '1' });
+  await switcher('quick-expand', { PROBE_QUICK: '1', PROBE_FOCUS: '5' });
   await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
   await switcher('apps-first', { PROBE_FOCUS: '0' });
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
