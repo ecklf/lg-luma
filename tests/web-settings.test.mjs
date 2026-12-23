@@ -321,7 +321,9 @@ test('General offers only the App Switcher animation and clock and saves them in
     ],
   };
   Object.assign(context.state.labels, {
+    appDrawer: 'App Drawer',
     appSwitcher: 'App Switcher',
+    reducedMotion: 'Reduced motion',
     switcherAnimation: 'Animation',
     switcherClock: 'Show time and date',
   });
@@ -330,7 +332,13 @@ test('General offers only the App Switcher animation and clock and saves them in
       between('function sections()', '// Desktop sidebar'),
     context,
   );
-  const [heading, list] = context.sections().general().at(-1).children;
+  const general = context.sections().general();
+  assert.equal(general.at(-3).children[0].textContent, 'App Drawer');
+  assert.equal(
+    general.at(-1).children[0].children[0].querySelector('input').attributes['aria-label'],
+    'Reduced motion',
+  );
+  const [heading, list] = general.at(-2).children;
   assert.equal(heading.textContent, 'App Switcher');
   assert.equal(list.children.length, 2);
   const [animation, clock] = list.children;
@@ -464,9 +472,51 @@ function luaField(fields, label, value) {
 
 const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
 
-test('Weather forecast template previews aligned bands with no live feed', async () => {
+test('Weather Forecast is available in the widget grid and has its own size control', async () => {
+  const { context, calls, grid } = widgetHarness();
+  vm.runInContext(
+    between('function choiceControl(', 'function selectControl(') +
+      between('function forecastSize()', 'function widgetCards()'),
+    context,
+  );
+  context.state.grid = { columns: 6, rows: 4 };
+  context.state.widgets.push({
+    widget: 'weather_forecast',
+    number: 1,
+    present: false,
+    width: 4,
+    height: 2,
+  });
+  context.state.choices = {
+    weather_forecast_small: [
+      { value: false, label: '4 × 2' },
+      { value: true, label: '2 × 2' },
+    ],
+  };
+  Object.assign(context.state.labels, { weatherForecast: 'Weather Forecast', widgetSize: 'Size' });
+  const [picker] = grid()[2].children[0].children;
+  const option = picker.children.find((item) => item.textContent === 'Weather Forecast');
+  picker.value = option.value;
+  picker.listeners.change();
+  const [board] = grid();
+  assert.equal(board.children[2].disabled, false);
+  assert.equal(board.children[3].disabled, true);
+  const [row] = context.forecastSize();
+  const select = row.querySelector('select');
+  assert.equal(select.attributes['aria-label'], 'Weather Forecast · Size');
+  assert.equal(select.children[0].selected, true);
+  select.value = select.children[1].value;
+  select.listeners.change();
+  await context.queue;
+  assert.deepEqual(structuredClone(calls), [
+    { route: 'api/widgets', settings: { action: 'weather_forecast', small: true } },
+  ]);
+});
+
+test('Customize a copy of Weather Forecast previews aligned bands with no live feed', async () => {
   const { context, editor } = luaHarness();
-  context.state.labels.weatherForecast = 'Weather forecast';
+  context.state.labels.weatherForecast = 'Weather Forecast';
+  context.state.widgets.push({ widget: 'weather_forecast', number: 1, present: false });
   const timeline = await fs.readFile(
     new URL('../skills/luma-widget/examples/weather-timeline.lua', import.meta.url),
     'utf8',
@@ -478,14 +528,18 @@ test('Weather forecast template previews aligned bands with no live feed', async
     ),
   );
   context.call = async (_, body) => {
-    if (body.action === 'examples') return { timeline, timelineSample };
+    if (body.action === 'export') {
+      assert.equal(body.widget, 'weather_forecast');
+      return { code: timeline };
+    }
+    if (body.action === 'examples') return { timelineSample };
     if (body.action === 'inspect') return { provider: 'weather' };
     assert.equal(body.action, 'preview');
     assert.equal(body.source.code, timeline);
     assert.equal(body.source.url, '');
     assert.deepEqual(JSON.parse(body.sample), timelineSample);
     return {
-      manifest: { name: 'Weather forecast', width: 4, height: 2 },
+      manifest: { name: 'Weather Forecast', width: 4, height: 2 },
       rows: [
         {
           row: {
@@ -518,11 +572,11 @@ test('Weather forecast template previews aligned bands with no live feed', async
       ],
     };
   };
-  await editor()[0].children[0].listeners.click();
-  const button = editor()[1].children.find(
-    (node) => node.textContent === 'Weather forecast · 4×2 / 2×2',
+  const [customize] = editor()[2].children;
+  customize.selectedIndex = customize.children.findIndex(
+    (node) => node.textContent === 'Weather Forecast',
   );
-  button.listeners.click();
+  await customize.listeners.change();
   const fields = editor();
   await fields.at(-1).children[0].listeners.click();
   const [, strip, daily] = fields.at(-2).children[0].children;

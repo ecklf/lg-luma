@@ -8,6 +8,7 @@ const WIDTH: f32 = 556.;
 const PAD: f32 = 12.;
 const HEIGHT: f32 = 78.;
 const PITCH: f32 = HEIGHT + 6.;
+const DOT_SIZE: f32 = 12.;
 
 impl Picker {
     pub(super) fn rows(&self, panel: Rect) -> impl Iterator<Item = (usize, Rect)> {
@@ -154,7 +155,7 @@ impl Dock<'_> {
             name
         };
         let title_x = row.x + 88.;
-        let dot_x = x - 15.;
+        let dot_x = x - 10. - DOT_SIZE;
         let title_width = dot_x - 23. - title_x;
         let (label, title_style) = assets.fit_line(
             title,
@@ -167,8 +168,8 @@ impl Dock<'_> {
         secondary[3] = 0.74;
         draw.push(line(detail, style.right(), x, cy, width, secondary));
         draw.push(Draw::Shape(
-            Rect::new(dot_x, cy - 3., 6., 6.),
-            3.,
+            Rect::new(dot_x, cy - DOT_SIZE / 2., DOT_SIZE, DOT_SIZE),
+            DOT_SIZE / 2.,
             0.,
             view::c(view::input_status_color(input), 1.),
         ));

@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
     opens as a native overlay.
 - **Home screen**
   - Upload your photos and choose a rotation interval from 1 minute to 24 hours in **Settings → Background → Rotation**. Rotation is off by default. When enabled, it also advances once when Luma starts.
-  - Use built-in weather, stock and crypto widgets, add a [six-day forecast](WIDGETS.md#weather-forecast) from a paired device or build your own with the [Lua Widget SDK](WIDGETS.md).
+  - Use built-in Weather, [Weather Forecast](WIDGETS.md#weather-forecast), stock and crypto widgets, or build your own with the [Lua Widget SDK](WIDGETS.md).
 - **Remote and automation**
   - [Remap remote buttons](#remap-buttons) by app and assign actions to single, double or long presses.
   - Trigger webhooks from Home with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
@@ -410,8 +410,8 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Down** to open a compact [input list](docs/switcher-inputs.jpg) centered above the app
-shelf. The apps stay visible. Each entry shows the device icon, name, port and connection status.
+Press **Down** to open the [input list](docs/switcher-inputs.jpg) above the compact app shelf.
+Each entry shows the device icon and name, with a colored dot next to the port for connection status.
 
 - Browse with **Up** and **Down** or the wheel. The list scrolls if there are more than six inputs.
 - Press **OK** or click an input to select it.

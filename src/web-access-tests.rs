@@ -310,6 +310,13 @@ fn pairs_once_and_then_changes_settings() {
         let (status, _, body) = post(
             "/api/lua",
             &cookie,
+            r#"{"action":"export","widget":"weather_forecast"}"#,
+        );
+        assert_eq!(status, 200);
+        assert!(body.contains("Weather Forecast"));
+        let (status, _, body) = post(
+            "/api/lua",
+            &cookie,
             r#"{"action":"export","widget":"greeting"}"#,
         );
         assert_eq!(status, 200);

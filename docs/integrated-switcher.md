@@ -80,11 +80,11 @@ preference. Before rolling back to a build without overlay support, set the shor
    Red/1, Green/2 and Yellow/3 preview tvOS, Wings and Cover Flow. Check that the input list
    works with each style and that reopening restores the saved animation. Test OK and pointer
    selection, including the last app. Press Up on the first, middle and last recent cards. Each
-   should shrink in place behind its neighbors as they close the gap. Focus should move to the
-   next app, or the previous one at the end of the row. With Reduced motion on, verify that both
-   browsing and removal are instant. Check that Left stops at the first app and that Down still
-   opens inputs after removing the only remaining app. Leave the switcher idle for 20 seconds
-   to test dismissal.
+   should shrink in place behind its neighbors as they close the gap, without a progress badge.
+   Focus should move to the next app, or the previous one at the end of the row. With Reduced
+   motion on, verify that browsing and removal are instant. Check that Left stops at the first
+   app and that Down still opens inputs after removing the only remaining app. Leave the switcher
+   idle for 20 seconds to test dismissal.
 
 8. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
    the launcher opens and still renders and accepts input. Check an ordinary

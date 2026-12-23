@@ -19,7 +19,7 @@ local function number(value) return type(value) == "number" and value or nil end
 local function fraction(value, scale) return math.min(1, math.max(0, (number(value) or 0) / scale)) end
 
 return {
-    name = "Weather forecast", sizes = {{4, 2}, {2, 2}},
+    name = "Weather Forecast", sizes = {{4, 2}, {2, 2}},
     provider = "weather", forecast = true, refresh = 900,
     render = function(ctx)
         local d, t = object(ctx.data), ctx.i18n
@@ -38,8 +38,12 @@ return {
         end
         if #hours == 0 and #days == 0 then
             if not number(d.temperature) then
-                return ui.card {ui.text(t(not d.location and "setWeatherLocation"
-                    or d.loading and "loadingWeather" or "weatherUnavailable"))}
+                local status = t(not d.location and "setWeatherLocation"
+                    or d.loading and "loadingWeather" or "weatherUnavailable")
+                return ui.card {
+                    ui.row {top=0, ui.text(t("weatherForecast"), {size=24, weight=550})},
+                    ui.row {top=44, ui.text(status, {size=22, min=16, wrap=true, color="secondary", opacity=0.78})}
+                }
             end
             -- A saved reading can arrive before the forecast intervals.
             local reading = {top=0, ui.text(degrees(d.temperature, true), {size=28})}

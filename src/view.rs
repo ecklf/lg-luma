@@ -8,10 +8,10 @@ use crate::{
     renderer::{Color, Draw, TextStyle, WHITE},
     state::{
         APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
-        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH,
-        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SETTINGS_MARGIN, SETTINGS_RIGHT, SETTINGS_WIDTH,
-        SETTINGS_X, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW, Target, TextField, TvInput,
-        WIDGETS_SECTION,
+        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_HEIGHT, HOME_TILE_PITCH,
+        HOME_TILE_WIDTH, INPUTS_SECTION, KEYS, Overlay, Page, Rect, SETTINGS_MARGIN,
+        SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::Unit,
 };
@@ -24,8 +24,7 @@ use time::OffsetDateTime;
 const MAIN_TOP: f32 = 108.8;
 const SETTINGS_GAP: f32 = 72.;
 const SIDEBAR_WIDTH: f32 = SETTINGS_X - SETTINGS_MARGIN - SETTINGS_GAP;
-const FACE_HEIGHT: f32 = 154.4;
-const GRID_PITCH: f32 = 296.4;
+pub(crate) const APP_CARD_RADIUS: f32 = 19.2;
 const COMPANION_BACKGROUND: u32 = 0x1b2023;
 
 fn input_icon_width(name: &str, size: f32) -> f32 {
@@ -1181,7 +1180,13 @@ pub fn initial_drawer_labels(state: &State, assets: &Assets) -> Vec<Draw> {
         .drawer_apps()
         .into_iter()
         .take(4 * APPS_COLUMNS)
-        .map(|app| drawer_label(assets, app, Rect::new(0., 0., 270., FACE_HEIGHT)))
+        .map(|app| {
+            drawer_label(
+                assets,
+                app,
+                Rect::new(0., 0., HOME_TILE_WIDTH, HOME_TILE_HEIGHT),
+            )
+        })
         .collect()
 }
 
@@ -1255,12 +1260,19 @@ fn tile(
     let focused = state.focus == target;
     out.shadow(
         rect,
-        19.2,
+        APP_CARD_RADIUS,
         if focused { 34. } else { 22. },
         if focused { 14. } else { 9. },
         if focused { 0.4 } else { 0.165 },
     );
-    let favorite_color = app_face(out, assets, app, rect, state.preferences.language, 19.2);
+    let favorite_color = app_face(
+        out,
+        assets,
+        app,
+        rect,
+        state.preferences.language,
+        APP_CARD_RADIUS,
+    );
     if dock.is_none()
         && state
             .preferences
@@ -1303,7 +1315,7 @@ fn tile(
         );
     }
     if focused {
-        out.ring(rect, 19.2);
+        out.ring(rect, APP_CARD_RADIUS);
         if dock.is_none() && state.page == Page::Apps && state.preferences.show_drawer_app_names {
             out.draw.push(drawer_label(assets, app, rect));
         }
@@ -1401,7 +1413,7 @@ pub fn app_sheet(state: &State, assets: &Assets, apps: &[&App]) -> Scene {
             app,
             sheet_rect(index),
             state.preferences.language,
-            19.2,
+            APP_CARD_RADIUS,
         );
     }
     out
@@ -1461,7 +1473,7 @@ pub(crate) fn app_face_inset(
     out.border(rect, radius, 1., c(0xffffff, 0.063));
     if let Some(brand) = logo {
         let (ratio, height) = brand.artwork_size();
-        let height = height * rect.h / FACE_HEIGHT;
+        let height = height * rect.h / HOME_TILE_HEIGHT;
         let mut logo_rect = Rect::new(
             rect.x + rect.w * (1. - ratio) / 2.,
             rect.y + (rect.h - height) / 2.,
@@ -1469,7 +1481,8 @@ pub(crate) fn app_face_inset(
             height,
         );
         if visible.w < rect.w {
-            let overlap = ((rect.w - visible.w) / 20.).min(1.);
+            // Ease into the full logo inset as the next card covers 8% of this face.
+            let overlap = ((rect.w - visible.w) / (rect.w * 0.08)).min(1.);
             logo_rect.w = logo_rect.w.min(visible.w * (1. - 0.26 * overlap));
             logo_rect.x = visible.center().0 - logo_rect.w / 2.;
         }
@@ -1486,7 +1499,7 @@ pub(crate) fn app_face_inset(
 }
 
 fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language: Language) {
-    let scale = rect.h / FACE_HEIGHT;
+    let scale = rect.h / HOME_TILE_HEIGHT;
     let rect = Rect::new(
         rect.x / scale,
         rect.y / scale,
@@ -1635,7 +1648,7 @@ fn home_widget_rect(widget: HomeWidget, position: WidgetPosition) -> Rect {
 }
 
 fn configured_widget_rect(state: &State, widget: HomeWidget, position: WidgetPosition) -> Rect {
-    if widget.kind() != HomeWidget::Weather && !matches!(widget, HomeWidget::Lua(_)) {
+    if !widget.is_weather() && !matches!(widget, HomeWidget::Lua(_)) {
         return home_widget_rect(widget, position);
     }
     let (width, height) = state.preferences.widget_span(widget);
@@ -1654,7 +1667,7 @@ use widget_layout::home_widgets;
 fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let dock_y = state.dock_y();
-    let dock_height = FACE_HEIGHT;
+    let dock_height = HOME_TILE_HEIGHT;
     let apps = state.dock_apps();
     let card = state.dock_viewport_for(apps.len());
     let left = card.x + HOME_DOCK_PADDING;
@@ -1671,8 +1684,13 @@ fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     if state.loading && state.inventory.apps.is_empty() {
         for index in 0..6 {
             out.shape(
-                Rect::new(84. + index as f32 * GRID_PITCH, dock_y, 270., FACE_HEIGHT),
-                19.2,
+                Rect::new(
+                    84. + index as f32 * HOME_TILE_PITCH,
+                    dock_y,
+                    HOME_TILE_WIDTH,
+                    HOME_TILE_HEIGHT,
+                ),
+                APP_CARD_RADIUS,
                 c(0xffffff, 0.06),
             );
         }
@@ -1714,7 +1732,7 @@ fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
                 left + index as f32 * HOME_TILE_PITCH - scroll,
                 dock_y,
                 HOME_TILE_WIDTH,
-                FACE_HEIGHT,
+                HOME_TILE_HEIGHT,
             ),
             Some(card),
         );
@@ -1800,7 +1818,7 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     };
     let mut cards = Vec::new();
     for row in apps.chunks(APPS_COLUMNS).take(rows) {
-        let row_height = FACE_HEIGHT;
+        let row_height = HOME_TILE_HEIGHT;
         for (column, app) in row.iter().enumerate() {
             let start = out.draw.len();
             let focused = tile(
@@ -1809,10 +1827,10 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
                 assets,
                 app,
                 Rect::new(
-                    84. + column as f32 * GRID_PITCH,
+                    84. + column as f32 * HOME_TILE_PITCH,
                     y - s + offset,
-                    270.,
-                    FACE_HEIGHT,
+                    HOME_TILE_WIDTH,
+                    HOME_TILE_HEIGHT,
                 ),
                 None,
             );
@@ -2167,14 +2185,20 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
         .value(Some(config.unit.symbol()))
         .chevron(true)
         .draw(out, state, assets);
-    Row::setting(Target::WeatherStyle, y + 84., language.t("weatherStyle"))
+    let size_y = if state.active_weather == HomeWidget::WeatherForecast {
+        weather_icon_rows(out, state, assets, y + 84.);
+        y + 252.
+    } else {
+        Row::setting(Target::WeatherStyle, y + 84., language.t("weatherStyle"))
+            .icon(Some("grid"))
+            .value(Some(language.t(config.style.label_key())))
+            .chevron(true)
+            .draw(out, state, assets);
+        y + 168.
+    };
+    Row::setting(Target::WeatherSize, size_y, language.t("widgetSize"))
         .icon(Some("grid"))
-        .value(Some(language.t(config.style.label_key())))
-        .chevron(true)
-        .draw(out, state, assets);
-    Row::setting(Target::WeatherSize, y + 168., language.t("widgetSize"))
-        .icon(Some("grid"))
-        .value(Some(if config.small { "1 × 1" } else { "2 × 2" }))
+        .value(Some(state.active_weather.weather_size_label(config.small)))
         .draw(out, state, assets);
 }
 
@@ -2228,21 +2252,10 @@ fn weather_icon_settings(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
-fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
+fn weather_icon_rows(out: &mut Scene, state: &State, assets: &Assets, y: f32) {
     let language = state.preferences.language;
     let config = state.preferences.weather_settings(state.active_weather);
     for (index, (target, title, icon, value, chevron)) in [
-        (
-            Target::WeatherShowLocation,
-            "weatherShowLocation",
-            "location",
-            language.t(if config.show_location {
-                "stateOn"
-            } else {
-                "stateOff"
-            }),
-            false,
-        ),
         (
             Target::WeatherShowIcon,
             "weatherShowIcon",
@@ -2269,16 +2282,31 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
     .into_iter()
     .enumerate()
     {
-        Row::setting(
-            target,
-            164.8 + index as f32 * 84. - state.scroll,
-            language.t(title),
-        )
-        .icon(Some(icon))
-        .value(Some(value))
-        .chevron(chevron)
-        .draw(out, state, assets);
+        Row::setting(target, y + index as f32 * 84., language.t(title))
+            .icon(Some(icon))
+            .value(Some(value))
+            .chevron(chevron)
+            .draw(out, state, assets);
     }
+}
+
+fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let config = state.preferences.weather_settings(state.active_weather);
+    let y = 164.8 - state.scroll;
+    Row::setting(
+        Target::WeatherShowLocation,
+        y,
+        language.t("weatherShowLocation"),
+    )
+    .icon(Some("location"))
+    .value(Some(language.t(if config.show_location {
+        "stateOn"
+    } else {
+        "stateOff"
+    })))
+    .draw(out, state, assets);
+    weather_icon_rows(out, state, assets, y + 84.);
     for (index, style) in crate::model::WeatherStyle::ALL.into_iter().enumerate() {
         let rect = Rect::settings_row(432.8 + index as f32 * 216. - state.scroll, 200.);
         Row::new(Target::Choice(index), rect, language.t(style.label_key()))
@@ -2288,12 +2316,7 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
         let preview = Rect::new(rect.x + rect.w - 720., rect.y + 20., 700., rect.h - 40.);
         out.shape(preview, 28., c(0x192129, 1.));
         widget_layout::preview(out, state, assets, style, preview);
-        if style
-            == state
-                .preferences
-                .weather_settings(state.active_weather)
-                .style
-        {
+        if style == config.style {
             weather_preview_checkmark(out, assets, rect);
         }
     }
@@ -2551,7 +2574,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 }
                 Some(Subpage::WeatherLocation | Subpage::Temperature | Subpage::WeatherStyle) => {
                     Some(vec![
-                        language.t("weather"),
+                        language.t(state.active_weather.key()),
                         language.t(if state.subpage == Some(Subpage::WeatherLocation) {
                             "location"
                         } else if state.subpage == Some(Subpage::Temperature) {
@@ -2559,6 +2582,14 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                         } else {
                             "weatherStyle"
                         }),
+                    ])
+                }
+                Some(Subpage::WeatherIcons)
+                    if state.active_weather == HomeWidget::WeatherForecast =>
+                {
+                    Some(vec![
+                        language.t("weatherForecast"),
+                        language.t("weatherIconStyle"),
                     ])
                 }
                 Some(Subpage::WeatherIcons) => Some(vec![
@@ -2600,7 +2631,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                     .map_or(language.t("luaWidgets"), |w| w.manifest.name.as_str()),
                 Some(Subpage::Market(kind)) => language.t(kind.key()),
                 Some(Subpage::Greeting) => language.t("greeting"),
-                Some(Subpage::Weather) => language.t("weather"),
+                Some(Subpage::Weather) => language.t(state.active_weather.key()),
                 Some(Subpage::ShortcutEdit { .. }) => language.t("invokeEndpoint"),
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
@@ -3337,6 +3368,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 ),
                 (13, "appDrawer", "grid", None, true),
                 (
+                    crate::state::APP_SWITCHER_SETTING,
+                    "appSwitcher",
+                    "recent",
+                    None,
+                    true,
+                ),
+                (
                     2,
                     "reducedMotion",
                     "motion",
@@ -3346,13 +3384,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         language.t("stateOff")
                     }),
                     false,
-                ),
-                (
-                    crate::state::APP_SWITCHER_SETTING,
-                    "appSwitcher",
-                    "recent",
-                    None,
-                    true,
                 ),
             ]
             .into_iter()
@@ -4583,7 +4614,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
         }
         actions.push((Target::MoveWidget(widget), "move", "left"));
-        if widget.kind() == HomeWidget::Weather {
+        if widget.is_weather() {
             actions.push((Target::WeatherSize, "widgetSize", "grid"));
         }
         actions.push((Target::RemoveWidget(widget), "removeWidget", "circle-minus"));
@@ -4675,15 +4706,9 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         {
             widget_label(state, *widget)
         } else if target == Target::WeatherSize {
-            format!(
-                "{} · {}",
-                language.t(key),
-                if state.preferences.weather_settings(widget.unwrap()).small {
-                    "1 × 1"
-                } else {
-                    "2 × 2"
-                }
-            )
+            let widget = widget.unwrap();
+            let small = state.preferences.weather_settings(widget).small;
+            format!("{} · {}", language.t(key), widget.weather_size_label(small))
         } else {
             language.t(key).to_owned()
         };
@@ -4760,7 +4785,7 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
         out.image(path, card, 16., false);
         out.border(card, 16., 1., c(0xffffff, 0.086));
     } else if let Some(app) = app.filter(|_| !shortcut) {
-        let favorite_color = app_face(out, assets, app, card, language, 19.2);
+        let favorite_color = app_face(out, assets, app, card, language, APP_CARD_RADIUS);
         if favorite {
             favorite_badge(out, assets, card, favorite_color);
         }
@@ -5841,7 +5866,7 @@ mod tests {
                 assert_eq!(
                     rect.w,
                     match widget {
-                        HomeWidget::Greeting => 1160.,
+                        HomeWidget::Greeting | HomeWidget::WeatherForecast => 1160.,
                         HomeWidget::Weather => 568.,
                         _ => 272.,
                     }

@@ -1791,7 +1791,7 @@ fn edit_lua(
                         && (entry.present
                             || entry.market.is_some()
                             || entry.weather.is_some()
-                            || widget == HomeWidget::Greeting)
+                            || matches!(widget, HomeWidget::Greeting | HomeWidget::WeatherForecast))
                 })
                 .cloned();
             let Some(entry) = entry else {
@@ -1808,7 +1808,6 @@ fn edit_lua(
                 &serde_json::json!({
                     "clock": include_str!("../skills/luma-widget/examples/clock.lua"),
                     "outlook": include_str!("../skills/luma-widget/examples/adaptive-weather.lua"),
-                    "timeline": include_str!("../skills/luma-widget/examples/weather-timeline.lua"),
                     "timelineSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/weather-timeline.json")).unwrap(),
                     "icons": luma_widget_runtime::ICONS,
                     "forecast": include_str!("../skills/luma-widget/examples/forecast.lua"),

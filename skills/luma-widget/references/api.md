@@ -99,7 +99,7 @@ Use `ctx.format.date()` for today's localized date, `ctx.format.temperature(cels
 for local units, `ctx.format.temperature(celsius, true)` for degrees without the
 unit letter and `ctx.format.currency(price, "EUR")` for a price with code.
 Prefer provider `formatted` when present. `ctx.i18n(key)` returns a localized
-string or the key itself. Keys: `weather`, `greeting`, `stocks`, `crypto`,
+string or the key itself. Keys: `weather`, `weatherForecast`, `greeting`, `stocks`, `crypto`,
 `notSet`, `lastReading`, `setWeatherLocation`, `loadingWeather`,
 `weatherUnavailable`, `marketChangeUnavailable`, `configureInSettings`,
 `marketUnavailable`, `marketLoading`.
