@@ -334,7 +334,8 @@ try {
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
     const cards = await area(58, 860, 1552, 180);
-    const picker = await area(540, 560, 588, 280);
+    // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
+    const picker = await area(604, 614, 460, 230);
     const minInk = env.PROBE_INPUTS ? 130 : 200;
     assert.ok(
       cards.some((v, i) => i % 4 === 0 && v > minInk),

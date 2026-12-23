@@ -845,9 +845,10 @@ preserve both choices.
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
 
-The compact vertical input list opens centered above the still-visible app shelf. It honors saved
-visibility, custom names and device icon overrides. Each entry shows the port and a 12px connection
-dot using the Home colors. Up to six entries are visible at once; longer lists scroll.
+The 460px input list opens centered above the app shelf. Its 66px rows use 10px outer padding
+and 6px gaps. The list honors saved visibility, custom names and device icon overrides. Each row
+shows the port and a 12px connection dot using the Home colors. Up to six entries are visible at
+once; longer lists scroll.
 
 Browse the list with **Up** and **Down** or the wheel. Press **OK** or click an input to select it.
 To close only the list, press **Back**, **Left** or **Right**, or click outside it. Focus returns

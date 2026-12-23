@@ -4,10 +4,12 @@ use crate::{
     switcher::navigation::{Picker, VISIBLE_INPUTS},
 };
 
-const WIDTH: f32 = 556.;
-const PAD: f32 = 12.;
-const HEIGHT: f32 = 78.;
+const WIDTH: f32 = 460.;
+const PAD: f32 = 10.;
+const HEIGHT: f32 = 66.;
 const PITCH: f32 = HEIGHT + 6.;
+const ROW_RADIUS: f32 = 18.;
+const PANEL_RADIUS: f32 = ROW_RADIUS + PAD;
 const DOT_SIZE: f32 = 12.;
 
 impl Picker {
@@ -35,7 +37,7 @@ impl Dock<'_> {
     pub(super) fn input_panel(&self, picker: &Picker) -> Rect {
         let slots = picker.inputs.len().clamp(1, VISIBLE_INPUTS);
         let height = 2. * PAD + HEIGHT + (slots - 1) as f32 * PITCH;
-        let bottom = self.card_top() - 28. + 22. * (1. - self.picker_progress);
+        let bottom = self.card_top() - 24. + 18. * (1. - self.picker_progress);
         Rect::new(
             self.strip().center().0 - WIDTH / 2.,
             (bottom - height).round(),
@@ -55,22 +57,22 @@ impl Dock<'_> {
         let mut list = Scene::new();
         let draw = &mut list.draw;
         draw.push(Draw::Shadow(
-            Rect::new(panel.x, panel.y + 12., panel.w, panel.h),
-            33.,
-            36.,
+            Rect::new(panel.x, panel.y + 10., panel.w, panel.h),
+            PANEL_RADIUS,
+            30.,
             [0., 0., 0., 0.48],
         ));
         draw.push(Draw::RoundedGradient(
             panel,
-            33.,
+            PANEL_RADIUS,
             [0.14, 0.16, 0.19, 0.96],
             [0.06, 0.075, 0.095, 0.97],
         ));
-        draw.push(Draw::Shape(panel, 33., 1.5, [1., 1., 1., 0.18]));
+        draw.push(Draw::Shape(panel, PANEL_RADIUS, 1.5, [1., 1., 1., 0.18]));
         if picker.inputs.is_empty() {
-            let r = panel.inset(24.);
+            let r = panel.inset(20.);
             let (label, style) =
-                assets.fit_line(picker.status, TextStyle::new(25.).weight(500), r.w, 20.);
+                assets.fit_line(picker.status, TextStyle::new(22.).weight(500), r.w, 19.);
             draw.push(Draw::Text(label, r, style, WHITE, true));
         }
         for (index, row) in picker.rows(panel) {
@@ -83,12 +85,12 @@ impl Dock<'_> {
             );
         }
         if picker.inputs.len() > VISIBLE_INPUTS {
-            let track = panel.h - 60.;
+            let track = panel.h - 2. * PANEL_RADIUS;
             let thumb = (track * VISIBLE_INPUTS as f32 / picker.inputs.len() as f32).max(22.);
             let offset = picker.first as f32 / (picker.inputs.len() - VISIBLE_INPUTS) as f32;
-            let y = panel.y + 30. + (track - thumb) * offset;
+            let y = panel.y + PANEL_RADIUS + (track - thumb) * offset;
             draw.push(Draw::Shape(
-                Rect::new(panel.x + panel.w - 8., y, 4., thumb),
+                Rect::new(panel.x + panel.w - 7., y, 4., thumb),
                 2.,
                 0.,
                 [1., 1., 1., 0.55],
@@ -112,7 +114,7 @@ impl Dock<'_> {
         selected: bool,
     ) {
         let fg = if selected {
-            draw.push(Draw::Shape(row, 21., 0., [0.95, 0.96, 0.97, 1.]));
+            draw.push(Draw::Shape(row, ROW_RADIUS, 0., [0.95, 0.96, 0.97, 1.]));
             [0.075, 0.09, 0.11, 1.]
         } else {
             WHITE
@@ -126,7 +128,7 @@ impl Dock<'_> {
         draw.push(icon(
             assets,
             &format!("input-{kind}"),
-            Rect::new(row.x + 22., cy - 21., 48., 42.),
+            Rect::new(row.x + 18., cy - 18., 40., 36.),
             fg,
         ));
 
@@ -143,23 +145,23 @@ impl Dock<'_> {
         // they can crowd the connection light or push it out of the panel.
         let (detail, style) = assets.fit_line(
             detail,
-            TextStyle::new(21.).weight(500).tracking(-0.015),
-            180.,
+            TextStyle::new(19.).weight(500).tracking(-0.015),
+            150.,
             18.,
         );
         let width = assets.width(&detail, style).ceil() + 3.;
-        let x = row.x + row.w - 24. - width;
+        let x = row.x + row.w - 20. - width;
         let title = if selected && self.picker.is_some() {
             self.launch_status.unwrap_or(name)
         } else {
             name
         };
-        let title_x = row.x + 88.;
-        let dot_x = x - 10. - DOT_SIZE;
-        let title_width = dot_x - 23. - title_x;
+        let title_x = row.x + 72.;
+        let dot_x = x - 8. - DOT_SIZE;
+        let title_width = dot_x - 18. - title_x;
         let (label, title_style) = assets.fit_line(
             title,
-            TextStyle::new(26.).weight(600).tracking(-0.02),
+            TextStyle::new(23.).weight(600).tracking(-0.02),
             title_width,
             21.,
         );

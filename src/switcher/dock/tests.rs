@@ -409,9 +409,14 @@ fn input_list_fits_names_and_ports_and_keeps_the_home_status_colors() {
         d.focus(focus, true);
         let picker = d.picker.as_ref().unwrap();
         let panel = d.input_panel(picker);
+        assert_eq!((panel.w, panel.h), (460., 230.));
         let mut scene = Scene::new();
         d.paint_inputs(&mut scene, &assets, picker);
         for (i, row) in picker.rows(panel) {
+            assert_eq!((row.x - panel.x, row.w, row.h), (10., 440., 66.));
+            assert_eq!(row.y - panel.y, 10. + i as f32 * 72.);
+            assert_eq!(d.hit(row.x + 1., row.center().1), Some(i));
+            assert_eq!(d.hit(row.center().0, row.y + row.h + 1.), None);
             let input = &picker.inputs[i];
             let items: Vec<_> = scene
                 .draw
