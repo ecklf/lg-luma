@@ -1773,32 +1773,39 @@ test('unpair failures remain visible inside the dialog and allow retry', async (
 
 function whatsNewHarness(lang = 'en') {
   const { context, calls, elements, documentListeners } = pairingDialogHarness();
-  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
+  const replayHint =
+    'You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”.';
   const guide = {
-    version: '3.25.0',
+    version: '3.26.0',
     finishTitle: 'Finish What’s New?',
     replayHint,
     slides: [
       {
-        title: 'Recent apps',
-        body: 'Switch apps',
-        note: 'Setup required',
+        title: 'Revised App Switcher',
+        body: 'Thanks to everyone who shared feedback in GitHub issues! Choose how the cards move and whether to show the time and date.',
+        note: 'Settings › General › App Switcher',
         image: 'api/whats-new/0',
       },
       {
-        title: 'Mapping',
-        body: 'Back up',
-        note: 'Restart',
-        credit: 'Thanks to Afonso Jorge Ramos for the underlying API.',
-        image: null,
+        title: 'Quick Settings',
+        body: 'Press Down in the App Switcher to switch inputs, adjust brightness or change picture and sound modes.',
+        note: null,
+        credit: 'Inspired by webOS Quick Menu.',
+        image: 'api/whats-new/1',
       },
       {
-        title: 'Setup',
-        body: 'Select “Open App Switcher with” and e.g. choose “Back (Long press)”.',
+        title: 'Advanced settings',
+        body: 'Press Down past “Screen off” to open Advanced. Fine-tune the picture, adjust gaming settings or check the video signal.',
         note: null,
-        image: null,
+        image: 'api/whats-new/2',
       },
-      { title: 'Thanks', body: null, note: replayHint, image: 'api/whats-new/3' },
+      {
+        title: 'Weather Forecast',
+        body: 'The compact widget shows sunshine and rain for the next 12 hours, plus highs and lows for three days.',
+        note: 'Settings › Widgets › Add widget › Weather Forecast',
+        image: 'api/whats-new/3',
+      },
+      { title: 'Thanks for using Luma.', body: null, note: replayHint, image: 'api/whats-new/4' },
     ],
   };
   Object.assign(context.state.labels, {
@@ -1852,7 +1859,7 @@ function whatsNewHarness(lang = 'en') {
       poll = callback;
     },
     async call(route, body) {
-      if (body !== undefined) return call(route, body);
+      if (body !== undefined) return { ...context.state, ...(await call(route, body)) };
       calls.push({ route });
       return route === 'api/settings' ? { ...context.state } : guide;
     },
@@ -1887,8 +1894,8 @@ test('System can mute update notifications independently of What’s new', async
   assert.equal(calls[0].settings.show_whats_new, true);
 });
 
-test('System shows updates, then replay and its switch before the mobile tip', async () => {
-  const { section, rows, calls, context } = whatsNewHarness();
+test('System keeps manual replay available after opting out of automatic guides', async () => {
+  const { section, rows, calls, context, dialog, guide } = whatsNewHarness();
   assert.equal(section.children[0].children[0].children[0].className, 'row stacked update-card');
   const [replay, automatic] = rows();
   assert.equal(replay.textContent, 'What’s new');
@@ -1906,9 +1913,18 @@ test('System shows updates, then replay and its switch before the mobile tip', a
   assert.equal(calls[0].settings.show_whats_new, false);
   assert.equal(rows()[1].querySelector('input').checked, false);
   assert.equal(rows()[0].textContent, 'What’s new');
+  await rows()[0].listeners.click();
+  const [, content, actions] = dialog().children;
+  for (const slide of guide.slides) {
+    assert.equal(content.children[0].textContent, slide.title);
+    actions.children[1].listeners.click();
+  }
+  assert.equal(dialog(), undefined);
+  assert.equal(context.state.settings.show_whats_new, false);
+  assert.deepEqual(calls.slice(1), [{ route: 'api/whats-new' }]);
 });
 
-test('replay survives a System poll, reads one guide and returns focus to the new trigger', async () => {
+test('five-page replay survives a System poll and returns focus to the new trigger', async () => {
   const { context, calls, rows, dialog, guide, poll } = whatsNewHarness();
   const trigger = rows()[0];
   await trigger.listeners.click();
@@ -1916,34 +1932,46 @@ test('replay survives a System poll, reads one guide and returns focus to the ne
   const [previous, next] = actions.children;
   assert.equal(dialog().attributes['aria-label'], 'What’s new');
   assert.equal(content.attributes['aria-live'], 'polite');
-  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
-  assert.equal(content.children.at(-1).src, 'http://luma.test/api/whats-new/0');
-  assert.equal(previous.hidden, true);
+  assert.equal(previous.textContent, 'Previous');
   assert.equal(context.document.activeElement, next);
+  function checkPage(index) {
+    const slide = guide.slides[index];
+    const last = index === 4;
+    assert.equal(
+      header.children[0].textContent,
+      index === 0 ? `What’s new · ${guide.version}` : `${index + 1} / 5`,
+    );
+    assert.equal(previous.hidden, index === 0);
+    assert.equal(next.textContent, last ? 'Finish' : 'Next');
+    assert.deepEqual(
+      content.children.slice(0, -1).map((child) => child.textContent),
+      [slide.title, slide.body, slide.note, slide.credit].filter(Boolean),
+    );
+    if (slide.note) assert.equal(content.children.at(-2).className, 'muted');
+    if (slide.credit) assert.equal(content.children.at(-2).className, 'whats-new-credit');
+    const image = content.children.at(-1);
+    assert.equal(image.src, `http://luma.test/api/whats-new/${index}`);
+    assert.equal(image.alt, '');
+    assert.deepEqual([image.width, image.height], last ? [268, 146] : [640, 360]);
+  }
+  checkPage(0);
   next.listeners.click();
   poll();
   await new Promise(setImmediate);
   assert.notEqual(trigger, rows()[0]);
   assert.equal(dialog().open, true);
-  assert.equal(header.children[0].textContent, '2 / 4');
-  assert.deepEqual(
-    content.children.map((child) => child.textContent),
-    ['Mapping', 'Back up', 'Restart', guide.slides[1].credit],
-  );
-  assert.equal(content.children.at(-1).className, 'whats-new-credit');
+  checkPage(1);
   previous.listeners.click();
-  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
-  next.listeners.click();
-  next.listeners.click();
-  assert.deepEqual(
-    content.children.map((child) => child.textContent),
-    ['Setup', guide.slides[2].body],
-  );
-  next.listeners.click();
-  assert.equal(content.children.length, 3);
+  checkPage(0);
+  for (let page = 1; page < 5; page++) {
+    next.listeners.click();
+    checkPage(page);
+  }
   assert.equal(content.children[1].textContent, guide.replayHint);
-  assert.equal(content.children[2].src, 'http://luma.test/api/whats-new/3');
-  assert.equal(next.textContent, 'Finish');
+  previous.listeners.click();
+  checkPage(3);
+  next.listeners.click();
+  checkPage(4);
   next.listeners.click();
   assert.equal(dialog(), undefined);
   assert.equal(context.document.activeElement, rows()[0]);
@@ -1978,8 +2006,8 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     assert.equal(exit.textContent, '×');
     assert.equal(exit.attributes['aria-label'], 'Close');
     assert.equal(header.children[0].dir, 'ltr', 'progress keeps the current page before the total');
-    const mapping = content.children[0];
-    assert.equal(mapping.textContent, 'Mapping');
+    const quick = content.children[0];
+    assert.equal(quick.textContent, 'Quick Settings');
     back();
     assert.equal(question.hidden, false);
     assert.equal(question.children[0].textContent, guide.finishTitle);
@@ -1991,10 +2019,10 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     back();
     assert.equal(question.hidden, true);
     assert.equal(content.hidden, false);
-    assert.equal(content.children[0], mapping, 'resume the same slide, without a reload');
+    assert.equal(content.children[0], quick, 'resume the same slide, without a reload');
     key(lang === 'he' ? 'ArrowRight' : 'ArrowLeft');
     assert.equal(header.children[0].dir, lang === 'he' ? 'rtl' : 'ltr');
-    assert.equal(content.children[0].textContent, 'Recent apps');
+    assert.equal(content.children[0].textContent, 'Revised App Switcher');
     assert.equal(exit.textContent, context.state.labels.whatsNewExit);
     exit.listeners.click();
     assert.equal(context.document.activeElement, cancel);

@@ -83,18 +83,34 @@ try {
   const textRenderingRow = `${whatsNewRow},down,down`;
   const intro = await scenario('whats-new', 'wait', guide, 24);
   assert.equal(intro.modal, true);
-  assert.ok(intro.ui_text.includes('Recent apps, now in any app.'));
-  assert.ok(intro.ui_text.some((line) => line.includes('Press Right')));
+  assert.ok(intro.ui_text.includes('Revised App Switcher'));
+  assert.ok(intro.ui_text.some((line) => line.includes('feedback in GitHub issues')));
+  assert.ok(intro.ui_text.includes('Settings › General › App Switcher'));
   assert.ok(intro.ui_text.includes('Exit'));
+  const quickSettings = await scenario('whats-new-quick', 'right', guide, 32);
+  assert.ok(quickSettings.ui_text.includes('Quick Settings'));
+  assert.ok(quickSettings.ui_text.includes('Inspired by webOS Quick Menu.'));
+  const advancedSettings = await scenario('whats-new-advanced', 'right,enter', guide, 36);
+  assert.ok(advancedSettings.ui_text.includes('Advanced settings'));
+  assert.ok(
+    advancedSettings.ui_text.some((line) => line.includes('“Screen off” to open Advanced')),
+  );
+  const forecastGuide = await scenario('whats-new-forecast', 'right,enter,right', guide, 42);
+  assert.ok(forecastGuide.ui_text.includes('Weather Forecast'));
+  assert.ok(
+    forecastGuide.ui_text.some((line) => line.includes('12 hours') && line.includes('three days')),
+  );
+  assert.ok(forecastGuide.ui_text.includes('Settings › Widgets › Add widget › Weather Forecast'));
   const exitPrompt = await scenario('whats-new-exit', 'left,enter', guide, 32);
   assert.equal(exitPrompt.focus, 'CloseDialog');
   assert.ok(exitPrompt.ui_text.includes('Finish What’s New?'));
-  const signOff = await scenario('whats-new-thanks', 'right,enter,right', guide, 42);
+  const signOff = await scenario('whats-new-thanks', 'right,enter,right,enter', guide, 48);
   assert.equal(signOff.focus, 'WhatsNewFinish');
   assert.ok(signOff.ui_text.includes('Thanks for using Luma.'));
   assert.ok(signOff.ui_text.includes('Finish'));
   assert.ok(!signOff.ui_text.includes('OK'));
-  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
+  const replayHint =
+    'You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”.';
   assert.ok(signOff.ui_text.includes(replayHint));
   const finishPrompt = await scenario('whats-new-confirm', 'right,back', guide, 32);
   assert.equal(finishPrompt.focus, 'CloseDialog');
@@ -103,8 +119,14 @@ try {
   const resumed = await scenario('whats-new-resumed', 'right,back,enter', guide, 32);
   assert.deepEqual(resumed.focus, { WhatsNewNext: 2 });
   assert.equal(JSON.parse(await fs.readFile(preferences, 'utf8')).whats_new, undefined);
-  const guideFinished = await scenario('whats-new-finished', 'right,enter,right,enter', guide, 42);
+  const guideFinished = await scenario(
+    'whats-new-finished',
+    'right,enter,right,enter,enter',
+    guide,
+    54,
+  );
   assert.equal(guideFinished.modal, false);
+  assert.equal(guideFinished.preferences.whats_new.edition, 2);
   assert.equal(
     guideFinished.preferences.whats_new.confirmed_version,
     JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version,
@@ -126,10 +148,10 @@ try {
   assert.equal((await scenario('whats-new-skipped', 'wait', guide, 24)).modal, false);
   const replay = await scenario('whats-new-replay', `${whatsNewRow},enter`, guide, 52);
   assert.equal(replay.modal, true);
-  assert.ok(replay.ui_text.includes('Recent apps, now in any app.'));
+  assert.ok(replay.ui_text.includes('Revised App Switcher'));
   const replayReturn = await scenario(
     'whats-new-return',
-    `${whatsNewRow},enter,right,right,right,enter`,
+    `${whatsNewRow},enter,right,right,right,right,enter`,
     guide,
     60,
   );

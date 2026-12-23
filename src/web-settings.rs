@@ -368,7 +368,7 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("home", "webHomeKey"),
 ];
 
-pub fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
+fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
     format!("{} ({})", language.t(button), language.t(press))
 }
 

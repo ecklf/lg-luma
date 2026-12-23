@@ -48,6 +48,9 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
 Luma is available in **20 languages**. Find the **in-app updater** under **Settings → System**.
 Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
+Replay the latest feature guide under **Settings → System → What’s new** on the TV or a paired
+device. Turn off **Show What’s new updates** in the same menu to skip future guides at startup.
+
 ## Compatibility
 
 Luma targets rooted LG TVs running **webOS 4 or newer**. Support for replacing LG Home varies

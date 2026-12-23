@@ -86,7 +86,7 @@ fn back_prompts_on_every_slide_and_cancel_preserves_the_page() {
                 modal
                     .draw
                     .iter()
-                    .any(|d| matches!(d, Draw::Text(s, ..) if s.contains(&path)))
+                    .any(|d| matches!(d, Draw::Text(s, ..) if s.contains(&path) && s.contains(lang.t("whatsNewAutomatic"))))
             );
             assert!(state.activate().is_empty());
             assert_eq!(state.focus, original);
@@ -170,12 +170,14 @@ fn indicators_morph_in_place_even_on_jumps_and_reversals() {
     assert_eq!(first.toward(3, Duration::ZERO).activity, first.activity);
     assert!(first.toward(3, duration / 4).activity[3] < 0.25);
     let middle = first.toward(3, duration / 2);
-    assert_eq!(middle.activity, [0.5, 0., 0., 0.5]);
+    let mut expected = [0.; SLIDES.len()];
+    expected[0] = 0.5;
+    expected[3] = 0.5;
+    assert_eq!(middle.activity, expected);
     assert_eq!(middle.toward(0, Duration::ZERO).activity, middle.activity);
-    assert_eq!(
-        middle.toward(0, duration / 2).activity,
-        [0.75, 0., 0., 0.25]
-    );
+    expected[0] = 0.75;
+    expected[3] = 0.25;
+    assert_eq!(middle.toward(0, duration / 2).activity, expected);
     assert_eq!(middle.toward(0, duration * 2).activity, first.activity);
 
     for lang in [Language::En, Language::He] {
@@ -207,82 +209,70 @@ fn indicators_morph_in_place_even_on_jumps_and_reversals() {
 }
 
 #[test]
-fn switcher_guide_keeps_setup_text_only_and_finishes_in_place() {
+fn guide_shows_four_native_previews_then_signs_off_in_place() {
     let mut state = upgrade();
     state.preferences.reduced_motion = true;
-    let mut pages = Vec::new();
     let next = scene(&state).require_control(&state.focus).rect.center();
-    for page in 0..4 {
+    let previews = [
+        ("app-switcher.jpg", "Settings › General › App Switcher"),
+        ("quick-settings.jpg", "Inspired by webOS Quick Menu."),
+        ("advanced-settings.jpg", "“Screen off” to open Advanced"),
+        (
+            "weather-forecast.jpg",
+            "Settings › Widgets › Add widget › Weather Forecast",
+        ),
+    ];
+    assert_eq!(SLIDES.len(), previews.len() + 1);
+    for (page, (file, detail)) in previews.into_iter().enumerate() {
         let slide = scene(&state);
-        let button = slide.require_control(&state.focus).rect;
-        assert_eq!(button.center(), next);
-        if page == 3 {
-            assert!(slide.draw.iter().any(|draw| matches!(draw,
-                Draw::TintedImage(path, icon, ..) if path.ends_with("ui-icons/check.lvec")
-                    && button.contains(icon.center().0, icon.center().1)
-            )));
-        }
-        if matches!(page, 1 | 2) {
-            assert!(!slide.draw.iter().any(|draw| match draw {
-                Draw::Image(..) => true,
-                Draw::TintedImage(path, ..) => path.ends_with("remote-control.lvec"),
-                _ => false,
-            }));
-        }
-        let text: Vec<_> = slide
-            .draw
-            .into_iter()
-            .filter_map(|draw| match draw {
-                Draw::Text(value, ..) => Some(value),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(text.iter().any(|s| s.starts_with("What’s new")), page == 0);
-        assert!(!text.iter().any(|s| s == "Example"));
-        pages.push(text);
-        if page < 3 {
-            assert!(state.activate().is_empty());
-        }
+        assert_eq!(slide.require_control(&state.focus).rect.center(), next);
+        assert!(slide.draw.iter().any(|draw| matches!(draw,
+            Draw::Image(path, ..) if path.ends_with(&format!("whats-new/{file}"))
+        )));
+        assert!(
+            slide.draw.iter().any(|draw| matches!(draw,
+                Draw::Text(s, ..) if s.contains(detail)
+            )),
+            "{file}: {detail}"
+        );
+        assert_eq!(
+            slide.draw.iter().any(|draw| matches!(draw,
+                Draw::Text(s, ..) if s.starts_with("What’s new")
+            )),
+            page == 0
+        );
+        assert!(state.activate().is_empty());
     }
-    assert!(pages[0].iter().any(|s| s.contains("Press Right")));
-    assert!(
-        pages[1]
-            .iter()
-            .any(|s| s.contains("third-party button mapper")
-                && s.contains("LG Input Hook")
-                && !s.contains("Magic Mapper"))
-    );
-    assert!(!pages[1].iter().any(|s| s == "Magic Mapper is installed"));
-    assert!(
-        pages[2]
-            .iter()
-            .any(|s| s.contains("Set up mapper") && s.contains("Open App Switcher with"))
-    );
-    assert!(
-        pages[1]
-            .iter()
-            .any(|s| s == "Thanks to Afonso Jorge Ramos for the underlying API.")
-    );
-    assert!(
-        pages[2]
-            .iter()
-            .any(|s| s.contains("and e.g. choose “Back (Long press)”."))
-    );
-    assert!(
-        !pages[2]
-            .iter()
-            .any(|s| s == "Off" || s.contains("Double press") || s.contains("Homebrew Channel"))
-    );
-    assert_eq!(
-        pages[3],
-        [
-            "Thanks for using Luma.",
-            "You can revisit this update summary in Settings › System › What’s new.",
-            "Previous",
-            "Finish"
-        ]
-    );
+    let last = scene(&state);
     assert_eq!(state.focus, Target::WhatsNewFinish);
+    let button = last.require_control(&state.focus).rect;
+    assert_eq!(button.center(), next);
+    assert!(last.draw.iter().any(|draw| matches!(draw,
+        Draw::TintedImage(path, icon, ..) if path.ends_with("ui-icons/check.lvec")
+            && button.contains(icon.center().0, icon.center().1)
+    )));
+    assert!(last.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(s, ..) if s == "Thanks for using Luma."
+    )));
+    assert!(last.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(s, ..) if s.contains("Settings › System › What’s new") && s.contains("Show What’s new updates")
+    )));
+}
+
+#[test]
+fn previous_edition_is_offered_once_without_comparing_app_versions() {
+    let mut state = State::new(
+        serde_json::from_value(json!({
+            "whats_new": {"edition": 1, "confirmed_version": crate::update::CURRENT}
+        }))
+        .unwrap(),
+    );
+    assert!(state.whats_new_due());
+    state.show_whats_new(SLIDES.len() - 1);
+    assert_eq!(state.activate(), [Effect::Save]);
+    let saved = serde_json::to_value(&state.preferences).unwrap();
+    assert_eq!(saved["whats_new"]["edition"], 2);
+    assert!(!State::new(serde_json::from_value(saved).unwrap()).whats_new_due());
 }
 
 #[test]
@@ -365,6 +355,21 @@ fn every_guide_page_has_localized_text_and_a_primary_action() {
     for lang in Language::ALL {
         state.preferences.language = lang;
         for (page, slide) in SLIDES.iter().enumerate() {
+            let copy = slide.localized(lang);
+            if page == SLIDES.len() - 1 {
+                let note = copy.note.unwrap();
+                let (replay, disable) = note
+                    .split_once('\n')
+                    .expect("separate replay and opt-out lines");
+                assert!(replay.contains(lang.t("whatsNew")), "{lang:?}: {replay}");
+                assert!(
+                    disable.contains(lang.t("whatsNewAutomatic")),
+                    "{lang:?}: {disable}"
+                );
+                assert!(!disable.contains('\n'));
+            } else {
+                assert!(copy.body.is_some_and(|body| !body.is_empty()));
+            }
             state.show_whats_new(page);
             let frame = scene(&state);
             frame.require_control(&state.focus);
