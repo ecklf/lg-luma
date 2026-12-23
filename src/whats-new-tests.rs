@@ -260,6 +260,25 @@ fn guide_shows_four_native_previews_then_signs_off_in_place() {
 }
 
 #[test]
+fn forecast_guide_pairs_each_size_with_its_hourly_and_daily_range() {
+    let forecast = crate::model::HomeWidget::WeatherForecast;
+    for lang in Language::ALL {
+        let body = SLIDES[3].localized(lang).body.unwrap();
+        let (summary, sizes) = body.split_once("\n\n").unwrap();
+        assert!(!summary.is_empty());
+        let (compact, wide) = sizes.split_once('\n').unwrap();
+        for (line, small, hours, days) in [(compact, true, "12", "3"), (wide, false, "24", "6")] {
+            assert!(
+                line.contains(forecast.weather_size_label(small))
+                    && line.contains(hours)
+                    && line.contains(days),
+                "{lang:?}: {line}"
+            );
+        }
+    }
+}
+
+#[test]
 fn previous_edition_is_offered_once_without_comparing_app_versions() {
     let mut state = State::new(
         serde_json::from_value(json!({

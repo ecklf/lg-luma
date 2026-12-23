@@ -1801,7 +1801,7 @@ function whatsNewHarness(lang = 'en') {
       },
       {
         title: 'Weather Forecast',
-        body: 'The compact widget shows sunshine and rain for the next 12 hours, plus highs and lows for three days.',
+        body: 'See temperature, sunshine and precipitation in two-hour steps, plus daily highs and lows.\n\nCompact (2 × 2): 12 hours, 3 days\nWide (4 × 2): 24 hours, 6 days',
         note: 'Settings › Widgets › Add widget › Weather Forecast',
         image: 'api/whats-new/3',
       },

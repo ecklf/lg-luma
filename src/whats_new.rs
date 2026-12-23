@@ -1,6 +1,7 @@
 //! One guide per feature release, not one interruption per app update.
 use crate::{
     i18n::Language,
+    model::HomeWidget,
     state::{Direction, Effect, Overlay, Page, State, Target},
 };
 use serde::{Deserialize, Serialize};
@@ -144,9 +145,12 @@ pub struct LocalizedSlide {
 
 impl Slide {
     pub fn localized(&self, lang: Language) -> LocalizedSlide {
+        let forecast = HomeWidget::WeatherForecast;
         let labels = [
             ("screenOff", lang.t("webScreenOff")),
             ("advanced", lang.t("mapperAdvanced")),
+            ("compact", forecast.weather_size_label(true)),
+            ("wide", forecast.weather_size_label(false)),
         ];
         LocalizedSlide {
             title: lang.t(self.title),

@@ -98,7 +98,9 @@ try {
   const forecastGuide = await scenario('whats-new-forecast', 'right,enter,right', guide, 42);
   assert.ok(forecastGuide.ui_text.includes('Weather Forecast'));
   assert.ok(
-    forecastGuide.ui_text.some((line) => line.includes('12 hours') && line.includes('three days')),
+    forecastGuide.ui_text.some((line) =>
+      line.includes('Compact (2 × 2): 12 hours, 3 days\nWide (4 × 2): 24 hours, 6 days'),
+    ),
   );
   assert.ok(forecastGuide.ui_text.includes('Settings › Widgets › Add widget › Weather Forecast'));
   const exitPrompt = await scenario('whats-new-exit', 'left,enter', guide, 32);
