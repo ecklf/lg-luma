@@ -160,7 +160,7 @@ try {
         ? webCaptures
         : captures;
   let time = '2026-10-22T20:41:00+02:00';
-  // Forecast intervals are memory-only. Serve the editor sample while the renderer runs.
+  // Forecast intervals are memory-only. Serve the built-in widget sample while the renderer runs.
   if (forecastPreviews) {
     const { forecast, timeline } = await import('../tests/weather-timeline.mjs');
     server = http.createServer((_, res) => {

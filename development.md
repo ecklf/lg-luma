@@ -223,8 +223,8 @@ backend; verify both on hardware before claiming support for a specific TV.
 
 The native Settings columns align with the header at 84 px from either edge. A 560 px category
 column leaves room for nested paths, with a 72 px gap before the 1120 px detail column.
-General orders Clock, Language, UI sounds, App drawer, Reduced motion and App Switcher.
-App drawer uses distinct layout and text-field icons for Style and App names. System's
+General orders Clock, Language, UI sounds, App Drawer, App Switcher and Reduced motion.
+App Drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 
 Home returns select the first favorite, including TV focus restoration from Home or the drawer
@@ -237,7 +237,7 @@ only fresh position changes can replace remote focus. Remote keys arriving
 before the window-focus event also trigger Home recovery. Verify
 returning from an app and an HDMI input, and dismissing the system keyboard, on a TV.
 
-General → App drawer → App names is off by default, preserving the compact, unlabeled drawer.
+General → App Drawer → App names is off by default, preserving the compact, unlabeled drawer.
 When enabled, the app drawer shows a centered, single-line name beneath the focused grid card
 in both styles, with wider row spacing and scroll padding for the name. Long names are ellipsized
 to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
@@ -250,7 +250,7 @@ vendored Lua 5.4 through mlua. It owns the restricted environment, feed policy a
 validation. `src/widgets.rs` budgets 1 MiB of compact JSON for installed widgets in preferences,
 checks edit revisions and schedules up to four concurrent Home refreshes off SDL.
 `src/view/widget_layout.rs` consumes only
-validated rows. Greeting, Weather (including style previews), Stocks and Crypto use
+validated rows. Greeting, Weather (including style previews), Weather Forecast, Stocks and Crypto use
 the same sandbox and layout primitives as installed scripts. `assets/widgets/markets.lua`
 is shared between both quote types. `src/widgets/providers.rs` captures provider state,
 formats localized data and caches results by input. A separate bounded queue for bundled
@@ -294,8 +294,12 @@ Lua on SDL. The paired editor inspects source on its HTTP worker. Widget revisio
 invalidate stale edits and renders. The native weather worker requests bounded
 forecast intervals only for active subscribers to that location. Extended fields
 stay in memory while the regular Celsius reading retains its existing disk cache.
-The paired editor's [Weather forecast](WIDGETS.md#weather-forecast) template uses
-`forecast=true` to receive up to 24 local hours and seven calendar days. It displays
+The built-in [Weather Forecast](WIDGETS.md#weather-forecast) uses the primary Weather
+provider even when the current-conditions card is hidden. It shares the city, unit and icons,
+not placement or size. `show_weather_forecast` defaults to false; `weather_forecast_position`
+and `weather_forecast_small` persist its footprint. The paired page sets size through
+`/api/widgets` with `{"action":"weather_forecast","small":true}`. Its bundled script
+uses `forecast=true` to receive up to 24 local hours and seven calendar days. It displays
 six days at 4×2 or three at 2×2, each centered under two hourly tiles. The provider
 validates timestamps, maps condition icons and supplies numeric weekdays independently
 of the TV clock. `ui.row {equal=true, ...}` aligns the chart, readings, icons and times.
@@ -377,8 +381,8 @@ CI runs this as its own isolated smoke suite. Tests never call public market fee
 `greeting_name` is a locally saved, trimmed, control-free name limited to 40 characters.
 Greeting settings reuse the native/desktop keyboard paths and commit typed replacements on
 Done, Back, keyboard dismissal or a system Home return. An empty edit preserves the old name;
-Clear name explicitly removes it. Existing saved names are restored. The midnight-to-5am
-translation remains a greeting, not a loading message.
+Clear name explicitly removes it. Existing saved names are restored. From midnight until 5 a.m. the widget
+says “Welcome back.” or “Welcome back, Ana.” in the selected language.
 
 `weather_small` defaults to false. When enabled, Weather uses a true 1×1 footprint
 for rendering, placement, collision checks and sanitization. The size toggle preserves
@@ -504,7 +508,7 @@ its settings. Adding is atomic: browsing/cancelling placement does not install o
 The legacy `show_greeting` and `show_weather` fields now store whether each widget is installed;
 old hidden widgets start removed. Configuration menus have no widget visibility or position rows.
 `show_date` optionally hides the combined Greeting's date line. Removed Weather only requests forecasts
-when an enabled Lua widget still subscribes to that location.
+when Weather Forecast or an enabled Lua widget still subscribes to that location.
 Greeting settings contain the date toggle, format picker, Name and Clear name actions,
 with no separate Date widget or position.
 The date uses 18.4px/600/+0.12 tracking at 72% opacity; Greeting uses
@@ -661,7 +665,7 @@ is persisted per input across restarts; choosing **Automatic** clears only that 
 icon override and restores label-based detection. Existing inputs without an override continue
 using Automatic. This is a backward-compatible feature and does not change input names or visibility.
 
-Home favorites form one horizontal glass dock. General → App drawer groups Style, Sorting,
+Home favorites form one horizontal glass dock. General → App Drawer groups Style, Sorting,
 and Show app names. Style selects `tvos` (default) or
 `minimal`, persisted as `app_drawer_style`. tvOS leaves 57.6 logical pixels below the glass and shows
 a clipped, non-interactive 24-logical-pixel peek of the next app row. Minimal lowers the dock to leave 48 logical pixels below
@@ -816,10 +820,12 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The switcher focuses the first recent app, with no fixed utility buttons. Each style centers the
-app shelf across the screen, reserving space on the right only when the clock is enabled. Longer
-shelves scroll to keep the focused card visible. A transparent gradient behind the shelf does
-not sample the app underneath.
+The switcher focuses the first recent app, with no fixed utility buttons. In all three styles,
+the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
+sits 50 px above the bottom edge. The shelf centers across the screen, reserving space on the
+right only when the clock is enabled.
+Longer shelves scroll to keep the focused card visible. A transparent gradient behind the shelf
+does not sample the app underneath.
 
 In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
 tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
@@ -839,9 +845,10 @@ preserve both choices.
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
 
-The compact vertical input list opens centered above the still-visible app shelf. It honors saved
-visibility, custom names and device icon overrides. Each entry shows the port and a 6px connection
-dot using the Home colors. Up to six entries are visible at once; longer lists scroll.
+The 460px input list opens centered above the app shelf. Its 66px rows use 10px outer padding
+and 6px gaps. The list honors saved visibility, custom names and device icon overrides. Each row
+shows the port and a 12px connection dot using the Home colors. Up to six entries are visible at
+once; longer lists scroll.
 
 Browse the list with **Up** and **Down** or the wheel. Press **OK** or click an input to select it.
 To close only the list, press **Back**, **Left** or **Right**, or click outside it. Focus returns

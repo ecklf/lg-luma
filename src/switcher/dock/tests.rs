@@ -61,17 +61,16 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
         assert_centered(&d, &cards);
         if focus == 2 {
             let front = cards[focus].rect;
-            assert_eq!(front.center(), (834., 921.));
-            assert!((front.w - 375.48).abs() < 0.001 && (front.h - 211.2075).abs() < 0.001);
-            assert!((cards[0].rect.x - 81.78).abs() < 0.001);
-            assert!((cards[4].rect.x + cards[4].rect.w - 1586.22).abs() < 0.001);
+            assert_eq!(front.center(), (834., MID));
+            assert!((cards[0].rect.x - 293.094).abs() < 0.001);
+            assert!((cards[4].rect.x + cards[4].rect.w - 1374.906).abs() < 0.001);
         }
         for card in &cards {
             let depth = card.index.abs_diff(focus).min(3);
             let r = card.rect;
             assert_eq!(r.w, [298., 264., 238., 226.][depth] * SCALE);
-            assert!((r.h - r.w * 9. / 16.).abs() < 0.001);
-            assert_eq!(r.center().1, 921.);
+            assert!((r.h - r.w * HOME_TILE_HEIGHT / HOME_TILE_WIDTH).abs() < 0.001);
+            assert_eq!(r.center().1, MID);
             let visible = card.exposed();
             if depth != 0 {
                 let nearer = &cards[if card.index < focus {
@@ -169,7 +168,7 @@ fn animated_focus_stays_in_the_strip_with_or_without_the_clock() {
                     let front = cards.last().unwrap();
                     assert!(front.depth <= 0.5);
                     let r = front.rect;
-                    assert!(r.y - RING > 810. && r.y + r.h + RING < 1031.);
+                    assert!(r.y - RING > 867. && r.y + r.h + RING <= 1030.);
                     assert_eq!(front.opacity(d.strip()), 1.);
                     assert!(d.strip().contains(r.x - RING, MID));
                     assert!(d.strip().contains(r.x + r.w + RING, MID));
@@ -178,6 +177,10 @@ fn animated_focus_stays_in_the_strip_with_or_without_the_clock() {
                     assert_eq!(d.hit(r.center().0, MID), Some(front.index));
                     if t == 1. {
                         assert_eq!(front.index, index);
+                        assert_eq!((r.w, r.h), (HOME_TILE_WIDTH, HOME_TILE_HEIGHT));
+                        assert_eq!(r.y + r.h + RING, 1030.);
+                        assert_eq!(d.hit(r.center().0, r.y + 1.), Some(index));
+                        assert_eq!(d.hit(r.center().0, r.y - RING - 1.), None);
                     }
                 }
             }
@@ -192,16 +195,21 @@ fn partially_exposed_cards_fade_and_hidden_slivers_are_not_clickable() {
         ..Default::default()
     };
     let mut d = dock(&prefs, 12);
-    d.focus(2, true);
-    d.animate(1.);
+    d.focus(4, true);
+    // As focus approaches the fifth card, only a sliver of the ninth fits.
+    d.recents.position = 3.8;
     assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), None);
-    assert!(d.covers().iter().all(|c| c.opacity(d.strip()) == 1.));
+    let cards = d.covers();
+    // The left edge is already scrolling. The last visible card on the right is still whole.
+    let last = cards.iter().max_by_key(|c| c.index).unwrap();
+    assert_eq!(last.index, 7);
+    assert_eq!(last.opacity(d.strip()), 1.);
 
-    d.recents.position = 2.5;
-    let partial = d.covers().into_iter().find(|c| c.index == 5).unwrap();
+    d.animate(1.);
+    let partial = d.covers().into_iter().find(|c| c.index == 8).unwrap();
     let opacity = partial.opacity(d.strip());
     assert!(opacity > 0. && opacity < 1.);
-    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), Some(5));
+    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), Some(8));
     assert_eq!(d.hit(CLOCK_STRIP_END + 2., MID), None);
     let draw = d.scene(&assets(), "8:41 PM", "Thu, Oct 22");
     assert!(draw.iter().any(|cmd| matches!(cmd,
@@ -401,15 +409,20 @@ fn input_list_fits_names_and_ports_and_keeps_the_home_status_colors() {
         d.focus(focus, true);
         let picker = d.picker.as_ref().unwrap();
         let panel = d.input_panel(picker);
+        assert_eq!((panel.w, panel.h), (460., 230.));
         let mut scene = Scene::new();
         d.paint_inputs(&mut scene, &assets, picker);
         for (i, row) in picker.rows(panel) {
+            assert_eq!((row.x - panel.x, row.w, row.h), (10., 440., 66.));
+            assert_eq!(row.y - panel.y, 10. + i as f32 * 72.);
+            assert_eq!(d.hit(row.x + 1., row.center().1), Some(i));
+            assert_eq!(d.hit(row.center().0, row.y + row.h + 1.), None);
             let input = &picker.inputs[i];
             let items: Vec<_> = scene
                 .draw
                 .iter()
                 .filter(|draw| match draw {
-                    Draw::TintedImage(_, r, ..) | Draw::Text(_, r, ..) | Draw::Shape(r, 3., ..) => {
+                    Draw::TintedImage(_, r, ..) | Draw::Text(_, r, ..) | Draw::Shape(r, 6., ..) => {
                         row.contains(r.center().0, r.center().1)
                     }
                     _ => false,
@@ -419,7 +432,7 @@ fn input_list_fits_names_and_ports_and_keeps_the_home_status_colors() {
                 Draw::TintedImage(path, icon, ..),
                 Draw::Text(name, title, style, ..),
                 Draw::Text(detail, port, port_style, ..),
-                Draw::Shape(dot, 3., 0., color),
+                Draw::Shape(dot, 6., 0., color),
             ] = &items[..]
             else {
                 panic!("expected an icon, device name, port and connection dot")
@@ -428,7 +441,8 @@ fn input_list_fits_names_and_ports_and_keeps_the_home_status_colors() {
             assert!(assets.width(name, *style) <= title.w && style.size >= 21.);
             assert!(assets.width(detail, *port_style) <= port.w && port_style.size >= 18.);
             assert!(dot.x + dot.w < port.x && port.x + port.w < row.x + row.w);
-            assert_eq!((dot.w, dot.h), (6., 6.));
+            assert_eq!((dot.w, dot.h), (12., 12.));
+            assert_eq!(d.hit(dot.center().0, dot.center().1), Some(i));
             assert_eq!(dot.center().1, port.center().1);
             assert_eq!(*color, view::c(view::input_status_color(input), 1.));
             if i == 0 {
@@ -480,7 +494,7 @@ fn input_overlay_keeps_app_geometry_gradients_and_clock_fixed() {
     d.style = Style::Wings;
     let render = |d: &Dock<'_>| d.scene(&assets, "11:59:59 PM", "quinta-feira, 22 de outubro");
     let apps = render(&d);
-    for (i, y, strength) in [(0, 670., 0.83), (1, 706., 0.52)] {
+    for (i, y, strength) in [(0, 780., 0.83), (1, 806., 0.52)] {
         let Draw::RoundedGradient(r, 0., start, end) = apps[i] else {
             panic!("missing shelf gradient")
         };
@@ -499,7 +513,7 @@ fn input_overlay_keeps_app_geometry_gradients_and_clock_fixed() {
         };
         assert!(style.align_right && r.x > CLOCK_STRIP_END && r.x + r.w == 1846.);
         assert_eq!(r.w, 196. * 1.13);
-        assert!((r.center().1 - (921. + dy * 1.13)).abs() < 0.001);
+        assert!((r.center().1 - (MID + dy * 1.13)).abs() < 0.001);
         assert!(assets.width(label, *style) <= r.w);
     }
     let positions = |d: &Dock<'_>| {

@@ -1,9 +1,12 @@
-// Use the editor's offline sample for both loopback forecasts and native captures.
+// Use the built-in Weather Forecast sample for both loopback forecasts and native captures.
 import fs from 'node:fs/promises';
 
-const example = new URL('../skills/luma-widget/examples/weather-timeline.lua', import.meta.url);
-const code = await fs.readFile(example, 'utf8');
-const sample = JSON.parse(await fs.readFile(new URL('weather-timeline.json', example), 'utf8'));
+const sample = JSON.parse(
+  await fs.readFile(
+    new URL('../skills/luma-widget/examples/weather-timeline.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 function series(rows) {
   const keys = new Set(rows.flatMap(Object.keys));
@@ -26,25 +29,8 @@ export const forecast = {
 export function timeline(width) {
   return {
     show_weather: false,
-    lua_widgets: {
-      0: {
-        enabled: true,
-        revision: '12345678',
-        position: { column: 0, row: 1 },
-        manifest: {
-          name: 'Weather forecast',
-          width,
-          height: 2,
-          sizes: [
-            [4, 2],
-            [2, 2],
-          ],
-          provider: 'weather',
-          forecast: true,
-          refresh: 900,
-        },
-        source: { size: [width, 2], code },
-      },
-    },
+    show_weather_forecast: true,
+    weather_forecast_position: { column: 0, row: 1 },
+    weather_forecast_small: width === 2,
   };
 }

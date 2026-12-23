@@ -26,13 +26,17 @@ For AI-assisted writing, [install the luma-widget agent skill](readme.md#build-a
 or copy the [SDK prompt](examples/widgets/prompt.txt) from the editor and describe
 your widget. Review the result before saving.
 
-## Weather forecast
+## Weather Forecast
 
-On a paired device, choose **Widgets → Lua widgets → Add widget → Weather forecast**.
-Use **Preview** to try the sample, choose a size, then **Save**. Leave **JSON · GET**
-empty. The [script](skills/luma-widget/examples/weather-timeline.lua) uses your first
-Weather widget's city, unit and icon set without displaying the city name. Set a city
-in Weather before removing the original card from the grid. The forecast keeps working without it.
+On the TV or a paired device, choose **Settings → Widgets → Add widget → Weather Forecast**
+and pick a free spot on the grid. This built-in card shares the first Weather widget's city,
+unit and icons without displaying the city name. You can use it without the Weather card.
+On the TV, select Weather Forecast on the grid to configure it or change its size. On a
+paired device, use **Weather → Weather Forecast · Size** below the grid.
+
+To edit the [script](skills/luma-widget/examples/weather-timeline.lua), choose **Lua widgets →
+Customize a copy → Weather Forecast** on a paired device. Preview uses sample data.
+Leave **JSON · GET** empty to use the same forecast when you save your copy.
 
 - [4×2](docs/weather-forecast.png) samples the next 24 hours in two-hour steps and shows six days below.
 - [2×2](docs/weather-forecast-compact.png) shows 12 hours and three days.
@@ -43,7 +47,7 @@ with sunshine and blue fills up with rain or snow during the hour ending at the 
 time. The daily row starts with today, with lows in blue and highs in amber. Missing
 temperatures show a dash. A crossed-out Wi-Fi icon marks a failed refresh.
 
-![Weather forecast on Home with sample data, native desktop preview](docs/weather-forecast.png)
+![Weather Forecast on Home with sample data, native desktop preview](docs/weather-forecast.png)
 
 ## Offer multiple sizes and controls
 
@@ -136,8 +140,8 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 - [Forecast](skills/luma-widget/examples/forecast.lua): for an Open-Meteo-compatible mirror,
   replace the host and coordinates in this example:
   `https://mirror.example.org/v1/forecast?latitude=52.52&longitude=13.41&daily=temperature_2m_min,temperature_2m_max&timezone=auto&forecast_days=3`.
-  Set `{"city":"Berlin"}` in settings. This widget uses its own feed; the
-  built-in Weather forecast and location search keep their original servers.
+  Set `{"city":"Berlin"}` in settings. This widget uses its own feed. Weather,
+  Weather Forecast and location search keep their original servers.
 - [Watchlist](skills/luma-widget/examples/watchlist.lua): serve
   `{"quotes":[{"symbol":"ACME","price":42,"history":[0.2,0.5,0.8]}]}`.
   Add quotes to rotate the selection each minute.
@@ -303,7 +307,7 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.sparkline({0.1, 0.6, 1})` for a trend
 - `ui.row {ui.icon("heart"), ui.text("Favorites", {size=22, weight=600})}`
 - `ui.row {equal=true, ui.band {upper=0.5, point=0.7}, ui.band {lower=0.3, point=0.4}}`
-  for up to 12 aligned columns, as in [Weather forecast](#weather-forecast)
+  for up to 12 aligned columns, as in [Weather Forecast](#weather-forecast)
 - `ui.grid {columns=2, ui.text("Left"), ui.badge("LIVE")}` for equal-width cells
 - `ui.stack {ui.image("poster"), ui.badge("NEW")}` to layer content in order
 - `ui.divider({color="#FFFFFF40"})` and `ui.lineChart({0, 0.4, 1})`

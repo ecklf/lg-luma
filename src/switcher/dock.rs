@@ -1,7 +1,7 @@
 use super::Dock;
 use crate::{
     renderer::{Color, Draw, TextStyle},
-    state::Rect,
+    state::{HOME_TILE_HEIGHT, HOME_TILE_WIDTH, Rect},
     view::{self, Assets, Scene},
 };
 
@@ -13,10 +13,14 @@ pub(super) use styles::Style;
 mod tests;
 
 const WHITE: Color = [1.; 4];
-const SCALE: f32 = 1.26;
-const MID: f32 = 1080. - 159.;
+// Stack spacing and perspective are authored for a 298px-wide front card.
 const FRONT: f32 = 298.;
+const SCALE: f32 = HOME_TILE_WIDTH / FRONT;
+const FRONT_HALF_HEIGHT: f32 = HOME_TILE_HEIGHT / 2.;
+const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
+// Keep the bottom of the focus ring 50px above the screen edge in every style.
+const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
 // Reserve a fixed area only when the clock is visible, so its text never moves the cards.
 const STRIP_MARGIN: f32 = 58.;
 const CLOCK_STRIP_END: f32 = 1610.;
@@ -113,7 +117,7 @@ impl Dock<'_> {
     }
 
     fn card_top(&self) -> f32 {
-        self.shelf_mid() - FRONT * SCALE * 9. / 32. - RING
+        self.shelf_mid() - FRONT_HALF_HEIGHT - RING
     }
 
     fn strip(&self) -> Rect {
@@ -134,7 +138,7 @@ impl Dock<'_> {
         let last = count.saturating_sub(1) as f32;
         let anchor = style.anchor(strip, row.position, last - shift);
         let mid = self.shelf_mid();
-        // Even the tightest pitch is 125px. Bound work by the viewport, not
+        // Even the tightest pitch is over 110px. Bound work by the viewport, not
         // history length, including a spare slot for the closing animation.
         let center = row.position as usize;
         let mut cards = Vec::with_capacity(16);
@@ -189,7 +193,7 @@ impl Dock<'_> {
     fn paint_card(&self, scene: &mut Scene, assets: &Assets, card: &Cover) {
         let r = card.rect;
         let selected = card.index == self.recents.selected;
-        let radius = 20. * r.w / FRONT;
+        let radius = view::APP_CARD_RADIUS * (r.w / HOME_TILE_WIDTH);
         if card.tilt != 0. {
             let (x, y) = r.center();
             scene.draw.push(Draw::Perspective([x, y, card.tilt]));
@@ -270,9 +274,11 @@ impl Dock<'_> {
             let width = strip.w - 2. * GUTTER;
             let (label, style) = assets.fit_line(
                 self.recents.status,
-                TextStyle::new(25. * SCALE).weight(500).tracking(-0.02),
+                TextStyle::new(25. * STATUS_SCALE)
+                    .weight(500)
+                    .tracking(-0.02),
                 width,
-                19. * SCALE,
+                19. * STATUS_SCALE,
             );
             scene.draw.push(line(
                 label,
@@ -291,7 +297,7 @@ impl Dock<'_> {
         let mid = self.shelf_mid();
         // Two soft falloffs keep the TV picture visible above the shelf without
         // sampling the underlying frame or introducing a horizontal seam.
-        for (height, strength) in [(410., 0.83), (374., 0.52)] {
+        for (height, strength) in [(300., 0.83), (274., 0.52)] {
             scene.draw.push(Draw::RoundedGradient(
                 Rect::new(0., 1080. - height, 1920., height),
                 0.,
@@ -347,12 +353,19 @@ impl Dock<'_> {
 fn launch_message(draw: &mut Vec<Draw>, assets: &Assets, message: &str, top: f32) {
     let (label, style) = assets.fit_line(
         message,
-        TextStyle::new(24. * SCALE).weight(550).tracking(-0.02),
-        720. * SCALE,
-        19. * SCALE,
+        TextStyle::new(24. * STATUS_SCALE)
+            .weight(550)
+            .tracking(-0.02),
+        720. * STATUS_SCALE,
+        19. * STATUS_SCALE,
     );
-    let width = (assets.width(&label, style).ceil() + 56. * SCALE).max(260. * SCALE);
-    let r = Rect::new(960. - width / 2., top - 80. * SCALE, width, 58. * SCALE);
+    let width = (assets.width(&label, style).ceil() + 56. * STATUS_SCALE).max(260. * STATUS_SCALE);
+    let r = Rect::new(
+        960. - width / 2.,
+        top - 80. * STATUS_SCALE,
+        width,
+        58. * STATUS_SCALE,
+    );
     let radius = r.h / 2.;
     draw.push(Draw::Shadow(
         Rect::new(r.x, r.y + 10., r.w, r.h),
@@ -367,5 +380,11 @@ fn launch_message(draw: &mut Vec<Draw>, assets: &Assets, message: &str, top: f32
         [0.075, 0.085, 0.11, 0.98],
     ));
     draw.push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.18]));
-    draw.push(Draw::Text(label, r.inset(14. * SCALE), style, WHITE, true));
+    draw.push(Draw::Text(
+        label,
+        r.inset(14. * STATUS_SCALE),
+        style,
+        WHITE,
+        true,
+    ));
 }

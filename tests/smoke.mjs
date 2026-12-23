@@ -329,26 +329,27 @@ try {
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
     // Outside the cards, the transparent picture should fade gradually to the bottom.
-    const fade = await area(12, 660, 1, 420);
-    const alpha = (y) => fade[(y - 660) * 4 + 3];
-    assert.equal(alpha(660), 0);
-    assert.ok(alpha(750) > 0 && alpha(750) < alpha(900) && alpha(900) < alpha(1070));
-    const cards = await area(58, 800, 1552, 240);
-    const picker = await area(540, 500, 588, 280);
+    const fade = await area(12, 770, 1, 310);
+    const alpha = (y) => fade[(y - 770) * 4 + 3];
+    assert.equal(alpha(770), 0);
+    assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
+    const cards = await area(58, 860, 1552, 180);
+    // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
+    const picker = await area(604, 614, 460, 230);
     const minInk = env.PROBE_INPUTS ? 130 : 200;
     assert.ok(
       cards.some((v, i) => i % 4 === 0 && v > minInk),
       `${name}: missing app cards`,
     );
     // The last demo card ends before x=1720 even at full shelf width.
-    const clock = await area(1720, 872, 126, 52);
-    const date = await area(1720, 925, 126, 46);
+    const clock = await area(1720, 900, 126, 52);
+    const date = await area(1720, 953, 126, 46);
     return { cards, clock, date, picker };
   };
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
   assert.ok(!hasInk(recents.clock) && !hasInk(recents.date));
-  const switcherPage = 'settings,right,down,down,down,down,down,enter';
+  const switcherPage = 'settings,right,down,down,down,down,enter';
   const animation = await scenario('switcher-animation', `${switcherPage},enter,down,down,enter`);
   assert.equal(animation.subpage, 'AppSwitcher');
   assert.equal(animation.focus, 'SwitcherStyle');
@@ -372,13 +373,11 @@ try {
   assert.ok(!hasInk(withClock.picker) && hasInk(second.picker), 'Input list above the shelf');
   assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the list');
   assert.deepEqual(first.cards, second.cards, 'Browsing inputs must not move the apps');
-  assert.ok(
-    second.picker.some(
-      (v, i) =>
-        i % 4 === 0 && v === 96 && second.picker[i + 1] === 230 && second.picker[i + 2] === 160,
-    ),
-    'Connected input dot',
+  // Count the solid centers of both 12px dots, allowing for antialiased edges.
+  const green = second.picker.filter(
+    (v, i, pixels) => i % 4 === 0 && v === 96 && pixels[i + 1] === 230 && pixels[i + 2] === 160,
   );
+  assert.ok(green.length >= 150, 'Connected input dots should remain easy to see');
   const appOptions = await scenario('app-options', `${manageApps},enter`);
   assert.deepEqual(appOptions.focus, 'OpenApp');
   assert.ok(appOptions.ui_text.includes('Delete app'));
@@ -1037,7 +1036,7 @@ try {
     '--time',
     '2026-10-22T02:00:00+02:00',
   ]);
-  assert.ok(overnight.ui_text.includes('Still up?'));
+  assert.ok(overnight.ui_text.includes('Welcome back.'));
   assert.ok(!overnight.ui_text.includes('One more moment.'));
   const personalized = await scenario(
     'greeting-personalized',
@@ -1045,7 +1044,7 @@ try {
     ['--time', '2026-10-22T02:00:00+02:00'],
   );
   assert.equal(personalized.preferences.greeting_name, 'Ana');
-  assert.ok(personalized.ui_text.includes('Still up, Ana?'));
+  assert.ok(personalized.ui_text.includes('Welcome back, Ana.'));
   const greetingRestart = await scenario('greeting-restart', 'home', [
     '--time',
     '2026-10-22T09:00:00+02:00',

@@ -1,4 +1,5 @@
 use super::{Cover, FRONT, GUTTER, RING, Rect, SCALE, smoothstep};
+use crate::state::HOME_TILE_HEIGHT;
 use sdl2::keyboard::Keycode;
 
 pub(crate) use crate::model::SwitcherStyle as Style;
@@ -7,7 +8,7 @@ pub(crate) use crate::model::SwitcherStyle as Style;
 // rendering, centering the stack and calculating its scroll limits.
 struct Slot {
     width: f32,
-    height: f32,
+    height_ratio: f32,
     travel: f32,
     covered: f32,
     tilt: f32,
@@ -56,7 +57,7 @@ impl Style {
             let advance = (264. - 30.) * near + (238. - 24.) * next + (226. - 20.) * far;
             return Slot {
                 width,
-                height: width * 9. / 16.,
+                height_ratio: width / FRONT,
                 travel: advance + (FRONT - width) / 2.,
                 covered: blend(0., 30. + RING, 24., 20.),
                 tilt: 0.,
@@ -72,7 +73,7 @@ impl Style {
         };
         Slot {
             width: FRONT + (169. - FRONT) * near,
-            height: FRONT * 9. / 16. + (133. - FRONT * 9. / 16.) * near,
+            height_ratio: 1. - 0.2 * near,
             travel: pitch * near + 125. * (depth - 1.).max(0.),
             // Overlap in the card's own plane, before the shader projects it.
             covered: overlap * (near - next) + 55. * next,
@@ -105,7 +106,7 @@ impl Style {
         let side = offset.signum();
         let slot = self.slot(depth);
         let x = anchor + side * slot.travel * SCALE;
-        let (w, h) = (slot.width * SCALE, slot.height * SCALE);
+        let (w, h) = (slot.width * SCALE, slot.height_ratio * HOME_TILE_HEIGHT);
         Cover {
             index,
             rect: Rect::new(x - w / 2., mid - h / 2., w, h),

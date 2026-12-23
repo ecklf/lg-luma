@@ -103,13 +103,18 @@ fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
         assert_eq!(days[0]["row"]["items"][2]["value"], "46°");
         assert_eq!(days[0]["row"]["items"][3]["value"], "66°");
     }
-    for data in [
-        json!({}),
-        json!({"location":"A","loading":true}),
-        json!({"temperature":5,"failed":true}),
+    for (data, status) in [
+        (json!({}), "setWeatherLocation"),
+        (json!({"location":"A","loading":true}), "loadingWeather"),
+        (json!({"location":"A","failed":true}), "weatherUnavailable"),
     ] {
-        assert_eq!(source.run(&json!({}), &data).unwrap().1.len(), 1);
+        let (_, lines) = source.run(&json!({}), &data).unwrap();
+        assert!(matches!(&lines[0], Line::Row(r) if r.items[0].value == "weatherForecast"));
+        assert!(matches!(&lines[1], Line::Row(r) if r.items[0].value == status));
     }
+    let cached = json!({"temperature":5,"failed":true});
+    let (_, lines) = source.run(&json!({}), &cached).unwrap();
+    assert!(matches!(&lines[0], Line::Row(r) if r.items[1].value == "wifi-off"));
     let partial = json!({"temperature":0, "icons":"none", "location":"Private", "show_location":false,
         "forecast":{"hourly":[{"time":"2026-04-03T23:00","temperature_2m":0}, {}, {"temperature_2m":null}]}});
     let (_, lines) = source.run(&Value::Null, &partial).unwrap();

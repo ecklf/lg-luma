@@ -993,60 +993,65 @@ mod tests {
             Language::Fr.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix fait maintenant partie de vos favoris."
         );
-        assert_eq!(Language::Fr.greeting(2, "Ana"), "Toujours debout, Ana ?");
+        assert_eq!(Language::Fr.greeting(2, "Ana"), "Bon retour, Ana.");
         assert_eq!(
             Language::Vi.format("favoriteAdded", &[("app", "Netflix")]),
             "Đã thêm Netflix vào mục ưa thích."
         );
-        assert_eq!(Language::Vi.greeting(2, "Ana"), "Vẫn chưa ngủ sao, Ana?");
+        assert_eq!(Language::Vi.greeting(2, "Ana"), "Chào mừng Ana trở lại.");
         assert_eq!(
             Language::Nl.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix toegevoegd aan favorieten."
         );
-        assert_eq!(Language::Nl.greeting(2, "Ana"), "Nog wakker, Ana?");
+        assert_eq!(Language::Nl.greeting(2, "Ana"), "Welkom terug, Ana.");
         assert_eq!(Language::Nl.t("apps"), "Apps");
         assert_eq!(
             Language::Sv.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix har lagts till bland favoriterna."
         );
-        assert_eq!(Language::Sv.greeting(2, "Ana"), "Fortfarande uppe, Ana?");
+        assert_eq!(Language::Sv.greeting(2, "Ana"), "Välkommen tillbaka, Ana.");
         assert_eq!(Language::Sv.t("apps"), "Appar");
         assert_eq!(
             Language::Cs.format("favoriteAdded", &[("app", "Netflix")]),
             "Přidáno do oblíbených: Netflix."
         );
-        assert_eq!(Language::Cs.greeting(2, "Ana"), "Ještě vzhůru, Ana?");
+        assert_eq!(Language::Cs.greeting(2, "Ana"), "Vítejte zpět, Ana.");
         assert_eq!(Language::Cs.t("apps"), "Aplikace");
         assert_eq!(
             Language::Bg.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix вече е в любими."
         );
-        assert_eq!(Language::Bg.greeting(2, "Ана"), "Още не спите, Ана?");
+        assert_eq!(Language::Bg.greeting(2, "Ана"), "Добре дошли отново, Ана.");
         assert_eq!(Language::Bg.t("apps"), "Приложения");
         assert_eq!(Language::De.t("apps"), "Apps");
         assert_eq!(
             Language::He.format("favoriteAdded", &[("app", "Netflix")]),
             "Netflix נוסף למועדפים."
         );
-        assert_eq!(Language::He.greeting(2, "Ana"), "עדיין ערים, Ana?");
+        assert_eq!(Language::He.greeting(2, "Ana"), "טוב שחזרת, Ana.");
         assert_eq!(Language::He.greeting(9, ""), "בוקר טוב.");
         assert_eq!(Language::He.t("apps"), "אפליקציות");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
-        assert_eq!(Language::Es.greeting(2, "Ana"), "¿Aún despiertos, Ana?");
+        assert_eq!(
+            Language::Es.greeting(2, "Ana"),
+            "Qué bueno verte de nuevo, Ana."
+        );
         assert_eq!(Language::Zh.greeting(20, "小明"), "小明，晚上好。");
     }
 
     #[test]
-    fn overnight_greeting_is_not_a_loading_message_and_changes_at_five() {
-        assert_eq!(Language::En.greeting(0, ""), "Still up?");
-        assert_eq!(Language::En.greeting(4, "Ana"), "Still up, Ana?");
+    fn overnight_welcome_changes_to_good_morning_at_five() {
+        assert_eq!(Language::En.greeting(0, ""), "Welcome back.");
+        assert_eq!(Language::En.greeting(4, "Ana"), "Welcome back, Ana.");
         assert_eq!(Language::En.greeting(5, "Ana"), "Good morning, Ana.");
         for language in Language::ALL {
             assert_eq!(language.greeting(0, ""), language.greeting(4, ""));
             assert_ne!(language.greeting(4, ""), language.greeting(5, ""));
             assert!(language.greeting(2, "Ana").contains("Ana"));
-            assert_ne!(language.greeting(2, ""), "One more moment.");
+            for name in ["", "Ana"] {
+                assert!(!language.greeting(2, name).ends_with(['?', '？']));
+            }
         }
     }
     #[test]

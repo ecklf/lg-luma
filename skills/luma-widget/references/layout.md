@@ -29,7 +29,7 @@ lower=0.2, point=0.7}` draws an amber fill from the top, a blue fill from the
 bottom and a dot measured from the bottom. All three fractions are optional
 and must be in 0–1. `color` tints the dot and optional `highlight=true` outline.
 `footer` extends the tile backdrop by 0–280 pixels below the plot, behind later
-rows. See [Weather forecast](../examples/weather-timeline.lua).
+rows. See [Weather Forecast](../examples/weather-timeline.lua).
 
 ```lua
 return ui.column {

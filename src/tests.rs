@@ -349,7 +349,7 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
     let mut state = ready();
     state.open(2);
     state.navigate(Direction::Right);
-    for index in [1, 4, 11, 13, 2, crate::state::APP_SWITCHER_SETTING] {
+    for index in [1, 4, 11, 13, crate::state::APP_SWITCHER_SETTING, 2] {
         assert_eq!(state.focus, Target::Setting(index));
         state.navigate(Direction::Down);
     }
@@ -4866,6 +4866,57 @@ fn web_market_widgets_take_checked_symbols_and_known_currencies() {
     );
     assert!(state.apply_web_widget(market("MSFT", "XYZ")).is_empty());
     assert_eq!(state.preferences.stocks.symbol, "AAPL");
+}
+
+#[test]
+fn paired_forecast_add_resize_and_reset_use_native_placement_without_installing_a_script() {
+    use crate::model::{HomeWidget, WidgetPosition};
+    use crate::web_settings::{WebWidget, WidgetChange};
+    let mut state = ready();
+    let widget = HomeWidget::WeatherForecast;
+    let catalog = WebWidget::all(&state.preferences);
+    let entry = catalog.iter().find(|entry| entry.widget == widget).unwrap();
+    assert!(!entry.present && entry.lua.is_none());
+    assert_eq!((entry.width, entry.height), (4, 2));
+    let add = |column| WidgetChange::Add {
+        widget,
+        column,
+        row: 1,
+    };
+    assert!(state.apply_web_widget(add(4)).is_empty());
+    let small = serde_json::from_str(r#"{"action":"weather_forecast","small":true}"#).unwrap();
+    assert_eq!(state.apply_web_widget(small), [Effect::Save]);
+    assert_eq!(state.apply_web_widget(add(4)), [Effect::Save]);
+    assert!(state.apply_web_widget(add(2)).is_empty());
+    let mut restored: Preferences = serde_json::from_value(json!(state.preferences)).unwrap();
+    restored.sanitize();
+    assert_eq!(
+        restored.widget_at(WidgetPosition { column: 5, row: 2 }),
+        Some(widget)
+    );
+    let entry = WebWidget::all(&restored)
+        .into_iter()
+        .find(|entry| entry.widget == widget)
+        .unwrap();
+    assert!(entry.present);
+    assert_eq!((entry.width, entry.height), (2, 2));
+    let copy = luma_widget_runtime::Source {
+        code: crate::widgets::export_source(&entry),
+        ..Default::default()
+    };
+    let manifest = copy.inspect().unwrap();
+    assert_eq!(manifest.name, "Weather Forecast");
+    assert_eq!(manifest.width, 2);
+    assert!(manifest.forecast);
+    assert_eq!(
+        state.apply_web_widget(WidgetChange::WeatherForecast { small: false }),
+        [Effect::Save]
+    );
+    assert_eq!(state.preferences.widget_position(widget).column, 2);
+    assert_eq!(state.preferences.widget_span(widget), (4, 2));
+    assert_eq!(state.apply_web_widget(WidgetChange::Reset), [Effect::Save]);
+    assert!(!state.preferences.has_widget(widget));
+    assert!(state.preferences.lua_widgets.is_empty());
 }
 
 #[test]
