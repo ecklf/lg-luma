@@ -428,6 +428,10 @@ a button mapping or live preview.
 On wide screens, **Remote** opens with a live preview. On phones, tap the monitor button to
 show or hide it. Protected video may appear black. The remote works without the preview.
 
+You can browse **Settings → Remote** on the TV with the web remote. Press **Back** to return
+to the sidebar. To change button mappings from your phone, use **Settings → Remote** on the
+paired page instead. The TV’s mapping editor stays private.
+
 After an update, open the same TV address in the same browser. If the address changed or the
 browser lost its cookie, pair again and remove the old entry from the TV.
 

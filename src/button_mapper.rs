@@ -42,6 +42,16 @@ impl Session {
         })
     }
 
+    pub fn private_editor(&self) -> bool {
+        // Discovery clears its prompt while the helper arms the receiver. Keep that
+        // interval private too, but not the initial status read on an empty page.
+        self.nested()
+            || self
+                .model
+                .as_ref()
+                .is_some_and(|m| m.busy && !m.status.is_null())
+    }
+
     pub fn listening(&self) -> bool {
         self.model
             .as_ref()

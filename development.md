@@ -2041,6 +2041,12 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
+The paired remote can browse the TV’s Remote overview and return to the sidebar with Back.
+When this page has focus, Luma handles navigation locally even with Full Control so a forwarded
+OK or arrow cannot activate a mapper action. Use the paired Settings editor to change mappings.
+The TV’s capture prompts, editors and confirmations stay out of the live preview and do not
+accept paired remote input. Full Control still routes keys to other foreground apps.
+
 On a fresh install the helper adds the default App Switcher binding and returns
 `firstSetup`. The editor queues discovery immediately. Existing configurations,
 migrations and restarts skip this step.
