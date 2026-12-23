@@ -20,6 +20,37 @@ fn vienna() -> weather::Location {
 }
 
 #[test]
+fn builtin_forecast_shares_only_the_primary_weather_request_and_stops_when_hidden() {
+    use crate::web_settings::WidgetChange;
+    let mut state = State::new(Preferences {
+        weather_location: Some(vienna()),
+        show_weather_forecast: true,
+        ..Default::default()
+    });
+    assert!(!extended(&state.preferences, HomeWidget::ExtraWeather(0)));
+    assert!(state.weather.sync(&state.preferences, false, 1).0.is_none());
+    assert!(matches!(
+        state.weather.sync(&state.preferences, true, 2).0,
+        Some(weather::Command::Extended { .. })
+    ));
+    state.apply_web_widget(WidgetChange::Remove {
+        widget: HomeWidget::Weather,
+    });
+    assert!(state.weather.sync(&state.preferences, true, 3).0.is_none());
+    assert!(state.weather.fetching());
+    state.apply_web_widget(WidgetChange::Remove {
+        widget: HomeWidget::WeatherForecast,
+    });
+    assert!(state.weather.sync(&state.preferences, true, 4).0.is_none());
+    assert!(!state.weather.fetching());
+    state.preferences.show_weather = true;
+    assert!(matches!(
+        state.weather.sync(&state.preferences, true, 5).0,
+        Some(weather::Command::Forecast { .. })
+    ));
+}
+
+#[test]
 fn mirror_follows_only_the_selected_instance_and_ignores_script_settings() {
     let mut source = mirror(
         r#"return {name="Local", instance=1, provider="weather", size={1,1},

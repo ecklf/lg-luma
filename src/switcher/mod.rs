@@ -1,14 +1,19 @@
 //! Draw over the focused launcher or create a transparent window over another app.
+mod advanced;
 mod dock;
 mod navigation;
+mod quick;
+mod remote;
 use crate::{
     model::{App, Input, Preferences},
     platform, recents,
     renderer::Renderer,
     sdl_events, view,
 };
+pub use advanced::Settings;
 use dock::Style;
 use navigation::Dock;
+pub use remote::Remote;
 use sdl2::{
     event::{Event, WindowEvent},
     keyboard::Keycode,
@@ -46,6 +51,7 @@ enum Action {
     Recent(String),
     Close(String),
     Input(Input),
+    Tv(platform::quick::Command),
 }
 
 impl Action {
@@ -56,6 +62,13 @@ impl Action {
         match self {
             Self::Close(id) => platform::recent_call(&recents::Command::Close(id)).map(drop),
             Self::Input(input) => platform::switcher_switch(&input),
+            Self::Tv(command) => {
+                if matches!(command, platform::quick::Command::ScreenOff) {
+                    // Give the remote time to release OK so it doesn't wake the screen.
+                    thread::sleep(Duration::from_millis(450));
+                }
+                command.execute()
+            }
             Self::Recent(id) => platform::recent_call(&recents::Command::Launch(id)).map(drop),
         }
     }
@@ -79,6 +92,16 @@ pub fn requested(value: &serde_json::Value) -> bool {
                         .is_ok_and(|v| v["lumaSwitcher"] == true)
                 })
         })
+}
+
+#[cfg(test)]
+fn test_assets() -> view::Assets {
+    view::Assets {
+        root: Default::default(),
+        version: "test".into(),
+        metrics: Default::default(),
+        artwork: crate::app_artwork::Service::new(false),
+    }
 }
 
 #[test]
@@ -155,10 +178,12 @@ fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
 /// launcher remains suspended until its modal switcher returns.
 pub struct Session<'a> {
     pub prefs: &'a Preferences,
+    pub settings: &'a mut Settings,
     pub tv_hour_24: Option<bool>,
     pub local_offset: UtcOffset,
     pub fixed_time: Option<OffsetDateTime>,
     pub lifecycle: Option<u32>,
+    pub remote: Option<Remote<'a>>,
     pub deferred: &'a mut std::collections::VecDeque<(Event, bool)>,
 }
 
@@ -227,6 +252,33 @@ fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
     assert!(!opening_exit(true, exit, Duration::from_secs(1)));
 }
 
+enum DockInput {
+    Key(Keycode, bool),
+    Pointer { x: f32, y: f32, click: bool },
+    Native(Event),
+}
+
+impl DockInput {
+    fn native(event: Event, window: &Window) -> Self {
+        match event {
+            Event::KeyDown {
+                keycode: Some(key),
+                repeat,
+                ..
+            } => Self::Key(key, repeat),
+            Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
+                let (w, h) = window.size();
+                Self::Pointer {
+                    x: x as f32 * 1920. / w as f32,
+                    y: y as f32 * 1080. / h as f32,
+                    click: matches!(event, Event::MouseButtonDown { .. }),
+                }
+            }
+            _ => Self::Native(event),
+        }
+    }
+}
+
 pub fn run(
     window: &Window,
     pump: &mut sdl2::EventPump,
@@ -237,10 +289,12 @@ pub fn run(
 ) -> Result<Exit, String> {
     let Session {
         prefs,
+        settings,
         mut tv_hour_24,
         local_offset,
         fixed_time,
         lifecycle,
+        mut remote,
         deferred,
     } = session;
     let lang = prefs.language;
@@ -254,16 +308,7 @@ pub fn run(
     thread::spawn(move || {
         let _ = tx.send(history());
     });
-    let clock_rx =
-        (TV && prefs.switcher_clock && prefs.clock_hour_24.is_none() && tv_hour_24.is_none()).then(
-            || {
-                let (tx, rx) = mpsc::channel();
-                thread::spawn(move || {
-                    let _ = tx.send(platform::clock_format());
-                });
-                rx
-            },
-        );
+    let mut clock_rx = None;
     let mut clock_slot = None;
     let mut clock = String::new();
     let mut date = String::new();
@@ -274,40 +319,77 @@ pub fn run(
     {
         dock.style = s;
     }
-    if !TV && std::env::var_os("PROBE_INPUTS").is_some() {
-        dock.open_inputs();
-    }
-    let preview_index = (!TV)
-        .then(|| std::env::var("PROBE_FOCUS").ok()?.parse::<usize>().ok())
-        .flatten();
+    let preview_index = |name: &str| {
+        if TV {
+            return None;
+        }
+        std::env::var(name).ok()?.parse::<usize>().ok()
+    };
+    let preview_focus = preview_index("PROBE_FOCUS");
+    let preview_inputs = !TV && std::env::var_os("PROBE_INPUTS").is_some();
+    let advanced =
+        preview_index("PROBE_ADVANCED").and_then(|i| advanced::Section::ALL.get(i).copied());
+    let preview_quick = advanced.is_some() || !TV && std::env::var_os("PROBE_QUICK").is_some();
+    let app_focus = if preview_quick || preview_inputs {
+        dock.key(Keycode::Down, false);
+        preview_index("PROBE_APP_FOCUS")
+    } else {
+        preview_focus
+    };
+    let mut history_loaded = false;
     let started = Instant::now();
+    let vsync = window.subsystem().gl_get_swap_interval() != sdl2::video::SwapInterval::Immediate;
+    let mut frame_started = started;
     let mut last_input = started;
     let mut dirty = true;
     let mut pending = false;
     let (sent, completed) = mpsc::channel();
-    while last_input.elapsed() < Duration::from_secs(20) {
+    while last_input.elapsed()
+        < Duration::from_secs(if dock.menu.panel.is_some() { 120 } else { 20 })
+    {
         if let Ok(result) = rx.try_recv() {
             dock.set_history(result);
-            if let Some(index) = preview_index
-                && dock.picker.is_none()
-            {
+            history_loaded = true;
+            if let Some(index) = app_focus {
+                dock.focus_recent(index, true);
+            }
+            dirty = true;
+        }
+        if dock.poll_inputs() {
+            if preview_quick {
+                // PROBE_FOCUS counts from brightness, independent of the fixture's inputs.
+                dock.menu.focus = dock.menu.first_control();
+                if let Some(page) = advanced {
+                    dock.menu.focus = quick::Focus::Advanced;
+                    dock.key(Keycode::Return, false);
+                    dock.menu.switch_page(page);
+                    if let Some(i) = preview_focus {
+                        dock.menu.detail(i);
+                    }
+                } else {
+                    for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
+                        dock.key(Keycode::Down, false);
+                    }
+                }
+                if std::env::var_os("PROBE_CHOICES").is_some()
+                    && (advanced.is_none() || preview_focus.is_some())
+                {
+                    dock.key(Keycode::Return, false);
+                }
+            } else if preview_inputs && let Some(index) = preview_focus {
                 dock.focus(index, true);
             }
             dirty = true;
         }
-        if let Some(input_rx) = &dock.loading
-            && let Ok(result) = input_rx.try_recv()
-        {
-            if dock.picker.is_some() {
-                dock.set_inputs(result);
-                if let Some(index) = preview_index {
-                    dock.focus(index, true);
-                }
-                dirty = true;
+        dirty |= dock.menu.poll();
+        if dock.settings.clock {
+            if TV && prefs.clock_hour_24.is_none() && tv_hour_24.is_none() && clock_rx.is_none() {
+                let (tx, rx) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = tx.send(platform::clock_format());
+                });
+                clock_rx = Some(rx);
             }
-            dock.loading = None;
-        }
-        if prefs.switcher_clock {
             if let Some(rx) = &clock_rx
                 && let Ok(format) = rx.try_recv()
             {
@@ -343,14 +425,16 @@ pub fn run(
         }
         dirty |= assets.artwork.poll(|a| renderer.prepare_app_image(a));
         if dirty {
+            frame_started = Instant::now();
             let (w, h) = window.drawable_size();
             let duration = if dock.dismissal.is_none() {
-                dock.active_style().duration()
+                dock.style.duration()
             } else {
                 0.267
             };
+            let reduced_motion = dock.settings.reduced_motion;
             let progress = |start: Instant, seconds: f32| {
-                if prefs.reduced_motion {
+                if reduced_motion {
                     1.
                 } else {
                     (start.elapsed().as_secs_f32() / seconds).min(1.)
@@ -359,7 +443,7 @@ pub fn run(
             dock.reveal = 1. - (1. - progress(dock.opened, 0.26)).powi(3);
             let t = progress(dock.focused_at, duration);
             dock.animate(t);
-            let switching = dock.animate_row();
+            let switching = dock.animate_picker();
             draw.truncate(base);
             draw.extend(dock.scene(assets, &clock, &date));
             renderer.render(&draw, w, h, None);
@@ -367,7 +451,7 @@ pub fn run(
                 && t >= 1.
                 && dock.reveal >= 1.
                 && !switching
-                && (dock.picker.is_some() || !dock.apps.is_empty())
+                && history_loaded
                 && dock.loading.is_none()
                 && let Some(file) = std::env::var_os("PROBE_SCREENSHOT")
             {
@@ -377,13 +461,30 @@ pub fn run(
             window.gl_swap_window();
             dirty = t < 1. || dock.reveal < 1. || switching;
         }
-        let Some(event) = sdl_events::wait(pump, if dirty { 8 } else { 40 }, TV) else {
-            continue;
+        // As in Luma's main loop, VSync paces the animation: waiting for events on top of
+        // presenting made each frame render time + 8 ms and missed the refresh.
+        let timeout = if dirty {
+            crate::animation_wait(vsync, frame_started.elapsed())
+        } else {
+            40
+        };
+        let input = match remote
+            .as_mut()
+            .map(|r| r.poll(renderer, assets, &draw, foreground))
+        {
+            Some(std::ops::ControlFlow::Break(())) => break,
+            Some(std::ops::ControlFlow::Continue(Some(input))) => input,
+            _ => {
+                let Some(event) = sdl_events::wait(pump, timeout, TV) else {
+                    continue;
+                };
+                DockInput::native(event, window)
+            }
         };
         let mut action = None;
-        match event {
-            Event::Quit { .. } => return Ok(Exit::Quit),
-            Event::User { type_, code, .. } if Some(type_) == lifecycle => {
+        match input {
+            DockInput::Native(Event::Quit { .. }) => return Ok(Exit::Quit),
+            DockInput::Native(Event::User { type_, code, .. }) if Some(type_) == lifecycle => {
                 eprintln!("Luma switcher: lifecycle {code}");
                 match code {
                     1 => return Ok(Exit::Launcher),
@@ -392,116 +493,98 @@ pub fn run(
                     _ => break,
                 }
             }
-            Event::Window { window_id, .. } if window_id != window.id() => {
+            DockInput::Native(event @ Event::Window { window_id, .. })
+                if window_id != window.id() =>
+            {
                 deferred.push_back((event, false));
                 continue;
             }
-            Event::User { .. } | Event::ControllerDeviceRemoved { .. } => {
+            DockInput::Native(
+                event @ (Event::User { .. } | Event::ControllerDeviceRemoved { .. }),
+            ) => {
                 deferred.push_back((event, false));
                 continue;
             }
-            Event::Window {
-                win_event:
-                    reason @ (WindowEvent::Hidden
-                    | WindowEvent::Minimized
-                    | WindowEvent::FocusLost
-                    | WindowEvent::Close),
-                ..
-            } if foreground => {
+            DockInput::Native(
+                event @ Event::Window {
+                    win_event:
+                        reason @ (WindowEvent::Hidden
+                        | WindowEvent::Minimized
+                        | WindowEvent::FocusLost
+                        | WindowEvent::Close),
+                    ..
+                },
+            ) if foreground => {
                 eprintln!("Luma switcher: launcher {reason:?}");
                 deferred.push_back((event, false));
                 break;
             }
-            Event::Window {
+            DockInput::Native(Event::Window {
                 win_event: WindowEvent::Close,
                 ..
-            } => break,
-            Event::KeyDown {
-                keycode: Some(k), ..
-            } if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE => {
+            }) => break,
+            DockInput::Key(k, _)
+                if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE =>
+            {
                 return Ok(Exit::Launcher);
             }
-            Event::Window {
+            DockInput::Native(Event::Window {
                 win_event: WindowEvent::Exposed,
                 ..
-            } => {
+            }) => {
                 dirty = true;
                 continue;
             }
-            Event::KeyDown {
-                keycode: Some(k),
-                repeat,
-                ..
-            } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
+            DockInput::Key(k, repeat)
+                if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE =>
+            {
                 // webOS may deliver the opening long Back as a separate Exit
                 // to the focused launcher. Single Back must always work.
                 if repeat || opening_exit(foreground, k, started.elapsed()) {
                     continue;
                 }
                 eprintln!("Luma switcher: dismiss key {k:?}");
-                if pending || !dock.close_picker() {
+                if pending || !dock.back() {
                     break;
                 }
             }
             _ if pending || dock.dismissal.is_some() => continue,
-            Event::MouseWheel {
+            DockInput::Native(Event::MouseWheel {
                 x,
                 y,
                 precise_x,
                 precise_y,
                 direction,
                 ..
-            } => {
+            }) => {
                 let (dx, dy) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
                 let delta = if dx.abs() > dy.abs() { dx } else { -dy };
-                if delta == 0. {
+                if delta == 0. || dock.menu.resize.is_some() {
                     continue;
                 }
                 dock.step(if delta > 0. { 1 } else { -1 });
             }
-            Event::KeyDown {
-                keycode: Some(k),
-                repeat,
-                ..
-            } => action = dock.key(k, repeat),
-            Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
-                if dock.reveal < 1.
-                    || (dock.picker.is_some() && dock.row_progress < 1.)
-                    || (dock.picker.is_none() && dock.row_progress > 0.)
-                {
+            DockInput::Key(k, repeat) => action = dock.key(k, repeat),
+            DockInput::Pointer { x, y, click } => {
+                if !dock.pointer_ready() {
                     continue;
                 }
-                let (w, h) = window.size();
-                let click = matches!(event, Event::MouseButtonDown { .. });
-                if let Some(i) = dock.hit(x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32)
-                {
-                    if !click
-                        && dock.row().position == dock.row().target
-                        && dock.row().selected == i
-                    {
-                        continue;
-                    }
-                    dock.focus(i, false);
-                    if click {
-                        action = dock.activate();
-                    }
-                } else if !click || !dock.close_picker() {
+                let (changed, request) = dock.pointer(x, y, click);
+                if !changed {
                     continue;
                 }
+                action = request;
             }
             _ => continue,
         }
         dirty = true;
         last_input = Instant::now();
+        *settings = dock.settings;
         if let Some(action) = action {
             let tx = sent.clone();
             pending = true;
             let closing = matches!(action, Action::Close(_));
-            dock.launch_status = Some(lang.t(if closing {
-                "switcherRemoving"
-            } else {
-                "opening"
-            }));
+            dock.launch_status = (!closing).then(|| lang.t("opening"));
             thread::spawn(move || {
                 let launched = match &action {
                     Action::Recent(id) if TV => Some(id.clone()),

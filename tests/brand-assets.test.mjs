@@ -91,6 +91,31 @@ test('input trademark marks retain pinned artwork and render without distortion'
   assert.match(prepared, /width="24" height="24"/);
 });
 
+test('signal marks retain provenance and use tintable vector ink', async () => {
+  for (const name of ['4k', 'hdr', 'hdr10', 'hdr10-plus', 'dolby-vision', 'dolby-atmos']) {
+    const svg = await fs.readFile(
+      new URL(`../assets/ui-icons/format-${name}.svg`, import.meta.url),
+      'utf8',
+    );
+    assert.match(svg, /Source: https:\/\//);
+    assert.match(svg, /SHA-256: [0-9a-f]{64}/);
+    assert.doesNotMatch(svg, /<image\b|<text\b|<script\b/);
+    // Rasterize the source directly. Resampling premultiplied edges can round white to 254.
+    const { data, info } = await sharp(Buffer.from(svg), { density: 144 })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    assert.ok(info.width > info.height, name);
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      assert.ok(data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255, name);
+      ink++;
+    }
+    assert.ok(ink > 100, name);
+  }
+});
+
 test('sound icon has white source ink for runtime tinting instead of SVG default black', async () => {
   const svg = await fs.readFile(new URL('../assets/ui-icons/volume.svg', import.meta.url));
   const { data } = await sharp(svg)

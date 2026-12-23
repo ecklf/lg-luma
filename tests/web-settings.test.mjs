@@ -170,8 +170,16 @@ test('handset keeps primary controls visible and secondary actions in accessible
   assert.match(html, /id="preview-panel"[^>]*hidden/);
   assert.match(html, /aria-haspopup="menu"/);
   assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
-  for (const id of ['key-back', 'key-home', 'key-menu']) {
-    assert.match(remote, new RegExp(`<button\\s+id="${id}"`));
+  const navigation = remote.match(/<div class="remote-side">(.*?)<\/div>/s)[1];
+  const keys = Array.from(navigation.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
+  assert.deepEqual(keys, ['back', 'home', 'switcher', 'menu']);
+  for (const key of keys) {
+    assert.match(
+      navigation,
+      new RegExp(
+        `<button\\s+id="key-${key}"[^>]*data-key="${key}"[^>]*>\\s*<svg[^>]*aria-hidden="true"`,
+      ),
+    );
   }
   assert.match(html, /id="category-label" class="sr-only"/);
   assert.match(html, /aria-controls="stage"/);
@@ -232,6 +240,7 @@ function harness(confirm = () => true) {
     document: {
       createElement(tag) {
         const control = node();
+        control.tagName = tag.toUpperCase();
         if (tag === 'dialog') {
           control.showModal = () => {
             elements.set(control.id, control);
@@ -321,7 +330,9 @@ test('General offers only the App Switcher animation and clock and saves them in
     ],
   };
   Object.assign(context.state.labels, {
+    appDrawer: 'App Drawer',
     appSwitcher: 'App Switcher',
+    reducedMotion: 'Reduced motion',
     switcherAnimation: 'Animation',
     switcherClock: 'Show time and date',
   });
@@ -330,7 +341,13 @@ test('General offers only the App Switcher animation and clock and saves them in
       between('function sections()', '// Desktop sidebar'),
     context,
   );
-  const [heading, list] = context.sections().general().at(-1).children;
+  const general = context.sections().general();
+  assert.equal(general.at(-3).children[0].textContent, 'App Drawer');
+  assert.equal(
+    general.at(-1).children[0].children[0].querySelector('input').attributes['aria-label'],
+    'Reduced motion',
+  );
+  const [heading, list] = general.at(-2).children;
   assert.equal(heading.textContent, 'App Switcher');
   assert.equal(list.children.length, 2);
   const [animation, clock] = list.children;
@@ -464,9 +481,51 @@ function luaField(fields, label, value) {
 
 const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
 
-test('Weather forecast template previews aligned bands with no live feed', async () => {
+test('Weather Forecast is available in the widget grid and has its own size control', async () => {
+  const { context, calls, grid } = widgetHarness();
+  vm.runInContext(
+    between('function choiceControl(', 'function selectControl(') +
+      between('function forecastSize()', 'function widgetCards()'),
+    context,
+  );
+  context.state.grid = { columns: 6, rows: 4 };
+  context.state.widgets.push({
+    widget: 'weather_forecast',
+    number: 1,
+    present: false,
+    width: 4,
+    height: 2,
+  });
+  context.state.choices = {
+    weather_forecast_small: [
+      { value: false, label: '4 × 2' },
+      { value: true, label: '2 × 2' },
+    ],
+  };
+  Object.assign(context.state.labels, { weatherForecast: 'Weather Forecast', widgetSize: 'Size' });
+  const [picker] = grid()[2].children[0].children;
+  const option = picker.children.find((item) => item.textContent === 'Weather Forecast');
+  picker.value = option.value;
+  picker.listeners.change();
+  const [board] = grid();
+  assert.equal(board.children[2].disabled, false);
+  assert.equal(board.children[3].disabled, true);
+  const [row] = context.forecastSize();
+  const select = row.querySelector('select');
+  assert.equal(select.attributes['aria-label'], 'Weather Forecast · Size');
+  assert.equal(select.children[0].selected, true);
+  select.value = select.children[1].value;
+  select.listeners.change();
+  await context.queue;
+  assert.deepEqual(structuredClone(calls), [
+    { route: 'api/widgets', settings: { action: 'weather_forecast', small: true } },
+  ]);
+});
+
+test('Customize a copy of Weather Forecast previews aligned bands with no live feed', async () => {
   const { context, editor } = luaHarness();
-  context.state.labels.weatherForecast = 'Weather forecast';
+  context.state.labels.weatherForecast = 'Weather Forecast';
+  context.state.widgets.push({ widget: 'weather_forecast', number: 1, present: false });
   const timeline = await fs.readFile(
     new URL('../skills/luma-widget/examples/weather-timeline.lua', import.meta.url),
     'utf8',
@@ -478,14 +537,18 @@ test('Weather forecast template previews aligned bands with no live feed', async
     ),
   );
   context.call = async (_, body) => {
-    if (body.action === 'examples') return { timeline, timelineSample };
+    if (body.action === 'export') {
+      assert.equal(body.widget, 'weather_forecast');
+      return { code: timeline };
+    }
+    if (body.action === 'examples') return { timelineSample };
     if (body.action === 'inspect') return { provider: 'weather' };
     assert.equal(body.action, 'preview');
     assert.equal(body.source.code, timeline);
     assert.equal(body.source.url, '');
     assert.deepEqual(JSON.parse(body.sample), timelineSample);
     return {
-      manifest: { name: 'Weather forecast', width: 4, height: 2 },
+      manifest: { name: 'Weather Forecast', width: 4, height: 2 },
       rows: [
         {
           row: {
@@ -518,11 +581,11 @@ test('Weather forecast template previews aligned bands with no live feed', async
       ],
     };
   };
-  await editor()[0].children[0].listeners.click();
-  const button = editor()[1].children.find(
-    (node) => node.textContent === 'Weather forecast · 4×2 / 2×2',
+  const [customize] = editor()[2].children;
+  customize.selectedIndex = customize.children.findIndex(
+    (node) => node.textContent === 'Weather Forecast',
   );
-  button.listeners.click();
+  await customize.listeners.change();
   const fields = editor();
   await fields.at(-1).children[0].listeners.click();
   const [, strip, daily] = fields.at(-2).children[0].children;
@@ -1114,10 +1177,11 @@ test('reconnect action avoids duplicate retries and clears its busy state', asyn
   assert.equal(elements.get('reconnect').disabled, false);
 });
 
-test('Remote navigation works without video and narrow screens require an explicit preview', () => {
-  const { context, elements } = harness();
+function remoteHarness() {
+  const { context, elements, calls } = harness();
   Object.assign(context, {
     tab: 'general',
+    navigator: {},
     remoteOpen: true,
     previewOnScreen: false,
     previewEnabled: false,
@@ -1133,12 +1197,45 @@ test('Remote navigation works without video and narrow screens require an explic
     stopPreview() {},
     closeRemoteDialogs() {},
   });
-  const arrow = { disabled: true };
-  context.element('remote').querySelectorAll = () => [arrow];
-  vm.runInContext(
-    between('function showRemote()', "element('view-toggle').addEventListener"),
-    context,
-  );
+  const buttons = ['up', 'back', 'home', 'switcher', 'menu'].map((key) => {
+    const button = context.element(`key-${key}`);
+    button.dataset.key = key;
+    return button;
+  });
+  context.element('remote').querySelectorAll = () => buttons;
+  vm.runInContext(between('function press(key)', '/* ---------- Whole TV:'), context);
+  return { context, elements, calls };
+}
+
+test('Remote App Switcher requires connected Full Control but not a live preview', () => {
+  const { context, elements, calls } = remoteHarness();
+  const switcher = elements.get('key-switcher');
+  context.state.labels.appSwitcher = 'App-Umschalter';
+  context.showRemote();
+  assert.equal(switcher.attributes['aria-label'], 'App-Umschalter');
+  assert.equal(switcher.title, 'App-Umschalter');
+  assert.equal(switcher.disabled, true, 'Full Control is off even though the status is ready');
+  for (const key of ['back', 'home', 'menu'])
+    assert.equal(elements.get(`key-${key}`).disabled, false);
+
+  context.state.settings.tv_remote = true;
+  context.showRemote();
+  assert.equal(elements.get('preview-panel').hidden, true);
+  assert.equal(switcher.disabled, false);
+  switcher.listeners.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].route, 'api/key');
+  assert.equal(calls[0].settings.key, 'switcher');
+
+  context.state.tvRemote = 'unavailable';
+  context.showRemote();
+  assert.equal(switcher.disabled, true, 'losing Full Control disables the switcher again');
+  assert.equal(elements.get('key-home').disabled, false);
+});
+
+test('Remote navigation works without video and narrow screens require an explicit preview', () => {
+  const { context, elements } = remoteHarness();
+  const arrow = elements.get('key-up');
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
@@ -1505,6 +1602,7 @@ test('center selection is larger and textless, navigation icons are centered and
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
   assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
+  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(4,/);
   assert.match(
     css,
     /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
@@ -1719,32 +1817,51 @@ test('unpair failures remain visible inside the dialog and allow retry', async (
 
 function whatsNewHarness(lang = 'en') {
   const { context, calls, elements, documentListeners } = pairingDialogHarness();
-  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
+  const replayHint =
+    'You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”.';
   const guide = {
-    version: '3.25.0',
+    version: '3.26.0',
     finishTitle: 'Finish What’s New?',
     replayHint,
+    replayLines: [
+      {
+        before: 'You can revisit this guide in ',
+        label: 'Settings › System › What’s new',
+        after: '.',
+      },
+      {
+        before: 'To stop seeing guides, turn off “',
+        label: 'Show What’s new updates',
+        after: '”.',
+      },
+    ],
     slides: [
       {
-        title: 'Recent apps',
-        body: 'Switch apps',
-        note: 'Setup required',
+        title: 'Revised App Switcher',
+        body: 'Thanks to everyone who shared feedback in GitHub issues! Choose how the cards move and whether to show the time and date.',
+        note: 'Settings › General › App Switcher',
         image: 'api/whats-new/0',
       },
       {
-        title: 'Mapping',
-        body: 'Back up',
-        note: 'Restart',
-        credit: 'Thanks to Afonso Jorge Ramos for the underlying API.',
-        image: null,
+        title: 'Quick Settings',
+        body: 'Press Down in the App Switcher to switch inputs, adjust brightness or change picture and sound modes.',
+        note: null,
+        credit: 'Inspired by webOS Quick Menu.',
+        image: 'api/whats-new/1',
       },
       {
-        title: 'Setup',
-        body: 'Select “Open App Switcher with” and e.g. choose “Back (Long press)”.',
+        title: 'Advanced settings',
+        body: 'Press Down past “Screen off” to open Advanced. Fine-tune the picture, adjust gaming settings or check the video signal.',
         note: null,
-        image: null,
+        image: 'api/whats-new/2',
       },
-      { title: 'Thanks', body: null, note: replayHint, image: 'api/whats-new/3' },
+      {
+        title: 'Weather Forecast',
+        body: 'See temperature, sunshine and precipitation in two-hour steps, plus daily highs and lows.\n\nCompact (2 × 2): 12 hours, 3 days\nWide (4 × 2): 24 hours, 6 days',
+        note: 'Settings › Widgets › Add widget › Weather Forecast',
+        image: 'api/whats-new/3',
+      },
+      { title: 'Thanks for using Luma.', body: null, note: replayHint, image: 'api/whats-new/4' },
     ],
   };
   Object.assign(context.state.labels, {
@@ -1798,7 +1915,7 @@ function whatsNewHarness(lang = 'en') {
       poll = callback;
     },
     async call(route, body) {
-      if (body !== undefined) return call(route, body);
+      if (body !== undefined) return { ...context.state, ...(await call(route, body)) };
       calls.push({ route });
       return route === 'api/settings' ? { ...context.state } : guide;
     },
@@ -1833,8 +1950,8 @@ test('System can mute update notifications independently of What’s new', async
   assert.equal(calls[0].settings.show_whats_new, true);
 });
 
-test('System shows updates, then replay and its switch before the mobile tip', async () => {
-  const { section, rows, calls, context } = whatsNewHarness();
+test('System keeps manual replay available after opting out of automatic guides', async () => {
+  const { section, rows, calls, context, dialog, guide } = whatsNewHarness();
   assert.equal(section.children[0].children[0].children[0].className, 'row stacked update-card');
   const [replay, automatic] = rows();
   assert.equal(replay.textContent, 'What’s new');
@@ -1852,9 +1969,27 @@ test('System shows updates, then replay and its switch before the mobile tip', a
   assert.equal(calls[0].settings.show_whats_new, false);
   assert.equal(rows()[1].querySelector('input').checked, false);
   assert.equal(rows()[0].textContent, 'What’s new');
+  await rows()[0].listeners.click();
+  const [, content, actions] = dialog().children;
+  for (const slide of guide.slides) {
+    assert.equal(content.children[0].textContent, slide.title);
+    actions.children[1].listeners.click();
+  }
+  assert.equal(dialog(), undefined);
+  assert.equal(context.state.settings.show_whats_new, false);
+  assert.deepEqual(calls.slice(1), [{ route: 'api/whats-new' }]);
 });
 
-test('replay survives a System poll, reads one guide and returns focus to the new trigger', async () => {
+function checkReplayNote(note, guide) {
+  assert.equal(note.className, 'muted');
+  assert.deepEqual(
+    note.children.filter((child) => child.tagName === 'STRONG').map((child) => child.textContent),
+    guide.replayLines.map((line) => line.label),
+  );
+  assert.equal(note.children.map((child) => child.textContent ?? child).join(''), guide.replayHint);
+}
+
+test('five-page replay survives a System poll and returns focus to the new trigger', async () => {
   const { context, calls, rows, dialog, guide, poll } = whatsNewHarness();
   const trigger = rows()[0];
   await trigger.listeners.click();
@@ -1862,34 +1997,46 @@ test('replay survives a System poll, reads one guide and returns focus to the ne
   const [previous, next] = actions.children;
   assert.equal(dialog().attributes['aria-label'], 'What’s new');
   assert.equal(content.attributes['aria-live'], 'polite');
-  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
-  assert.equal(content.children.at(-1).src, 'http://luma.test/api/whats-new/0');
-  assert.equal(previous.hidden, true);
+  assert.equal(previous.textContent, 'Previous');
   assert.equal(context.document.activeElement, next);
+  function checkPage(index) {
+    const slide = guide.slides[index];
+    const last = index === 4;
+    assert.equal(
+      header.children[0].textContent,
+      index === 0 ? `What’s new · ${guide.version}` : `${index + 1} / 5`,
+    );
+    assert.equal(previous.hidden, index === 0);
+    assert.equal(next.textContent, last ? 'Finish' : 'Next');
+    assert.deepEqual(
+      content.children.slice(0, last ? -2 : -1).map((child) => child.textContent),
+      [slide.title, slide.body, !last && slide.note, slide.credit].filter(Boolean),
+    );
+    if (slide.note && !last) assert.equal(content.children.at(-2).className, 'whats-new-path');
+    if (slide.credit) assert.equal(content.children.at(-2).className, 'whats-new-credit');
+    const image = content.children.at(-1);
+    assert.equal(image.src, `http://luma.test/api/whats-new/${index}`);
+    assert.equal(image.alt, '');
+    assert.deepEqual([image.width, image.height], last ? [268, 146] : [640, 360]);
+  }
+  checkPage(0);
   next.listeners.click();
   poll();
   await new Promise(setImmediate);
   assert.notEqual(trigger, rows()[0]);
   assert.equal(dialog().open, true);
-  assert.equal(header.children[0].textContent, '2 / 4');
-  assert.deepEqual(
-    content.children.map((child) => child.textContent),
-    ['Mapping', 'Back up', 'Restart', guide.slides[1].credit],
-  );
-  assert.equal(content.children.at(-1).className, 'whats-new-credit');
+  checkPage(1);
   previous.listeners.click();
-  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
+  checkPage(0);
+  for (let page = 1; page < 5; page++) {
+    next.listeners.click();
+    checkPage(page);
+  }
+  checkReplayNote(content.children[1], guide);
+  previous.listeners.click();
+  checkPage(3);
   next.listeners.click();
-  next.listeners.click();
-  assert.deepEqual(
-    content.children.map((child) => child.textContent),
-    ['Setup', guide.slides[2].body],
-  );
-  next.listeners.click();
-  assert.equal(content.children.length, 3);
-  assert.equal(content.children[1].textContent, guide.replayHint);
-  assert.equal(content.children[2].src, 'http://luma.test/api/whats-new/3');
-  assert.equal(next.textContent, 'Finish');
+  checkPage(4);
   next.listeners.click();
   assert.equal(dialog(), undefined);
   assert.equal(context.document.activeElement, rows()[0]);
@@ -1924,12 +2071,12 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     assert.equal(exit.textContent, '×');
     assert.equal(exit.attributes['aria-label'], 'Close');
     assert.equal(header.children[0].dir, 'ltr', 'progress keeps the current page before the total');
-    const mapping = content.children[0];
-    assert.equal(mapping.textContent, 'Mapping');
+    const quick = content.children[0];
+    assert.equal(quick.textContent, 'Quick Settings');
     back();
     assert.equal(question.hidden, false);
     assert.equal(question.children[0].textContent, guide.finishTitle);
-    assert.equal(question.children[1].textContent, guide.replayHint);
+    checkReplayNote(question.children[1], guide);
     assert.equal(content.hidden && actions.hidden, true);
     assert.equal(cancel.textContent, 'Cancel');
     assert.equal(context.document.activeElement, cancel);
@@ -1937,10 +2084,10 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     back();
     assert.equal(question.hidden, true);
     assert.equal(content.hidden, false);
-    assert.equal(content.children[0], mapping, 'resume the same slide, without a reload');
+    assert.equal(content.children[0], quick, 'resume the same slide, without a reload');
     key(lang === 'he' ? 'ArrowRight' : 'ArrowLeft');
     assert.equal(header.children[0].dir, lang === 'he' ? 'rtl' : 'ltr');
-    assert.equal(content.children[0].textContent, 'Recent apps');
+    assert.equal(content.children[0].textContent, 'Revised App Switcher');
     assert.equal(exit.textContent, context.state.labels.whatsNewExit);
     exit.listeners.click();
     assert.equal(context.document.activeElement, cancel);
@@ -2160,6 +2307,7 @@ test('remote button labels cover all TV languages', async () => {
   for (const key of [
     'remoteShortcut',
     'remoteSwitcher',
+    'appSwitcher',
     'remoteShortcutHelp',
     'pleaseWait',
     'mapperSearch',

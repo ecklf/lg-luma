@@ -581,8 +581,8 @@ select {
 }
 .remote-side {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: min(10px, 2.5%);
   width: 100%;
 }
 .remote-side .pill-button {
@@ -2076,6 +2076,12 @@ select {
 }
 .whats-new-slide p {
   margin: 14px 0 0;
+  white-space: pre-line;
+}
+.whats-new-slide strong,
+.whats-new-path {
+  color: var(--ink);
+  font-weight: 700;
 }
 .whats-new-slide img {
   display: block;

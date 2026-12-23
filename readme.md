@@ -2,7 +2,7 @@
 
 A native launcher for rooted LG webOS TVs, inspired by Apple TV.
 
-https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
+https://github.com/user-attachments/assets/14fb7450-6e4e-47b5-85c6-0abd6897498d
 
 <details>
 <summary>Screenshots</summary>
@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
     opens as a native overlay.
 - **Home screen**
   - Upload your photos and choose a rotation interval from 1 minute to 24 hours in **Settings → Background → Rotation**. Rotation is off by default. When enabled, it also advances once when Luma starts.
-  - Use built-in weather, stock and crypto widgets, add a [six-day forecast](WIDGETS.md#weather-forecast) from a paired device or build your own with the [Lua Widget SDK](WIDGETS.md).
+  - Use built-in Weather, [Weather Forecast](WIDGETS.md#weather-forecast), stock and crypto widgets, or build your own with the [Lua Widget SDK](WIDGETS.md).
 - **Remote and automation**
   - [Remap remote buttons](#remap-buttons) by app and assign actions to single, double or long presses.
   - Trigger webhooks from Home with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
@@ -45,8 +45,11 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
     to use it as a TV remote with a live preview.
   - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
 
-Luma is available in **19 languages**. Find the **in-app updater** under **Settings → System**.
+Luma is available in **20 languages**. Find the **in-app updater** under **Settings → System**.
 Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
+
+Replay the latest feature guide under **Settings → System → What’s new** on the TV or a paired
+device. Turn off **Show What’s new updates** in the same menu to skip future guides at startup.
 
 ## Compatibility
 
@@ -175,7 +178,7 @@ IP address on port **22** as **root**, and install the IPK.
 On your computer, replace `TV_IP` with your TV's IP address and adjust the IPK path if needed:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.26.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.27.0_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -400,26 +403,20 @@ script and clears the Luma shortcut unless there's a conflict. Other mappings st
 
 ### App Switcher
 
-The App Switcher shows recent apps and inputs over the app you’re using.
+After a fresh [mapper setup](#remap-buttons), hold **Back** for more than a second to open the
+App Switcher. Existing shortcuts stay unchanged. To change or disable yours, go to
+**Settings → Remote → Open App Switcher with**.
 
-- **New mapper setup:** [Set up the mapper](#remap-buttons), then hold **Back** for more than a second.
-- **Existing mappings:** Luma keeps your shortcuts. Open **Settings → Remote → Open App Switcher with**
-  and choose **Back (Long press)** or another shortcut. Choose **Off** to disable it.
+On a [paired device](#device-pairing-web-access) with **Full Control** connected, tap the
+**App Switcher** button between **Home** and **Options** on the web remote. It works without
+a button mapping or live preview.
 
-Use **Left** and **Right** to browse recent apps and **OK** to open one. Press **Down** to
-switch to inputs. Each card shows the device, port and connection status. Press **Up** or
-**Back** to return to the same app card. On the apps row, **Up** removes the selected app from
-history and **Back** dismisses the overlay.
-
-The switcher opens on the first recent app. In **Settings → General → App Switcher** on the TV
-or a paired device, choose **Animation** to set how recent apps move: **tvOS** (default),
-**Wings** or **Cover Flow**. Inputs always use the flat tvOS layout.
-
-By default, cards center across the screen. Turn on **Show time and date** to keep a clock on
-the right of both rows without changing the Home clock.
-
-To try the animations without changing your default, press **Red**, **Green** or **Yellow**
-(or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.
+- **Switch apps:** Browse with **Left**, **Right** or the wheel. Press **OK** to open an app,
+  **Up** to remove it from history or **Back** to close the switcher.
+- **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).
+  From **Screen off**, press **Down** to open [Advanced](docs/integrated-switcher.md#advanced-settings).
+- **Customize the switcher:** In **Settings → General → App Switcher**, choose an animation
+  or turn on **Show time and date**.
 
 ### Device Pairing (web access)
 
@@ -516,7 +513,7 @@ pnpm run package
 ```
 
 Run `pnpm sdk` once per checkout. Set `WEBOS_NDK` only to use a different SDK. The build
-writes `com.ecklf.luma_3.26.0_arm.ipk`, checksums and the Homebrew feed to `dist/`.
+writes `com.ecklf.luma_3.27.0_arm.ipk`, checksums and the Homebrew feed to `dist/`.
 
 See the [development guide](development.md) for controls, tests, rendering and
 [TV startup diagnostics](development.md#tv-startup-diagnostics). The

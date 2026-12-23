@@ -1,11 +1,12 @@
 use super::Dock;
 use crate::{
     renderer::{Color, Draw, TextStyle},
-    state::Rect,
+    state::{HOME_TILE_HEIGHT, HOME_TILE_WIDTH, Rect},
     view::{self, Assets, Scene},
 };
 
 mod inputs;
+mod quick;
 #[path = "styles.rs"]
 mod styles;
 pub(super) use styles::Style;
@@ -13,13 +14,18 @@ pub(super) use styles::Style;
 mod tests;
 
 const WHITE: Color = [1.; 4];
-const SCALE: f32 = 1.26;
-const MID: f32 = 1080. - 159.;
+// Stack spacing and perspective are authored for a 298px-wide front card.
 const FRONT: f32 = 298.;
+const SCALE: f32 = HOME_TILE_WIDTH / FRONT;
+const FRONT_HALF_HEIGHT: f32 = HOME_TILE_HEIGHT / 2.;
+const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
-// Reserve a fixed area only when the clock is visible, so its text never moves the cards.
+// Keep the bottom of the focus ring 50px above the screen edge in every style.
+const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
+// Reserve equal space on both sides so the clock never shifts the row off center.
 const STRIP_MARGIN: f32 = 58.;
-const CLOCK_STRIP_END: f32 = 1610.;
+const CLOCK_MARGIN: f32 = 310.;
+const CLOCK_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
 const GUTTER: f32 = 23.;
 const CLOCK_SCALE: f32 = 1.13;
@@ -97,12 +103,12 @@ fn icon(assets: &Assets, name: &str, r: Rect, tint: Color) -> Draw {
     )
 }
 
-fn line(label: String, style: TextStyle, x: f32, cy: f32, width: f32, alpha: f32) -> Draw {
+fn line(label: String, style: TextStyle, x: f32, cy: f32, width: f32, color: Color) -> Draw {
     Draw::Text(
         label,
         Rect::new(x, cy - 0.6 * style.size, width, 1.2 * style.size),
         style,
-        [1., 1., 1., alpha],
+        color,
         false,
     )
 }
@@ -112,38 +118,29 @@ impl Dock<'_> {
         MID + 70. * SCALE * (1. - self.reveal)
     }
 
-    // Only the incoming row moves. The backdrop and both clock lines stay put.
-    fn row_delta(&self) -> f32 {
-        if self.inputs().is_some() {
-            1. - self.row_progress
-        } else {
-            -self.row_progress
-        }
-    }
-
-    fn row_mid(&self) -> f32 {
-        self.shelf_mid() + 20. * SCALE * self.row_delta()
+    fn card_top(&self) -> f32 {
+        self.shelf_mid() - FRONT_HALF_HEIGHT - RING
     }
 
     fn strip(&self) -> Rect {
-        let right = if self.prefs.switcher_clock {
-            CLOCK_STRIP_END
+        let margin = if self.settings.clock {
+            CLOCK_MARGIN
         } else {
-            1920. - STRIP_MARGIN
+            STRIP_MARGIN
         };
-        Rect::new(STRIP_MARGIN, 0., right - STRIP_MARGIN, 1080.)
+        Rect::new(margin, 0., 1920. - 2. * margin, 1080.)
     }
 
     fn covers(&self) -> Vec<Cover> {
-        let row = self.row();
+        let row = &self.recents;
         let strip = self.strip();
-        let count = self.inputs().map_or(self.apps.len(), <[_]>::len);
-        let style = self.active_style();
+        let count = self.apps.len();
+        let style = self.style;
         let shift = self.dismissal.map_or(0., close_gap);
         let last = count.saturating_sub(1) as f32;
         let anchor = style.anchor(strip, row.position, last - shift);
-        let mid = self.row_mid();
-        // Even the tightest pitch is 125px. Bound work by the viewport, not
+        let mid = self.shelf_mid();
+        // Even the tightest pitch is over 110px. Bound work by the viewport, not
         // history length, including a spare slot for the closing animation.
         let center = row.position as usize;
         let mut cards = Vec::with_capacity(16);
@@ -174,6 +171,12 @@ impl Dock<'_> {
     }
 
     pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        if let Some(picker) = &self.picker {
+            if self.menu.panel.is_some() || self.menu.choice.is_some() {
+                return None;
+            }
+            return picker.hit(self.input_panel(picker), x, y);
+        }
         if !self.strip().contains(x, y) {
             return None;
         }
@@ -186,8 +189,8 @@ impl Dock<'_> {
 
     fn paint_card(&self, scene: &mut Scene, assets: &Assets, card: &Cover) {
         let r = card.rect;
-        let selected = card.index == self.row().selected;
-        let radius = 20. * r.w / FRONT;
+        let selected = card.index == self.recents.selected;
+        let radius = view::APP_CARD_RADIUS * (r.w / HOME_TILE_WIDTH);
         if card.tilt != 0. {
             let (x, y) = r.center();
             scene.draw.push(Draw::Perspective([x, y, card.tilt]));
@@ -198,20 +201,15 @@ impl Dock<'_> {
             22.,
             [0., 0., 0., 0.55],
         ));
-        let dot = if let Some(inputs) = self.inputs() {
-            Some(self.input_face(&mut scene.draw, assets, &inputs[card.index], card, radius))
-        } else {
-            view::app_face_inset(
-                scene,
-                assets,
-                &self.apps[card.index],
-                r,
-                self.prefs.language,
-                radius,
-                card.exposed(),
-            );
-            None
-        };
+        view::app_face_inset(
+            scene,
+            assets,
+            &self.apps[card.index],
+            r,
+            self.prefs.language,
+            radius,
+            card.exposed(),
+        );
         if !selected {
             if card.depth > 0. {
                 scene.draw.push(Draw::Shape(
@@ -226,7 +224,7 @@ impl Dock<'_> {
                 .push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.2]));
         }
         let ring = if selected {
-            1.
+            1. - self.picker_progress
         } else if let Some(t) = self.dismissal
             && self.successor() == Some(card.index)
         {
@@ -241,10 +239,6 @@ impl Dock<'_> {
                 3.,
                 [1., 1., 1., ring],
             ));
-        }
-        // Status colours must survive depth shading, including on the rear cards.
-        if let Some(dot) = dot {
-            scene.draw.push(dot);
         }
         if card.tilt != 0. {
             scene.draw.push(Draw::Perspective([0.; 3]));
@@ -273,21 +267,23 @@ impl Dock<'_> {
                 scene.fade(start, opacity, 1.);
             }
         }
-        if !self.row().status.is_empty() {
+        if !self.recents.status.is_empty() {
             let width = strip.w - 2. * GUTTER;
             let (label, style) = assets.fit_line(
-                self.row().status,
-                TextStyle::new(25. * SCALE).weight(500).tracking(-0.02),
+                self.recents.status,
+                TextStyle::new(25. * STATUS_SCALE)
+                    .weight(500)
+                    .tracking(-0.02),
                 width,
-                19. * SCALE,
+                19. * STATUS_SCALE,
             );
             scene.draw.push(line(
                 label,
                 style,
                 strip.x + GUTTER,
-                self.row_mid(),
+                self.shelf_mid(),
                 width,
-                0.74,
+                [1., 1., 1., 0.74],
             ));
         }
         scene.draw.push(Draw::Clip(None));
@@ -295,10 +291,46 @@ impl Dock<'_> {
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
         let mut scene = Scene::new();
-        let mid = self.shelf_mid();
+        if self.picker_progress < 1. {
+            self.paint_shelf(&mut scene, assets, clock, date);
+        }
+        if let Some(picker) = self.visible_picker()
+            && self.picker_progress > 0.
+        {
+            scene.fade(0, 1. - self.picker_progress, 1.);
+            self.paint_quick(&mut scene, assets, picker);
+        }
+        if self.reveal < 1. {
+            scene.fade(0, self.reveal, 1.);
+        }
+        scene.draw
+    }
+
+    fn paint_clock(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
+        let x = 1920. - CLOCK_INSET - CLOCK_WIDTH;
+        for (value, dy, size, weight, alpha) in
+            [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
+        {
+            let style = TextStyle::new(size * CLOCK_SCALE)
+                .weight(weight)
+                .tracking(-0.025)
+                .right();
+            let (label, style) = assets.fit_line(value, style, CLOCK_WIDTH, 18.);
+            scene.draw.push(line(
+                label,
+                style,
+                x,
+                self.shelf_mid() + dy * CLOCK_SCALE,
+                CLOCK_WIDTH,
+                [1., 1., 1., alpha],
+            ));
+        }
+    }
+
+    fn paint_shelf(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
         // Two soft falloffs keep the TV picture visible above the shelf without
         // sampling the underlying frame or introducing a horizontal seam.
-        for (height, strength) in [(410., 0.83), (374., 0.52)] {
+        for (height, strength) in [(300., 0.83), (274., 0.52)] {
             scene.draw.push(Draw::RoundedGradient(
                 Rect::new(0., 1080. - height, 1920., height),
                 0.,
@@ -306,54 +338,34 @@ impl Dock<'_> {
                 [0.022, 0.032, 0.056, strength],
             ));
         }
-        let start = scene.draw.len();
-        self.paint_row(&mut scene, assets);
-        if self.row_delta() != 0. {
-            scene.fade(start, 1. - self.row_delta().abs(), 1.);
+        self.paint_row(scene, assets);
+        if self.settings.clock {
+            self.paint_clock(scene, assets, clock, date);
         }
-        if self.prefs.switcher_clock {
-            for (value, dy, size, weight, alpha) in
-                [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
-            {
-                let (label, style) = assets.fit_line(
-                    value,
-                    TextStyle::new(size * CLOCK_SCALE)
-                        .weight(weight)
-                        .tracking(-0.025)
-                        .right(),
-                    CLOCK_WIDTH,
-                    18.,
-                );
-                scene.draw.push(line(
-                    label,
-                    style,
-                    1846. - CLOCK_WIDTH,
-                    mid + dy * CLOCK_SCALE,
-                    CLOCK_WIDTH,
-                    alpha,
-                ));
-            }
+        if self.picker.is_none()
+            && let Some(message) = self.launch_status
+        {
+            launch_message(&mut scene.draw, assets, message, self.card_top());
         }
-        if let Some(message) = self.launch_status {
-            let top = mid - FRONT * SCALE * 9. / 32. - RING;
-            launch_message(&mut scene.draw, assets, message, top);
-        }
-        if self.reveal < 1. {
-            scene.fade(0, self.reveal, 1.);
-        }
-        scene.draw
     }
 }
 
 fn launch_message(draw: &mut Vec<Draw>, assets: &Assets, message: &str, top: f32) {
     let (label, style) = assets.fit_line(
         message,
-        TextStyle::new(24. * SCALE).weight(550).tracking(-0.02),
-        720. * SCALE,
-        19. * SCALE,
+        TextStyle::new(24. * STATUS_SCALE)
+            .weight(550)
+            .tracking(-0.02),
+        720. * STATUS_SCALE,
+        19. * STATUS_SCALE,
     );
-    let width = (assets.width(&label, style).ceil() + 56. * SCALE).max(260. * SCALE);
-    let r = Rect::new(960. - width / 2., top - 80. * SCALE, width, 58. * SCALE);
+    let width = (assets.width(&label, style).ceil() + 56. * STATUS_SCALE).max(260. * STATUS_SCALE);
+    let r = Rect::new(
+        960. - width / 2.,
+        top - 80. * STATUS_SCALE,
+        width,
+        58. * STATUS_SCALE,
+    );
     let radius = r.h / 2.;
     draw.push(Draw::Shadow(
         Rect::new(r.x, r.y + 10., r.w, r.h),
@@ -368,5 +380,11 @@ fn launch_message(draw: &mut Vec<Draw>, assets: &Assets, message: &str, top: f32
         [0.075, 0.085, 0.11, 0.98],
     ));
     draw.push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.18]));
-    draw.push(Draw::Text(label, r.inset(14. * SCALE), style, WHITE, true));
+    draw.push(Draw::Text(
+        label,
+        r.inset(14. * STATUS_SCALE),
+        style,
+        WHITE,
+        true,
+    ));
 }

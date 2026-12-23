@@ -326,6 +326,7 @@ function showRemote() {
   for (const [id, label] of [
     ['key-back', strings.back],
     ['key-home', strings.home],
+    ['key-switcher', state?.labels.appSwitcher],
     ['key-menu', strings.options],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
@@ -345,7 +346,7 @@ function showRemote() {
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
   for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
-    button.disabled = !state;
+    button.disabled = button.dataset.key === 'switcher' ? !whole : !state;
   for (const [key, label] of Object.entries({
     up: strings.up,
     down: strings.down,
@@ -1363,6 +1364,15 @@ async function replayWhatsNew() {
     if (!dialog.open) return;
     if (!guide?.slides?.length) throw new Error(strings.offline);
     const { slides, version } = guide;
+    function replayNote() {
+      if (!guide.replayLines) return create('p', 'muted', guide.replayHint);
+      const note = create('p', 'muted');
+      guide.replayLines.forEach(({ before, label, after }, index) => {
+        if (index) note.append('\n');
+        note.append(before, create('strong', '', label), after);
+      });
+      return note;
+    }
     const actions = create('div', 'pairing-info-actions');
     const previous = create('button', 'pill-button', l.whatsNewPrevious);
     const next = create('button', 'pill-button strong');
@@ -1384,7 +1394,7 @@ async function replayWhatsNew() {
       if (page === 0) close.prepend(element('key-back').querySelector('svg').cloneNode(true));
       const parts = [create('h2', '', slide.title)];
       if (slide.body) parts.push(create('p', '', slide.body));
-      if (slide.note) parts.push(create('p', 'muted', slide.note));
+      if (slide.note) parts.push(last ? replayNote() : create('p', 'whats-new-path', slide.note));
       if (slide.credit) parts.push(create('p', 'whats-new-credit', slide.credit));
       if (slide.image) {
         const url = new URL(slide.image, location.href);
@@ -1427,7 +1437,7 @@ async function replayWhatsNew() {
     // an explicit Finish or loss of pairing still closes the dialog directly.
     const question = create('div', 'whats-new-slide');
     question.hidden = true;
-    const hint = create('p', 'muted', guide.replayHint);
+    const hint = replayNote();
     hint.id = 'whats-new-replay-hint';
     const choices = create('div', 'pairing-info-actions');
     const cancel = create('button', 'pill-button strong', l.cancel);
@@ -2400,7 +2410,13 @@ function widgetName(entry) {
   if (entry.lua) return entry.lua.name;
   const l = state.labels;
   const kind = widgetKind(entry.widget);
-  const name = { greeting: l.greeting, crypto: l.crypto, stocks: l.stocks }[kind] ?? l.weather;
+  const name =
+    {
+      greeting: l.greeting,
+      weather_forecast: l.weatherForecast,
+      crypto: l.crypto,
+      stocks: l.stocks,
+    }[kind] ?? l.weather;
   // The next available widget (e.g. Weather 2 in the Add picker) does not count yet.
   const more = state.widgets.some(
     (other) =>
@@ -2827,7 +2843,7 @@ function luaEditor() {
   };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, code, copy = false) => {
+    const open = async (revision, code, copy = null) => {
       const examples = await call('api/lua', { action: 'examples' });
       const saved = revision ? await call('api/lua', { action: 'read', revision }) : null;
       const source = saved?.source ?? {
@@ -2837,7 +2853,8 @@ function luaEditor() {
         lan: false,
       };
       if (!state) return;
-      luaDraft = { revision, examples, source, sample: '', copy, manifest: saved?.manifest };
+      const sample = copy === 'weather_forecast' ? JSON.stringify(examples.timelineSample) : '';
+      luaDraft = { revision, examples, source, sample, copy, manifest: saved?.manifest };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
@@ -2851,7 +2868,8 @@ function luaEditor() {
           entry.present ||
           entry.weather ||
           entry.market ||
-          entry.widget === 'greeting'),
+          entry.widget === 'greeting' ||
+          entry.widget === 'weather_forecast'),
     );
     const addPicker = (entries, label, customize) => {
       if (!entries.length) return;
@@ -2867,7 +2885,7 @@ function luaEditor() {
         try {
           const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
           const { code } = await call('api/lua', { action: 'export', ...target });
-          if (customize) await open(null, code, true);
+          if (customize) await open(null, code, entry.widget);
           else downloadLua(widgetName(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
@@ -2936,7 +2954,6 @@ function luaEditor() {
   if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
-      ['timeline', `${l.weatherForecast} · 4×2 / 2×2`, JSON.stringify(examples.timelineSample)],
       [
         'outlook',
         `${l.weather} · 1×1 / 2×1 / 2×2`,
@@ -3175,7 +3192,22 @@ function luaEditor() {
   return box;
 }
 
-// Below the grid: every crypto and stocks widget, and weather widgets after the first.
+// Below the grid: the forecast shares Weather's city, temperature unit and icons.
+function forecastSize() {
+  const entry = state.widgets.find((item) => item.widget === 'weather_forecast');
+  if (!entry) return [];
+  const label = `${state.labels.weatherForecast} · ${state.labels.widgetSize}`;
+  return [
+    choiceControl(
+      label,
+      'weather_forecast_small',
+      state.choices.weather_forecast_small,
+      entry.width === 2,
+      (small) => changeWidgets({ action: 'weather_forecast', small }),
+    ),
+  ];
+}
+
 function widgetCards() {
   return state.widgets
     .filter((entry) => (entry.weather && entry.number > 1) || entry.market)
@@ -3397,12 +3429,7 @@ function sections() {
   return {
     general: () => [
       group(l.clock, choiceRow('hour_24', l.clockFormat), choiceRow('show_seconds', l.timeFormat)),
-      group(
-        null,
-        choiceRow('language', l.language),
-        toggleRow('reduced_motion', l.reducedMotion),
-        toggleRow('ui_sounds', l.uiSounds),
-      ),
+      group(null, choiceRow('language', l.language), toggleRow('ui_sounds', l.uiSounds)),
       group(
         l.appDrawer,
         choiceRow('app_drawer_style', l.drawerStyle),
@@ -3415,6 +3442,7 @@ function sections() {
         choiceRow('switcher_style', l.switcherAnimation),
         toggleRow('switcher_clock', l.switcherClock),
       ),
+      group(null, toggleRow('reduced_motion', l.reducedMotion)),
     ],
     controlCenter: controlCenterSection,
     apps: appsSection,
@@ -3438,6 +3466,7 @@ function sections() {
         choiceRow('temperature_unit', l.temperature),
         choiceRow('weather_style', l.weatherStyle),
         choiceRow('weather_small', l.widgetSize),
+        ...forecastSize(),
         toggleRow('weather_show_location', l.weatherShowLocation),
         toggleRow('weather_show_icon', l.weatherShowIcon),
         ...(state.settings.weather_show_icon

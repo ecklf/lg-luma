@@ -310,6 +310,10 @@ pub enum WidgetChange {
         widget: HomeWidget,
     },
     Reset,
+    /// The forecast has its own footprint, but uses the first Weather widget's data.
+    WeatherForecast {
+        small: bool,
+    },
     /// Any weather widget's own settings (the place has its own request).
     Weather {
         widget: HomeWidget,
@@ -364,7 +368,7 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("home", "webHomeKey"),
 ];
 
-pub fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
+fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
     format!("{} ({})", language.t(button), language.t(press))
 }
 
@@ -660,6 +664,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         .iter()
         .map(|(name, key)| ((*name).to_owned(), serde_json::json!(t(key))))
         .collect();
+    let weather_sizes = |widget: HomeWidget| {
+        [false, true].map(|small| choice(small, widget.weather_size_label(small)))
+    };
     let choices = serde_json::json!({
         "hour_24": crate::model::CLOCK_FORMATS.map(|(value, key)| choice(value, t(key))),
         "show_seconds": [choice(false, "HH:MM"), choice(true, "HH:MM:SS")],
@@ -696,7 +703,8 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
         "switcher_style": SwitcherStyle::ALL.map(|style| choice(style, t(style.label_key()))),
-        "weather_small": [choice(false, "2 × 2"), choice(true, "1 × 1")],
+        "weather_small": weather_sizes(HomeWidget::Weather),
+        "weather_forecast_small": weather_sizes(HomeWidget::WeatherForecast),
         "weather_icons": WeatherIconStyle::ALL
             .iter()
             .map(|item| choice(item, item.label()))

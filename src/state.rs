@@ -63,6 +63,7 @@ pub const HOME_STRIP_LEFT: f32 = 84.;
 // Six favourites in full inside the glass card, which keeps 24 px around them.
 pub const HOME_STRIP_RIGHT: f32 = 1836.;
 pub const HOME_TILE_WIDTH: f32 = 270.;
+pub const HOME_TILE_HEIGHT: f32 = 154.4;
 pub const HOME_TILE_PITCH: f32 = 296.4;
 pub const HOME_DOCK_SLOTS: usize = 6;
 pub const HOME_DOCK_PADDING: f32 = 24.;
@@ -1046,7 +1047,7 @@ impl State {
 
     pub fn drawer_grid_top(&self) -> f32 {
         // Pinned artwork height, glass inset, then the matching outer list padding.
-        164.8 + 154.4 + 24. + DRAWER_PADDING
+        164.8 + HOME_TILE_HEIGHT + HOME_DOCK_PADDING + DRAWER_PADDING
     }
 
     pub fn app_settings_viewport(&self) -> Rect {
@@ -2010,7 +2011,11 @@ impl State {
                 Target::WeatherStyle
             }
             Some(Subpage::WeatherIcons) => {
-                self.subpage = Some(Subpage::WeatherStyle);
+                self.subpage = Some(if self.active_weather == HomeWidget::WeatherForecast {
+                    Subpage::Weather
+                } else {
+                    Subpage::WeatherStyle
+                });
                 Target::WeatherIcons
             }
             Some(Subpage::Attributions) => Target::Attributions,
@@ -2609,6 +2614,15 @@ impl State {
                     Target::GreetingName,
                     Target::GreetingNameReset,
                 ]),
+                Some(Subpage::Weather) if self.active_weather == HomeWidget::WeatherForecast => {
+                    Some(&[
+                        Target::WeatherLocation,
+                        Target::WeatherTemperature,
+                        Target::WeatherShowIcon,
+                        Target::WeatherIcons,
+                        Target::WeatherSize,
+                    ])
+                }
                 Some(Subpage::Weather) => Some(&[
                     Target::WeatherLocation,
                     Target::WeatherTemperature,
@@ -3960,6 +3974,16 @@ impl State {
         vec![Effect::Save]
     }
 
+    fn widget_layout_changed(&mut self, widget: HomeWidget) {
+        // Weather Forecast and installed copies can still need this location.
+        // The service itself handles changes to extended-data subscriptions.
+        if widget.kind() == HomeWidget::Weather
+            && !crate::widgets::subscribed(&self.preferences, widget)
+        {
+            self.widget_weather_mut(widget).invalidate_forecast();
+        }
+    }
+
     /// A Home widget layout change from a paired phone or computer, with the TV's placement rules:
     /// nothing overlaps or leaves the 6×4 grid, and removing keeps a widget's configuration.
     pub fn apply_web_widget(&mut self, change: crate::web_settings::WidgetChange) -> Vec<Effect> {
@@ -3971,6 +3995,7 @@ impl State {
             | WidgetChange::Remove { widget }
             | WidgetChange::Weather { widget, .. }
             | WidgetChange::Market { widget, .. } => Some(*widget),
+            WidgetChange::WeatherForecast { .. } => Some(HomeWidget::WeatherForecast),
             WidgetChange::Reset => None,
         };
         let changed = match change {
@@ -4015,6 +4040,14 @@ impl State {
                 present
             }
             WidgetChange::Reset => self.preferences.reset_widgets(),
+            WidgetChange::WeatherForecast { small } => {
+                let before = self.preferences.weather_forecast_small;
+                if small != before {
+                    self.preferences
+                        .toggle_weather_widget_size(HomeWidget::WeatherForecast);
+                }
+                self.preferences.weather_forecast_small != before
+            }
             WidgetChange::Weather {
                 widget,
                 unit,
@@ -4074,19 +4107,12 @@ impl State {
         if !changed {
             return vec![];
         }
-        // Weather starts or stops fetching with its widget, as on the TV.
-        let weather: Vec<_> = match target {
-            Some(widget) if widget.kind() == HomeWidget::Weather => vec![widget],
-            Some(_) => vec![],
-            None => self
-                .preferences
-                .widgets()
-                .into_iter()
-                .filter(|widget| widget.kind() == HomeWidget::Weather)
-                .collect(),
-        };
-        for widget in weather {
-            self.widget_weather_mut(widget).invalidate_forecast();
+        if let Some(widget) = target {
+            self.widget_layout_changed(widget);
+        } else {
+            for widget in self.preferences.widgets() {
+                self.widget_layout_changed(widget);
+            }
         }
         self.reconcile_focus();
         self.dirty = true;
@@ -4579,7 +4605,11 @@ impl State {
                 return vec![Effect::Save];
             }
             Target::WeatherConfigure => {
-                self.active_weather = HomeWidget::Weather;
+                self.active_weather = if self.preferences.show_weather {
+                    HomeWidget::Weather
+                } else {
+                    HomeWidget::WeatherForecast
+                };
                 self.open(2);
                 self.section = WIDGETS_SECTION;
                 self.open_location();
@@ -4805,9 +4835,7 @@ impl State {
             Target::RemoveWidget(widget) => {
                 if let Some(Overlay::WidgetOptions { cell }) = self.overlay.take() {
                     self.preferences.set_widget_present(widget, false);
-                    if widget.kind() == HomeWidget::Weather {
-                        self.widget_weather_mut(widget).invalidate_forecast();
-                    }
+                    self.widget_layout_changed(widget);
                     self.focus = Target::WidgetCell(cell);
                     self.panel_started = None;
                     return vec![Effect::Save];
@@ -4856,18 +4884,18 @@ impl State {
                 }
                 self.section = WIDGETS_SECTION;
                 self.overlay = None;
-                if widget.kind() == HomeWidget::Weather {
+                if widget.is_weather() {
                     self.active_weather = widget;
                 }
                 self.subpage = Some(match widget.kind() {
                     HomeWidget::Greeting => Subpage::Greeting,
-                    HomeWidget::Weather => Subpage::Weather,
+                    HomeWidget::Weather | HomeWidget::WeatherForecast => Subpage::Weather,
                     HomeWidget::Crypto | HomeWidget::Stocks => Subpage::Market(widget),
                     _ => unreachable!(),
                 });
                 self.focus = match widget.kind() {
                     HomeWidget::Greeting => Target::DateToggle,
-                    HomeWidget::Weather => Target::WeatherLocation,
+                    HomeWidget::Weather | HomeWidget::WeatherForecast => Target::WeatherLocation,
                     HomeWidget::Crypto | HomeWidget::Stocks => Target::MarketSymbol(widget),
                     _ => unreachable!(),
                 };
@@ -5211,8 +5239,8 @@ impl State {
                         let added = !self.preferences.has_widget(widget);
                         let changed = self.preferences.place_widget(widget, position);
                         self.preferences.set_widget_present(widget, true);
-                        if added && widget.kind() == HomeWidget::Weather {
-                            self.widget_weather_mut(widget).invalidate_forecast();
+                        if added {
+                            self.widget_layout_changed(widget);
                         }
                         self.close_subpage();
                         return if changed || added {

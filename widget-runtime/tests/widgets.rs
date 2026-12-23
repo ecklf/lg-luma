@@ -36,6 +36,31 @@ fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
 }
 
 #[test]
+fn weather_timeline_uses_turkish_weekdays_in_both_sizes() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.lua"
+    ));
+    let ctx = json!({"language": "tr"});
+    let names = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+    for (width, count) in [(2, 3), (4, 6)] {
+        source.size = Some([width, 2]);
+        for start in [0, 3, 6] {
+            let days: Vec<_> = (start..start + 7)
+                .map(|day| json!({"weekday": day % 7 + 1}))
+                .collect();
+            let data = json!({"forecast": {"daily": days}});
+            let (_, lines) = source.run_with(&Value::Null, &data, &ctx).unwrap();
+            let grid = serde_json::to_value(lines.last().unwrap()).unwrap();
+            let rows = grid["layout"]["items"].as_array().unwrap();
+            assert_eq!(rows.len(), count);
+            for (index, row) in rows.iter().enumerate() {
+                assert_eq!(row["row"]["items"][0]["value"], names[(start + index) % 7]);
+            }
+        }
+    }
+}
+
+#[test]
 fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
     let mut source = widget(include_str!(
         "../../skills/luma-widget/examples/weather-timeline.lua"
@@ -78,13 +103,18 @@ fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
         assert_eq!(days[0]["row"]["items"][2]["value"], "46°");
         assert_eq!(days[0]["row"]["items"][3]["value"], "66°");
     }
-    for data in [
-        json!({}),
-        json!({"location":"A","loading":true}),
-        json!({"temperature":5,"failed":true}),
+    for (data, status) in [
+        (json!({}), "setWeatherLocation"),
+        (json!({"location":"A","loading":true}), "loadingWeather"),
+        (json!({"location":"A","failed":true}), "weatherUnavailable"),
     ] {
-        assert_eq!(source.run(&json!({}), &data).unwrap().1.len(), 1);
+        let (_, lines) = source.run(&json!({}), &data).unwrap();
+        assert!(matches!(&lines[0], Line::Row(r) if r.items[0].value == "weatherForecast"));
+        assert!(matches!(&lines[1], Line::Row(r) if r.items[0].value == status));
     }
+    let cached = json!({"temperature":5,"failed":true});
+    let (_, lines) = source.run(&json!({}), &cached).unwrap();
+    assert!(matches!(&lines[0], Line::Row(r) if r.items[1].value == "wifi-off"));
     let partial = json!({"temperature":0, "icons":"none", "location":"Private", "show_location":false,
         "forecast":{"hourly":[{"time":"2026-04-03T23:00","temperature_2m":0}, {}, {"temperature_2m":null}]}});
     let (_, lines) = source.run(&Value::Null, &partial).unwrap();

@@ -2,11 +2,24 @@
 
 - `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight SVG wallpaper:
   original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
-- `assets/whats-new/app-switcher.jpg`, `docs/switcher-inputs.jpg`, `docs/switcher-rows.jpg` and
-  `docs/switcher-animations.jpg`: native desktop App Switcher previews over the former
+- The What’s new guide uses native desktop captures in `assets/whats-new/`. `app-switcher.jpg`,
+  `quick-settings.jpg` and `advanced-settings.jpg` show Luma over a supplied ARTE screenshot,
+  dimmed and softened to distinguish the overlay. ARTE and the featured artwork belong to their
+  respective owners. `weather-forecast.jpg` shows the compact 2×2 widget rendered with
+  offline sample data from `tests/weather-timeline.mjs`.
+- The App Switcher previews in `docs/` use the former
   [Dunes wallpaper](https://images.unsplash.com/photo-1509316785289-025f5b846b35)
-  ([Unsplash License](https://unsplash.com/license)), resized to 1120×630 for the full views and
-  cropped to compare the two rows and three animation styles.
+  ([Unsplash License](https://unsplash.com/license)). The 1120×630 full views show recent apps
+  with the clock (`docs/switcher-clock.jpg`) and Quick Settings with an input selected
+  (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` shows the input list above brightness
+  in detail. `docs/switcher-quick.jpg` shows brightness selected and `docs/switcher-picture.jpg`
+  shows the picture mode choices. `docs/switcher-animations.jpg` compares the three app animations.
+  `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg`, `docs/switcher-sound.jpg`,
+  `docs/switcher-info.jpg` and `docs/switcher-calibration.jpg` show the native advanced panel
+  using desktop sample values. The panels take inspiration from
+  [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu).
+  `chevron-down.svg`, `picture.svg`, `tone.svg`, `calibration.svg`, `frame-motion.svg`
+  and `info.svg` in `assets/ui-icons/` are original Luma artwork, MIT.
   Third-party artwork and trademarks belong to their respective owners.
   `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
 - Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.
@@ -56,6 +69,18 @@ Generated `.build/assets/thumbnails/` are cropped/resized derivatives of the sam
 sources. Original sources remain in `assets/`; no artwork service is contacted on the TV.
 Generated `wallpapers/*.glass.png` files are lossless two-level filtered derivatives of
 the final wallpapers, prepared offline for Liquid Glass and covered by the same licenses.
+
+## Signal and sound marks
+
+The `assets/ui-icons/format-*.svg` sources include upstream URLs and original SHA-256 hashes.
+The switcher compiles them offline and draws the original paths with white or dark ink.
+
+- [4K](https://github.com/phosphor-icons/core/blob/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular/four-k.svg): Phosphor Icons, MIT (`assets/licenses/phosphor.txt`), viewport cropped.
+- [HDR](https://github.com/tabler/tabler-icons/blob/8274fc637765c4219ff3c33bbba3a316d6fd7a3c/icons/outline/hdr.svg): Tabler Icons by Paweł Kuna, MIT (`assets/licenses/tabler.txt`), cropped viewport and 1.5 stroke.
+- [HDR10](<https://commons.wikimedia.org/wiki/File:HDR_10_logo_(black).svg>) and [HDR10+](<https://commons.wikimedia.org/wiki/File:HDR_10_plus_logo_(black).svg>): SVGs by Premeditated, PD-textlogo.
+- [Dolby Vision](<https://commons.wikimedia.org/wiki/File:Dolby_Vision_(logo).svg>) and [Dolby Atmos](<https://commons.wikimedia.org/wiki/File:Dolby_Atmos_(logo).svg>): Dolby Laboratories, PD-textlogo.
+
+The marks identify formats or controls. Trademarks remain with their owners. No endorsement or certification is implied.
 
 ## Brand SVGs
 

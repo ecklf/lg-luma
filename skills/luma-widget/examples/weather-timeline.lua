@@ -10,6 +10,7 @@ local weekdays = {
     sv={"Mån","Tis","Ons","Tor","Fre","Lör","Sön"}, cs={"Po","Út","St","Čt","Pá","So","Ne"},
     hu={"H","K","Sze","Cs","P","Szo","V"}, bg={"Пн","Вт","Ср","Чт","Пт","Сб","Нд"},
     he={"ב׳","ג׳","ד׳","ה׳","ו׳","שבת","א׳"}, zh={"周一","周二","周三","周四","周五","周六","周日"},
+    tr={"Pzt","Sal","Çar","Per","Cum","Cmt","Paz"},
     ["zh-tw"]={"週一","週二","週三","週四","週五","週六","週日"}
 }
 local cool, warm = "#91C9FF", "#FFD285"
@@ -18,7 +19,7 @@ local function number(value) return type(value) == "number" and value or nil end
 local function fraction(value, scale) return math.min(1, math.max(0, (number(value) or 0) / scale)) end
 
 return {
-    name = "Weather forecast", sizes = {{4, 2}, {2, 2}},
+    name = "Weather Forecast", sizes = {{4, 2}, {2, 2}},
     provider = "weather", forecast = true, refresh = 900,
     render = function(ctx)
         local d, t = object(ctx.data), ctx.i18n
@@ -37,8 +38,12 @@ return {
         end
         if #hours == 0 and #days == 0 then
             if not number(d.temperature) then
-                return ui.card {ui.text(t(not d.location and "setWeatherLocation"
-                    or d.loading and "loadingWeather" or "weatherUnavailable"))}
+                local status = t(not d.location and "setWeatherLocation"
+                    or d.loading and "loadingWeather" or "weatherUnavailable")
+                return ui.card {
+                    ui.row {top=0, ui.text(t("weatherForecast"), {size=24, weight=550})},
+                    ui.row {top=44, ui.text(status, {size=22, min=16, wrap=true, color="secondary", opacity=0.78})}
+                }
             end
             -- A saved reading can arrive before the forecast intervals.
             local reading = {top=0, ui.text(degrees(d.temperature, true), {size=28})}

@@ -104,19 +104,28 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
         }
         let rows = state.builtin_cards.rows(state, widget, now, None);
         let first = out.draw.len();
+        let forecast = widget == HomeWidget::WeatherForecast;
+        if forecast {
+            out.draw.push(Draw::Clip(Some(cell)));
+        }
         paint_lines(out, assets, cell, &rows, None, None);
+        if forecast {
+            // Nested daily rows restore the card clip. Don't clip later Home content.
+            out.draw.push(Draw::Clip(None));
+        }
         // Focus and actions belong to the launcher, never to untrusted code.
-        if widget.kind() == HomeWidget::Weather {
+        if widget.is_weather() {
             let config = p.weather_settings(widget);
             if config.location.is_none() {
-                let target = if widget == HomeWidget::Weather {
+                let target = if widget == HomeWidget::Weather || (forecast && !p.show_weather) {
                     Target::WeatherConfigure
                 } else {
                     Target::ConfigureWidget(widget)
                 };
-                let small = config.small || config.style == crate::model::WeatherStyle::OneLine;
+                let whole_card =
+                    forecast || config.small || config.style == crate::model::WeatherStyle::OneLine;
                 let mut hit = cell;
-                if !small {
+                if !whole_card {
                     hit.h = if config.style == crate::model::WeatherStyle::Compact {
                         168.
                     } else {
@@ -124,7 +133,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                     };
                 }
                 if state.focus == target && !state.pointer {
-                    if small {
+                    if whole_card {
                         out.border(cell.inset(-5.), 8.6, 2., WHITE);
                     } else if let Some(Draw::Text(_, r, font, ..)) = out.draw[first..].last() {
                         let leading = font.size * (font.line_height - 1.).max(0.);

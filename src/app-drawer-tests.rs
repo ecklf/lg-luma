@@ -375,12 +375,17 @@ fn general_groups_drawer_settings_in_a_submenu() {
         .collect();
     assert_eq!(
         settings.iter().map(|(index, _)| *index).collect::<Vec<_>>(),
-        [1, 4, 11, 13, 2, crate::state::APP_SWITCHER_SETTING]
+        [1, 4, 11, 13, crate::state::APP_SWITCHER_SETTING, 2]
     );
     assert!((settings[3].1 - settings[2].1 - 84.).abs() < 0.001);
+    assert!(scene(&state).draw.iter().any(|draw| matches!(draw,
+        Draw::Text(label, ..) if label == "App Drawer")));
     state.focus = Target::Setting(13);
     state.navigate(Direction::Down);
-    assert_eq!(state.focus, Target::Setting(2));
+    assert_eq!(
+        state.focus,
+        Target::Setting(crate::state::APP_SWITCHER_SETTING)
+    );
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(13));
 }
