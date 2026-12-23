@@ -387,7 +387,7 @@ Under **Remote → Settings**, you can toggle the **Magic Remote pointer** for t
 - **Backup and restore** saves mappings on the TV. Copy
   `/var/lib/webosbrew/magic-mapper/mappings.json` over SSH for an external backup.
   Keep it private. It can contain webhook URLs and headers.
-- **Reset to defaults** clears all mappings, including Luma and App Switcher shortcuts,
+- **Reset to defaults** clears all mappings, including Luma, App Switcher and Quick Settings shortcuts,
   and turns the pointer on. The mapper stays enabled and keeps your backup.
 
 To switch to Luma, back up and uninstall the other mapper, then select **Check again**.
@@ -407,9 +407,13 @@ After a fresh [mapper setup](#remap-buttons), hold **Back** for more than a seco
 App Switcher. Existing shortcuts stay unchanged. To change or disable yours, go to
 **Settings → Remote → Open App Switcher with**.
 
+To skip the recent apps shelf, choose **Settings → Remote → Open Quick Settings with**
+on the TV or a paired device. Pick a free gesture, such as **Settings (Single press)**.
+This shortcut starts off. Choosing **Off** later removes only that shortcut.
+
 On a [paired device](#device-pairing-web-access) with **Full Control** connected, tap the
-**App Switcher** button between **Home** and **Options** on the web remote. It works without
-a button mapping or live preview.
+**App Switcher** button or the **Quick Settings** sliders beside it on the web remote.
+Both work without a button mapping or live preview.
 
 - **Switch apps:** Browse with **Left**, **Right** or the wheel. Press **OK** to open an app,
   **Up** to remove it from history or **Back** to close the switcher.

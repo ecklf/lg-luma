@@ -1369,7 +1369,8 @@ impl Preview {
                 {
                     use luma_tv_helper::shortcut_setting::switcher;
                     reply["firstSetup"] = json!(true);
-                    s["config"] = switcher::change(&s["config"], switcher::DEFAULT)
+                    s["config"] = switcher::Destination::Switcher
+                        .change(&s["config"], switcher::DEFAULT)
                         .ok_or("Invalid shortcut")?;
                     s["configDigest"] = json!(s["config"].to_string());
                 }
@@ -1393,25 +1394,27 @@ impl Preview {
                     s["settings"][key] = value.clone();
                 }
             }
-            Request::Configure(edit) if edit.get("switcher").is_some() => {
-                use luma_tv_helper::shortcut_setting::switcher;
-                let value = edit["switcher"].as_str().ok_or("Invalid shortcut")?;
-                if edit["previous"] != switcher::current(&s["config"]) {
-                    reply["stale"] = json!(true);
-                } else if let Some(next) = switcher::change(&s["config"], value) {
-                    s["config"] = next;
-                } else {
-                    reply["switcherConflict"] = json!(true);
-                }
-            }
             Request::Configure(edit) => {
-                let key = edit["key"].as_str().ok_or("Missing button")?;
-                if s["config"][key] != edit["previous"] {
-                    reply["stale"] = json!(true);
-                } else if edit["binding"].is_null() {
-                    s["config"].as_object_mut().unwrap().remove(key);
+                if let Some(dest) =
+                    luma_tv_helper::shortcut_setting::switcher::Destination::edit(edit)
+                {
+                    let value = edit[dest.field()].as_str().ok_or("Invalid shortcut")?;
+                    if edit["previous"] != dest.current(&s["config"]) {
+                        reply["stale"] = json!(true);
+                    } else if let Some(next) = dest.change(&s["config"], value) {
+                        s["config"] = next;
+                    } else {
+                        reply["switcherConflict"] = json!(true);
+                    }
                 } else {
-                    s["config"][key] = edit["binding"].clone();
+                    let key = edit["key"].as_str().ok_or("Missing button")?;
+                    if s["config"][key] != edit["previous"] {
+                        reply["stale"] = json!(true);
+                    } else if edit["binding"].is_null() {
+                        s["config"].as_object_mut().unwrap().remove(key);
+                    } else {
+                        s["config"][key] = edit["binding"].clone();
+                    }
                 }
             }
             Request::Export => self.backup = Some(s["config"].clone()),

@@ -85,7 +85,7 @@ use time::OffsetDateTime;
 
 #[derive(Default)]
 struct Options {
-    switcher: bool,
+    switcher: Option<switcher::Destination>,
     market_test_server: Option<String>,
     webos_home: bool,
     /// SAM preload launches must stay in the background until an ordinary Home launch.
@@ -115,8 +115,11 @@ impl Options {
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(platform::is_home_id)
         }) || platform::runs_as_lg_home();
-        self.switcher =
-            !self.webos_home && metadata.get("preload").is_none() && switcher::requested(metadata);
+        self.switcher = if self.webos_home || metadata.get("preload").is_some() {
+            None
+        } else {
+            switcher::requested(metadata)
+        };
         self.preload = self
             .webos_home
             .then(|| metadata.get("preload").and_then(serde_json::Value::as_str))
@@ -1001,7 +1004,8 @@ fn lifecycle_sender(
         let code = match lifecycle {
             platform::Lifecycle::Relaunch => 1,
             platform::Lifecycle::Close => 2,
-            platform::Lifecycle::Switcher => 3,
+            platform::Lifecycle::Switcher(switcher::Destination::Switcher) => 3,
+            platform::Lifecycle::Switcher(switcher::Destination::Quick) => 4,
         };
         let _ = sender.push_event(Event::User {
             timestamp: 0,
@@ -1058,7 +1062,8 @@ fn run() -> Result<(), String> {
         return Err("This desktop build cannot run on a TV. Build with --features webos.".into());
     }
     if webos {
-        if !options.webos_home && platform::redirect_to_home()? {
+        // Explicit overlays need their own surface even when Home owns the launcher.
+        if !options.webos_home && options.switcher.is_none() && platform::redirect_to_home()? {
             return Ok(());
         }
         let surface_id = if options.webos_home {
@@ -1152,13 +1157,23 @@ fn run() -> Result<(), String> {
     } else {
         storage::load(&preferences_path)?
     };
-    if options.switcher || (!webos && std::env::var("LUMA_SWITCHER").as_deref() == Ok("1")) {
+    let destination = if webos {
+        options.switcher
+    } else {
+        match std::env::var("LUMA_SWITCHER").as_deref() {
+            Ok("1") => Some(switcher::Destination::Switcher),
+            Ok("quick") => Some(switcher::Destination::Quick),
+            _ => None,
+        }
+    };
+    if let Some(destination) = destination {
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         let lifecycle = ordinary_event;
         #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
         let lifecycle = None;
         let mut settings = switcher::Settings::from(&initial_preferences);
         let session = switcher::Session {
+            destination,
             prefs: &initial_preferences,
             settings: &mut settings,
             tv_hour_24: None,
@@ -1173,6 +1188,9 @@ fn run() -> Result<(), String> {
             storage::save(&preferences_path, &initial_preferences)?;
         }
         if exit != switcher::Exit::Launcher {
+            return Ok(());
+        }
+        if webos && platform::redirect_to_home()? {
             return Ok(());
         }
     }
@@ -1725,6 +1743,8 @@ fn run() -> Result<(), String> {
                     shortcut: state.shortcut.clone(),
                     switcher: state.switcher_shortcut.clone(),
                     switcher_notice: state.switcher_notice.unwrap_or_default().into(),
+                    quick: state.quick_shortcut.clone(),
+                    quick_notice: state.quick_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
@@ -1823,9 +1843,17 @@ fn run() -> Result<(), String> {
                 }
                 // This is a Luma action, not a synthetic long press or an SSAP key.
                 // Leave subsequent commands in the bounded queue for the dock itself.
-                web_access::Event::Key("switcher") => {
-                    if whole && !state.web_private() && grant.is_some() {
-                        web_switcher = grant;
+                web_access::Event::Key(key @ ("switcher" | "quick")) => {
+                    if whole
+                        && !state.web_private()
+                        && let Some(owner) = grant
+                    {
+                        let destination = if key == "quick" {
+                            switcher::Destination::Quick
+                        } else {
+                            switcher::Destination::Switcher
+                        };
+                        web_switcher = Some((owner, destination));
                         break;
                     }
                 }
@@ -2164,26 +2192,32 @@ fn run() -> Result<(), String> {
             // Process pending window/lifecycle events before deciding which surface to use.
             // A paired request never enters SDL's event queue and retains its grant until now.
             let switcher = match input_events.front().map(|(event, _)| event) {
-                Some(Event::User { type_, code: 3, .. })
-                    if !options.webos_home && Some(*type_) == lifecycle_event =>
-                {
-                    Some(false)
-                }
+                Some(Event::User {
+                    type_,
+                    code: code @ (3 | 4),
+                    ..
+                }) if !options.webos_home && Some(*type_) == lifecycle_event => Some((
+                    false,
+                    if *code == 4 {
+                        switcher::Destination::Quick
+                    } else {
+                        switcher::Destination::Switcher
+                    },
+                )),
                 Some(Event::KeyDown {
                     keycode: Some(key @ (Keycode::F8 | Keycode::F9)),
                     repeat: false,
                     ..
-                }) if !webos && !options.webos_home => Some(*key == Keycode::F8),
-                None if running
-                    && web_switcher
-                        .take()
-                        .is_some_and(|owner| switcher::Remote::allowed(&state, &owner)) =>
-                {
-                    Some(false)
+                }) if !webos && !options.webos_home => {
+                    Some((*key == Keycode::F8, switcher::Destination::Switcher))
                 }
+                None if running => web_switcher
+                    .take()
+                    .filter(|(owner, _)| switcher::Remote::allowed(&state, owner))
+                    .map(|(_, destination)| (false, destination)),
                 _ => None,
             };
-            let (event, controller_input) = if let Some(force_window) = switcher {
+            let (event, controller_input) = if let Some((force_window, destination)) = switcher {
                 input_events.pop_front();
                 web_switcher = None;
                 press = None;
@@ -2191,6 +2225,7 @@ fn run() -> Result<(), String> {
                 pointer_motion.reset();
                 let mut settings = switcher::Settings::from(&state.preferences);
                 let session = switcher::Session {
+                    destination,
                     prefs: &state.preferences,
                     settings: &mut settings,
                     tv_hour_24: state.tv_hour_24,
@@ -2357,7 +2392,7 @@ fn run() -> Result<(), String> {
             match event {
                 Event::Quit { .. } => running = false,
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
-                    if code == 1 || (code == 3 && options.webos_home) {
+                    if code == 1 || (matches!(code, 3 | 4) && options.webos_home) {
                         press = None;
                         pending = state.return_home();
                         pointer_motion.reset();

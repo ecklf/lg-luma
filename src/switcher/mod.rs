@@ -82,16 +82,29 @@ pub enum Exit {
     Quit,
 }
 
-pub fn requested(value: &serde_json::Value) -> bool {
-    value["lumaSwitcher"] == true
-        || ["params", "parameters", "launchParams"].iter().any(|key| {
-            let nested = &value[*key];
-            nested["lumaSwitcher"] == true
-                || nested.as_str().is_some_and(|s| {
-                    serde_json::from_str::<serde_json::Value>(s)
-                        .is_ok_and(|v| v["lumaSwitcher"] == true)
-                })
-        })
+pub use luma_tv_helper::shortcut_setting::switcher::Destination;
+
+pub fn requested(value: &serde_json::Value) -> Option<Destination> {
+    let target = |v: &serde_json::Value| {
+        if v["lumaQuickSettings"] == true {
+            Some(Destination::Quick)
+        } else if v["lumaSwitcher"] == true {
+            Some(Destination::Switcher)
+        } else {
+            None
+        }
+    };
+    target(value).or_else(|| {
+        ["params", "parameters", "launchParams"]
+            .iter()
+            .find_map(|key| {
+                let nested = &value[*key];
+                match nested.as_str() {
+                    Some(s) => target(&serde_json::from_str(s).ok()?),
+                    None => target(nested),
+                }
+            })
+    })
 }
 
 #[cfg(test)]
@@ -115,20 +128,30 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
         json!({"launchParams":r#"{"lumaSwitcher":true}"#}),
     ] {
         options.apply_launch_metadata(&metadata);
-        assert!(options.switcher);
+        assert_eq!(options.switcher, Some(Destination::Switcher));
     }
+    options.apply_launch_metadata(&json!({"params":{"lumaQuickSettings":true}}));
+    assert_eq!(options.switcher, Some(Destination::Quick));
+    assert_eq!(
+        Lifecycle::from_reply(
+            &json!({"message":"relaunch","launchParams":r#"{"lumaQuickSettings":true}"#})
+        ),
+        Some(Lifecycle::Switcher(Destination::Quick))
+    );
     for metadata in [
         json!({"lumaSwitcher":"true"}),
+        json!({"lumaQuickSettings":"true"}),
+        json!({"preload":"warm","lumaQuickSettings":true}),
         json!({"parameters":"invalid"}),
         json!({"preload":"warm","lumaSwitcher":true}),
         json!({"nid":platform::HOME_ID,"lumaSwitcher":true}),
     ] {
         options.apply_launch_metadata(&metadata);
-        assert!(!options.switcher);
+        assert_eq!(options.switcher, None);
     }
     assert_eq!(
         Lifecycle::from_reply(&json!({"event":"relaunch","parameters":{"lumaSwitcher":true}})),
-        Some(Lifecycle::Switcher)
+        Some(Lifecycle::Switcher(Destination::Switcher))
     );
     assert_eq!(
         Lifecycle::from_reply(&json!({"event":"close","lumaSwitcher":true})),
@@ -177,6 +200,7 @@ fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
 /// Per-opening state shared by cold, warm and foreground launches. The ordinary
 /// launcher remains suspended until its modal switcher returns.
 pub struct Session<'a> {
+    pub destination: Destination,
     pub prefs: &'a Preferences,
     pub settings: &'a mut Settings,
     pub tv_hour_24: Option<bool>,
@@ -253,14 +277,16 @@ fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
 }
 
 enum DockInput {
+    Quick,
     Key(Keycode, bool),
     Pointer { x: f32, y: f32, click: bool },
     Native(Event),
 }
 
 impl DockInput {
-    fn native(event: Event, window: &Window) -> Self {
+    fn native(event: Event, window: &Window, lifecycle: Option<u32>) -> Self {
         match event {
+            Event::User { type_, code: 4, .. } if Some(type_) == lifecycle => Self::Quick,
             Event::KeyDown {
                 keycode: Some(key),
                 repeat,
@@ -288,6 +314,7 @@ pub fn run(
     backdrop: Option<Vec<crate::renderer::Draw>>,
 ) -> Result<Exit, String> {
     let Session {
+        destination,
         prefs,
         settings,
         mut tv_hour_24,
@@ -313,6 +340,11 @@ pub fn run(
     let mut clock = String::new();
     let mut date = String::new();
     let mut dock = Dock::new(prefs);
+    if destination == Destination::Quick {
+        // Reveal the panel directly without briefly painting recent apps below it.
+        dock.picker_progress = 1.;
+        dock.open_quick();
+    }
     if !TV
         && let Ok(style) = std::env::var("PROBE_STYLE")
         && let Some(s) = Style::ALL.into_iter().find(|s| s.name() == style)
@@ -478,7 +510,7 @@ pub fn run(
                 let Some(event) = sdl_events::wait(pump, timeout, TV) else {
                     continue;
                 };
-                DockInput::native(event, window)
+                DockInput::native(event, window, lifecycle)
             }
         };
         let mut action = None;
@@ -549,6 +581,7 @@ pub fn run(
                 }
             }
             _ if pending || dock.dismissal.is_some() => continue,
+            DockInput::Quick => dock.open_quick(),
             DockInput::Native(Event::MouseWheel {
                 x,
                 y,

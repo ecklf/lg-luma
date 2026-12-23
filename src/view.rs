@@ -2636,6 +2636,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::SwitcherShortcut) => language.t("remoteSwitcher"),
+                Some(Subpage::QuickShortcut) => language.t("remoteQuick"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
@@ -2855,17 +2856,28 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .chevron(true)
         .draw(out, state, assets);
         y += pitch;
-        {
-            let options = crate::web_settings::switcher_options(language);
+        let options = crate::web_settings::switcher_options(language);
+        for (row, label, current) in [
+            (
+                crate::state::SWITCHER_ROW,
+                "remoteSwitcher",
+                &state.switcher_shortcut,
+            ),
+            (
+                crate::state::QUICK_ROW,
+                "remoteQuick",
+                &state.quick_shortcut,
+            ),
+        ] {
             let value = options
                 .iter()
-                .find(|(key, _)| key == &state.switcher_shortcut)
+                .find(|(key, _)| key == current)
                 .map(|(_, label)| label.as_str())
                 .unwrap_or_else(|| language.t("shortcutConflict"));
             Row::new(
-                Target::Setting(crate::state::SWITCHER_ROW),
+                Target::Setting(row),
                 Rect::settings_row(y, 60.),
-                language.t("remoteSwitcher"),
+                language.t(label),
             )
             .value(Some(value))
             .chevron(true)
@@ -3125,11 +3137,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .map(|(label, interval)| (label, None, interval == selected))
                     .collect()
             }
-            Subpage::SwitcherShortcut => {
+            Subpage::SwitcherShortcut | Subpage::QuickShortcut => {
+                let current = if state.subpage == Some(Subpage::QuickShortcut) {
+                    &state.quick_shortcut
+                } else {
+                    &state.switcher_shortcut
+                };
                 switcher_options = crate::web_settings::switcher_options(language);
                 switcher_options
                     .iter()
-                    .map(|(key, label)| (label.as_str(), None, key == &state.switcher_shortcut))
+                    .map(|(key, label)| (label.as_str(), None, key == current))
                     .collect()
             }
             Subpage::DateFormat => crate::model::DateFormat::ALL
