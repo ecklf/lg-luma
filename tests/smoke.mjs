@@ -318,7 +318,7 @@ try {
   assert.equal(homeBack.modal, false);
   assert.equal(homeBack.page, 'Home');
   assert.deepEqual(homeBack.focus, { App: 'netflix' });
-  const switcher = async (name, env) => {
+  const switcher = async (name, env, showSettings = false) => {
     const file = path.join(temporary, `switcher-${name}.png`);
     run(binary, ['--preferences', preferences, ...fixedTime], {
       LUMA_SWITCHER: '1',
@@ -358,7 +358,6 @@ try {
     const alpha = (y) => fade[(y - 770) * 4 + 3];
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
-    const showSettings = !env.PROBE_INPUTS && !Number(env.PROBE_FOCUS);
     assert.equal(hasInk(await area(49, 930, 22, 38)), showSettings, 'Far-left chevron');
     assert.equal(hasInk(await area(84, 930, 118, 38)), showSettings, 'Settings label');
     assert.ok(!hasInk(await area(42, 972, 215, 36)), 'No Settings subtitle');
@@ -399,6 +398,7 @@ try {
   const clockSetting = await scenario('switcher-clock', `${switcherPage},down,enter`);
   assert.equal(clockSetting.preferences.switcher_clock, true);
   const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
+  await switcher('apps-first-clock', { PROBE_FOCUS: '0' }, true);
   assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
   assert.deepEqual(coverFlow.cards, withClock.cards, 'The clock must not move a short app shelf');
   const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };

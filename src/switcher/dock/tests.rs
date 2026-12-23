@@ -35,15 +35,21 @@ fn quick_entry_preserves_shelf_geometry_and_never_intercepts_app_or_input_clicks
             };
             for count in [0, 1, 5, 100] {
                 let mut d = dock(&prefs, count);
-                let entry = d.entry().unwrap();
-                let (x, y) = entry.center();
-                assert!(entry.x >= 0.);
-                if count > 0 {
-                    assert!(entry.x + entry.w < d.covers().last().unwrap().rect.x - RING);
+                if clock {
+                    let entry = d.entry().unwrap();
+                    let (x, y) = entry.center();
+                    assert!(entry.x >= 0. && entry.x + entry.w <= d.strip().x);
+                    assert!(d.pointer(x, y, false).0);
+                    assert_eq!(entry.center(), d.entry().unwrap().center());
+                    assert!(d.pointer(x, y, true).1.is_none());
+                } else {
+                    assert!(d.entry().is_none());
+                    assert!(!d.pointer(60., MID, false).0);
+                    assert!(!d.pointer(60., MID, true).0);
+                    assert!(!d.quick_open());
+                    // The remote shortcut is independent of the clock.
+                    d.key(Keycode::Left, false);
                 }
-                assert!(d.pointer(x, y, false).0);
-                assert_eq!(entry.center(), d.entry().unwrap().center());
-                assert!(d.pointer(x, y, true).1.is_none());
                 assert!(d.quick_open());
                 assert!(d.entry().is_none());
                 assert!(!d.pointer_ready());
@@ -66,6 +72,7 @@ fn settings_and_chevron_share_a_fixed_far_left_target_in_every_language() {
             ..Default::default()
         };
         let mut d = dock(&prefs, 12);
+        d.settings.clock = true;
         let entry = d.entry().unwrap();
         let check = |d: &Dock<'_>, visible: bool| {
             let draws = d.scene(&assets, "8:41 PM", "Wed, Oct 21");
@@ -79,20 +86,23 @@ fn settings_and_chevron_share_a_fixed_far_left_target_in_every_language() {
             let labels: Vec<_> = draws
                 .iter()
                 .filter_map(|cmd| match cmd {
-                    Draw::Text(text, r, style, ..) if r.x < d.strip().x => Some((text, r, style)),
+                    Draw::Text(text, r, style, ..) if text == language.t("settings") => {
+                        Some((r, style))
+                    }
                     _ => None,
                 })
                 .collect();
             assert_eq!(labels.len(), usize::from(visible));
-            if let Some(&(text, r, style)) = labels.first() {
-                assert_eq!(text, language.t("settings"));
+            if let Some(&(r, style)) = labels.first() {
                 assert_eq!(r.x, 83.);
                 assert!((r.center().1 - MID).abs() < 0.001);
-                assert!(assets.width(text, *style) <= r.w);
+                assert!(assets.width(language.t("settings"), *style) <= r.w);
                 assert!(entry.contains(r.x + r.w, MID));
             }
         };
         check(&d, true);
+        d.settings.clock = false;
+        check(&d, false);
         d.settings.clock = true;
         d.focus(5, true);
         d.animate(1.);

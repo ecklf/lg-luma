@@ -410,8 +410,8 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Left** from the first app or click [Settings at the far left](docs/switcher-edge.jpg)
-to open [Quick Settings](docs/switcher-quick.jpg). Use **Left** and **Right** to adjust
+Press **Left** from the first app to open [Quick Settings](docs/switcher-quick.jpg), even
+when the switcher clock is off. Use **Left** and **Right** to adjust
 brightness and **Up** and **Down** to move between rows. Press **OK** on a mode or the sleep
 timer to [choose a value](docs/switcher-picture.jpg).
 
@@ -434,8 +434,8 @@ Each entry shows the device icon and name, with a colored dot next to the port f
 In **Settings → General → App Switcher** on the TV or a paired device, choose **Animation** to
 set how recent apps move: **tvOS** (default), **Wings** or **Cover Flow**.
 
-Turn on **Show time and date** to place the clock and date on the right. The app shelf stays
-centered either way. This doesn’t change the Home clock.
+Turn on **Show time and date** to show the clock on the right and enable the clickable
+[‹ Settings shortcut](docs/switcher-edge.jpg) on the left. This doesn’t change the Home clock.
 
 To try the animations without changing your default, press **Red**, **Green** or **Yellow**
 (or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.

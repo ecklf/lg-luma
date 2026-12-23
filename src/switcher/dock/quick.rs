@@ -20,10 +20,9 @@ const PANEL: Rect = Rect::new(60., 257., 514., 566.);
 
 impl Dock<'_> {
     pub(super) fn entry(&self) -> Option<Rect> {
-        // Keep the target at the physical left edge, independent of the clock,
-        // app count, animation style and language.
-        (self.picker.is_none() && self.dismissal.is_none())
-            .then(|| Rect::new(24., self.shelf_mid() - 54., super::STRIP_MARGIN - 24., 108.))
+        // The shortcut and its hit target share the clock's visibility setting.
+        (self.settings.clock && self.picker.is_none() && self.dismissal.is_none())
+            .then(|| Rect::new(24., self.shelf_mid() - 54., 250., 108.))
     }
 
     pub(super) fn paint_entry(&self, scene: &mut Scene, assets: &Assets) {

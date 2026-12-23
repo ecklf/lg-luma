@@ -38,8 +38,9 @@ preference. Before rolling back to a build without overlay support, set the shor
 
 ## Quick Settings
 
-Press **Left** from the first app or click [Settings at the far left](switcher-edge.jpg)
-to open [Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
+Press **Left** from the first app to open [Quick Settings](switcher-quick.jpg). With **Show
+time and date** enabled, you can also click [‹ Settings at the far left](switcher-edge.jpg).
+The controls are rendered in Rust, inspired by
 [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
 replacement for LG Settings or remap the Settings button.
 
@@ -96,8 +97,7 @@ unavailable for the current source.
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check the chevron and Settings label at the far left. They should disappear on other apps
-   unless the pointer is over the shortcut. Press Down to open the input list above the shelf.
+4. Press Down to open the input list above the shelf.
    Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
    USB devices and connection dot colors. With more than six inputs, check that the list scrolls
    to reveal the last entry. Test OK and pointer selection, including the last input.
@@ -106,10 +106,10 @@ unavailable for the current source.
    close only the list and restore focus to the exact same app. Click a different app card while
    the list is open and check that the click neither selects nor launches that app.
 
-6. The time and date are hidden by default. Enable **Settings → General → App Switcher →
-   Show time and date** and check that the clock stays on the right as you open, scroll and
-   dismiss the list. Turn it off from a paired device and reopen the switcher to verify that
-   the shelf remains centered and long app lists regain space.
+6. Enable **Settings → General → App Switcher → Show time and date**. Check that **‹ Settings**
+   appears on the first app or on pointer hover, and that the clock stays on the right while
+   browsing inputs. Turn the setting off from a paired device and reopen the switcher. Neither
+   side should appear, even on hover. Left from the first app should still open Quick Settings.
 
 7. In **Settings → General → App Switcher → Animation**, choose Wings on the TV and then
    Cover Flow from a paired device. Reopen the switcher after each change. On the app shelf,

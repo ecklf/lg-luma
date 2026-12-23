@@ -22,9 +22,8 @@ const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
 // Keep the bottom of the focus ring 50px above the screen edge in every style.
 const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
-// Reserve the same space on both sides for the fixed Settings shortcut.
-// A short stack stays centered when the optional clock widens the margins.
-const STRIP_MARGIN: f32 = 274.;
+// Reserve space for Settings and the clock only when both sides are enabled.
+const STRIP_MARGIN: f32 = 58.;
 const CLOCK_MARGIN: f32 = 310.;
 const CLOCK_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
