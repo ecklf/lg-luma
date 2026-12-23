@@ -545,6 +545,10 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(get("/api/preview.jpg", "").0, 401);
     assert_eq!(post("/api/key", "", r#"{"key":"ok"}"#).0, 401);
     assert_eq!(post("/api/key", &cookie, r#"{"key":"unknown"}"#).0, 422);
+    let switcher = r#"{"key":"switcher"}"#;
+    assert_eq!(post("/api/key", "", switcher).0, 401);
+    assert_eq!(post("/api/key", &cookie, switcher).0, 403);
+    assert!(service.next_event().is_none());
     assert_eq!(post("/api/tap", &cookie, r#"{"x":-1,"y":0}"#).0, 422);
     assert_eq!(post("/api/key", &cookie, r#"{"key":"back"}"#).0, 200);
     assert!(matches!(next_event(&service), Event::Key("back")));
@@ -763,6 +767,35 @@ fn pairs_once_and_then_changes_settings() {
     assert!(enabled.web_access);
     assert!(!enabled.guest_wifi);
     service.acknowledge(revision);
+
+    // Opting in is not enough until the TV accepts the remote. No mapper
+    // assignment, preview request or remote-interface button is needed.
+    assert_eq!(post("/api/key", &cookie, switcher).0, 403);
+    let ready = Catalog {
+        tv_remote: crate::tv_remote::Status::Ready,
+        ..catalog.clone()
+    };
+    service.sync(true, false, &enabled, &ready);
+    assert_eq!(post("/api/key", &cookie, switcher).0, 200);
+    let (Event::Key("switcher"), Some(owner)) = service.next_event().unwrap() else {
+        panic!("expected a paired switcher request")
+    };
+    assert!(crate::tv_remote::button("switcher").is_none());
+    let mut launcher = crate::state::State::new(crate::model::Preferences {
+        web_access: true,
+        tv_remote: true,
+        ..Default::default()
+    });
+    let allowed = crate::switcher::Remote::allowed;
+    assert!(!allowed(&launcher, &owner));
+    launcher.tv_remote = crate::tv_remote::Status::Ready;
+    assert!(allowed(&launcher, &owner));
+    launcher.overlay = Some(crate::state::Overlay::WebAccessPair);
+    assert!(!allowed(&launcher, &owner));
+    launcher.overlay = None;
+    service.sync(true, false, &enabled, &catalog);
+    assert!(owner.valid() && !allowed(&launcher, &owner));
+    assert!(service.next_event().is_none());
 
     let (status, _, body) = post(
         "/api/settings?change=guest_wifi",
@@ -1197,6 +1230,8 @@ fn pairs_once_and_then_changes_settings() {
     let (_, grant) = service.next_event().unwrap();
     let grant = grant.unwrap();
     assert!(grant.valid());
+    // A launcher request handed back by the modal must not bypass revocation.
+    service.defer(Event::Launch("netflix".into()), Some(grant.clone()));
     assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 200);
     service.forget(Some(&id)).unwrap();
     assert!(!grant.valid());

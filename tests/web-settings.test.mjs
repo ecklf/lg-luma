@@ -170,8 +170,16 @@ test('handset keeps primary controls visible and secondary actions in accessible
   assert.match(html, /id="preview-panel"[^>]*hidden/);
   assert.match(html, /aria-haspopup="menu"/);
   assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
-  for (const id of ['key-back', 'key-home', 'key-menu']) {
-    assert.match(remote, new RegExp(`<button\\s+id="${id}"`));
+  const navigation = remote.match(/<div class="remote-side">(.*?)<\/div>/s)[1];
+  const keys = Array.from(navigation.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
+  assert.deepEqual(keys, ['back', 'home', 'switcher', 'menu']);
+  for (const key of keys) {
+    assert.match(
+      navigation,
+      new RegExp(
+        `<button\\s+id="key-${key}"[^>]*data-key="${key}"[^>]*>\\s*<svg[^>]*aria-hidden="true"`,
+      ),
+    );
   }
   assert.match(html, /id="category-label" class="sr-only"/);
   assert.match(html, /aria-controls="stage"/);
@@ -1169,10 +1177,11 @@ test('reconnect action avoids duplicate retries and clears its busy state', asyn
   assert.equal(elements.get('reconnect').disabled, false);
 });
 
-test('Remote navigation works without video and narrow screens require an explicit preview', () => {
-  const { context, elements } = harness();
+function remoteHarness() {
+  const { context, elements, calls } = harness();
   Object.assign(context, {
     tab: 'general',
+    navigator: {},
     remoteOpen: true,
     previewOnScreen: false,
     previewEnabled: false,
@@ -1188,12 +1197,45 @@ test('Remote navigation works without video and narrow screens require an explic
     stopPreview() {},
     closeRemoteDialogs() {},
   });
-  const arrow = { disabled: true };
-  context.element('remote').querySelectorAll = () => [arrow];
-  vm.runInContext(
-    between('function showRemote()', "element('view-toggle').addEventListener"),
-    context,
-  );
+  const buttons = ['up', 'back', 'home', 'switcher', 'menu'].map((key) => {
+    const button = context.element(`key-${key}`);
+    button.dataset.key = key;
+    return button;
+  });
+  context.element('remote').querySelectorAll = () => buttons;
+  vm.runInContext(between('function press(key)', '/* ---------- Whole TV:'), context);
+  return { context, elements, calls };
+}
+
+test('Remote App Switcher requires connected Full Control but not a live preview', () => {
+  const { context, elements, calls } = remoteHarness();
+  const switcher = elements.get('key-switcher');
+  context.state.labels.appSwitcher = 'App-Umschalter';
+  context.showRemote();
+  assert.equal(switcher.attributes['aria-label'], 'App-Umschalter');
+  assert.equal(switcher.title, 'App-Umschalter');
+  assert.equal(switcher.disabled, true, 'Full Control is off even though the status is ready');
+  for (const key of ['back', 'home', 'menu'])
+    assert.equal(elements.get(`key-${key}`).disabled, false);
+
+  context.state.settings.tv_remote = true;
+  context.showRemote();
+  assert.equal(elements.get('preview-panel').hidden, true);
+  assert.equal(switcher.disabled, false);
+  switcher.listeners.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].route, 'api/key');
+  assert.equal(calls[0].settings.key, 'switcher');
+
+  context.state.tvRemote = 'unavailable';
+  context.showRemote();
+  assert.equal(switcher.disabled, true, 'losing Full Control disables the switcher again');
+  assert.equal(elements.get('key-home').disabled, false);
+});
+
+test('Remote navigation works without video and narrow screens require an explicit preview', () => {
+  const { context, elements } = remoteHarness();
+  const arrow = elements.get('key-up');
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
@@ -1560,6 +1602,7 @@ test('center selection is larger and textless, navigation icons are centered and
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
   assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
+  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(4,/);
   assert.match(
     css,
     /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
@@ -2264,6 +2307,7 @@ test('remote button labels cover all TV languages', async () => {
   for (const key of [
     'remoteShortcut',
     'remoteSwitcher',
+    'appSwitcher',
     'remoteShortcutHelp',
     'pleaseWait',
     'mapperSearch',

@@ -3,6 +3,7 @@ mod advanced;
 mod dock;
 mod navigation;
 mod quick;
+mod remote;
 use crate::{
     model::{App, Input, Preferences},
     platform, recents,
@@ -12,6 +13,7 @@ use crate::{
 pub use advanced::Settings;
 use dock::Style;
 use navigation::Dock;
+pub use remote::Remote;
 use sdl2::{
     event::{Event, WindowEvent},
     keyboard::Keycode,
@@ -181,6 +183,7 @@ pub struct Session<'a> {
     pub local_offset: UtcOffset,
     pub fixed_time: Option<OffsetDateTime>,
     pub lifecycle: Option<u32>,
+    pub remote: Option<Remote<'a>>,
     pub deferred: &'a mut std::collections::VecDeque<(Event, bool)>,
 }
 
@@ -249,6 +252,33 @@ fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
     assert!(!opening_exit(true, exit, Duration::from_secs(1)));
 }
 
+enum DockInput {
+    Key(Keycode, bool),
+    Pointer { x: f32, y: f32, click: bool },
+    Native(Event),
+}
+
+impl DockInput {
+    fn native(event: Event, window: &Window) -> Self {
+        match event {
+            Event::KeyDown {
+                keycode: Some(key),
+                repeat,
+                ..
+            } => Self::Key(key, repeat),
+            Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
+                let (w, h) = window.size();
+                Self::Pointer {
+                    x: x as f32 * 1920. / w as f32,
+                    y: y as f32 * 1080. / h as f32,
+                    click: matches!(event, Event::MouseButtonDown { .. }),
+                }
+            }
+            _ => Self::Native(event),
+        }
+    }
+}
+
 pub fn run(
     window: &Window,
     pump: &mut sdl2::EventPump,
@@ -264,6 +294,7 @@ pub fn run(
         local_offset,
         fixed_time,
         lifecycle,
+        mut remote,
         deferred,
     } = session;
     let lang = prefs.language;
@@ -437,13 +468,23 @@ pub fn run(
         } else {
             40
         };
-        let Some(event) = sdl_events::wait(pump, timeout, TV) else {
-            continue;
+        let input = match remote
+            .as_mut()
+            .map(|r| r.poll(renderer, assets, &draw, foreground))
+        {
+            Some(std::ops::ControlFlow::Break(())) => break,
+            Some(std::ops::ControlFlow::Continue(Some(input))) => input,
+            _ => {
+                let Some(event) = sdl_events::wait(pump, timeout, TV) else {
+                    continue;
+                };
+                DockInput::native(event, window)
+            }
         };
         let mut action = None;
-        match event {
-            Event::Quit { .. } => return Ok(Exit::Quit),
-            Event::User { type_, code, .. } if Some(type_) == lifecycle => {
+        match input {
+            DockInput::Native(Event::Quit { .. }) => return Ok(Exit::Quit),
+            DockInput::Native(Event::User { type_, code, .. }) if Some(type_) == lifecycle => {
                 eprintln!("Luma switcher: lifecycle {code}");
                 match code {
                     1 => return Ok(Exit::Launcher),
@@ -452,47 +493,51 @@ pub fn run(
                     _ => break,
                 }
             }
-            Event::Window { window_id, .. } if window_id != window.id() => {
+            DockInput::Native(event @ Event::Window { window_id, .. })
+                if window_id != window.id() =>
+            {
                 deferred.push_back((event, false));
                 continue;
             }
-            Event::User { .. } | Event::ControllerDeviceRemoved { .. } => {
+            DockInput::Native(
+                event @ (Event::User { .. } | Event::ControllerDeviceRemoved { .. }),
+            ) => {
                 deferred.push_back((event, false));
                 continue;
             }
-            Event::Window {
-                win_event:
-                    reason @ (WindowEvent::Hidden
-                    | WindowEvent::Minimized
-                    | WindowEvent::FocusLost
-                    | WindowEvent::Close),
-                ..
-            } if foreground => {
+            DockInput::Native(
+                event @ Event::Window {
+                    win_event:
+                        reason @ (WindowEvent::Hidden
+                        | WindowEvent::Minimized
+                        | WindowEvent::FocusLost
+                        | WindowEvent::Close),
+                    ..
+                },
+            ) if foreground => {
                 eprintln!("Luma switcher: launcher {reason:?}");
                 deferred.push_back((event, false));
                 break;
             }
-            Event::Window {
+            DockInput::Native(Event::Window {
                 win_event: WindowEvent::Close,
                 ..
-            } => break,
-            Event::KeyDown {
-                keycode: Some(k), ..
-            } if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE => {
+            }) => break,
+            DockInput::Key(k, _)
+                if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE =>
+            {
                 return Ok(Exit::Launcher);
             }
-            Event::Window {
+            DockInput::Native(Event::Window {
                 win_event: WindowEvent::Exposed,
                 ..
-            } => {
+            }) => {
                 dirty = true;
                 continue;
             }
-            Event::KeyDown {
-                keycode: Some(k),
-                repeat,
-                ..
-            } if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE => {
+            DockInput::Key(k, repeat)
+                if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE =>
+            {
                 // webOS may deliver the opening long Back as a separate Exit
                 // to the focused launcher. Single Back must always work.
                 if repeat || opening_exit(foreground, k, started.elapsed()) {
@@ -504,14 +549,14 @@ pub fn run(
                 }
             }
             _ if pending || dock.dismissal.is_some() => continue,
-            Event::MouseWheel {
+            DockInput::Native(Event::MouseWheel {
                 x,
                 y,
                 precise_x,
                 precise_y,
                 direction,
                 ..
-            } => {
+            }) => {
                 let (dx, dy) = sdl_events::wheel_delta(x, y, precise_x, precise_y, direction);
                 let delta = if dx.abs() > dy.abs() { dx } else { -dy };
                 if delta == 0. || dock.menu.resize.is_some() {
@@ -519,18 +564,11 @@ pub fn run(
                 }
                 dock.step(if delta > 0. { 1 } else { -1 });
             }
-            Event::KeyDown {
-                keycode: Some(k),
-                repeat,
-                ..
-            } => action = dock.key(k, repeat),
-            Event::MouseMotion { x, y, .. } | Event::MouseButtonDown { x, y, .. } => {
+            DockInput::Key(k, repeat) => action = dock.key(k, repeat),
+            DockInput::Pointer { x, y, click } => {
                 if !dock.pointer_ready() {
                     continue;
                 }
-                let (w, h) = window.size();
-                let click = matches!(event, Event::MouseButtonDown { .. });
-                let (x, y) = (x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32);
                 let (changed, request) = dock.pointer(x, y, click);
                 if !changed {
                     continue;

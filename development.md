@@ -24,12 +24,12 @@ native executable and served temporarily to the owner's phone or computer; they 
 TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
 The floating preview does not use liquidGL, WebGL effects or an ambient background.
-Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
-Options, audio and playback controls. Four clipped ring sectors with chevrons provide clear
-directional segments and hit boundaries. The dark, textless center retains its enlarged size
-and localized Select name. Focus and pressed states distinguish the selected sector without
-moving controls. Playback uses equal-sized SVG glyphs, and
-Back/Home/Options use centered flex layout. Navigation and utility buttons are icon-only with localized
+Its dedicated Remote page uses a compact handset layout with a large directional pad, a row of
+Back, Home, App Switcher and Options buttons, audio and playback controls. Four clipped ring sectors
+with chevrons provide clear directional segments and hit boundaries. The dark, textless center retains
+its enlarged size and localized Select name. Focus and pressed states distinguish the selected sector
+without moving controls. Playback uses equal-sized SVG glyphs. The navigation row centers each icon
+with flex layout. Navigation and utility buttons are icon-only with localized
 accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
 navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
 rebuild an unchanged open menu. Keyboard, sleep and power
@@ -841,6 +841,14 @@ preserve both choices.
 | Up                       | Remove from history after webOS confirms, ignoring repeats |
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
+
+On the paired Remote, `POST /api/key` with `{"key":"switcher"}` requires connected Full Control.
+The launcher rechecks the device, Full Control and screen privacy before using its existing
+foreground or warm switcher. This is a local request, not an SSAP button or mapper gesture.
+While the dock owns SDL, it consumes authorized D-pad, OK and Back presses and keeps volume
+polling and the sleep timer running. A second switcher press does not open another dock. Foreground
+previews use the dock scene and support taps. Over another app, the existing display capture rules
+apply. A launcher-only request returns to the main loop with its original device grant.
 
 **Down** is the only shelf shortcut to Quick Settings. The shelf and clock fade out together.
 The vertical input list sits above brightness in the same panel. It honors saved visibility,

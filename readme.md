@@ -407,6 +407,10 @@ After a fresh [mapper setup](#remap-buttons), hold **Back** for more than a seco
 App Switcher. Existing shortcuts stay unchanged. To change or disable yours, go to
 **Settings → Remote → Open App Switcher with**.
 
+On a [paired device](#device-pairing-web-access) with **Full Control** connected, tap the
+**App Switcher** button between **Home** and **Options** on the web remote. It works without
+a button mapping or live preview.
+
 - **Switch apps:** Browse with **Left**, **Right** or the wheel. Press **OK** to open an app,
   **Up** to remove it from history or **Back** to close the switcher.
 - **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).

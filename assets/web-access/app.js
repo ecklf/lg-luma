@@ -326,6 +326,7 @@ function showRemote() {
   for (const [id, label] of [
     ['key-back', strings.back],
     ['key-home', strings.home],
+    ['key-switcher', state?.labels.appSwitcher],
     ['key-menu', strings.options],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
@@ -345,7 +346,7 @@ function showRemote() {
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
   for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
-    button.disabled = !state;
+    button.disabled = button.dataset.key === 'switcher' ? !whole : !state;
   for (const [key, label] of Object.entries({
     up: strings.up,
     down: strings.down,

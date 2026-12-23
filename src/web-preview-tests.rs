@@ -10,6 +10,7 @@ fn context() -> (Context, mpsc::Receiver<Delivery>) {
         enabled: true,
         ..Shared::default()
     };
+    shared.settings.web_access = true;
     shared.settings.tv_remote = true;
     shared.catalog.tv_remote = crate::tv_remote::Status::Ready;
     shared.devices.push(Device {
@@ -75,7 +76,7 @@ fn display_preview_captures_off_sdl_and_reuses_the_shared_rate_limited_jpeg() {
             answer(&receiver, Ok(Preview::Display));
         });
         let picture = picture_with(&context, || Ok(b"captured jpeg".to_vec())).unwrap();
-        assert!(picture.display);
+        assert!(picture.source == Source::Display);
         assert!(
             !picture.on_screen,
             "display pixels must not enable Luma taps"
@@ -97,6 +98,30 @@ fn display_preview_captures_off_sdl_and_reuses_the_shared_rate_limited_jpeg() {
 }
 
 #[test]
+fn switcher_preview_requires_full_control_even_when_cached() {
+    let (context, receiver) = context();
+    let overlay = || {
+        Preview::Switcher(Frame {
+            key: 7,
+            on_screen: true,
+            image: Some(image::RgbaImage::new(4, 4)),
+        })
+    };
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            answer(&receiver, Ok(overlay()));
+            answer(&receiver, Ok(overlay()));
+        });
+        let picture = picture_with(&context, || panic!("foreground overlay uses SDL")).unwrap();
+        assert!(picture.on_screen && picture.source == Source::Switcher);
+        context.shared.lock().unwrap().settings.tv_remote = false;
+        // Neither a fresh cache hit nor a late SDL response may expose the overlay.
+        assert!(picture_with(&context, || panic!("no display capture")).is_err());
+        assert!(context.shared.lock().unwrap().preview.is_none());
+    });
+}
+
+#[test]
 fn returning_to_luma_during_capture_discards_the_display_pixels() {
     let (context, receiver) = context();
     thread::scope(|scope| {
@@ -105,7 +130,7 @@ fn returning_to_luma_during_capture_discards_the_display_pixels() {
             answer(&receiver, Ok(luma()));
         });
         let picture = picture_with(&context, || Ok(b"discarded pixels".to_vec())).unwrap();
-        assert!(!picture.display);
+        assert!(picture.source == Source::Luma);
         assert!(picture.on_screen);
         assert_eq!(picture.key, 42);
     });
