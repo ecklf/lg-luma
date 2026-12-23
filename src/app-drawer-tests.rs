@@ -375,7 +375,7 @@ fn general_groups_drawer_settings_in_a_submenu() {
         .collect();
     assert_eq!(
         settings.iter().map(|(index, _)| *index).collect::<Vec<_>>(),
-        [1, 4, 11, 13, crate::state::APP_SWITCHER_SETTING, 2]
+        [1, 4, 11, 13, crate::state::APP_SWITCHER_SETTING, 2, crate::state::SCREENSAVER_TIMER_SETTING]
     );
     assert!((settings[3].1 - settings[2].1 - 84.).abs() < 0.001);
     assert!(scene(&state).draw.iter().any(|draw| matches!(draw,

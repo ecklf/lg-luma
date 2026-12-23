@@ -13922,6 +13922,7 @@
     "ca": "Estalvi de pantalla",
     "hu": "Képernyőkímélő",
     "bg": "Скрийнсейвър",
+    "tr": "Ekran Koruyucu",
     "he": "שומר מסך"
   },
   "screenSaverTimer3": {
@@ -13943,6 +13944,7 @@
     "ca": "3 minuts",
     "hu": "3 perc",
     "bg": "3 минути",
+    "tr": "3 dakika",
     "he": "3 דקות"
   },
   "screenSaverTimer10": {
@@ -13964,6 +13966,7 @@
     "ca": "10 minuts",
     "hu": "10 perc",
     "bg": "10 минути",
+    "tr": "10 dakika",
     "he": "10 דקות"
   },
   "screenSaverTimer20": {
@@ -13985,6 +13988,7 @@
     "ca": "20 minuts",
     "hu": "20 perc",
     "bg": "20 минути",
+    "tr": "20 dakika",
     "he": "20 דקות"
   },
   "screenSaverTimer30": {
@@ -14006,6 +14010,7 @@
     "ca": "30 minuts",
     "hu": "30 perc",
     "bg": "30 минути",
+    "tr": "30 dakika",
     "he": "30 דקות"
   }
 }
