@@ -1,5 +1,6 @@
 //! The input popover owns its selection and scroll window. The app row keeps
 //! its own focus and can finish an interrupted animation behind the picker.
+use super::quick::{Focus, Menu, TILES};
 use super::{Action, App, Input, Instant, Keycode, Preferences, Style, TV, mpsc, platform, thread};
 
 #[cfg(test)]
@@ -37,6 +38,7 @@ impl Row {
 
 #[derive(Default)]
 pub(super) struct Picker {
+    pub(super) quick: bool,
     pub(super) inputs: Vec<Input>,
     pub(super) selected: usize,
     pub(super) first: usize,
@@ -45,16 +47,14 @@ pub(super) struct Picker {
 
 impl Picker {
     fn select(&mut self, index: usize, scroll: bool) -> bool {
+        let visible = if self.quick { TILES } else { VISIBLE_INPUTS };
         let next = index.min(self.inputs.len().saturating_sub(1));
-        if self.selected == next
-            || (!scroll && !(self.first..self.first + VISIBLE_INPUTS).contains(&next))
+        if self.selected == next || (!scroll && !(self.first..self.first + visible).contains(&next))
         {
             return false;
         }
         self.selected = next;
-        self.first = self
-            .first
-            .clamp((next + 1).saturating_sub(VISIBLE_INPUTS), next);
+        self.first = self.first.clamp((next + 1).saturating_sub(visible), next);
         true
     }
 }
@@ -69,6 +69,7 @@ pub(super) struct Dock<'a> {
     pub(super) dismissal: Option<f32>,
     pub(super) launch_status: Option<&'static str>,
     pub(super) picker: Option<Picker>,
+    pub(super) menu: Menu,
     // At most one inventory read even when rapidly reopening the picker.
     pub(super) loading: Option<mpsc::Receiver<Result<Vec<Input>, String>>>,
     refresh_after_load: bool,
@@ -76,7 +77,7 @@ pub(super) struct Dock<'a> {
     pub(super) picker_progress: f32,
     fading_picker: Option<Picker>,
     picker_transition: Option<(Instant, f32)>,
-    repeat_arrow: Option<Keycode>,
+    pub(super) repeat_arrow: Option<Keycode>,
 }
 
 impl<'a> Dock<'a> {
@@ -92,6 +93,7 @@ impl<'a> Dock<'a> {
             dismissal: None,
             launch_status: None,
             picker: None,
+            menu: Menu::default(),
             loading: None,
             refresh_after_load: false,
             focused_at: opened,
@@ -130,7 +132,10 @@ impl<'a> Dock<'a> {
 
     pub(super) fn set_inputs(&mut self, result: Result<Vec<Input>, String>) {
         let prefs = self.prefs;
-        let mut picker = Picker::default();
+        let mut picker = Picker {
+            quick: self.quick_open(),
+            ..Picker::default()
+        };
         match result {
             Ok(mut inputs) => {
                 inputs.retain(|input| prefs.input_visible(input));
@@ -149,6 +154,9 @@ impl<'a> Dock<'a> {
                 eprintln!("Inputs: {error}");
                 picker.status = prefs.language.t("switcherInputsUnavailable");
             }
+        }
+        if picker.quick && picker.inputs.is_empty() && self.menu.focus == Focus::Inputs {
+            self.menu.focus = Focus::Settings;
         }
         self.picker = Some(picker);
     }
@@ -182,6 +190,11 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn step(&mut self, by: isize) {
+        if let Some(picker) = self.picker.as_ref().filter(|p| p.quick) {
+            self.launch_status = None;
+            self.menu.step(by, picker);
+            return;
+        }
         let current = self
             .picker
             .as_ref()
@@ -260,6 +273,7 @@ impl<'a> Dock<'a> {
         if self.picker.is_some() {
             return;
         }
+        self.repeat_arrow = None;
         self.fading_picker = None;
         self.picker_transition = Some((Instant::now(), self.picker_progress));
         self.launch_status = None;
@@ -316,6 +330,9 @@ impl<'a> Dock<'a> {
         };
         self.launch_status = None;
         self.repeat_arrow = None;
+        if picker.quick {
+            self.menu.close();
+        }
         self.fading_picker =
             (self.picker_progress > 0. && !self.prefs.reduced_motion).then_some(picker);
         self.picker_transition = Some((Instant::now(), self.picker_progress));
@@ -330,7 +347,17 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn key(&mut self, key: Keycode, repeat: bool) -> Option<Action> {
+        self.menu.hovered = false;
+        if !repeat {
+            self.repeat_arrow = None;
+        }
+        if self.quick_open() {
+            return self.quick_key(key, repeat);
+        }
         match key {
+            Keycode::Left if self.picker.is_none() && self.recents.selected == 0 && !repeat => {
+                self.open_quick();
+            }
             Keycode::Up | Keycode::Down if self.picker.is_some() => {
                 self.step(if key == Keycode::Up { -1 } else { 1 });
             }

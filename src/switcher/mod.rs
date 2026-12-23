@@ -1,6 +1,7 @@
 //! Draw over the focused launcher or create a transparent window over another app.
 mod dock;
 mod navigation;
+mod quick;
 use crate::{
     model::{App, Input, Preferences},
     platform, recents,
@@ -46,6 +47,7 @@ enum Action {
     Recent(String),
     Close(String),
     Input(Input),
+    Tv(platform::quick::Command),
 }
 
 impl Action {
@@ -56,6 +58,13 @@ impl Action {
         match self {
             Self::Close(id) => platform::recent_call(&recents::Command::Close(id)).map(drop),
             Self::Input(input) => platform::switcher_switch(&input),
+            Self::Tv(command) => {
+                if matches!(command, platform::quick::Command::ScreenOff) {
+                    // Give the remote time to release OK so it doesn't wake the screen.
+                    thread::sleep(Duration::from_millis(450));
+                }
+                command.execute()
+            }
             Self::Recent(id) => platform::recent_call(&recents::Command::Launch(id)).map(drop),
         }
     }
@@ -282,7 +291,11 @@ pub fn run(
     };
     let preview_focus = preview_index("PROBE_FOCUS");
     let preview_inputs = !TV && std::env::var_os("PROBE_INPUTS").is_some();
-    let app_focus = if preview_inputs {
+    let preview_quick = !TV && std::env::var_os("PROBE_QUICK").is_some();
+    let app_focus = if preview_quick {
+        dock.open_quick();
+        None
+    } else if preview_inputs {
         dock.open_inputs();
         preview_index("PROBE_APP_FOCUS")
     } else {
@@ -304,11 +317,19 @@ pub fn run(
             dirty = true;
         }
         if dock.poll_inputs() {
-            if preview_inputs && let Some(index) = preview_focus {
+            if preview_quick {
+                for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
+                    dock.key(Keycode::Down, false);
+                }
+                if std::env::var_os("PROBE_CHOICES").is_some() {
+                    dock.key(Keycode::Return, false);
+                }
+            } else if preview_inputs && let Some(index) = preview_focus {
                 dock.focus(index, true);
             }
             dirty = true;
         }
+        dirty |= dock.menu.poll();
         if prefs.switcher_clock {
             if let Some(rx) = &clock_rx
                 && let Ok(format) = rx.try_recv()
@@ -441,7 +462,7 @@ pub fn run(
                     continue;
                 }
                 eprintln!("Luma switcher: dismiss key {k:?}");
-                if pending || !dock.close_picker() {
+                if pending || !dock.back() {
                     break;
                 }
             }
@@ -473,16 +494,11 @@ pub fn run(
                 let (w, h) = window.size();
                 let click = matches!(event, Event::MouseButtonDown { .. });
                 let (x, y) = (x as f32 * 1920. / w as f32, y as f32 * 1080. / h as f32);
-                if let Some(i) = dock.hit(x, y) {
-                    let changed = dock.focus(i, false);
-                    if click {
-                        action = dock.activate();
-                    } else if !changed {
-                        continue;
-                    }
-                } else if !click || !dock.dismiss_outside(x, y) {
+                let (changed, request) = dock.pointer(x, y, click);
+                if !changed {
                     continue;
                 }
+                action = request;
             }
             _ => continue,
         }

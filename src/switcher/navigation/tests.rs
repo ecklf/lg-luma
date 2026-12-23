@@ -253,21 +253,117 @@ fn missing_rows_and_late_history_never_select_a_hidden_or_placeholder_card() {
 }
 
 #[test]
-fn left_stops_at_the_first_recent_and_empty_history_has_no_launch_target() {
+fn only_a_fresh_left_at_the_first_recent_opens_quick_settings_even_with_no_apps() {
     let prefs = Preferences::default();
     let mut dock = Dock::new(&prefs);
-    dock.set_history(Ok(vec![App::new("netflix", "Netflix")]));
+    dock.set_history(Ok(apps()));
+    dock.key(Keycode::Right, false);
     dock.key(Keycode::Left, false);
+    dock.key(Keycode::Left, true);
     assert_eq!(dock.recents.selected, 0);
+    assert!(!dock.quick_open());
+    dock.key(Keycode::Left, false);
+    assert!(dock.quick_open());
+    assert!(dock.key(Keycode::Up, false).is_none());
+    assert!(dock.back());
     assert!(matches!(dock.activate(), Some(Action::Recent(id)) if id == "netflix"));
+    dock.apps.truncate(1);
     dock.dismiss();
     dock.animate(1.);
     assert!(dock.activate().is_none());
+    dock.key(Keycode::Left, false);
+    assert!(dock.quick_open());
+    assert!(dock.back());
     dock.key(Keycode::Down, false);
     dock.set_inputs(Ok(demo_inventory().inputs));
     assert!(matches!(dock.activate(), Some(Action::Input(_))));
     assert!(dock.close_picker());
     assert!(dock.activate().is_none());
+}
+
+#[test]
+fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
+    use crate::{
+        platform::quick::{Command, Control::*},
+        switcher::quick::Focus,
+    };
+    let prefs = Preferences {
+        reduced_motion: true,
+        ..Default::default()
+    };
+    let mut dock = Dock::new(&prefs);
+    dock.set_history(Ok(apps()));
+    dock.key(Keycode::Left, false);
+    dock.set_inputs(Ok(demo_inventory().inputs));
+    assert!(!dock.animate_picker());
+    assert_eq!(dock.picker_progress, 1.);
+    dock.key(Keycode::Right, false);
+    assert!(matches!(dock.key(Keycode::Return,false), Some(Action::Input(i)) if i.port=="HDMI 2"));
+    dock.key(Keycode::Up, false);
+    assert!(matches!(
+        dock.key(Keycode::Return, false),
+        Some(Action::Tv(Command::Settings))
+    ));
+    dock.step(1);
+    dock.step(1);
+    assert_eq!(dock.menu.focus, Focus::Value(Brightness));
+    dock.key(Keycode::Left, true);
+    assert_eq!(dock.menu.values.value(Brightness), Some("80"));
+    dock.key(Keycode::Right, false);
+    dock.key(Keycode::Right, true);
+    assert_eq!(dock.menu.values.value(Brightness), Some("86"));
+    for c in [Picture, Sound, Sleep] {
+        dock.key(Keycode::Down, false);
+        assert_eq!(dock.menu.focus, Focus::Value(c));
+        let before = dock.menu.index(c);
+        dock.key(Keycode::Right, false);
+        assert_eq!(dock.menu.choice, before);
+        for _ in 0..20 {
+            dock.key(Keycode::Down, true);
+        }
+        let last = dock.menu.values.choices(c).len() - 1;
+        assert_eq!(dock.menu.choice, Some(last));
+        assert!(last < dock.menu.first + crate::switcher::quick::OPTIONS);
+        assert_eq!(dock.menu.index(c), before);
+        assert!(dock.back());
+        assert_eq!(dock.menu.focus, Focus::Value(c));
+        assert!(dock.menu.choice.is_none());
+        dock.key(Keycode::Return, false);
+        dock.step(1);
+        dock.key(Keycode::Return, true);
+        assert_eq!(dock.menu.index(c), before);
+        dock.key(Keycode::Return, false);
+        assert_eq!(dock.menu.index(c), before.map(|i| i + 1));
+    }
+    dock.key(Keycode::Down, false);
+    assert!(dock.key(Keycode::Return, true).is_none());
+    assert!(matches!(
+        dock.key(Keycode::Return, false),
+        Some(Action::Tv(Command::ScreenOff))
+    ));
+    assert!(dock.back());
+    assert!(!dock.back());
+    assert!(matches!(dock.activate(),Some(Action::Recent(id)) if id=="netflix"));
+}
+
+#[test]
+fn denied_tv_reads_never_offer_demo_values_and_up_cannot_remove_a_recent() {
+    use crate::switcher::quick::Focus;
+    let prefs = Preferences::default();
+    let mut dock = Dock::new(&prefs);
+    dock.set_history(Ok(apps()));
+    dock.open_quick();
+    dock.menu.values = Default::default();
+    dock.set_inputs(Err("unavailable".into()));
+    assert_eq!(dock.menu.focus, Focus::Settings);
+    assert!(dock.key(Keycode::Up, false).is_none());
+    dock.step(1);
+    assert_eq!(dock.menu.focus, Focus::ScreenOff);
+    assert!(dock.key(Keycode::Up, false).is_none());
+    assert_eq!(dock.menu.focus, Focus::Settings);
+    assert!(dock.menu.values.signal.is_empty());
+    assert!(dock.back());
+    assert_eq!(dock.apps.len(), apps().len());
 }
 
 #[test]

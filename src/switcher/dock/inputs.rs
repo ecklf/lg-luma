@@ -105,6 +105,19 @@ impl Dock<'_> {
         scene.draw.extend(list.draw);
     }
 
+    pub(super) fn input_label<'a>(&'a self, input: &'a Input) -> (String, &'a str) {
+        let custom = self.prefs.input_name(input);
+        let kind = self
+            .prefs
+            .input_icon(&input.id)
+            .unwrap_or_else(|| view::input_icon(input, custom));
+        let name = custom.unwrap_or(&input.title).trim();
+        (
+            format!("input-{kind}"),
+            if name.is_empty() { &input.port } else { name },
+        )
+    }
+
     fn paint_input(
         &self,
         draw: &mut Vec<Draw>,
@@ -120,20 +133,13 @@ impl Dock<'_> {
             WHITE
         };
         let cy = row.center().1;
-        let custom = self.prefs.input_name(input);
-        let kind = self
-            .prefs
-            .input_icon(&input.id)
-            .unwrap_or_else(|| view::input_icon(input, custom));
+        let (kind, name) = self.input_label(input);
         draw.push(icon(
             assets,
-            &format!("input-{kind}"),
+            &kind,
             Rect::new(row.x + 18., cy - 18., 40., 36.),
             fg,
         ));
-
-        let name = custom.unwrap_or(&input.title).trim();
-        let name = if name.is_empty() { &input.port } else { name };
         let status;
         let detail = if name == input.port {
             status = view::input_status(input, false, self.prefs.language);

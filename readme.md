@@ -410,7 +410,14 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Down** to open the [input list](docs/switcher-inputs.jpg) above the compact app shelf.
+Press **Left** from the first app or click the [gear beside it](docs/switcher-edge.jpg) to open
+[Quick Settings](docs/switcher-quick.jpg). Use **Up** and **Down** to move between rows.
+Use **Left** and **Right** to browse inputs or adjust brightness. Press **OK** on a mode or
+the sleep timer to [choose a value](docs/switcher-picture.jpg). The gear inside the panel
+opens LG Settings. **Back** returns one step at a time. Available controls and signal details
+depend on the TV and current source.
+
+Press **Down** on the shelf to open the [input list](docs/switcher-inputs.jpg) above the apps.
 Each entry shows the device icon and name, with a colored dot next to the port for connection status.
 
 - Browse with **Up** and **Down** or the wheel. The list scrolls if there are more than six inputs.

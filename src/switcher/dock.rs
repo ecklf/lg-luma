@@ -6,6 +6,7 @@ use crate::{
 };
 
 mod inputs;
+mod quick;
 #[path = "styles.rs"]
 mod styles;
 pub(super) use styles::Style;
@@ -170,6 +171,9 @@ impl Dock<'_> {
 
     pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
         if let Some(picker) = &self.picker {
+            if picker.quick {
+                return None;
+            }
             return picker.hit(self.input_panel(picker), x, y);
         }
         if !self.strip().contains(x, y) {
@@ -271,7 +275,7 @@ impl Dock<'_> {
             }
         }
         if !self.recents.status.is_empty() {
-            let width = strip.w - 2. * GUTTER;
+            let width = strip.w - 2. * GUTTER - 120.;
             let (label, style) = assets.fit_line(
                 self.recents.status,
                 TextStyle::new(25. * STATUS_SCALE)
@@ -283,7 +287,7 @@ impl Dock<'_> {
             scene.draw.push(line(
                 label,
                 style,
-                strip.x + GUTTER,
+                strip.x + GUTTER + 120.,
                 self.shelf_mid(),
                 width,
                 [1., 1., 1., 0.74],
@@ -294,6 +298,23 @@ impl Dock<'_> {
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
         let mut scene = Scene::new();
+        let quick = self.visible_picker().filter(|p| p.quick);
+        if quick.is_none() || self.picker_progress < 1. {
+            self.paint_shelf(&mut scene, assets, clock, date);
+        }
+        if let Some(picker) = quick
+            && self.picker_progress > 0.
+        {
+            scene.fade(0, 1. - self.picker_progress, 1.);
+            self.paint_quick(&mut scene, assets, picker);
+        }
+        if self.reveal < 1. {
+            scene.fade(0, self.reveal, 1.);
+        }
+        scene.draw
+    }
+
+    fn paint_shelf(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
         let mid = self.shelf_mid();
         // Two soft falloffs keep the TV picture visible above the shelf without
         // sampling the underlying frame or introducing a horizontal seam.
@@ -306,14 +327,15 @@ impl Dock<'_> {
             ));
         }
         let start = scene.draw.len();
-        self.paint_row(&mut scene, assets);
+        self.paint_entry(scene, assets);
+        self.paint_row(scene, assets);
         // Leave the app stack in place. Dim the faces, not their opacity: the
         // overlapping cards must not become visible through each other.
         if self.picker_progress > 0.
-            && let Some(picker) = self.visible_picker()
+            && let Some(picker) = self.visible_picker().filter(|p| !p.quick)
         {
             scene.fade(start, 1., 1. - 0.4 * self.picker_progress);
-            self.paint_inputs(&mut scene, assets, picker);
+            self.paint_inputs(scene, assets, picker);
         }
         if self.prefs.switcher_clock {
             for (value, dy, size, weight, alpha) in
@@ -343,10 +365,6 @@ impl Dock<'_> {
         {
             launch_message(&mut scene.draw, assets, message, self.card_top());
         }
-        if self.reveal < 1. {
-            scene.fade(0, self.reveal, 1.);
-        }
-        scene.draw
     }
 }
 

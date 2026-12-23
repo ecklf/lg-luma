@@ -25,6 +25,94 @@ fn dock(prefs: &Preferences, count: usize) -> Dock<'_> {
 }
 
 #[test]
+fn quick_entry_preserves_shelf_geometry_and_never_intercepts_app_or_input_clicks() {
+    for style in Style::ALL {
+        for clock in [false, true] {
+            let prefs = Preferences {
+                switcher_style: style,
+                switcher_clock: clock,
+                ..Default::default()
+            };
+            for count in [0, 1, 5, 100] {
+                let mut d = dock(&prefs, count);
+                let entry = d.entry().unwrap();
+                let (x, y) = entry.center();
+                assert!(entry.x >= 0.);
+                if count > 0 {
+                    assert!(entry.x + entry.w < d.covers().last().unwrap().rect.x - RING);
+                }
+                assert!(d.pointer(x, y, false).0);
+                assert_eq!(entry.center(), d.entry().unwrap().center());
+                assert!(d.pointer(x, y, true).1.is_none());
+                assert!(d.quick_open());
+                assert!(d.entry().is_none());
+                assert!(!d.pointer_ready());
+                assert!(d.back());
+                d.open_inputs();
+                assert!(d.entry().is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn quick_pointer_uses_visible_tiles_slider_and_modal_choices_in_both_directions() {
+    use crate::{i18n::Language, platform::quick::Control::*, switcher::Action};
+    for language in [Language::En, Language::He] {
+        let mut prefs = Preferences {
+            language,
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let inputs = demo_inventory().inputs;
+        prefs
+            .input_modes
+            .insert(inputs[2].id.clone(), InputMode::On);
+        prefs
+            .input_names
+            .insert(inputs[0].id.clone(), "Study".into());
+        prefs.set_input_icon(&inputs[0].id, "xbox");
+        let mut d = dock(&prefs, 5);
+        d.open_quick();
+        d.set_inputs(Ok(inputs));
+        d.animate_picker();
+        let scene = d.scene(&assets(), "", "");
+        assert!(scene.iter().any(
+            |item| matches!(item,Draw::TintedImage(path,..) if path.ends_with("input-xbox.lvec"))
+        ));
+        assert!(
+            scene
+                .iter()
+                .any(|item| matches!(item,Draw::Text(s,..) if s=="Study"))
+        );
+        let x = |v| if language.is_rtl() { 634. - v } else { v };
+        assert!(d.pointer(x(545.), 310., true).1.is_none());
+        assert_eq!(d.picker.as_ref().unwrap().first, 1);
+        assert!(
+            matches!(d.pointer(x(420.),310.,true).1,Some(Action::Input(input)) if input.port=="HDMI 3")
+        );
+        d.pointer(x(211.), 494., false);
+        assert_eq!(d.menu.values.value(Brightness), Some("80"));
+        d.pointer(x(211.), 494., true);
+        assert_eq!(d.menu.values.value(Brightness), Some("25"));
+        d.pointer(x(140.), 570., true);
+        assert!(d.menu.choice.is_some());
+        d.pointer(700., 395., false);
+        assert_eq!(d.menu.values.value(Picture), Some("cinema"));
+        assert!(d.pointer(700., 395., true).1.is_none());
+        assert_eq!(d.menu.values.value(Picture), Some("vivid"));
+        d.pointer(x(140.), 570., true);
+        let (app_x, app_y) = d.covers().last().unwrap().rect.center();
+        assert!(d.pointer(app_x, app_y, true).1.is_none());
+        assert!(d.quick_open());
+        assert!(d.menu.choice.is_none());
+        assert!(d.pointer(app_x, app_y, true).1.is_none());
+        assert!(!d.quick_open());
+        assert_eq!(d.recents.selected, 0);
+    }
+}
+
+#[test]
 fn remote_and_number_keys_choose_the_same_styles() {
     for (i, style) in Style::ALL.into_iter().enumerate() {
         for code in [49 + i as i32, (1 << 30) | (486 + i as i32)] {

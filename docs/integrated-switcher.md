@@ -36,6 +36,18 @@ navigation. Choosing an occupied gesture leaves the previous shortcut intact.
 Off removes only the switcher binding. Luma ignores the former General → Recent apps
 preference. Before rolling back to a build without overlay support, set the shortcut to Off.
 
+## Quick Settings
+
+Press **Left** from the [first app](switcher-edge.jpg) or click the gear and chevron to open
+[Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
+[webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
+replacement for LG Settings or remap the Settings button.
+
+Use Up and Down to choose a row. Left and Right move between inputs or change brightness.
+On picture mode, sound mode or sleep timer, press OK to [see choices](switcher-picture.jpg),
+then OK to apply one. Back or an outside click closes just the top layer. The gear at the
+upper right opens the TV's own settings. Screen off is a separate action, not power off.
+
 ## Manual TV checks
 
 1. With Luma stopped, start playback in another app. From a TV shell run:
@@ -60,7 +72,7 @@ preference. Before rolling back to a build without overlay support, set the shor
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check that the first recent app has focus and there are no fixed utility buttons. Move to
+4. Check the gear and chevron beside the first recent app (chevron only if space is tight). Move to
    another app and press Down. The vertical list should open centered above the visible shelf.
    Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
    USB devices and connection dot colors. With more than six inputs, check that the list scrolls
@@ -82,11 +94,17 @@ preference. Before rolling back to a build without overlay support, set the shor
    selection, including the last app. Press Up on the first, middle and last recent cards. Each
    should shrink in place behind its neighbors as they close the gap, without a progress badge.
    Focus should move to the next app, or the previous one at the end of the row. With Reduced
-   motion on, verify that browsing and removal are instant. Check that Left stops at the first
-   app and that Down still opens inputs after removing the only remaining app. Leave the switcher
+   motion on, verify that browsing and removal are instant. Hold Left to reach the first app without opening the panel.
+   Press Left again for Quick Settings. Test Left and Down after removing the last app. Leave the switcher
    idle for 20 seconds to test dismissal.
 
-8. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
+8. Open Quick Settings over a test input. Verify the connected devices, display format and
+   current values against LG Settings. Check that holding Left to open does not change brightness.
+   Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
+   the picture mode, canceling the timer, waking after Screen off and opening LG Settings. Check
+   that a denied read leaves that control disabled and Back still returns to the shelf.
+
+9. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
    the launcher opens and still renders and accepts input. Check an ordinary
    launch again after closing the dock. Reinstall the regular IPK to roll back.
 
@@ -107,4 +125,10 @@ focus the second input above the third app:
 
 ```sh
 LUMA_SWITCHER=1 PROBE_INPUTS=1 PROBE_FOCUS=1 PROBE_APP_FOCUS=2 pnpm dev
+```
+
+To preview Quick Settings with the picture mode list open (simulated TV values):
+
+```sh
+LUMA_SWITCHER=1 PROBE_QUICK=1 PROBE_FOCUS=2 PROBE_CHOICES=1 pnpm dev
 ```

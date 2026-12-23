@@ -820,7 +820,7 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The switcher focuses the first recent app, with no fixed utility buttons. In all three styles,
+The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
 sits 50 px above the bottom edge. The shelf centers across the screen, reserving space on the
 right only when the clock is enabled.
@@ -836,11 +836,27 @@ preserve both choices.
 | App shelf control        | Action                                                     |
 | ------------------------ | ---------------------------------------------------------- |
 | Left / Right or wheel    | Browse recent apps                                         |
+| Left from the first app  | Open Quick Settings                                        |
 | OK or pointer click      | Open the selected app                                      |
 | Down                     | Open the input list, preferring an input with a signal     |
 | Up                       | Remove from history after webOS confirms, ignoring repeats |
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
+
+The first card has a leading gear and chevron (chevron only on crowded shelves). A fresh
+**Left** press or a click opens Quick Settings even when no apps are available. The shelf and
+clock fade away while this panel is open. **Up** and **Down** or the wheel change rows.
+**Left** and **Right** browse input tiles or adjust brightness. **OK** or the trailing chevron
+opens a choice list. Highlighting a mode or timer does not apply it until **OK** or a click.
+**Back** or an outside click dismisses one layer. The top gear opens LG Settings.
+
+These are commands for the current TV source, not new Luma preferences. The native switcher
+keeps privileged settings-service access off the paired HTTP API. The paired Remote retains
+its own screen control and session-owned sleep timer. Quick Settings uses the TV's independent
+`time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
+and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
+`sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
+Only the connected MAIN video output supplies signal badges. No TV settings are cached on disk.
 
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
@@ -887,7 +903,9 @@ Desktop preview uses sample history and simulated actions. Run `LUMA_SWITCHER=1 
 to open the switcher. `PROBE_FOCUS` is the zero-based index of the active item: an app by
 default, or an input with `PROBE_INPUTS=1`. With the input list open, `PROBE_APP_FOCUS` can
 also set the zero-based index of the app that stays selected underneath. The desktop smoke
-test uses `PROBE_SCREENSHOT` to capture the shelf with and without the list.
+test uses `PROBE_SCREENSHOT` to capture the shelf, list and Quick Settings. `PROBE_QUICK=1`
+opens the panel with offline sample data. Set `PROBE_FOCUS` to the number of Down presses from
+the input tiles and add `PROBE_CHOICES=1` to press OK on the selected row.
 
 ## Custom wallpaper uploads
 

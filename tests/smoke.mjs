@@ -328,6 +328,20 @@ try {
     const image = sharp(file);
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
+    if (env.PROBE_QUICK) {
+      // The left pane takes over the shelf. The video to the right stays transparent.
+      for (const [x, y] of [
+        [1200, 940],
+        [1200, 310],
+        [420, 1020],
+      ]) {
+        assert.equal((await area(x, y, 1, 1))[3], 0);
+      }
+      assert.ok(hasInk(await area(90, 170, 350, 60)), 'Missing Quick Settings heading');
+      assert.ok(hasInk(await area(94, 257, 195, 135)), 'Missing input shortcut');
+      assert.equal(hasInk(await area(610, 370, 300, 385)), Boolean(env.PROBE_CHOICES));
+      return;
+    }
     // Outside the cards, the transparent picture should fade gradually to the bottom.
     const fade = await area(12, 770, 1, 310);
     const alpha = (y) => fade[(y - 770) * 4 + 3];
@@ -347,6 +361,8 @@ try {
     return { cards, clock, date, picker };
   };
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
+  await switcher('quick', { PROBE_QUICK: '1' });
+  await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '2', PROBE_CHOICES: '1' });
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
   assert.ok(!hasInk(recents.clock) && !hasInk(recents.date));
   const switcherPage = 'settings,right,down,down,down,down,enter';
