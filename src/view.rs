@@ -3685,6 +3685,27 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .draw(out, state, assets);
                 y += 72.;
             }
+            if let Some(status) = &state.home_chooser {
+                Row::new(
+                    Target::HomeChooser,
+                    Rect::new(rect.x, y + 16., rect.w, 96.),
+                    "Home Chooser",
+                )
+                .icon(Some("grid"))
+                .value(Some(language.t(if state.home_chooser_busy {
+                    "opening"
+                } else if matches!(
+                    status,
+                    crate::home_chooser::Status::Ready { selected: false }
+                ) {
+                    "homeChooserUse"
+                } else {
+                    "open"
+                })))
+                .description(Some(language.t(status.message_key())))
+                .chevron(true)
+                .draw(out, state, assets);
+            }
             group_row_surfaces(&mut out.draw[start..]);
         }
         _ => {}
@@ -5392,6 +5413,7 @@ mod tests {
             port: "HDMI 4".into(),
             connected: None,
             signal: None,
+            params: serde_json::json!({}),
         });
         state.set_inventory(inventory, None);
         state

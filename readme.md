@@ -151,6 +151,12 @@ by model and firmware.
 
 ## Installation
 
+> [!IMPORTANT]
+> This API-enabled release requires [Home Chooser](https://github.com/webosbrew/home-chooser/)
+> to be installed and opened once before installing or updating Luma. Its setup registers the
+> applications permission requested by Luma. If installation reports `Not allowed permission is
+> used`, open Home Chooser and reinstall Luma.
+
 ### Homebrew Channel
 
 1. Give Homebrew Channel root access. On webOS 26, use version **0.8.0 or newer**.
@@ -204,6 +210,9 @@ We recommend [Home Chooser](https://github.com/webosbrew/home-chooser/) to make 
 1. Install **Home Chooser** from Homebrew Channel and open it to finish root setup.
 2. Select **Luma** and confirm.
 3. Press **Home** on your remote to try it.
+
+You can also open **Settings → System → Home Chooser** in Luma for setup guidance or to request
+using Luma as Home. Home Chooser asks you to confirm the change.
 
 <details>
 <summary>Old methods</summary>

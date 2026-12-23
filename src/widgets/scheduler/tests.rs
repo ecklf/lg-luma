@@ -111,6 +111,7 @@ fn inventory_requires_consent_and_excludes_hidden_or_private_entries() {
             id: id.into(),
             port: "HDMI 1".into(),
             title: "Device".into(),
+            params: json!({}),
             connected: Some(true),
             signal: None,
         })
