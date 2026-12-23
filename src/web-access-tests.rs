@@ -49,6 +49,18 @@ fn paired_guide(cookie: &str, lang: crate::i18n::Language) -> serde_json::Value 
         assert_eq!(slide["image"], format!("api/whats-new/{i}"));
     }
     assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
+    let lines = guide["replayLines"].as_array().unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        lines[0]["label"],
+        format!(
+            "{} › {} › {}",
+            lang.t("settings"),
+            lang.t("system"),
+            lang.t("whatsNew")
+        )
+    );
+    assert_eq!(lines[1]["label"], lang.t("whatsNewAutomatic"));
     guide
 }
 

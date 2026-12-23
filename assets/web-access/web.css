@@ -2078,6 +2078,11 @@ select {
   margin: 14px 0 0;
   white-space: pre-line;
 }
+.whats-new-slide strong,
+.whats-new-path {
+  color: var(--ink);
+  font-weight: 700;
+}
 .whats-new-slide img {
   display: block;
   max-width: 100%;

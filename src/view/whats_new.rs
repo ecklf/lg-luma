@@ -63,7 +63,7 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
     } + dx;
     let mut heading = text(68., 600, -0.035).leading(1.08);
     let mut paragraph = text(31., 400, -0.012).leading(1.4);
-    let mut hint = text(26., 400, -0.008).leading(1.38);
+    let mut hint = text(26., if centered { 400 } else { 650 }, -0.008).leading(1.38);
     if !centered {
         // Keep feature names and short menu paths together. Wrap longer translations
         // rather than shrinking the whole column to fit a single line.
@@ -167,13 +167,12 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
         y += h2;
     }
     if let Some(note) = note {
-        out.text(
-            note,
-            Rect::new(x, y + 24., width, h3 - 24.),
-            hint,
-            c(if centered { 0xaab8c9 } else { 0xaedff8 }, 1.),
-            centered,
-        );
+        let bounds = Rect::new(x, y + 24., width, h3 - 24.);
+        if centered {
+            replay_text(out, assets, lang, bounds, hint, c(0xaab8c9, 1.));
+        } else {
+            out.text(note, bounds, hint, c(0xaedff8, 1.), false);
+        }
         y += h3;
     }
     if let Some(credit) = credit {
@@ -203,16 +202,62 @@ fn balanced_width(assets: &Assets, value: &str, style: TextStyle, width: f32, ra
     }
 }
 
+// Center each instruction as one line, measuring the label at its own weight.
+fn replay_text(
+    out: &mut Scene,
+    assets: &Assets,
+    lang: Language,
+    bounds: Rect,
+    style: TextStyle,
+    color: crate::renderer::Color,
+) {
+    let height = style.size * style.line_height;
+    for (i, line) in crate::whats_new::replay_lines(lang).into_iter().enumerate() {
+        let runs = [
+            (line.before, style, color),
+            (line.label.as_str(), style.weight(650), WHITE),
+            (line.after, style, color),
+        ];
+        let mut size = style.size;
+        let widths = loop {
+            let widths = runs.map(|(s, font, _)| assets.width(s, TextStyle { size, ..font }));
+            if widths.iter().sum::<f32>() + 2. <= bounds.w || size <= 18. {
+                break widths;
+            }
+            size -= 1.;
+        };
+        let mut x = bounds.center().0 - widths.iter().sum::<f32>() * 0.5;
+        let y = bounds.y + i as f32 * height + (height - size * style.line_height) * 0.5;
+        for ((s, font, color), width) in runs.into_iter().zip(widths) {
+            if s.is_empty() {
+                continue;
+            }
+            // The scene mirrors run positions. Punctuation-only suffixes also
+            // need visual ordering, as the renderer detects RTL per text run.
+            let value = if lang.is_rtl() && !crate::bidi::is_rtl(s) {
+                crate::bidi::visual_line(s)
+            } else {
+                s.to_owned()
+            };
+            out.text(
+                value,
+                Rect::new(x, y, width + 1., height),
+                TextStyle { size, ..font },
+                color,
+                false,
+            );
+            x += width;
+        }
+    }
+}
+
 fn finish_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
     let lang = state.preferences.language;
-    let hint = crate::whats_new::replay_hint(lang);
     let title = lang.t("whatsNewFinishTitle");
     let width = 960.;
     let inner = width - 80.;
     let style = text(25., 450, -0.01).leading(1.4);
-    let hint_width = balanced_width(assets, &hint, style, inner, 0.7);
-    let lines = assets.lines(&hint, style, hint_width) as f32;
-    let body_height = lines * style.size * style.line_height;
+    let body_height = 2. * style.size * style.line_height;
     let height = 236. + body_height;
     let panel = Rect::new(
         (SCREEN.w - width) / 2.,
@@ -234,17 +279,13 @@ fn finish_confirmation(out: &mut Scene, state: &State, assets: &Assets) {
         WHITE,
         true,
     );
-    out.text(
-        hint,
-        Rect::new(
-            (SCREEN.w - hint_width) / 2.,
-            panel.y + 100.,
-            hint_width,
-            body_height,
-        ),
+    replay_text(
+        out,
+        assets,
+        lang,
+        Rect::new(panel.x + 40., panel.y + 100., inner, body_height),
         style,
         c(0xd5dce5, 1.),
-        true,
     );
     super::confirmation_actions(
         out,
