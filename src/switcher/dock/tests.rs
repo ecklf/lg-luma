@@ -38,8 +38,12 @@ fn shelf_has_no_settings_shortcut_or_invisible_pointer_target() {
                     _ => false,
                 }));
                 if count == 100 {
+                    if clock {
+                        assert_eq!(d.hit(130., MID), None);
+                    }
+                    let x = d.strip().x + 72.;
                     assert!(
-                        matches!(d.pointer(130., MID, true).1, Some(crate::switcher::Action::Recent(id)) if id == "app.0")
+                        matches!(d.pointer(x, MID, true).1, Some(crate::switcher::Action::Recent(id)) if id == "app.0")
                     );
                 }
             }
@@ -68,8 +72,8 @@ fn advanced_reveal_interpolates_from_the_combined_panel_and_clips_only_during_re
             panic!("missing panel")
         };
         assert_eq!(
-            (frame.x, frame.center().1, frame.w, frame.h),
-            (60., 570., 747., 748.)
+            (frame.x, frame.y + frame.h, frame.w, frame.h),
+            (60., 932., 747., 748.)
         );
         assert!(
             draws
@@ -82,6 +86,38 @@ fn advanced_reveal_interpolates_from_the_combined_panel_and_clips_only_during_re
         let full = d.scene(&assets, "", "");
         assert!(matches!(full[1], Draw::RoundedGradient(r, 42., ..) if r.w == 980. && r.h == 784.));
         assert!(!full.iter().any(|cmd| matches!(cmd, Draw::Clip(_))));
+    }
+}
+
+#[test]
+fn quick_and_advanced_share_a_bottom_edge_through_expansion_and_collapse() {
+    let assets = assets();
+    let prefs = Preferences::default();
+    let mut d = dock(&prefs, 5);
+    d.open_quick();
+    d.picker_progress = 1.;
+    let check = |d: &Dock<'_>| {
+        let draws = d.scene(&assets, "", "");
+        let Draw::RoundedGradient(frame, 42., ..) = draws[1] else {
+            panic!("missing panel")
+        };
+        assert!(frame.y >= 28.);
+        assert_eq!(frame.y + frame.h, 932.);
+    };
+    for count in [0, 1, 2, 3, 4, 5, 8] {
+        d.set_inputs(Ok(vec![demo_inventory().inputs.remove(0); count]));
+        check(&d);
+        d.menu.focus = crate::switcher::quick::Focus::ScreenOff;
+        d.step(1);
+        for t in [0., 0.25, 0.5, 0.75, 1.] {
+            d.menu.expansion = t;
+            check(&d);
+        }
+        assert!(d.back());
+        for t in [1., 0.75, 0.5, 0.25, 0.] {
+            d.menu.expansion = t;
+            check(&d);
+        }
     }
 }
 
@@ -190,32 +226,31 @@ fn quick_pointer_shares_inputs_slider_and_modal_choices_in_both_directions() {
         d.animate_picker();
         // A late inventory response must not move the slider or steal focus.
         let x = |v| if language.is_rtl() { 634. - v } else { v };
-        d.pointer(x(211.), 488., false);
+        d.pointer(x(211.), 464., false);
         d.set_inputs(Ok(demo_inventory().inputs));
         assert_eq!(
             d.menu.focus,
             crate::switcher::quick::Focus::Value(Brightness)
         );
         assert_eq!(d.menu.values.value(Brightness), Some("80"));
-        d.pointer(x(211.), 488., true);
+        d.pointer(x(211.), 464., true);
         assert_eq!(d.menu.values.value(Brightness), Some("25"));
-        assert!(d.pointer(x(140.), 362., false).0);
+        assert!(d.pointer(x(140.), 338., false).0);
         assert!(
-            matches!(d.pointer(x(140.), 362., true).1, Some(crate::switcher::Action::Input(input)) if input.port == "HDMI 2")
+            matches!(d.pointer(x(140.), 338., true).1, Some(crate::switcher::Action::Input(input)) if input.port == "HDMI 2")
         );
-        d.pointer(x(140.), 574., true);
+        d.pointer(x(140.), 550., true);
         assert!(d.menu.choice.is_some());
         // Clicking an input beneath a modal must dismiss only the modal.
-        assert!(d.pointer(x(140.), 362., true).1.is_none());
+        assert!(d.pointer(x(140.), 338., true).1.is_none());
         assert!(d.menu.choice.is_none());
-        d.pointer(x(140.), 574., true);
-        d.pointer(700., 432., false);
+        d.pointer(x(140.), 550., true);
+        d.pointer(700., 408., false);
         assert_eq!(d.menu.values.value(Picture), Some("cinema"));
-        assert!(d.pointer(700., 432., true).1.is_none());
+        assert!(d.pointer(700., 408., true).1.is_none());
         assert_eq!(d.menu.values.value(Picture), Some("vivid"));
-        d.pointer(x(140.), 574., true);
-        // The first card's center is inside Quick Settings. Click the third
-        // card's position to test outside clicks without launching a recent.
+        d.pointer(x(140.), 550., true);
+        // Clicking outside both panels must not launch the third app underneath.
         let (app_x, app_y) = d
             .covers()
             .into_iter()
@@ -233,6 +268,44 @@ fn quick_pointer_shares_inputs_slider_and_modal_choices_in_both_directions() {
 }
 
 #[test]
+fn switches_toggle_in_place_on_click_not_hover_in_both_directions() {
+    use crate::{i18n::Language, switcher::advanced::Section};
+    let assets = assets();
+    for language in [Language::En, Language::He] {
+        let prefs = Preferences {
+            language,
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let mut d = dock(&prefs, 5);
+        d.open_quick();
+        d.menu.show(Some(Section::Menu));
+        d.animate_picker();
+        let x = if language.is_rtl() {
+            1100. - 960.
+        } else {
+            960.
+        };
+        assert!(d.pointer(x, 281., false).0);
+        assert!(!d.settings.clock);
+        for expected in [true, false] {
+            assert!(d.pointer(x, 281., true).1.is_none());
+            assert_eq!(d.settings.clock, expected);
+            let p = d.menu.panel.as_ref().unwrap();
+            assert_eq!(p.row, Some(1));
+            assert!(p.draft.is_none());
+            assert!(
+                !d.scene(&assets, "", "")
+                    .iter()
+                    .any(|cmd| matches!(cmd, Draw::Text(_, r, ..) if r.y > 932.))
+            );
+        }
+        assert!(d.back());
+        assert!(d.menu.panel.as_ref().unwrap().row.is_none());
+    }
+}
+
+#[test]
 fn advanced_pointer_edits_and_dismissals_stay_within_each_layer_in_both_directions() {
     use crate::{i18n::Language, platform::quick::Control, switcher::advanced::Section};
     for language in [Language::En, Language::He] {
@@ -244,9 +317,9 @@ fn advanced_pointer_edits_and_dismissals_stay_within_each_layer_in_both_directio
         let mut d = dock(&prefs, 5);
         d.open_quick();
         d.animate_picker();
-        assert!(d.pointer(317., 901., false).0);
+        assert!(d.pointer(317., 877., false).0);
         assert_eq!(d.menu.focus, crate::switcher::quick::Focus::Advanced);
-        assert!(d.pointer(317., 901., true).1.is_none());
+        assert!(d.pointer(317., 877., true).1.is_none());
         assert_eq!(d.menu.section(), Some(Section::Picture));
         let x = |v| if language.is_rtl() { 1100. - v } else { v };
         d.pointer(x(180.), 651., true);
@@ -344,9 +417,9 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
         assert_centered(&d, &cards);
         if focus == 2 {
             let front = cards[focus].rect;
-            assert_eq!(front.center(), (834., MID));
-            assert!((cards[0].rect.x - 293.094).abs() < 0.001);
-            assert!((cards[4].rect.x + cards[4].rect.w - 1374.906).abs() < 0.001);
+            assert_eq!(front.center(), (960., MID));
+            assert!((cards[0].rect.x - 419.094).abs() < 0.001);
+            assert!((cards[4].rect.x + cards[4].rect.w - 1500.906).abs() < 0.001);
         }
         for card in &cards {
             let depth = card.index.abs_diff(focus).min(3);
@@ -392,11 +465,10 @@ fn assert_centered(d: &Dock<'_>, cards: &[Cover]) {
         let dx = side * card.rect.w / 2.;
         card.rect.center().0 + dx / (1. + dx * card.tilt)
     };
-    let strip = d.strip();
-    let left = edge(first, -1.) - strip.x;
-    let right = strip.x + strip.w - edge(last, 1.);
+    let left = edge(first, -1.);
+    let right = 1920. - edge(last, 1.);
     assert!(
-        left > RING && (left - right).abs() < 0.001,
+        left > d.strip().x + RING && (left - right).abs() < 0.001,
         "{left} vs {right}"
     );
 }
@@ -434,11 +506,9 @@ fn animated_focus_stays_in_the_strip_with_or_without_the_clock() {
             ..Default::default()
         };
         let mut d = dock(&prefs, 256);
-        let end = if clock {
-            CLOCK_STRIP_END
-        } else {
-            1920. - STRIP_MARGIN
-        };
+        let margin = if clock { CLOCK_MARGIN } else { STRIP_MARGIN };
+        let end = 1920. - margin;
+        assert_eq!(d.strip().x, margin);
         assert_eq!(d.strip().x + d.strip().w, end);
         for style in Style::ALL {
             d.style = style;
@@ -479,21 +549,22 @@ fn partially_exposed_cards_fade_and_hidden_slivers_are_not_clickable() {
     };
     let mut d = dock(&prefs, 12);
     d.focus(4, true);
-    // As focus approaches the fifth card, only a sliver of the ninth fits.
-    d.recents.position = 3.8;
-    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), None);
+    // Halfway to the fifth card, only a sliver of the eighth fits.
+    let end = 1920. - CLOCK_MARGIN;
+    d.recents.position = 3.5;
+    assert_eq!(d.hit(end - 2., MID), None);
     let cards = d.covers();
     // The left edge is already scrolling. The last visible card on the right is still whole.
     let last = cards.iter().max_by_key(|c| c.index).unwrap();
-    assert_eq!(last.index, 7);
+    assert_eq!(last.index, 6);
     assert_eq!(last.opacity(d.strip()), 1.);
 
     d.animate(1.);
-    let partial = d.covers().into_iter().find(|c| c.index == 8).unwrap();
+    let partial = d.covers().into_iter().find(|c| c.index == 7).unwrap();
     let opacity = partial.opacity(d.strip());
     assert!(opacity > 0. && opacity < 1.);
-    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), Some(8));
-    assert_eq!(d.hit(CLOCK_STRIP_END + 2., MID), None);
+    assert_eq!(d.hit(end - 2., MID), Some(7));
+    assert_eq!(d.hit(end + 2., MID), None);
     let draw = d.scene(&assets(), "8:41 PM", "Thu, Oct 22");
     assert!(draw.iter().any(|cmd| matches!(cmd,
         Draw::Shadow(r, _, _, color) if r.x == partial.rect.x && color[3] == 0.55 * opacity
@@ -573,7 +644,7 @@ fn scrolling_the_input_list_keeps_every_source_reachable_without_moving_the_apps
         d.focus(index, true);
         let picker = d.picker.as_ref().unwrap();
         let panel = d.input_panel(picker);
-        assert!(panel.y >= 60. && panel.y + panel.h < 412.);
+        assert!(panel.y >= 50. && panel.y + panel.h < 388.);
         let first = picker.first;
         assert!((first..first + VISIBLE_INPUTS).contains(&index));
         let rows: Vec<_> = picker.rows(panel).collect();
@@ -786,14 +857,14 @@ fn combined_panel_fades_the_shelf_and_clock_and_restores_both_on_back() {
         assert_eq!(end, [0.022, 0.032, 0.056, strength]);
     }
     assert!(apps.iter().any(|cmd| matches!(cmd,
-        Draw::Clip(Some(r)) if r.x == STRIP_MARGIN && r.x + r.w == CLOCK_STRIP_END
+        Draw::Clip(Some(r)) if r.x == CLOCK_MARGIN && r.x + r.w == 1920. - CLOCK_MARGIN
     )));
     assert!(matches!(apps[apps.len() - 3], Draw::Clip(None)));
     for (draw, dy) in apps[apps.len() - 2..].iter().zip([-17., 23.]) {
         let Draw::Text(label, r, style, ..) = draw else {
             panic!("missing clock")
         };
-        assert!(style.align_right && r.x > CLOCK_STRIP_END && r.x + r.w == 1846.);
+        assert!(style.align_right && r.x > 1920. - CLOCK_MARGIN && r.x + r.w == 1846.);
         assert_eq!(r.w, 196. * 1.13);
         assert!((r.center().1 - (MID + dy * 1.13)).abs() < 0.001);
         assert!(assets.width(label, *style) <= r.w);

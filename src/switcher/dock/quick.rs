@@ -17,9 +17,16 @@ const INK: Color = [0.055, 0.065, 0.08, 1.];
 const BRIGHT: Color = [0.96, 0.97, 0.985, 1.];
 const SOFT: Color = [1., 1., 1., 0.095];
 const PAD: f32 = 22.;
-// Grow the input group upward so an inventory reply never moves a setting
-// underneath the pointer. Even five sources leave room for the notice below.
-const CONTROLS: Rect = Rect::new(60., 390., 514., 566.);
+// Anchor both panels to the same bottom edge. The input list grows upward
+// so an inventory reply never moves a control underneath the pointer.
+const BOTTOM: f32 = advanced::FRAME.y + advanced::FRAME.h;
+const CONTROL_HEIGHT: f32 = 566.;
+const CONTROLS: Rect = Rect::new(
+    advanced::FRAME.x,
+    BOTTOM - CONTROL_HEIGHT,
+    514.,
+    CONTROL_HEIGHT,
+);
 
 impl Dock<'_> {
     pub(super) fn input_panel(&self, picker: &Picker) -> Rect {

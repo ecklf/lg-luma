@@ -1,5 +1,5 @@
 //! Second level of the native overlay. The rail and the controls have separate
-//! focus. Editing a value changes a draft, never the TV, until confirmation.
+//! focus. Switches apply on activation. Sliders and lists use a draft until OK.
 use super::{Action, Dock, Keycode, Preferences, Style, quick::Menu};
 use crate::platform::{
     quick::{Command, Control, Snapshot},
@@ -368,6 +368,27 @@ impl Dock<'_> {
         }
     }
 
+    // Rendering and activation must agree. Two choices alone don't imply a
+    // switch (for example, Game Optimizer can offer Auto and On).
+    pub(super) fn switch_state(&self, item: Item) -> Option<bool> {
+        match item {
+            Item::Clock => Some(self.settings.clock),
+            Item::Motion => Some(self.settings.reduced_motion),
+            Item::Tv(c, _) => {
+                let [first, second] = self.menu.values.choices(c) else {
+                    return None;
+                };
+                let on = match (first.as_str(), second.as_str()) {
+                    ("on", "off") | ("true", "false") => 0,
+                    ("off", "on") | ("false", "true") => 1,
+                    _ => return None,
+                };
+                Some(self.menu.index(c)? == on)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn advanced_activate(&mut self) -> Option<Action> {
         let p = self.menu.panel.as_mut()?;
         let Some(item) = p.item() else {
@@ -381,22 +402,31 @@ impl Dock<'_> {
         if item == Item::OpenLg {
             return Some(Action::Tv(Command::Settings));
         }
-        if let Some(index) = p.draft.take() {
-            match item {
-                Item::Tv(c, _) => self.menu.apply(c, index),
-                Item::Animation => {
-                    self.settings.style = Style::ALL[index];
-                    self.style = self.settings.style;
-                    self.focus_recent(self.recents.selected, true);
-                }
-                Item::Clock => self.settings.clock = index == 1,
-                Item::Motion => self.settings.reduced_motion = index == 1,
-                _ => {}
+        let index = if let Some(index) = p.draft.take() {
+            index
+        } else {
+            if matches!(item, Item::Tv(..)) && self.menu.busy() {
+                return None;
             }
-        } else if !matches!(item, Item::Tv(..)) || !self.menu.busy() {
-            let index = self.selected_value(item)?;
-            self.menu.panel.as_mut()?.first = 0;
-            self.menu.draft(index);
+            let selected = self.selected_value(item)?;
+            if self.switch_state(item).is_none() {
+                self.menu.panel.as_mut()?.first = 0;
+                self.menu.draft(selected);
+                return None;
+            }
+            // Use the other reported choice, regardless of the TV's wire order.
+            1 - selected
+        };
+        match item {
+            Item::Tv(c, _) => self.menu.apply(c, index),
+            Item::Animation => {
+                self.settings.style = Style::ALL[index];
+                self.style = self.settings.style;
+                self.focus_recent(self.recents.selected, true);
+            }
+            Item::Clock => self.settings.clock = index == 1,
+            Item::Motion => self.settings.reduced_motion = index == 1,
+            _ => {}
         }
         None
     }
@@ -423,7 +453,11 @@ impl Dock<'_> {
                 } else if !repeat {
                     if !forward {
                         self.back();
-                    } else if panel.draft.is_none() && panel.item() != Some(Item::OpenLg) {
+                    } else if panel.draft.is_none()
+                        && panel.item().is_none_or(|item| {
+                            item != Item::OpenLg && self.switch_state(item).is_none()
+                        })
+                    {
                         return self.advanced_activate();
                     }
                 }

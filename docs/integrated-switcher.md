@@ -23,8 +23,8 @@ Off removes only the switcher binding. Luma ignores the former General → Recen
 preference. Before rolling back to a build without overlay support, set the shortcut to Off.
 
 In [Settings → General → App Switcher](switcher-settings.png), turn on **Show time and date** to
-add a [clock on the right](switcher-clock.jpg). [Recent apps](../assets/whats-new/app-switcher.jpg) center in the
-remaining space. The clock is off by default. Choose **Animation** to compare
+add a [clock on the right](switcher-clock.jpg). [Recent apps](../assets/whats-new/app-switcher.jpg)
+stay centered on the screen. The clock is off by default. Choose **Animation** to compare
 [tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from top to bottom.
 
 ## Quick Settings
@@ -53,8 +53,9 @@ press **Down** or scroll down one step to open it directly. **Back** from the ca
 returns to **Screen off** when you entered this way.
 
 The panel opens on Picture. Browse categories with Up and Down or the wheel, then use Right
-or OK to enter the controls. Press OK on a row to open its editor. Use Left and Right for a
-slider or Up and Down for a list. Confirm with OK or press Back to discard the edit. With the
+or OK to enter the controls. Press **OK** or click a switch to toggle it in place. For sliders
+and lists, press OK to open the editor. Use Left and Right for a slider or Up and Down for a
+list. Confirm with OK or press Back to discard the edit. With the
 pointer, click the slider and then Confirm, or select a value from a list. Dimmed controls are
 unavailable for the current source.
 
@@ -104,7 +105,7 @@ unavailable for the current source.
    another app was should neither select nor launch it.
 
 6. Enable **Settings → General → App Switcher → Show time and date**. Check that the clock
-   appears on the right and apps center in the remaining space. The entire shelf and clock
+   appears on the right and the app row stays centered on screen. The entire shelf and clock
    should fade out in Quick Settings. Disable the clock from a paired device and reopen the
    switcher. With either setting, check that Left at the first app does not open a panel and
    the left edge has no label or pointer target.
@@ -126,12 +127,13 @@ unavailable for the current source.
 
 9. From the first input, press Up then OK to open Advanced. Check that no standalone ellipsis
    appears while loading. Then try Down from Screen off. Advanced should open on Picture without
-   OK, holding Down should stop there, and Back should return to Screen off.
-   Compare Picture and Gaming on different inputs.
+   OK, holding Down should stop there, and Back should return to Screen off. Check that the panel’s
+   bottom edge stays in place as it expands and collapses. Compare Picture and Gaming on different inputs.
    Check the format marks under Information against a known source. The Dolby Atmos label
    in Sound identifies a setting, not the active audio codec. Verify that unsupported rows
-   cannot be activated. Cancel an edit and verify that it did not change the TV. Switch
-   categories quickly and check that late results cannot populate a different page. Check that
+   cannot be activated. Toggle Show time and date with one OK or click. Check that there’s no
+   extra dialog or hint below the panel. Cancel a slider edit and verify that it did not change the TV.
+   Switch categories quickly and check that late results cannot populate a different page. Check that
    Menu changes survive a cold launch and are visible in General on a paired device. Verify
    Information → Open LG Settings, then reopen the overlay to check focus restoration.
 
@@ -166,7 +168,7 @@ LUMA_SWITCHER=1 PROBE_QUICK=1 PROBE_FOCUS=1 PROBE_CHOICES=1 pnpm dev
 ```
 
 For the native advanced panel use `PROBE_ADVANCED` with the zero-based category, optionally
-select a row with `PROBE_FOCUS`, and open its editor with `PROBE_CHOICES=1`:
+select a row with `PROBE_FOCUS`, and use `PROBE_CHOICES=1` to toggle it or open its editor:
 
 ```sh
 LUMA_SWITCHER=1 PROBE_ADVANCED=0 PROBE_FOCUS=1 pnpm dev

@@ -823,8 +823,9 @@ See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters 
 The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
 sits 50 px above the bottom edge. The optional clock sits on the right and follows the launcher's
-format and seconds preference. Apps center in the remaining space. Longer shelves scroll to keep
-the focused card visible. A transparent gradient behind the shelf does not sample the app underneath.
+format and seconds preference. Equal side margins keep the app row centered on the screen with or
+without the clock. Longer shelves scroll to keep the focused card visible. A transparent gradient
+behind the shelf does not sample the app underneath.
 
 In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
 tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
@@ -857,10 +858,12 @@ Only **Information → Open LG Settings** launches LG’s app.
 
 `src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
 Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
-moves through the current column or list. OK opens an editor and confirms a draft. Back cancels
-the draft before returning to the section list, then the originating quick control. Reduced
-motion skips the panel resize. Pointer hits wait for the transition to finish. The idle timeout is
-120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
+moves through the current column or list. A single OK or click toggles a switch in place.
+Directional navigation never changes a switch. For sliders and lists, OK opens the editor and
+confirms a draft. Back cancels the draft before returning to the section list, then the originating
+quick control. Quick Settings and Advanced share a fixed bottom edge throughout the resize.
+Reduced motion skips the resize. Pointer hits wait for the transition to finish. The idle timeout
+is 120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
 animation, clock and reduced-motion preferences also available on the paired General page.
 Cold, warm and foreground sessions merge only these fields on exit. Color-key previews are
 still temporary.
@@ -924,7 +927,7 @@ the zero-based app index.
 - `PROBE_QUICK=1` opens the same panel on brightness. `PROBE_FOCUS` counts Down presses from
   brightness (4 for Screen off, 5 for Advanced). `PROBE_CHOICES=1` presses OK on the selected row.
 - `PROBE_ADVANCED=0` through `9` selects an advanced section. `PROBE_FOCUS` is the zero-based
-  detail row and `PROBE_CHOICES=1` opens its editor. Use `PROBE_HDR=dolbyvision` or
+  detail row and `PROBE_CHOICES=1` toggles a switch or opens an editor. Use `PROBE_HDR=dolbyvision` or
   `PROBE_HDR=hdr10+` to preview signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).
 
 ## Custom wallpaper uploads

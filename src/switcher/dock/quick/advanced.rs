@@ -226,8 +226,6 @@ impl Dock<'_> {
                 None
             } else if self.menu.busy() {
                 Some(lang.t("webSaving"))
-            } else if p.draft.is_some() {
-                Some(lang.t("advApply"))
             } else if !items.iter().any(|item| item.editable(&self.menu.values)) {
                 Some(lang.t("advNoChoices"))
             } else {
@@ -306,23 +304,7 @@ impl Dock<'_> {
             WHITE
         };
         let mut end = r.x + r.w - 25.;
-        let toggle = match item {
-            Item::Tv(c, _) if self.menu.count(item) == 2 => self
-                .menu
-                .values
-                .value(c)
-                .and_then(switch_state)
-                .filter(|_| {
-                    self.menu
-                        .values
-                        .choices(c)
-                        .iter()
-                        .all(|v| switch_state(v).is_some())
-                }),
-            Item::Clock | Item::Motion => self.selected_value(item).map(|n| n != 0),
-            _ => None,
-        };
-        if let Some(on) = toggle {
+        if let Some(on) = self.switch_state(item) {
             let track = Rect::new(end - 54., cy - 15., 54., 30.);
             let color = if on {
                 view::c(0x32c77b, 1.)
@@ -517,12 +499,4 @@ fn slider(draw: &mut Vec<Draw>, track: Rect, index: usize, count: usize, tint: C
         0.,
         tint,
     ));
-}
-
-fn switch_state(value: &str) -> Option<bool> {
-    match value {
-        "on" | "true" => Some(true),
-        "off" | "false" => Some(false),
-        _ => None,
-    }
 }

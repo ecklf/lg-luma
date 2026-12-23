@@ -132,11 +132,12 @@ impl Dock<'_> {
         let frame = if resizing {
             let t = self.menu.expansion;
             let full = advanced::FRAME;
+            let height = compact.h + (full.h - compact.h) * t;
             Rect::new(
                 compact.x + (full.x - compact.x) * t,
-                compact.y + (full.y - compact.y) * t,
+                BOTTOM - height,
                 compact.w + (full.w - compact.w) * t,
-                compact.h + (full.h - compact.h) * t,
+                height,
             )
         } else if expanded {
             advanced::FRAME

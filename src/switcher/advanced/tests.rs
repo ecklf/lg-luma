@@ -32,11 +32,18 @@ fn advanced_row_opens_inside_luma_and_only_information_launches_lg_settings() {
                 continue;
             }
             assert_eq!(d.menu.panel.as_ref().unwrap().row, Some(i));
+            let before = d.switch_state(item);
             assert!(d.key(K::Return, true).is_none());
+            assert_eq!(d.switch_state(item), before);
             let request = d.key(K::Return, false);
             if item == Item::OpenLg {
                 assert_eq!(section, Section::Info);
                 assert!(matches!(request, Some(Action::Tv(Command::Settings))));
+            } else if let Some(on) = before {
+                assert!(request.is_none());
+                assert_eq!(d.switch_state(item), Some(!on));
+                assert_eq!(d.menu.panel.as_ref().unwrap().row, Some(i));
+                assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
             } else {
                 assert!(request.is_none());
                 assert!(d.menu.panel.as_ref().unwrap().draft.is_some());
@@ -97,13 +104,23 @@ fn advanced_menu_merges_only_confirmed_preferences_not_transient_styles() {
     assert!(!d.settings.apply(&mut changed));
     d.menu.switch_page(Section::Menu);
     d.key(K::Return, false);
-    for _ in 0..3 {
-        d.key(K::Return, false);
-        d.step(1);
-        d.key(K::Return, false);
-        d.step(1);
-    }
+    d.key(K::Return, false);
+    d.step(1);
+    assert_eq!(d.style, Style::CoverFlow);
+    d.key(K::Return, false);
     assert_eq!(d.style, Style::Wings);
+    for item in [Item::Clock, Item::Motion] {
+        d.step(1);
+        assert_eq!(d.menu.panel.as_ref().unwrap().item(), Some(item));
+        d.key(K::Right, false);
+        assert_eq!(d.switch_state(item), Some(false));
+        d.key(K::Return, false);
+        d.key(K::Return, true);
+        assert_eq!(d.switch_state(item), Some(true));
+        assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
+    }
+    assert!(d.back());
+    assert!(d.menu.panel.as_ref().unwrap().row.is_none());
     assert!(d.settings.apply(&mut changed));
     assert!(!d.settings.apply(&mut changed));
     assert_eq!(changed.switcher_style, Style::Wings);
@@ -112,6 +129,32 @@ fn advanced_menu_merges_only_confirmed_preferences_not_transient_styles() {
     let saved = serde_json::to_value(&changed).unwrap();
     assert!(saved.get("backlight").is_none());
     assert!(saved.get("pictureMode").is_none());
+}
+
+#[test]
+fn only_boolean_tv_choices_toggle_without_a_draft() {
+    let prefs = Preferences::default();
+    let mut d = open(&prefs);
+    d.menu.switch_page(Section::Gaming);
+    d.menu.detail(0);
+    assert_eq!(d.menu.values.value(Control::Vrr), Some("on"));
+    d.key(K::Right, false);
+    assert_eq!(d.menu.values.value(Control::Vrr), Some("on"));
+    d.key(K::Return, false);
+    assert_eq!(d.menu.values.value(Control::Vrr), Some("off"));
+    assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
+    d.step(1);
+    // Auto and On is a choice list, even though there are only two values.
+    d.key(K::Return, false);
+    assert_eq!(d.menu.panel.as_ref().unwrap().draft, Some(0));
+    d.step(1);
+    assert!(d.back());
+    assert_eq!(d.menu.values.value(Control::InputDelay), Some("auto"));
+    d.menu.switch_page(Section::Network);
+    d.key(K::Return, false);
+    d.key(K::KpEnter, false);
+    assert_eq!(d.menu.values.value(Control::WakeOnLan), Some("false"));
+    assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
 }
 
 #[test]

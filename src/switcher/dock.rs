@@ -22,9 +22,9 @@ const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
 // Keep the bottom of the focus ring 50px above the screen edge in every style.
 const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
-// Only the optional clock reserves space alongside the apps.
+// Reserve equal space on both sides so the clock never shifts the row off center.
 const STRIP_MARGIN: f32 = 58.;
-const CLOCK_STRIP_END: f32 = 1610.;
+const CLOCK_MARGIN: f32 = 310.;
 const CLOCK_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
 const GUTTER: f32 = 23.;
@@ -123,12 +123,12 @@ impl Dock<'_> {
     }
 
     fn strip(&self) -> Rect {
-        let right = if self.settings.clock {
-            CLOCK_STRIP_END
+        let margin = if self.settings.clock {
+            CLOCK_MARGIN
         } else {
-            1920. - STRIP_MARGIN
+            STRIP_MARGIN
         };
-        Rect::new(STRIP_MARGIN, 0., right - STRIP_MARGIN, 1080.)
+        Rect::new(margin, 0., 1920. - 2. * margin, 1080.)
     }
 
     fn covers(&self) -> Vec<Cover> {

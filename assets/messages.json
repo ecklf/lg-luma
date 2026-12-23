@@ -10757,28 +10757,6 @@
     "tr": "Kullanılamıyor",
     "he": "לא זמין"
   },
-  "advApply": {
-    "en": "OK to apply · Back to cancel",
-    "de": "OK zum Übernehmen · Zurück zum Abbrechen",
-    "es": "OK para aplicar · Atrás para cancelar",
-    "zh": "按 OK 应用 · 按返回键取消",
-    "zh-tw": "按 OK 套用 · 按返回鍵取消",
-    "pt": "OK para aplicar · Voltar para cancelar",
-    "it": "OK per applicare · Indietro per annullare",
-    "ru": "OK — применить · Назад — отменить",
-    "uk": "OK — застосувати · Назад — скасувати",
-    "pl": "OK: zastosuj · Wstecz: anuluj",
-    "fr": "OK pour appliquer · Retour pour annuler",
-    "vi": "OK để áp dụng · Quay lại để hủy",
-    "nl": "OK om toe te passen · Terug om te annuleren",
-    "sv": "OK för att tillämpa · Tillbaka för att avbryta",
-    "cs": "OK: použít · Zpět: zrušit",
-    "ca": "OK per aplicar · Enrere per cancel·lar",
-    "hu": "OK: alkalmazás · Vissza: mégse",
-    "bg": "OK за прилагане · Назад за отказ",
-    "tr": "OK ile uygula · Geri ile iptal et",
-    "he": "OK להחלה · חזרה לביטול"
-  },
   "advSource": {
     "en": "Source",
     "de": "Quelle",

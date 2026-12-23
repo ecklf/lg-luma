@@ -328,11 +328,26 @@ try {
     const image = sharp(file);
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
+    if (env.PROBE_ADVANCED || env.PROBE_QUICK || env.PROBE_INPUTS) {
+      assert.ok((await area(318, 929, 1, 1))[3] > 200, 'Panel reaches the common bottom edge');
+      assert.ok((await area(318, 935, 1, 1))[3] < 160, 'Only the shadow extends below the panel');
+    }
     if (env.PROBE_ADVANCED || name === 'quick-expand') {
       assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
       assert.ok(!hasInk(await area(95, 110, 920, 48)), 'No persistent title or signal header');
-      assert.ok(!hasInk(await area(410, 938, 580, 38)), 'No persistent adjustment hint');
+      assert.ok(!hasInk(await area(140, 948, 820, 54)), 'No floating adjustment hint');
+      if (name === 'advanced-clock') {
+        const track = await area(946, 277, 1, 1);
+        assert.ok(track[1] > track[0] + 80, 'One OK switches the clock on in place');
+      }
       assert.ok(hasInk(await area(142, 411, 194, 37)), 'Gaming category text');
+      if (name === 'advanced-slider') {
+        assert.ok(
+          hasInk(await area(745, 555, 195, 34)),
+          'Slider still has an explicit confirm button',
+        );
+        return;
+      }
       assert.ok(hasInk(await area(425, 191, 244, 32)), 'First setting label');
       assert.ok(hasInk(await area(824, 191, 148, 32)), 'First setting value');
       return;
@@ -346,13 +361,13 @@ try {
       ]) {
         assert.equal((await area(x, y, 1, 1))[3], 0, 'Hide shelf and clock behind Quick Settings');
       }
-      const picker = await area(82, 266, 470, 128);
-      assert.ok(hasInk(await area(145, 340, 195, 45)), 'Input list above controls');
-      assert.ok(hasInk(await area(142, 427, 190, 38)), 'Brightness below inputs');
-      assert.ok(hasInk(await area(251, 882, 132, 40)), 'Missing bottom Advanced action');
-      assert.ok(!hasInk(await area(125, 973, 380, 44)), 'No persistent notice');
-      assert.equal(hasInk(await area(610, 396, 300, 446)), Boolean(env.PROBE_CHOICES));
-      return { picker, controls: await area(82, 412, 470, 524) };
+      const picker = await area(82, 242, 470, 128);
+      assert.ok(hasInk(await area(145, 316, 195, 45)), 'Input list above controls');
+      assert.ok(hasInk(await area(142, 403, 190, 38)), 'Brightness below inputs');
+      assert.ok(hasInk(await area(251, 858, 132, 40)), 'Missing bottom Advanced action');
+      assert.ok(!hasInk(await area(125, 949, 380, 44)), 'No persistent notice');
+      assert.equal(hasInk(await area(610, 372, 300, 446)), Boolean(env.PROBE_CHOICES));
+      return { picker, controls: await area(82, 388, 470, 524) };
     }
     // Outside the cards, the transparent picture should fade gradually to the bottom.
     const fade = await area(12, 770, 1, 310);
@@ -374,6 +389,8 @@ try {
   await switcher('advanced-picture', { PROBE_ADVANCED: '0', PROBE_FOCUS: '1' });
   await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
   await switcher('advanced-info', { PROBE_ADVANCED: '9', PROBE_HDR: 'dolbyvision' });
+  await switcher('advanced-clock', { PROBE_ADVANCED: '8', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
+  await switcher('advanced-slider', { PROBE_ADVANCED: '3', PROBE_FOCUS: '4', PROBE_CHOICES: '1' });
   await switcher('quick', { PROBE_QUICK: '1' });
   await switcher('quick-expand', { PROBE_QUICK: '1', PROBE_FOCUS: '5' });
   await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
@@ -395,7 +412,7 @@ try {
   const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
   await switcher('apps-first-clock', { PROBE_FOCUS: '0' });
   assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
-  assert.ok(!coverFlow.cards.equals(withClock.cards), 'Reserve only the clock column');
+  assert.deepEqual(coverFlow.cards, withClock.cards, 'The clock must not shift a short app row');
   const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };
   const first = await switcher('inputs-first', { ...list, PROBE_FOCUS: '0' });
   const second = await switcher('inputs', { ...list, PROBE_FOCUS: '1' });

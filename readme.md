@@ -424,13 +424,14 @@ To open [Advanced](docs/switcher-advanced.jpg), press **Up** from the first inpu
 You can also click **Advanced** or press **Down** from **Screen off** to open it directly.
 Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
 [Calibration](docs/switcher-calibration.jpg), TV, Menu and Information. Press **Right** or **OK**
-to enter a section. Press **OK** to edit, then **OK** to confirm or **Back** to cancel.
+to enter a section. Press **OK** or click a switch to toggle it immediately. For sliders and lists,
+press **OK** to edit, then **OK** to confirm or **Back** to cancel.
 Unsupported controls are dimmed. [Information](docs/switcher-info.jpg) shows resolution, refresh
 rate and HDR format. To open LG’s own settings, choose **Information → Open LG Settings**.
 
 In **Settings → General → App Switcher** on the TV or a paired device, choose **Animation** to
 set how recent apps move: **tvOS** (default), **Wings** or **Cover Flow**. Turn on **Show time and date**
-to add a clock on the right. Apps stay centered in the remaining space. This doesn’t change the Home clock.
+to add a clock on the right. Apps stay centered on the screen. This doesn’t change the Home clock.
 
 To try the animations without changing your default, press **Red**, **Green** or **Yellow**
 (or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.
