@@ -1,5 +1,29 @@
 # lg-luma
 
+## 3.27.0
+
+### Minor Changes
+
+- 0d312a6: Press Down from any recent app or an empty shelf to open Quick Settings. Use Up, Down or the wheel to browse inputs, then adjust brightness, choose picture and sound modes, set the sleep timer or turn off the screen. Press OK or click to select. Back or an outside click closes one layer at a time and returns you to the same app.
+
+  For Advanced, press Up from the first input, then OK, or press Down from Screen off. Explore picture, sound, gaming, motion, color and calibration controls, network and TV information, and App Switcher preferences. Press OK or click once to toggle a switch. Sliders and lists still let you confirm or cancel your changes.
+
+- 20e2622: The App Switcher opens on the first recent app without fixed shortcut buttons. The front card matches the size of Home and app drawer cards. The row stays centered on the screen even with the clock on and scrolls when it fills up. Press Up to remove a recent app without a progress badge. Its card tucks behind its neighbors as they close the gap.
+
+  Quick Settings shows up to five inputs at a time above brightness. Scroll to see more. Compact rows keep device icons, names, ports and larger connection dots. Press Left or Right on an input to return to the same app card.
+
+  In Settings → General → App Switcher on the TV or a paired device, choose a default animation (tvOS, Wings or Cover Flow) and optionally show the time and date on the right. App Drawer and App Switcher now appear together before Reduced motion. Wider category buttons on the TV give nested settings names more room.
+
+- a0dd702: Choose a wallpaper rotation interval from 1 minute to 24 hours on the TV or a paired device.
+- 40f9bd3: Add Weather Forecast as a built-in widget on the TV and paired devices with a two-hour timeline, sunshine and precipitation bands, and up to six days of highs and lows.
+
+### Patch Changes
+
+- 04ae882: Avoid flashing and stale UI tiles on webOS 4 when the app sandbox hides the TV version. Use full redraw until Luma can confirm a newer webOS release.
+- ce031e0: The Greeting widget says “Welcome back.” from midnight until 5 a.m. in every supported language, with your name if you’ve set one.
+- 0e43de6: Refresh What’s new with a five-slide guide to the redesigned App Switcher, Quick Settings, Advanced settings and the Weather Forecast widget. The closing slide and exit prompt highlight where to replay the guide and which setting turns off future guides.
+- d44ad28: Add Turkish to Luma and the paired web controls, including local dates, time and weather labels.
+
 ## 3.26.0
 
 ### Minor Changes
