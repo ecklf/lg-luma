@@ -21,8 +21,8 @@ the list and return to the same app card, press **Back**, **Left** or **Right**,
 the list. The desktop previews use [sample imagery](../assets.md) behind the native overlay.
 
 In [Settings → General → App Switcher](switcher-settings.png), turn on **Show time and date** to
-add a clock that stays on the right while you browse inputs. By default, the clock is hidden and
-the app cards use the full width.
+add a clock that stays on the right while you browse inputs. The Settings label stays at the
+far left. The clock is off by default, leaving more room for apps on the right.
 Choose **Animation** to [compare tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from
 top to bottom.
 
@@ -38,7 +38,7 @@ preference. Before rolling back to a build without overlay support, set the shor
 
 ## Quick Settings
 
-Press **Left** from the [first app](switcher-edge.jpg) or click the gear and chevron to open
+Press **Left** from the first app or click [Settings at the far left](switcher-edge.jpg) to open
 [Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
 [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
 replacement for LG Settings or remap the Settings button.
@@ -58,7 +58,7 @@ OK or press Back to discard the edit. With the pointer, click the slider and the
 or select a value from a list. Dimmed controls are unavailable for the current source.
 
 - **Picture**, **Tone & color** and **Motion** include HDR tone mapping, gamma and TruMotion.
-- **Sound** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
+- **[Sound](switcher-sound.jpg)** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
   and other audio controls. **Network** shows the active connection and Wake on LAN.
 - **[Gaming](switcher-gaming.jpg)** includes VRR, low latency, game genre, stabilizers and
   the TV’s own FPS counter position. The header reports refresh rate, not live FPS.
@@ -92,7 +92,7 @@ or select a value from a list. Dimmed controls are unavailable for the current s
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check the gear and chevron beside the first recent app (chevron only if space is tight). Move to
+4. Check the Settings label and left chevron with the first recent app focused. Move to
    another app and press Down. The vertical list should open centered above the visible shelf.
    Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
    USB devices and connection dot colors. With more than six inputs, check that the list scrolls
@@ -105,7 +105,7 @@ or select a value from a list. Dimmed controls are unavailable for the current s
 6. The time and date are hidden by default. Enable **Settings → General → App Switcher →
    Show time and date** and check that the clock stays on the right as you open, scroll and
    dismiss the list. Turn it off from a paired device and reopen the switcher to verify that
-   the app cards use the full width again.
+   the app cards regain the space on the right.
 
 7. In **Settings → General → App Switcher → Animation**, choose Wings on the TV and then
    Cover Flow from a paired device. Reopen the switcher after each change. On the app shelf,
@@ -119,7 +119,8 @@ or select a value from a list. Dimmed controls are unavailable for the current s
    idle for 20 seconds to test dismissal.
 
 8. Open Quick Settings over a test input. Verify the connected devices, display format and
-   current values against LG Settings. Check that holding Left to open does not change brightness.
+   current values against LG Settings. Check the 4K, HDR and Dolby Vision marks against a known
+   source. The Dolby Atmos label identifies a setting, not the active audio codec. Check that holding Left to open does not change brightness.
    Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
    the picture mode, canceling the timer, waking after Screen off and opening LG Settings. Check
    that a denied read leaves that control disabled and Back still returns to the shelf.

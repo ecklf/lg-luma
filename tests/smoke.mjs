@@ -331,6 +331,8 @@ try {
     if (env.PROBE_ADVANCED) {
       assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
       assert.ok(hasInk(await area(165, 121, 425, 42)), 'Advanced Settings heading');
+      assert.ok(hasInk(await area(862, 127, 140, 30)), 'Video format mark');
+      assert.ok(!hasInk(await area(410, 938, 580, 38)), 'No persistent adjustment hint');
       assert.ok(hasInk(await area(142, 435, 194, 37)), 'Gaming category text');
       assert.ok(hasInk(await area(425, 215, 244, 32)), 'First setting label');
       assert.ok(hasInk(await area(824, 215, 130, 32)), 'First setting value');
@@ -355,9 +357,12 @@ try {
     const alpha = (y) => fade[(y - 770) * 4 + 3];
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
-    const cards = await area(58, 860, 1552, 180);
+    if (!env.PROBE_INPUTS) {
+      assert.ok(hasInk(await area(74, 910, 222, 43)), 'Missing left Settings label');
+    }
+    const cards = await area(310, 860, 1300, 180);
     // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
-    const picker = await area(604, 614, 460, 230);
+    const picker = await area(730, 614, 460, 230);
     const minInk = env.PROBE_INPUTS ? 130 : 200;
     assert.ok(
       cards.some((v, i) => i % 4 === 0 && v > minInk),

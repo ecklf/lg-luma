@@ -56,6 +56,109 @@ fn quick_entry_preserves_shelf_geometry_and_never_intercepts_app_or_input_clicks
 }
 
 #[test]
+fn settings_mirror_the_clock_and_clicking_from_the_middle_preserves_app_focus() {
+    let prefs = Preferences {
+        switcher_clock: true,
+        reduced_motion: true,
+        ..Default::default()
+    };
+    let mut d = dock(&prefs, 5);
+    let entry = d.entry().unwrap();
+    d.focus(2, true);
+    d.animate(1.);
+    assert_eq!(entry.center(), d.entry().unwrap().center());
+    let draws = d.scene(&assets(), "8:41 PM", "Wed, Oct 21");
+    assert!(
+        !draws
+            .iter()
+            .any(|item| matches!(item, Draw::TintedImage(path,..) if path.ends_with("/gear.lvec")))
+    );
+    for (left, right) in [("Settings", "8:41 PM"), ("Picture · Sound", "Wed, Oct 21")] {
+        let text = |name: &str| {
+            draws
+                .iter()
+                .find_map(|cmd| match cmd {
+                    Draw::Text(s, r, style, ..) if s == name => Some((*r, style.weight)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let (a, l) = text(left);
+        let (b, r) = text(right);
+        assert_eq!((a.y, l), (b.y, r));
+        assert_eq!(a.x + b.x + b.w, 1920.);
+        assert!(entry.contains(a.x, a.center().1));
+    }
+    let (x, y) = entry.center();
+    assert!(d.pointer(x, y, true).1.is_none());
+    assert!(d.quick_open());
+    assert!(d.back());
+    assert_eq!(d.recents.selected, 2);
+}
+
+#[test]
+fn format_marks_fit_both_panels_and_atmos_does_not_claim_an_audio_signal() {
+    use crate::{i18n::Language, switcher::advanced::Section};
+    for language in [Language::En, Language::He] {
+        let prefs = Preferences {
+            language,
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let mut d = dock(&prefs, 5);
+        d.open_quick();
+        d.animate_picker();
+        for (value, icon) in [
+            ("HDR", "hdr"),
+            ("HDR10", "hdr10"),
+            ("HDR10+", "hdr10-plus"),
+            ("Dolby Vision", "dolby-vision"),
+        ] {
+            d.menu.values.signal = vec!["4K".into(), "120 Hz".into(), value.into(), "ALLM".into()];
+            for advanced in [false, true] {
+                if advanced {
+                    d.menu.show(Some(Section::Picture));
+                }
+                let scene = d.scene(&assets(), "", "");
+                let mut marks: Vec<_> = scene
+                    .iter()
+                    .filter_map(|item| match item {
+                        Draw::TintedImage(path, r, ..) if path.contains("/format-") => {
+                            Some((path, r))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(marks.len(), 2);
+                assert!(marks[0].0.ends_with("format-4k.lvec"));
+                assert!(marks[1].0.ends_with(&format!("format-{icon}.lvec")));
+                let (left, right) = match (advanced, language.is_rtl()) {
+                    (false, _) => (82., 552.),
+                    (true, false) => (665., 1005.),
+                    (true, true) => (95., 435.),
+                };
+                marks.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+                assert!(marks[0].1.x >= left - 0.01 && marks[1].1.x + marks[1].1.w <= right + 0.01);
+                assert!(marks[0].1.x + marks[0].1.w < marks[1].1.x);
+                assert!(
+                    scene
+                        .iter()
+                        .any(|cmd| matches!(cmd,Draw::Text(t,..) if t=="120 Hz"))
+                );
+                if advanced {
+                    d.menu.show(None);
+                }
+            }
+        }
+        d.menu.values.signal.clear();
+        d.menu.show(Some(Section::Sound));
+        let scene = d.scene(&assets(), "", "");
+        assert!(scene.iter().any(|item| matches!(item,Draw::TintedImage(path,r,..) if path.ends_with("format-dolby-atmos.lvec") && r.y>200.)));
+        assert!(!scene.iter().any(|item| matches!(item,Draw::TintedImage(path,r,..) if path.contains("/format-") && r.y<200.)));
+    }
+}
+
+#[test]
 fn quick_pointer_uses_visible_tiles_slider_and_modal_choices_in_both_directions() {
     use crate::{i18n::Language, platform::quick::Control::*, switcher::Action};
     for language in [Language::En, Language::He] {
@@ -224,9 +327,9 @@ fn balanced_stack_centres_logos_in_the_exposed_width_on_both_wings() {
         assert_centered(&d, &cards);
         if focus == 2 {
             let front = cards[focus].rect;
-            assert_eq!(front.center(), (834., MID));
-            assert!((cards[0].rect.x - 293.094).abs() < 0.001);
-            assert!((cards[4].rect.x + cards[4].rect.w - 1374.906).abs() < 0.001);
+            assert_eq!(front.center(), (960., MID));
+            assert!((cards[0].rect.x - 419.094).abs() < 0.001);
+            assert!((cards[4].rect.x + cards[4].rect.w - 1500.906).abs() < 0.001);
         }
         for card in &cards {
             let depth = card.index.abs_diff(focus).min(3);
@@ -359,20 +462,20 @@ fn partially_exposed_cards_fade_and_hidden_slivers_are_not_clickable() {
     };
     let mut d = dock(&prefs, 12);
     d.focus(4, true);
-    // As focus approaches the fifth card, only a sliver of the ninth fits.
-    d.recents.position = 3.8;
+    // Halfway to the fifth card, only a sliver of the eighth fits between the side columns.
+    d.recents.position = 3.5;
     assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), None);
     let cards = d.covers();
     // The left edge is already scrolling. The last visible card on the right is still whole.
     let last = cards.iter().max_by_key(|c| c.index).unwrap();
-    assert_eq!(last.index, 7);
+    assert_eq!(last.index, 6);
     assert_eq!(last.opacity(d.strip()), 1.);
 
     d.animate(1.);
-    let partial = d.covers().into_iter().find(|c| c.index == 8).unwrap();
+    let partial = d.covers().into_iter().find(|c| c.index == 7).unwrap();
     let opacity = partial.opacity(d.strip());
     assert!(opacity > 0. && opacity < 1.);
-    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), Some(8));
+    assert_eq!(d.hit(CLOCK_STRIP_END - 2., MID), Some(7));
     assert_eq!(d.hit(CLOCK_STRIP_END + 2., MID), None);
     let draw = d.scene(&assets(), "8:41 PM", "Thu, Oct 22");
     assert!(draw.iter().any(|cmd| matches!(cmd,
@@ -637,7 +740,7 @@ fn clock_is_hidden_by_default_with_and_without_the_list() {
             d.set_inputs(Ok(demo_inventory().inputs));
             d.picker_progress = 1.;
         }
-        assert_eq!(d.strip().center().0, 960.);
+        assert_eq!(d.strip().center().0, 1086.);
         assert_centered(&d, &d.covers());
         let draws = d.scene(&assets, "8:41 PM", "Thu, Oct 22");
         assert!(!draws.iter().any(|draw| matches!(draw,
@@ -666,7 +769,7 @@ fn input_overlay_keeps_app_geometry_gradients_and_clock_fixed() {
         assert_eq!(end, [0.022, 0.032, 0.056, strength]);
     }
     assert!(apps.iter().any(|cmd| matches!(cmd,
-        Draw::Clip(Some(r)) if r.x == STRIP_MARGIN && r.x + r.w == CLOCK_STRIP_END
+        Draw::Clip(Some(r)) if r.x == STRIP_START && r.x + r.w == CLOCK_STRIP_END
     )));
     assert!(matches!(apps[apps.len() - 3], Draw::Clip(None)));
     let clock = |scene: &[Draw]| fingerprint(&scene[scene.len() - 2..]);

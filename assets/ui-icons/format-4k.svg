@@ -1,0 +1,4 @@
+<!-- Source: https://github.com/phosphor-icons/core/blob/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular/four-k.svg
+     SHA-256: 84424f8993ce6299e12d5753ff7e5c69d4e6e8c0019ec23e57d2771fc38acb72
+     Phosphor Icons, MIT (assets/licenses/phosphor.txt). Cropped viewport and white display ink. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 40 208 176" fill="#fff"><path d="M24,48a8,8,0,0,1,8-8H224a8,8,0,0,1,0,16H32A8,8,0,0,1,24,48ZM224,200H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM144,72a8,8,0,0,0-8,8v96a8,8,0,0,0,16,0V147l13.09-15,28,48A8,8,0,1,0,206.91,172l-30.7-52.63L206,85.27a8,8,0,1,0-12-10.54l-42,48V80A8,8,0,0,0,144,72ZM88,176V160H40a8,8,0,0,1-6.31-12.91l56-72A8,8,0,0,1,104,80v64h8a8,8,0,0,1,0,16h-8v16a8,8,0,0,1-16,0Zm0-32V103.32L56.36,144Z"/></svg>

@@ -22,13 +22,15 @@ const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
 // Keep the bottom of the focus ring 50px above the screen edge in every style.
 const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
-// Reserve a fixed area only when the clock is visible, so its text never moves the cards.
+// Fixed side columns keep label length, pointer hover and app count out of card layout.
 const STRIP_MARGIN: f32 = 58.;
-const CLOCK_STRIP_END: f32 = 1610.;
+const STRIP_START: f32 = 310.;
+const CLOCK_STRIP_END: f32 = 1920. - STRIP_START;
+const SIDE_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
 const GUTTER: f32 = 23.;
-const CLOCK_SCALE: f32 = 1.13;
-const CLOCK_WIDTH: f32 = 196. * CLOCK_SCALE;
+const SIDE_SCALE: f32 = 1.13;
+const SIDE_WIDTH: f32 = 196. * SIDE_SCALE;
 
 fn smoothstep(t: f32, start: f32, end: f32) -> f32 {
     let x = ((t - start) / (end - start)).clamp(0., 1.);
@@ -127,7 +129,7 @@ impl Dock<'_> {
         } else {
             1920. - STRIP_MARGIN
         };
-        Rect::new(STRIP_MARGIN, 0., right - STRIP_MARGIN, 1080.)
+        Rect::new(STRIP_START, 0., right - STRIP_START, 1080.)
     }
 
     fn covers(&self) -> Vec<Cover> {
@@ -275,7 +277,7 @@ impl Dock<'_> {
             }
         }
         if !self.recents.status.is_empty() {
-            let width = strip.w - 2. * GUTTER - 120.;
+            let width = strip.w - 2. * GUTTER;
             let (label, style) = assets.fit_line(
                 self.recents.status,
                 TextStyle::new(25. * STATUS_SCALE)
@@ -287,7 +289,7 @@ impl Dock<'_> {
             scene.draw.push(line(
                 label,
                 style,
-                strip.x + GUTTER + 120.,
+                strip.x + GUTTER,
                 self.shelf_mid(),
                 width,
                 [1., 1., 1., 0.74],
@@ -314,8 +316,40 @@ impl Dock<'_> {
         scene.draw
     }
 
+    fn paint_side(
+        &self,
+        scene: &mut Scene,
+        assets: &Assets,
+        values: [&str; 2],
+        right: bool,
+        opacity: f32,
+    ) {
+        let x = if right {
+            1920. - SIDE_INSET - SIDE_WIDTH
+        } else {
+            SIDE_INSET
+        };
+        for (value, dy, size, weight, alpha) in [
+            (values[0], -17., 38., 550, 0.99),
+            (values[1], 23., 24., 500, 0.80),
+        ] {
+            let mut style = TextStyle::new(size * SIDE_SCALE)
+                .weight(weight)
+                .tracking(-0.025);
+            style.align_right = right;
+            let (label, style) = assets.fit_line(value, style, SIDE_WIDTH, 18.);
+            scene.draw.push(line(
+                label,
+                style,
+                x,
+                self.shelf_mid() + dy * SIDE_SCALE,
+                SIDE_WIDTH,
+                [1., 1., 1., alpha * opacity],
+            ));
+        }
+    }
+
     fn paint_shelf(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
-        let mid = self.shelf_mid();
         // Two soft falloffs keep the TV picture visible above the shelf without
         // sampling the underlying frame or introducing a horizontal seam.
         for (height, strength) in [(300., 0.83), (274., 0.52)] {
@@ -338,27 +372,7 @@ impl Dock<'_> {
             self.paint_inputs(scene, assets, picker);
         }
         if self.settings.clock {
-            for (value, dy, size, weight, alpha) in
-                [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
-            {
-                let (label, style) = assets.fit_line(
-                    value,
-                    TextStyle::new(size * CLOCK_SCALE)
-                        .weight(weight)
-                        .tracking(-0.025)
-                        .right(),
-                    CLOCK_WIDTH,
-                    18.,
-                );
-                scene.draw.push(line(
-                    label,
-                    style,
-                    1846. - CLOCK_WIDTH,
-                    mid + dy * CLOCK_SCALE,
-                    CLOCK_WIDTH,
-                    [1., 1., 1., alpha],
-                ));
-            }
+            self.paint_side(scene, assets, [clock, date], true, 1.);
         }
         if self.picker.is_none()
             && let Some(message) = self.launch_status

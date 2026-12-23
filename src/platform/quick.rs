@@ -104,10 +104,14 @@ impl Snapshot {
                 settings.push(setting);
             }
         }
-        Self {
-            settings,
-            signal: vec!["4K".into(), "60 Hz".into(), "HDR10".into()],
-        }
+        // Exercise the real video status parser in desktop captures. Never
+        // substitute this fixture for an unavailable or missing TV signal.
+        let hdr = std::env::var("PROBE_HDR").unwrap_or_else(|_| "hdr10".into());
+        let signal = badges(&json!({"video":[{
+            "sink":"MAIN", "connected":true, "width":3840, "height":2160,
+            "frameRate":60, "videoInfo":{"hdrType":hdr}
+        }]}));
+        Self { settings, signal }
     }
 
     pub fn empty(&self) -> bool {
@@ -271,11 +275,11 @@ pub(super) fn badges(reply: &Value) -> Vec<String> {
     }) else {
         return result;
     };
-    if let (Some(1..=8192), Some(height @ 1..=4320)) =
+    if let (Some(width @ 1..=8192), Some(height @ 1..=4320)) =
         (video["width"].as_u64(), video["height"].as_u64())
     {
         result.push(match height {
-            2160 => "4K".into(),
+            2160 if matches!(width, 3840 | 4096) => "4K".into(),
             4320 => "8K".into(),
             _ => {
                 let interlaced = video["scanType"]
@@ -536,6 +540,21 @@ mod tests {
                 json!({"id":"com.palm.app.settings"})
             )
         );
+    }
+
+    #[test]
+    fn video_formats_do_not_upgrade_generic_hdr_or_partial_resolution() {
+        for (raw, normalized) in [
+            ("hdr", "HDR"),
+            ("hdr10", "HDR10"),
+            ("hdr10plus", "HDR10+"),
+            ("dolbyHDR", "Dolby Vision"),
+            ("hlg", "HLG"),
+            ("none", "SDR"),
+        ] {
+            let reply = json!({"video":[{"sink":"MAIN","connected":true,"width":1920,"height":2160,"videoInfo":{"hdrType":raw}}]});
+            assert_eq!(badges(&reply), ["2160p", normalized]);
+        }
     }
 
     #[test]

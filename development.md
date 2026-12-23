@@ -822,8 +822,8 @@ Single Back navigates or dismisses the active overlay. The launcher has no local
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
 The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
-sits 50 px above the bottom edge. The shelf centers across the screen, reserving space on the
-right only when the clock is enabled.
+sits 50 px above the bottom edge. The shelf centers between the left Settings column and the
+right margin. With the clock enabled, the two columns match and the shelf centers on screen.
 Longer shelves scroll to keep the focused card visible. A transparent gradient behind the shelf
 does not sample the app underneath.
 
@@ -843,8 +843,9 @@ preserve both choices.
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
-The first card has a leading gear and chevron (chevron only on crowded shelves). A fresh
-**Left** press or a click opens Quick Settings even when no apps are available. The shelf and
+Settings and the localized Picture and Sound subtitle mirror the clock and date typography.
+Press **Left** from the first app or click the fixed Settings area to open Quick Settings,
+even when no apps are available. The shelf and
 clock fade away while this panel is open. **Up** and **Down** or the wheel change rows.
 **Left** and **Right** browse input tiles or adjust brightness. **OK** or the trailing chevron
 opens a choice list. Highlighting a mode or timer does not apply it until **OK** or a click.
@@ -866,7 +867,10 @@ its own screen control and session-owned sleep timer. Quick Settings uses the TV
 `time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
 and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
 `sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
-Only the connected MAIN video output supplies signal badges. No TV settings are cached on disk.
+Only the connected MAIN video output supplies signal badges. The same vector layout renders
+4K, HDR, HDR10, HDR10+ and Dolby Vision in Quick Settings, the advanced header and the
+Information row. Refresh rate and other reported formats stay textual. The Dolby Atmos mark
+labels the Sound control only. No TV settings are cached on disk.
 
 `src/platform/quick/` groups settings reads by category and app scope. Only the visible section
 loads. Rapid category changes coalesce behind one pending job. Partial results are accepted
@@ -925,7 +929,8 @@ test uses `PROBE_SCREENSHOT` to capture the shelf, list and Quick Settings. `PRO
 opens the panel with offline sample data. Set `PROBE_FOCUS` to the number of Down presses from
 the input tiles and add `PROBE_CHOICES=1` to press OK on the selected row. `PROBE_ADVANCED=0`
 through `9` selects an advanced section. There, `PROBE_FOCUS` is the zero-based detail row and
-`PROBE_CHOICES=1` opens its editor.
+`PROBE_CHOICES=1` opens its editor. Use `PROBE_HDR=dolbyvision` or `PROBE_HDR=hdr10+` to
+preview different desktop signal marks (default: HDR10).
 
 ## Custom wallpaper uploads
 

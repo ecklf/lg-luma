@@ -179,17 +179,18 @@ impl Dock<'_> {
             24.,
         );
         draw.push(line(title, style, r.x + 100., back.center().1, 488., WHITE));
-        let meta = p.signal.join("   ·   ");
-        let (text, style) =
-            assets.fit_line(&meta, TextStyle::new(21.).weight(550).right(), 340., 16.);
-        draw.push(line(
-            text,
-            style,
-            r.x + r.w - 375.,
-            back.center().1,
-            340.,
-            dim(WHITE, 0.72),
-        ));
+        // Information already shows the signal in the detail column.
+        if p.section != Section::Info {
+            super::signal::draw(
+                draw,
+                assets,
+                &p.signal,
+                r.x + r.w - 35.,
+                back.center().1,
+                340.,
+                false,
+            );
+        }
         draw.push(Draw::Shape(
             Rect::new(r.x + 321., r.y + 119., 1., 708.),
             0.,
@@ -254,8 +255,6 @@ impl Dock<'_> {
                 Some(lang.t("advApply"))
             } else if !items.iter().any(|item| item.editable(&self.menu.values)) {
                 Some(lang.t("advNoChoices"))
-            } else if p.row.is_some() && p.item() != Some(Item::OpenLg) {
-                Some(lang.t("advEdit"))
             } else {
                 None
             }
@@ -315,7 +314,6 @@ impl Dock<'_> {
             Item::Address => network?.address.clone(),
             Item::Dns => network?.dns.clone(),
             Item::Source => status.source.clone(),
-            Item::Signal => (!status.signal.is_empty()).then(|| status.signal.join(" · ")),
             Item::Model => status.model.clone(),
             Item::Software => status.software.clone(),
             _ => self.selected_value(item).map(|i| self.value_label(item, i)),
@@ -382,7 +380,10 @@ impl Dock<'_> {
             ));
             end -= 26.;
         }
-        if item != Item::OpenLg {
+        if item == Item::Signal && !p.status.signal.is_empty() {
+            let width = super::signal::draw(draw, assets, &p.status.signal, end, cy, 325., false);
+            end -= width + 18.;
+        } else if item != Item::OpenLg {
             let value = self.readout(p, item).unwrap_or_else(|| {
                 if self.menu.loading() {
                     "…".into()
@@ -416,6 +417,16 @@ impl Dock<'_> {
             }
         }
         let x = r.x + 24.;
+        if matches!(item, Item::Tv(Control::Atmos, _)) {
+            // A setting label, not evidence of the current audio format.
+            draw.push(icon(
+                assets,
+                "format-dolby-atmos",
+                Rect::new(x, cy - 13., 184., 26.),
+                tint,
+            ));
+            return;
+        }
         let (label, style) = assets.fit_line(
             lang.t(item.key()),
             TextStyle::new(24.).weight(550).tracking(-0.024),

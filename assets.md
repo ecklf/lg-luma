@@ -10,8 +10,8 @@
   above the app shelf. `docs/switcher-animations.jpg` compares the three app animation styles.
   `docs/switcher-edge.jpg`, `docs/switcher-quick.jpg` and `docs/switcher-picture.jpg` show the
   left-edge shortcut, Quick Settings and picture modes over the same sample photo.
-  `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg` and `docs/switcher-calibration.jpg`
-  show the native advanced panel using desktop sample values. The panels take inspiration from
+  `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg`, `docs/switcher-sound.jpg` and
+  `docs/switcher-calibration.jpg` show the native advanced panel using desktop sample values. The panels take inspiration from
   [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu).
   `gear.svg`, `picture.svg`, `tone.svg`, `calibration.svg`, `frame-motion.svg` and `info.svg` in
   `assets/ui-icons/` are original Luma artwork, MIT.
@@ -64,6 +64,18 @@ Generated `.build/assets/thumbnails/` are cropped/resized derivatives of the sam
 sources. Original sources remain in `assets/`; no artwork service is contacted on the TV.
 Generated `wallpapers/*.glass.png` files are lossless two-level filtered derivatives of
 the final wallpapers, prepared offline for Liquid Glass and covered by the same licenses.
+
+## Signal and sound marks
+
+The `assets/ui-icons/format-*.svg` sources include upstream URLs and original SHA-256 hashes.
+The switcher compiles them offline and draws the original paths with white or dark ink.
+
+- [4K](https://github.com/phosphor-icons/core/blob/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular/four-k.svg): Phosphor Icons, MIT (`assets/licenses/phosphor.txt`), viewport cropped.
+- [HDR](https://github.com/tabler/tabler-icons/blob/8274fc637765c4219ff3c33bbba3a316d6fd7a3c/icons/outline/hdr.svg): Tabler Icons by Paweł Kuna, MIT (`assets/licenses/tabler.txt`), cropped viewport and 1.5 stroke.
+- [HDR10](<https://commons.wikimedia.org/wiki/File:HDR_10_logo_(black).svg>) and [HDR10+](<https://commons.wikimedia.org/wiki/File:HDR_10_plus_logo_(black).svg>): SVGs by Premeditated, PD-textlogo.
+- [Dolby Vision](<https://commons.wikimedia.org/wiki/File:Dolby_Vision_(logo).svg>) and [Dolby Atmos](<https://commons.wikimedia.org/wiki/File:Dolby_Atmos_(logo).svg>): Dolby Laboratories, PD-textlogo.
+
+The marks identify formats or controls. Trademarks remain with their owners. No endorsement or certification is implied.
 
 ## Brand SVGs
 

@@ -10801,28 +10801,6 @@
     "tr": "Kullanılamıyor",
     "he": "לא זמין"
   },
-  "advEdit": {
-    "en": "Press OK to adjust",
-    "de": "Zum Anpassen OK drücken",
-    "es": "Pulsa OK para ajustar",
-    "zh": "按 OK 调整",
-    "zh-tw": "按 OK 調整",
-    "pt": "Pressione OK para ajustar",
-    "it": "Premi OK per regolare",
-    "ru": "Нажмите OK для настройки",
-    "uk": "Натисніть OK для налаштування",
-    "pl": "Naciśnij OK, aby dostosować",
-    "fr": "Appuyez sur OK pour régler",
-    "vi": "Nhấn OK để điều chỉnh",
-    "nl": "Druk op OK om aan te passen",
-    "sv": "Tryck på OK för att justera",
-    "cs": "Pro úpravu stiskněte OK",
-    "ca": "Prem OK per ajustar",
-    "hu": "A módosításhoz nyomd meg az OK gombot",
-    "bg": "Натиснете OK за настройка",
-    "tr": "Ayarlamak için OK tuşuna basın",
-    "he": "לחצו על OK כדי לכוונן"
-  },
   "advApply": {
     "en": "OK to apply · Back to cancel",
     "de": "OK zum Übernehmen · Zurück zum Abbrechen",

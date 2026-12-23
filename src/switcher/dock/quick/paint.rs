@@ -423,23 +423,14 @@ impl Dock<'_> {
             ));
             return;
         }
-        let style = TextStyle::new(18.).weight(600).tracking(-0.01);
-        let badges = &self.menu.values.signal;
-        let width = |s: &str| assets.width(s, style).ceil() + 24.;
-        let total = badges.iter().map(|s| width(s) + 10.).sum::<f32>() - 10.;
-        let mut x = p.center().0 - total / 2.;
-        for badge in badges {
-            let r = Rect::new(x, y - 16., width(badge), 32.);
-            draw.push(Draw::Shape(r, 10., 0., SOFT));
-            let text = Rect::new(x, y - 0.6 * style.size, r.w, 1.2 * style.size);
-            draw.push(Draw::Text(
-                badge.clone(),
-                text,
-                style,
-                dim(WHITE, 0.85),
-                true,
-            ));
-            x += r.w + 10.;
-        }
+        super::signal::draw(
+            draw,
+            assets,
+            &self.menu.values.signal,
+            p.center().0,
+            y,
+            p.w - 2. * PAD,
+            true,
+        );
     }
 }

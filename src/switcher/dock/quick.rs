@@ -1,4 +1,4 @@
-use super::{Assets, Color, Dock, Draw, GUTTER, Rect, Scene, TextStyle, WHITE, icon, line, view};
+use super::{Assets, Color, Dock, Draw, Rect, Scene, TextStyle, WHITE, icon, line, view};
 use crate::{
     i18n::Language,
     platform::quick::Control,
@@ -11,7 +11,7 @@ use crate::{
 
 mod advanced;
 mod paint;
-use paint::button;
+mod signal;
 
 const INK: Color = [0.055, 0.065, 0.08, 1.];
 const BRIGHT: Color = [0.96, 0.97, 0.985, 1.];
@@ -19,56 +19,30 @@ const SOFT: Color = [1., 1., 1., 0.095];
 const PAD: f32 = 22.;
 const PANEL: Rect = Rect::new(60., 148., 514., 784.);
 
-/// The entry belongs to the first card, not a slot in the app row. On long
-/// shelves only the chevron fits between the left edge and the focus ring.
 impl Dock<'_> {
     pub(super) fn entry(&self) -> Option<Rect> {
-        if self.recents.selected != 0 || self.dismissal.is_some() || self.picker.is_some() {
-            return None;
-        }
-        let mid = self.shelf_mid();
-        if self.apps.is_empty() {
-            return Some(Rect::new(self.strip().x + GUTTER, mid - 32., 92., 64.));
-        }
-        let position = self.recents.position;
-        let anchor = self
-            .style
-            .anchor(self.strip(), position, (self.apps.len() - 1) as f32);
-        let first = self.style.card(0, -position, anchor, mid);
-        let half = first.rect.w / 2.;
-        let edge = first.rect.center().0 - half / (1. - half * first.tilt);
-        if edge < 70. {
-            return None;
-        }
-        let (width, gap) = if edge >= 152. { (92., 28.) } else { (48., 16.) };
-        Some(Rect::new(edge - gap - width, mid - 32., width, 64.))
+        (self.picker.is_none() && self.dismissal.is_none())
+            .then(|| Rect::new(26., self.shelf_mid() - 56., super::STRIP_START - 26., 112.))
     }
 
     pub(super) fn paint_entry(&self, scene: &mut Scene, assets: &Assets) {
-        let Some(r) = self.entry() else { return };
-        let draw = &mut scene.draw;
-        let tint = button(
-            draw,
-            r,
-            r.w.min(r.h) / 2.,
-            self.menu.hovered,
-            [0.13, 0.15, 0.19, 0.88],
-        );
-        let (cx, cy) = r.center();
-        let gear = r.w > r.h;
-        let x = if gear { cx - 22. } else { cx };
-        draw.push(icon(
-            assets,
-            "chevron-left",
-            Rect::new(x - 16., cy - 16., 32., 32.),
-            tint,
-        ));
-        if gear {
-            draw.push(icon(
+        let lang = self.prefs.language;
+        let detail = format!("{} · {}", lang.t("advPicture"), lang.t("advSound"));
+        let opacity = if self.menu.hovered {
+            1.
+        } else if self.recents.selected == 0 {
+            0.94
+        } else {
+            0.72
+        };
+        self.paint_side(scene, assets, [lang.t("settings"), &detail], false, opacity);
+        // The cue points to the physical Left key, including for RTL languages.
+        if self.recents.selected == 0 || self.menu.hovered {
+            scene.draw.push(icon(
                 assets,
-                "gear",
-                Rect::new(cx - 4., cy - 16., 32., 32.),
-                tint,
+                "chevron-left",
+                Rect::new(26., self.shelf_mid() - 22., 44., 44.),
+                [1., 1., 1., opacity],
             ));
         }
     }

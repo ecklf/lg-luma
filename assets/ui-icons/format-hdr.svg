@@ -1,0 +1,10 @@
+<!-- Source: https://github.com/tabler/tabler-icons/blob/8274fc637765c4219ff3c33bbba3a316d6fd7a3c/icons/outline/hdr.svg
+     SHA-256: 52c7f95c4b0f53e2f5faeb79a456ac744097eeefe998dca8a2243f49d595fcf9
+     Tabler Icons, MIT (assets/licenses/tabler.txt). Cropped viewport and adjusted stroke. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 7 20 10" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 16v-8" />
+<path d="M7 8v8" />
+<path d="M3 12h4" />
+<path d="M10 8v8h2a2 2 0 0 0 2 -2v-4a2 2 0 0 0 -2 -2h-2" />
+<path d="M17 12h2a2 2 0 1 0 0 -4h-2v8m4 0l-3 -4" />
+</svg>
