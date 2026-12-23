@@ -27,6 +27,12 @@ add a [clock on the right](switcher-clock.jpg). [Recent apps](../assets/whats-ne
 stay centered on the screen. The clock is off by default. Choose **Animation** to compare
 [tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from top to bottom.
 
+## Paired web remote
+
+With Luma running and **Full Control** connected, tap **App Switcher** between Home and Options on
+**Remote**. No mapper setup or long press is needed. Use the D-pad, OK and Back as on the TV.
+The monitor button controls the preview independently.
+
 ## Quick Settings
 
 Press **Down** from any app or an empty shelf to open [Quick Settings](switcher-inputs.jpg).
@@ -72,6 +78,11 @@ unavailable for the current source.
   features. Check Video signal here to confirm the resolution, refresh rate and HDR format.
 
 ## Manual TV checks
+
+With a paired phone, check that App Switcher is disabled before Full Control connects. After
+approval, try it both on Home and over a playing app with the physical shortcut set to Off.
+Press Right twice, Down into Quick Settings, then Down through Screen off to Advanced. Use Back
+one level at a time. Repeat with the preview hidden and confirm no keys replay after dismissal.
 
 1. With Luma stopped, start playback in another app. From a TV shell run:
 

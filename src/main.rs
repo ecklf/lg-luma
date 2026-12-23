@@ -697,8 +697,17 @@ fn live_preview(
         state.scroll = scroll;
         scene
     };
+    preview_frame(&scene.draw, renderer, known, on_screen)
+}
+
+fn preview_frame(
+    draw: &[renderer::Draw],
+    renderer: &mut renderer::Renderer,
+    known: Option<u64>,
+    on_screen: bool,
+) -> Result<web_access::Frame, String> {
     // The same scene behind another app is a different picture for the page.
-    let key = renderer::fingerprint(&scene.draw) ^ u64::from(on_screen);
+    let key = renderer::fingerprint(draw) ^ u64::from(on_screen);
     if known == Some(key) {
         return Ok(web_access::Frame {
             key,
@@ -706,7 +715,7 @@ fn live_preview(
             image: None,
         });
     }
-    let image = renderer.capture_rgba(&scene.draw, Size::new(1024, 576))?;
+    let image = renderer.capture_rgba(draw, Size::new(1024, 576))?;
     Ok(web_access::Frame {
         key,
         on_screen,
@@ -1156,6 +1165,7 @@ fn run() -> Result<(), String> {
             local_offset,
             fixed_time: options.time,
             lifecycle,
+            remote: None,
             deferred: &mut VecDeque::new(),
         };
         let exit = switcher::cold(&sdl, &mut events, &root, session)?;
@@ -1573,7 +1583,6 @@ fn run() -> Result<(), String> {
         &assets,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
-    let mut sleep_at: Option<(Instant, web_access::Grant)> = None;
     let mut lua_widgets = widgets::Scheduler::new(&preferences_path);
     while running {
         let frame_started = Instant::now();
@@ -1661,7 +1670,8 @@ fn run() -> Result<(), String> {
             }
         }
         tv_remote_service.set_enabled(state.preferences.web_access && state.preferences.tv_remote);
-        while let Ok(status) = tv_remote_service.receiver.try_recv() {
+        let status = tv_remote_service.tick(&web_access_service);
+        if status != state.tv_remote {
             state.tv_remote = status;
             state.dirty = true;
         }
@@ -1722,14 +1732,7 @@ fn run() -> Result<(), String> {
                 tv_remote_error: tv_remote_service.diagnostic(),
             },
         );
-        if let Some((at, owner)) = &sleep_at {
-            if !state.preferences.tv_remote || !owner.valid() {
-                sleep_at = None;
-            } else if Instant::now() >= *at {
-                tv_remote_service.send(tv_remote::Command::PowerOff, Some(owner.clone()));
-                sleep_at = None;
-            }
-        }
+        let mut web_switcher = None;
         while let Some((event, grant)) = web_access_service.next_event() {
             // Full Control normally forwards keys to webOS before Luma checks
             // private screens. Keep the TV mapper keyboard local in either mode.
@@ -1831,12 +1834,19 @@ fn run() -> Result<(), String> {
                     let pending = state.web_action(&action);
                     running &= services.apply(pending, &mut state);
                 }
-                // The whole TV when its remote interface is ready; otherwise Luma only.
-                web_access::Event::Key(key) if whole => match tv_remote::button(key) {
-                    Some(button) => send_tv(tv_remote::Command::Button(button)),
-                    None if key == "power" => send_tv(tv_remote::Command::PowerOff),
-                    None => {}
-                },
+                // This is a Luma action, not a synthetic long press or an SSAP key.
+                // Leave subsequent commands in the bounded queue for the dock itself.
+                web_access::Event::Key("switcher") => {
+                    if whole && !state.web_private() && grant.is_some() {
+                        web_switcher = grant;
+                        break;
+                    }
+                }
+                web_access::Event::Key(key) if whole => {
+                    if let Some(owner) = grant {
+                        tv_remote_service.press(key, owner);
+                    }
+                }
                 // Consume each remote input on the SDL thread while it is still authorized.
                 // Re-queueing synthetic SDL events would lose their source and bypass TV-only controls.
                 input @ (web_access::Event::Key(_) | web_access::Event::Tap(..)) => {
@@ -1889,35 +1899,7 @@ fn run() -> Result<(), String> {
                     }
                 }
                 web_access::Event::Tv(change, reply) => {
-                    let (reading, answer) = std::sync::mpsc::channel();
-                    if whole {
-                        if let Some(level) = change.volume {
-                            send_tv(tv_remote::Command::Volume(level));
-                        }
-                        if let Some(on) = change.screen {
-                            send_tv(tv_remote::Command::Screen(on));
-                        }
-                        match change.sleep {
-                            Some(0) => sleep_at = None,
-                            Some(minutes) => {
-                                sleep_at = grant.clone().map(|owner| {
-                                    (
-                                        Instant::now()
-                                            + Duration::from_secs(u64::from(minutes) * 60),
-                                        owner,
-                                    )
-                                });
-                            }
-                            None => {}
-                        }
-                        send_tv(tv_remote::Command::Read(reading));
-                    }
-                    let _ = reply.send(web_access::TvAnswer {
-                        sleep_left: sleep_at
-                            .as_ref()
-                            .map(|(at, _)| at.saturating_duration_since(Instant::now())),
-                        reading: answer,
-                    });
+                    let _ = reply.send(tv_remote_service.change(change, grant.filter(|_| whole)));
                 }
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
@@ -2189,19 +2171,32 @@ fn run() -> Result<(), String> {
                 gamepads.reset();
             }
         }
-        while let Some((event, controller_input)) = input_events.pop_front() {
-            let preview = match event {
-                Event::KeyDown {
+        loop {
+            // Process pending window/lifecycle events before deciding which surface to use.
+            // A paired request never enters SDL's event queue and retains its grant until now.
+            let switcher = match input_events.front().map(|(event, _)| event) {
+                Some(Event::User { type_, code: 3, .. })
+                    if !options.webos_home && Some(*type_) == lifecycle_event =>
+                {
+                    Some(false)
+                }
+                Some(Event::KeyDown {
                     keycode: Some(key @ (Keycode::F8 | Keycode::F9)),
                     repeat: false,
                     ..
-                } if !webos => Some(key),
+                }) if !webos && !options.webos_home => Some(*key == Keycode::F8),
+                None if running
+                    && web_switcher
+                        .take()
+                        .is_some_and(|owner| switcher::Remote::allowed(&state, &owner)) =>
+                {
+                    Some(false)
+                }
                 _ => None,
             };
-            let event = if !options.webos_home
-                && (matches!(event, Event::User{type_,code:3,..} if Some(type_)==lifecycle_event)
-                    || preview.is_some())
-            {
+            let (event, controller_input) = if let Some(force_window) = switcher {
+                input_events.pop_front();
+                web_switcher = None;
                 press = None;
                 state.pressed = None;
                 pointer_motion.reset();
@@ -2213,9 +2208,14 @@ fn run() -> Result<(), String> {
                     local_offset,
                     fixed_time: options.time,
                     lifecycle: lifecycle_event,
+                    remote: Some(switcher::Remote {
+                        state: &state,
+                        web: &mut web_access_service,
+                        tv: &mut tv_remote_service,
+                    }),
                     deferred: &mut input_events,
                 };
-                let result = if focused && visible && preview != Some(Keycode::F8) {
+                let result = if focused && visible && !force_window {
                     // Partial redraw transfers the last frame to the damage tracker.
                     // Compose a complete backdrop even when scene.draw is empty.
                     let backdrop = view::switcher_backdrop(&state, &assets, now);
@@ -2242,7 +2242,7 @@ fn run() -> Result<(), String> {
                 if settings.apply(&mut state.preferences) {
                     running &= services.apply([Effect::Save], &mut state);
                 }
-                match result {
+                let event = match result {
                     switcher::Exit::Quit => Event::Quit { timestamp: 0 },
                     switcher::Exit::Dismiss => continue,
                     switcher::Exit::Launched(id) => {
@@ -2265,9 +2265,12 @@ fn run() -> Result<(), String> {
                             continue;
                         }
                     }
-                }
+                };
+                (event, false)
+            } else if let Some(input) = input_events.pop_front() {
+                input
             } else {
-                event
+                break;
             };
             if controller_input && !(focused && visible) {
                 continue;
