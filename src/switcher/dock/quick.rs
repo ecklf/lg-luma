@@ -9,6 +9,7 @@ use crate::{
     },
 };
 
+mod advanced;
 mod paint;
 use paint::button;
 
@@ -78,6 +79,9 @@ impl Dock<'_> {
         y: f32,
         click: bool,
     ) -> (bool, Option<Action>) {
+        if self.quick_open() && self.menu.panel.is_some() {
+            return self.advanced_pointer(x, y, click);
+        }
         if self.quick_open() {
             return self.quick_pointer(x, y, click);
         }
@@ -126,6 +130,7 @@ impl Layout {
             Focus::Value(Control::Sound) => (470., 76.),
             Focus::Value(Control::Sleep) => (546., 76.),
             Focus::ScreenOff => (640., 74.),
+            Focus::Value(_) => unreachable!("advanced control outside quick rows"),
         };
         Rect::new(p.x + PAD, p.y + top, p.w - PAD * 2., height)
     }

@@ -113,6 +113,81 @@ fn quick_pointer_uses_visible_tiles_slider_and_modal_choices_in_both_directions(
 }
 
 #[test]
+fn advanced_pointer_edits_and_dismissals_stay_within_each_layer_in_both_directions() {
+    use crate::{i18n::Language, platform::quick::Control, switcher::advanced::Section};
+    for language in [Language::En, Language::He] {
+        let prefs = Preferences {
+            language,
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let mut d = dock(&prefs, 5);
+        d.open_quick();
+        d.set_inputs(Ok(demo_inventory().inputs));
+        d.animate_picker();
+        let gear = if language.is_rtl() { 111. } else { 523. };
+        assert!(d.pointer(gear, 199., true).1.is_none());
+        assert_eq!(d.menu.section(), Some(Section::Picture));
+        let x = |v| if language.is_rtl() { 1100. - v } else { v };
+        d.pointer(x(180.), 675., true);
+        assert_eq!(d.menu.section(), Some(Section::Calibration));
+        d.pointer(x(530.), 305., true);
+        assert_eq!(d.menu.panel.as_ref().unwrap().draft, Some(50));
+        d.pointer(x(829.), 317., true);
+        assert_eq!(d.menu.values.value(Control::RedGain), Some("0"));
+        d.pointer(x(534.), 400., true);
+        assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
+        assert_eq!(d.menu.values.value(Control::RedGain), Some("0"));
+        d.pointer(x(530.), 305., true);
+        d.pointer(x(829.), 317., true);
+        d.pointer(x(834.), 400., true);
+        assert_eq!(d.menu.values.value(Control::RedGain), Some("25"));
+        for _ in 0..2 {
+            assert!(d.pointer(1500., 490., true).1.is_none());
+        }
+        assert!(d.menu.panel.is_none());
+        assert!(d.quick_open());
+    }
+}
+
+#[test]
+fn all_advanced_pages_fit_and_use_bundled_font_weights_for_every_language() {
+    use crate::{i18n::Language, switcher::advanced::Section};
+    let assets = assets();
+    for language in Language::ALL {
+        let prefs = Preferences {
+            language,
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let mut d = dock(&prefs, 5);
+        d.open_quick();
+        d.animate_picker();
+        for s in Section::ALL {
+            d.menu.switch_page(s);
+            for key in s.items().iter().map(|item| item.key()).chain([s.title().0]) {
+                if key.starts_with("adv") {
+                    assert_ne!(language.t(key), key);
+                }
+            }
+            let scene = d.scene(&assets, "", "");
+            for draw in scene {
+                if let Draw::Text(label, r, style, ..) = draw {
+                    assert!(matches!(
+                        style.weight,
+                        350 | 400 | 450 | 500 | 550 | 600 | 650 | 800
+                    ));
+                    assert!(
+                        r.x >= 60. && r.x + r.w <= 1040. && r.y >= 90. && r.y + r.h <= 990.,
+                        "{label}: {r:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn remote_and_number_keys_choose_the_same_styles() {
     for (i, style) in Style::ALL.into_iter().enumerate() {
         for code in [49 + i as i32, (1 << 30) | (486 + i as i32)] {

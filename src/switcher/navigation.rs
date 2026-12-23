@@ -62,6 +62,7 @@ impl Picker {
 pub(super) struct Dock<'a> {
     pub(super) prefs: &'a Preferences,
     pub(super) style: Style,
+    pub(super) settings: super::Settings,
     pub(super) opened: Instant,
     pub(super) reveal: f32,
     pub(super) apps: Vec<App>,
@@ -86,6 +87,7 @@ impl<'a> Dock<'a> {
         Self {
             prefs,
             style: prefs.switcher_style,
+            settings: prefs.into(),
             opened,
             reveal: 0.,
             apps: Vec::new(),
@@ -192,7 +194,11 @@ impl<'a> Dock<'a> {
     pub(super) fn step(&mut self, by: isize) {
         if let Some(picker) = self.picker.as_ref().filter(|p| p.quick) {
             self.launch_status = None;
-            self.menu.step(by, picker);
+            if self.menu.panel.is_some() {
+                self.menu.advanced_step(by);
+            } else {
+                self.menu.step(by, picker);
+            }
             return;
         }
         let current = self
@@ -228,7 +234,7 @@ impl<'a> Dock<'a> {
     pub(super) fn animate_picker(&mut self) -> bool {
         let target = if self.picker.is_some() { 1. } else { 0. };
         if let Some((at, from)) = self.picker_transition
-            && !self.prefs.reduced_motion
+            && !self.settings.reduced_motion
             && from != target
         {
             let t = at.elapsed().as_secs_f32() / 0.18;
@@ -334,7 +340,7 @@ impl<'a> Dock<'a> {
             self.menu.close();
         }
         self.fading_picker =
-            (self.picker_progress > 0. && !self.prefs.reduced_motion).then_some(picker);
+            (self.picker_progress > 0. && !self.settings.reduced_motion).then_some(picker);
         self.picker_transition = Some((Instant::now(), self.picker_progress));
         true
     }
@@ -350,6 +356,9 @@ impl<'a> Dock<'a> {
         self.menu.hovered = false;
         if !repeat {
             self.repeat_arrow = None;
+        }
+        if self.quick_open() && self.menu.panel.is_some() {
+            return self.advanced_key(key, repeat);
         }
         if self.quick_open() {
             return self.quick_key(key, repeat);

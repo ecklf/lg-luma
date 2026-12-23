@@ -122,7 +122,7 @@ impl Dock<'_> {
     }
 
     fn strip(&self) -> Rect {
-        let right = if self.prefs.switcher_clock {
+        let right = if self.settings.clock {
             CLOCK_STRIP_END
         } else {
             1920. - STRIP_MARGIN
@@ -337,7 +337,7 @@ impl Dock<'_> {
             scene.fade(start, 1., 1. - 0.4 * self.picker_progress);
             self.paint_inputs(scene, assets, picker);
         }
-        if self.prefs.switcher_clock {
+        if self.settings.clock {
             for (value, dy, size, weight, alpha) in
                 [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
             {

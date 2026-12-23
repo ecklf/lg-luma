@@ -1,4 +1,5 @@
 //! Draw over the focused launcher or create a transparent window over another app.
+mod advanced;
 mod dock;
 mod navigation;
 mod quick;
@@ -8,6 +9,7 @@ use crate::{
     renderer::Renderer,
     sdl_events, view,
 };
+pub use advanced::Settings;
 use dock::Style;
 use navigation::Dock;
 use sdl2::{
@@ -164,6 +166,7 @@ fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
 /// launcher remains suspended until its modal switcher returns.
 pub struct Session<'a> {
     pub prefs: &'a Preferences,
+    pub settings: &'a mut Settings,
     pub tv_hour_24: Option<bool>,
     pub local_offset: UtcOffset,
     pub fixed_time: Option<OffsetDateTime>,
@@ -246,6 +249,7 @@ pub fn run(
 ) -> Result<Exit, String> {
     let Session {
         prefs,
+        settings,
         mut tv_hour_24,
         local_offset,
         fixed_time,
@@ -263,16 +267,7 @@ pub fn run(
     thread::spawn(move || {
         let _ = tx.send(history());
     });
-    let clock_rx =
-        (TV && prefs.switcher_clock && prefs.clock_hour_24.is_none() && tv_hour_24.is_none()).then(
-            || {
-                let (tx, rx) = mpsc::channel();
-                thread::spawn(move || {
-                    let _ = tx.send(platform::clock_format());
-                });
-                rx
-            },
-        );
+    let mut clock_rx = None;
     let mut clock_slot = None;
     let mut clock = String::new();
     let mut date = String::new();
@@ -291,7 +286,9 @@ pub fn run(
     };
     let preview_focus = preview_index("PROBE_FOCUS");
     let preview_inputs = !TV && std::env::var_os("PROBE_INPUTS").is_some();
-    let preview_quick = !TV && std::env::var_os("PROBE_QUICK").is_some();
+    let advanced =
+        preview_index("PROBE_ADVANCED").and_then(|i| advanced::Section::ALL.get(i).copied());
+    let preview_quick = advanced.is_some() || !TV && std::env::var_os("PROBE_QUICK").is_some();
     let app_focus = if preview_quick {
         dock.open_quick();
         None
@@ -307,7 +304,9 @@ pub fn run(
     let mut dirty = true;
     let mut pending = false;
     let (sent, completed) = mpsc::channel();
-    while last_input.elapsed() < Duration::from_secs(20) {
+    while last_input.elapsed()
+        < Duration::from_secs(if dock.menu.panel.is_some() { 120 } else { 20 })
+    {
         if let Ok(result) = rx.try_recv() {
             dock.set_history(result);
             history_loaded = true;
@@ -317,7 +316,17 @@ pub fn run(
             dirty = true;
         }
         if dock.poll_inputs() {
-            if preview_quick {
+            if let Some(page) = advanced {
+                dock.key(Keycode::Up, false);
+                dock.key(Keycode::Return, false);
+                dock.menu.switch_page(page);
+                if let Some(i) = preview_focus {
+                    dock.menu.detail(i);
+                    if std::env::var_os("PROBE_CHOICES").is_some() {
+                        dock.key(Keycode::Return, false);
+                    }
+                }
+            } else if preview_quick {
                 for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
                     dock.key(Keycode::Down, false);
                 }
@@ -330,7 +339,14 @@ pub fn run(
             dirty = true;
         }
         dirty |= dock.menu.poll();
-        if prefs.switcher_clock {
+        if dock.settings.clock {
+            if TV && prefs.clock_hour_24.is_none() && tv_hour_24.is_none() && clock_rx.is_none() {
+                let (tx, rx) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = tx.send(platform::clock_format());
+                });
+                clock_rx = Some(rx);
+            }
             if let Some(rx) = &clock_rx
                 && let Ok(format) = rx.try_recv()
             {
@@ -372,8 +388,9 @@ pub fn run(
             } else {
                 0.267
             };
+            let reduced_motion = dock.settings.reduced_motion;
             let progress = |start: Instant, seconds: f32| {
-                if prefs.reduced_motion {
+                if reduced_motion {
                     1.
                 } else {
                     (start.elapsed().as_secs_f32() / seconds).min(1.)
@@ -504,6 +521,7 @@ pub fn run(
         }
         dirty = true;
         last_input = Instant::now();
+        *settings = dock.settings;
         if let Some(action) = action {
             let tx = sent.clone();
             pending = true;

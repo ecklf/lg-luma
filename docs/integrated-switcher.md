@@ -45,8 +45,28 @@ replacement for LG Settings or remap the Settings button.
 
 Use Up and Down to choose a row. Left and Right move between inputs or change brightness.
 On picture mode, sound mode or sleep timer, press OK to [see choices](switcher-picture.jpg),
-then OK to apply one. Back or an outside click closes just the top layer. The gear at the
-upper right opens the TV's own settings. Screen off is a separate action, not power off.
+then OK to apply one. Back or an outside click closes just the top layer. Screen off is a
+separate action, not power off.
+
+## Advanced Settings
+
+From the input tiles, press **Up** and **OK** or click the gear. The native
+[advanced panel](switcher-advanced.jpg) opens with Picture selected. Browse the categories
+with Up and Down or the wheel, then use Right or OK to enter the controls. Press OK on a row
+to open its editor. Use Left and Right for a slider or Up and Down for a list. Confirm with
+OK or press Back to discard the edit. With the pointer, click the slider and then Confirm,
+or select a value from a list. Dimmed controls are unavailable for the current source.
+
+- **Picture**, **Tone & color** and **Motion** include HDR tone mapping, gamma and TruMotion.
+- **Sound** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
+  and other audio controls. **Network** shows the active connection and Wake on LAN.
+- **[Gaming](switcher-gaming.jpg)** includes VRR, low latency, game genre, stabilizers and
+  the TV’s own FPS counter position. The header reports refresh rate, not live FPS.
+- **[Calibration](switcher-calibration.jpg)** exposes white point and two-point RGB gains and
+  offsets. It does not change the calibration method or copy values to other inputs.
+- **TV** includes sleep, screen care, SIMPLINK and standby options. **Menu** edits Luma’s
+  animation, clock and reduced motion. **Information** shows signal, source, model and
+  software details and provides **Open LG Settings** for other system features.
 
 ## Manual TV checks
 
@@ -104,9 +124,15 @@ upper right opens the TV's own settings. Screen off is a separate action, not po
    the picture mode, canceling the timer, waking after Screen off and opening LG Settings. Check
    that a denied read leaves that control disabled and Back still returns to the shelf.
 
-9. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
-   the launcher opens and still renders and accepts input. Check an ordinary
-   launch again after closing the dock. Reinstall the regular IPK to roll back.
+9. Open the gear and compare Picture and Gaming on different inputs. Verify that unsupported
+   rows cannot be activated. Cancel an edit and verify that it did not change the TV. Switch
+   categories quickly and check that late results cannot populate a different page. Check that
+   Menu changes survive a cold launch and are visible in General on a paired device. Verify
+   Information → Open LG Settings, then reopen the overlay to check focus restoration.
+
+10. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
+    the launcher opens and still renders and accepts input. Check an ordinary
+    launch again after closing the dock. Reinstall the regular IPK to roll back.
 
 This experiment targets ordinary Luma launches. Existing redirects to an
 active replacement Home still take precedence. The modal dock handles SDL events
@@ -131,4 +157,13 @@ To preview Quick Settings with the picture mode list open (simulated TV values):
 
 ```sh
 LUMA_SWITCHER=1 PROBE_QUICK=1 PROBE_FOCUS=2 PROBE_CHOICES=1 pnpm dev
+```
+
+For the native advanced panel use `PROBE_ADVANCED` with the zero-based category, optionally
+select a row with `PROBE_FOCUS`, and open its editor with `PROBE_CHOICES=1`:
+
+```sh
+LUMA_SWITCHER=1 PROBE_ADVANCED=0 PROBE_FOCUS=1 pnpm dev
+LUMA_SWITCHER=1 PROBE_ADVANCED=3 PROBE_FOCUS=0 pnpm dev
+LUMA_SWITCHER=1 PROBE_ADVANCED=6 PROBE_FOCUS=1 PROBE_CHOICES=1 pnpm dev
 ```

@@ -1,6 +1,6 @@
 use super::*;
 
-fn dim(mut tint: Color, alpha: f32) -> Color {
+pub(super) fn dim(mut tint: Color, alpha: f32) -> Color {
     tint[3] *= alpha;
     tint
 }
@@ -23,7 +23,7 @@ pub(super) fn button(
     }
 }
 
-fn panel(draw: &mut Vec<Draw>, r: Rect, radius: f32) {
+pub(super) fn panel(draw: &mut Vec<Draw>, r: Rect, radius: f32) {
     draw.push(Draw::Shadow(
         Rect::new(r.x + 4., r.y + 14., r.w, r.h),
         radius,
@@ -39,7 +39,7 @@ fn panel(draw: &mut Vec<Draw>, r: Rect, radius: f32) {
     draw.push(Draw::Shape(r, radius, 1.5, dim(WHITE, 0.24)));
 }
 
-fn centered(assets: &Assets, text: &str, r: Rect, size: f32, color: Color) -> Draw {
+pub(super) fn centered(assets: &Assets, text: &str, r: Rect, size: f32, color: Color) -> Draw {
     let (label, style) = assets.fit_line(
         text,
         TextStyle::new(size).weight(550).tracking(-0.02),
@@ -51,18 +51,56 @@ fn centered(assets: &Assets, text: &str, r: Rect, size: f32, color: Color) -> Dr
     Draw::Text(label, rect, style, color, true)
 }
 
-fn display(lang: Language, c: Control, value: &str) -> String {
+pub(super) fn display(lang: Language, c: Control, value: &str) -> String {
     if c == Control::Sleep {
         return match value {
             "off" | "0" => lang.t("stateOff").into(),
             _ => lang.format("webMinutes", &[("minutes", value)]),
         };
     }
+    if c == Control::Gamma {
+        return match value {
+            "low" => "1.9",
+            "medium" => "2.2",
+            "high1" => "2.4",
+            "high2" => "BT.1886",
+            other => other,
+        }
+        .into();
+    }
     match value {
-        "normal" | "standard" => lang.t("weatherStyleStandard"),
+        "adobeRGB" => "Adobe RGB",
+        "dci-p3" => "DCI-P3",
+        "off" | "false" => lang.t("stateOff"),
+        "on" | "true" => lang.t("stateOn"),
+        "auto" => lang.t("stateAuto"),
+        "low" | "min" => lang.t("advLow"),
+        "med" | "medium" => lang.t("advMedium"),
+        "high" | "max" => lang.t("advHigh"),
+        "external_optical" => lang.t("advOptical"),
+        "external_arc" => "HDMI ARC",
+        "tv_speaker" => lang.t("advSpeaker"),
+        "pcm" => "PCM",
+        "passThrough" => lang.t("advPassThrough"),
+        "topLeft" => lang.t("advTopLeft"),
+        "topRight" => lang.t("advTopRight"),
+        "bottomLeft" => lang.t("advBottomLeft"),
+        "bottomRight" => lang.t("advBottomRight"),
+        "warm1" | "warm2" | "warm3" => return format!("{} {}", lang.t("advWarm"), &value[4..]),
+        "cool" => lang.t("advCool"),
+        "native" => lang.t("advNative"),
+        "dynamic" => lang.t("advDynamic"),
+        "smooth" => lang.t("advSmooth"),
+        "natural" => lang.t("advNatural"),
+        "cinemaClear" => lang.t("advCinemaClear"),
+        "light" => lang.t("advLight"),
+        "strong" => lang.t("advStrong"),
+        "user" | "USER" => lang.t("advUser"),
+        "HGIG" => "HGiG",
+        "normal" | "standard" | "Standard" => lang.t("weatherStyleStandard"),
         "vivid" => lang.t("quickVivid"),
         "cinema" | "movie" => lang.t("quickCinema"),
-        "sports" => lang.t("quickSport"),
+        "sports" | "Sports" => lang.t("quickSport"),
         "game" => lang.t("quickGame"),
         "music" => lang.t("quickMusic"),
         "filmMaker" => "Filmmaker",
@@ -86,6 +124,10 @@ impl Dock<'_> {
         assets: &Assets,
         picker: &Picker,
     ) {
+        if let Some(panel) = &self.menu.panel {
+            self.paint_advanced(scene, assets, panel);
+            return;
+        }
         let lang = self.prefs.language;
         let rtl = lang.is_rtl();
         let layout = Layout::new(self.picker_progress, rtl);

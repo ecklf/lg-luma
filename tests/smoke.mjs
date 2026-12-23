@@ -328,6 +328,14 @@ try {
     const image = sharp(file);
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
+    if (env.PROBE_ADVANCED) {
+      assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
+      assert.ok(hasInk(await area(165, 121, 425, 42)), 'Advanced Settings heading');
+      assert.ok(hasInk(await area(142, 435, 194, 37)), 'Gaming category text');
+      assert.ok(hasInk(await area(425, 215, 244, 32)), 'First setting label');
+      assert.ok(hasInk(await area(824, 215, 130, 32)), 'First setting value');
+      return;
+    }
     if (env.PROBE_QUICK) {
       // The left pane takes over the shelf. The video to the right stays transparent.
       for (const [x, y] of [
@@ -361,6 +369,8 @@ try {
     return { cards, clock, date, picker };
   };
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
+  await switcher('advanced-picture', { PROBE_ADVANCED: '0', PROBE_FOCUS: '1' });
+  await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
   await switcher('quick', { PROBE_QUICK: '1' });
   await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '2', PROBE_CHOICES: '1' });
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });

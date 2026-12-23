@@ -1,7 +1,16 @@
 //! Per-opening TV controls. The existing picker owns input discovery and selection.
-use super::{Action, Dock, Keycode, TV, navigation::Picker};
-use crate::platform::quick::{Command, Control, Snapshot};
+use super::{
+    Action, Dock, Keycode, TV,
+    advanced::{Panel, Section},
+    navigation::Picker,
+};
+use crate::platform::{
+    quick::{Command, Control, Snapshot},
+    status::Status,
+};
 use std::{sync::mpsc, thread};
+
+type Reply = (Snapshot, Option<Status>);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Focus {
@@ -28,19 +37,20 @@ pub(super) const OPTIONS: usize = 7;
 pub(super) struct Menu {
     pub focus: Focus,
     pub values: Snapshot,
+    pub panel: Option<Panel>,
     pub choice: Option<usize>,
     pub first: usize,
     pub failed: bool,
     pub hovered: bool,
     // Keep the last confirmed snapshot until a write succeeds. A held slider
     // can request a newer position, but never builds up a queue of TV calls.
-    pending: Option<mpsc::Receiver<Result<Snapshot, String>>>,
+    pending: Option<mpsc::Receiver<Result<Reply, String>>>,
     brightness: Option<usize>,
     reload: bool,
 }
 
 impl Menu {
-    fn start(&mut self, job: impl FnOnce() -> Result<Snapshot, String> + Send + 'static) {
+    fn start(&mut self, job: impl FnOnce() -> Result<Reply, String> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         thread::spawn(move || {
@@ -54,15 +64,42 @@ impl Menu {
         self.failed = false;
         self.brightness = None;
         self.hovered = false;
+        self.panel = None;
         if !TV {
-            self.values = Snapshot::demo();
+            let controls: Vec<_> = Section::ALL
+                .into_iter()
+                .flat_map(Section::controls)
+                .collect();
+            self.values = Snapshot::demo_controls(&controls);
+        }
+        self.refresh();
+    }
+
+    /// Keep at most one operation in flight. If focus crosses several sections
+    /// while waiting, only load the one that is still visible on completion.
+    pub(super) fn refresh(&mut self) {
+        self.brightness = None;
+        if !TV {
+            if let Some(p) = &mut self.panel {
+                p.status = Status::demo();
+            }
             return;
         }
         self.values = Snapshot::default();
         self.reload = self.pending.is_some();
         if !self.reload {
-            self.start(|| Ok(Snapshot::read()));
+            let section = self.section();
+            self.start(move || {
+                Ok(match section {
+                    None => (Snapshot::read(), None),
+                    Some(page) => page.read(),
+                })
+            });
         }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
     }
 
     pub fn loading(&self) -> bool {
@@ -85,12 +122,25 @@ impl Menu {
         };
         self.pending = None;
         if self.reload {
-            self.reload = false;
-            self.start(|| Ok(Snapshot::read()));
+            self.refresh();
         } else {
             match result {
-                Ok(values) => {
+                Ok((values, status)) => {
                     self.values = values;
+                    if let Some(panel) = &mut self.panel {
+                        if let Some(status) = status {
+                            if !status.signal.is_empty() {
+                                panel.signal.clone_from(&status.signal);
+                            }
+                            panel.status = status;
+                        }
+                        if panel
+                            .item()
+                            .is_some_and(|item| !item.editable(&self.values))
+                        {
+                            panel.row = None;
+                        }
+                    }
                     if let Some(index) = self.brightness.take() {
                         self.apply(Control::Brightness, index);
                     }
@@ -174,16 +224,17 @@ impl Menu {
             self.values = changed;
             return;
         }
-        if c == Control::Brightness {
+        let section = self.section();
+        if c == Control::Brightness && section.is_none() {
             self.brightness = Some(index);
         }
         self.start(move || {
             command.execute()?;
-            // A new picture mode can have a different backlight and range.
-            Ok(if c == Control::Picture {
-                Snapshot::read()
-            } else {
-                changed
+            // Modes and toggles can change the other available settings.
+            Ok(match section {
+                Some(page) if !c.is_slider() => page.read(),
+                None if c == Control::Picture => (Snapshot::read(), None),
+                _ => (changed, None),
             })
         });
     }
@@ -204,6 +255,11 @@ impl Dock<'_> {
     }
 
     pub(super) fn back(&mut self) -> bool {
+        if self.quick_open() && self.menu.panel.is_some() {
+            self.launch_status = None;
+            self.menu.advanced_back();
+            return true;
+        }
         if self.quick_open() && self.menu.choice.take().is_some() {
             return true;
         }
@@ -212,7 +268,11 @@ impl Dock<'_> {
 
     pub(super) fn quick_activate(&mut self) -> Option<Action> {
         match self.menu.focus {
-            Focus::Settings => Some(Action::Tv(Command::Settings)),
+            Focus::Settings => {
+                self.launch_status = None;
+                self.menu.show(Some(Section::Picture));
+                None
+            }
             Focus::Inputs => self.activate(),
             Focus::ScreenOff => Some(Action::Tv(Command::ScreenOff)),
             Focus::Value(Control::Brightness) => None,
@@ -294,7 +354,7 @@ mod tests {
             let mut reply = menu.values.clone();
             reply.set(c, "81").unwrap();
             tx.send(if success {
-                Ok(reply)
+                Ok((reply, None))
             } else {
                 Err("denied".into())
             })

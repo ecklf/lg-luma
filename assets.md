@@ -10,8 +10,11 @@
   above the app shelf. `docs/switcher-animations.jpg` compares the three app animation styles.
   `docs/switcher-edge.jpg`, `docs/switcher-quick.jpg` and `docs/switcher-picture.jpg` show the
   left-edge shortcut, Quick Settings and picture modes over the same sample photo.
-  The native panel takes inspiration from [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu).
-  `assets/ui-icons/gear.svg` and `picture.svg` are original Luma artwork, MIT.
+  `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg` and `docs/switcher-calibration.jpg`
+  show the native advanced panel using desktop sample values. The panels take inspiration from
+  [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu).
+  `gear.svg`, `picture.svg`, `tone.svg`, `calibration.svg`, `frame-motion.svg` and `info.svg` in
+  `assets/ui-icons/` are original Luma artwork, MIT.
   Third-party artwork and trademarks belong to their respective owners.
   `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
 - Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.

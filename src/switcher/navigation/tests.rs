@@ -300,10 +300,11 @@ fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
     dock.key(Keycode::Right, false);
     assert!(matches!(dock.key(Keycode::Return,false), Some(Action::Input(i)) if i.port=="HDMI 2"));
     dock.key(Keycode::Up, false);
-    assert!(matches!(
-        dock.key(Keycode::Return, false),
-        Some(Action::Tv(Command::Settings))
-    ));
+    assert!(dock.key(Keycode::Return, false).is_none());
+    assert!(dock.menu.panel.is_some());
+    assert!(dock.back());
+    assert!(dock.menu.panel.is_none());
+    assert_eq!(dock.menu.focus, Focus::Settings);
     dock.step(1);
     dock.step(1);
     assert_eq!(dock.menu.focus, Focus::Value(Brightness));

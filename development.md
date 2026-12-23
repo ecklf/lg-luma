@@ -848,15 +848,33 @@ The first card has a leading gear and chevron (chevron only on crowded shelves).
 clock fade away while this panel is open. **Up** and **Down** or the wheel change rows.
 **Left** and **Right** browse input tiles or adjust brightness. **OK** or the trailing chevron
 opens a choice list. Highlighting a mode or timer does not apply it until **OK** or a click.
-**Back** or an outside click dismisses one layer. The top gear opens LG Settings.
+**Back** or an outside click dismisses one layer. The top gear opens Advanced Settings in
+Luma. Only **Information → Open LG Settings** launches LG’s app.
 
-These are commands for the current TV source, not new Luma preferences. The native switcher
+`src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
+Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
+moves through the current column or list. OK opens an editor and confirms a draft. Back cancels
+the draft before returning to the section list, then the original gear. The idle timeout is
+120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
+animation, clock and reduced-motion preferences also available on the paired General page.
+Cold, warm and foreground sessions merge only these fields on exit. Color-key previews are
+still temporary.
+
+Other adjustments are commands for the current TV source, not Luma preferences. The native switcher
 keeps privileged settings-service access off the paired HTTP API. The paired Remote retains
 its own screen control and session-owned sleep timer. Quick Settings uses the TV's independent
 `time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
 and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
 `sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
 Only the connected MAIN video output supplies signal badges. No TV settings are cached on disk.
+
+`src/platform/quick/` groups settings reads by category and app scope. Only the visible section
+loads. Rapid category changes coalesce behind one pending job. Partial results are accepted
+only on reads with valid per-key values and descriptions. The TV’s range, step, active options
+and wire type constrain each write. Game Optimizer uses its own picture keys. Two-point gains
+and offsets are enabled only when the TV reports that method. Mode changes refresh the page.
+Network shows connection details and Wake on LAN, not a password editor or Wi-Fi setup flow.
+Network and device details stay in the native session and are not added to the companion API.
 
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
@@ -905,7 +923,9 @@ default, or an input with `PROBE_INPUTS=1`. With the input list open, `PROBE_APP
 also set the zero-based index of the app that stays selected underneath. The desktop smoke
 test uses `PROBE_SCREENSHOT` to capture the shelf, list and Quick Settings. `PROBE_QUICK=1`
 opens the panel with offline sample data. Set `PROBE_FOCUS` to the number of Down presses from
-the input tiles and add `PROBE_CHOICES=1` to press OK on the selected row.
+the input tiles and add `PROBE_CHOICES=1` to press OK on the selected row. `PROBE_ADVANCED=0`
+through `9` selects an advanced section. There, `PROBE_FOCUS` is the zero-based detail row and
+`PROBE_CHOICES=1` opens its editor.
 
 ## Custom wallpaper uploads
 

@@ -1,26 +1,16 @@
 //! One switcher session's TV capabilities. All Luna calls here are blocking, worker-only.
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+mod control;
+mod read;
+pub use control::Control;
+use control::Target;
 
-#[derive(Clone, Copy, Eq, PartialEq, Debug)]
-pub enum Control {
-    Brightness,
-    Picture,
-    Sound,
-    Sleep,
-}
-
-impl Control {
-    fn setting(self) -> (&'static str, &'static str) {
-        match self {
-            // LG's separate `brightness` key adjusts black level.
-            Self::Brightness => ("picture", "backlight"),
-            Self::Picture => ("picture", "pictureMode"),
-            Self::Sound => ("sound", "soundMode"),
-            Self::Sleep => ("time", "sleepTimer"),
-        }
-    }
-}
+const QUICK: &[Control] = &[
+    Control::Brightness,
+    Control::Picture,
+    Control::Sound,
+    Control::Sleep,
+];
 
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
@@ -31,9 +21,18 @@ pub struct Snapshot {
 #[derive(Clone, Debug)]
 struct Setting {
     control: Control,
+    // Game Optimizer can expose a different category and key for this row.
+    target: Target,
     choices: Vec<String>,
     selected: usize,
-    numeric: bool,
+    wire: Wire,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wire {
+    Text,
+    Number,
+    Boolean,
 }
 
 #[derive(Clone, Debug)]
@@ -46,11 +45,11 @@ pub enum Command {
 /// Only Snapshot::set can construct a write, never a caller-provided key or payload.
 #[derive(Clone, Debug)]
 pub struct ValidatedWrite {
-    control: Control,
+    target: Target,
     value: Value,
 }
 
-fn invoke(uri: &'static str, payload: &Value) -> Result<Value, String> {
+pub(super) fn invoke(uri: &'static str, payload: &Value) -> Result<Value, String> {
     super::command_reply(&super::hbchannel_exec_luna(uri, payload)?)
 }
 
@@ -66,10 +65,14 @@ impl Command {
                 json!({"id":"com.palm.app.settings"}),
             ),
             Self::Write(write) => {
-                let (category, key) = write.control.setting();
+                let (category, key) = write.target;
+                let mut payload = json!({"category":category, "settings":{(key):write.value}});
+                if write.target == Control::TruMotion.setting() {
+                    payload["current_app"] = json!(true);
+                }
                 (
                     "luna://com.webos.settingsservice/setSystemSettings",
-                    json!({"category":category, "settings":{(key):write.value}}),
+                    payload,
                 )
             }
         }
@@ -84,73 +87,23 @@ impl Command {
 
 impl Snapshot {
     pub fn read() -> Self {
-        // Don't compound a service timeout across the remaining reads.
-        let start = Instant::now();
-        Self::load(|uri, payload| {
-            if start.elapsed() >= Duration::from_secs(4) {
-                return None;
-            }
-            invoke(uri, payload).ok()
-        })
+        read::page(QUICK, true)
     }
 
-    fn load(mut read: impl FnMut(&'static str, &Value) -> Option<Value>) -> Self {
-        use Control::*;
-        // A missing key can fail an entire multi-key Luna reply. Ask independently
-        // so e.g. a panel without backlight can still offer picture modes.
-        let settings = [Brightness, Picture, Sound, Sleep]
-            .into_iter()
-            .filter_map(|control| {
-                let (category, key) = control.setting();
-                let query = json!({"category":category,"keys":[key]});
-                let current = read("luna://com.webos.settingsservice/getSystemSettings", &query)?;
-                let current = current["settings"].get(key)?;
-                let descriptions = read(
-                    "luna://com.webos.settingsservice/getSystemSettingDesc",
-                    &query,
-                )?;
-                let [desc] = descriptions["results"].as_array()?.as_slice() else {
-                    return None;
-                };
-                if desc["key"] != key
-                    || desc.get("category").is_some_and(|v| v != category)
-                    || desc.get("ui").is_some_and(|ui| !enabled(ui))
-                {
-                    return None;
-                }
-                Setting::parse(control, current, &desc["values"])
-            })
-            .collect();
-        let signal = read("luna://com.webos.service.videooutput/getStatus", &json!({}))
-            .map(|reply| badges(&reply))
-            .unwrap_or_default();
-        Self { settings, signal }
+    pub fn read_controls(controls: &[Control]) -> Self {
+        read::page(controls, false)
     }
 
     /// Explicit desktop fixture only. Failed reads never substitute these values.
-    pub fn demo() -> Self {
-        use Control::*;
-        let settings = [
-            (Brightness, json!(80), json!({"range":{"min":0,"max":100}})),
-            (
-                Picture,
-                json!("cinema"),
-                json!({"array":["vivid","normal","eco","cinema","sports","game","filmMaker","expert1","expert2"]}),
-            ),
-            (
-                Sound,
-                json!("standard"),
-                json!({"array":["aiSoundPlus","standard","movie","news","sports","music","game"]}),
-            ),
-            (
-                Sleep,
-                json!("off"),
-                json!({"array":["off","10","20","30","60","90","120","180","240"]}),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(control, current, values)| Setting::parse(control, &current, &values))
-        .collect();
+    pub fn demo_controls(controls: &[Control]) -> Self {
+        let mut settings = Vec::new();
+        for &control in controls {
+            if !settings.iter().any(|s: &Setting| s.control == control)
+                && let Some(setting) = control.demo()
+            {
+                settings.push(setting);
+            }
+        }
         Self {
             settings,
             signal: vec!["4K".into(), "60 Hz".into(), "HDR10".into()],
@@ -176,13 +129,16 @@ impl Snapshot {
     pub fn set(&mut self, control: Control, value: &str) -> Option<Command> {
         let setting = self.settings.iter_mut().find(|s| s.control == control)?;
         let selected = setting.choices.iter().position(|s| s == value)?;
-        let value = if setting.numeric {
-            json!(value.parse::<u16>().ok()?)
-        } else {
-            json!(value)
+        let value = match setting.wire {
+            Wire::Number => json!(value.parse::<i64>().ok()?),
+            Wire::Boolean => json!(value.parse::<bool>().ok()?),
+            Wire::Text => json!(value),
         };
         setting.selected = selected;
-        Some(Command::Write(ValidatedWrite { control, value }))
+        Some(Command::Write(ValidatedWrite {
+            target: setting.target,
+            value,
+        }))
     }
 }
 
@@ -195,14 +151,26 @@ fn enabled(item: &Value) -> bool {
             .all(|key| item.get(key).is_none_or(|v| v == true))
 }
 
-fn backlight(range: &Value) -> Option<Vec<String>> {
-    let min = range["min"].as_u64()?;
-    let max = range["max"].as_u64()?;
+fn integer(value: &Value) -> Option<i64> {
+    match value.as_str() {
+        Some(s) if s.len() <= 5 => s.parse::<i64>().ok().filter(|n| s == n.to_string()),
+        _ => value.as_i64(),
+    }
+}
+
+fn slider(range: &Value, (low, high): (i64, i64)) -> Option<Vec<String>> {
+    let min = integer(&range["min"])?;
+    let max = integer(&range["max"])?;
     let step = range
         .get("interval")
         .or_else(|| range.get("step"))
-        .map_or(Some(1), Value::as_u64)?;
-    if min > max || max > 100 || !(1..=100).contains(&step) {
+        .map_or(Some(1), integer)?;
+    if min > max
+        || min < low
+        || max > high
+        || !(1..=high - low).contains(&step)
+        || range.get("step").is_some_and(|v| integer(v) != Some(step))
+    {
         return None;
     }
     Some(
@@ -213,7 +181,7 @@ fn backlight(range: &Value) -> Option<Vec<String>> {
     )
 }
 
-fn option(control: Control, item: &Value, numeric: bool) -> Option<String> {
+fn option(control: Control, item: &Value, wire: Wire) -> Option<String> {
     let value = if item.is_object() {
         if !enabled(item) {
             return None;
@@ -224,33 +192,45 @@ fn option(control: Control, item: &Value, numeric: bool) -> Option<String> {
     };
     if control == Control::Sleep {
         // The usual timer is "off" or a string containing minutes, not seconds.
-        if !numeric && value == "off" {
+        if wire == Wire::Text && value == "off" {
             return Some("off".into());
         }
-        let minutes = match value.as_str() {
-            Some(s) => s.parse::<u64>().ok().filter(|n| s == n.to_string())?,
-            None => value.as_u64()?,
-        };
-        return (minutes <= 1440).then(|| minutes.to_string());
+        let minutes = integer(value)?;
+        return (0..=1440).contains(&minutes).then(|| minutes.to_string());
     }
+    if control == Control::Output {
+        let s = value.as_str()?;
+        return matches!(s, "tv_speaker" | "external_arc" | "external_optical")
+            .then(|| s.to_owned());
+    }
+    if let Some(b) = value.as_bool() {
+        return control.accepts_boolean().then(|| b.to_string());
+    }
+    let s = token(value)?;
+    (wire != Wire::Boolean || matches!(s, "true" | "false")).then(|| s.to_owned())
+}
+
+fn token(value: &Value) -> Option<&str> {
     let s = value.as_str()?;
     (!s.is_empty()
         && s.len() <= 64
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
-    .then(|| s.to_owned())
+    .then_some(s)
 }
 
 impl Setting {
-    fn parse(control: Control, current: &Value, values: &Value) -> Option<Self> {
-        let numeric = current.is_u64() && matches!(control, Control::Brightness | Control::Sleep);
-        let current = if numeric {
-            current.to_string()
-        } else {
-            current.as_str().filter(|s| s.len() <= 64)?.to_owned()
+    fn parse(control: Control, target: Target, current: &Value, values: &Value) -> Option<Self> {
+        let (wire, current) = match current {
+            Value::String(s) if s.len() <= 64 => (Wire::Text, s.clone()),
+            Value::Number(n) if control.is_slider() || control == Control::Sleep => {
+                (Wire::Number, n.as_i64()?.to_string())
+            }
+            Value::Bool(b) if control.accepts_boolean() => (Wire::Boolean, b.to_string()),
+            _ => return None,
         };
-        let choices = if control == Control::Brightness {
-            backlight(&values["range"])?
+        let choices = if let Some(bounds) = control.bounds() {
+            slider(&values["range"], bounds)?
         } else {
             let options = values
                 .get("arrayExt")
@@ -262,7 +242,7 @@ impl Setting {
             let mut choices = Vec::new();
             for choice in options
                 .iter()
-                .filter_map(|item| option(control, item, numeric))
+                .filter_map(|item| option(control, item, wire))
             {
                 if !choices.contains(&choice) {
                     choices.push(choice);
@@ -273,14 +253,15 @@ impl Setting {
         let selected = choices.iter().position(|s| s == &current)?;
         Some(Self {
             control,
+            target,
             choices,
             selected,
-            numeric,
+            wire,
         })
     }
 }
 
-fn badges(reply: &Value) -> Vec<String> {
+pub(super) fn badges(reply: &Value) -> Vec<String> {
     let mut result = Vec::new();
     let Some(video) = reply["video"].as_array().and_then(|videos| {
         videos
@@ -337,7 +318,7 @@ mod tests {
 
     fn fixture(control: Control, value: Value, ui: Value, values: Value) -> Snapshot {
         let (category, key) = control.setting();
-        Snapshot::load(|uri, query| {
+        read::load(&[control], |uri, query| {
             if query != &json!({"category":category,"keys":[key]}) {
                 return None;
             }
@@ -386,6 +367,72 @@ mod tests {
             let s = fixture(Brightness, json!(5), json!({}), json!({"range":range}));
             assert_eq!(s.value(Brightness), None);
         }
+    }
+
+    #[test]
+    fn signed_ranges_and_boolean_choices_keep_their_wire_types() {
+        let mut temperature = fixture(
+            Temperature,
+            json!("0"),
+            json!({}),
+            json!({"range":{"min":"-4","max":"4","step":"2"}}),
+        );
+        assert_eq!(
+            temperature.choices(Temperature),
+            ["-4", "-2", "0", "2", "4"]
+        );
+        assert!(temperature.set(Temperature, "-1").is_none());
+        assert_eq!(
+            temperature.set(Temperature, "-2").unwrap().request().1,
+            json!({"category":"picture","settings":{"colorTemperature":"-2"}})
+        );
+        for range in [
+            json!({"min":-51,"max":0}),
+            json!({"min":-1,"max":1,"interval":-1}),
+        ] {
+            assert!(fixture(Tint, json!(0), json!({}), json!({"range":range})).empty());
+        }
+        assert!(
+            fixture(
+                Picture,
+                json!(true),
+                json!({}),
+                json!({"array":[true,false]})
+            )
+            .empty()
+        );
+        for (current, choices, expected) in [
+            (json!(true), json!([true, false]), json!(false)),
+            (json!("true"), json!(["true", "false"]), json!("false")),
+            (json!("true"), json!([true, false]), json!("false")),
+        ] {
+            let mut page = fixture(WakeOnLan, current, json!({}), json!({"array":choices}));
+            assert_eq!(
+                page.set(WakeOnLan, "false").unwrap().request().1,
+                json!({"category":"network","settings":{"wolwowlOnOff":expected}})
+            );
+        }
+    }
+
+    #[test]
+    fn the_desktop_preview_supports_mixed_pages_without_inventing_other_controls() {
+        let controls = [
+            Brightness,
+            Picture,
+            Sound,
+            Sleep,
+            Temperature,
+            GameGenre,
+            BlueOffset,
+            WakeOnLan,
+        ];
+        let page = Snapshot::demo_controls(&controls);
+        for control in controls {
+            assert!(page.value(control).is_some() && page.choices(control).len() > 1);
+        }
+        assert!(page.choices(Gamma).is_empty());
+        assert!(BlueOffset.is_slider());
+        assert!(!WhitePoint.is_slider());
     }
 
     #[test]
@@ -441,7 +488,7 @@ mod tests {
 
     #[test]
     fn fixed_actions_and_single_key_writes_only() {
-        let mut s = Snapshot::demo();
+        let mut s = Snapshot::demo_controls(QUICK);
         assert_eq!(s.choices(Brightness).len(), 101);
         assert_eq!(s.value(Sleep), Some("off"));
         assert!(s.set(Sleep, "45").is_none());
