@@ -6,6 +6,7 @@ use crate::{
 };
 
 mod inputs;
+mod quick;
 #[path = "styles.rs"]
 mod styles;
 pub(super) use styles::Style;
@@ -21,9 +22,10 @@ const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
 // Keep the bottom of the focus ring 50px above the screen edge in every style.
 const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
-// Reserve a fixed area only when the clock is visible, so its text never moves the cards.
+// Reserve equal space on both sides so the clock never shifts the row off center.
 const STRIP_MARGIN: f32 = 58.;
-const CLOCK_STRIP_END: f32 = 1610.;
+const CLOCK_MARGIN: f32 = 310.;
+const CLOCK_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
 const GUTTER: f32 = 23.;
 const CLOCK_SCALE: f32 = 1.13;
@@ -121,12 +123,12 @@ impl Dock<'_> {
     }
 
     fn strip(&self) -> Rect {
-        let right = if self.prefs.switcher_clock {
-            CLOCK_STRIP_END
+        let margin = if self.settings.clock {
+            CLOCK_MARGIN
         } else {
-            1920. - STRIP_MARGIN
+            STRIP_MARGIN
         };
-        Rect::new(STRIP_MARGIN, 0., right - STRIP_MARGIN, 1080.)
+        Rect::new(margin, 0., 1920. - 2. * margin, 1080.)
     }
 
     fn covers(&self) -> Vec<Cover> {
@@ -170,6 +172,9 @@ impl Dock<'_> {
 
     pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
         if let Some(picker) = &self.picker {
+            if self.menu.panel.is_some() || self.menu.choice.is_some() {
+                return None;
+            }
             return picker.hit(self.input_panel(picker), x, y);
         }
         if !self.strip().contains(x, y) {
@@ -180,14 +185,6 @@ impl Dock<'_> {
             .rev()
             .find(|c| c.contains(x, y))
             .map(|c| c.index)
-    }
-
-    pub(super) fn dismiss_outside(&mut self, x: f32, y: f32) -> bool {
-        // Gaps between input rows and the scroll indicator are still inside the panel.
-        self.picker
-            .as_ref()
-            .is_some_and(|p| !self.input_panel(p).contains(x, y))
-            && self.close_picker()
     }
 
     fn paint_card(&self, scene: &mut Scene, assets: &Assets, card: &Cover) {
@@ -294,7 +291,43 @@ impl Dock<'_> {
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
         let mut scene = Scene::new();
-        let mid = self.shelf_mid();
+        if self.picker_progress < 1. {
+            self.paint_shelf(&mut scene, assets, clock, date);
+        }
+        if let Some(picker) = self.visible_picker()
+            && self.picker_progress > 0.
+        {
+            scene.fade(0, 1. - self.picker_progress, 1.);
+            self.paint_quick(&mut scene, assets, picker);
+        }
+        if self.reveal < 1. {
+            scene.fade(0, self.reveal, 1.);
+        }
+        scene.draw
+    }
+
+    fn paint_clock(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
+        let x = 1920. - CLOCK_INSET - CLOCK_WIDTH;
+        for (value, dy, size, weight, alpha) in
+            [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
+        {
+            let style = TextStyle::new(size * CLOCK_SCALE)
+                .weight(weight)
+                .tracking(-0.025)
+                .right();
+            let (label, style) = assets.fit_line(value, style, CLOCK_WIDTH, 18.);
+            scene.draw.push(line(
+                label,
+                style,
+                x,
+                self.shelf_mid() + dy * CLOCK_SCALE,
+                CLOCK_WIDTH,
+                [1., 1., 1., alpha],
+            ));
+        }
+    }
+
+    fn paint_shelf(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
         // Two soft falloffs keep the TV picture visible above the shelf without
         // sampling the underlying frame or introducing a horizontal seam.
         for (height, strength) in [(300., 0.83), (274., 0.52)] {
@@ -305,48 +338,15 @@ impl Dock<'_> {
                 [0.022, 0.032, 0.056, strength],
             ));
         }
-        let start = scene.draw.len();
-        self.paint_row(&mut scene, assets);
-        // Leave the app stack in place. Dim the faces, not their opacity: the
-        // overlapping cards must not become visible through each other.
-        if self.picker_progress > 0.
-            && let Some(picker) = self.visible_picker()
-        {
-            scene.fade(start, 1., 1. - 0.4 * self.picker_progress);
-            self.paint_inputs(&mut scene, assets, picker);
-        }
-        if self.prefs.switcher_clock {
-            for (value, dy, size, weight, alpha) in
-                [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
-            {
-                let (label, style) = assets.fit_line(
-                    value,
-                    TextStyle::new(size * CLOCK_SCALE)
-                        .weight(weight)
-                        .tracking(-0.025)
-                        .right(),
-                    CLOCK_WIDTH,
-                    18.,
-                );
-                scene.draw.push(line(
-                    label,
-                    style,
-                    1846. - CLOCK_WIDTH,
-                    mid + dy * CLOCK_SCALE,
-                    CLOCK_WIDTH,
-                    [1., 1., 1., alpha],
-                ));
-            }
+        self.paint_row(scene, assets);
+        if self.settings.clock {
+            self.paint_clock(scene, assets, clock, date);
         }
         if self.picker.is_none()
             && let Some(message) = self.launch_status
         {
             launch_message(&mut scene.draw, assets, message, self.card_top());
         }
-        if self.reveal < 1. {
-            scene.fade(0, self.reveal, 1.);
-        }
-        scene.draw
     }
 }
 

@@ -1135,7 +1135,7 @@ fn run() -> Result<(), String> {
     };
     // Start the preview with the user's current choices, but keep test favorites
     // and hidden placeholders out of their normal preferences file.
-    let initial_preferences = if options.test_extra_apps > 0
+    let mut initial_preferences = if options.test_extra_apps > 0
         && options.preferences.is_none()
         && !preferences_path.exists()
     {
@@ -1148,15 +1148,21 @@ fn run() -> Result<(), String> {
         let lifecycle = ordinary_event;
         #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
         let lifecycle = None;
+        let mut settings = switcher::Settings::from(&initial_preferences);
         let session = switcher::Session {
             prefs: &initial_preferences,
+            settings: &mut settings,
             tv_hour_24: None,
             local_offset,
             fixed_time: options.time,
             lifecycle,
             deferred: &mut VecDeque::new(),
         };
-        if switcher::cold(&sdl, &mut events, &root, session)? != switcher::Exit::Launcher {
+        let exit = switcher::cold(&sdl, &mut events, &root, session)?;
+        if settings.apply(&mut initial_preferences) {
+            storage::save(&preferences_path, &initial_preferences)?;
+        }
+        if exit != switcher::Exit::Launcher {
             return Ok(());
         }
     }
@@ -2199,8 +2205,10 @@ fn run() -> Result<(), String> {
                 press = None;
                 state.pressed = None;
                 pointer_motion.reset();
+                let mut settings = switcher::Settings::from(&state.preferences);
                 let session = switcher::Session {
                     prefs: &state.preferences,
+                    settings: &mut settings,
                     tv_hour_24: state.tv_hour_24,
                     local_offset,
                     fixed_time: options.time,
@@ -2231,6 +2239,9 @@ fn run() -> Result<(), String> {
                 }?;
                 damage_tracker = damage::Tracker::default();
                 state.dirty = true;
+                if settings.apply(&mut state.preferences) {
+                    running &= services.apply([Effect::Save], &mut state);
+                }
                 match result {
                     switcher::Exit::Quit => Event::Quit { timestamp: 0 },
                     switcher::Exit::Dismiss => continue,

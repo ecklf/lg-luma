@@ -328,25 +328,73 @@ try {
     const image = sharp(file);
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
+    if (env.PROBE_ADVANCED || env.PROBE_QUICK || env.PROBE_INPUTS) {
+      assert.ok((await area(318, 929, 1, 1))[3] > 200, 'Panel reaches the common bottom edge');
+      assert.ok((await area(318, 935, 1, 1))[3] < 160, 'Only the shadow extends below the panel');
+    }
+    if (env.PROBE_ADVANCED || name === 'quick-expand') {
+      assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
+      assert.ok(!hasInk(await area(95, 110, 920, 48)), 'No persistent title or signal header');
+      assert.ok(!hasInk(await area(140, 948, 820, 54)), 'No floating adjustment hint');
+      if (name === 'advanced-clock') {
+        const track = await area(946, 277, 1, 1);
+        assert.ok(track[1] > track[0] + 80, 'One OK switches the clock on in place');
+      }
+      assert.ok(hasInk(await area(142, 411, 194, 37)), 'Gaming category text');
+      if (name === 'advanced-slider') {
+        assert.ok(
+          hasInk(await area(745, 555, 195, 34)),
+          'Slider still has an explicit confirm button',
+        );
+        return;
+      }
+      assert.ok(hasInk(await area(425, 191, 244, 32)), 'First setting label');
+      assert.ok(hasInk(await area(824, 191, 148, 32)), 'First setting value');
+      return;
+    }
+    if (env.PROBE_QUICK || env.PROBE_INPUTS) {
+      for (const [x, y] of [
+        [1200, 940],
+        [1200, 310],
+        [1730, 930],
+        [420, 1050],
+      ]) {
+        assert.equal((await area(x, y, 1, 1))[3], 0, 'Hide shelf and clock behind Quick Settings');
+      }
+      const picker = await area(82, 242, 470, 128);
+      assert.ok(hasInk(await area(145, 316, 195, 45)), 'Input list above controls');
+      assert.ok(hasInk(await area(142, 403, 190, 38)), 'Brightness below inputs');
+      assert.ok(hasInk(await area(251, 858, 132, 40)), 'Missing bottom Advanced action');
+      assert.ok(!hasInk(await area(125, 949, 380, 44)), 'No persistent notice');
+      assert.equal(hasInk(await area(610, 372, 300, 446)), Boolean(env.PROBE_CHOICES));
+      return { picker, controls: await area(82, 388, 470, 524) };
+    }
     // Outside the cards, the transparent picture should fade gradually to the bottom.
     const fade = await area(12, 770, 1, 310);
     const alpha = (y) => fade[(y - 770) * 4 + 3];
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
-    const cards = await area(58, 860, 1552, 180);
-    // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
-    const picker = await area(604, 614, 460, 230);
-    const minInk = env.PROBE_INPUTS ? 130 : 200;
+    assert.ok(!hasInk(await area(42, 902, 174, 100)), 'No Settings shortcut on the shelf');
+    const cards = await area(268, 860, 1342, 180);
     assert.ok(
-      cards.some((v, i) => i % 4 === 0 && v > minInk),
+      cards.some((v, i) => i % 4 === 0 && v > 200),
       `${name}: missing app cards`,
     );
     // The last demo card ends before x=1720 even at full shelf width.
     const clock = await area(1720, 900, 126, 52);
     const date = await area(1720, 953, 126, 46);
-    return { cards, clock, date, picker };
+    return { cards, clock, date };
   };
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
+  await switcher('advanced-picture', { PROBE_ADVANCED: '0', PROBE_FOCUS: '1' });
+  await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
+  await switcher('advanced-info', { PROBE_ADVANCED: '9', PROBE_HDR: 'dolbyvision' });
+  await switcher('advanced-clock', { PROBE_ADVANCED: '8', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
+  await switcher('advanced-slider', { PROBE_ADVANCED: '3', PROBE_FOCUS: '4', PROBE_CHOICES: '1' });
+  await switcher('quick', { PROBE_QUICK: '1' });
+  await switcher('quick-expand', { PROBE_QUICK: '1', PROBE_FOCUS: '5' });
+  await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
+  await switcher('apps-first', { PROBE_FOCUS: '0' });
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
   assert.ok(!hasInk(recents.clock) && !hasInk(recents.date));
   const switcherPage = 'settings,right,down,down,down,down,enter';
@@ -362,17 +410,15 @@ try {
   const clockSetting = await scenario('switcher-clock', `${switcherPage},down,enter`);
   assert.equal(clockSetting.preferences.switcher_clock, true);
   const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
+  await switcher('apps-first-clock', { PROBE_FOCUS: '0' });
   assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
-  assert.ok(!coverFlow.cards.equals(withClock.cards));
+  assert.deepEqual(coverFlow.cards, withClock.cards, 'The clock must not shift a short app row');
   const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };
   const first = await switcher('inputs-first', { ...list, PROBE_FOCUS: '0' });
   const second = await switcher('inputs', { ...list, PROBE_FOCUS: '1' });
   await fs.writeFile(preferences, originalPreferences);
-  assert.deepEqual(withClock.clock, second.clock);
-  assert.deepEqual(withClock.date, second.date);
-  assert.ok(!hasInk(withClock.picker) && hasInk(second.picker), 'Input list above the shelf');
-  assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the list');
-  assert.deepEqual(first.cards, second.cards, 'Browsing inputs must not move the apps');
+  assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the input list');
+  assert.deepEqual(first.controls, second.controls, 'Browsing inputs must not move the controls');
   // Count the solid centers of both 12px dots, allowing for antialiased edges.
   const green = second.picker.filter(
     (v, i, pixels) => i % 4 === 0 && v === 96 && pixels[i + 1] === 230 && pixels[i + 2] === 160,

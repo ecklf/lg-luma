@@ -820,12 +820,12 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The switcher focuses the first recent app, with no fixed utility buttons. In all three styles,
+The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
-sits 50 px above the bottom edge. The shelf centers across the screen, reserving space on the
-right only when the clock is enabled.
-Longer shelves scroll to keep the focused card visible. A transparent gradient behind the shelf
-does not sample the app underneath.
+sits 50 px above the bottom edge. The optional clock sits on the right and follows the launcher's
+format and seconds preference. Equal side margins keep the app row centered on the screen with or
+without the clock. Longer shelves scroll to keep the focused card visible. A transparent gradient
+behind the shelf does not sample the app underneath.
 
 In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
 tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
@@ -837,24 +837,59 @@ preserve both choices.
 | ------------------------ | ---------------------------------------------------------- |
 | Left / Right or wheel    | Browse recent apps                                         |
 | OK or pointer click      | Open the selected app                                      |
-| Down                     | Open the input list, preferring an input with a signal     |
+| Down                     | Open Quick Settings from any card or an empty shelf        |
 | Up                       | Remove from history after webOS confirms, ignoring repeats |
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
+**Down** is the only shelf shortcut to Quick Settings. The shelf and clock fade out together.
+The vertical input list sits above brightness in the same panel. It honors saved visibility,
+custom names and icon overrides. Each port has a connection dot in the Home colors. Up to five
+inputs are visible at once; longer lists scroll.
+
+Use **Up**, **Down** or the wheel to move through inputs and into the controls. **OK** or a click
+selects an input or applies a choice. On an input, **Left** or **Right** returns to the shelf.
+On the brightness row, these keys adjust the level. **Back** or an outside click dismisses one
+layer at a time, restoring the same app card without activating it.
+
+From the first input, press **Up** to focus **Advanced**, then **OK** to open it. Clicking
+**Advanced** or moving down from **Screen off** opens it directly. Key repeats stop at Picture.
+Only **Information → Open LG Settings** launches LG’s app.
+
+`src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
+Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
+moves through the current column or list. A single OK or click toggles a switch in place.
+Directional navigation never changes a switch. For sliders and lists, OK opens the editor and
+confirms a draft. Back cancels the draft before returning to the section list, then the originating
+quick control. Quick Settings and Advanced share a fixed bottom edge throughout the resize.
+Reduced motion skips the resize. Pointer hits wait for the transition to finish. The idle timeout
+is 120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
+animation, clock and reduced-motion preferences also available on the paired General page.
+Cold, warm and foreground sessions merge only these fields on exit. Color-key previews are
+still temporary.
+
+Other adjustments are commands for the current TV source, not Luma preferences. The native switcher
+keeps privileged settings-service access off the paired HTTP API. The paired Remote retains
+its own screen control and session-owned sleep timer. Quick Settings uses the TV's independent
+`time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
+and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
+`sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
+Only **Information** requests `videooutput/getStatus`. Its Video signal row shows resolution,
+refresh rate and format for the connected MAIN video output. Quick Settings and the other
+sections make no signal request. The Dolby Atmos mark labels the Sound control only. No TV
+settings are cached on disk.
+
+`src/platform/quick/` groups settings reads by category and app scope. Only the visible section
+loads. Rapid category changes coalesce behind one pending job. Partial results are accepted
+only on reads with valid per-key values and descriptions. The TV’s range, step, active options
+and wire type constrain each write. Game Optimizer uses its own picture keys. Two-point gains
+and offsets are enabled only when the TV reports that method. Mode changes refresh the page.
+Network shows connection details and Wake on LAN, not a password editor or Wi-Fi setup flow.
+Network and device details stay in the native session and are not added to the companion API.
+
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
 
-The 460px input list opens centered above the app shelf. Its 66px rows use 10px outer padding
-and 6px gaps. The list honors saved visibility, custom names and device icon overrides. Each row
-shows the port and a 12px connection dot using the Home colors. Up to six entries are visible at
-once; longer lists scroll.
-
-Browse the list with **Up** and **Down** or the wheel. Press **OK** or click an input to select it.
-To close only the list, press **Back**, **Left** or **Right**, or click outside it. Focus returns
-to the same app. An outside click never activates the card underneath.
-
-The optional clock stays on the right and uses the launcher format and seconds preference.
 Reduced motion skips transitions. Projected pointer hits use the frontmost visible app card, and
 hover does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
 
@@ -883,11 +918,17 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses sample history and simulated actions. Run `LUMA_SWITCHER=1 pnpm dev`
-to open the switcher. `PROBE_FOCUS` is the zero-based index of the active item: an app by
-default, or an input with `PROBE_INPUTS=1`. With the input list open, `PROBE_APP_FOCUS` can
-also set the zero-based index of the app that stays selected underneath. The desktop smoke
-test uses `PROBE_SCREENSHOT` to capture the shelf with and without the list.
+Run `LUMA_SWITCHER=1 pnpm dev` for sample history and simulated actions. The desktop smoke
+test uses `PROBE_SCREENSHOT` to capture the shelf and panels. By default, `PROBE_FOCUS` is
+the zero-based app index.
+
+- `PROBE_INPUTS=1` opens Quick Settings with `PROBE_FOCUS` as the zero-based input index.
+  `PROBE_APP_FOCUS` sets the zero-based app index to restore on dismissal.
+- `PROBE_QUICK=1` opens the same panel on brightness. `PROBE_FOCUS` counts Down presses from
+  brightness (4 for Screen off, 5 for Advanced). `PROBE_CHOICES=1` presses OK on the selected row.
+- `PROBE_ADVANCED=0` through `9` selects an advanced section. `PROBE_FOCUS` is the zero-based
+  detail row and `PROBE_CHOICES=1` toggles a switch or opens an editor. Use `PROBE_HDR=dolbyvision` or
+  `PROBE_HDR=hdr10+` to preview signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).
 
 ## Custom wallpaper uploads
 

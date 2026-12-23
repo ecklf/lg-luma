@@ -11,6 +11,8 @@ use std::{collections::HashSet, sync::mpsc, thread};
 
 #[path = "platform-install.rs"]
 mod installation;
+pub(crate) mod quick;
+pub(crate) mod status;
 #[path = "platform-usb.rs"]
 mod usb;
 
