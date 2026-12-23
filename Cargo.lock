@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "luma"
-version = "3.26.0"
+version = "3.27.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
