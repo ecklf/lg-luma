@@ -842,7 +842,8 @@ preserve both choices.
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
-On the paired Remote, `POST /api/key` with `{"key":"switcher"}` requires connected Full Control.
+On the paired Remote, `POST /api/key` with `{"key":"switcher"}` or `{"key":"quick"}` requires
+connected Full Control. The latter opens Quick Settings directly, reusing an existing dock.
 The launcher rechecks the device, Full Control and screen privacy before using its existing
 foreground or warm switcher. This is a local request, not an SSAP button or mapper gesture.
 While the dock owns SDL, it consumes authorized D-pad, OK and Back presses and keeps volume
@@ -850,7 +851,7 @@ polling and the sleep timer running. A second switcher press does not open anoth
 previews use the dock scene and support taps. Over another app, the existing display capture rules
 apply. A launcher-only request returns to the main loop with its original device grant.
 
-**Down** is the only shelf shortcut to Quick Settings. The shelf and clock fade out together.
+**Down** opens Quick Settings from the shelf. The shelf and clock fade out together.
 The vertical input list sits above brightness in the same panel. It honors saved visibility,
 custom names and icon overrides. Each port has a connection dot in the Home colors. Up to five
 inputs are visible at once; longer lists scroll.
@@ -926,7 +927,8 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Run `LUMA_SWITCHER=1 pnpm dev` for sample history and simulated actions. The desktop smoke
+Run `LUMA_SWITCHER=1 pnpm dev` for sample history and simulated actions or
+`LUMA_SWITCHER=quick pnpm dev` to open Quick Settings directly. The desktop smoke
 test uses `PROBE_SCREENSHOT` to capture the shelf and panels. By default, `PROBE_FOCUS` is
 the zero-based app index.
 
@@ -2069,7 +2071,7 @@ removes the mapping. Configurable actions retain separate save and test controls
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
-reset. Reset clears mappings (including both launcher and switcher shortcuts) and turns the
+reset. Reset clears mappings (including launcher, switcher and Quick Settings shortcuts) and turns the
 pointer on. It preserves any receiver override, the boot hook and the exported `mappings.json`.
 
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
@@ -2118,10 +2120,12 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`. The `restore` command also handles
 a single runtime backup recorded by Luma.
 
-The TV and paired **Settings → Remote** panels show **Open Luma with** and
-**Open App Switcher with** only while the built-in mapper is running. The switcher
-picker edits a `launch_app` action with `params: {"lumaSwitcher":true}`. The helper
-checks the previous binding and rejects occupied gestures before saving.
+The TV and paired **Settings → Remote** panels show **Open Luma with**, **Open App Switcher with**
+and **Open Quick Settings with** only while the built-in mapper is running. The overlay pickers
+edit separate `launch_app` actions with `params: {"lumaSwitcher":true}` or
+`params: {"lumaQuickSettings":true}`. The helper checks the previous binding and rejects
+occupied gestures before saving. Quick Settings defaults to Off. Both pickers offer Settings
+and Inputs (`code_241`). Single Back stays reserved for navigation.
 For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not

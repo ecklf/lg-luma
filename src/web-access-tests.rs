@@ -546,6 +546,9 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(post("/api/key", "", r#"{"key":"ok"}"#).0, 401);
     assert_eq!(post("/api/key", &cookie, r#"{"key":"unknown"}"#).0, 422);
     let switcher = r#"{"key":"switcher"}"#;
+    let quick = r#"{"key":"quick"}"#;
+    assert_eq!(post("/api/key", "", quick).0, 401);
+    assert_eq!(post("/api/key", &cookie, quick).0, 403);
     assert_eq!(post("/api/key", "", switcher).0, 401);
     assert_eq!(post("/api/key", &cookie, switcher).0, 403);
     assert!(service.next_event().is_none());
@@ -776,6 +779,11 @@ fn pairs_once_and_then_changes_settings() {
         ..catalog.clone()
     };
     service.sync(true, false, &enabled, &ready);
+    assert_eq!(post("/api/key", &cookie, quick).0, 200);
+    assert!(
+        matches!(service.next_event(),Some((Event::Key("quick"),Some(owner))) if owner.full_control())
+    );
+    assert!(crate::tv_remote::button("quick").is_none());
     assert_eq!(post("/api/key", &cookie, switcher).0, 200);
     let (Event::Key("switcher"), Some(owner)) = service.next_event().unwrap() else {
         panic!("expected a paired switcher request")

@@ -4,6 +4,7 @@ use crate::model::{
     HomeWidget, INPUT_NAME_LIMIT, InputMode, Inventory, Preferences, WidgetPosition,
     clean_input_name,
 };
+use crate::switcher::Destination;
 use crate::text_rendering::TextRendering;
 use crate::weather::{self, Unit};
 use serde::Serialize;
@@ -46,8 +47,9 @@ pub const SETTINGS_BOTTOM_PADDING: f32 = 64.;
 pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const REMOTE_SHORTCUT_ROW: usize = 20;
 pub const SWITCHER_ROW: usize = 21;
+pub const QUICK_ROW: usize = 22;
 /// General › App Switcher, separate from the Remote button binding.
-pub const APP_SWITCHER_SETTING: usize = 22;
+pub const APP_SWITCHER_SETTING: usize = 23;
 /// System row registering Luma as a TV input (luma-helper tv-input).
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
@@ -326,6 +328,7 @@ pub enum Subpage {
     SwitcherStyle,
     RemoteShortcut,
     SwitcherShortcut,
+    QuickShortcut,
     TextRendering,
     WebAccess,
     GuestWifi,
@@ -481,6 +484,8 @@ pub struct State {
     pub shortcut: String,
     pub switcher_shortcut: String,
     pub switcher_notice: Option<&'static str>,
+    pub quick_shortcut: String,
+    pub quick_notice: Option<&'static str>,
     pub buttons: crate::button_mapper::Session,
     pub web_buttons: crate::button_mapper::Session,
     pub tv_input: TvInput,
@@ -562,6 +567,8 @@ impl State {
             shortcut: "unknown".into(),
             switcher_shortcut: "off".into(),
             switcher_notice: None,
+            quick_shortcut: "off".into(),
+            quick_notice: None,
             buttons: Default::default(),
             web_buttons: Default::default(),
             tv_input: TvInput::Unknown,
@@ -1495,7 +1502,7 @@ impl State {
     /// Hover and pointer-down must not move the control before pointer-up.
     pub fn pointer_focus(&mut self, target: Target) {
         if self.remote_page()
-            && matches!(target, Target::Setting(REMOTE_SHORTCUT_ROW..=SWITCHER_ROW))
+            && matches!(target, Target::Setting(REMOTE_SHORTCUT_ROW..=QUICK_ROW))
             && !self.remote_shortcuts_focusable()
         {
             return;
@@ -1776,7 +1783,12 @@ impl State {
             a if a.starts_with("shortcut_") && self.web_buttons.shortcut_visible() => {
                 self.request_shortcut(&a["shortcut_".len()..])
             }
-            a if a.starts_with("switcher_") => self.request_switcher(&a["switcher_".len()..], true),
+            a if a.starts_with("switcher_") => {
+                self.request_switcher(Destination::Switcher, &a["switcher_".len()..], true)
+            }
+            a if a.starts_with("quick_") => {
+                self.request_switcher(Destination::Quick, &a["quick_".len()..], true)
+            }
             "tv_input" => self.toggle_tv_input(),
             // The page's System tab reads the input registration like the TV's System section.
             "tv_input_status" if self.tv_input == TvInput::Unknown => {
@@ -2021,6 +2033,7 @@ impl State {
             Some(Subpage::Attributions) => Target::Attributions,
             Some(Subpage::RemoteShortcut) => Target::Setting(REMOTE_SHORTCUT_ROW),
             Some(Subpage::SwitcherShortcut) => Target::Setting(SWITCHER_ROW),
+            Some(Subpage::QuickShortcut) => Target::Setting(QUICK_ROW),
             Some(Subpage::Language) => Target::Setting(4),
             Some(Subpage::TextRendering) => Target::Setting(7),
             Some(Subpage::WallpaperRotation) => Target::WallpaperCycle,
@@ -2052,7 +2065,10 @@ impl State {
         reply: magic_mapper_runtime::editor::Reply,
     ) {
         let paired = job.paired;
-        let switcher_edit = matches!(&job.request,magic_mapper_runtime::editor::Request::Configure(v) if v.get("switcher").is_some());
+        let edit = match &job.request {
+            magic_mapper_runtime::editor::Request::Configure(v) => Destination::edit(v),
+            _ => None,
+        };
         let session = if paired {
             &mut self.web_buttons
         } else {
@@ -2060,27 +2076,38 @@ impl State {
         };
         use magic_mapper_runtime::editor::Request as MapperRequest;
         let status = matches!(job.request, MapperRequest::Status);
-        {
+        let mut edit_notice = None;
+        for (destination, shortcut, notice) in [
+            (
+                Destination::Switcher,
+                &mut self.switcher_shortcut,
+                &mut self.switcher_notice,
+            ),
+            (
+                Destination::Quick,
+                &mut self.quick_shortcut,
+                &mut self.quick_notice,
+            ),
+        ] {
             if let Ok(result) = &reply
                 && result["status"]["config"].is_object()
             {
-                self.switcher_shortcut = luma_tv_helper::shortcut_setting::switcher::current(
-                    &result["status"]["config"],
-                );
-                if self.switcher_shortcut == "conflict" {
-                    self.switcher_notice = Some("shortcutConflict");
+                *shortcut = destination.current(&result["status"]["config"]);
+                if shortcut == "conflict" {
+                    *notice = Some("shortcutConflict");
                 } else if !status || !job.prefetch {
-                    self.switcher_notice = None;
+                    *notice = None;
                 }
             }
-            if switcher_edit {
-                self.switcher_notice = match &reply {
+            if edit == Some(destination) {
+                *notice = match &reply {
                     Err(_) => Some("shortcutUnavailable"),
                     Ok(r) if r["switcherConflict"] == true || r["stale"] == true => {
                         Some("shortcutConflict")
                     }
                     _ => None,
                 };
+                edit_notice = *notice;
             }
         }
         let job_request_is_apps = matches!(job.request, MapperRequest::Apps);
@@ -2114,10 +2141,7 @@ impl State {
         // Leaving the originating menu cannot undo a completed reset. Invalidate
         // the other editor and shortcut even if this session has since closed.
         let current = session.complete(job, reply);
-        if switcher_edit
-            && !paired
-            && let Some(key) = self.switcher_notice
-        {
+        if !paired && let Some(key) = edit_notice {
             self.notify(self.preferences.language.t(key));
         }
         if !current && !reset_applied {
@@ -2165,10 +2189,10 @@ impl State {
             self.back();
         }
         self.buttons.leave();
-        if self.subpage == Some(Subpage::RemoteShortcut) {
-            self.close_subpage();
-        }
-        if self.subpage == Some(Subpage::SwitcherShortcut) {
+        if matches!(
+            self.subpage,
+            Some(Subpage::RemoteShortcut | Subpage::SwitcherShortcut | Subpage::QuickShortcut)
+        ) {
             self.close_subpage();
         }
         if self.editing_mapper() {
@@ -2702,7 +2726,7 @@ impl State {
                     && let Some(m) = &self.buttons.model
                 {
                     let first = Target::Choice(crate::button_mapper::first_row(m));
-                    if let Target::Setting(row @ REMOTE_SHORTCUT_ROW..=SWITCHER_ROW) = self.focus {
+                    if let Target::Setting(row @ REMOTE_SHORTCUT_ROW..=QUICK_ROW) = self.focus {
                         match direction {
                             Direction::Left => return self.back(),
                             Direction::Right => return self.activate(),
@@ -2710,7 +2734,7 @@ impl State {
                                 self.focus = Target::Setting(row - 1);
                                 self.dirty = true;
                             }
-                            Direction::Down if row < SWITCHER_ROW => {
+                            Direction::Down if row < QUICK_ROW => {
                                 self.focus = Target::Setting(row + 1);
                                 self.dirty = true;
                             }
@@ -2726,7 +2750,7 @@ impl State {
                         && matches!(direction, Direction::Up)
                         && self.remote_shortcuts_focusable()
                     {
-                        self.focus = Target::Setting(SWITCHER_ROW);
+                        self.focus = Target::Setting(QUICK_ROW);
                         self.dirty = true;
                         return vec![];
                     }
@@ -2752,7 +2776,7 @@ impl State {
                     Some(Subpage::WeatherIcons) => crate::model::WeatherIconStyle::ALL.len(),
                     Some(Subpage::InputIcons(_)) => crate::model::INPUT_ICONS.len() + 1,
                     Some(Subpage::RemoteShortcut) => crate::web_settings::SHORTCUT_OPTIONS.len(),
-                    Some(Subpage::SwitcherShortcut) => {
+                    Some(Subpage::SwitcherShortcut | Subpage::QuickShortcut) => {
                         crate::web_settings::switcher_options(self.preferences.language).len()
                     }
                     Some(Subpage::Language) => Language::ALL.len(),
@@ -3277,10 +3301,7 @@ impl State {
 
     pub fn context_click(&mut self) -> Vec<Effect> {
         if self.overlay.is_none()
-            && matches!(
-                self.focus,
-                Target::Setting(REMOTE_SHORTCUT_ROW..=SWITCHER_ROW)
-            )
+            && matches!(self.focus, Target::Setting(REMOTE_SHORTCUT_ROW..=QUICK_ROW))
         {
             return self.activate();
         }
@@ -3366,7 +3387,12 @@ impl State {
         serde_json::json!({"apps":rows, "labels":duplicates})
     }
 
-    fn request_switcher(&mut self, value: &str, paired: bool) -> Vec<Effect> {
+    fn request_switcher(
+        &mut self,
+        destination: Destination,
+        value: &str,
+        paired: bool,
+    ) -> Vec<Effect> {
         let session = if paired {
             &mut self.web_buttons
         } else {
@@ -3380,10 +3406,14 @@ impl State {
             return vec![];
         };
         model.busy = true;
+        let (previous, notice) = match destination {
+            Destination::Switcher => (&self.switcher_shortcut, &mut self.switcher_notice),
+            Destination::Quick => (&self.quick_shortcut, &mut self.quick_notice),
+        };
         model.next = Some(magic_mapper_runtime::editor::Request::Configure(
-            serde_json::json!({"switcher":value,"previous":self.switcher_shortcut}),
+            serde_json::json!({(destination.field()):value,"previous":previous}),
         ));
-        self.switcher_notice = Some("pleaseWait");
+        *notice = Some("pleaseWait");
         self.dirty = true;
         vec![Effect::ButtonMapper(paired)]
     }
@@ -5121,13 +5151,18 @@ impl State {
                         return self.request_shortcut("status");
                     }
                     REMOTE_SHORTCUT_ROW => return vec![],
-                    SWITCHER_ROW if self.buttons.shortcut_visible() => {
+                    row @ (SWITCHER_ROW | QUICK_ROW) if self.buttons.shortcut_visible() => {
                         self.scroll = 0.;
-                        self.subpage = Some(Subpage::SwitcherShortcut);
+                        let (page, current) = if row == QUICK_ROW {
+                            (Subpage::QuickShortcut, &self.quick_shortcut)
+                        } else {
+                            (Subpage::SwitcherShortcut, &self.switcher_shortcut)
+                        };
+                        self.subpage = Some(page);
                         self.focus = Target::Choice(
                             crate::web_settings::switcher_options(self.preferences.language)
                                 .iter()
-                                .position(|(key, _)| key == &self.switcher_shortcut)
+                                .position(|(key, _)| key == current)
                                 .unwrap_or(0),
                         );
                         self.animate_panel();
@@ -5331,11 +5366,16 @@ impl State {
                         }
                         return self.button_input(crate::button_mapper::activate);
                     }
-                    Some(Subpage::SwitcherShortcut) => {
+                    Some(Subpage::SwitcherShortcut | Subpage::QuickShortcut) => {
                         let choices =
                             crate::web_settings::switcher_options(self.preferences.language);
                         if let Some((key, _)) = choices.get(index) {
-                            return self.request_switcher(key, false);
+                            let destination = if self.subpage == Some(Subpage::QuickShortcut) {
+                                Destination::Quick
+                            } else {
+                                Destination::Switcher
+                            };
+                            return self.request_switcher(destination, key, false);
                         }
                         return vec![];
                     }

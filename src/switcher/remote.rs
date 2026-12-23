@@ -64,7 +64,8 @@ impl Remote<'_> {
                 };
                 let _ = reply.send(frame);
             }
-            Event::Key("switcher") | Event::Text(..) => {} // No nested dock or text field.
+            Event::Key("quick") if allowed => return Continue(Some(DockInput::Quick)),
+            Event::Key("switcher" | "quick") | Event::Text(..) => {} // No nested dock or text field.
             Event::Key(key) => {
                 if let Some(owner) = grant.filter(|_| allowed) {
                     if let Some(key) = navigation(key) {
@@ -117,6 +118,9 @@ mod tests {
         for _ in 0..7 {
             assert!(press(&mut dock, "down").is_none());
         }
+        assert_eq!(dock.menu.section(), Some(Section::Picture));
+        // A repeated Quick Settings request must not replace a panel in progress.
+        dock.open_quick();
         assert_eq!(dock.menu.section(), Some(Section::Picture));
         assert!(crate::is_back(navigation("back").unwrap(), true));
         assert!(dock.back());

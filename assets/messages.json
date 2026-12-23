@@ -12099,6 +12099,28 @@
     "tr": "Sinyal yoksa otomatik kapat",
     "he": "כיבוי אוטומטי ללא אות"
   },
+  "remoteQuick": {
+    "en": "Open Quick Settings with",
+    "de": "Schnelleinstellungen öffnen mit",
+    "es": "Abrir ajustes rápidos con",
+    "zh": "打开快速设置的按键",
+    "zh-tw": "開啟快速設定的按鍵",
+    "pt": "Abrir ajustes rápidos com",
+    "it": "Apri impostazioni rapide con",
+    "ru": "Кнопка быстрых настроек",
+    "uk": "Кнопка швидких налаштувань",
+    "pl": "Otwórz szybkie ustawienia przyciskiem",
+    "fr": "Ouvrir les réglages rapides avec",
+    "vi": "Mở cài đặt nhanh bằng",
+    "nl": "Snelle instellingen openen met",
+    "sv": "Öppna snabbinställningar med",
+    "cs": "Otevřít rychlá nastavení tlačítkem",
+    "ca": "Obre els ajustos ràpids amb",
+    "hu": "Gyorsbeállítások megnyitása ezzel",
+    "bg": "Бутон за бързи настройки",
+    "tr": "Hızlı ayarlar tuşu",
+    "he": "פתיחת הגדרות מהירות באמצעות"
+  },
   "remoteSwitcher": {
     "en": "Open App Switcher with",
     "de": "App-Umschalter öffnen mit",

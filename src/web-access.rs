@@ -67,7 +67,7 @@ fn known_key(key: &str) -> Option<&'static str> {
     crate::tv_remote::BUTTONS
         .iter()
         .map(|(page, _)| *page)
-        .chain(["power", "switcher"])
+        .chain(["power", "switcher", "quick"])
         .find(|known| *known == key)
 }
 const INACTIVITY: u64 = 90 * 24 * 60 * 60;
@@ -1772,7 +1772,7 @@ fn remote(
     let Some(event) = event else {
         return reload_required(stream, context);
     };
-    if matches!(event, Event::Key("switcher")) && !context.full_control_authorized() {
+    if matches!(event, Event::Key("switcher" | "quick")) && !context.full_control_authorized() {
         return error_response(
             stream,
             "403 Forbidden",
@@ -2077,7 +2077,10 @@ fn send_text(
 }
 
 fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
-    if let Some(value) = action.strip_prefix("switcher_") {
+    if let Some(value) = action
+        .strip_prefix("switcher_")
+        .or_else(|| action.strip_prefix("quick_"))
+    {
         return shortcut_visible && luma_tv_helper::shortcut_setting::switcher::valid(value);
     }
     crate::button_mapper::valid(action)
@@ -2097,6 +2100,10 @@ fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
 #[test]
 fn shortcut_actions_accept_only_status_and_picker_options() {
     assert!(valid_system_action("switcher_back_long", true));
+    assert!(valid_system_action("quick_settings_short", true));
+    assert!(valid_system_action("quick_code_241_short", true));
+    assert!(!valid_system_action("quick_settings_short", false));
+    assert!(!valid_system_action("quick_code_116_short", true));
     assert!(!valid_system_action("switcher_back_long", false));
     for action in [
         "switcher_back_short",

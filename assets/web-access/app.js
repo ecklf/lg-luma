@@ -327,6 +327,7 @@ function showRemote() {
     ['key-back', strings.back],
     ['key-home', strings.home],
     ['key-switcher', state?.labels.appSwitcher],
+    ['key-quick', state?.labels.quickSettings],
     ['key-menu', strings.options],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
@@ -346,7 +347,7 @@ function showRemote() {
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
   for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
-    button.disabled = button.dataset.key === 'switcher' ? !whole : !state;
+    button.disabled = ['switcher', 'quick'].includes(button.dataset.key) ? !whole : !state;
   for (const [key, label] of Object.entries({
     up: strings.up,
     down: strings.down,
@@ -1029,23 +1030,18 @@ function homeScreenGuide() {
 
 let shortcutAsked = false;
 
-function switcherSection() {
+function switcherSection(field, label) {
   const { labels, choices, system } = state;
-  const row = choiceControl(
-    labels.remoteSwitcher,
-    'switcher',
-    choices.switcher,
-    system.switcher,
-    (value) => {
-      select.disabled = true;
-      runAction(`switcher_${value}`).finally(() => {
-        select.disabled = false;
-      });
-    },
-  );
+  const status = system[`${field}_notice`];
+  const row = choiceControl(labels[label], field, choices.switcher, system[field], (value) => {
+    select.disabled = true;
+    runAction(`${field}_${value}`).finally(() => {
+      select.disabled = false;
+    });
+  });
   const select = row.querySelector('select');
-  select.disabled = system.button_mapper?.busy === true || system.switcher_notice === 'pleaseWait';
-  const notice = labels[system.switcher_notice];
+  select.disabled = system.button_mapper?.busy === true || status === 'pleaseWait';
+  const notice = labels[status];
   if (!notice) return group(null, row);
   const warning = create('p', 'hint', notice);
   warning.setAttribute('role', 'status');
@@ -1170,7 +1166,10 @@ function buttonMapperSection() {
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
   if (panel.root && panel.shortcut) {
     rows.push(shortcutSection());
-    if (state.choices?.switcher) rows.push(switcherSection());
+    if (state.choices?.switcher) {
+      rows.push(switcherSection('switcher', 'remoteSwitcher'));
+      rows.push(switcherSection('quick', 'remoteQuick'));
+    }
   }
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
@@ -1565,12 +1564,14 @@ setInterval(() => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (['shortcut', 'switcher'].includes(document.activeElement?.name)) return;
+        if (['shortcut', 'switcher', 'quick'].includes(document.activeElement?.name)) return;
         const panel = state.system?.button_mapper;
         const shortcutChanged =
           panel?.root &&
           (state.system.shortcut !== result.system.shortcut ||
             state.system.switcher !== result.system.switcher ||
+            state.system.quick !== result.system.quick ||
+            state.system.quick_notice !== result.system.quick_notice ||
             state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&
