@@ -362,7 +362,7 @@ fn input_notifications_coalesce_and_wait_for_interactions_and_in_flight_reads() 
     assert!(refresh.due(now, true));
     refresh.invalidate(now);
     assert!(!refresh.due(now, true));
-    refresh.completed(now, Ok(vec![])).unwrap();
+    assert!(refresh.completed(now, 1, Ok(vec![])).unwrap());
     assert!(!refresh.due(now, true));
     refresh.invalidate(now);
     assert!(refresh.due(now, true));
@@ -376,14 +376,16 @@ fn slow_reads_are_bounded_and_errors_preserve_the_last_valid_snapshot() {
     assert!(refresh.due(now + Duration::from_secs(2), true));
     assert!(!refresh.due(now + Duration::from_secs(60), true));
     let inputs = demo_inventory().inputs;
-    refresh
-        .completed(now + Duration::from_secs(60), Ok(inputs.clone()))
-        .unwrap();
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(60), 1, Ok(inputs.clone()))
+            .unwrap()
+    );
     assert!(!refresh.due(now + Duration::from_secs(61), true));
     assert!(refresh.due(now + Duration::from_secs(62), true));
     assert!(
         refresh
-            .completed(now + Duration::from_secs(63), Err("unavailable".into()))
+            .completed(now + Duration::from_secs(63), 2, Err("unavailable".into()))
             .is_err()
     );
     assert!(!refresh.due(now + Duration::from_secs(72), true));
@@ -396,13 +398,13 @@ fn snapshots_wait_for_release_and_yield_to_a_newer_full_inventory() {
     let now = Instant::now();
     let mut refresh = Refresh::default();
     let mut inputs = demo_inventory().inputs;
-    refresh.completed(now, Ok(inputs.clone())).unwrap();
+    assert!(refresh.completed(now, 1, Ok(inputs.clone())).unwrap());
     assert!(refresh.take_pending(false).is_none());
     inputs[0].connected = Some(false);
-    refresh.completed(now, Ok(inputs.clone())).unwrap();
+    assert!(refresh.completed(now, 2, Ok(inputs.clone())).unwrap());
     assert_eq!(refresh.take_pending(true).unwrap(), inputs);
     assert!(refresh.take_pending(true).is_none());
-    refresh.completed(now, Ok(inputs)).unwrap();
+    assert!(refresh.completed(now, 3, Ok(inputs)).unwrap());
     refresh.superseded(now);
     assert!(refresh.take_pending(true).is_none());
     assert!(!refresh.due(now + Duration::from_secs(1), true));
@@ -418,17 +420,17 @@ fn a_disconnect_snapshot_cannot_move_the_pressed_card_before_release() {
     let mut inputs = state.inventory.inputs.clone();
     inputs[0].connected = Some(false);
     let mut refresh = Refresh::default();
-    refresh.completed(Instant::now(), Ok(inputs)).unwrap();
+    assert!(refresh.completed(Instant::now(), 1, Ok(inputs)).unwrap());
     assert!(
         refresh
-            .take_pending(crate::input_refresh_active(&state, true, true, true))
+            .take_pending(crate::input_snapshot_ready(&state, true, true))
             .is_none()
     );
     assert!(state.has_control(&Target::Input(id.clone())));
     state.pressed = None;
     state.set_inputs(
         refresh
-            .take_pending(crate::input_refresh_active(&state, true, true, true))
+            .take_pending(crate::input_snapshot_ready(&state, true, true))
             .unwrap(),
     );
     assert!(!state.has_control(&Target::Input(id.clone())));
@@ -445,9 +447,221 @@ fn hidden_screens_pause_reads_without_losing_the_deadline_or_duplicating_request
     assert!(!refresh.due(now + Duration::from_secs(22), true));
     assert!(!refresh.due(now + Duration::from_secs(30), false));
     assert!(!refresh.due(now + Duration::from_secs(40), true));
-    refresh
-        .completed(now + Duration::from_secs(41), Ok(vec![]))
-        .unwrap();
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(41), 1, Ok(vec![]))
+            .unwrap()
+    );
     assert!(!refresh.due(now + Duration::from_secs(42), true));
     assert!(refresh.due(now + Duration::from_secs(43), true));
+}
+
+#[test]
+fn later_apps_only_refresh_preserves_shown_inputs_usb_and_focus() {
+    let mut state = ready();
+    let mut inputs = state.inventory.inputs.clone();
+    inputs.push(crate::model::Input {
+        id: "luma.usb.0123456789abcdef".into(),
+        title: "USB Drive".into(),
+        port: "USB".into(),
+        connected: Some(true),
+        signal: None,
+    });
+    state.set_inputs(inputs.clone());
+    state.overlay = Some(Overlay::Inputs);
+    let focused_input = inputs[0].id.clone();
+    state.focus = Target::Input(focused_input.clone());
+
+    // A later apps-only refresh must update apps without dropping or reordering inputs.
+    let mut updated_apps = state.inventory.apps.clone();
+    updated_apps.push(crate::model::App::new("com.example.fresh", "Fresh App"));
+    state.set_apps(updated_apps.clone());
+
+    assert!(!state.loading);
+    assert!(state.error.is_none());
+    assert_eq!(state.inventory.apps.len(), updated_apps.len());
+    assert_eq!(state.inventory.inputs, inputs);
+    assert_eq!(state.focus, Target::Input(focused_input.clone()));
+
+    // When the follow-up inputs match what is already shown, no redraw is triggered.
+    state.dirty = false;
+    state.set_inputs(inputs.clone());
+    assert!(!state.dirty);
+
+    // When inputs actually change afterwards, apps stay intact and inputs update.
+    inputs[0].signal = Some(false);
+    state.set_inputs(inputs.clone());
+    assert!(state.dirty);
+    assert_eq!(state.inventory.inputs, inputs);
+    assert_eq!(state.inventory.apps.len(), updated_apps.len());
+    assert_eq!(state.focus, Target::Input(focused_input));
+}
+
+#[test]
+fn cold_boot_apps_arrive_before_inputs_and_input_timeout_does_not_retry_apps() {
+    let now = Instant::now();
+    let mut state = crate::state::State::new(Preferences::default());
+    // Startup Effect::Refresh sets loading before sending Request::Refresh.
+    state.loading = true;
+    let mut refresh = Refresh::default();
+
+    // While listApps is retrying, state stays loading and input polling stays inactive.
+    assert!(state.loading);
+    assert!(
+        state
+            .inventory_failed("The TV service timed out".into())
+            .is_some()
+    );
+    assert!(state.loading);
+    assert!(!crate::input_refresh_active(&state, true, true, true));
+
+    // listApps succeeds: apps appear immediately and inputs are marked in flight.
+    let demo = demo_inventory();
+    state.set_apps(demo.apps.clone());
+    refresh.started(1);
+    assert!(!state.loading);
+    assert!(state.error.is_none());
+    assert_eq!(state.inventory.apps.len(), demo.apps.len());
+    assert!(state.inventory.inputs.is_empty());
+
+    // Periodic input polling must not queue a duplicate refresh while the initial one runs.
+    assert!(!refresh.due(now + Duration::from_secs(5), true));
+
+    // A timed-out input read backs off for 10s without touching apps or setting an error.
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(6), 1, Err("timed out".into()))
+            .is_err()
+    );
+    assert!(!state.loading);
+    assert!(state.error.is_none());
+    assert_eq!(state.inventory.apps.len(), demo.apps.len());
+    assert!(!refresh.due(now + Duration::from_secs(15), true));
+    assert!(refresh.due(now + Duration::from_secs(16), true));
+
+    // When the retry succeeds, inputs merge in while apps remain untouched.
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(17), 2, Ok(demo.inputs.clone()))
+            .unwrap()
+    );
+    let pending = refresh
+        .take_pending(crate::input_snapshot_ready(&state, true, true))
+        .unwrap();
+    state.set_inputs(pending);
+    assert_eq!(state.inventory.inputs, demo.inputs);
+    assert_eq!(state.inventory.apps.len(), demo.apps.len());
+}
+
+#[test]
+fn hidden_preload_merges_inputs_for_paired_devices_while_deferring_interactions() {
+    let now = Instant::now();
+    let mut state = crate::state::State::new(Preferences::default());
+    let demo = demo_inventory();
+    state.set_apps(demo.apps.clone());
+
+    let mut refresh = Refresh::default();
+    refresh.started(1);
+    assert!(refresh.completed(now, 1, Ok(demo.inputs.clone())).unwrap());
+
+    // Hidden/unfocused Home preload must NOT poll every 2s, yet MUST apply completed
+    // input snapshots so paired companion devices can see and launch inputs immediately.
+    assert!(!crate::input_refresh_active(&state, true, false, false));
+    assert!(!crate::input_refresh_active(&state, true, false, true));
+    assert!(crate::input_snapshot_ready(&state, false, false));
+    assert!(crate::input_snapshot_ready(&state, false, true));
+    let pending = refresh
+        .take_pending(crate::input_snapshot_ready(&state, false, false))
+        .unwrap();
+    state.set_inputs(pending);
+    assert_eq!(state.inventory.inputs, demo.inputs);
+    assert_eq!(crate::web_inputs(&state).len(), demo.inputs.len());
+
+    // Active interactions on a visible, focused window still defer snapshot application.
+    state.moving = Some(state.inventory.apps[0].id.clone());
+    assert!(!crate::input_snapshot_ready(&state, true, true));
+    state.moving = None;
+    state.pressed = Some(Target::Input(state.inventory.inputs[0].id.clone()));
+    assert!(!crate::input_snapshot_ready(&state, true, true));
+    state.pressed = None;
+    state.overlay = Some(Overlay::Settings);
+    assert!(!crate::input_snapshot_ready(&state, true, true));
+    state.overlay = Some(Overlay::Inputs);
+    assert!(crate::input_snapshot_ready(&state, true, true));
+}
+
+#[test]
+fn superseded_input_completion_does_not_publish_stale_snapshot_or_clear_backoff() {
+    let now = Instant::now();
+    let mut refresh = Refresh::default();
+    let mut stale = demo_inventory().inputs;
+    stale[0].connected = Some(false);
+
+    // Periodic poll A (generation 1) starts.
+    refresh.invalidate(now);
+    assert!(refresh.due_with(now, true, || 1));
+
+    // While A is still running, an apps refresh starts generation 2.
+    refresh.started(2);
+
+    // A completes with a stale snapshot: ignored, nothing queued, gen 2 stays in flight.
+    assert!(
+        !refresh
+            .completed(now + Duration::from_secs(1), 1, Ok(stale))
+            .unwrap()
+    );
+    assert!(refresh.take_pending(true).is_none());
+    assert!(!refresh.due_with(now + Duration::from_secs(10), true, || 3));
+
+    // Generation 2 fails: 10s backoff applies without being bypassed by A's completion.
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(2), 2, Err("timeout".into()))
+            .is_err()
+    );
+    assert!(!refresh.due_with(now + Duration::from_secs(11), true, || 3));
+    assert!(refresh.due_with(now + Duration::from_secs(12), true, || 3));
+}
+
+#[test]
+fn deferred_pending_snapshot_waits_for_newer_generation_and_recovers_on_failure() {
+    let now = Instant::now();
+    let mut snapshot_a = demo_inventory().inputs;
+    snapshot_a[0].connected = Some(false);
+    let mut snapshot_b = demo_inventory().inputs;
+    snapshot_b[0].connected = Some(true);
+    snapshot_b[0].signal = Some(true);
+
+    // Case 1: generation 1 completes during an interaction, generation 2 starts before release,
+    // then generation 2 succeeds -> snapshot A must never flash; snapshot B is published.
+    let mut refresh = Refresh::default();
+    refresh.started(1);
+    assert!(refresh.completed(now, 1, Ok(snapshot_a.clone())).unwrap());
+    assert!(refresh.take_pending(false).is_none());
+    refresh.started(2);
+    // Releasing the interaction while gen 2 is still in flight must defer gen 1.
+    assert!(refresh.take_pending(true).is_none());
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(1), 2, Ok(snapshot_b.clone()))
+            .unwrap()
+    );
+    assert_eq!(refresh.take_pending(true).unwrap(), snapshot_b);
+
+    // Case 2: generation 1 completes during an interaction, generation 2 starts before release,
+    // then generation 2 fails -> snapshot A stays deferred while gen 2 runs, then is published
+    // as the last valid snapshot once gen 2 fails.
+    let mut refresh = Refresh::default();
+    refresh.started(1);
+    assert!(refresh.completed(now, 1, Ok(snapshot_a.clone())).unwrap());
+    assert!(refresh.take_pending(false).is_none());
+    refresh.started(2);
+    assert!(refresh.take_pending(true).is_none());
+    assert!(
+        refresh
+            .completed(now + Duration::from_secs(1), 2, Err("timeout".into()))
+            .is_err()
+    );
+    assert_eq!(refresh.take_pending(true).unwrap(), snapshot_a);
+    assert!(refresh.take_pending(true).is_none());
 }

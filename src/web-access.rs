@@ -382,6 +382,9 @@ impl Service {
         if !shared.inputting && shared.catalog.inputs != catalog.inputs {
             shared.catalog.inputs = catalog.inputs.clone();
         }
+        if shared.catalog.inputs_ready != catalog.inputs_ready {
+            shared.catalog.inputs_ready = catalog.inputs_ready;
+        }
         if !shared.locating && shared.catalog.weather_location != catalog.weather_location {
             shared.catalog.weather_location = catalog.weather_location.clone();
         }

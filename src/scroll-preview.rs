@@ -1,5 +1,5 @@
 //! Explicit manual scroll preview. Never used as a TV inventory fallback.
-use crate::{i18n::Language, model::Inventory};
+use crate::{i18n::Language, model::App};
 
 const PREFIX: &str = "com.luma.scroll-preview.";
 
@@ -7,11 +7,11 @@ pub fn is_placeholder(id: &str) -> bool {
     id.starts_with(PREFIX)
 }
 
-pub fn append(inventory: &mut Inventory, count: usize, language: Language) {
+pub fn append(apps: &mut Vec<App>, count: usize, language: Language) {
     if count == 0 {
         return;
     }
-    let templates = inventory.apps.clone();
+    let templates = apps.clone();
     if templates.is_empty() {
         eprintln!("Luma scroll preview: no real apps to use as artwork templates");
         return;
@@ -19,7 +19,7 @@ pub fn append(inventory: &mut Inventory, count: usize, language: Language) {
     let mut added = 0;
     for index in 0..count {
         let id = format!("{PREFIX}{index:03}");
-        if inventory.apps.iter().any(|app| app.id == id) {
+        if apps.iter().any(|app| app.id == id) {
             continue;
         }
         let mut app = templates[index % templates.len()].clone();
@@ -30,7 +30,7 @@ pub fn append(inventory: &mut Inventory, count: usize, language: Language) {
             index + 1,
             app.title
         );
-        inventory.apps.push(app);
+        apps.push(app);
         added += 1;
     }
     eprintln!(

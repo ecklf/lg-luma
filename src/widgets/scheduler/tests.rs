@@ -175,3 +175,87 @@ fn no_automatic_or_deferred_actions_and_reset_invalidates_old_results() {
     memory::deactivate(&path, 0);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn opted_in_inventory_widgets_refresh_when_inputs_or_apps_arrive() {
+    let path = std::env::temp_dir().join(format!(
+        "luma-schedule-inventory-{}.json",
+        std::process::id()
+    ));
+    let mut state = State::new(Preferences::default());
+    let mut inputs_widget = script(
+        "return {name='Inputs',provider='inputs',size={1,1},render=function(ctx) local n = ctx.data and ctx.data.inputs and #ctx.data.inputs or 0 return ui.card{ui.text('inputs:' .. n)} end}",
+    );
+    inputs_widget.source.inventory = true;
+    let mut apps_widget = script(
+        "return {name='Apps',provider='apps',size={1,1},render=function(ctx) local n = ctx.data and ctx.data.apps and #ctx.data.apps or 0 return ui.card{ui.text('apps:' .. n)} end}",
+    );
+    apps_widget.source.inventory = true;
+    edit(
+        &mut state,
+        Edit::Save {
+            previous: None,
+            widget: Box::new(inputs_widget),
+        },
+        &path,
+    )
+    .unwrap();
+    edit(
+        &mut state,
+        Edit::Save {
+            previous: None,
+            widget: Box::new(apps_widget),
+        },
+        &path,
+    )
+    .unwrap();
+
+    let mut scheduler = Scheduler::new(&path);
+    let now = OffsetDateTime::UNIX_EPOCH;
+    let wait_for = |scheduler: &mut Scheduler, state: &mut State, id: u32, expected: &str| {
+        for _ in 0..200 {
+            scheduler.tick(state, now, true, false);
+            if state.lua_cards.get(&id).is_some_and(|card| {
+                card.rows == vec![Line::Text(expected.into())] && !card.refreshing
+            }) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!(
+            "widget {id} did not reach {expected:?}, got {:?}",
+            state.lua_cards.get(&id).map(|c| &c.rows)
+        );
+    };
+
+    // Initial tick runs before apps/inputs arrive and caches empty results with a 300s timer.
+    wait_for(&mut scheduler, &mut state, 0, "inputs:0");
+    wait_for(&mut scheduler, &mut state, 1, "apps:0");
+
+    // Apps arrive first: the opted-in Apps widget must refresh immediately without waiting 300s.
+    state.set_apps(vec![App::new("youtube.leanback.v4", "YouTube")]);
+    wait_for(&mut scheduler, &mut state, 1, "apps:1");
+    assert_eq!(
+        state.lua_cards[&0].rows,
+        vec![Line::Text("inputs:0".into())]
+    );
+
+    // Inputs arrive later: the opted-in Inputs widget must refresh immediately without waiting 300s.
+    state.set_inputs(vec![Input {
+        id: "com.webos.app.hdmi1".into(),
+        title: "HDMI 1".into(),
+        port: "HDMI 1".into(),
+        connected: Some(true),
+        signal: Some(true),
+    }]);
+    wait_for(&mut scheduler, &mut state, 0, "inputs:1");
+
+    // Unchanged inventory on subsequent ticks must not re-spawn workers.
+    assert!(!scheduler.tick(&mut state, now, true, false));
+    assert!(scheduler.jobs[&0].result.is_none());
+    assert!(scheduler.jobs[&1].result.is_none());
+
+    memory::deactivate(&path, 0);
+    memory::deactivate(&path, 1);
+    let _ = std::fs::remove_file(path);
+}
