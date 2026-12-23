@@ -2076,6 +2076,7 @@ select {
 }
 .whats-new-slide p {
   margin: 14px 0 0;
+  white-space: pre-line;
 }
 .whats-new-slide img {
   display: block;

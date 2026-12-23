@@ -1653,7 +1653,12 @@ Finishing a replay returns to its System row. **Show What’s new updates**
 (`show_whats_new`, default on) controls only automatic startup, not software update checks.
 Paired devices can toggle it and read the same slides locally through `GET /api/whats-new`.
 A paired replay does not interrupt the TV or edit its local acknowledgement. The guide
-never uninstalls apps, starts the mapper or changes a shortcut.
+does not open the features shown or change their settings.
+
+Edition 2 introduces the App Switcher, Quick Settings, Advanced settings and the Weather
+Forecast widget, followed by the signed replay and opt-out reminder. The first four pages
+use bundled screenshots, not live TV data or weather requests. Users who finished edition 1
+are eligible even if their previous confirmation used the same binary version.
 
 To publish a new guide, replace `SLIDES` and increment `EDITION` in `src/whats_new.rs`.
 Use bundled message keys, replace obsolete images in `assets/whats-new/` and run `pnpm assets`.

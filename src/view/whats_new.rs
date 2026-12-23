@@ -1,4 +1,4 @@
-//! Read-only illustrations: the guide never opens the mapper or borrows its controls.
+//! Read-only illustrations: navigation belongs to the guide, not the features it shows.
 use super::{Assets, Draw, Language, Rect, Scene, State, Target, TextStyle, WHITE, c, text};
 use crate::whats_new::{INDICATOR_DURATION, Indicators, SLIDES, Visual, primary_action};
 
@@ -64,6 +64,17 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
     let mut heading = text(68., 600, -0.035).leading(1.08);
     let mut paragraph = text(31., 400, -0.012).leading(1.4);
     let mut hint = text(26., 400, -0.008).leading(1.38);
+    if !centered {
+        // Keep feature names and short menu paths together. Wrap longer translations
+        // rather than shrinking the whole column to fit a single line.
+        heading.size = assets.fit_text(title, heading, width).size.max(60.);
+        for word in title.split_whitespace() {
+            heading = assets.fit_text(word, heading, width);
+        }
+        if let Some(path) = &note {
+            hint.size = assets.fit_text(path, hint, width).size.max(24.);
+        }
+    }
     let height = |value: &str, style: TextStyle| {
         assets.lines(value, style, width) as f32 * style.size * style.line_height
     };
@@ -105,7 +116,6 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
     }
     let center = SCREEN.center().0 + dx;
     match slide.visual {
-        Visual::Message => {}
         Visual::SignOff => {
             out.icon(
                 assets,
@@ -146,9 +156,10 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
     );
     y += h1;
     if let Some(body) = body {
+        let body_width = balanced_width(assets, &body, paragraph, width, 0.88);
         out.text(
             body,
-            Rect::new(x, y + 30., width, h2 - 30.),
+            Rect::new(x, y + 30., body_width, h2 - 30.),
             paragraph,
             c(0xd5dce5, 1.),
             centered,
@@ -160,7 +171,7 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
             note,
             Rect::new(x, y + 24., width, h3 - 24.),
             hint,
-            c(if page == 0 { 0xaedff8 } else { 0xaab8c9 }, 1.),
+            c(if centered { 0xaab8c9 } else { 0xaedff8 }, 1.),
             centered,
         );
         y += h3;
@@ -176,10 +187,16 @@ fn content_page(out: &mut Scene, lang: Language, assets: &Assets, page: usize, d
     }
 }
 
-// Avoid a short last line without adding a third line in longer translations.
+// Avoid a short last line without adding lines or splitting a long word.
 fn balanced_width(assets: &Assets, value: &str, style: TextStyle, width: f32, ratio: f32) -> f32 {
     let narrow = width * ratio;
-    if assets.lines(value, style, width) == 2 && assets.lines(value, style, narrow) == 2 {
+    let lines = assets.lines(value, style, width);
+    if lines > 1
+        && assets.lines(value, style, narrow) == lines
+        && value
+            .split_whitespace()
+            .all(|word| assets.width(word, style) <= narrow)
+    {
         narrow
     } else {
         width

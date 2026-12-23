@@ -2,11 +2,15 @@
 
 - `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight SVG wallpaper:
   original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
-- Native desktop App Switcher previews use the former
+- The What’s new guide uses native desktop captures in `assets/whats-new/`. `app-switcher.jpg`,
+  `quick-settings.jpg` and `advanced-settings.jpg` show Luma over a supplied ARTE screenshot,
+  dimmed and softened to distinguish the overlay. ARTE and the featured artwork belong to their
+  respective owners. `weather-forecast.jpg` shows the compact 2×2 widget rendered with
+  offline sample data from `tests/weather-timeline.mjs`.
+- The App Switcher previews in `docs/` use the former
   [Dunes wallpaper](https://images.unsplash.com/photo-1509316785289-025f5b846b35)
   ([Unsplash License](https://unsplash.com/license)). The 1120×630 full views show recent apps
-  with and without the clock (`docs/switcher-clock.jpg` and `assets/whats-new/app-switcher.jpg`)
-  and Quick Settings with an input selected
+  with the clock (`docs/switcher-clock.jpg`) and Quick Settings with an input selected
   (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` shows the input list above brightness
   in detail. `docs/switcher-quick.jpg` shows brightness selected and `docs/switcher-picture.jpg`
   shows the picture mode choices. `docs/switcher-animations.jpg` compares the three app animations.

@@ -1,21 +1,28 @@
 use super::*;
 use std::io::{Read, Write};
 
-fn http(request: &str) -> (u16, String, String) {
+fn http_bytes(request: &str) -> (u16, String, Vec<u8>) {
     let mut stream = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
     stream.write_all(request.as_bytes()).unwrap();
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).unwrap();
-    let reply = String::from_utf8_lossy(&bytes).into_owned();
-    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = std::str::from_utf8(&bytes[..end]).unwrap().to_owned();
     let status = head[9..12].parse().unwrap();
-    (status, head.to_owned(), body.to_owned())
+    (status, head, bytes.split_off(end + 4))
+}
+
+fn http(request: &str) -> (u16, String, String) {
+    let (status, head, body) = http_bytes(request);
+    (status, head, String::from_utf8_lossy(&body).into_owned())
+}
+
+fn get_request(route: &str, cookie: &str) -> String {
+    format!("GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n")
 }
 
 fn get(route: &str, cookie: &str) -> (u16, String, String) {
-    http(&format!(
-        "GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n"
-    ))
+    http(&get_request(route, cookie))
 }
 
 fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
@@ -23,6 +30,26 @@ fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
         "POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     ))
+}
+
+fn paired_guide(cookie: &str, lang: crate::i18n::Language) -> serde_json::Value {
+    let (status, _, body) = get("/api/whats-new", cookie);
+    assert_eq!(status, 200);
+    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(guide["version"], crate::update::CURRENT);
+    assert_eq!(guide["finishTitle"], lang.t("whatsNewFinishTitle"));
+    let slides = guide["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    for (i, slide) in slides.iter().enumerate() {
+        let tv = crate::whats_new::SLIDES[i].localized(lang);
+        assert_eq!(slide["title"], tv.title);
+        assert_eq!(slide["body"], serde_json::json!(tv.body));
+        assert_eq!(slide["note"], serde_json::json!(tv.note));
+        assert_eq!(slide["credit"], serde_json::json!(tv.credit));
+        assert_eq!(slide["image"], format!("api/whats-new/{i}"));
+    }
+    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
+    guide
 }
 
 fn next_event(service: &Service) -> Event {
@@ -368,48 +395,47 @@ fn pairs_once_and_then_changes_settings() {
     );
     assert_eq!(get("/icon/bell.svg", "").0, 200);
     assert_eq!(get("/api/whats-new", "").0, 401);
-    assert_eq!(get("/api/whats-new/0", "").0, 401);
-    let (status, _, body) = get("/api/whats-new", &cookie);
-    assert_eq!(status, 200);
-    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(guide["version"], crate::update::CURRENT);
-    let slides = guide["slides"].as_array().unwrap();
-    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    let guide = paired_guide(&cookie, settings.language);
+    let slides = &guide["slides"];
+    assert_eq!(slides[0]["note"], "Settings › General › App Switcher");
+    assert!(slides[1]["body"].as_str().unwrap().contains("Down"));
+    assert_eq!(slides[1]["credit"], "Inspired by webOS Quick Menu.");
+    assert!(slides[1]["note"].is_null() && slides[2]["note"].is_null());
     assert_eq!(
-        guide["finishTitle"],
-        settings.language.t("whatsNewFinishTitle")
+        slides[3]["note"],
+        "Settings › Widgets › Add widget › Weather Forecast"
     );
-    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
-    assert_eq!(
-        slides[1]["credit"],
-        "Thanks to Afonso Jorge Ramos for the underlying API."
-    );
-    assert_eq!(
-        slides[2]["body"],
-        crate::whats_new::SLIDES[2]
-            .localized(settings.language)
-            .body
-            .unwrap()
-    );
-    assert!(slides[2]["image"].is_null());
-    assert!(slides[2]["note"].is_null());
     assert_eq!(
         guide["replayHint"],
-        "You can revisit this update summary in Settings › System › What’s new."
+        "You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”."
     );
-    for (i, slide) in slides.iter().enumerate() {
-        assert_eq!(
-            slide["title"],
-            settings.language.t(crate::whats_new::SLIDES[i].title)
+    for (i, path) in [
+        "whats-new/app-switcher.jpg",
+        "whats-new/quick-settings.jpg",
+        "whats-new/advanced-settings.jpg",
+        "whats-new/weather-forecast.jpg",
+        "ui-icons/signature.svg",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let route = format!("/api/whats-new/{i}");
+        assert_eq!(get(&route, "").0, 401);
+        let (status, headers, bytes) = http_bytes(&get_request(&route, &cookie));
+        assert_eq!(status, 200, "{route}");
+        let mime = if i == 4 {
+            "image/svg+xml"
+        } else {
+            "image/jpeg"
+        };
+        assert!(headers.contains(&format!("Content-Type: {mime}")));
+        let expected = std::fs::read(catalog.assets_root.join(path)).unwrap();
+        assert!(
+            !bytes.is_empty() && bytes == expected,
+            "{route} must serve {path}"
         );
-        if let Some(image) = slide["image"].as_str() {
-            let (status, headers, bytes) = get(&format!("/{image}"), &cookie);
-            assert_eq!(status, 200);
-            assert!(headers.contains("Content-Type: image/"));
-            assert!(!bytes.is_empty());
-        }
     }
-    assert_eq!(get("/api/whats-new/1", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/5", &cookie).0, 404);
     assert_eq!(get("/api/whats-new/9999", &cookie).0, 404);
     assert_eq!(get("/api/whats-new/../preferences.json", &cookie).0, 404);
 
@@ -766,6 +792,15 @@ fn pairs_once_and_then_changes_settings() {
     };
     assert_eq!(updated.show_whats_new, Some(false));
     service.acknowledge(revision);
+    // Opting out affects automatic display only. Replays follow the TV's current
+    // language without changing that preference or creating a launcher event.
+    let mut translated = updated.clone();
+    translated.language = crate::i18n::Language::De;
+    service.sync(true, false, &translated, &catalog);
+    let replay = paired_guide(&cookie, translated.language);
+    assert_ne!(replay["slides"][1]["body"], guide["slides"][1]["body"]);
+    service.sync(true, false, &updated, &catalog);
+    assert!(service.receiver.try_recv().is_err());
     legacy["show_whats_new"] = serde_json::json!(true);
     let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
     assert_eq!(status, 200);

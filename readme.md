@@ -48,6 +48,9 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
 Luma is available in **20 languages**. Find the **in-app updater** under **Settings → System**.
 Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
+Replay the latest feature guide under **Settings → System → What’s new** on the TV or a paired
+device. Turn off **Show What’s new updates** in the same menu to skip future guides at startup.
+
 ## Compatibility
 
 Luma targets rooted LG TVs running **webOS 4 or newer**. Support for replacing LG Home varies
@@ -400,41 +403,16 @@ script and clears the Luma shortcut unless there's a conflict. Other mappings st
 
 ### App Switcher
 
-The App Switcher shows recent apps and inputs over the app you’re using.
+After a fresh [mapper setup](#remap-buttons), hold **Back** for more than a second to open the
+App Switcher. Existing shortcuts stay unchanged. To change or disable yours, go to
+**Settings → Remote → Open App Switcher with**.
 
-- **New mapper setup:** [Set up the mapper](#remap-buttons), then hold **Back** for more than a second.
-- **Existing mappings:** Luma keeps your shortcuts. Open **Settings → Remote → Open App Switcher with**
-  and choose **Back (Long press)** or another shortcut. Choose **Off** to disable it.
-
-The switcher opens on the first recent app. Browse with **Left** and **Right** or the wheel.
-Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
-from history and **Back** closes the switcher.
-
-Press **Down** from any app or an empty shelf to open [Quick Settings](docs/switcher-inputs.jpg).
-The shelf and clock fade out. Use **Up** and **Down** or the wheel to move through the
-[inputs](docs/switcher-rows.jpg), then into [brightness](docs/switcher-quick.jpg) and the other controls.
-
-- Up to five inputs appear at once. Scroll for more. A colored dot beside each port shows its
-  connection status. Press **OK** or click an input to select it.
-- On an input, **Left** or **Right** returns to the shelf. On the brightness row, these keys adjust
-  the level. Press **OK** on picture mode, sound mode or sleep timer to [choose a value](docs/switcher-picture.jpg).
-- Press **Back** or click outside to close one layer at a time and return to the same app card.
-
-To open [Advanced](docs/switcher-advanced.jpg), press **Up** from the first input, then **OK**.
-You can also click **Advanced** or press **Down** from **Screen off** to open it directly.
-Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
-[Calibration](docs/switcher-calibration.jpg), TV, Menu and Information. Press **Right** or **OK**
-to enter a section. Press **OK** or click a switch to toggle it immediately. For sliders and lists,
-press **OK** to edit, then **OK** to confirm or **Back** to cancel.
-Unsupported controls are dimmed. [Information](docs/switcher-info.jpg) shows resolution, refresh
-rate and HDR format. To open LG’s own settings, choose **Information → Open LG Settings**.
-
-In **Settings → General → App Switcher** on the TV or a paired device, choose **Animation** to
-set how recent apps move: **tvOS** (default), **Wings** or **Cover Flow**. Turn on **Show time and date**
-to add a clock on the right. Apps stay centered on the screen. This doesn’t change the Home clock.
-
-To try the animations without changing your default, press **Red**, **Green** or **Yellow**
-(or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.
+- **Switch apps:** Browse with **Left**, **Right** or the wheel. Press **OK** to open an app,
+  **Up** to remove it from history or **Back** to close the switcher.
+- **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).
+  From **Screen off**, press **Down** to open [Advanced](docs/integrated-switcher.md#advanced-settings).
+- **Customize the switcher:** In **Settings → General → App Switcher**, choose an animation
+  or turn on **Show time and date**.
 
 ### Device Pairing (web access)
 
