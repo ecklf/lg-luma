@@ -136,7 +136,9 @@ impl Session {
 }
 
 fn check_run(sys: &impl System) -> Result<()> {
-    let dir = fs::symlink_metadata(path(sys, "/run")).map_err(|e| e.to_string())?;
+    // webOS makes /run a symlink (/run -> /var/run -> /tmp/var/run). Check the directory it
+    // resolves to; a symlink itself would never pass is_dir().
+    let dir = fs::metadata(path(sys, "/run")).map_err(|e| e.to_string())?;
     if !dir.is_dir() || dir.uid() != system::Tv.uid() || dir.mode() & 0o022 != 0 {
         return Err("Invalid runtime directory".into());
     }

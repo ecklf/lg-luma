@@ -1027,6 +1027,27 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
     }
 
     #[test]
+    fn pause_works_when_run_is_a_symlink_like_on_webos() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let host = preview("run-symlink");
+        host.put("/proc/sys/kernel/random/boot_id", "boot");
+        let real = path(&host, "/tmp/var/run");
+        fs::create_dir_all(&real).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(&real, path(&host, "/run")).unwrap();
+        let hook = "/var/lib/webosbrew/init.d/inputhook";
+        host.put(
+            hook,
+            r#"output=$(luna-send -n 1 "luna://org.webosbrew.inputhook.service/start" '{}')"#,
+        );
+        fs::set_permissions(path(&host, hook), fs::Permissions::from_mode(0o755)).unwrap();
+        let digest = ok(&host, json!("Status"))["status"]["startup"]["digest"].clone();
+        ok(&host, json!({"startup":digest}));
+        assert!(!system::exists(&host, hook));
+    }
+
+    #[test]
     fn old_native_pause_still_checks_installed_app_and_daemon_lock() {
         let host = preview("snapshot-upgrade");
         host.put("/proc/sys/kernel/random/boot_id", "snapshot");
