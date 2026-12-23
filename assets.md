@@ -5,11 +5,11 @@
 - Native desktop App Switcher previews use the former
   [Dunes wallpaper](https://images.unsplash.com/photo-1509316785289-025f5b846b35)
   ([Unsplash License](https://unsplash.com/license)). The 1120×630 full views show recent apps
-  (`assets/whats-new/app-switcher.jpg`) and the overlay with the input list open
-  (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` is a detail crop of the input panel
-  above the app shelf. `docs/switcher-animations.jpg` compares the three app animation styles.
-  `docs/switcher-edge.jpg`, `docs/switcher-quick.jpg` and `docs/switcher-picture.jpg` show the
-  far-left Settings shortcut, Quick Settings and picture modes over the same sample photo.
+  with and without the clock (`docs/switcher-clock.jpg` and `assets/whats-new/app-switcher.jpg`)
+  and Quick Settings with an input selected
+  (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` shows the input list above brightness
+  in detail. `docs/switcher-quick.jpg` shows brightness selected and `docs/switcher-picture.jpg`
+  shows the picture mode choices. `docs/switcher-animations.jpg` compares the three app animations.
   `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg`, `docs/switcher-sound.jpg`,
   `docs/switcher-info.jpg` and `docs/switcher-calibration.jpg` show the native advanced panel
   using desktop sample values. The panels take inspiration from

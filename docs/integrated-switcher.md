@@ -12,20 +12,6 @@ IPK in `dist/` using the usual development install procedure.
 
 ## Remote shortcut
 
-![Detail of the input list centered above the recent app shelf](switcher-rows.jpg)
-
-From [recent apps](../assets/whats-new/app-switcher.jpg), press **Down** to open the input list.
-The [full overlay](switcher-inputs.jpg) keeps the app shelf visible below the list. Browse inputs
-with **Up** and **Down** or the wheel. Press **OK** or click an input to select it. To close only
-the list and return to the same app card, press **Back**, **Left** or **Right**, or click outside
-the list. The desktop previews use [sample imagery](../assets.md) behind the native overlay.
-
-In [Settings → General → App Switcher](switcher-settings.png), turn on **Show time and date** to
-add a clock that stays on the right while you browse inputs. The shelf stays centered with
-or without the clock. The clock is off by default, leaving more room for apps.
-Choose **Animation** to [compare tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from
-top to bottom.
-
 On the TV or paired page, go to **Settings → Remote → Open App Switcher with**.
 Set up the mapper first if needed. A fresh setup with no saved mappings uses
 **Back (Long press)**. Existing setups keep their mappings. Choose that option
@@ -36,24 +22,35 @@ navigation. Choosing an occupied gesture leaves the previous shortcut intact.
 Off removes only the switcher binding. Luma ignores the former General → Recent apps
 preference. Before rolling back to a build without overlay support, set the shortcut to Off.
 
+In [Settings → General → App Switcher](switcher-settings.png), turn on **Show time and date** to
+add a [clock on the right](switcher-clock.jpg). [Recent apps](../assets/whats-new/app-switcher.jpg) center in the
+remaining space. The clock is off by default. Choose **Animation** to compare
+[tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from top to bottom.
+
 ## Quick Settings
 
-Press **Left** from the first app to open [Quick Settings](switcher-quick.jpg). With **Show
-time and date** enabled, you can also click [‹ Settings at the far left](switcher-edge.jpg).
-The controls are rendered in Rust, inspired by
-[webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
-replacement for LG Settings or remap the Settings button.
+Press **Down** from any app or an empty shelf to open [Quick Settings](switcher-inputs.jpg).
+The shelf and clock fade out. Up to five inputs appear above brightness. Scroll to see more.
 
-Use Up and Down to choose a row. Left and Right adjust brightness.
-On picture mode, sound mode or sleep timer, press OK to [see choices](switcher-picture.jpg),
-then OK to apply one. Back or an outside click closes just the top layer. Screen off is a
-separate action, not power off.
+![Detail of the input list above brightness in Quick Settings](switcher-rows.jpg)
+
+Use **Up**, **Down** or the wheel to move through inputs, [brightness](switcher-quick.jpg) and
+the other controls. Press **OK** or click to select an input. On an input, **Left** or **Right**
+returns to the shelf. On the brightness row, these keys adjust the level. For picture mode,
+sound mode or sleep timer, press **OK** to [see choices](switcher-picture.jpg), then **OK** to apply one.
+**Screen off** turns off the display, not the TV. **Back** or an outside click closes one layer
+at a time and returns you to the same app card.
+
+The [desktop previews](../assets.md) use sample imagery. The native controls take inspiration
+from [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not replace
+LG Settings or remap the Settings button.
 
 ## Advanced Settings
 
-From **Screen off**, press **Down** or scroll down one step to expand the [advanced panel](switcher-advanced.jpg).
-No OK press is needed. **Back** from the category list returns to Screen off. You can also
-click **Advanced** or press **Up** then **OK** from the first quick control.
+From the first input, press **Up** to focus **Advanced**, then **OK** to open the
+[advanced panel](switcher-advanced.jpg). You can also click **Advanced**. From **Screen off**,
+press **Down** or scroll down one step to open it directly. **Back** from the category list
+returns to **Screen off** when you entered this way.
 
 The panel opens on Picture. Browse categories with Up and Down or the wheel, then use Right
 or OK to enter the controls. Press OK on a row to open its editor. Use Left and Right for a
@@ -97,39 +94,40 @@ unavailable for the current source.
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Press Down to open the input list above the shelf.
-   Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
-   USB devices and connection dot colors. With more than six inputs, check that the list scrolls
-   to reveal the last entry. Test OK and pointer selection, including the last input.
+4. Press Down from the first, middle and last apps. Check that Quick Settings opens with inputs
+   above brightness and no separate input popover. Verify saved visibility, icons, names, ports,
+   USB devices and connection dots. With more than five inputs, scroll to the last one. Test OK
+   and pointer selection. Use Up, Down and the wheel to cross between inputs and brightness.
 
-5. Reopen the list and try Back, Left, Right and a click outside the list in turn. Each should
-   close only the list and restore focus to the exact same app. Click a different app card while
-   the list is open and check that the click neither selects nor launches that app.
+5. From an input, try Left and Right separately. Each should restore the same app card. From
+   a choice list, try Back and outside clicks. Each should close just one layer. Clicking where
+   another app was should neither select nor launch it.
 
-6. Enable **Settings → General → App Switcher → Show time and date**. Check that **‹ Settings**
-   appears on the first app or on pointer hover, and that the clock stays on the right while
-   browsing inputs. Turn the setting off from a paired device and reopen the switcher. Neither
-   side should appear, even on hover. Left from the first app should still open Quick Settings.
+6. Enable **Settings → General → App Switcher → Show time and date**. Check that the clock
+   appears on the right and apps center in the remaining space. The entire shelf and clock
+   should fade out in Quick Settings. Disable the clock from a paired device and reopen the
+   switcher. With either setting, check that Left at the first app does not open a panel and
+   the left edge has no label or pointer target.
 
 7. In **Settings → General → App Switcher → Animation**, choose Wings on the TV and then
    Cover Flow from a paired device. Reopen the switcher after each change. On the app shelf,
-   Red/1, Green/2 and Yellow/3 preview tvOS, Wings and Cover Flow. Check that the input list
-   works with each style and that reopening restores the saved animation. Test OK and pointer
+   Red/1, Green/2 and Yellow/3 preview tvOS, Wings and Cover Flow. Check Quick Settings with
+   each style and verify that reopening restores the saved animation. Test OK and pointer
    selection, including the last app. Press Up on the first, middle and last recent cards. Each
    should shrink in place behind its neighbors as they close the gap, without a progress badge.
    Focus should move to the next app, or the previous one at the end of the row. With Reduced
-   motion on, verify that browsing and removal are instant. Hold Left to reach the first app without opening the panel.
-   Press Left again for Quick Settings. Test Left and Down after removing the last app. Leave the switcher
-   idle for 20 seconds to test dismissal.
+   motion on, verify that browsing and removal are instant. After removing the last app, check
+   that Down still opens Quick Settings. Leave the shelf idle for 20 seconds to test dismissal.
 
-8. Open Quick Settings over a test input. Verify the brightness, modes and timer
-   against LG Settings. Check that holding Left to open does not change brightness.
+8. Open Quick Settings over a test input. Verify brightness, modes and timer against LG Settings.
    Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
    the picture mode, canceling the timer and waking after Screen off. Check that a denied read
    leaves that control disabled and Back still returns to the shelf.
 
-9. Press Down past Screen off. Check that Advanced opens on Picture without OK, holding
-   Down stops there, and Back returns to Screen off. Compare Picture and Gaming on different inputs.
+9. From the first input, press Up then OK to open Advanced. Check that no standalone ellipsis
+   appears while loading. Then try Down from Screen off. Advanced should open on Picture without
+   OK, holding Down should stop there, and Back should return to Screen off.
+   Compare Picture and Gaming on different inputs.
    Check the format marks under Information against a known source. The Dolby Atmos label
    in Sound identifies a setting, not the active audio codec. Verify that unsupported rows
    cannot be activated. Cancel an edit and verify that it did not change the TV. Switch
@@ -152,15 +150,16 @@ Run `pnpm assets` and `cargo run --bin luma`. Press F8 to exercise the second wi
 for the focused launcher. Set `LUMA_SWITCHER=1` to exercise a cold start. Desktop previews use
 sample apps and cannot verify webOS compositing.
 
-`PROBE_FOCUS` sets the zero-based index of the active app or input. With `PROBE_INPUTS=1`,
-use the optional `PROBE_APP_FOCUS` to set the app selection behind the list. For example, to
-focus the second input above the third app:
+By default `PROBE_FOCUS` is the zero-based app index. With `PROBE_INPUTS=1`, it selects an
+input in Quick Settings instead. `PROBE_APP_FOCUS` sets the app to restore on dismissal.
+This example focuses the second input and returns to the third app:
 
 ```sh
 LUMA_SWITCHER=1 PROBE_INPUTS=1 PROBE_FOCUS=1 PROBE_APP_FOCUS=2 pnpm dev
 ```
 
-To preview Quick Settings with the picture mode list open (simulated TV values):
+`PROBE_QUICK=1` opens the same panel on brightness. `PROBE_FOCUS` counts Down presses from
+brightness. To move one step to picture mode and open its choices:
 
 ```sh
 LUMA_SWITCHER=1 PROBE_QUICK=1 PROBE_FOCUS=1 PROBE_CHOICES=1 pnpm dev

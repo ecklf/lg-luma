@@ -318,7 +318,7 @@ try {
   assert.equal(homeBack.modal, false);
   assert.equal(homeBack.page, 'Home');
   assert.deepEqual(homeBack.focus, { App: 'netflix' });
-  const switcher = async (name, env, showSettings = false) => {
+  const switcher = async (name, env) => {
     const file = path.join(temporary, `switcher-${name}.png`);
     run(binary, ['--preferences', preferences, ...fixedTime], {
       LUMA_SWITCHER: '1',
@@ -337,43 +337,38 @@ try {
       assert.ok(hasInk(await area(824, 191, 148, 32)), 'First setting value');
       return;
     }
-    if (env.PROBE_QUICK) {
-      // The left pane takes over the shelf. The video to the right stays transparent.
+    if (env.PROBE_QUICK || env.PROBE_INPUTS) {
       for (const [x, y] of [
         [1200, 940],
         [1200, 310],
-        [420, 1020],
+        [1730, 930],
+        [420, 1050],
       ]) {
-        assert.equal((await area(x, y, 1, 1))[3], 0);
+        assert.equal((await area(x, y, 1, 1))[3], 0, 'Hide shelf and clock behind Quick Settings');
       }
-      assert.ok(!hasInk(await area(90, 140, 450, 115)), 'No heading or input tiles');
-      assert.ok(hasInk(await area(142, 295, 190, 38)), 'Brightness at the top');
-      assert.ok(hasInk(await area(251, 749, 132, 40)), 'Missing bottom Advanced action');
-      assert.ok(!hasInk(await area(125, 806, 380, 38)), 'No signal footer');
-      assert.equal(hasInk(await area(610, 370, 300, 385)), Boolean(env.PROBE_CHOICES));
-      return;
+      const picker = await area(82, 266, 470, 128);
+      assert.ok(hasInk(await area(145, 340, 195, 45)), 'Input list above controls');
+      assert.ok(hasInk(await area(142, 427, 190, 38)), 'Brightness below inputs');
+      assert.ok(hasInk(await area(251, 882, 132, 40)), 'Missing bottom Advanced action');
+      assert.ok(!hasInk(await area(125, 973, 380, 44)), 'No persistent notice');
+      assert.equal(hasInk(await area(610, 396, 300, 446)), Boolean(env.PROBE_CHOICES));
+      return { picker, controls: await area(82, 412, 470, 524) };
     }
     // Outside the cards, the transparent picture should fade gradually to the bottom.
     const fade = await area(12, 770, 1, 310);
     const alpha = (y) => fade[(y - 770) * 4 + 3];
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
-    assert.equal(hasInk(await area(49, 930, 22, 38)), showSettings, 'Far-left chevron');
-    assert.equal(hasInk(await area(84, 930, 118, 38)), showSettings, 'Settings label');
-    assert.ok(!hasInk(await area(42, 972, 215, 36)), 'No Settings subtitle');
-    assert.ok(!hasInk(await area(348, 925, 42, 48)), 'No second chevron beside the app');
-    const cards = await area(310, 860, 1300, 180);
-    // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
-    const picker = await area(730, 614, 460, 230);
-    const minInk = env.PROBE_INPUTS ? 130 : 200;
+    assert.ok(!hasInk(await area(42, 902, 174, 100)), 'No Settings shortcut on the shelf');
+    const cards = await area(268, 860, 1342, 180);
     assert.ok(
-      cards.some((v, i) => i % 4 === 0 && v > minInk),
+      cards.some((v, i) => i % 4 === 0 && v > 200),
       `${name}: missing app cards`,
     );
     // The last demo card ends before x=1720 even at full shelf width.
     const clock = await area(1720, 900, 126, 52);
     const date = await area(1720, 953, 126, 46);
-    return { cards, clock, date, picker };
+    return { cards, clock, date };
   };
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
   await switcher('advanced-picture', { PROBE_ADVANCED: '0', PROBE_FOCUS: '1' });
@@ -398,18 +393,15 @@ try {
   const clockSetting = await scenario('switcher-clock', `${switcherPage},down,enter`);
   assert.equal(clockSetting.preferences.switcher_clock, true);
   const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
-  await switcher('apps-first-clock', { PROBE_FOCUS: '0' }, true);
+  await switcher('apps-first-clock', { PROBE_FOCUS: '0' });
   assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
-  assert.deepEqual(coverFlow.cards, withClock.cards, 'The clock must not move a short app shelf');
+  assert.ok(!coverFlow.cards.equals(withClock.cards), 'Reserve only the clock column');
   const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };
   const first = await switcher('inputs-first', { ...list, PROBE_FOCUS: '0' });
   const second = await switcher('inputs', { ...list, PROBE_FOCUS: '1' });
   await fs.writeFile(preferences, originalPreferences);
-  assert.deepEqual(withClock.clock, second.clock);
-  assert.deepEqual(withClock.date, second.date);
-  assert.ok(!hasInk(withClock.picker) && hasInk(second.picker), 'Input list above the shelf');
-  assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the list');
-  assert.deepEqual(first.cards, second.cards, 'Browsing inputs must not move the apps');
+  assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the input list');
+  assert.deepEqual(first.controls, second.controls, 'Browsing inputs must not move the controls');
   // Count the solid centers of both 12px dots, allowing for antialiased edges.
   const green = second.picker.filter(
     (v, i, pixels) => i % 4 === 0 && v === 96 && pixels[i + 1] === 230 && pixels[i + 2] === 160,

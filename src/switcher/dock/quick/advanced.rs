@@ -222,7 +222,8 @@ impl Dock<'_> {
             if self.menu.failed {
                 Some(lang.t("quickFailed"))
             } else if self.menu.loading() {
-                Some("…")
+                // Category reads are routine. Don't flash a notice on each move.
+                None
             } else if self.menu.busy() {
                 Some(lang.t("webSaving"))
             } else if p.draft.is_some() {
@@ -351,7 +352,7 @@ impl Dock<'_> {
         } else if item != Item::OpenLg {
             let value = self.readout(p, item).unwrap_or_else(|| {
                 if self.menu.loading() {
-                    "…".into()
+                    "—".into()
                 } else {
                     lang.t("advUnavailable").into()
                 }

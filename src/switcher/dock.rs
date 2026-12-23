@@ -22,9 +22,9 @@ const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
 // Keep the bottom of the focus ring 50px above the screen edge in every style.
 const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
-// Reserve space for Settings and the clock only when both sides are enabled.
+// Only the optional clock reserves space alongside the apps.
 const STRIP_MARGIN: f32 = 58.;
-const CLOCK_MARGIN: f32 = 310.;
+const CLOCK_STRIP_END: f32 = 1610.;
 const CLOCK_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
 const GUTTER: f32 = 23.;
@@ -123,12 +123,12 @@ impl Dock<'_> {
     }
 
     fn strip(&self) -> Rect {
-        let margin = if self.settings.clock {
-            CLOCK_MARGIN
+        let right = if self.settings.clock {
+            CLOCK_STRIP_END
         } else {
-            STRIP_MARGIN
+            1920. - STRIP_MARGIN
         };
-        Rect::new(margin, 0., 1920. - 2. * margin, 1080.)
+        Rect::new(STRIP_MARGIN, 0., right - STRIP_MARGIN, 1080.)
     }
 
     fn covers(&self) -> Vec<Cover> {
@@ -172,7 +172,7 @@ impl Dock<'_> {
 
     pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
         if let Some(picker) = &self.picker {
-            if picker.quick {
+            if self.menu.panel.is_some() || self.menu.choice.is_some() {
                 return None;
             }
             return picker.hit(self.input_panel(picker), x, y);
@@ -185,14 +185,6 @@ impl Dock<'_> {
             .rev()
             .find(|c| c.contains(x, y))
             .map(|c| c.index)
-    }
-
-    pub(super) fn dismiss_outside(&mut self, x: f32, y: f32) -> bool {
-        // Gaps between input rows and the scroll indicator are still inside the panel.
-        self.picker
-            .as_ref()
-            .is_some_and(|p| !self.input_panel(p).contains(x, y))
-            && self.close_picker()
     }
 
     fn paint_card(&self, scene: &mut Scene, assets: &Assets, card: &Cover) {
@@ -299,13 +291,14 @@ impl Dock<'_> {
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
         let mut scene = Scene::new();
-        let quick = self.visible_picker().is_some_and(|p| p.quick);
-        if !quick || self.picker_progress < 1. {
+        if self.picker_progress < 1. {
             self.paint_shelf(&mut scene, assets, clock, date);
         }
-        if quick && self.picker_progress > 0. {
+        if let Some(picker) = self.visible_picker()
+            && self.picker_progress > 0.
+        {
             scene.fade(0, 1. - self.picker_progress, 1.);
-            self.paint_quick(&mut scene, assets);
+            self.paint_quick(&mut scene, assets, picker);
         }
         if self.reveal < 1. {
             scene.fade(0, self.reveal, 1.);
@@ -345,17 +338,7 @@ impl Dock<'_> {
                 [0.022, 0.032, 0.056, strength],
             ));
         }
-        let start = scene.draw.len();
-        self.paint_entry(scene, assets);
         self.paint_row(scene, assets);
-        // Leave the app stack in place. Dim the faces, not their opacity: the
-        // overlapping cards must not become visible through each other.
-        if self.picker_progress > 0.
-            && let Some(picker) = self.visible_picker().filter(|p| !p.quick)
-        {
-            scene.fade(start, 1., 1. - 0.4 * self.picker_progress);
-            self.paint_inputs(scene, assets, picker);
-        }
         if self.settings.clock {
             self.paint_clock(scene, assets, clock, date);
         }

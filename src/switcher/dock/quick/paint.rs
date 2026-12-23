@@ -118,24 +118,30 @@ pub(super) fn display(lang: Language, c: Control, value: &str) -> String {
 }
 
 impl Dock<'_> {
-    pub(in crate::switcher::dock) fn paint_quick(&self, scene: &mut Scene, assets: &Assets) {
+    pub(in crate::switcher::dock) fn paint_quick(
+        &self,
+        scene: &mut Scene,
+        assets: &Assets,
+        picker: &Picker,
+    ) {
         // Expand one continuous surface. Its contents use their final positions
         // throughout the reveal, including in RTL. Never scale text or hit boxes.
         let resizing = self.menu.resize.is_some() && !self.settings.reduced_motion;
         let expanded = self.menu.panel.is_some();
+        let compact = Layout::new(self.picker_progress, false).frame(picker);
         let frame = if resizing {
             let t = self.menu.expansion;
             let full = advanced::FRAME;
             Rect::new(
-                PANEL.x,
-                PANEL.y + (full.y - PANEL.y) * t,
-                PANEL.w + (full.w - PANEL.w) * t,
-                PANEL.h + (full.h - PANEL.h) * t,
+                compact.x + (full.x - compact.x) * t,
+                compact.y + (full.y - compact.y) * t,
+                compact.w + (full.w - compact.w) * t,
+                compact.h + (full.h - compact.h) * t,
             )
         } else if expanded {
             advanced::FRAME
         } else {
-            Layout::new(self.picker_progress, false).0
+            compact
         };
         let start = scene.draw.len();
         panel(&mut scene.draw, frame, 42.);
@@ -146,7 +152,7 @@ impl Dock<'_> {
         if let Some(panel) = &self.menu.panel {
             self.paint_advanced(scene, assets, panel);
         } else {
-            self.paint_controls(scene, assets);
+            self.paint_controls(scene, assets, picker);
         }
         if resizing {
             scene.draw.push(Draw::Clip(None));
@@ -162,13 +168,16 @@ impl Dock<'_> {
         }
     }
 
-    fn paint_controls(&self, scene: &mut Scene, assets: &Assets) {
+    fn paint_controls(&self, scene: &mut Scene, assets: &Assets, picker: &Picker) {
         let lang = self.prefs.language;
         let rtl = lang.is_rtl();
         let layout = Layout::new(self.picker_progress, rtl);
-        let p = layout.0;
+        let p = layout.frame(picker);
         let mut pane = Scene::new();
         let draw = &mut pane.draw;
+        let inputs = layout.inputs(picker);
+        button(draw, inputs, 24., false, SOFT);
+        self.paint_inputs(draw, assets, picker, inputs);
         self.paint_adjustments(draw, assets, layout);
         let advanced = layout.row(Focus::Advanced);
         let selected = self.menu.focus == Focus::Advanced;
@@ -333,7 +342,7 @@ impl Dock<'_> {
                 }
                 let value = index
                     .map(|i| display(lang, c, &values[i]))
-                    .unwrap_or_else(|| if self.menu.loading() { "…" } else { "—" }.into());
+                    .unwrap_or_else(|| "—".into());
                 let (label, style) = assets.fit_line(
                     &value,
                     TextStyle::new(22.).weight(500).tracking(-0.02).right(),

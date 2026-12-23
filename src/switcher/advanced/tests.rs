@@ -8,9 +8,12 @@ fn open(prefs: &Preferences) -> Dock<'_> {
         .into_iter()
         .map(|e| e.app)
         .collect()));
-    d.key(K::Left, false);
-    d.key(K::Up, false);
+    assert!(d.key(K::Down, false).is_none());
+    d.set_inputs(Ok(crate::model::demo_inventory().inputs));
+    assert_eq!(d.menu.focus, Focus::Inputs);
+    assert!(d.key(K::Up, false).is_none());
     assert_eq!(d.menu.focus, Focus::Advanced);
+    assert!(d.activate().is_none());
     assert!(d.key(K::Return, false).is_none());
     assert_eq!(d.menu.section(), Some(Section::Picture));
     d
@@ -46,8 +49,9 @@ fn advanced_row_opens_inside_luma_and_only_information_launches_lg_settings() {
         d.step(1);
     }
     assert!(d.back());
-    assert!(d.quick_open());
+    assert!(d.picker.is_some());
     assert_eq!(d.menu.focus, Focus::Advanced);
+    assert!(d.activate().is_none());
     assert!(d.back());
     assert!(!d.back());
     assert!(matches!(d.activate(),Some(Action::Recent(id)) if id=="netflix"));

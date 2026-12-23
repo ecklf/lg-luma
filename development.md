@@ -822,10 +822,9 @@ Single Back navigates or dismisses the active overlay. The launcher has no local
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
 The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
-sits 50 px above the bottom edge. The shelf and input list stay centered on screen. Equal side
-margins widen only when the switcher clock is enabled, making room for both side labels.
-Longer shelves scroll to keep the focused card visible. A transparent gradient behind the shelf
-does not sample the app underneath.
+sits 50 px above the bottom edge. The optional clock sits on the right and follows the launcher's
+format and seconds preference. Apps center in the remaining space. Longer shelves scroll to keep
+the focused card visible. A transparent gradient behind the shelf does not sample the app underneath.
 
 In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
 tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
@@ -836,23 +835,24 @@ preserve both choices.
 | App shelf control        | Action                                                     |
 | ------------------------ | ---------------------------------------------------------- |
 | Left / Right or wheel    | Browse recent apps                                         |
-| Left from the first app  | Open Quick Settings                                        |
 | OK or pointer click      | Open the selected app                                      |
-| Down                     | Open the input list, preferring an input with a signal     |
+| Down                     | Open Quick Settings from any card or an empty shelf        |
 | Up                       | Remove from history after webOS confirms, ignoring repeats |
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
-Press **Left** from the first app to open Quick Settings, even with no apps or the clock off.
-Only **Show time and date** enables the far-left Settings shortcut and its pointer target.
-The chevron and localized label appear on the first app or when hovering over the shortcut.
-The shelf and clock fade away while this panel is open. Only **Down** on the shelf requests
-input inventory. Quick Settings starts on brightness or the first available adjustment. If
-none are available, it focuses Advanced rather than Screen off. **Left** and **Right** adjust
-brightness. **Up** and **Down** or the wheel change rows. Highlighting a mode or timer does
-not apply it until **OK** or a click. **Back** or an outside click dismisses one layer.
-Press **Down** or scroll past Screen off to expand Advanced. The opening key repeats stop at
-Picture. Clicking **Advanced** or pressing **Up** then **OK** from the first control also works.
+**Down** is the only shelf shortcut to Quick Settings. The shelf and clock fade out together.
+The vertical input list sits above brightness in the same panel. It honors saved visibility,
+custom names and icon overrides. Each port has a connection dot in the Home colors. Up to five
+inputs are visible at once; longer lists scroll.
+
+Use **Up**, **Down** or the wheel to move through inputs and into the controls. **OK** or a click
+selects an input or applies a choice. On an input, **Left** or **Right** returns to the shelf.
+On the brightness row, these keys adjust the level. **Back** or an outside click dismisses one
+layer at a time, restoring the same app card without activating it.
+
+From the first input, press **Up** to focus **Advanced**, then **OK** to open it. Clicking
+**Advanced** or moving down from **Screen off** opens it directly. Key repeats stop at Picture.
 Only **Information → Open LG Settings** launches LG’s app.
 
 `src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
@@ -887,16 +887,6 @@ Network and device details stay in the native session and are not added to the c
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
 Focus moves to the next app, or to the previous one if the removed card was last.
 
-The 460px input list opens centered above the app shelf. Its 66px rows use 10px outer padding
-and 6px gaps. The list honors saved visibility, custom names and device icon overrides. Each row
-shows the port and a 12px connection dot using the Home colors. Up to six entries are visible at
-once; longer lists scroll.
-
-Browse the list with **Up** and **Down** or the wheel. Press **OK** or click an input to select it.
-To close only the list, press **Back**, **Left** or **Right**, or click outside it. Focus returns
-to the same app. An outside click never activates the card underneath.
-
-The optional clock stays on the right and uses the launcher format and seconds preference.
 Reduced motion skips transitions. Projected pointer hits use the frontmost visible app card, and
 hover does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
 
@@ -925,17 +915,17 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses sample history and simulated actions. Run `LUMA_SWITCHER=1 pnpm dev`
-to open the switcher. `PROBE_FOCUS` is the zero-based index of the active item: an app by
-default, or an input with `PROBE_INPUTS=1`. With the input list open, `PROBE_APP_FOCUS` can
-also set the zero-based index of the app that stays selected underneath. The desktop smoke
-test uses `PROBE_SCREENSHOT` to capture the shelf, list and Quick Settings. `PROBE_QUICK=1`
-opens the panel with offline sample data. Set `PROBE_FOCUS` to the number of Down presses from
-brightness (4 for Screen off, 5 to expand Advanced). Add `PROBE_CHOICES=1` to press OK on
-the selected row. `PROBE_ADVANCED=0` through `9` selects an advanced section. There,
-`PROBE_FOCUS` is the zero-based detail row and
-`PROBE_CHOICES=1` opens its editor. Use `PROBE_HDR=dolbyvision` or `PROBE_HDR=hdr10+` to
-preview different desktop signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).
+Run `LUMA_SWITCHER=1 pnpm dev` for sample history and simulated actions. The desktop smoke
+test uses `PROBE_SCREENSHOT` to capture the shelf and panels. By default, `PROBE_FOCUS` is
+the zero-based app index.
+
+- `PROBE_INPUTS=1` opens Quick Settings with `PROBE_FOCUS` as the zero-based input index.
+  `PROBE_APP_FOCUS` sets the zero-based app index to restore on dismissal.
+- `PROBE_QUICK=1` opens the same panel on brightness. `PROBE_FOCUS` counts Down presses from
+  brightness (4 for Screen off, 5 for Advanced). `PROBE_CHOICES=1` presses OK on the selected row.
+- `PROBE_ADVANCED=0` through `9` selects an advanced section. `PROBE_FOCUS` is the zero-based
+  detail row and `PROBE_CHOICES=1` opens its editor. Use `PROBE_HDR=dolbyvision` or
+  `PROBE_HDR=hdr10+` to preview signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).
 
 ## Custom wallpaper uploads
 

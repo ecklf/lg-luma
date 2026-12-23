@@ -2,4 +2,6 @@
 "lg-luma": minor
 ---
 
-Press Left from the first recent app to open Quick Settings. Enabling Show time and date also adds a clickable Settings shortcut at the far left. Adjust brightness, choose picture and sound modes, set the TV sleep timer or turn off the screen. Press Down on the shelf to switch inputs. In Quick Settings, press Down past Screen off to expand Advanced without pressing OK. Browse picture, sound, gaming, motion, color and calibration controls, network and TV information, and App Switcher preferences. Press Back to return one level at a time.
+Press Down from any recent app or an empty shelf to open Quick Settings. Use Up, Down or the wheel to browse inputs, then adjust brightness, choose picture and sound modes, set the sleep timer or turn off the screen. Press OK or click to select. Back or an outside click closes one layer at a time and returns you to the same app.
+
+For Advanced, press Up from the first input, then OK, or press Down from Screen off. Explore picture, sound, gaming, motion, color and calibration controls, network and TV information, and App Switcher preferences.

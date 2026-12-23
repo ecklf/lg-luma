@@ -92,6 +92,16 @@ pub fn requested(value: &serde_json::Value) -> bool {
         })
 }
 
+#[cfg(test)]
+fn test_assets() -> view::Assets {
+    view::Assets {
+        root: Default::default(),
+        version: "test".into(),
+        metrics: Default::default(),
+        artwork: crate::app_artwork::Service::new(false),
+    }
+}
+
 #[test]
 fn only_explicit_launch_requests_route_to_the_switcher() {
     use crate::{Options, platform::Lifecycle};
@@ -289,28 +299,8 @@ pub fn run(
     let advanced =
         preview_index("PROBE_ADVANCED").and_then(|i| advanced::Section::ALL.get(i).copied());
     let preview_quick = advanced.is_some() || !TV && std::env::var_os("PROBE_QUICK").is_some();
-    let app_focus = if preview_quick {
-        dock.open_quick();
-        if let Some(page) = advanced {
-            dock.key(Keycode::Up, false);
-            dock.key(Keycode::Return, false);
-            dock.menu.switch_page(page);
-            if let Some(i) = preview_focus {
-                dock.menu.detail(i);
-            }
-        } else {
-            for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
-                dock.key(Keycode::Down, false);
-            }
-        }
-        if std::env::var_os("PROBE_CHOICES").is_some()
-            && (advanced.is_none() || preview_focus.is_some())
-        {
-            dock.key(Keycode::Return, false);
-        }
-        None
-    } else if preview_inputs {
-        dock.open_inputs();
+    let app_focus = if preview_quick || preview_inputs {
+        dock.key(Keycode::Down, false);
         preview_index("PROBE_APP_FOCUS")
     } else {
         preview_focus
@@ -333,7 +323,27 @@ pub fn run(
             dirty = true;
         }
         if dock.poll_inputs() {
-            if preview_inputs && let Some(index) = preview_focus {
+            if preview_quick {
+                // PROBE_FOCUS counts from brightness, independent of the fixture's inputs.
+                dock.menu.focus = dock.menu.first_control();
+                if let Some(page) = advanced {
+                    dock.menu.focus = quick::Focus::Advanced;
+                    dock.key(Keycode::Return, false);
+                    dock.menu.switch_page(page);
+                    if let Some(i) = preview_focus {
+                        dock.menu.detail(i);
+                    }
+                } else {
+                    for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
+                        dock.key(Keycode::Down, false);
+                    }
+                }
+                if std::env::var_os("PROBE_CHOICES").is_some()
+                    && (advanced.is_none() || preview_focus.is_some())
+                {
+                    dock.key(Keycode::Return, false);
+                }
+            } else if preview_inputs && let Some(index) = preview_focus {
                 dock.focus(index, true);
             }
             dirty = true;

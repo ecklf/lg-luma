@@ -1,12 +1,12 @@
-//! The input popover owns its selection and scroll window. The app row keeps
+//! The input list at the top of Quick Settings owns its scroll window. The app row keeps
 //! its own focus and can finish an interrupted animation behind the picker.
-use super::quick::Menu;
+use super::quick::{Focus, Menu};
 use super::{Action, App, Input, Instant, Keycode, Preferences, Style, TV, mpsc, platform, thread};
 
 #[cfg(test)]
 mod tests;
 
-pub(super) const VISIBLE_INPUTS: usize = 6;
+pub(super) const VISIBLE_INPUTS: usize = 5;
 
 #[derive(Default)]
 pub(super) struct Row {
@@ -38,7 +38,6 @@ impl Row {
 
 #[derive(Default)]
 pub(super) struct Picker {
-    pub(super) quick: bool,
     pub(super) inputs: Vec<Input>,
     pub(super) selected: usize,
     pub(super) first: usize,
@@ -156,6 +155,11 @@ impl<'a> Dock<'a> {
                 picker.status = prefs.language.t("switcherInputsUnavailable");
             }
         }
+        // Inventory and TV controls arrive independently. Never pull focus back
+        // to a source after the user has already moved into the controls.
+        if self.menu.focus == Focus::Inputs && picker.inputs.is_empty() {
+            self.menu.focus = self.menu.first_control();
+        }
         self.picker = Some(picker);
     }
 
@@ -178,7 +182,17 @@ impl<'a> Dock<'a> {
 
     pub(super) fn focus(&mut self, i: usize, scroll: bool) -> bool {
         let changed = match &mut self.picker {
-            Some(picker) => picker.select(i, scroll),
+            Some(picker) => {
+                let moved = picker.select(i, scroll);
+                let returning = self.menu.focus != Focus::Inputs
+                    && !picker.inputs.is_empty()
+                    && picker.selected == i;
+                if moved || returning {
+                    self.menu.focus = Focus::Inputs;
+                    self.menu.failed = false;
+                }
+                moved || returning
+            }
             None => self.focus_recent(i, scroll),
         };
         if changed {
@@ -188,20 +202,26 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn step(&mut self, by: isize) {
-        if self.quick_open() {
-            self.launch_status = None;
-            if self.menu.panel.is_some() {
-                self.menu.advanced_step(by);
-            } else {
-                self.menu.step(by);
-            }
+        let Some(picker) = &self.picker else {
+            self.focus(self.recents.selected.saturating_add_signed(by), true);
             return;
+        };
+        self.launch_status = None;
+        if self.menu.panel.is_some() {
+            self.menu.advanced_step(by);
+        } else if self.menu.focus == Focus::Inputs {
+            let next = picker.selected.saturating_add_signed(by);
+            if by > 0 && next >= picker.inputs.len() {
+                self.menu.focus = self.menu.first_control();
+                self.menu.failed = false;
+            } else {
+                self.focus(next, true);
+            }
+        } else if by < 0 && !picker.inputs.is_empty() && self.menu.at_first_control() {
+            self.focus(picker.inputs.len() - 1, true);
+        } else {
+            self.menu.step(by);
         }
-        let current = self
-            .picker
-            .as_ref()
-            .map_or(self.recents.selected, |p| p.selected);
-        self.focus(current.saturating_add_signed(by), true);
     }
 
     pub(super) fn animate(&mut self, t: f32) {
@@ -287,33 +307,19 @@ impl<'a> Dock<'a> {
         self.recents.target = self.recents.selected.min(self.apps.len().saturating_sub(2)) as f32;
     }
 
-    // Both overlays share the shelf transition, but only Down needs inventory.
-    fn open_picker(&mut self, picker: Picker) {
+    pub(super) fn open_quick(&mut self) {
+        if self.picker.is_some() {
+            return;
+        }
         self.repeat_arrow = None;
         self.fading_picker = None;
         self.picker_transition = Some((Instant::now(), self.picker_progress));
         self.launch_status = None;
-        self.picker = Some(picker);
-    }
-
-    pub(super) fn open_quick(&mut self) {
-        if self.picker.is_none() {
-            self.open_picker(Picker {
-                quick: true,
-                ..Picker::default()
-            });
-            self.menu.open();
-        }
-    }
-
-    pub(super) fn open_inputs(&mut self) {
-        if self.picker.is_some() {
-            return;
-        }
-        self.open_picker(Picker {
+        self.picker = Some(Picker {
             status: self.prefs.language.t("findingInputs"),
             ..Picker::default()
         });
+        self.menu.open();
         if self.loading.is_some() {
             self.refresh_after_load = true;
         } else {
@@ -345,8 +351,7 @@ impl<'a> Dock<'a> {
             Err(mpsc::TryRecvError::Disconnected) => Err("Input worker disconnected".into()),
         };
         self.loading = None;
-        // A late reply from Down must not replace a newly opened quick panel.
-        if self.picker.is_none() || self.quick_open() {
+        if self.picker.is_none() {
             return false;
         }
         // A read begun before a close/reopen belongs to the previous list.
@@ -364,9 +369,7 @@ impl<'a> Dock<'a> {
         };
         self.launch_status = None;
         self.repeat_arrow = None;
-        if picker.quick {
-            self.menu.close();
-        }
+        self.menu.close();
         self.fading_picker =
             (self.picker_progress > 0. && !self.settings.reduced_motion).then_some(picker);
         self.picker_transition = Some((Instant::now(), self.picker_progress));
@@ -375,49 +378,43 @@ impl<'a> Dock<'a> {
 
     pub(super) fn activate(&self) -> Option<Action> {
         if let Some(p) = &self.picker {
+            if self.menu.focus != Focus::Inputs || self.menu.panel.is_some() {
+                return None;
+            }
             return p.inputs.get(p.selected).cloned().map(Action::Input);
         }
         self.recent().map(|app| Action::Recent(app.id.clone()))
     }
 
     pub(super) fn key(&mut self, key: Keycode, repeat: bool) -> Option<Action> {
-        self.menu.hovered = false;
         if !repeat {
             self.repeat_arrow = None;
         }
-        if self.quick_open() && self.menu.panel.is_some() {
-            return self.advanced_key(key, repeat);
-        }
-        if self.quick_open() {
-            return self.quick_key(key, repeat);
+        if self.picker.is_some() {
+            return if self.menu.panel.is_some() {
+                self.advanced_key(key, repeat)
+            } else {
+                self.quick_key(key, repeat)
+            };
         }
         match key {
-            Keycode::Left if self.picker.is_none() && self.recents.selected == 0 && !repeat => {
-                self.open_quick();
-            }
-            Keycode::Up | Keycode::Down if self.picker.is_some() => {
-                self.step(if key == Keycode::Up { -1 } else { 1 });
-            }
             Keycode::Left | Keycode::Right => {
-                // A held arrow that closed the list must not scroll the app row.
-                if repeat && (self.picker.is_some() || self.repeat_arrow != Some(key)) {
+                // A held arrow that closed the panel must not scroll the app row.
+                if repeat && self.repeat_arrow != Some(key) {
                     return None;
                 }
-                if !self.close_picker() {
-                    self.repeat_arrow = Some(key);
-                    self.step(if key == Keycode::Left { -1 } else { 1 });
-                }
+                self.repeat_arrow = Some(key);
+                self.step(if key == Keycode::Left { -1 } else { 1 });
             }
             _ if repeat => return None,
-            Keycode::Down => self.open_inputs(),
+            Keycode::Down => self.open_quick(),
             Keycode::Up => return self.recent().map(|app| Action::Close(app.id.clone())),
             Keycode::Return | Keycode::KpEnter => return self.activate(),
-            _ if self.picker.is_none() => {
+            _ => {
                 self.style = Style::key(key)?;
                 self.focus(self.recents.selected, true);
                 self.opened = Instant::now();
             }
-            _ => {}
         }
         None
     }

@@ -410,32 +410,27 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Left** from the first app to open [Quick Settings](docs/switcher-quick.jpg), even
-when the switcher clock is off. Use **Left** and **Right** to adjust
-brightness and **Up** and **Down** to move between rows. Press **OK** on a mode or the sleep
-timer to [choose a value](docs/switcher-picture.jpg).
+Press **Down** from any app or an empty shelf to open [Quick Settings](docs/switcher-inputs.jpg).
+The shelf and clock fade out. Use **Up** and **Down** or the wheel to move through the
+[inputs](docs/switcher-rows.jpg), then into [brightness](docs/switcher-quick.jpg) and the other controls.
 
-Press **Down** once more from **Screen off** to open [Advanced](docs/switcher-advanced.jpg)
-without pressing OK. You can also click **Advanced** or press **Up** then **OK** from the
-first control. Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
+- Up to five inputs appear at once. Scroll for more. A colored dot beside each port shows its
+  connection status. Press **OK** or click an input to select it.
+- On an input, **Left** or **Right** returns to the shelf. On the brightness row, these keys adjust
+  the level. Press **OK** on picture mode, sound mode or sleep timer to [choose a value](docs/switcher-picture.jpg).
+- Press **Back** or click outside to close one layer at a time and return to the same app card.
+
+To open [Advanced](docs/switcher-advanced.jpg), press **Up** from the first input, then **OK**.
+You can also click **Advanced** or press **Down** from **Screen off** to open it directly.
+Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
 [Calibration](docs/switcher-calibration.jpg), TV, Menu and Information. Press **Right** or **OK**
 to enter a section. Press **OK** to edit, then **OK** to confirm or **Back** to cancel.
 Unsupported controls are dimmed. [Information](docs/switcher-info.jpg) shows resolution, refresh
 rate and HDR format. To open LG’s own settings, choose **Information → Open LG Settings**.
 
-Press **Down** on the shelf to open the [input list](docs/switcher-inputs.jpg) above the apps.
-Each entry shows the device icon and name, with a colored dot next to the port for connection status.
-
-- Browse with **Up** and **Down** or the wheel. The list scrolls if there are more than six inputs.
-- Press **OK** or click an input to select it.
-- To close just the list, press **Back**, **Left** or **Right**, or click outside it.
-  Focus returns to the same app card.
-
 In **Settings → General → App Switcher** on the TV or a paired device, choose **Animation** to
-set how recent apps move: **tvOS** (default), **Wings** or **Cover Flow**.
-
-Turn on **Show time and date** to show the clock on the right and enable the clickable
-[‹ Settings shortcut](docs/switcher-edge.jpg) on the left. This doesn’t change the Home clock.
+set how recent apps move: **tvOS** (default), **Wings** or **Cover Flow**. Turn on **Show time and date**
+to add a clock on the right. Apps stay centered in the remaining space. This doesn’t change the Home clock.
 
 To try the animations without changing your default, press **Red**, **Green** or **Yellow**
 (or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.

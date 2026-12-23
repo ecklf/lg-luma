@@ -4,6 +4,7 @@ use crate::{
     platform::quick::Control,
     switcher::{
         Action,
+        navigation::Picker,
         quick::{Focus, Menu, OPTIONS, ROWS},
     },
 };
@@ -16,42 +17,13 @@ const INK: Color = [0.055, 0.065, 0.08, 1.];
 const BRIGHT: Color = [0.96, 0.97, 0.985, 1.];
 const SOFT: Color = [1., 1., 1., 0.095];
 const PAD: f32 = 22.;
-const PANEL: Rect = Rect::new(60., 257., 514., 566.);
+// Grow the input group upward so an inventory reply never moves a setting
+// underneath the pointer. Even five sources leave room for the notice below.
+const CONTROLS: Rect = Rect::new(60., 390., 514., 566.);
 
 impl Dock<'_> {
-    pub(super) fn entry(&self) -> Option<Rect> {
-        // The shortcut and its hit target share the clock's visibility setting.
-        (self.settings.clock && self.picker.is_none() && self.dismissal.is_none())
-            .then(|| Rect::new(24., self.shelf_mid() - 54., 250., 108.))
-    }
-
-    pub(super) fn paint_entry(&self, scene: &mut Scene, assets: &Assets) {
-        let Some(hit) = self.entry() else { return };
-        if self.recents.selected != 0 && !self.menu.hovered {
-            return;
-        }
-        let y = hit.center().1;
-        let label_x = 83.;
-        let width = hit.x + hit.w - label_x - 17.;
-        let (label, style) = assets.fit_line(
-            self.prefs.language.t("settings"),
-            TextStyle::new(31.).weight(550).tracking(-0.027),
-            width,
-            19.,
-        );
-        let tint = if self.menu.hovered {
-            let hover = Rect::new(28., y - 34., 72. + assets.width(&label, style), 68.);
-            paint::button(&mut scene.draw, hover, 34., true, SOFT)
-        } else {
-            paint::dim(WHITE, 0.96)
-        };
-        scene.draw.push(icon(
-            assets,
-            "chevron-left",
-            Rect::new(39.5, y - 20.5, 41., 41.),
-            tint,
-        ));
-        scene.draw.push(line(label, style, label_x, y, width, tint));
+    pub(super) fn input_panel(&self, picker: &Picker) -> Rect {
+        Layout::new(1., false).inputs(picker)
     }
 
     pub(in crate::switcher) fn pointer(
@@ -60,29 +32,17 @@ impl Dock<'_> {
         y: f32,
         click: bool,
     ) -> (bool, Option<Action>) {
-        if self.quick_open() && self.menu.panel.is_some() {
-            return self.advanced_pointer(x, y, click);
-        }
-        if self.quick_open() {
-            return self.quick_pointer(x, y, click);
-        }
-        let entry = self.entry().is_some_and(|r| r.contains(x, y));
-        let hover_changed = self.menu.hovered != entry;
-        self.menu.hovered = entry;
-        if entry {
-            if click {
-                self.open_quick();
-            }
-            return (click || hover_changed, None);
-        }
         if let Some(i) = self.hit(x, y) {
             let changed = self.focus(i, false);
-            return (
-                click || changed || hover_changed,
-                if click { self.activate() } else { None },
-            );
+            return (click || changed, if click { self.activate() } else { None });
         }
-        (hover_changed || (click && self.dismiss_outside(x, y)), None)
+        if self.picker.is_none() {
+            (false, None)
+        } else if self.menu.panel.is_some() {
+            self.advanced_pointer(x, y, click)
+        } else {
+            self.quick_pointer(x, y, click)
+        }
     }
 }
 
@@ -93,12 +53,25 @@ struct Layout(Rect);
 
 impl Layout {
     fn new(progress: f32, rtl: bool) -> Self {
-        let mut r = PANEL;
+        let mut r = CONTROLS;
         r.x -= (1. - progress) * 94.;
         if rtl {
             r.mirror();
         }
         Self(r)
+    }
+
+    fn frame(self, picker: &Picker) -> Rect {
+        let mut r = self.0;
+        let extra = picker.height() + 18.;
+        r.y -= extra;
+        r.h += extra;
+        r
+    }
+
+    fn inputs(self, picker: &Picker) -> Rect {
+        let r = self.frame(picker).inset(PAD);
+        Rect::new(r.x, r.y, r.w, picker.height())
     }
 
     fn row(self, focus: Focus) -> Rect {
@@ -110,7 +83,7 @@ impl Layout {
             Focus::Value(Control::Sleep) => (298., 76.),
             Focus::ScreenOff => (392., 74.),
             Focus::Advanced => (478., 66.),
-            Focus::Value(_) => unreachable!("advanced control outside quick rows"),
+            Focus::Inputs | Focus::Value(_) => unreachable!("not a fixed quick control"),
         };
         Rect::new(p.x + PAD, p.y + top, p.w - PAD * 2., height)
     }
@@ -175,7 +148,7 @@ impl Dock<'_> {
             }
             return (click && !panel.contains(x, y) && self.back(), None);
         }
-        if !layout.0.contains(x, y) {
+        if !layout.frame(self.picker.as_ref().unwrap()).contains(x, y) {
             return (click && self.back(), None);
         }
         let Some(row) = ROWS
