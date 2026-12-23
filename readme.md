@@ -410,7 +410,7 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Left** from the first app or click the [chevron beside the shelf](docs/switcher-edge.jpg)
+Press **Left** from the first app or click [Settings at the far left](docs/switcher-edge.jpg)
 to open [Quick Settings](docs/switcher-quick.jpg). Use **Left** and **Right** to adjust
 brightness and **Up** and **Down** to move between rows. Press **OK** on a mode or the sleep
 timer to [choose a value](docs/switcher-picture.jpg).

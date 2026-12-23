@@ -823,7 +823,7 @@ See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters 
 The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
 sits 50 px above the bottom edge. The shelf and input list stay centered on screen. Equal side
-margins leave room for the left chevron and widen when the optional clock is enabled.
+margins leave room for the Settings shortcut and widen when the optional clock is enabled.
 Longer shelves scroll to keep the focused card visible. A transparent gradient behind the shelf
 does not sample the app underneath.
 
@@ -843,9 +843,9 @@ preserve both choices.
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
-Press **Left** from the first app or click the chevron beside the stack to open Quick Settings,
-even when no apps are available. The chevron sits just outside the projected left edge of the
-stack. It appears on the first app or when the pointer hovers over its target.
+Press **Left** from the first app or click **Settings** at the far left to open Quick Settings,
+even when no apps are available. The chevron and localized single-line label share a fixed
+pointer target. They appear on the first app or when the pointer hovers over that target.
 The shelf and clock fade away while this panel is open. Only **Down** on the shelf requests
 input inventory. Quick Settings starts on brightness or the first available adjustment. If
 none are available, it focuses Advanced rather than Screen off. **Left** and **Right** adjust

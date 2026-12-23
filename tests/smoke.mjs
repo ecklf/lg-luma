@@ -358,14 +358,11 @@ try {
     const alpha = (y) => fade[(y - 770) * 4 + 3];
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
-    if (!env.PROBE_INPUTS) {
-      assert.ok(!hasInk(await area(32, 902, 274, 94)), 'No separate Settings icon or label');
-      assert.equal(
-        hasInk(await area(348, 925, 42, 48)),
-        !Number(env.PROBE_FOCUS),
-        'Left cue only on first app',
-      );
-    }
+    const showSettings = !env.PROBE_INPUTS && !Number(env.PROBE_FOCUS);
+    assert.equal(hasInk(await area(49, 930, 22, 38)), showSettings, 'Far-left chevron');
+    assert.equal(hasInk(await area(84, 930, 118, 38)), showSettings, 'Settings label');
+    assert.ok(!hasInk(await area(42, 972, 215, 36)), 'No Settings subtitle');
+    assert.ok(!hasInk(await area(348, 925, 42, 48)), 'No second chevron beside the app');
     const cards = await area(310, 860, 1300, 180);
     // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
     const picker = await area(730, 614, 460, 230);

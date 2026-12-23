@@ -38,7 +38,7 @@ preference. Before rolling back to a build without overlay support, set the shor
 
 ## Quick Settings
 
-Press **Left** from the first app or click the [chevron beside the shelf](switcher-edge.jpg)
+Press **Left** from the first app or click [Settings at the far left](switcher-edge.jpg)
 to open [Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
 [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
 replacement for LG Settings or remap the Settings button.
@@ -96,8 +96,8 @@ unavailable for the current source.
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check the single chevron beside the first app. It should disappear on other apps unless
-   the pointer is over it. Press Down. The input list should open centered above the shelf.
+4. Check the chevron and Settings label at the far left. They should disappear on other apps
+   unless the pointer is over the shortcut. Press Down to open the input list above the shelf.
    Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
    USB devices and connection dot colors. With more than six inputs, check that the list scrolls
    to reveal the last entry. Test OK and pointer selection, including the last input.

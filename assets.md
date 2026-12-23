@@ -9,7 +9,7 @@
   (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` is a detail crop of the input panel
   above the app shelf. `docs/switcher-animations.jpg` compares the three app animation styles.
   `docs/switcher-edge.jpg`, `docs/switcher-quick.jpg` and `docs/switcher-picture.jpg` show the
-  shelf chevron, Quick Settings and picture modes over the same sample photo.
+  far-left Settings shortcut, Quick Settings and picture modes over the same sample photo.
   `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg`, `docs/switcher-sound.jpg`,
   `docs/switcher-info.jpg` and `docs/switcher-calibration.jpg` show the native advanced panel
   using desktop sample values. The panels take inspiration from

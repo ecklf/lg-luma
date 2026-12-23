@@ -56,45 +56,54 @@ fn quick_entry_preserves_shelf_geometry_and_never_intercepts_app_or_input_clicks
 }
 
 #[test]
-fn lone_chevron_follows_the_stack_and_hover_keeps_the_same_target() {
+fn settings_and_chevron_share_a_fixed_far_left_target_in_every_language() {
+    use crate::i18n::Language;
     let assets = assets();
-    for style in Style::ALL {
+    for language in Language::ALL {
         let prefs = Preferences {
-            switcher_style: style,
-            switcher_clock: true,
+            language,
             reduced_motion: true,
             ..Default::default()
         };
-        let mut d = dock(&prefs, 5);
-        let cue = |d: &Dock<'_>| {
+        let mut d = dock(&prefs, 12);
+        let entry = d.entry().unwrap();
+        let check = |d: &Dock<'_>, visible: bool| {
             let draws = d.scene(&assets, "8:41 PM", "Wed, Oct 21");
-            let left = d.entry().unwrap();
-            assert!(
-                !draws
-                    .iter()
-                    .any(|cmd| matches!(cmd, Draw::Text(_,r,..) if r.x < left.x + left.w))
-            );
-            draws.iter().find_map(|cmd| match cmd {
+            let chevron = draws.iter().find_map(|cmd| match cmd {
                 Draw::TintedImage(path, r, ..) if path.ends_with("/chevron-left.lvec") => {
                     Some(r.center())
                 }
                 _ => None,
-            })
+            });
+            assert_eq!(chevron, visible.then_some((60., MID)));
+            let labels: Vec<_> = draws
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    Draw::Text(text, r, style, ..) if r.x < d.strip().x => Some((text, r, style)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(labels.len(), usize::from(visible));
+            if let Some(&(text, r, style)) = labels.first() {
+                assert_eq!(text, language.t("settings"));
+                assert_eq!(r.x, 83.);
+                assert!((r.center().1 - MID).abs() < 0.001);
+                assert!(assets.width(text, *style) <= r.w);
+                assert!(entry.contains(r.x + r.w, MID));
+            }
         };
-        let first = d.covers().last().unwrap().rect;
-        let entry = d.entry().unwrap();
-        assert_eq!(cue(&d), Some(entry.center()));
-        assert!((first.x - entry.center().0 - 62.).abs() < 0.001);
-        d.focus(2, true);
+        check(&d, true);
+        d.settings.clock = true;
+        d.focus(5, true);
         d.animate(1.);
-        assert_eq!(cue(&d), None);
-        let (x, y) = d.entry().unwrap().center();
-        assert!(d.pointer(x, y, false).0);
-        assert_eq!(cue(&d), Some((x, y)));
-        assert!(d.pointer(x, y, true).1.is_none());
+        check(&d, false);
+        assert_eq!(entry.center(), d.entry().unwrap().center());
+        assert!(d.pointer(60., MID, false).0);
+        check(&d, true);
+        assert!(d.pointer(100., MID, true).1.is_none());
         assert!(d.quick_open());
         assert!(d.back());
-        assert_eq!(d.recents.selected, 2);
+        assert_eq!(d.recents.selected, 5);
     }
 }
 

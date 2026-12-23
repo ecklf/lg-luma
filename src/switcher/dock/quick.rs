@@ -20,20 +20,10 @@ const PANEL: Rect = Rect::new(60., 257., 514., 566.);
 
 impl Dock<'_> {
     pub(super) fn entry(&self) -> Option<Rect> {
-        if self.picker.is_some() || self.dismissal.is_some() {
-            return None;
-        }
-        // Follow the projected stack, not the focused card. Hover changes focus
-        // without moving the stack or the chevron's hit target.
-        let strip = self.strip();
-        let left = if self.apps.is_empty() {
-            strip.x + super::GUTTER
-        } else {
-            let pos = self.recents.position;
-            let anchor = self.style.anchor(strip, pos, (self.apps.len() - 1) as f32);
-            (anchor - self.style.extent(pos)).max(strip.x)
-        };
-        Some(Rect::new(left - 116., self.shelf_mid() - 54., 108., 108.))
+        // Keep the target at the physical left edge, independent of the clock,
+        // app count, animation style and language.
+        (self.picker.is_none() && self.dismissal.is_none())
+            .then(|| Rect::new(24., self.shelf_mid() - 54., super::STRIP_MARGIN - 24., 108.))
     }
 
     pub(super) fn paint_entry(&self, scene: &mut Scene, assets: &Assets) {
@@ -41,14 +31,28 @@ impl Dock<'_> {
         if self.recents.selected != 0 && !self.menu.hovered {
             return;
         }
+        let y = hit.center().1;
+        let label_x = 83.;
+        let width = hit.x + hit.w - label_x - 17.;
+        let (label, style) = assets.fit_line(
+            self.prefs.language.t("settings"),
+            TextStyle::new(31.).weight(550).tracking(-0.027),
+            width,
+            19.,
+        );
         let tint = if self.menu.hovered {
-            paint::button(&mut scene.draw, hit.inset(16.), 38., true, SOFT)
+            let hover = Rect::new(28., y - 34., 72. + assets.width(&label, style), 68.);
+            paint::button(&mut scene.draw, hover, 34., true, SOFT)
         } else {
-            paint::dim(WHITE, 0.88)
+            paint::dim(WHITE, 0.96)
         };
-        scene
-            .draw
-            .push(icon(assets, "chevron-left", hit.inset(24.), tint));
+        scene.draw.push(icon(
+            assets,
+            "chevron-left",
+            Rect::new(39.5, y - 20.5, 41., 41.),
+            tint,
+        ));
+        scene.draw.push(line(label, style, label_x, y, width, tint));
     }
 
     pub(in crate::switcher) fn pointer(
