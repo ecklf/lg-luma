@@ -307,6 +307,8 @@ pub fn run(
     };
     let mut history_loaded = false;
     let started = Instant::now();
+    let vsync = window.subsystem().gl_get_swap_interval() != sdl2::video::SwapInterval::Immediate;
+    let mut frame_started = started;
     let mut last_input = started;
     let mut dirty = true;
     let mut pending = false;
@@ -392,6 +394,7 @@ pub fn run(
         }
         dirty |= assets.artwork.poll(|a| renderer.prepare_app_image(a));
         if dirty {
+            frame_started = Instant::now();
             let (w, h) = window.drawable_size();
             let duration = if dock.dismissal.is_none() {
                 dock.style.duration()
@@ -427,7 +430,14 @@ pub fn run(
             window.gl_swap_window();
             dirty = t < 1. || dock.reveal < 1. || switching;
         }
-        let Some(event) = sdl_events::wait(pump, if dirty { 8 } else { 40 }, TV) else {
+        // As in Luma's main loop, VSync paces the animation: waiting for events on top of
+        // presenting made each frame render time + 8 ms and missed the refresh.
+        let timeout = if dirty {
+            crate::animation_wait(vsync, frame_started.elapsed())
+        } else {
+            40
+        };
+        let Some(event) = sdl_events::wait(pump, timeout, TV) else {
             continue;
         };
         let mut action = None;
