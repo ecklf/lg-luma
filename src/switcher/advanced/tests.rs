@@ -1,5 +1,5 @@
 use super::*;
-use crate::{i18n::Language, model::demo_inventory, switcher::quick::Focus};
+use crate::{i18n::Language, switcher::quick::Focus};
 use Keycode as K;
 
 fn open(prefs: &Preferences) -> Dock<'_> {
@@ -9,7 +9,6 @@ fn open(prefs: &Preferences) -> Dock<'_> {
         .map(|e| e.app)
         .collect()));
     d.key(K::Left, false);
-    d.set_inputs(Ok(demo_inventory().inputs));
     d.key(K::Up, false);
     assert_eq!(d.menu.focus, Focus::Advanced);
     assert!(d.key(K::Return, false).is_none());

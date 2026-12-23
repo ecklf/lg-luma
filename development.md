@@ -822,8 +822,8 @@ Single Back navigates or dismisses the active overlay. The launcher has no local
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
 The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
-sits 50 px above the bottom edge. The shelf centers between the left Settings column and the
-right margin. With the clock enabled, the two columns match and the shelf centers on screen.
+sits 50 px above the bottom edge. The shelf and input list stay centered on screen. Equal side
+margins leave room for the Quick Settings symbol and widen when the optional clock is enabled.
 Longer shelves scroll to keep the focused card visible. A transparent gradient behind the shelf
 does not sample the app underneath.
 
@@ -843,15 +843,15 @@ preserve both choices.
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
-Settings and the localized Picture and Sound subtitle mirror the clock and date typography.
-Press **Left** from the first app or click the fixed Settings area to open Quick Settings,
-even when no apps are available. The shelf and
-clock fade away while this panel is open. **Up** and **Down** or the wheel change rows.
-**Left** and **Right** browse input tiles or adjust brightness. **OK** or the trailing chevron
-opens a choice list. Highlighting a mode or timer does not apply it until **OK** or a click.
-**Back** or an outside click dismisses one layer. Select **Advanced** below Screen off, or
-press **Up** from the input tiles to jump to that row. Only **Information → Open LG Settings**
-launches LG’s app.
+Press **Left** from the first app or click the two-toggle icon at the far left to open Quick
+Settings, even when no apps are available. The chevron hints at Left only on the first app.
+The shelf and clock fade away while this panel is open. Only **Down** on the shelf requests
+input inventory. Quick Settings starts on brightness or the first available adjustment. If
+none are available, it focuses Advanced rather than Screen off. **Left** and **Right** adjust
+brightness. **Up** and **Down** or the wheel change rows. Highlighting a mode or timer does
+not apply it until **OK** or a click. **Back** or an outside click dismisses one layer.
+Select **Advanced** below Screen off, or press **Up** from the first control to jump to it.
+Only **Information → Open LG Settings** launches LG’s app.
 
 `src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
 Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
@@ -928,7 +928,7 @@ default, or an input with `PROBE_INPUTS=1`. With the input list open, `PROBE_APP
 also set the zero-based index of the app that stays selected underneath. The desktop smoke
 test uses `PROBE_SCREENSHOT` to capture the shelf, list and Quick Settings. `PROBE_QUICK=1`
 opens the panel with offline sample data. Set `PROBE_FOCUS` to the number of Down presses from
-the input tiles and add `PROBE_CHOICES=1` to press OK on the selected row. `PROBE_ADVANCED=0`
+brightness and add `PROBE_CHOICES=1` to press OK on the selected row. `PROBE_ADVANCED=0`
 through `9` selects an advanced section. There, `PROBE_FOCUS` is the zero-based detail row and
 `PROBE_CHOICES=1` opens its editor. Use `PROBE_HDR=dolbyvision` or `PROBE_HDR=hdr10+` to
 preview different desktop signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).

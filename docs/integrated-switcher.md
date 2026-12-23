@@ -21,8 +21,8 @@ the list and return to the same app card, press **Back**, **Left** or **Right**,
 the list. The desktop previews use [sample imagery](../assets.md) behind the native overlay.
 
 In [Settings → General → App Switcher](switcher-settings.png), turn on **Show time and date** to
-add a clock that stays on the right while you browse inputs. The Settings label stays at the
-far left. The clock is off by default, leaving more room for apps on the right.
+add a clock that stays on the right while you browse inputs. The shelf stays centered with
+or without the clock. The clock is off by default, leaving more room for apps.
 Choose **Animation** to [compare tvOS, Wings and Cover Flow](switcher-animations.jpg), shown from
 top to bottom.
 
@@ -38,25 +38,25 @@ preference. Before rolling back to a build without overlay support, set the shor
 
 ## Quick Settings
 
-Press **Left** from the first app or click [Settings at the far left](switcher-edge.jpg) to open
-[Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
+Press **Left** from the first app or click the [two-toggle icon](switcher-edge.jpg) at the far
+left to open [Quick Settings](switcher-quick.jpg). The controls are rendered in Rust, inspired by
 [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not install a
 replacement for LG Settings or remap the Settings button.
 
-Use Up and Down to choose a row. Left and Right move between inputs or change brightness.
+Use Up and Down to choose a row. Left and Right adjust brightness.
 On picture mode, sound mode or sleep timer, press OK to [see choices](switcher-picture.jpg),
 then OK to apply one. Back or an outside click closes just the top layer. Screen off is a
 separate action, not power off.
 
 ## Advanced Settings
 
-Select **Advanced** at the bottom of Quick Settings. From the input tiles you can also press
+Select **Advanced** at the bottom of Quick Settings. From the first control you can also press
 **Up** to reach it in one step, then **OK**. The native [advanced panel](switcher-advanced.jpg)
-opens with Picture selected. Browse the categories
-with Up and Down or the wheel, then use Right or OK to enter the controls. Press OK on a row
-to open its editor. Use Left and Right for a slider or Up and Down for a list. Confirm with
-OK or press Back to discard the edit. With the pointer, click the slider and then Confirm,
-or select a value from a list. Dimmed controls are unavailable for the current source.
+opens with Picture selected. Browse categories with Up and Down or the wheel, then use Right
+or OK to enter the controls. Press OK on a row to open its editor. Use Left and Right for a
+slider or Up and Down for a list. Confirm with OK or press Back to discard the edit. With the
+pointer, click the slider and then Confirm, or select a value from a list. Dimmed controls are
+unavailable for the current source.
 
 - **Picture**, **Tone & color** and **Motion** include HDR tone mapping, gamma and TruMotion.
 - **[Sound](switcher-sound.jpg)** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
@@ -94,8 +94,8 @@ or select a value from a list. Dimmed controls are unavailable for the current s
    `Luma switcher: foreground launch`. The dock should remain over the current
    page after release. Tap Back to return to the same selection.
 
-4. Check the Settings label and left chevron with the first recent app focused. Move to
-   another app and press Down. The vertical list should open centered above the visible shelf.
+4. Check the two-toggle icon and left chevron on the first app. The chevron should hide on
+   other apps. Press Down. The vertical list should open centered above the visible shelf.
    Browse with Up, Down and the wheel. Verify saved visibility, device icons, custom names, ports,
    USB devices and connection dot colors. With more than six inputs, check that the list scrolls
    to reveal the last entry. Test OK and pointer selection, including the last input.
@@ -107,7 +107,7 @@ or select a value from a list. Dimmed controls are unavailable for the current s
 6. The time and date are hidden by default. Enable **Settings → General → App Switcher →
    Show time and date** and check that the clock stays on the right as you open, scroll and
    dismiss the list. Turn it off from a paired device and reopen the switcher to verify that
-   the app cards regain the space on the right.
+   the shelf remains centered and long app lists regain space.
 
 7. In **Settings → General → App Switcher → Animation**, choose Wings on the TV and then
    Cover Flow from a paired device. Reopen the switcher after each change. On the app shelf,
@@ -120,7 +120,7 @@ or select a value from a list. Dimmed controls are unavailable for the current s
    Press Left again for Quick Settings. Test Left and Down after removing the last app. Leave the switcher
    idle for 20 seconds to test dismissal.
 
-8. Open Quick Settings over a test input. Verify the connected devices and current values
+8. Open Quick Settings over a test input. Verify the brightness, modes and timer
    against LG Settings. Check that holding Left to open does not change brightness.
    Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
    the picture mode, canceling the timer and waking after Screen off. Check that a denied read
@@ -160,7 +160,7 @@ LUMA_SWITCHER=1 PROBE_INPUTS=1 PROBE_FOCUS=1 PROBE_APP_FOCUS=2 pnpm dev
 To preview Quick Settings with the picture mode list open (simulated TV values):
 
 ```sh
-LUMA_SWITCHER=1 PROBE_QUICK=1 PROBE_FOCUS=2 PROBE_CHOICES=1 pnpm dev
+LUMA_SWITCHER=1 PROBE_QUICK=1 PROBE_FOCUS=1 PROBE_CHOICES=1 pnpm dev
 ```
 
 For the native advanced panel use `PROBE_ADVANCED` with the zero-based category, optionally

@@ -291,6 +291,23 @@ pub fn run(
     let preview_quick = advanced.is_some() || !TV && std::env::var_os("PROBE_QUICK").is_some();
     let app_focus = if preview_quick {
         dock.open_quick();
+        if let Some(page) = advanced {
+            dock.key(Keycode::Up, false);
+            dock.key(Keycode::Return, false);
+            dock.menu.switch_page(page);
+            if let Some(i) = preview_focus {
+                dock.menu.detail(i);
+            }
+        } else {
+            for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
+                dock.key(Keycode::Down, false);
+            }
+        }
+        if std::env::var_os("PROBE_CHOICES").is_some()
+            && (advanced.is_none() || preview_focus.is_some())
+        {
+            dock.key(Keycode::Return, false);
+        }
         None
     } else if preview_inputs {
         dock.open_inputs();
@@ -316,25 +333,7 @@ pub fn run(
             dirty = true;
         }
         if dock.poll_inputs() {
-            if let Some(page) = advanced {
-                // Follow the same bottom-row action as a pointer or remote.
-                dock.menu.focus = quick::Focus::Advanced;
-                dock.quick_activate();
-                dock.menu.switch_page(page);
-                if let Some(i) = preview_focus {
-                    dock.menu.detail(i);
-                    if std::env::var_os("PROBE_CHOICES").is_some() {
-                        dock.key(Keycode::Return, false);
-                    }
-                }
-            } else if preview_quick {
-                for _ in 0..preview_focus.unwrap_or(0).min(quick::ROWS.len()) {
-                    dock.key(Keycode::Down, false);
-                }
-                if std::env::var_os("PROBE_CHOICES").is_some() {
-                    dock.key(Keycode::Return, false);
-                }
-            } else if preview_inputs && let Some(index) = preview_focus {
+            if preview_inputs && let Some(index) = preview_focus {
                 dock.focus(index, true);
             }
             dirty = true;

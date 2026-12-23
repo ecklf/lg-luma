@@ -1,8 +1,7 @@
-//! Per-opening TV controls. The existing picker owns input discovery and selection.
+//! Per-opening TV controls. Only the separate Down picker discovers inputs.
 use super::{
     Action, Dock, Keycode, TV,
     advanced::{Panel, Section},
-    navigation::Picker,
 };
 use crate::platform::{
     quick::{Command, Control, Snapshot},
@@ -12,17 +11,20 @@ use std::{sync::mpsc, thread};
 
 type Reply = (Snapshot, Option<Status>);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Focus {
-    #[default]
-    Inputs,
     Value(Control),
     ScreenOff,
     Advanced,
 }
 
-pub(super) const ROWS: [Focus; 7] = [
-    Focus::Inputs,
+impl Default for Focus {
+    fn default() -> Self {
+        ROWS[0]
+    }
+}
+
+pub(super) const ROWS: [Focus; 6] = [
     Focus::Value(Control::Brightness),
     Focus::Value(Control::Picture),
     Focus::Value(Control::Sound),
@@ -30,7 +32,6 @@ pub(super) const ROWS: [Focus; 7] = [
     Focus::ScreenOff,
     Focus::Advanced,
 ];
-pub(super) const TILES: usize = 2;
 pub(super) const OPTIONS: usize = 7;
 
 #[derive(Default)]
@@ -59,7 +60,7 @@ impl Menu {
     }
 
     pub fn open(&mut self) {
-        self.focus = Focus::Inputs;
+        self.focus = Focus::default();
         self.choice = None;
         self.failed = false;
         self.brightness = None;
@@ -137,6 +138,10 @@ impl Menu {
                         {
                             panel.row = None;
                         }
+                    } else if !self.enabled(self.focus) {
+                        // If the TV cannot adjust brightness, start at the next
+                        // supported setting, never on Screen off.
+                        self.focus = self.first_adjustment().unwrap_or(Focus::Advanced);
                     }
                     if let Some(index) = self.brightness.take() {
                         self.apply(Control::Brightness, index);
@@ -152,9 +157,13 @@ impl Menu {
         true
     }
 
-    pub fn enabled(&self, row: Focus, picker: &Picker) -> bool {
+    fn first_adjustment(&self) -> Option<Focus> {
+        ROWS.into_iter()
+            .find(|&row| matches!(row, Focus::Value(_)) && self.enabled(row))
+    }
+
+    pub fn enabled(&self, row: Focus) -> bool {
         match row {
-            Focus::Inputs => !picker.inputs.is_empty(),
             Focus::Value(c) => self.values.choices(c).len() > 1,
             _ => true,
         }
@@ -176,7 +185,7 @@ impl Menu {
         self.first = self.first.clamp((index + 1).saturating_sub(OPTIONS), index);
     }
 
-    pub fn step(&mut self, by: isize, picker: &Picker) {
+    pub fn step(&mut self, by: isize) {
         if let Some(index) = self.choice {
             self.select(index.saturating_add_signed(by));
         } else {
@@ -190,7 +199,7 @@ impl Menu {
                 if self.loading() && matches!(ROWS[i], Focus::Value(_)) {
                     break;
                 }
-                if self.enabled(ROWS[i], picker) {
+                if self.enabled(ROWS[i]) {
                     self.focus = ROWS[i];
                     self.failed = false;
                     break;
@@ -242,15 +251,6 @@ impl Dock<'_> {
         self.picker.as_ref().is_some_and(|p| p.quick)
     }
 
-    pub(super) fn open_quick(&mut self) {
-        if self.picker.is_some() {
-            return;
-        }
-        self.open_inputs();
-        self.picker.as_mut().unwrap().quick = true;
-        self.menu.open();
-    }
-
     pub(super) fn back(&mut self) -> bool {
         if self.quick_open() && self.menu.panel.is_some() {
             self.launch_status = None;
@@ -270,7 +270,6 @@ impl Dock<'_> {
                 self.menu.show(Some(Section::Picture));
                 None
             }
-            Focus::Inputs => self.activate(),
             Focus::ScreenOff => Some(Action::Tv(Command::ScreenOff)),
             Focus::Value(Control::Brightness) => None,
             Focus::Value(c) => {
@@ -288,8 +287,13 @@ impl Dock<'_> {
     pub(super) fn quick_key(&mut self, key: Keycode, repeat: bool) -> Option<Action> {
         use Keycode as K;
         match key {
-            // A fresh Up from the inputs remains a shortcut to the last row.
-            K::Up if !repeat && self.menu.focus == Focus::Inputs => {
+            // A fresh Up from the first control jumps to Advanced, even while loading.
+            K::Up
+                if !repeat
+                    && self.menu.choice.is_none()
+                    && (self.menu.focus == ROWS[0]
+                        || Some(self.menu.focus) == self.menu.first_adjustment()) =>
+            {
                 self.launch_status = None;
                 self.menu.failed = false;
                 self.menu.focus = Focus::Advanced;
@@ -309,10 +313,6 @@ impl Dock<'_> {
                     }
                 } else {
                     match self.menu.focus {
-                        Focus::Inputs => {
-                            let p = self.picker.as_ref()?;
-                            self.focus(p.selected.saturating_add_signed(delta), true);
-                        }
                         Focus::Value(Control::Brightness) => {
                             let c = Control::Brightness;
                             let index = self.menu.index(c)?;
@@ -341,6 +341,27 @@ impl Dock<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unavailable_brightness_skips_to_a_supported_control_or_advanced_not_screen_off() {
+        let mut menu = Menu::default();
+        for (controls, expected) in [
+            (vec![Control::Picture], Focus::Value(Control::Picture)),
+            (vec![], Focus::Advanced),
+        ] {
+            menu.open();
+            menu.values = Snapshot::default();
+            let (tx, rx) = mpsc::channel();
+            menu.pending = Some(rx);
+            menu.step(1);
+            assert_eq!(menu.focus, Focus::Value(Control::Brightness));
+            tx.send(Ok((Snapshot::demo_controls(&controls), None)))
+                .unwrap();
+            assert!(menu.poll());
+            assert_eq!(menu.focus, expected);
+            assert_eq!(menu.values.value(Control::Brightness), None);
+        }
+    }
 
     #[test]
     fn brightness_coalesces_to_the_latest_value_and_rolls_back_on_denial() {

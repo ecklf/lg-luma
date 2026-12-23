@@ -410,13 +410,13 @@ The switcher opens on the first recent app. Browse with **Left** and **Right** o
 Press **OK** or click a card to open the app. On the app shelf, **Up** removes the selected app
 from history and **Back** closes the switcher.
 
-Press **Left** from the first app or click [Settings at the far left](docs/switcher-edge.jpg) to open
-[Quick Settings](docs/switcher-quick.jpg). Use **Up** and **Down** to move between rows.
-Use **Left** and **Right** to browse inputs or adjust brightness. Press **OK** on a mode or
-the sleep timer to [choose a value](docs/switcher-picture.jpg).
+Press **Left** from the first app or click the [two-toggle icon](docs/switcher-edge.jpg) at the
+far left to open [Quick Settings](docs/switcher-quick.jpg). Use **Left** and **Right** to adjust
+brightness and **Up** and **Down** to move between rows. Press **OK** on a mode or the sleep
+timer to [choose a value](docs/switcher-picture.jpg).
 
-Choose [Advanced](docs/switcher-advanced.jpg) at the bottom of Quick Settings. From the input
-tiles, press **Up** to jump straight to that row.
+Choose [Advanced](docs/switcher-advanced.jpg) at the bottom of Quick Settings. From the first
+control, press **Up** to jump straight to that row.
 Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
 [Calibration](docs/switcher-calibration.jpg), TV, Menu and Information. Press **Right** or **OK**
 to enter a section. Press **OK** to edit, then **OK** to confirm or **Back** to cancel.
@@ -434,8 +434,8 @@ Each entry shows the device icon and name, with a colored dot next to the port f
 In **Settings → General → App Switcher** on the TV or a paired device, choose **Animation** to
 set how recent apps move: **tvOS** (default), **Wings** or **Cover Flow**.
 
-Turn on **Show time and date** to place the clock and date opposite Settings. The app cards
-center between them. This doesn’t change the Home clock.
+Turn on **Show time and date** to place the clock and date on the right. The app shelf stays
+centered either way. This doesn’t change the Home clock.
 
 To try the animations without changing your default, press **Red**, **Green** or **Yellow**
 (or **1**, **2** or **3**) on the apps row. Reopening the switcher restores your saved choice.

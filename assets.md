@@ -14,8 +14,8 @@
   `docs/switcher-info.jpg` and `docs/switcher-calibration.jpg` show the native advanced panel
   using desktop sample values. The panels take inspiration from
   [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu).
-  `picture.svg`, `tone.svg`, `calibration.svg`, `frame-motion.svg` and `info.svg` in
-  `assets/ui-icons/` are original Luma artwork, MIT.
+  `quick-controls.svg`, `picture.svg`, `tone.svg`, `calibration.svg`, `frame-motion.svg`
+  and `info.svg` in `assets/ui-icons/` are original Luma artwork, MIT.
   Third-party artwork and trademarks belong to their respective owners.
   `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
 - Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.

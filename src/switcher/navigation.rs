@@ -1,6 +1,6 @@
 //! The input popover owns its selection and scroll window. The app row keeps
 //! its own focus and can finish an interrupted animation behind the picker.
-use super::quick::{Focus, Menu, TILES};
+use super::quick::Menu;
 use super::{Action, App, Input, Instant, Keycode, Preferences, Style, TV, mpsc, platform, thread};
 
 #[cfg(test)]
@@ -47,14 +47,16 @@ pub(super) struct Picker {
 
 impl Picker {
     fn select(&mut self, index: usize, scroll: bool) -> bool {
-        let visible = if self.quick { TILES } else { VISIBLE_INPUTS };
         let next = index.min(self.inputs.len().saturating_sub(1));
-        if self.selected == next || (!scroll && !(self.first..self.first + visible).contains(&next))
+        if self.selected == next
+            || (!scroll && !(self.first..self.first + VISIBLE_INPUTS).contains(&next))
         {
             return false;
         }
         self.selected = next;
-        self.first = self.first.clamp((next + 1).saturating_sub(visible), next);
+        self.first = self
+            .first
+            .clamp((next + 1).saturating_sub(VISIBLE_INPUTS), next);
         true
     }
 }
@@ -134,10 +136,7 @@ impl<'a> Dock<'a> {
 
     pub(super) fn set_inputs(&mut self, result: Result<Vec<Input>, String>) {
         let prefs = self.prefs;
-        let mut picker = Picker {
-            quick: self.quick_open(),
-            ..Picker::default()
-        };
+        let mut picker = Picker::default();
         match result {
             Ok(mut inputs) => {
                 inputs.retain(|input| prefs.input_visible(input));
@@ -156,10 +155,6 @@ impl<'a> Dock<'a> {
                 eprintln!("Inputs: {error}");
                 picker.status = prefs.language.t("switcherInputsUnavailable");
             }
-        }
-        if picker.quick && picker.inputs.is_empty() && self.menu.focus == Focus::Inputs {
-            // Do not land on Screen off when the input inventory is empty or denied.
-            self.menu.focus = Focus::Advanced;
         }
         self.picker = Some(picker);
     }
@@ -193,12 +188,12 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn step(&mut self, by: isize) {
-        if let Some(picker) = self.picker.as_ref().filter(|p| p.quick) {
+        if self.quick_open() {
             self.launch_status = None;
             if self.menu.panel.is_some() {
                 self.menu.advanced_step(by);
             } else {
-                self.menu.step(by, picker);
+                self.menu.step(by);
             }
             return;
         }
@@ -276,15 +271,30 @@ impl<'a> Dock<'a> {
         self.recents.target = self.recents.selected.min(self.apps.len().saturating_sub(2)) as f32;
     }
 
-    pub(super) fn open_inputs(&mut self) {
-        if self.picker.is_some() {
-            return;
-        }
+    // Both overlays share the shelf transition, but only Down needs inventory.
+    fn open_picker(&mut self, picker: Picker) {
         self.repeat_arrow = None;
         self.fading_picker = None;
         self.picker_transition = Some((Instant::now(), self.picker_progress));
         self.launch_status = None;
-        self.picker = Some(Picker {
+        self.picker = Some(picker);
+    }
+
+    pub(super) fn open_quick(&mut self) {
+        if self.picker.is_none() {
+            self.open_picker(Picker {
+                quick: true,
+                ..Picker::default()
+            });
+            self.menu.open();
+        }
+    }
+
+    pub(super) fn open_inputs(&mut self) {
+        if self.picker.is_some() {
+            return;
+        }
+        self.open_picker(Picker {
             status: self.prefs.language.t("findingInputs"),
             ..Picker::default()
         });
@@ -319,7 +329,8 @@ impl<'a> Dock<'a> {
             Err(mpsc::TryRecvError::Disconnected) => Err("Input worker disconnected".into()),
         };
         self.loading = None;
-        if self.picker.is_none() {
+        // A late reply from Down must not replace a newly opened quick panel.
+        if self.picker.is_none() || self.quick_open() {
             return false;
         }
         // A read begun before a close/reopen belongs to the previous list.

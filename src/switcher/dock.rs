@@ -22,15 +22,14 @@ const STATUS_SCALE: f32 = 1.10;
 const RING: f32 = 4.;
 // Keep the bottom of the focus ring 50px above the screen edge in every style.
 const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
-// Fixed side columns keep label length, pointer hover and app count out of card layout.
-const STRIP_MARGIN: f32 = 58.;
-const STRIP_START: f32 = 310.;
-const CLOCK_STRIP_END: f32 = 1920. - STRIP_START;
-const SIDE_INSET: f32 = 74.;
+// Match both margins so toggling the clock never shifts a short stack.
+const STRIP_MARGIN: f32 = 160.;
+const CLOCK_MARGIN: f32 = 310.;
+const CLOCK_INSET: f32 = 74.;
 // Leave room for the 22px shadow without forcing a five-card row to scroll.
 const GUTTER: f32 = 23.;
-const SIDE_SCALE: f32 = 1.13;
-const SIDE_WIDTH: f32 = 196. * SIDE_SCALE;
+const CLOCK_SCALE: f32 = 1.13;
+const CLOCK_WIDTH: f32 = 196. * CLOCK_SCALE;
 
 fn smoothstep(t: f32, start: f32, end: f32) -> f32 {
     let x = ((t - start) / (end - start)).clamp(0., 1.);
@@ -124,12 +123,12 @@ impl Dock<'_> {
     }
 
     fn strip(&self) -> Rect {
-        let right = if self.settings.clock {
-            CLOCK_STRIP_END
+        let margin = if self.settings.clock {
+            CLOCK_MARGIN
         } else {
-            1920. - STRIP_MARGIN
+            STRIP_MARGIN
         };
-        Rect::new(STRIP_START, 0., right - STRIP_START, 1080.)
+        Rect::new(margin, 0., 1920. - 2. * margin, 1080.)
     }
 
     fn covers(&self) -> Vec<Cover> {
@@ -300,15 +299,13 @@ impl Dock<'_> {
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
         let mut scene = Scene::new();
-        let quick = self.visible_picker().filter(|p| p.quick);
-        if quick.is_none() || self.picker_progress < 1. {
+        let quick = self.visible_picker().is_some_and(|p| p.quick);
+        if !quick || self.picker_progress < 1. {
             self.paint_shelf(&mut scene, assets, clock, date);
         }
-        if let Some(picker) = quick
-            && self.picker_progress > 0.
-        {
+        if quick && self.picker_progress > 0. {
             scene.fade(0, 1. - self.picker_progress, 1.);
-            self.paint_quick(&mut scene, assets, picker);
+            self.paint_quick(&mut scene, assets);
         }
         if self.reveal < 1. {
             scene.fade(0, self.reveal, 1.);
@@ -316,35 +313,23 @@ impl Dock<'_> {
         scene.draw
     }
 
-    fn paint_side(
-        &self,
-        scene: &mut Scene,
-        assets: &Assets,
-        values: [&str; 2],
-        right: bool,
-        opacity: f32,
-    ) {
-        let x = if right {
-            1920. - SIDE_INSET - SIDE_WIDTH
-        } else {
-            SIDE_INSET
-        };
-        for (value, dy, size, weight, alpha) in [
-            (values[0], -17., 38., 550, 0.99),
-            (values[1], 23., 24., 500, 0.80),
-        ] {
-            let mut style = TextStyle::new(size * SIDE_SCALE)
+    fn paint_clock(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
+        let x = 1920. - CLOCK_INSET - CLOCK_WIDTH;
+        for (value, dy, size, weight, alpha) in
+            [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
+        {
+            let style = TextStyle::new(size * CLOCK_SCALE)
                 .weight(weight)
-                .tracking(-0.025);
-            style.align_right = right;
-            let (label, style) = assets.fit_line(value, style, SIDE_WIDTH, 18.);
+                .tracking(-0.025)
+                .right();
+            let (label, style) = assets.fit_line(value, style, CLOCK_WIDTH, 18.);
             scene.draw.push(line(
                 label,
                 style,
                 x,
-                self.shelf_mid() + dy * SIDE_SCALE,
-                SIDE_WIDTH,
-                [1., 1., 1., alpha * opacity],
+                self.shelf_mid() + dy * CLOCK_SCALE,
+                CLOCK_WIDTH,
+                [1., 1., 1., alpha],
             ));
         }
     }
@@ -372,7 +357,7 @@ impl Dock<'_> {
             self.paint_inputs(scene, assets, picker);
         }
         if self.settings.clock {
-            self.paint_side(scene, assets, [clock, date], true, 1.);
+            self.paint_clock(scene, assets, clock, date);
         }
         if self.picker.is_none()
             && let Some(message) = self.launch_status

@@ -346,10 +346,10 @@ try {
       ]) {
         assert.equal((await area(x, y, 1, 1))[3], 0);
       }
-      assert.ok(!hasInk(await area(90, 140, 450, 50)), 'No quick panel heading');
-      assert.ok(hasInk(await area(94, 202, 195, 135)), 'Missing input shortcut');
-      assert.ok(hasInk(await area(251, 832, 132, 40)), 'Missing bottom Advanced action');
-      assert.ok(!hasInk(await area(125, 889, 380, 38)), 'No signal footer');
+      assert.ok(!hasInk(await area(90, 140, 450, 115)), 'No heading or input tiles');
+      assert.ok(hasInk(await area(142, 295, 190, 38)), 'Brightness at the top');
+      assert.ok(hasInk(await area(251, 749, 132, 40)), 'Missing bottom Advanced action');
+      assert.ok(!hasInk(await area(125, 806, 380, 38)), 'No signal footer');
       assert.equal(hasInk(await area(610, 370, 300, 385)), Boolean(env.PROBE_CHOICES));
       return;
     }
@@ -359,7 +359,13 @@ try {
     assert.equal(alpha(770), 0);
     assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
     if (!env.PROBE_INPUTS) {
-      assert.ok(hasInk(await area(74, 910, 222, 43)), 'Missing left Settings label');
+      assert.ok(hasInk(await area(86, 927, 44, 44)), 'Missing Quick Settings symbol');
+      assert.ok(!hasInk(await area(140, 902, 166, 94)), 'No Settings text on the shelf');
+      assert.equal(
+        hasInk(await area(52, 930, 18, 38)),
+        !Number(env.PROBE_FOCUS),
+        'Left cue only on first app',
+      );
     }
     const cards = await area(310, 860, 1300, 180);
     // The input list is centered over the clock-enabled shelf, 24px above its focus ring.
@@ -379,7 +385,8 @@ try {
   await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
   await switcher('advanced-info', { PROBE_ADVANCED: '9', PROBE_HDR: 'dolbyvision' });
   await switcher('quick', { PROBE_QUICK: '1' });
-  await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '2', PROBE_CHOICES: '1' });
+  await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
+  await switcher('apps-first', { PROBE_FOCUS: '0' });
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });
   assert.ok(!hasInk(recents.clock) && !hasInk(recents.date));
   const switcherPage = 'settings,right,down,down,down,down,enter';
@@ -396,7 +403,7 @@ try {
   assert.equal(clockSetting.preferences.switcher_clock, true);
   const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
   assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
-  assert.ok(!coverFlow.cards.equals(withClock.cards));
+  assert.deepEqual(coverFlow.cards, withClock.cards, 'The clock must not move a short app shelf');
   const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };
   const first = await switcher('inputs-first', { ...list, PROBE_FOCUS: '0' });
   const second = await switcher('inputs', { ...list, PROBE_FOCUS: '1' });

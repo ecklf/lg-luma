@@ -4,8 +4,7 @@ use crate::{
     platform::quick::Control,
     switcher::{
         Action,
-        navigation::Picker,
-        quick::{Focus, Menu, OPTIONS, ROWS, TILES},
+        quick::{Focus, Menu, OPTIONS, ROWS},
     },
 };
 
@@ -17,32 +16,36 @@ const INK: Color = [0.055, 0.065, 0.08, 1.];
 const BRIGHT: Color = [0.96, 0.97, 0.985, 1.];
 const SOFT: Color = [1., 1., 1., 0.095];
 const PAD: f32 = 22.;
-const PANEL: Rect = Rect::new(60., 174., 514., 732.);
+const PANEL: Rect = Rect::new(60., 257., 514., 566.);
 
 impl Dock<'_> {
+    fn entry_bounds(&self) -> Rect {
+        Rect::new(32., self.shelf_mid() - 56., super::STRIP_MARGIN - 32., 112.)
+    }
+
     pub(super) fn entry(&self) -> Option<Rect> {
-        (self.picker.is_none() && self.dismissal.is_none())
-            .then(|| Rect::new(26., self.shelf_mid() - 56., super::STRIP_START - 26., 112.))
+        (self.picker.is_none() && self.dismissal.is_none()).then(|| self.entry_bounds())
     }
 
     pub(super) fn paint_entry(&self, scene: &mut Scene, assets: &Assets) {
-        let lang = self.prefs.language;
-        let detail = format!("{} · {}", lang.t("advPicture"), lang.t("advSound"));
-        let opacity = if self.menu.hovered {
-            1.
-        } else if self.recents.selected == 0 {
-            0.94
+        let (x, y) = self.entry_bounds().center();
+        let first = self.recents.selected == 0 && self.picker.is_none();
+        let symbol = Rect::new(x - 12., y - 24., 48., 48.);
+        let tint = if self.menu.hovered {
+            paint::button(&mut scene.draw, symbol.inset(-14.), 38., true, SOFT)
         } else {
-            0.72
+            paint::dim(WHITE, if first { 0.94 } else { 0.65 })
         };
-        self.paint_side(scene, assets, [lang.t("settings"), &detail], false, opacity);
-        // The cue points to the physical Left key, including for RTL languages.
-        if self.recents.selected == 0 || self.menu.hovered {
+        scene
+            .draw
+            .push(icon(assets, "quick-controls", symbol, tint));
+        // Only hint at the physical Left key when it opens Quick Settings.
+        if first {
             scene.draw.push(icon(
                 assets,
                 "chevron-left",
-                Rect::new(26., self.shelf_mid() - 22., 44., 44.),
-                [1., 1., 1., opacity],
+                Rect::new(x - 54., y - 19., 38., 38.),
+                paint::dim(WHITE, 0.8),
             ));
         }
     }
@@ -97,51 +100,15 @@ impl Layout {
     fn row(self, focus: Focus) -> Rect {
         let p = self.0;
         let (top, height) = match focus {
-            Focus::Inputs => (PAD, 148.),
-            Focus::Value(Control::Brightness) => (188., 106.),
-            Focus::Value(Control::Picture) => (312., 76.),
-            Focus::Value(Control::Sound) => (388., 76.),
-            Focus::Value(Control::Sleep) => (464., 76.),
-            Focus::ScreenOff => (558., 74.),
-            Focus::Advanced => (644., 66.),
+            Focus::Value(Control::Brightness) => (PAD, 106.),
+            Focus::Value(Control::Picture) => (146., 76.),
+            Focus::Value(Control::Sound) => (222., 76.),
+            Focus::Value(Control::Sleep) => (298., 76.),
+            Focus::ScreenOff => (392., 74.),
+            Focus::Advanced => (478., 66.),
             Focus::Value(_) => unreachable!("advanced control outside quick rows"),
         };
         Rect::new(p.x + PAD, p.y + top, p.w - PAD * 2., height)
-    }
-
-    fn tiles(self, picker: &Picker) -> impl Iterator<Item = (usize, Rect)> {
-        let mut r = self.row(Focus::Inputs);
-        if picker.inputs.len() > TILES {
-            r.x += 28.;
-            r.w -= 56.;
-        }
-        if picker.inputs.len() > 1 {
-            r.w = (r.w - 14.) / 2.;
-        }
-        (picker.first..picker.inputs.len())
-            .take(TILES)
-            .enumerate()
-            .map(move |(i, index)| {
-                (
-                    index,
-                    Rect::new(r.x + i as f32 * (r.w + 14.), r.y, r.w, r.h),
-                )
-            })
-    }
-
-    fn arrows(self, picker: &Picker) -> impl Iterator<Item = (usize, Rect)> + use<> {
-        let r = self.row(Focus::Inputs);
-        let right = picker.first + TILES;
-        [
-            picker
-                .first
-                .checked_sub(1)
-                .map(|i| (i, Rect::new(r.x - 12., r.y, 40., r.h))),
-            (right < picker.inputs.len())
-                .then(|| (right, Rect::new(r.x + r.w - 28., r.y, 40., r.h))),
-        ]
-        .into_iter()
-        .flatten()
     }
 
     fn track(self) -> Rect {
@@ -163,7 +130,7 @@ impl Layout {
         };
         Rect::new(
             x,
-            (row.center().1 - height / 2.).min(self.0.y + self.0.h - height),
+            (row.center().1 - height / 2.).clamp(self.0.y, self.0.y + self.0.h - height),
             width,
             height,
         )
@@ -207,27 +174,13 @@ impl Dock<'_> {
         if !layout.0.contains(x, y) {
             return (click && self.back(), None);
         }
-        let picker = self.picker.as_ref().unwrap();
         let Some(row) = ROWS
             .into_iter()
-            .find(|row| layout.row(*row).contains(x, y) && self.menu.enabled(*row, picker))
+            .find(|row| layout.row(*row).contains(x, y) && self.menu.enabled(*row))
         else {
             return (false, None);
         };
-        let mut changed = row != self.menu.focus;
-        if row == Focus::Inputs {
-            if let Some((index, _)) = layout.arrows(picker).find(|(_, r)| r.contains(x, y)) {
-                if click {
-                    self.menu.focus = row;
-                    self.focus(index, true);
-                }
-                return (click, None);
-            }
-            let Some((index, _)) = layout.tiles(picker).find(|(_, r)| r.contains(x, y)) else {
-                return (false, None);
-            };
-            changed |= self.focus(index, false);
-        }
+        let changed = row != self.menu.focus;
         self.menu.focus = row;
         if changed || click {
             self.launch_status = None;

@@ -118,12 +118,7 @@ pub(super) fn display(lang: Language, c: Control, value: &str) -> String {
 }
 
 impl Dock<'_> {
-    pub(in crate::switcher::dock) fn paint_quick(
-        &self,
-        scene: &mut Scene,
-        assets: &Assets,
-        picker: &Picker,
-    ) {
+    pub(in crate::switcher::dock) fn paint_quick(&self, scene: &mut Scene, assets: &Assets) {
         if let Some(panel) = &self.menu.panel {
             self.paint_advanced(scene, assets, panel);
             return;
@@ -135,8 +130,7 @@ impl Dock<'_> {
         let mut pane = Scene::new();
         let draw = &mut pane.draw;
         panel(draw, p, 42.);
-        self.paint_tiles(draw, assets, layout, picker);
-        self.paint_adjustments(draw, assets, layout, picker);
+        self.paint_adjustments(draw, assets, layout);
         let advanced = layout.row(Focus::Advanced);
         let selected = self.menu.focus == Focus::Advanced;
         let tint = if selected {
@@ -219,85 +213,14 @@ impl Dock<'_> {
         scene.draw.extend(pane.draw);
     }
 
-    fn paint_tiles(&self, draw: &mut Vec<Draw>, assets: &Assets, layout: Layout, picker: &Picker) {
-        if picker.inputs.is_empty() {
-            draw.push(centered(
-                assets,
-                picker.status,
-                layout.row(Focus::Inputs),
-                22.,
-                dim(WHITE, 0.76),
-            ));
-        }
-        for (index, r) in layout.tiles(picker) {
-            let input = &picker.inputs[index];
-            let focused = index == picker.selected && self.menu.focus == Focus::Inputs;
-            let tint = button(draw, r, 26., focused, SOFT);
-            let (kind, title) = self.input_label(input);
-            let cx = r.center().0;
-            draw.push(icon(
-                assets,
-                &kind,
-                Rect::new(cx - 42., r.y + 18., 84., 47.),
-                tint,
-            ));
-            draw.push(centered(
-                assets,
-                title,
-                Rect::new(r.x + 12., r.y + 72., r.w - 24., 30.),
-                23.,
-                tint,
-            ));
-            let detail = if title == input.port {
-                view::input_status(input, false, self.prefs.language)
-            } else {
-                input.port.clone()
-            };
-            draw.push(centered(
-                assets,
-                &detail,
-                Rect::new(r.x + 12., r.y + 104., r.w - 24., 26.),
-                18.,
-                dim(tint, 0.66),
-            ));
-            let dot = Rect::new(r.x + r.w - 29., r.y + 18., 11., 11.);
-            draw.push(Draw::Shape(
-                dot,
-                5.5,
-                0.,
-                view::c(view::input_status_color(input), 1.),
-            ));
-            draw.push(Draw::Shape(dot, 5.5, 1., dim(INK, 0.18)));
-        }
-        for (i, r) in layout.arrows(picker) {
-            let (x, y) = r.center();
-            draw.push(icon(
-                assets,
-                if i < picker.first {
-                    "chevron-left"
-                } else {
-                    "right"
-                },
-                Rect::new(x - 15., y - 15., 30., 30.),
-                WHITE,
-            ));
-        }
-    }
-
-    fn paint_adjustments(
-        &self,
-        draw: &mut Vec<Draw>,
-        assets: &Assets,
-        layout: Layout,
-        picker: &Picker,
-    ) {
+    fn paint_adjustments(&self, draw: &mut Vec<Draw>, assets: &Assets, layout: Layout) {
         use Control::*;
         let lang = self.prefs.language;
         let group = layout.row(Focus::Value(Picture));
-        for row in &ROWS[1..ROWS.len() - 1] {
+        for row in &ROWS[..ROWS.len() - 1] {
             let r = layout.row(*row);
-            let selected = self.menu.focus == *row;
-            let enabled = self.menu.enabled(*row, picker);
+            let enabled = self.menu.enabled(*row);
+            let selected = enabled && self.menu.focus == *row;
             let (symbol, key) = match row {
                 Focus::Value(Brightness) => ("weather-sun", "quickBrightness"),
                 Focus::Value(Picture) => ("picture", "quickPicture"),
@@ -395,7 +318,7 @@ impl Dock<'_> {
             draw.push(line(label, style, r.x + 69., y, width, tint));
         }
         for i in 1..=2 {
-            if self.menu.focus != ROWS[1 + i] && self.menu.focus != ROWS[2 + i] {
+            if self.menu.focus != ROWS[i] && self.menu.focus != ROWS[i + 1] {
                 draw.push(Draw::Shape(
                     Rect::new(
                         group.x + 69.,

@@ -105,7 +105,7 @@ impl Dock<'_> {
         scene.draw.extend(list.draw);
     }
 
-    pub(super) fn input_label<'a>(&'a self, input: &'a Input) -> (String, &'a str) {
+    fn input_label<'a>(&'a self, input: &'a Input) -> (String, &'a str) {
         let custom = self.prefs.input_name(input);
         let kind = self
             .prefs

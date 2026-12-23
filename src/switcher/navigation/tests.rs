@@ -294,15 +294,13 @@ fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
     let mut dock = Dock::new(&prefs);
     dock.set_history(Ok(apps()));
     dock.key(Keycode::Left, false);
-    dock.set_inputs(Ok(demo_inventory().inputs));
+    assert!(dock.loading.is_none());
     assert!(!dock.animate_picker());
     assert_eq!(dock.picker_progress, 1.);
-    dock.key(Keycode::Right, false);
-    assert!(matches!(dock.key(Keycode::Return,false), Some(Action::Input(i)) if i.port=="HDMI 2"));
-    dock.step(1);
     assert_eq!(dock.menu.focus, Focus::Value(Brightness));
     dock.key(Keycode::Left, true);
     assert_eq!(dock.menu.values.value(Brightness), Some("80"));
+    assert!(dock.key(Keycode::Return, false).is_none());
     dock.key(Keycode::Right, false);
     dock.key(Keycode::Right, true);
     assert_eq!(dock.menu.values.value(Brightness), Some("86"));
@@ -349,24 +347,26 @@ fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
 }
 
 #[test]
-fn denied_tv_reads_never_offer_demo_values_and_up_cannot_remove_a_recent() {
-    use crate::switcher::quick::Focus;
+fn late_input_inventory_cannot_replace_quick_settings() {
+    use crate::{platform::quick::Control::Brightness, switcher::quick::Focus};
     let prefs = Preferences::default();
     let mut dock = Dock::new(&prefs);
     dock.set_history(Ok(apps()));
-    dock.open_quick();
-    dock.menu.values = Default::default();
-    dock.set_inputs(Err("unavailable".into()));
-    assert_eq!(dock.menu.focus, Focus::Advanced);
-    assert!(dock.key(Keycode::Up, false).is_none());
-    assert_eq!(dock.menu.focus, Focus::ScreenOff);
-    assert!(dock.key(Keycode::Up, false).is_none());
-    assert_eq!(dock.menu.focus, Focus::ScreenOff);
-    dock.step(1);
-    assert_eq!(dock.menu.focus, Focus::Advanced);
-    assert!(dock.menu.values.empty());
+    let (tx, rx) = mpsc::channel();
+    dock.loading = Some(rx);
+    dock.open_inputs();
     assert!(dock.back());
-    assert_eq!(dock.apps.len(), apps().len());
+    dock.key(Keycode::Left, false);
+    tx.send(Ok(demo_inventory().inputs)).unwrap();
+    assert!(!dock.poll_inputs());
+    assert!(dock.loading.is_none());
+    assert!(dock.quick_open());
+    assert_eq!(dock.menu.focus, Focus::Value(Brightness));
+    assert!(dock.key(Keycode::Return, false).is_none());
+    assert!(dock.back());
+    dock.key(Keycode::Down, false);
+    assert!(dock.loading.is_some());
+    assert!(!dock.quick_open());
 }
 
 #[test]
