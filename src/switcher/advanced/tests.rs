@@ -11,14 +11,14 @@ fn open(prefs: &Preferences) -> Dock<'_> {
     d.key(K::Left, false);
     d.set_inputs(Ok(demo_inventory().inputs));
     d.key(K::Up, false);
-    assert_eq!(d.menu.focus, Focus::Settings);
+    assert_eq!(d.menu.focus, Focus::Advanced);
     assert!(d.key(K::Return, false).is_none());
     assert_eq!(d.menu.section(), Some(Section::Picture));
     d
 }
 
 #[test]
-fn advanced_gear_opens_inside_luma_and_only_information_launches_lg_settings() {
+fn advanced_row_opens_inside_luma_and_only_information_launches_lg_settings() {
     let prefs = Preferences::default();
     let mut d = open(&prefs);
     for section in Section::ALL {
@@ -48,7 +48,7 @@ fn advanced_gear_opens_inside_luma_and_only_information_launches_lg_settings() {
     }
     assert!(d.back());
     assert!(d.quick_open());
-    assert_eq!(d.menu.focus, Focus::Settings);
+    assert_eq!(d.menu.focus, Focus::Advanced);
     assert!(d.back());
     assert!(!d.back());
     assert!(matches!(d.activate(),Some(Action::Recent(id)) if id=="netflix"));

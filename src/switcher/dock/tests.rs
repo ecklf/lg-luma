@@ -97,8 +97,9 @@ fn settings_mirror_the_clock_and_clicking_from_the_middle_preserves_app_focus() 
 }
 
 #[test]
-fn format_marks_fit_both_panels_and_atmos_does_not_claim_an_audio_signal() {
+fn video_marks_are_only_shown_in_information_and_atmos_labels_the_sound_control() {
     use crate::{i18n::Language, switcher::advanced::Section};
+    let assets = assets();
     for language in [Language::En, Language::He] {
         let prefs = Preferences {
             language,
@@ -107,54 +108,81 @@ fn format_marks_fit_both_panels_and_atmos_does_not_claim_an_audio_signal() {
         };
         let mut d = dock(&prefs, 5);
         d.open_quick();
+        d.set_inputs(Ok(demo_inventory().inputs));
         d.animate_picker();
+        let quick = d.scene(&assets, "", "");
+        assert!(!quick.iter().any(|cmd|matches!(cmd,Draw::TintedImage(path,..) if path.contains("/format-") || path.ends_with("/gear.lvec"))));
+        let advanced = quick
+            .iter()
+            .find_map(|cmd| match cmd {
+                Draw::Text(label, r, ..) if label == language.t("mapperAdvanced") => Some(*r),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            quick
+                .iter()
+                .all(|cmd| !matches!(cmd,Draw::Text(_,r,..) if r.y>advanced.y))
+        );
+        for section in Section::ALL {
+            d.menu.switch_page(section);
+            if section == Section::Info {
+                continue;
+            }
+            let scene = d.scene(&assets, "", "");
+            assert!(
+                !scene
+                    .iter()
+                    .any(|cmd| matches!(cmd,Draw::Text(label,..) if label.ends_with(" Hz")))
+            );
+            let marks: Vec<_> = scene
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    Draw::TintedImage(path, ..) if path.contains("/format-") => Some(path),
+                    _ => None,
+                })
+                .collect();
+            if section == Section::Sound {
+                assert_eq!(marks.len(), 1);
+                assert!(marks[0].ends_with("format-dolby-atmos.lvec"));
+            } else {
+                assert!(marks.is_empty());
+            }
+        }
+        d.menu.switch_page(Section::Info);
         for (value, icon) in [
             ("HDR", "hdr"),
             ("HDR10", "hdr10"),
             ("HDR10+", "hdr10-plus"),
             ("Dolby Vision", "dolby-vision"),
         ] {
-            d.menu.values.signal = vec!["4K".into(), "120 Hz".into(), value.into(), "ALLM".into()];
-            for advanced in [false, true] {
-                if advanced {
-                    d.menu.show(Some(Section::Picture));
-                }
-                let scene = d.scene(&assets(), "", "");
-                let mut marks: Vec<_> = scene
+            d.menu.panel.as_mut().unwrap().status.signal =
+                vec!["4K".into(), "120 Hz".into(), value.into(), "ALLM".into()];
+            let scene = d.scene(&assets, "", "");
+            let mut marks: Vec<_> = scene
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    Draw::TintedImage(path, r, ..) if path.contains("/format-") => Some((path, r)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(marks.len(), 2);
+            assert!(marks[0].0.ends_with("format-4k.lvec"));
+            assert!(marks[1].0.ends_with(&format!("format-{icon}.lvec")));
+            marks.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+            let (left, right) = if language.is_rtl() {
+                (109., 434.)
+            } else {
+                (666., 991.)
+            };
+            assert!(marks[0].1.x >= left - 0.01 && marks[1].1.x + marks[1].1.w <= right + 0.01);
+            assert!(marks[0].1.x + marks[0].1.w < marks[1].1.x);
+            assert!(
+                scene
                     .iter()
-                    .filter_map(|item| match item {
-                        Draw::TintedImage(path, r, ..) if path.contains("/format-") => {
-                            Some((path, r))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(marks.len(), 2);
-                assert!(marks[0].0.ends_with("format-4k.lvec"));
-                assert!(marks[1].0.ends_with(&format!("format-{icon}.lvec")));
-                let (left, right) = match (advanced, language.is_rtl()) {
-                    (false, _) => (82., 552.),
-                    (true, false) => (665., 1005.),
-                    (true, true) => (95., 435.),
-                };
-                marks.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
-                assert!(marks[0].1.x >= left - 0.01 && marks[1].1.x + marks[1].1.w <= right + 0.01);
-                assert!(marks[0].1.x + marks[0].1.w < marks[1].1.x);
-                assert!(
-                    scene
-                        .iter()
-                        .any(|cmd| matches!(cmd,Draw::Text(t,..) if t=="120 Hz"))
-                );
-                if advanced {
-                    d.menu.show(None);
-                }
-            }
+                    .any(|cmd| matches!(cmd,Draw::Text(t,..) if t=="120 Hz"))
+            );
         }
-        d.menu.values.signal.clear();
-        d.menu.show(Some(Section::Sound));
-        let scene = d.scene(&assets(), "", "");
-        assert!(scene.iter().any(|item| matches!(item,Draw::TintedImage(path,r,..) if path.ends_with("format-dolby-atmos.lvec") && r.y>200.)));
-        assert!(!scene.iter().any(|item| matches!(item,Draw::TintedImage(path,r,..) if path.contains("/format-") && r.y<200.)));
     }
 }
 
@@ -194,17 +222,17 @@ fn quick_pointer_uses_visible_tiles_slider_and_modal_choices_in_both_directions(
         assert!(
             matches!(d.pointer(x(420.),310.,true).1,Some(Action::Input(input)) if input.port=="HDMI 3")
         );
-        d.pointer(x(211.), 494., false);
+        d.pointer(x(211.), 438., false);
         assert_eq!(d.menu.values.value(Brightness), Some("80"));
-        d.pointer(x(211.), 494., true);
+        d.pointer(x(211.), 438., true);
         assert_eq!(d.menu.values.value(Brightness), Some("25"));
-        d.pointer(x(140.), 570., true);
+        d.pointer(x(140.), 524., true);
         assert!(d.menu.choice.is_some());
-        d.pointer(700., 395., false);
+        d.pointer(700., 332., false);
         assert_eq!(d.menu.values.value(Picture), Some("cinema"));
-        assert!(d.pointer(700., 395., true).1.is_none());
+        assert!(d.pointer(700., 332., true).1.is_none());
         assert_eq!(d.menu.values.value(Picture), Some("vivid"));
-        d.pointer(x(140.), 570., true);
+        d.pointer(x(140.), 524., true);
         let (app_x, app_y) = d.covers().last().unwrap().rect.center();
         assert!(d.pointer(app_x, app_y, true).1.is_none());
         assert!(d.quick_open());
@@ -228,22 +256,23 @@ fn advanced_pointer_edits_and_dismissals_stay_within_each_layer_in_both_directio
         d.open_quick();
         d.set_inputs(Ok(demo_inventory().inputs));
         d.animate_picker();
-        let gear = if language.is_rtl() { 111. } else { 523. };
-        assert!(d.pointer(gear, 199., true).1.is_none());
+        assert!(d.pointer(317., 851., false).0);
+        assert_eq!(d.menu.focus, crate::switcher::quick::Focus::Advanced);
+        assert!(d.pointer(317., 851., true).1.is_none());
         assert_eq!(d.menu.section(), Some(Section::Picture));
         let x = |v| if language.is_rtl() { 1100. - v } else { v };
-        d.pointer(x(180.), 675., true);
+        d.pointer(x(180.), 651., true);
         assert_eq!(d.menu.section(), Some(Section::Calibration));
-        d.pointer(x(530.), 305., true);
+        d.pointer(x(530.), 281., true);
         assert_eq!(d.menu.panel.as_ref().unwrap().draft, Some(50));
-        d.pointer(x(829.), 317., true);
+        d.pointer(x(829.), 293., true);
         assert_eq!(d.menu.values.value(Control::RedGain), Some("0"));
-        d.pointer(x(534.), 400., true);
+        d.pointer(x(534.), 376., true);
         assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
         assert_eq!(d.menu.values.value(Control::RedGain), Some("0"));
-        d.pointer(x(530.), 305., true);
-        d.pointer(x(829.), 317., true);
-        d.pointer(x(834.), 400., true);
+        d.pointer(x(530.), 281., true);
+        d.pointer(x(829.), 293., true);
+        d.pointer(x(834.), 376., true);
         assert_eq!(d.menu.values.value(Control::RedGain), Some("25"));
         for _ in 0..2 {
             assert!(d.pointer(1500., 490., true).1.is_none());

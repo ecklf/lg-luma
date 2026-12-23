@@ -17,7 +17,7 @@ const INK: Color = [0.055, 0.065, 0.08, 1.];
 const BRIGHT: Color = [0.96, 0.97, 0.985, 1.];
 const SOFT: Color = [1., 1., 1., 0.095];
 const PAD: f32 = 22.;
-const PANEL: Rect = Rect::new(60., 148., 514., 784.);
+const PANEL: Rect = Rect::new(60., 174., 514., 732.);
 
 impl Dock<'_> {
     pub(super) fn entry(&self) -> Option<Rect> {
@@ -97,13 +97,13 @@ impl Layout {
     fn row(self, focus: Focus) -> Rect {
         let p = self.0;
         let (top, height) = match focus {
-            Focus::Settings => return Rect::new(p.x + p.w - PAD - 58., p.y + 22., 58., 58.),
-            Focus::Inputs => (104., 148.),
-            Focus::Value(Control::Brightness) => (270., 106.),
-            Focus::Value(Control::Picture) => (394., 76.),
-            Focus::Value(Control::Sound) => (470., 76.),
-            Focus::Value(Control::Sleep) => (546., 76.),
-            Focus::ScreenOff => (640., 74.),
+            Focus::Inputs => (PAD, 148.),
+            Focus::Value(Control::Brightness) => (188., 106.),
+            Focus::Value(Control::Picture) => (312., 76.),
+            Focus::Value(Control::Sound) => (388., 76.),
+            Focus::Value(Control::Sleep) => (464., 76.),
+            Focus::ScreenOff => (558., 74.),
+            Focus::Advanced => (644., 66.),
             Focus::Value(_) => unreachable!("advanced control outside quick rows"),
         };
         Rect::new(p.x + PAD, p.y + top, p.w - PAD * 2., height)

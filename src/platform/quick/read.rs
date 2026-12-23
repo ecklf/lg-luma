@@ -1,5 +1,5 @@
 //! One values/description pair per category and scope, not per row.
-use super::{Control, Setting, Snapshot, badges, enabled, invoke};
+use super::{Control, Setting, Snapshot, enabled, invoke};
 use crate::platform::hbchannel_exec_luna;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -8,7 +8,7 @@ const GET: &str = "luna://com.webos.settingsservice/getSystemSettings";
 const DESCRIBE: &str = "luna://com.webos.settingsservice/getSystemSettingDesc";
 const FOREGROUND: &str = "luna://com.webos.applicationManager/getForegroundAppInfo";
 
-pub(super) fn page(controls: &[Control], signal: bool) -> Snapshot {
+pub(super) fn page(controls: &[Control]) -> Snapshot {
     let start = Instant::now();
     let read = |uri: &'static str, payload: &Value| {
         // Do not compound a service timeout across the remaining categories.
@@ -20,13 +20,7 @@ pub(super) fn page(controls: &[Control], signal: bool) -> Snapshot {
             _ => invoke(uri, payload).ok(),
         }
     };
-    let mut snapshot = load(controls, read);
-    if signal
-        && let Some(reply) = read("luna://com.webos.service.videooutput/getStatus", &json!({}))
-    {
-        snapshot.signal = badges(&reply);
-    }
-    snapshot
+    load(controls, read)
 }
 
 // A single unsupported key can make settingsservice return false alongside

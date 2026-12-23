@@ -849,13 +849,14 @@ even when no apps are available. The shelf and
 clock fade away while this panel is open. **Up** and **Down** or the wheel change rows.
 **Left** and **Right** browse input tiles or adjust brightness. **OK** or the trailing chevron
 opens a choice list. Highlighting a mode or timer does not apply it until **OK** or a click.
-**Back** or an outside click dismisses one layer. The top gear opens Advanced Settings in
-Luma. Only **Information → Open LG Settings** launches LG’s app.
+**Back** or an outside click dismisses one layer. Select **Advanced** below Screen off, or
+press **Up** from the input tiles to jump to that row. Only **Information → Open LG Settings**
+launches LG’s app.
 
 `src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
 Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
 moves through the current column or list. OK opens an editor and confirms a draft. Back cancels
-the draft before returning to the section list, then the original gear. The idle timeout is
+the draft before returning to the section list, then the Advanced row. The idle timeout is
 120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
 animation, clock and reduced-motion preferences also available on the paired General page.
 Cold, warm and foreground sessions merge only these fields on exit. Color-key previews are
@@ -867,10 +868,10 @@ its own screen control and session-owned sleep timer. Quick Settings uses the TV
 `time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
 and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
 `sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
-Only the connected MAIN video output supplies signal badges. The same vector layout renders
-4K, HDR, HDR10, HDR10+ and Dolby Vision in Quick Settings, the advanced header and the
-Information row. Refresh rate and other reported formats stay textual. The Dolby Atmos mark
-labels the Sound control only. No TV settings are cached on disk.
+Only **Information** requests `videooutput/getStatus`. Its Video signal row shows resolution,
+refresh rate and format for the connected MAIN video output. Quick Settings and the other
+sections make no signal request. The Dolby Atmos mark labels the Sound control only. No TV
+settings are cached on disk.
 
 `src/platform/quick/` groups settings reads by category and app scope. Only the visible section
 loads. Rapid category changes coalesce behind one pending job. Partial results are accepted
@@ -930,7 +931,7 @@ opens the panel with offline sample data. Set `PROBE_FOCUS` to the number of Dow
 the input tiles and add `PROBE_CHOICES=1` to press OK on the selected row. `PROBE_ADVANCED=0`
 through `9` selects an advanced section. There, `PROBE_FOCUS` is the zero-based detail row and
 `PROBE_CHOICES=1` opens its editor. Use `PROBE_HDR=dolbyvision` or `PROBE_HDR=hdr10+` to
-preview different desktop signal marks (default: HDR10).
+preview different desktop signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).
 
 ## Custom wallpaper uploads
 

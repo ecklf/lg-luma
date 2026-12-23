@@ -158,7 +158,8 @@ impl<'a> Dock<'a> {
             }
         }
         if picker.quick && picker.inputs.is_empty() && self.menu.focus == Focus::Inputs {
-            self.menu.focus = Focus::Settings;
+            // Do not land on Screen off when the input inventory is empty or denied.
+            self.menu.focus = Focus::Advanced;
         }
         self.picker = Some(picker);
     }

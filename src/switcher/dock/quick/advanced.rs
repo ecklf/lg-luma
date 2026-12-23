@@ -9,7 +9,7 @@ use crate::switcher::{
     advanced::{Item, Panel, Section},
 };
 
-const FRAME: Rect = Rect::new(60., 90., 980., 900.);
+const FRAME: Rect = Rect::new(60., 148., 980., 784.);
 const PITCH: f32 = 74.;
 const CORNER: f32 = 22.;
 const DIVIDER: Color = [1., 1., 1., 0.105];
@@ -25,13 +25,10 @@ impl Layout {
         }
         Self(r)
     }
-    fn back(self) -> Rect {
-        Rect::new(self.0.x + 25., self.0.y + 24., 56., 56.)
-    }
     fn section(self, i: usize) -> Rect {
         Rect::new(
             self.0.x + 22.,
-            self.0.y + 108. + i as f32 * PITCH,
+            self.0.y + PAD + 4. + i as f32 * PITCH,
             282.,
             66.,
         )
@@ -39,7 +36,7 @@ impl Layout {
     fn row(self, i: usize) -> Rect {
         Rect::new(
             self.0.x + 339.,
-            self.0.y + 104. + i as f32 * PITCH,
+            self.0.y + PAD + i as f32 * PITCH,
             617.,
             PITCH,
         )
@@ -55,7 +52,7 @@ impl Layout {
         } else {
             count.min(OPTIONS) as f32 * 64. + 84.
         };
-        let y = (r.center().1 - h / 2.).clamp(self.row(0).y, self.0.y + self.0.h - 60. - h);
+        let y = (r.center().1 - h / 2.).clamp(self.row(0).y, self.0.y + self.0.h - PAD - h);
         Rect::new(r.x + 30., y, r.w - 60., h)
     }
 }
@@ -131,7 +128,7 @@ impl Dock<'_> {
             }
             return (false, None);
         }
-        if !l.0.contains(x, y) || l.back().contains(x, y) {
+        if !l.0.contains(x, y) {
             return (click && self.back(), None);
         }
         for (i, s) in Section::ALL.into_iter().enumerate() {
@@ -169,30 +166,8 @@ impl Dock<'_> {
         let draw = &mut pane.draw;
         let r = l.0;
         panel(draw, r, 42.);
-        let back = l.back();
-        button(draw, back, back.w / 2., false, SOFT);
-        draw.push(icon(assets, "chevron-left", back.inset(10.), WHITE));
-        let (title, style) = assets.fit_line(
-            lang.t("advTitle"),
-            TextStyle::new(36.).weight(650).tracking(-0.035),
-            488.,
-            24.,
-        );
-        draw.push(line(title, style, r.x + 100., back.center().1, 488., WHITE));
-        // Information already shows the signal in the detail column.
-        if p.section != Section::Info {
-            super::signal::draw(
-                draw,
-                assets,
-                &p.signal,
-                r.x + r.w - 35.,
-                back.center().1,
-                340.,
-                false,
-            );
-        }
         draw.push(Draw::Shape(
-            Rect::new(r.x + 321., r.y + 119., 1., 708.),
+            Rect::new(r.x + 321., r.y + PAD + 16., 1., 708.),
             0.,
             0.,
             DIVIDER,
@@ -260,13 +235,7 @@ impl Dock<'_> {
             }
         });
         if let Some(hint) = hint {
-            pane.draw.push(centered(
-                assets,
-                hint,
-                Rect::new(group.x, r.y + r.h - 54., group.w, 44.),
-                19.,
-                dim(WHITE, 0.69),
-            ));
+            super::paint::notice(&mut pane.draw, assets, r, hint);
         }
         if lang.is_rtl() {
             pane.mirror();
@@ -381,7 +350,7 @@ impl Dock<'_> {
             end -= 26.;
         }
         if item == Item::Signal && !p.status.signal.is_empty() {
-            let width = super::signal::draw(draw, assets, &p.status.signal, end, cy, 325., false);
+            let width = super::signal::draw(draw, assets, &p.status.signal, end, cy);
             end -= width + 18.;
         } else if item != Item::OpenLg {
             let value = self.readout(p, item).unwrap_or_else(|| {

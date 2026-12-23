@@ -330,12 +330,11 @@ try {
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
     if (env.PROBE_ADVANCED) {
       assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
-      assert.ok(hasInk(await area(165, 121, 425, 42)), 'Advanced Settings heading');
-      assert.ok(hasInk(await area(862, 127, 140, 30)), 'Video format mark');
+      assert.ok(!hasInk(await area(95, 110, 920, 48)), 'No persistent title or signal header');
       assert.ok(!hasInk(await area(410, 938, 580, 38)), 'No persistent adjustment hint');
-      assert.ok(hasInk(await area(142, 435, 194, 37)), 'Gaming category text');
-      assert.ok(hasInk(await area(425, 215, 244, 32)), 'First setting label');
-      assert.ok(hasInk(await area(824, 215, 130, 32)), 'First setting value');
+      assert.ok(hasInk(await area(142, 411, 194, 37)), 'Gaming category text');
+      assert.ok(hasInk(await area(425, 191, 244, 32)), 'First setting label');
+      assert.ok(hasInk(await area(824, 191, 148, 32)), 'First setting value');
       return;
     }
     if (env.PROBE_QUICK) {
@@ -347,8 +346,10 @@ try {
       ]) {
         assert.equal((await area(x, y, 1, 1))[3], 0);
       }
-      assert.ok(hasInk(await area(90, 170, 350, 60)), 'Missing Quick Settings heading');
-      assert.ok(hasInk(await area(94, 257, 195, 135)), 'Missing input shortcut');
+      assert.ok(!hasInk(await area(90, 140, 450, 50)), 'No quick panel heading');
+      assert.ok(hasInk(await area(94, 202, 195, 135)), 'Missing input shortcut');
+      assert.ok(hasInk(await area(251, 832, 132, 40)), 'Missing bottom Advanced action');
+      assert.ok(!hasInk(await area(125, 889, 380, 38)), 'No signal footer');
       assert.equal(hasInk(await area(610, 370, 300, 385)), Boolean(env.PROBE_CHOICES));
       return;
     }
@@ -376,6 +377,7 @@ try {
   const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
   await switcher('advanced-picture', { PROBE_ADVANCED: '0', PROBE_FOCUS: '1' });
   await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
+  await switcher('advanced-info', { PROBE_ADVANCED: '9', PROBE_HDR: 'dolbyvision' });
   await switcher('quick', { PROBE_QUICK: '1' });
   await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '2', PROBE_CHOICES: '1' });
   const recents = await switcher('apps', { PROBE_FOCUS: '2' });

@@ -135,32 +135,36 @@ impl Dock<'_> {
         let mut pane = Scene::new();
         let draw = &mut pane.draw;
         panel(draw, p, 42.);
-        let gear = layout.row(Focus::Settings);
-        let (title, style) = assets.fit_line(
-            lang.t("quickSettings"),
-            TextStyle::new(37.).weight(650).tracking(-0.036),
-            p.w - 128.,
-            24.,
-        );
-        draw.push(line(
-            title,
-            style,
-            p.x + 32.,
-            gear.center().1,
-            p.w - 128.,
-            WHITE,
-        ));
-        let fg = button(
-            draw,
-            gear,
-            gear.w / 2.,
-            self.menu.focus == Focus::Settings,
-            SOFT,
-        );
-        draw.push(icon(assets, "gear", gear.inset(14.), fg));
         self.paint_tiles(draw, assets, layout, picker);
         self.paint_adjustments(draw, assets, layout, picker);
-        self.paint_signal(draw, assets, p);
+        let advanced = layout.row(Focus::Advanced);
+        let selected = self.menu.focus == Focus::Advanced;
+        let tint = if selected {
+            button(draw, advanced, 22., true, SOFT)
+        } else {
+            dim(WHITE, 0.88)
+        };
+        let (label, style) = assets.fit_line(
+            lang.t("mapperAdvanced"),
+            TextStyle::new(24.).weight(550).tracking(-0.02),
+            advanced.w - 74.,
+            18.,
+        );
+        let width = assets.width(&label, style).ceil() + 3.;
+        let x = advanced.center().0 - (width + 30.) / 2.;
+        draw.push(line(label, style, x, advanced.center().1, width, tint));
+        draw.push(icon(
+            assets,
+            "right",
+            Rect::new(x + width + 4., advanced.center().1 - 14., 28., 28.),
+            tint,
+        ));
+        if let Some(message) = self
+            .launch_status
+            .or_else(|| self.menu.failed.then(|| lang.t("quickFailed")))
+        {
+            notice(draw, assets, p, message);
+        }
         if let (Some(index), Focus::Value(c)) = (self.menu.choice, self.menu.focus) {
             let r = layout.options(&self.menu, rtl);
             panel(draw, r, 30.);
@@ -290,7 +294,7 @@ impl Dock<'_> {
         use Control::*;
         let lang = self.prefs.language;
         let group = layout.row(Focus::Value(Picture));
-        for row in &ROWS[2..] {
+        for row in &ROWS[1..ROWS.len() - 1] {
             let r = layout.row(*row);
             let selected = self.menu.focus == *row;
             let enabled = self.menu.enabled(*row, picker);
@@ -391,7 +395,7 @@ impl Dock<'_> {
             draw.push(line(label, style, r.x + 69., y, width, tint));
         }
         for i in 1..=2 {
-            if self.menu.focus != ROWS[2 + i] && self.menu.focus != ROWS[3 + i] {
+            if self.menu.focus != ROWS[1 + i] && self.menu.focus != ROWS[2 + i] {
                 draw.push(Draw::Shape(
                     Rect::new(
                         group.x + 69.,
@@ -406,31 +410,18 @@ impl Dock<'_> {
             }
         }
     }
+}
 
-    fn paint_signal(&self, draw: &mut Vec<Draw>, assets: &Assets, p: Rect) {
-        let y = p.y + p.h - 36.;
-        if let Some(message) = self.launch_status.or_else(|| {
-            self.menu
-                .failed
-                .then(|| self.prefs.language.t("quickFailed"))
-        }) {
-            draw.push(centered(
-                assets,
-                message,
-                Rect::new(p.x + PAD, y - 18., p.w - 2. * PAD, 36.),
-                21.,
-                WHITE,
-            ));
-            return;
-        }
-        super::signal::draw(
-            draw,
-            assets,
-            &self.menu.values.signal,
-            p.center().0,
-            y,
-            p.w - 2. * PAD,
-            true,
-        );
-    }
+/// Notices appear outside the panel so their arrival never moves a target.
+pub(super) fn notice(draw: &mut Vec<Draw>, assets: &Assets, frame: Rect, message: &str) {
+    let style = TextStyle::new(21.).weight(550).tracking(-0.02);
+    let width = (assets.width(message, style).ceil() + 46.).clamp(80., frame.w);
+    let r = Rect::new(
+        frame.center().0 - width / 2.,
+        frame.y + frame.h + 16.,
+        width,
+        52.,
+    );
+    panel(draw, r, 26.);
+    draw.push(centered(assets, message, r.inset(14.), 21., WHITE));
 }

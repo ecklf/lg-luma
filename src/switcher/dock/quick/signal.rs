@@ -14,7 +14,7 @@ fn mark(value: &str) -> Option<(&'static str, f32, f32)> {
     })
 }
 
-/// A single bounded line for the quick footer, advanced header and Info row.
+/// A single bounded line in the Information section.
 /// The caller mirrors the finished scene in RTL, not the artwork itself.
 pub(super) fn draw(
     draw: &mut Vec<Draw>,
@@ -22,8 +22,6 @@ pub(super) fn draw(
     values: &[String],
     anchor: f32,
     cy: f32,
-    available: f32,
-    centered: bool,
 ) -> f32 {
     if values.is_empty() {
         return 0.;
@@ -32,9 +30,9 @@ pub(super) fn draw(
     let gap = 18.;
     let width = |v: &str| mark(v).map_or_else(|| assets.width(v, style).ceil() + 2., |(_, w, _)| w);
     let natural = values.iter().map(|v| width(v)).sum::<f32>() + (values.len() - 1) as f32 * gap;
-    let scale = (available / natural).min(1.);
+    let scale = (325. / natural).min(1.);
     let total = natural * scale;
-    let mut x = anchor - if centered { total / 2. } else { total };
+    let mut x = anchor - total;
     for value in values {
         let w = width(value) * scale;
         if let Some((name, _, h)) = mark(value) {

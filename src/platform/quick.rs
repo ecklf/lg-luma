@@ -14,7 +14,6 @@ const QUICK: &[Control] = &[
 
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
-    pub signal: Vec<String>,
     settings: Vec<Setting>,
 }
 
@@ -87,11 +86,11 @@ impl Command {
 
 impl Snapshot {
     pub fn read() -> Self {
-        read::page(QUICK, true)
+        read::page(QUICK)
     }
 
     pub fn read_controls(controls: &[Control]) -> Self {
-        read::page(controls, false)
+        read::page(controls)
     }
 
     /// Explicit desktop fixture only. Failed reads never substitute these values.
@@ -104,14 +103,7 @@ impl Snapshot {
                 settings.push(setting);
             }
         }
-        // Exercise the real video status parser in desktop captures. Never
-        // substitute this fixture for an unavailable or missing TV signal.
-        let hdr = std::env::var("PROBE_HDR").unwrap_or_else(|_| "hdr10".into());
-        let signal = badges(&json!({"video":[{
-            "sink":"MAIN", "connected":true, "width":3840, "height":2160,
-            "frameRate":60, "videoInfo":{"hdrType":hdr}
-        }]}));
-        Self { settings, signal }
+        Self { settings }
     }
 
     pub fn empty(&self) -> bool {
@@ -265,57 +257,6 @@ impl Setting {
     }
 }
 
-pub(super) fn badges(reply: &Value) -> Vec<String> {
-    let mut result = Vec::new();
-    let Some(video) = reply["video"].as_array().and_then(|videos| {
-        videos
-            .iter()
-            .take(16)
-            .find(|v| v["sink"] == "MAIN" && v["connected"] == true)
-    }) else {
-        return result;
-    };
-    if let (Some(width @ 1..=8192), Some(height @ 1..=4320)) =
-        (video["width"].as_u64(), video["height"].as_u64())
-    {
-        result.push(match height {
-            2160 if matches!(width, 3840 | 4096) => "4K".into(),
-            4320 => "8K".into(),
-            _ => {
-                let interlaced = video["scanType"]
-                    .as_str()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("interlaced"));
-                format!("{height}{}", if interlaced { 'i' } else { 'p' })
-            }
-        });
-    }
-    if let Some(rate) = video["frameRate"]
-        .as_f64()
-        .filter(|r| (1.0..=500.0).contains(r))
-    {
-        result.push(format!("{} Hz", rate.round()));
-    }
-    let info = &video["videoInfo"];
-    if let Some(hdr) = info["hdrType"].as_str().filter(|s| s.len() <= 32) {
-        let label = match hdr.to_ascii_lowercase().as_str() {
-            "none" | "sdr" => "SDR",
-            "hdr" | "technicolorhdr" => "HDR",
-            "hdr10" => "HDR10",
-            "hdr10+" | "hdr10p" | "hdr10plus" | "hdr10_plus" => "HDR10+",
-            "hlg" => "HLG",
-            "dolby" | "dolbyhdr" | "dolbyvision" | "dolby_vision" => "Dolby Vision",
-            _ => "",
-        };
-        if !label.is_empty() {
-            result.push(label.into());
-        }
-    }
-    if info["allmEnabled"] == true || info["allmEnabled"] == 1 {
-        result.push("ALLM".into());
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Control::*, *};
@@ -454,7 +395,6 @@ mod tests {
         assert_eq!(s.choices(Picture), ["normal", "hdrGame"]);
         assert!(s.choices(Brightness).is_empty());
         assert!(s.set(Sound, "normal").is_none());
-        assert!(s.signal.is_empty());
         for mode in ["hidden", "cinema", "invalid;mode", "game"] {
             assert!(s.set(Picture, mode).is_none());
         }
@@ -539,39 +479,6 @@ mod tests {
                 "luna://com.webos.applicationManager/launch",
                 json!({"id":"com.palm.app.settings"})
             )
-        );
-    }
-
-    #[test]
-    fn video_formats_do_not_upgrade_generic_hdr_or_partial_resolution() {
-        for (raw, normalized) in [
-            ("hdr", "HDR"),
-            ("hdr10", "HDR10"),
-            ("hdr10plus", "HDR10+"),
-            ("dolbyHDR", "Dolby Vision"),
-            ("hlg", "HLG"),
-            ("none", "SDR"),
-        ] {
-            let reply = json!({"video":[{"sink":"MAIN","connected":true,"width":1920,"height":2160,"videoInfo":{"hdrType":raw}}]});
-            assert_eq!(badges(&reply), ["2160p", normalized]);
-        }
-    }
-
-    #[test]
-    fn badges_are_bounded_and_only_describe_the_connected_main_video() {
-        let reply = json!({"video":[
-            {"sink":"SUB","connected":true,"frameRate":24},
-            {"sink":"MAIN","connected":false,"frameRate":30},
-            {"sink":"MAIN","connected":true,"width":3840,"height":2160,"frameRate":119.88,
-             "videoInfo":{"hdrType":"HDR10+","allmEnabled":1}}
-        ]});
-        assert_eq!(badges(&reply), ["4K", "120 Hz", "HDR10+", "ALLM"]);
-        assert!(
-            badges(
-                &json!({"video":[{"sink":"MAIN","connected":true,"frameRate":999999,
-            "videoInfo":{"hdrType":"unknown", "allmEnabled":"false"}}]})
-            )
-            .is_empty()
         );
     }
 }

@@ -50,8 +50,9 @@ separate action, not power off.
 
 ## Advanced Settings
 
-From the input tiles, press **Up** and **OK** or click the gear. The native
-[advanced panel](switcher-advanced.jpg) opens with Picture selected. Browse the categories
+Select **Advanced** at the bottom of Quick Settings. From the input tiles you can also press
+**Up** to reach it in one step, then **OK**. The native [advanced panel](switcher-advanced.jpg)
+opens with Picture selected. Browse the categories
 with Up and Down or the wheel, then use Right or OK to enter the controls. Press OK on a row
 to open its editor. Use Left and Right for a slider or Up and Down for a list. Confirm with
 OK or press Back to discard the edit. With the pointer, click the slider and then Confirm,
@@ -61,12 +62,13 @@ or select a value from a list. Dimmed controls are unavailable for the current s
 - **[Sound](switcher-sound.jpg)** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
   and other audio controls. **Network** shows the active connection and Wake on LAN.
 - **[Gaming](switcher-gaming.jpg)** includes VRR, low latency, game genre, stabilizers and
-  the TV’s own FPS counter position. The header reports refresh rate, not live FPS.
+  the TV’s own FPS counter position.
 - **[Calibration](switcher-calibration.jpg)** exposes white point and two-point RGB gains and
   offsets. It does not change the calibration method or copy values to other inputs.
 - **TV** includes sleep, screen care, SIMPLINK and standby options. **Menu** edits Luma’s
-  animation, clock and reduced motion. **Information** shows signal, source, model and
-  software details and provides **Open LG Settings** for other system features.
+  animation, clock and reduced motion. **[Information](switcher-info.jpg)** shows
+  signal, source, model and software details and provides **Open LG Settings** for other system
+  features. Check Video signal here to confirm the resolution, refresh rate and HDR format.
 
 ## Manual TV checks
 
@@ -118,15 +120,16 @@ or select a value from a list. Dimmed controls are unavailable for the current s
    Press Left again for Quick Settings. Test Left and Down after removing the last app. Leave the switcher
    idle for 20 seconds to test dismissal.
 
-8. Open Quick Settings over a test input. Verify the connected devices, display format and
-   current values against LG Settings. Check the 4K, HDR and Dolby Vision marks against a known
-   source. The Dolby Atmos label identifies a setting, not the active audio codec. Check that holding Left to open does not change brightness.
+8. Open Quick Settings over a test input. Verify the connected devices and current values
+   against LG Settings. Check that holding Left to open does not change brightness.
    Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
-   the picture mode, canceling the timer, waking after Screen off and opening LG Settings. Check
-   that a denied read leaves that control disabled and Back still returns to the shelf.
+   the picture mode, canceling the timer and waking after Screen off. Check that a denied read
+   leaves that control disabled and Back still returns to the shelf.
 
-9. Open the gear and compare Picture and Gaming on different inputs. Verify that unsupported
-   rows cannot be activated. Cancel an edit and verify that it did not change the TV. Switch
+9. Choose Advanced below Screen off and compare Picture and Gaming on different inputs.
+   Check the format marks under Information against a known source. The Dolby Atmos label
+   in Sound identifies a setting, not the active audio codec. Verify that unsupported rows
+   cannot be activated. Cancel an edit and verify that it did not change the TV. Switch
    categories quickly and check that late results cannot populate a different page. Check that
    Menu changes survive a cold launch and are visible in General on a paired device. Verify
    Information → Open LG Settings, then reopen the overlay to check focus restoration.

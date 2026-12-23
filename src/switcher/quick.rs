@@ -14,21 +14,21 @@ type Reply = (Snapshot, Option<Status>);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Focus {
-    Settings,
     #[default]
     Inputs,
     Value(Control),
     ScreenOff,
+    Advanced,
 }
 
 pub(super) const ROWS: [Focus; 7] = [
-    Focus::Settings,
     Focus::Inputs,
     Focus::Value(Control::Brightness),
     Focus::Value(Control::Picture),
     Focus::Value(Control::Sound),
     Focus::Value(Control::Sleep),
     Focus::ScreenOff,
+    Focus::Advanced,
 ];
 pub(super) const TILES: usize = 2;
 pub(super) const OPTIONS: usize = 7;
@@ -129,9 +129,6 @@ impl Menu {
                     self.values = values;
                     if let Some(panel) = &mut self.panel {
                         if let Some(status) = status {
-                            if !status.signal.is_empty() {
-                                panel.signal.clone_from(&status.signal);
-                            }
                             panel.status = status;
                         }
                         if panel
@@ -268,7 +265,7 @@ impl Dock<'_> {
 
     pub(super) fn quick_activate(&mut self) -> Option<Action> {
         match self.menu.focus {
-            Focus::Settings => {
+            Focus::Advanced => {
                 self.launch_status = None;
                 self.menu.show(Some(Section::Picture));
                 None
@@ -291,6 +288,12 @@ impl Dock<'_> {
     pub(super) fn quick_key(&mut self, key: Keycode, repeat: bool) -> Option<Action> {
         use Keycode as K;
         match key {
+            // A fresh Up from the inputs remains a shortcut to the last row.
+            K::Up if !repeat && self.menu.focus == Focus::Inputs => {
+                self.launch_status = None;
+                self.menu.failed = false;
+                self.menu.focus = Focus::Advanced;
+            }
             K::Up | K::Down => self.step(if key == K::Up { -1 } else { 1 }),
             K::Return | K::KpEnter if !repeat => return self.quick_activate(),
             K::Left | K::Right => {
@@ -322,7 +325,9 @@ impl Dock<'_> {
                             );
                             self.repeat_arrow = Some(key);
                         }
-                        Focus::Value(_) if forward && !repeat => return self.quick_activate(),
+                        Focus::Advanced | Focus::Value(_) if forward && !repeat => {
+                            return self.quick_activate();
+                        }
                         _ => {}
                     }
                 }

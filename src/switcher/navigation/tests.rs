@@ -299,13 +299,6 @@ fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
     assert_eq!(dock.picker_progress, 1.);
     dock.key(Keycode::Right, false);
     assert!(matches!(dock.key(Keycode::Return,false), Some(Action::Input(i)) if i.port=="HDMI 2"));
-    dock.key(Keycode::Up, false);
-    assert!(dock.key(Keycode::Return, false).is_none());
-    assert!(dock.menu.panel.is_some());
-    assert!(dock.back());
-    assert!(dock.menu.panel.is_none());
-    assert_eq!(dock.menu.focus, Focus::Settings);
-    dock.step(1);
     dock.step(1);
     assert_eq!(dock.menu.focus, Focus::Value(Brightness));
     dock.key(Keycode::Left, true);
@@ -342,6 +335,14 @@ fn quick_controls_keep_modes_unmodified_until_ok_and_back_returns_one_level() {
         dock.key(Keycode::Return, false),
         Some(Action::Tv(Command::ScreenOff))
     ));
+    dock.key(Keycode::Down, false);
+    dock.key(Keycode::Down, true);
+    assert_eq!(dock.menu.focus, Focus::Advanced);
+    assert!(dock.key(Keycode::Return, false).is_none());
+    assert!(dock.menu.panel.is_some());
+    assert!(dock.back());
+    assert!(dock.menu.panel.is_none());
+    assert_eq!(dock.menu.focus, Focus::Advanced);
     assert!(dock.back());
     assert!(!dock.back());
     assert!(matches!(dock.activate(),Some(Action::Recent(id)) if id=="netflix"));
@@ -356,13 +357,14 @@ fn denied_tv_reads_never_offer_demo_values_and_up_cannot_remove_a_recent() {
     dock.open_quick();
     dock.menu.values = Default::default();
     dock.set_inputs(Err("unavailable".into()));
-    assert_eq!(dock.menu.focus, Focus::Settings);
+    assert_eq!(dock.menu.focus, Focus::Advanced);
     assert!(dock.key(Keycode::Up, false).is_none());
-    dock.step(1);
     assert_eq!(dock.menu.focus, Focus::ScreenOff);
     assert!(dock.key(Keycode::Up, false).is_none());
-    assert_eq!(dock.menu.focus, Focus::Settings);
-    assert!(dock.menu.values.signal.is_empty());
+    assert_eq!(dock.menu.focus, Focus::ScreenOff);
+    dock.step(1);
+    assert_eq!(dock.menu.focus, Focus::Advanced);
+    assert!(dock.menu.values.empty());
     assert!(dock.back());
     assert_eq!(dock.apps.len(), apps().len());
 }

@@ -415,11 +415,13 @@ Press **Left** from the first app or click [Settings at the far left](docs/switc
 Use **Left** and **Right** to browse inputs or adjust brightness. Press **OK** on a mode or
 the sleep timer to [choose a value](docs/switcher-picture.jpg).
 
-Choose the gear inside Quick Settings for [Advanced Settings](docs/switcher-advanced.jpg).
+Choose [Advanced](docs/switcher-advanced.jpg) at the bottom of Quick Settings. From the input
+tiles, press **Up** to jump straight to that row.
 Browse Picture, Sound, Network, [Gaming](docs/switcher-gaming.jpg), Tone & color, Motion,
 [Calibration](docs/switcher-calibration.jpg), TV, Menu and Information. Press **Right** or **OK**
 to enter a section. Press **OK** to edit, then **OK** to confirm or **Back** to cancel.
-Unsupported controls are dimmed. To open LG’s own settings, choose **Information → Open LG Settings**.
+Unsupported controls are dimmed. [Information](docs/switcher-info.jpg) shows resolution, refresh
+rate and HDR format. To open LG’s own settings, choose **Information → Open LG Settings**.
 
 Press **Down** on the shelf to open the [input list](docs/switcher-inputs.jpg) above the apps.
 Each entry shows the device icon and name, with a colored dot next to the port for connection status.

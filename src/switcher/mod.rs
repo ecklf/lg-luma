@@ -317,8 +317,9 @@ pub fn run(
         }
         if dock.poll_inputs() {
             if let Some(page) = advanced {
-                dock.key(Keycode::Up, false);
-                dock.key(Keycode::Return, false);
+                // Follow the same bottom-row action as a pointer or remote.
+                dock.menu.focus = quick::Focus::Advanced;
+                dock.quick_activate();
                 dock.menu.switch_page(page);
                 if let Some(i) = preview_focus {
                     dock.menu.detail(i);

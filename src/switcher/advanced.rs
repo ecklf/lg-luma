@@ -255,7 +255,6 @@ pub(super) struct Panel {
     pub draft: Option<usize>,
     pub first: usize,
     pub status: Status,
-    pub signal: Vec<String>,
 }
 
 impl Panel {
@@ -270,13 +269,8 @@ impl Menu {
     }
 
     pub fn show(&mut self, section: Option<Section>) {
-        let signal = self
-            .panel
-            .take()
-            .map_or_else(|| self.values.signal.clone(), |p| p.signal);
         self.panel = section.map(|section| Panel {
             section,
-            signal,
             ..Panel::default()
         });
         self.failed = false;
