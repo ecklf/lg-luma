@@ -5,7 +5,7 @@ mod layout;
 mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
-pub use feed::{Action, Method, fetch, validate_url};
+pub use feed::{Action, Method, Scheme, fetch, validate_url};
 pub use layout::{Band, ICONS, Row, Span};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
@@ -209,10 +209,7 @@ impl Source {
             && self.feeds.iter().chain(&self.images).all(|(name, feed)| {
                 valid_key(name)
                     && feed.refresh.is_none_or(|s| (60..=86400).contains(&s))
-                    && feed
-                        .auth
-                        .as_deref()
-                        .is_none_or(|key| !feed.lan && valid_key(key))
+                    && feed.auth.as_deref().is_none_or(valid_key)
                     && !feed.url.is_empty()
                     && validate_url(&feed.url, feed.lan)
             })
