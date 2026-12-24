@@ -979,6 +979,25 @@ fn context_label(l: Language, part: &str) -> String {
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    if let Some(gesture) = s
+        .strip_prefix("Remove this ")
+        .and_then(|s| s.strip_suffix(" mapping"))
+        && let Some((_, key)) = GESTURES
+            .iter()
+            .find(|(_, key)| Language::En.t(key).eq_ignore_ascii_case(gesture))
+    {
+        let value = if l == Language::En { gesture } else { l.t(key) };
+        return l.format("mapperRemoveMapping", &[("gesture", value)]);
+    }
+    if let Some(app) = s.strip_prefix("Opens ") {
+        return l.format("mapperOpens", &[("app", app)]);
+    }
+    if let Some(count) = s
+        .strip_suffix(" custom actions")
+        .filter(|n| n.parse::<usize>().is_ok())
+    {
+        return l.format("mapperCustomCount", &[("count", count)]);
+    }
     if let Some(button) = s.strip_prefix("Acts like ") {
         return l.format("mapperActsLike", &[("button", &label(l, button))]);
     }
@@ -995,6 +1014,38 @@ fn runtime_text(l: Language, s: &str) -> String {
         return l.format("mapperKey", &[("code", code)]);
     }
     let key = match s {
+        "Single press" => "mapperSingle",
+        "Long press" => "mapperLong",
+        "Double press" => "mapperDouble",
+        "Change one action without replacing the others." => "mapperEditOne",
+        "Disabled, default action blocked" => "mapperDisabledAction",
+        "Replace custom rule?" => "mapperReplaceQuestion",
+        "Saving a new action replaces all actions and app conditions for this press only." => {
+            "mapperReplaceHint"
+        }
+        "Change action" => "mapperChangeAction",
+        "Replace all actions" => "mapperReplaceAll",
+        "Choose an app" => "mapperChooseApp",
+        "Set an action while that app is open." => "mapperChooseAppHint",
+        "Default action" => "mapperDefaultAction",
+        "Every app" => "mapperEveryApp",
+        "Remove rule" => "mapperRemoveRule",
+        "Only this rule changes." => "mapperOnlyRule",
+        "Keep the other actions." => "mapperKeepOthers",
+        "Adding an app keeps the current action for other apps." => "mapperAddHint",
+        "Actions marked “Every app” also run when an app rule matches." => "mapperEveryHint",
+        "The default action runs when the current app is known and no earlier rule matches." => {
+            "mapperDefaultHint"
+        }
+        "Without a matching app rule, the button keeps its usual behavior." => "mapperNoMatchHint",
+        "Try it once without saving." => "mapperTryHint",
+        "Run test?" => "mapperRunQuestion",
+        "Run test" => "mapperRunTest",
+        "This runs the action now. It can change TV settings or control other devices. Your mapping stays unchanged." => {
+            "mapperRunHint"
+        }
+        "Test action sent" => "mapperTestSent",
+        "Action validated in preview" => "mapperPreviewValid",
         "Restore default action" => "mapperRestoreAction",
         "Restore default action?" => "mapperRestoreActionQuestion",
         "This removes all actions and app conditions for this press only." => {
@@ -1031,9 +1082,6 @@ fn turkish_runtime_text(s: &str) -> String {
     }
     if let Some(app) = s.strip_prefix("Open ") {
         return format!("{app} uygulamasını aç");
-    }
-    if let Some(app) = s.strip_prefix("Opens ") {
-        return format!("{app} uygulamasını açar");
     }
     if let Some(value) = s.strip_prefix("Set OLED light to ") {
         return format!("OLED ışığını {value} olarak ayarla");
@@ -1079,7 +1127,6 @@ fn czech_runtime_text(l: Language, s: &str) -> String {
     }
     for (prefix, translated) in [
         ("Open ", "Otevřít "),
-        ("Opens ", "Otevírá "),
         ("Set OLED light to ", "Nastavit jas OLED na "),
         ("Decrease OLED light by ", "Snížit jas OLED o "),
         ("Increase OLED light by ", "Zvýšit jas OLED o "),
@@ -1149,9 +1196,6 @@ pub fn label(l: Language, s: &str) -> String {
         "Disable mapper" => "mapperDisable",
         "Disable at startup" => "mapperDisableStartup",
         "App rules" => "mapperRules",
-        "Long press" => "mapperLong",
-        "Double press" => "mapperDouble",
-        "Single press" => "mapperSingle",
         "Save action" => "mapperSave",
         "Test action" => "mapperTest",
         _ => return runtime_text(l, s),
@@ -1167,6 +1211,9 @@ pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &
     let id = match &row.op {
         Op::App(value) => value["id"].as_str().unwrap_or_default(),
         Op::AddRule(id) => id.as_str(),
+        Op::EditRule(_) if matches!(row.title.as_str(), "Default action" | "Every app") => {
+            return label(language, &row.title);
+        }
         Op::EditRule(_) => &row.title,
         _ => return label(language, &row.title),
     };
