@@ -6928,7 +6928,19 @@ fn mapper_manual_selection_and_app_saves_preserve_gestures_and_later_edits() {
                 .any(|r| r["title"] == title)
         );
     }
-    for _ in 0..4 {
+    pick(&mut session, "Test action");
+    for language in crate::i18n::Language::ALL {
+        let dialog = session.snapshot(language, &s.inventory);
+        assert!(
+            dialog["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperRunQuestion"))
+        );
+        assert_eq!(dialog["hint"], language.t("mapperRunHint"));
+        assert_eq!(dialog["rows"][1]["title"], language.t("mapperRunTest"));
+    }
+    for _ in 0..5 {
         assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
     }
     pick(&mut session, "Double press");
@@ -7430,6 +7442,10 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     }
     for language in Language::ALL {
         let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(
+            menu["rows"][1]["detail"],
+            language.format("mapperOpens", &[("app", "Netflix")])
+        );
         assert_eq!(menu["rows"][4]["title"], language.t("mapperRestoreAction"));
     }
     pick(&mut session, 4);
@@ -7499,11 +7515,43 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     let discovered = snapshot(&session);
     assert!(discovered["hint"].as_str().unwrap().contains("398"));
     assert_eq!(discovered["rows"], menu["rows"]);
+    pick(&mut session, 1);
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["rows"][0]["detail"], language.t("mapperLong"));
+        let gesture = if language == Language::En {
+            "long press"
+        } else {
+            language.t("mapperLong")
+        };
+        assert_eq!(
+            menu["rows"][1]["detail"],
+            language.format("mapperRemoveMapping", &[("gesture", gesture)])
+        );
+    }
 
     let mut session = open(json!([short, long]));
     let menu = snapshot(&session);
     assert_eq!(menu["rows"][0]["detail"], "2 custom actions");
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(
+            menu["rows"][0]["detail"],
+            language.format("mapperCustomCount", &[("count", "2")])
+        );
+    }
     pick(&mut session, 0);
+    for language in Language::ALL {
+        let dialog = session.snapshot(language, &s.inventory);
+        assert!(
+            dialog["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperReplaceQuestion"))
+        );
+        assert_eq!(dialog["hint"], language.t("mapperReplaceHint"));
+        assert_eq!(dialog["rows"][1]["title"], language.t("mapperChangeAction"));
+    }
     assert!(
         snapshot(&session)["title"]
             .as_str()
@@ -7521,6 +7569,18 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
             .unwrap()
             .ends_with("App rules")
     );
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["hint"], language.t("mapperEveryHint"));
+        assert_eq!(menu["rows"][0]["title"], language.t("mapperChooseApp"));
+        assert_eq!(menu["rows"][1]["title"], language.t("mapperEveryApp"));
+    }
+    pick(&mut session, 1);
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["rows"][1]["title"], language.t("mapperRemoveRule"));
+        assert_eq!(menu["rows"][1]["detail"], language.t("mapperKeepOthers"));
+    }
 }
 
 #[test]
