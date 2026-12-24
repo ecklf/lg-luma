@@ -17,6 +17,76 @@ fn dock(prefs: &Preferences, count: usize) -> Dock<'_> {
 }
 
 #[test]
+fn recents_pulse_three_fixed_bars_only_while_visible_and_loading() {
+    use std::time::Duration;
+    let assets = assets();
+    let prefs = Preferences::default();
+    let mut d = Dock::new(&prefs);
+    d.reveal = 1.;
+    let opacities = |d: &Dock<'_>, seconds| {
+        let mut scene = Scene::new();
+        d.paint_loading(&mut scene, seconds);
+        assert_eq!(scene.draw.len(), 3);
+        std::array::from_fn::<_, 3, _>(|i| {
+            let Draw::Shape(r, 4., 0., color) = scene.draw[i] else {
+                panic!("expected a rounded bar");
+            };
+            assert_eq!((r.w, r.h), (32., 10.));
+            assert_eq!(r.center(), (918. + i as f32 * 42., MID));
+            color[3]
+        })
+    };
+    assert!(d.history_animating(d.opened));
+    assert_eq!(d.hit(960., MID), None);
+    assert_eq!(opacities(&d, 0.), [0.; 3]);
+    for i in 0..3 {
+        let pulse = opacities(&d, 0.43 + i as f32 * 0.16);
+        assert!(pulse[i] > 0.99 && pulse.iter().filter(|&&a| a > 0.99).count() == 1);
+    }
+    assert!(
+        !d.scene(&assets, "", "")
+            .iter()
+            .any(|cmd| matches!(cmd, Draw::Text(..)))
+    );
+    d.picker_progress = 1.;
+    assert!(!d.history_animating(d.opened));
+    d.picker_progress = 0.;
+    d.settings.reduced_motion = true;
+    assert!(!d.history_animating(d.opened));
+    assert_eq!(opacities(&d, 0.), opacities(&d, 0.59));
+    assert!(opacities(&d, 0.).iter().all(|&a| a > 0.));
+    d.settings.reduced_motion = false;
+    d.opened -= Duration::from_secs(1);
+    d.set_history(Ok(vec![App::new("netflix", "Netflix")]));
+    let ready = d.history_ready.unwrap();
+    assert!(d.history_animating(ready));
+    assert!(!d.history_animating(ready + Duration::from_millis(200)));
+    assert_eq!(d.hit(960., MID), Some(0));
+}
+
+#[test]
+fn empty_and_failed_reads_show_messages_instead_of_loading_bars() {
+    let prefs = Preferences::default();
+    let assets = assets();
+    for (reply, key) in [
+        (Ok(vec![]), "switcherEmpty"),
+        (Err("offline".into()), "switcherUnavailable"),
+    ] {
+        let mut d = Dock::new(&prefs);
+        d.reveal = 1.;
+        d.set_history(reply);
+        let scene = d.scene(&assets, "", "");
+        assert!(
+            scene
+                .iter()
+                .any(|cmd| matches!(cmd, Draw::Text(t, ..) if t == prefs.language.t(key)))
+        );
+        assert!(!scene.iter().any(|cmd| matches!(cmd, Draw::Shape(..))));
+        assert!(!d.history_animating(d.opened));
+    }
+}
+
+#[test]
 fn shelf_has_no_settings_shortcut_or_invisible_pointer_target() {
     let assets = assets();
     for style in Style::ALL {

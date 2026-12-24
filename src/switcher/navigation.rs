@@ -64,9 +64,12 @@ pub(super) struct Dock<'a> {
     pub(super) prefs: &'a Preferences,
     pub(super) style: Style,
     pub(super) settings: super::Settings,
+    // The first panel in the navigation stack. None once Back dismisses the dock.
+    pub(super) root: Option<super::Destination>,
     pub(super) opened: Instant,
     pub(super) reveal: f32,
     pub(super) apps: Vec<App>,
+    pub(super) history_ready: Option<Instant>,
     pub(super) recents: Row,
     pub(super) dismissal: Option<f32>,
     pub(super) launch_status: Option<&'static str>,
@@ -89,10 +92,12 @@ impl<'a> Dock<'a> {
             prefs,
             style: prefs.switcher_style,
             settings: prefs.into(),
+            root: Some(super::Destination::Switcher),
             opened,
             reveal: 0.,
             apps: Vec::new(),
-            recents: Row::new(prefs.language.t("switcherLoading")),
+            history_ready: None,
+            recents: Row::default(),
             dismissal: None,
             launch_status: None,
             picker: None,
@@ -116,6 +121,7 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn set_history(&mut self, result: Result<Vec<App>, String>) {
+        self.history_ready = Some(Instant::now());
         let lang = self.prefs.language;
         self.recents.status = match result {
             Ok(apps) => {
@@ -307,23 +313,33 @@ impl<'a> Dock<'a> {
         self.recents.target = self.recents.selected.min(self.apps.len().saturating_sub(2)) as f32;
     }
 
+    // Down from recents keeps the shelf in the Back path.
     pub(super) fn open_quick(&mut self) {
-        self.open_settings(super::Destination::Quick);
+        if self.picker.is_none() {
+            self.open_picker(false);
+        }
     }
 
+    // A launch parameter or paired shortcut starts at the requested panel instead.
     pub(super) fn open_settings(&mut self, destination: super::Destination) {
         let advanced = destination == super::Destination::Advanced;
         if self.picker.is_some() {
-            // Preserve an active edit when the same shortcut fires again.
-            if advanced && self.menu.panel.is_none() {
-                self.repeat_arrow = None;
-                self.launch_status = None;
-                self.menu.choice = None;
-                self.menu.focus = Focus::Advanced;
-                self.menu.show(Some(super::advanced::Section::Picture));
+            // A repeated shortcut must not replace an active edit or its Back path.
+            if !advanced || self.menu.panel.is_some() {
+                return;
             }
-            return;
+            self.repeat_arrow = None;
+            self.launch_status = None;
+            self.menu.choice = None;
+            self.menu.focus = Focus::Advanced;
+            self.menu.show(Some(super::advanced::Section::Picture));
+        } else {
+            self.open_picker(advanced);
         }
+        self.root = Some(destination);
+    }
+
+    fn open_picker(&mut self, advanced: bool) {
         self.repeat_arrow = None;
         self.fading_picker = None;
         self.picker_transition = Some((Instant::now(), self.picker_progress));

@@ -324,12 +324,12 @@ function showRemote() {
   );
   element('preview-toggle').title = strings.livePreview ?? strings.preview ?? '';
   for (const [id, label] of [
-    ['key-back', strings.back],
-    ['key-home', strings.home],
-    ['key-switcher', state?.labels.appSwitcher],
     ['key-quick', state?.labels.quickSettings],
     ['key-advanced', state?.labels.advancedSettings],
     ['key-menu', strings.options],
+    ['key-switcher', state?.labels.appSwitcher],
+    ['key-back', strings.back],
+    ['key-home', strings.home],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
     element(id).title = label ?? '';
@@ -347,7 +347,7 @@ function showRemote() {
   element('tv-remote-error').textContent = diagnostic ?? '';
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
-  for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
+  for (const button of element('remote').querySelectorAll('[data-key]'))
     button.disabled = ['switcher', 'quick', 'advanced'].includes(button.dataset.key)
       ? !whole
       : !state;

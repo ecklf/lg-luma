@@ -399,11 +399,17 @@ select {
     0 16px 48px rgba(0, 0, 0, 0.18);
 }
 .remote-top {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, var(--key-size, 44px)));
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: min(8px, 2%);
   width: 100%;
+}
+.remote-top .remote-tool {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 4px;
 }
 .input-dropdown {
   position: relative;
@@ -581,7 +587,7 @@ select {
 }
 .remote-side {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: min(8px, 2%);
   width: 100%;
 }
@@ -814,9 +820,6 @@ select {
     border-radius: 0;
     background: none;
     box-shadow: none;
-  }
-  .remote-view .remote-top {
-    padding: 0 8px;
   }
 }
 @media (max-width: 899px) and (max-height: 760px) {

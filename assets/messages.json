@@ -9789,28 +9789,6 @@
     "bg": "Показване на часа и датата",
     "he": "הצגת השעה והתאריך"
   },
-  "switcherLoading": {
-    "tr": "Son uygulamalar yükleniyor…",
-    "en": "Loading recent apps…",
-    "de": "Letzte Apps werden geladen…",
-    "es": "Cargando apps recientes…",
-    "zh": "正在加载最近用过的应用…",
-    "zh-tw": "正在載入最近用過的應用程式…",
-    "pt": "Carregando apps recentes…",
-    "it": "Caricamento delle app recenti…",
-    "ru": "Загрузка недавних приложений…",
-    "uk": "Завантаження останніх програм…",
-    "pl": "Wczytywanie ostatnich aplikacji…",
-    "fr": "Chargement des applis récentes…",
-    "vi": "Đang tải các ứng dụng gần đây…",
-    "nl": "Recente apps worden geladen…",
-    "sv": "Läser in de senaste apparna…",
-    "cs": "Načítání nedávných aplikací…",
-    "ca": "S’estan carregant les apps recents…",
-    "hu": "Legutóbbi appok betöltése…",
-    "bg": "Зареждане на скорошните приложения…",
-    "he": "טוען את האפליקציות האחרונות…"
-  },
   "switcherEmpty": {
     "tr": "Son uygulama yok",
     "en": "No recent apps",

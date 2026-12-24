@@ -25,7 +25,7 @@ TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
 The floating preview does not use liquidGL, WebGL effects or an ambient background.
 Its dedicated Remote page uses a compact handset layout with a large directional pad, a row of
-Back, Home, App Switcher and Options buttons, audio and playback controls. Four clipped ring sectors
+Options, App Switcher, Back and Home buttons, audio and playback controls. Four clipped ring sectors
 with chevrons provide clear directional segments and hit boundaries. The dark, textless center retains
 its enlarged size and localized Select name. Focus and pressed states distinguish the selected sector
 without moving controls. Playback uses equal-sized SVG glyphs. The navigation row centers each icon
@@ -63,8 +63,9 @@ to fit without scrolling. Desktop scales the handset, buttons and D-pad to the a
 The floating preview has a compact 32px toolbar and defaults above
 the D-pad on portrait phones. Status messages are fixed toasts so
 they cannot wrap the header and move the controls.
-Playback, sleep and keyboard sit below the power row, followed by volume. The directional pad
-and Back/Home/Options occupy the lower part of the handset for one-handed navigation.
+The top row holds Power, Inputs, Quick Settings (two switches), Advanced Settings (gear) and Preview.
+Playback, sleep and keyboard sit below it, followed by volume. The directional pad and
+navigation row occupy the lower part of the handset for one-handed use.
 Page selection is remembered locally, with Settings as the default. Both views share header
 spacing, and the toggle reserves room for the longer of its two localized labels. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
@@ -820,6 +821,9 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
+While recent apps load, three fixed-size rounded bars pulse in brightness at the center of the shelf.
+Fast reads skip the indicator, and Reduced motion keeps it static. Empty and unavailable histories
+retain their localized messages.
 The switcher focuses the first recent app. In all three styles,
 the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
 sits 50 px above the bottom edge. The optional clock sits on the right and follows the launcher's
@@ -845,6 +849,9 @@ preserve both choices.
 On the paired Remote, `POST /api/key` with `{"key":"switcher"}`, `{"key":"quick"}` or
 `{"key":"advanced"}` requires connected Full Control. Quick Settings and Advanced Settings
 reuse an existing dock. Advanced opens Picture and preserves any edit already in progress.
+A panel opened directly by launch parameter, mapper shortcut or paired key is the root for Back.
+Leaving that panel dismisses the dock without showing skipped panels. A repeated request that
+leaves the current panel in place does not change its Back path.
 The launcher rechecks the device, Full Control and screen privacy before using its existing
 foreground or warm switcher. This is a local request, not an SSAP button or mapper gesture.
 While the dock owns SDL, it consumes authorized D-pad, OK and Back presses and keeps volume
@@ -858,9 +865,9 @@ custom names and icon overrides. Each port has a connection dot in the Home colo
 inputs are visible at once; longer lists scroll.
 
 Use **Up**, **Down** or the wheel to move through inputs and into the controls. **OK** or a click
-selects an input or applies a choice. On an input, **Left** or **Right** returns to the shelf.
-On the brightness row, these keys adjust the level. **Back** or an outside click dismisses one
-layer at a time, restoring the same app card without activating it.
+selects an input or applies a choice. On an input, **Left** or **Right** exits Quick Settings
+like **Back**. On the brightness row, these keys adjust the level. **Back** or an outside click
+closes one layer at a time. When returning to the shelf, the same app stays focused.
 
 From the first input, press **Up** to focus **Advanced**, then **OK** to open it. Clicking
 **Advanced** or moving down from **Screen off** opens it directly. Key repeats stop at Picture.
@@ -870,8 +877,9 @@ Only **Information → Open LG Settings** launches LG’s app.
 Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
 moves through the current column or list. A single OK or click toggles a switch in place.
 Directional navigation never changes a switch. For sliders and lists, OK opens the editor and
-confirms a draft. Back cancels the draft before returning to the section list, then the originating
-quick control. Quick Settings and Advanced share a fixed bottom edge throughout the resize.
+confirms a draft. Back cancels the draft first, then returns from the row to the section list.
+From there, Back restores the originating quick control only if you navigated in from Quick Settings.
+Quick Settings and Advanced share a fixed bottom edge throughout the resize.
 Reduced motion skips the resize. Pointer hits wait for the transition to finish. The idle timeout
 is 120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
 animation, clock and reduced-motion preferences also available on the paired General page.
@@ -2123,7 +2131,11 @@ a single runtime backup recorded by Luma.
 
 The TV and paired **Settings → Remote** panels show **Open Luma with**, **Open App Switcher with**,
 **Open Quick Settings with** and **Open Advanced Settings with** only while the built-in mapper
-is running. The overlay pickers edit separate `launch_app` actions with `params: {"lumaSwitcher":true}`,
+is running. On the TV, OK or a click returns to the originating row once the mapper confirms the
+save. Conflicts leave the picker open. Status reads, paired edits and replies from an earlier visit
+must not close the current picker.
+
+The overlay pickers edit separate `launch_app` actions with `params: {"lumaSwitcher":true}`,
 `params: {"lumaQuickSettings":true}` or `params: {"lumaAdvancedSettings":true}`.
 The helper checks the previous binding and rejects occupied gestures before saving.
 Quick and Advanced Settings default to Off. All three overlay pickers offer Settings

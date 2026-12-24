@@ -19,10 +19,11 @@ manually after upgrading. Hold Back for over one second while playing a video.
 
 Choose **Open Quick Settings with** to bind a separate gesture, such as **Settings (Single press)**.
 It starts off. A direct launch with `{"lumaQuickSettings":true}` opens the input list and TV
-controls. Press Back to return to the shelf, then Back again to dismiss the overlay.
+controls. **Open Advanced Settings with** also starts off. Assign a free gesture to open Picture.
 
-**Open Advanced Settings with** also starts off. Assign a free gesture to open Picture.
-Back from the category list returns to Quick Settings with Advanced selected.
+When a shortcut, launch parameter or paired remote opens a panel directly, **Back** from that
+panel dismisses the overlay. You won’t step through panels you skipped. If you open Quick Settings
+directly and then navigate into Advanced, Back returns to Quick Settings first.
 
 From the TV's SSH shell, either panel can be opened without a button mapping:
 
@@ -43,8 +44,9 @@ stay centered on the screen. The clock is off by default. Choose **Animation** t
 
 ## Paired web remote
 
-With Luma running and **Full Control** connected, tap **App Switcher**, the **Quick Settings**
-sliders or the **Advanced Settings** gear on **Remote**. No mapper setup or long press is needed.
+With Luma running and **Full Control** connected, open **Remote**. Tap **App Switcher** below
+the D-pad, or use **Quick Settings** (two switches) and **Advanced Settings** (gear) in the top row.
+No mapper setup or long press is needed.
 Use the D-pad, OK and Back as on the TV.
 The monitor button controls the preview independently.
 
@@ -57,10 +59,10 @@ The shelf and clock fade out. Up to five inputs appear above brightness. Scroll 
 
 Use **Up**, **Down** or the wheel to move through inputs, [brightness](switcher-quick.jpg) and
 the other controls. Press **OK** or click to select an input. On an input, **Left** or **Right**
-returns to the shelf. On the brightness row, these keys adjust the level. For picture mode,
+exits Quick Settings like **Back**. On the brightness row, these keys adjust the level. For picture mode,
 sound mode or sleep timer, press **OK** to [see choices](switcher-picture.jpg), then **OK** to apply one.
 **Screen off** turns off the display, not the TV. **Back** or an outside click closes one layer
-at a time and returns you to the same app card.
+at a time. If you came from the shelf, you return to the same app card.
 
 The [desktop previews](../assets.md) use sample imagery. The native controls take inspiration
 from [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu). Luma does not replace
@@ -98,6 +100,8 @@ With a paired phone, check that App Switcher is disabled before Full Control con
 approval, try it both on Home and over a playing app with the physical shortcut set to Off.
 Press Right twice, Down into Quick Settings, then Down through Screen off to Advanced. Use Back
 one level at a time. Repeat with the preview hidden and confirm no keys replay after dismissal.
+Then open Quick and Advanced Settings separately using their remote buttons and launch parameters.
+From each panel’s main list, press Back once and check that no other panel or shelf appears.
 
 1. With Luma stopped, start playback in another app. From a TV shell run:
 

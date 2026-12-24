@@ -283,8 +283,9 @@ fn missing_rows_and_late_history_never_select_a_hidden_or_placeholder_card() {
             assert!(dock.key(Keycode::Up, false).is_none());
             assert_eq!(dock.menu.focus, Focus::Advanced);
             assert!(dock.back());
-            assert!(!dock.back());
+            assert!(dock.picker.is_none());
         }
+        assert!(!dock.back());
     }
     let mut dock = Dock::new(&prefs);
     dock.set_inputs(Ok(demo_inventory().inputs));
@@ -358,6 +359,62 @@ fn hidden_inputs_fall_back_to_the_first_supported_adjustment_or_advanced() {
         assert!(dock.key(Keycode::Return, false).is_none());
         assert_eq!(dock.menu.section(), Some(Section::Picture));
     }
+}
+
+#[test]
+fn back_dismisses_direct_settings_even_before_inputs_arrive() {
+    use crate::switcher::Destination;
+    let prefs = Preferences::default();
+    for destination in [Destination::Quick, Destination::Advanced] {
+        let mut dock = Dock::new(&prefs);
+        dock.open_settings(destination);
+        assert!(!dock.back());
+        assert!(dock.root.is_none());
+        assert!(dock.picker.is_some(), "do not transition to the shelf");
+    }
+}
+
+#[test]
+fn outside_clicks_and_horizontal_back_respect_the_direct_entry_point() {
+    use crate::switcher::Destination;
+    let prefs = Preferences::default();
+    for destination in [Destination::Quick, Destination::Advanced] {
+        for pointer in [true, false] {
+            let mut dock = Dock::new(&prefs);
+            dock.open_settings(destination);
+            dock.set_inputs(Ok(demo_inventory().inputs));
+            if pointer {
+                dock.pointer(1800., 500., false);
+                assert_eq!(dock.root, Some(destination));
+                assert!(dock.pointer(1800., 500., true).1.is_none());
+            } else {
+                assert!(dock.key(Keycode::Left, false).is_none());
+            }
+            assert!(dock.root.is_none());
+        }
+    }
+}
+
+#[test]
+fn direct_quick_keeps_choices_and_nested_advanced_above_its_root() {
+    use crate::switcher::Destination;
+    let prefs = Preferences::default();
+    let mut d = Dock::new(&prefs);
+    d.open_settings(Destination::Quick);
+    d.set_inputs(Ok(vec![]));
+    d.key(Keycode::Down, false);
+    d.key(Keycode::Return, false);
+    assert!(d.menu.choice.is_some());
+    assert!(d.back());
+    assert!(d.menu.choice.is_none());
+    d.key(Keycode::Up, false);
+    d.key(Keycode::Up, false);
+    d.key(Keycode::Return, false);
+    assert_eq!(d.menu.section(), Some(Section::Picture));
+    assert!(d.back());
+    assert_eq!(d.menu.section(), None);
+    assert_eq!(d.menu.focus, Focus::Advanced);
+    assert!(!d.back());
 }
 
 #[test]

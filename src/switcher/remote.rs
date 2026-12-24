@@ -124,8 +124,9 @@ mod tests {
             assert!(press(&mut dock, "down").is_none());
         }
         assert_eq!(dock.menu.section(), Some(Section::Picture));
-        // A repeated Quick Settings request must not replace a panel in progress.
-        dock.open_quick();
+        // Repeated shortcuts must not replace a panel in progress or change its Back path.
+        dock.open_settings(crate::switcher::Destination::Advanced);
+        dock.open_settings(crate::switcher::Destination::Quick);
         assert_eq!(dock.menu.section(), Some(Section::Picture));
         assert!(crate::is_back(navigation("back").unwrap(), true));
         assert!(dock.back());

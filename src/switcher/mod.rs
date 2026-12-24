@@ -385,7 +385,6 @@ pub fn run(
     } else {
         preview_focus
     };
-    let mut history_loaded = false;
     let started = Instant::now();
     let vsync = window.subsystem().gl_get_swap_interval() != sdl2::video::SwapInterval::Immediate;
     let mut frame_started = started;
@@ -393,12 +392,21 @@ pub fn run(
     let mut dirty = true;
     let mut pending = false;
     let (sent, completed) = mpsc::channel();
-    while last_input.elapsed()
-        < Duration::from_secs(if dock.menu.panel.is_some() { 120 } else { 20 })
+    // Outside clicks and horizontal navigation can also back out of the root panel.
+    while dock.root.is_some()
+        && last_input.elapsed()
+            < Duration::from_secs(if dock.menu.panel.is_some() { 120 } else { 20 })
     {
-        if let Ok(result) = rx.try_recv() {
+        if dock.history_ready.is_none()
+            && let Some(result) = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("History worker disconnected".into()))
+                }
+            }
+        {
             dock.set_history(result);
-            history_loaded = true;
             if let Some(index) = app_focus {
                 dock.focus_recent(index, true);
             }
@@ -496,11 +504,11 @@ pub fn run(
             draw.truncate(base);
             draw.extend(dock.scene(assets, &clock, &date));
             renderer.render(&draw, w, h, None);
+            let animating =
+                t < 1. || dock.reveal < 1. || switching || dock.history_animating(frame_started);
             if !TV
-                && t >= 1.
-                && dock.reveal >= 1.
-                && !switching
-                && history_loaded
+                && !animating
+                && dock.history_ready.is_some()
                 && dock.loading.is_none()
                 && let Some(file) = std::env::var_os("PROBE_SCREENSHOT")
             {
@@ -508,7 +516,7 @@ pub fn run(
                 break;
             }
             window.gl_swap_window();
-            dirty = t < 1. || dock.reveal < 1. || switching;
+            dirty = animating;
         }
         // As in Luma's main loop, VSync paces the animation: waiting for events on top of
         // presenting made each frame render time + 8 ms and missed the refresh.

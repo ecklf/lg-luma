@@ -170,12 +170,17 @@ test('handset keeps primary controls visible and secondary actions in accessible
   assert.match(html, /id="preview-panel"[^>]*hidden/);
   assert.match(html, /aria-haspopup="menu"/);
   assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
+  const top = remote.slice(
+    remote.indexOf('class="remote-top"'),
+    remote.indexOf('class="remote-actions"'),
+  );
   const navigation = remote.match(/<div class="remote-side">(.*?)<\/div>/s)[1];
-  const keys = Array.from(navigation.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
-  assert.deepEqual(keys, ['back', 'home', 'switcher', 'quick', 'advanced', 'menu']);
-  for (const key of keys) {
+  const keys = (row) => Array.from(row.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
+  assert.deepEqual(keys(top), ['quick', 'advanced']);
+  assert.deepEqual(keys(navigation), ['menu', 'switcher', 'back', 'home']);
+  for (const key of [...keys(top), ...keys(navigation)]) {
     assert.match(
-      navigation,
+      remote,
       new RegExp(
         `<button\\s+id="key-${key}"[^>]*data-key="${key}"[^>]*>\\s*<svg[^>]*aria-hidden="true"`,
       ),
@@ -1197,12 +1202,15 @@ function remoteHarness() {
     stopPreview() {},
     closeRemoteDialogs() {},
   });
-  const buttons = ['up', 'back', 'home', 'switcher', 'quick', 'advanced', 'menu'].map((key) => {
+  const buttons = ['quick', 'advanced', 'up', 'menu', 'switcher', 'back', 'home'].map((key) => {
     const button = context.element(`key-${key}`);
     button.dataset.key = key;
     return button;
   });
-  context.element('remote').querySelectorAll = () => buttons;
+  context.element('remote').querySelectorAll = (selector) => {
+    assert.equal(selector, '[data-key]', 'bind and update keys in both handset rows');
+    return buttons;
+  };
   vm.runInContext(between('function press(key)', '/* ---------- Whole TV:'), context);
   return { context, elements, calls };
 }
@@ -1618,7 +1626,8 @@ test('center selection is larger and textless, navigation icons are centered and
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
   assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
-  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(6,/);
+  assert.match(css, /\.remote-top\s*\{[^}]*grid-template-columns:\s*repeat\(5,/);
+  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(4,/);
   assert.match(
     css,
     /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
