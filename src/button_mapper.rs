@@ -995,6 +995,11 @@ fn runtime_text(l: Language, s: &str) -> String {
         return l.format("mapperKey", &[("code", code)]);
     }
     let key = match s {
+        "Restore default action" => "mapperRestoreAction",
+        "Restore default action?" => "mapperRestoreActionQuestion",
+        "This removes all actions and app conditions for this press only." => {
+            "mapperRestoreActionHint"
+        }
         "No button detected" => "mapperNoButton",
         "Reconnect your remote" => "mapperReconnect",
         "Another app is using the remote" => "mapperRemoteBusy",
