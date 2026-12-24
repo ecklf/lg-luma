@@ -1274,6 +1274,7 @@ fn tile(
         APP_CARD_RADIUS,
     );
     if dock.is_none()
+        && state.managing_apps()
         && state
             .preferences
             .favorites(&state.inventory.apps)
@@ -1612,17 +1613,21 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
 fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     home_widgets(out, state, assets, now);
     let peek = state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos;
-    if peek || state.drawer_visibility > 0. {
+    let dock = if peek || state.drawer_visibility > 0. {
+        let (dock, drawer) = state.dock_and_drawer();
         let controls = out.controls.len();
         let start = out.draw.len();
-        library_grid(out, state, assets);
+        library_grid(out, state, assets, &drawer, dock.is_empty());
         if !peek {
             out.fade(start, state.drawer_content_alpha(), 1.);
         }
         // The Home peek is decorative, including while the drawer settles closed.
         out.controls.truncate(controls);
-    }
-    favorites_dock(out, state, assets);
+        dock
+    } else {
+        state.dock_apps()
+    };
+    favorites_dock(out, state, assets, &dock);
 }
 
 fn home_grid_cell_rect(position: WidgetPosition) -> Rect {
@@ -1664,11 +1669,10 @@ fn configured_widget_rect(state: &State, widget: HomeWidget, position: WidgetPos
 mod widget_layout;
 use widget_layout::home_widgets;
 
-fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
+fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets, apps: &[&App]) {
     let language = state.preferences.language;
     let dock_y = state.dock_y();
     let dock_height = HOME_TILE_HEIGHT;
-    let apps = state.dock_apps();
     let card = state.dock_viewport_for(apps.len());
     let left = card.x + HOME_DOCK_PADDING;
     let scroll = if apps.len() > HOME_DOCK_SLOTS {
@@ -1768,19 +1772,19 @@ fn library(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime)
         out.controls.truncate(controls);
     }
     let start = out.draw.len();
-    library_grid(out, state, assets);
+    let (dock, drawer) = state.dock_and_drawer();
+    library_grid(out, state, assets, &drawer, dock.is_empty());
     if state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Minimal {
         out.fade(start, state.drawer_content_alpha(), 1.);
     }
     // The scrolling grid continues underneath the floating glass and pinned cards.
-    favorites_dock(out, state, assets);
+    favorites_dock(out, state, assets, &dock);
 }
 
-fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
+fn library_grid(out: &mut Scene, state: &State, assets: &Assets, apps: &[&App], dock_empty: bool) {
     let language = state.preferences.language;
     let s = state.scroll;
-    let apps = state.drawer_apps();
-    if apps.is_empty() && state.dock_apps().is_empty() {
+    if apps.is_empty() && dock_empty {
         let title = if state.loading {
             language.t("findingApps")
         } else {

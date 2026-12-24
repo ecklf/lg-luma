@@ -925,11 +925,14 @@ impl State {
         if self.page == Page::Home {
             return self.dock_apps();
         }
-        self.app_list(self.page == Page::Apps)
+        if self.page == Page::Apps {
+            return self.drawer_apps();
+        }
+        self.app_list()
     }
 
     pub fn drawer_apps(&self) -> Vec<&App> {
-        self.app_list(true)
+        self.dock_and_drawer().1
     }
 
     /// Count successful app launches only, never inputs, system actions or preview cards.
@@ -949,17 +952,13 @@ impl State {
         vec![Effect::Save]
     }
 
-    fn app_list(&self, drawer: bool) -> Vec<&App> {
+    fn app_list(&self) -> Vec<&App> {
         let ids = self.preferences.favorites(&self.inventory.apps);
-        let dock = if drawer { self.dock_apps() } else { vec![] };
         let mut apps: Vec<_> = self
             .inventory
             .apps
             .iter()
-            .filter(|app| {
-                (self.managing_apps() || !self.preferences.hidden.contains(&app.id))
-                    && (!drawer || !dock.iter().any(|pinned| pinned.id == app.id))
-            })
+            .filter(|app| self.managing_apps() || !self.preferences.hidden.contains(&app.id))
             .collect();
         apps.sort_by_cached_key(|app| {
             let rank = ids
@@ -982,21 +981,32 @@ impl State {
 
     /// Backfill the six visible dock slots without changing saved favorites.
     pub fn dock_apps(&self) -> Vec<&App> {
-        let mut apps = self.favorite_apps();
-        if apps.len() < HOME_DOCK_SLOTS {
-            let mut remaining: Vec<_> = self
-                .inventory
-                .apps
-                .iter()
-                .filter(|app| {
-                    !self.preferences.hidden.contains(&app.id)
-                        && !apps.iter().any(|pinned| pinned.id == app.id)
-                })
-                .collect();
-            remaining.sort_by_cached_key(|app| self.preferences.app_sort_key(app));
-            apps.extend(remaining.into_iter().take(HOME_DOCK_SLOTS - apps.len()));
+        let favorites = self.favorite_apps();
+        if favorites.len() >= HOME_DOCK_SLOTS {
+            return favorites;
         }
-        apps
+        self.split_apps(favorites).0
+    }
+
+    pub fn dock_and_drawer(&self) -> (Vec<&App>, Vec<&App>) {
+        self.split_apps(self.favorite_apps())
+    }
+
+    // Backfill and the drawer use the same order. Sort once and take the prefix for the dock.
+    fn split_apps<'a>(&'a self, mut dock: Vec<&'a App>) -> (Vec<&'a App>, Vec<&'a App>) {
+        let mut drawer: Vec<_> = self
+            .inventory
+            .apps
+            .iter()
+            .filter(|app| {
+                !self.preferences.hidden.contains(&app.id)
+                    && !dock.iter().any(|pinned| pinned.id == app.id)
+            })
+            .collect();
+        drawer.sort_by_cached_key(|app| self.preferences.app_sort_key(app));
+        let fill = HOME_DOCK_SLOTS.saturating_sub(dock.len()).min(drawer.len());
+        dock.extend(drawer.drain(..fill));
+        (dock, drawer)
     }
 
     pub fn content_viewport(&self) -> Rect {
@@ -1225,7 +1235,8 @@ impl State {
     }
 
     pub fn scroll_favorites(&mut self, delta: f32) {
-        let count = self.dock_apps().len();
+        // Backfilled cards never overflow the strip. Only saved favorites can scroll.
+        let count = self.favorite_apps().len();
         let content = if count == 0 {
             0.
         } else {
