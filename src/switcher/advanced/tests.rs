@@ -3,7 +3,7 @@ use crate::{i18n::Language, switcher::quick::Focus};
 use Keycode as K;
 
 #[test]
-fn direct_launch_preserves_edits_and_returns_to_quick_settings() {
+fn direct_advanced_preserves_edits_then_dismisses_from_the_category_list() {
     use crate::switcher::Destination;
     let prefs = Preferences::default();
     for from_quick in [false, true] {
@@ -14,15 +14,18 @@ fn direct_launch_preserves_edits_and_returns_to_quick_settings() {
         d.open_settings(Destination::Advanced);
         d.set_inputs(Ok(vec![]));
         assert_eq!(d.menu.section(), Some(Section::Picture));
-        d.menu.detail(0);
+        d.menu.detail(1);
+        d.key(K::Return, false);
+        d.key(K::Left, false);
         d.open_settings(Destination::Advanced);
-        assert_eq!(d.menu.panel.as_ref().unwrap().row, Some(0));
+        assert_eq!(d.menu.panel.as_ref().unwrap().draft, Some(79));
         assert!(d.back());
+        assert_eq!(d.menu.panel.as_ref().unwrap().row, Some(1));
+        assert_eq!(d.menu.values.value(Control::Brightness), Some("80"));
         assert!(d.back());
-        assert_eq!(d.menu.section(), None);
-        assert_eq!(d.menu.focus, Focus::Advanced);
-        assert!(d.back());
+        assert!(d.menu.panel.as_ref().unwrap().row.is_none());
         assert!(!d.back());
+        assert_eq!(d.menu.section(), Some(Section::Picture));
     }
 }
 

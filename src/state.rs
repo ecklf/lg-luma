@@ -483,6 +483,8 @@ pub struct State {
     pub hardware_keyboard_connected: bool,
     pub text_editor: crate::text_input::Editor,
     pub input_name: String,
+    /// Only a save submitted during this visit to the TV picker can dismiss it.
+    saving_shortcut: bool,
     pub shortcut: String,
     pub switcher_shortcut: String,
     pub switcher_notice: Option<&'static str>,
@@ -568,6 +570,7 @@ impl State {
             hardware_keyboard_connected: false,
             text_editor: crate::text_input::Editor::default(),
             input_name: String::new(),
+            saving_shortcut: false,
             shortcut: "unknown".into(),
             switcher_shortcut: "off".into(),
             switcher_notice: None,
@@ -2162,6 +2165,14 @@ impl State {
         if !current && !reset_applied {
             return;
         }
+        if !paired && let Some(destination) = edit {
+            let page = match destination {
+                Destination::Switcher => Subpage::SwitcherShortcut,
+                Destination::Quick => Subpage::QuickShortcut,
+                Destination::Advanced => Subpage::AdvancedShortcut,
+            };
+            self.finish_shortcut_picker(page, edit_notice.is_none());
+        }
         self.dirty = true;
         if lifecycle {
             if paired {
@@ -3412,6 +3423,25 @@ impl State {
         serde_json::json!({"apps":rows, "labels":duplicates})
     }
 
+    fn open_shortcut_picker(&mut self, page: Subpage, selected: Option<usize>) {
+        self.saving_shortcut = false;
+        self.subpage = Some(page);
+        self.focus = Target::Choice(selected.unwrap_or(0));
+        self.scroll = 0.;
+        self.animate_panel();
+    }
+
+    fn finish_shortcut_picker(&mut self, page: Subpage, saved: bool) {
+        if self.subpage == Some(page)
+            && std::mem::take(&mut self.saving_shortcut)
+            && saved
+            && self.overlay.is_none()
+            && matches!(self.focus, Target::Choice(_))
+        {
+            self.close_subpage();
+        }
+    }
+
     fn request_switcher(
         &mut self,
         destination: Destination,
@@ -3440,6 +3470,9 @@ impl State {
             serde_json::json!({(destination.field()):value,"previous":previous}),
         ));
         *notice = Some("pleaseWait");
+        if !paired {
+            self.saving_shortcut = true;
+        }
         self.dirty = true;
         vec![Effect::ButtonMapper(paired)]
     }
@@ -3466,16 +3499,19 @@ impl State {
             self.web_buttons.model = None;
         }
         self.dirty = true;
-        if let Some(key) = match self.shortcut.as_str() {
+        let notice = match self.shortcut.as_str() {
             "inactive" => Some("shortcutInactive"),
             "blocked" => Some("shortcutBlocked"),
             "conflict" => Some("shortcutConflict"),
             "unavailable" => Some("shortcutUnavailable"),
             _ => None,
-        } && self.subpage == Some(Subpage::RemoteShortcut)
+        };
+        if let Some(key) = notice
+            && self.subpage == Some(Subpage::RemoteShortcut)
         {
             self.notify(self.preferences.language.t(key));
         }
+        self.finish_shortcut_picker(Subpage::RemoteShortcut, notice.is_none());
     }
 
     pub fn shortcut_due(&mut self) -> Option<Effect> {
@@ -5165,35 +5201,26 @@ impl State {
                     }
                     5 => return vec![Effect::Quit],
                     REMOTE_SHORTCUT_ROW if self.buttons.shortcut_visible() => {
-                        self.subpage = Some(Subpage::RemoteShortcut);
-                        self.focus = Target::Choice(
-                            crate::web_settings::SHORTCUT_OPTIONS
-                                .iter()
-                                .position(|&(key, _)| key == self.shortcut)
-                                .unwrap_or(0),
-                        );
-                        self.scroll = 0.;
-                        self.panel_started = (!self.preferences.reduced_motion).then(Instant::now);
+                        let selected = crate::web_settings::SHORTCUT_OPTIONS
+                            .iter()
+                            .position(|&(key, _)| key == self.shortcut);
+                        self.open_shortcut_picker(Subpage::RemoteShortcut, selected);
                         return self.request_shortcut("status");
                     }
                     REMOTE_SHORTCUT_ROW => return vec![],
                     row @ (SWITCHER_ROW | QUICK_ROW | ADVANCED_ROW)
                         if self.buttons.shortcut_visible() =>
                     {
-                        self.scroll = 0.;
                         let (page, current) = match row {
                             ADVANCED_ROW => (Subpage::AdvancedShortcut, &self.advanced_shortcut),
                             QUICK_ROW => (Subpage::QuickShortcut, &self.quick_shortcut),
                             _ => (Subpage::SwitcherShortcut, &self.switcher_shortcut),
                         };
-                        self.subpage = Some(page);
-                        self.focus = Target::Choice(
+                        let selected =
                             crate::web_settings::switcher_options(self.preferences.language)
                                 .iter()
-                                .position(|(key, _)| key == current)
-                                .unwrap_or(0),
-                        );
-                        self.animate_panel();
+                                .position(|(key, _)| key == current);
+                        self.open_shortcut_picker(page, selected);
                         return vec![];
                     }
                     TV_INPUT_ROW => return self.toggle_tv_input(),
@@ -5419,7 +5446,11 @@ impl State {
                         else {
                             return vec![];
                         };
-                        return self.request_shortcut(key);
+                        let effects = self.request_shortcut(key);
+                        if !effects.is_empty() {
+                            self.saving_shortcut = true;
+                        }
+                        return effects;
                     }
                     Some(Subpage::WallpaperRotation) => {
                         let Some(choice) = crate::wallpaper_cycle::Interval::choices().nth(index)

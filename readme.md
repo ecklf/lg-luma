@@ -412,9 +412,12 @@ Choose **Open Quick Settings with** for the input list or **Open Advanced Settin
 for Picture. Pick a free gesture, such as **Settings (Single press)**. Both shortcuts start
 off. Choosing **Off** later removes only that shortcut.
 
-On a [paired device](#device-pairing-web-access) with **Full Control** connected, tap the
-**App Switcher** button, **Quick Settings** sliders or **Advanced Settings** gear on the
-web remote. All three work without a button mapping or live preview.
+On a [paired device](#device-pairing-web-access) with **Full Control** connected, tap
+**App Switcher** below the D-pad. The top row has **Quick Settings** (two switches) and
+**Advanced Settings** (gear). All three work without a button mapping or live preview.
+
+If you open Quick or Advanced Settings directly, press **Back** from its main list to dismiss it.
+If you navigate there from the App Switcher, **Back** retraces your steps.
 
 - **Switch apps:** Browse with **Left**, **Right** or the wheel. Press **OK** to open an app,
   **Up** to remove it from history or **Back** to close the switcher.

@@ -708,7 +708,7 @@ try {
     ],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
-  const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
+  const remotePicker = await scenario('remote-button', `${running},right,down`);
   assert.equal(remotePicker.subpage, 'RemoteShortcut');
   assert.deepEqual(remotePicker.focus, { Choice: 1 });
   assert.ok(remotePicker.ui_text.includes('Netflix'));
@@ -719,6 +719,10 @@ try {
   const switcherPicker = await scenario('remote-switcher', `${running},down,right`);
   assert.equal(switcherPicker.subpage, 'SwitcherShortcut');
   assert.deepEqual(switcherPicker.focus, { Choice: 1 });
+  const savedSwitcher = await scenario('remote-switcher-saved', `${running},down,enter,down,enter`);
+  assert.equal(savedSwitcher.subpage, null);
+  assert.deepEqual(savedSwitcher.focus, { Setting: 21 });
+  assert.ok(savedSwitcher.ui_text.includes('Back (Double press)'));
   const quickPicker = await scenario('remote-quick', `${running},down,down,right`);
   assert.equal(quickPicker.subpage, 'QuickShortcut');
   assert.deepEqual(quickPicker.focus, { Choice: 0 });

@@ -5691,18 +5691,23 @@ fn remote_shortcut_uses_the_same_picker_and_worker_for_tv_and_web() {
     assert_eq!(state.activate(), vec![Effect::Shortcut("green".into())]);
     state.shortcut_response(Ok("conflict".into()));
     assert_eq!(state.shortcut, "conflict");
+    assert_eq!(state.subpage, Some(Subpage::RemoteShortcut));
     assert_eq!(
         state.web_action("shortcut_home"),
         vec![Effect::Shortcut("home".into())]
     );
     state.shortcut_response(Ok("home".into()));
+    assert_eq!(state.subpage, Some(Subpage::RemoteShortcut));
     assert_eq!(
         state.web_action("shortcut_off"),
         vec![Effect::Shortcut("off".into())]
     );
     state.shortcut_response(Err("offline".into()));
     assert_eq!(state.shortcut, "unavailable");
-    state.back();
+    assert_eq!(state.activate(), vec![Effect::Shortcut("green".into())]);
+    assert!(state.activate().is_empty());
+    state.shortcut_response(Ok("green".into()));
+    assert!(state.remote_page());
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
 }
 
@@ -5838,7 +5843,8 @@ fn switcher_binding_round_trips_between_remote_editors() {
     assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
     complete(&mut s, &mut preview, false);
     assert_eq!(s.advanced_shortcut, "settings_long");
-    s.back();
+    assert!(s.remote_page());
+    assert_eq!(s.focus, Target::Setting(crate::state::ADVANCED_ROW));
     s.navigate(Direction::Up);
     assert_eq!(s.quick_shortcut, "off");
     s.activate();
@@ -5852,14 +5858,19 @@ fn switcher_binding_round_trips_between_remote_editors() {
     assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
     complete(&mut s, &mut preview, false);
     assert_eq!(s.quick_shortcut, "settings_short");
-    s.back();
+    assert!(s.remote_page());
+    assert_eq!(s.focus, Target::Setting(crate::state::QUICK_ROW));
     s.navigate(Direction::Up);
     s.activate();
     assert_eq!(s.focus, Target::Choice(1));
     s.navigate(Direction::Down);
     assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    assert_eq!(s.subpage, Some(crate::state::Subpage::SwitcherShortcut));
     complete(&mut s, &mut preview, false);
     assert_eq!(s.switcher_shortcut, "back_double");
+    assert!(s.remote_page());
+    assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
+    s.activate();
     s.web_action("buttons_open");
     complete(&mut s, &mut preview, true);
     assert_eq!(
@@ -5893,8 +5904,38 @@ fn switcher_binding_round_trips_between_remote_editors() {
     );
     complete(&mut s, &mut preview, true);
     assert_eq!(s.switcher_shortcut, "off");
+    assert_eq!(s.subpage, Some(crate::state::Subpage::SwitcherShortcut));
     s.back();
     assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
+}
+
+#[test]
+fn shortcut_picker_ignores_failed_saves_and_replies_from_a_previous_visit() {
+    use crate::state::Subpage;
+    let mut s = ready();
+    enter_remote(&mut s);
+    let job = s.buttons.take(false).unwrap();
+    let status = json!({"installed":true,"active":true,"config":{}});
+    s.button_reply(job, Ok(json!({"status":status})));
+    s.navigate(Direction::Down);
+    s.activate();
+    for reply in [
+        Err("offline".into()),
+        Ok(json!({"status":status,"switcherConflict":true})),
+        Ok(json!({"status":status,"stale":true})),
+    ] {
+        assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+        let job = s.buttons.take(false).unwrap();
+        s.button_reply(job, reply);
+        assert_eq!(s.subpage, Some(Subpage::SwitcherShortcut));
+        assert_eq!(s.focus, Target::Choice(0));
+    }
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    let job = s.buttons.take(false).unwrap();
+    s.back();
+    s.activate();
+    s.button_reply(job, Ok(json!({"status":status})));
+    assert_eq!(s.subpage, Some(Subpage::SwitcherShortcut));
 }
 
 fn select_mapper_action(s: &mut State) {

@@ -4,6 +4,7 @@ use crate::{
     state::{HOME_TILE_HEIGHT, HOME_TILE_WIDTH, Rect},
     view::{self, Assets, Scene},
 };
+use std::time::Instant;
 
 mod inputs;
 mod quick;
@@ -245,7 +246,60 @@ impl Dock<'_> {
         }
     }
 
+    // Let a fast history read join the shelf's existing entrance without flashing the loader.
+    const LOADER_DELAY: f32 = 0.10;
+
+    fn history_opacity(&self, now: Instant) -> f32 {
+        let Some(ready) = self.history_ready else {
+            return 0.;
+        };
+        if self.settings.reduced_motion
+            || ready.duration_since(self.opened).as_secs_f32() < Self::LOADER_DELAY
+        {
+            return 1.;
+        }
+        smoothstep(now.duration_since(ready).as_secs_f32(), 0., 0.16)
+    }
+
+    pub(super) fn history_animating(&self, now: Instant) -> bool {
+        self.picker_progress < 1. && !self.settings.reduced_motion && self.history_opacity(now) < 1.
+    }
+
+    fn paint_loading(&self, scene: &mut Scene, elapsed: f32) {
+        let time = elapsed - Self::LOADER_DELAY;
+        let opacity = if self.settings.reduced_motion {
+            1.
+        } else {
+            smoothstep(time, 0., 0.14)
+        };
+        let center = self.strip().center().0;
+        for i in [0., 1., 2.] {
+            // Overlap the three pulses, with a short rest before the next wave.
+            let pulse = if self.settings.reduced_motion {
+                0.5
+            } else {
+                let phase = (time - i * 0.16).rem_euclid(1.08);
+                (std::f32::consts::PI * (phase / 0.66).min(1.))
+                    .sin()
+                    .powi(2)
+            };
+            let x = center + (i - 1.) * 42.;
+            scene.draw.push(Draw::Shape(
+                Rect::new(x - 16., self.shelf_mid() - 5., 32., 10.),
+                4.,
+                0.,
+                [1., 1., 1., opacity * (0.36 + 0.64 * pulse)],
+            ));
+        }
+    }
+
     fn paint_row(&self, scene: &mut Scene, assets: &Assets) {
+        let now = Instant::now();
+        if self.history_ready.is_none() {
+            self.paint_loading(scene, now.duration_since(self.opened).as_secs_f32());
+            return;
+        }
+        let row_start = scene.draw.len();
         let strip = self.strip();
         scene.draw.push(Draw::Clip(Some(strip)));
         for card in self.covers() {
@@ -287,6 +341,10 @@ impl Dock<'_> {
             ));
         }
         scene.draw.push(Draw::Clip(None));
+        let opacity = self.history_opacity(now);
+        if opacity < 1. {
+            scene.fade(row_start, opacity, 1.);
+        }
     }
 
     pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {

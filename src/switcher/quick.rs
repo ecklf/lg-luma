@@ -269,15 +269,24 @@ impl Menu {
 
 impl Dock<'_> {
     pub(super) fn back(&mut self) -> bool {
-        if self.picker.is_some() && self.menu.panel.is_some() {
-            self.launch_status = None;
-            self.menu.advanced_back();
-            return true;
+        if self.picker.is_some() {
+            if let Some(panel) = &mut self.menu.panel {
+                self.launch_status = None;
+                if panel.draft.take().is_some() || panel.row.take().is_some() {
+                    return true;
+                }
+                if self.root != Some(super::Destination::Advanced) {
+                    self.menu.show(None);
+                    return true;
+                }
+            } else if self.menu.choice.take().is_some() {
+                return true;
+            } else if self.root == Some(super::Destination::Switcher) {
+                return self.close_picker();
+            }
         }
-        if self.picker.is_some() && self.menu.choice.take().is_some() {
-            return true;
-        }
-        self.close_picker()
+        self.root = None;
+        false
     }
 
     pub(super) fn quick_activate(&mut self) -> Option<Action> {

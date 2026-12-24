@@ -288,14 +288,6 @@ impl Menu {
         }
     }
 
-    pub fn advanced_back(&mut self) {
-        let Some(panel) = &mut self.panel else { return };
-        if panel.draft.take().is_some() || panel.row.take().is_some() {
-            return;
-        }
-        self.show(None);
-    }
-
     pub fn detail(&mut self, index: usize) {
         if let Some(p) = &mut self.panel
             && p.section
