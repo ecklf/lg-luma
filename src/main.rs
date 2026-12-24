@@ -481,20 +481,7 @@ impl EffectServices<'_> {
                     }
                 }
                 Effect::TvInput(request) => self.platform.send(Request::TvInput(request)),
-                Effect::ScreensaverTimer(value) => {
-                    #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
-                    std::thread::spawn(move || {
-                        let _ = crate::luna::call(
-                            "luna://com.webos.settingsservice/setSystemSettings",
-                            &serde_json::json!({
-                                "category": "option",
-                                "settings": { "screenSaverTimer": value }
-                            }),
-                        );
-                    });
-                    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
-                    let _ = value;
-                }
+                Effect::ScreensaverTimer(value) => self.platform.send(Request::Screensaver(value)),
             }
         }
         true
@@ -1635,7 +1622,8 @@ fn run() -> Result<(), String> {
         }
         state.tick();
         if let Some(effect) = state
-            .tv_input_due()
+            .screensaver_due()
+            .or_else(|| state.tv_input_due())
             .or_else(|| state.button_mapper_due())
             .or_else(|| state.shortcut_due())
         {
@@ -1764,6 +1752,7 @@ fn run() -> Result<(), String> {
                     advanced: state.advanced_shortcut.clone(),
                     advanced_notice: state.advanced_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
+                    screensaver: state.screensaver,
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
                 tv_remote: state.tv_remote,
@@ -2119,6 +2108,9 @@ fn run() -> Result<(), String> {
                     dispatch_buttons(&mut state, &platform, paired);
                 }
                 Response::Shortcut(result) => state.shortcut_response(result),
+                Response::Screensaver { current, failed } => {
+                    state.screensaver_response(current, failed)
+                }
                 Response::TvInput { request, result } => {
                     let pending = state.tv_input_response(request, result);
                     running &= services.apply(pending, &mut state);

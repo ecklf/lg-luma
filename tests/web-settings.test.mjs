@@ -317,7 +317,12 @@ test('General offers only the App Switcher animation and clock and saves them in
   context.state.inputs = [];
   context.state.settings.switcher_style = 'wings';
   context.state.settings.switcher_clock = false;
+  const actions = [];
+  context.screensaverAsked = false;
+  context.runAction = async (action) => actions.push(action);
+  context.state.system = { screensaver: { current: '10', busy: false } };
   context.state.choices = {
+    screensaver: ['3', '10', '20', '30'].map((value) => ({ value, label: `${value} minutes` })),
     hour_24: [],
     show_seconds: [],
     language: [],
@@ -338,10 +343,15 @@ test('General offers only the App Switcher animation and clock and saves them in
   });
   vm.runInContext(
     between('function pickerRow(', 'function wallpapers()') +
-      between('function sections()', '// Desktop sidebar'),
+      between('function screensaverRow()', '// Desktop sidebar'),
     context,
   );
   const general = context.sections().general();
+  const timer = general.at(-1).children[0].children[1].querySelector('select');
+  assert.equal(timer.children[1].selected, true);
+  timer.value = timer.children[0].value;
+  timer.listeners.change();
+  assert.deepEqual(actions, ['screensaver_status', 'screensaver_3']);
   assert.equal(general.at(-3).children[0].textContent, 'App Drawer');
   assert.equal(
     general.at(-1).children[0].children[0].querySelector('input').attributes['aria-label'],

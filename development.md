@@ -223,7 +223,11 @@ backend; verify both on hardware before claiming support for a specific TV.
 
 The native Settings columns align with the header at 84 px from either edge. A 560 px category
 column leaves room for nested paths, with a 72 px gap before the 1120 px detail column.
-General orders Clock, Language, UI sounds, App Drawer, App Switcher and Reduced motion.
+General orders Clock, Language, UI sounds, App Drawer, App Switcher, Reduced motion and Screen Saver.
+The TV and paired General page read `option.screenSaverTimer` on entry. Only explicit choices
+write the TV setting. The platform worker reads it back even after a failed write. An unknown
+value leaves all options unchecked and starts TV focus at 3 minutes. The timer stays out of
+preference backups.
 App Drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 

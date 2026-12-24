@@ -420,6 +420,8 @@ web remote. All three work without a button mapping or live preview.
   **Up** to remove it from history or **Back** to close the switcher.
 - **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).
   From **Screen off**, press **Down** to open [Advanced](docs/integrated-switcher.md#advanced-settings).
+- **Screen saver:** On supported TVs, use **Settings → General → Screen Saver** on the TV or
+  a paired device to choose 3, 10, 20 or 30 minutes. Opening General preserves the TV’s timer.
 - **Customize the switcher:** In **Settings → General → App Switcher**, choose an animation
   or turn on **Show time and date**.
 

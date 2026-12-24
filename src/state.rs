@@ -55,7 +55,7 @@ pub const APP_SWITCHER_SETTING: usize = 24;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
-pub const SCREENSAVER_TIMER_SETTING: usize = 21;
+pub const SCREENSAVER_TIMER_SETTING: usize = 25;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -79,6 +79,13 @@ pub fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct ScreensaverStatus {
+    pub current: Option<crate::model::ScreensaverTimer>,
+    pub busy: bool,
+    pub failed: bool,
 }
 
 /// Whether LG lists Luma as a TV input. Read once when the System section first shows.
@@ -416,7 +423,7 @@ pub enum Effect {
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
     UpdateDownload(String),
-    ScreensaverTimer(String),
+    ScreensaverTimer(Option<crate::model::ScreensaverTimer>),
 }
 
 pub const KEYS: [&str; 40] = [
@@ -496,6 +503,8 @@ pub struct State {
     pub buttons: crate::button_mapper::Session,
     pub web_buttons: crate::button_mapper::Session,
     pub tv_input: TvInput,
+    pub screensaver: ScreensaverStatus,
+    screensaver_visible: bool,
     /// Runtime-only clock format read from the TV; never written to preferences.
     pub tv_hour_24: Option<bool>,
     /// True while waiting for an initial async TV clock fallback read (before timeout).
@@ -581,6 +590,8 @@ impl State {
             buttons: Default::default(),
             web_buttons: Default::default(),
             tv_input: TvInput::Unknown,
+            screensaver: ScreensaverStatus::default(),
+            screensaver_visible: false,
             tv_hour_24: None,
             tv_clock_pending: false,
         }
@@ -1777,8 +1788,11 @@ impl State {
         vec![]
     }
 
-    /// A System or Remote action from a paired device, as pressing its row does.
+    /// A paired device action, as pressing its TV row does.
     pub fn web_action(&mut self, action: &str) -> Vec<Effect> {
+        if let Some(timer) = crate::model::ScreensaverTimer::from_action(action) {
+            return self.request_screensaver(Some(timer)).into_iter().collect();
+        }
         match action {
             "refresh" => vec![Effect::Reload],
             "reset_icons" => {
@@ -1801,6 +1815,7 @@ impl State {
             a if a.starts_with("advanced_") => {
                 self.request_switcher(Destination::Advanced, &a["advanced_".len()..], true)
             }
+            "screensaver_status" => self.request_screensaver(None).into_iter().collect(),
             "tv_input" => self.toggle_tv_input(),
             // The page's System tab reads the input registration like the TV's System section.
             "tv_input_status" if self.tv_input == TvInput::Unknown => {
@@ -2924,6 +2939,7 @@ impl State {
                         | 13
                         | 15
                         | APP_SWITCHER_SETTING
+                        | SCREENSAVER_TIMER_SETTING
                         | WEB_ACCESS_SETTING
                         | REMOTE_SHORTCUT_ROW
                 ) | Target::MoveWidget(_)
@@ -3492,6 +3508,49 @@ impl State {
             return self.request_shortcut("status").pop();
         }
         None
+    }
+
+    pub fn screensaver_due(&mut self) -> Option<Effect> {
+        let visible = self.page == Page::Settings && self.section == 0;
+        let entered = visible && !self.screensaver_visible;
+        self.screensaver_visible = visible;
+        if entered {
+            self.request_screensaver(None)
+        } else {
+            None
+        }
+    }
+
+    fn request_screensaver(
+        &mut self,
+        timer: Option<crate::model::ScreensaverTimer>,
+    ) -> Option<Effect> {
+        if self.screensaver.busy {
+            if timer.is_some() {
+                self.notify(self.preferences.language.t("pleaseWait"));
+            }
+            return None;
+        }
+        self.screensaver.busy = true;
+        self.screensaver.failed = false;
+        self.dirty = true;
+        Some(Effect::ScreensaverTimer(timer))
+    }
+
+    pub fn screensaver_response(
+        &mut self,
+        current: Option<crate::model::ScreensaverTimer>,
+        failed: bool,
+    ) {
+        self.screensaver = ScreensaverStatus {
+            current,
+            busy: false,
+            failed,
+        };
+        if failed {
+            self.notify(self.preferences.language.t("quickFailed"));
+        }
+        self.dirty = true;
     }
 
     /// The first time the System section shows, read whether LG lists Luma as an input.
@@ -5218,8 +5277,8 @@ impl State {
                         self.focus = Target::Choice(
                             crate::model::ScreensaverTimer::ALL
                                 .iter()
-                                .position(|&x| x == self.preferences.screensaver_timer)
-                                .unwrap_or(3),
+                                .position(|&x| Some(x) == self.screensaver.current)
+                                .unwrap_or(0),
                         );
                         self.scroll = 0.;
                         self.animate_panel();
@@ -5357,12 +5416,11 @@ impl State {
                         self.preferences.app_sorting = crate::model::AppSorting::ALL[index.min(1)];
                     }
                     Some(Subpage::ScreensaverTimer) => {
-                        let timer = crate::model::ScreensaverTimer::ALL[index.min(3)];
-                        self.preferences.screensaver_timer = timer;
-                        return vec![
-                            Effect::Save,
-                            Effect::ScreensaverTimer(timer.api_value().into()),
-                        ];
+                        return crate::model::ScreensaverTimer::ALL
+                            .get(index)
+                            .and_then(|&timer| self.request_screensaver(Some(timer)))
+                            .into_iter()
+                            .collect();
                     }
                     Some(Subpage::ClockFormat) => {
                         self.preferences.clock_hour_24 = crate::model::CLOCK_FORMATS[index].0;

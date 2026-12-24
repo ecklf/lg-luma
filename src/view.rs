@@ -11,8 +11,7 @@ use crate::{
         DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_HEIGHT, HOME_TILE_PITCH,
         HOME_TILE_WIDTH, INPUTS_SECTION, KEYS, Overlay, Page, Rect, SCREENSAVER_TIMER_SETTING,
         SETTINGS_MARGIN, SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State,
-        Subpage, TV_INPUT_ROW,
-        Target, TextField, TvInput, WIDGETS_SECTION,
+        Subpage, TV_INPUT_ROW, Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::Unit,
 };
@@ -3302,7 +3301,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     (
                         language.t(timer.label_key()),
                         None,
-                        timer == state.preferences.screensaver_timer,
+                        Some(timer) == state.screensaver.current,
                     )
                 })
                 .collect(),
@@ -3429,7 +3428,14 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     SCREENSAVER_TIMER_SETTING,
                     "screenSaverTimer",
                     "clock",
-                    Some(language.t(state.preferences.screensaver_timer.label_key())),
+                    Some(if state.screensaver.busy {
+                        "…"
+                    } else {
+                        language.t(state
+                            .screensaver
+                            .current
+                            .map_or("advUnavailable", |t| t.label_key()))
+                    }),
                     true,
                 ),
             ]

@@ -2086,7 +2086,9 @@ fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
     {
         return shortcut_visible && luma_tv_helper::shortcut_setting::switcher::valid(value);
     }
-    crate::button_mapper::valid(action)
+    action == "screensaver_status"
+        || crate::model::ScreensaverTimer::from_action(action).is_some()
+        || crate::button_mapper::valid(action)
         || matches!(
             action,
             "refresh" | "reset_icons" | "update" | "tv_input" | "tv_input_status"
@@ -2098,6 +2100,16 @@ fn valid_system_action(action: &str, shortcut_visible: bool) -> bool {
                         .iter()
                         .any(|&(key, _)| key == button)
             })
+}
+
+#[test]
+fn screensaver_actions_only_accept_status_and_the_four_intervals() {
+    for value in ["status", "3", "10", "20", "30"] {
+        assert!(valid_system_action(&format!("screensaver_{value}"), false));
+    }
+    for value in ["", "0", "03", "300", "3 extra", "off"] {
+        assert!(!valid_system_action(&format!("screensaver_{value}"), true));
+    }
 }
 
 #[test]
