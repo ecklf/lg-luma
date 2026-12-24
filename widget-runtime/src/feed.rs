@@ -214,9 +214,7 @@ impl Scheme<'_> {
             Self::Header(name) => {
                 (3..=64).contains(&name.len())
                     && name.as_bytes()[..2].eq_ignore_ascii_case(b"x-")
-                    && name
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                     && !name.ends_with('-')
             }
         }
