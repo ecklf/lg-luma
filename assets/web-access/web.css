@@ -581,8 +581,8 @@ select {
 }
 .remote-side {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: min(10px, 2.5%);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: min(8px, 2%);
   width: 100%;
 }
 .remote-side .pill-button {
@@ -698,7 +698,7 @@ select {
 }
 .docked .remote-tool,
 .docked .remote-side .pill-button {
-  min-width: var(--key-size);
+  min-width: min(100%, var(--key-size));
   min-height: var(--key-size);
 }
 .docked .round {

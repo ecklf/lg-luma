@@ -348,6 +348,10 @@ pub struct SystemStatus {
     pub shortcut: String,
     pub switcher: String,
     pub switcher_notice: String,
+    pub quick: String,
+    pub quick_notice: String,
+    pub advanced: String,
+    pub advanced_notice: String,
     pub button_mapper: serde_json::Value,
 }
 
@@ -375,8 +379,13 @@ fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) ->
 pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
     use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
     let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
-    for (button, label) in
-        std::iter::once(("back", "back")).chain(SHORTCUT_OPTIONS[1..].iter().copied())
+    for (button, label) in [
+        ("back", "back"),
+        ("settings", "settings"),
+        ("code_241", "inputs"),
+    ]
+    .into_iter()
+    .chain(SHORTCUT_OPTIONS[1..].iter().copied())
     {
         for &(gesture, press) in GESTURES {
             let key = format!("{button}_{gesture}");
@@ -629,6 +638,10 @@ const LABELS: &[(&str, &str)] = &[
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("remoteSwitcher", "remoteSwitcher"),
+    ("remoteQuick", "remoteQuick"),
+    ("remoteAdvanced", "remoteAdvanced"),
+    ("advancedSettings", "whatsNewAdvanced"),
+    ("quickSettings", "whatsNewQuick"),
     ("pleaseWait", "pleaseWait"),
     ("mapperSearch", "mapperSearch"),
     ("mapperNoMatches", "mapperNoMatches"),
@@ -856,7 +869,23 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
                 listing["labels"]["remoteSwitcher"],
                 language.t("remoteSwitcher")
             );
+            assert_eq!(listing["labels"]["remoteQuick"], language.t("remoteQuick"));
+            assert_eq!(
+                listing["labels"]["remoteAdvanced"],
+                language.t("remoteAdvanced")
+            );
+            assert_eq!(
+                listing["labels"]["advancedSettings"],
+                language.t("whatsNewAdvanced")
+            );
+            assert_eq!(
+                listing["labels"]["quickSettings"],
+                language.t("whatsNewQuick")
+            );
             let options = listing["choices"]["switcher"].as_array().unwrap();
+            for key in ["settings_short", "code_241_short"] {
+                assert!(options.iter().any(|option| option["value"] == key));
+            }
             assert_eq!(options[0]["value"], "off");
             assert_eq!(options[1]["value"], "back_long");
             assert_eq!(

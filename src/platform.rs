@@ -176,7 +176,7 @@ pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'st
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
-    Switcher,
+    Switcher(crate::switcher::Destination),
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
     /// Exit.
@@ -196,8 +196,9 @@ impl Lifecycle {
             .or_else(|| reply.get("message"))
             .and_then(Value::as_str)?;
         match name {
-            "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher),
-            "relaunch" => Some(Self::Relaunch),
+            "relaunch" => {
+                Some(crate::switcher::requested(reply).map_or(Self::Relaunch, Self::Switcher))
+            }
             "close" => Some(Self::Close),
             _ => None,
         }

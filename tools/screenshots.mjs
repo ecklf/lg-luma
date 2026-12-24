@@ -67,12 +67,12 @@ const weatherPage = `${widgetsPage},down,right,right,right,right,enter,enter`;
 const webPage = 'settings,down,right,enter';
 const remotePage = 'settings,down,down,down,down,down,down,right';
 const remotePreviews = process.argv.includes('--remote');
-const remoteRunning = `${remotePage},enter,button:back,up,up`;
+const remoteRunning = `${remotePage},enter,button:back,up,up,up,up`;
 const remoteCaptures = [
   ['remote-setup', remotePage],
   ['remote-existing', remotePage, 'native'],
   ['remote-running', remoteRunning],
-  ['remote-settings', `${remoteRunning},down,down,down,down,right`],
+  ['remote-settings', `${remoteRunning},down,down,down,down,down,down,right`],
   ['remote-listening', `${remotePage},enter`],
   ['remote-override', `${remotePage},enter,button:blue`],
   ['remote-inactive', remotePage, 'inactive'],

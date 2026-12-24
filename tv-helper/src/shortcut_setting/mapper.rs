@@ -415,8 +415,9 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             let response = enable(sys, &runtime, None)?;
             let config = &response["status"]["config"];
             if config == &json!({}) {
-                let next =
-                    super::switcher::change(config, super::switcher::DEFAULT).ok_or(INVALID)?;
+                let next = super::switcher::Destination::Switcher
+                    .change(config, super::switcher::DEFAULT)
+                    .ok_or(INVALID)?;
                 // The default switcher binding makes an empty new profile
                 // indistinguishable from an existing one after this write.
                 let mut reply = runtime.configure(&next).map_err(|_| FAILED)?;
@@ -433,8 +434,13 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
         }
-        Request::Configure(v) if v.get("switcher").is_some() => {
-            let value = v["switcher"]
+        Request::Configure(v)
+            if super::switcher::Destination::ALL
+                .iter()
+                .any(|d| v.get(d.field()).is_some()) =>
+        {
+            let dest = super::switcher::Destination::edit(&v).ok_or(INVALID)?;
+            let value = v[dest.field()]
                 .as_str()
                 .filter(|s| super::switcher::valid(s))
                 .ok_or(INVALID)?;
@@ -443,10 +449,10 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
                 return Err("Set up the mapper first.".into());
             }
             let config = &state["config"];
-            if v["previous"] != super::switcher::current(config) {
+            if v["previous"] != dest.current(config) {
                 return Ok(json!({"stale":true,"status":state}));
             }
-            let Some(next) = super::switcher::change(config, value) else {
+            let Some(next) = dest.change(config, value) else {
                 return Ok(json!({"switcherConflict":true,"status":state}));
             };
             runtime.configure(&next).map_err(|_| FAILED.into())

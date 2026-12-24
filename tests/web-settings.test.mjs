@@ -172,7 +172,7 @@ test('handset keeps primary controls visible and secondary actions in accessible
   assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
   const navigation = remote.match(/<div class="remote-side">(.*?)<\/div>/s)[1];
   const keys = Array.from(navigation.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
-  assert.deepEqual(keys, ['back', 'home', 'switcher', 'menu']);
+  assert.deepEqual(keys, ['back', 'home', 'switcher', 'quick', 'advanced', 'menu']);
   for (const key of keys) {
     assert.match(
       navigation,
@@ -1197,7 +1197,7 @@ function remoteHarness() {
     stopPreview() {},
     closeRemoteDialogs() {},
   });
-  const buttons = ['up', 'back', 'home', 'switcher', 'menu'].map((key) => {
+  const buttons = ['up', 'back', 'home', 'switcher', 'quick', 'advanced', 'menu'].map((key) => {
     const button = context.element(`key-${key}`);
     button.dataset.key = key;
     return button;
@@ -1210,10 +1210,18 @@ function remoteHarness() {
 test('Remote App Switcher requires connected Full Control but not a live preview', () => {
   const { context, elements, calls } = remoteHarness();
   const switcher = elements.get('key-switcher');
+  const quick = elements.get('key-quick');
+  const advanced = elements.get('key-advanced');
+  context.state.labels.advancedSettings = 'Erweiterte Einstellungen';
+  context.state.labels.quickSettings = 'Schnelleinstellungen';
   context.state.labels.appSwitcher = 'App-Umschalter';
   context.showRemote();
   assert.equal(switcher.attributes['aria-label'], 'App-Umschalter');
   assert.equal(switcher.title, 'App-Umschalter');
+  assert.equal(quick.attributes['aria-label'], 'Schnelleinstellungen');
+  assert.equal(advanced.attributes['aria-label'], 'Erweiterte Einstellungen');
+  assert.equal(advanced.disabled, true);
+  assert.equal(quick.disabled, true);
   assert.equal(switcher.disabled, true, 'Full Control is off even though the status is ready');
   for (const key of ['back', 'home', 'menu'])
     assert.equal(elements.get(`key-${key}`).disabled, false);
@@ -1226,10 +1234,18 @@ test('Remote App Switcher requires connected Full Control but not a live preview
   assert.equal(calls.length, 1);
   assert.equal(calls[0].route, 'api/key');
   assert.equal(calls[0].settings.key, 'switcher');
+  assert.equal(quick.disabled, false);
+  quick.listeners.click();
+  assert.equal(calls[1].settings.key, 'quick');
+  assert.equal(advanced.disabled, false);
+  advanced.listeners.click();
+  assert.equal(calls[2].settings.key, 'advanced');
 
   context.state.tvRemote = 'unavailable';
   context.showRemote();
   assert.equal(switcher.disabled, true, 'losing Full Control disables the switcher again');
+  assert.equal(advanced.disabled, true);
+  assert.equal(quick.disabled, true);
   assert.equal(elements.get('key-home').disabled, false);
 });
 
@@ -1602,7 +1618,7 @@ test('center selection is larger and textless, navigation icons are centered and
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
   assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
-  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(4,/);
+  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(6,/);
   assert.match(
     css,
     /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
@@ -2287,7 +2303,7 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
     { value: 'back_long', label: 'Back (Long press)' },
   ];
   context.state.system.switcher = 'back_long';
-  const switcher = () => context.switcherSection().children[0].children;
+  const switcher = () => context.switcherSection('switcher', 'remoteSwitcher').children[0].children;
   assert.equal(switcher()[0].querySelector('select').disabled, true);
   context.state.system.button_mapper.busy = false;
   const picker = switcher()[0].querySelector('select');
@@ -2298,6 +2314,25 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   assert.equal(calls.at(-1), 'switcher_off');
   context.state.system.switcher_notice = 'shortcutConflict';
   assert.equal(switcher()[1].textContent, labels.shortcutConflict);
+  context.state.labels.remoteQuick = 'Open Quick Settings with';
+  context.state.system.quick = 'off';
+  const quick = context.switcherSection('quick', 'remoteQuick').children[0].children;
+  assert.equal(quick.length, 1);
+  const quickPicker = quick[0].querySelector('select');
+  assert.equal(quickPicker.children[0].selected, true);
+  quickPicker.value = JSON.stringify('back_long');
+  quickPicker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'quick_back_long');
+  context.state.labels.remoteAdvanced = 'Open Advanced Settings with';
+  context.state.system.advanced = 'off';
+  const advanced = context.switcherSection('advanced', 'remoteAdvanced').children[0].children;
+  const advancedPicker = advanced[0].querySelector('select');
+  assert.equal(advancedPicker.children[0].selected, true);
+  advancedPicker.value = JSON.stringify('back_long');
+  advancedPicker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'advanced_back_long');
 });
 
 test('remote button labels cover all TV languages', async () => {
@@ -2307,6 +2342,8 @@ test('remote button labels cover all TV languages', async () => {
   for (const key of [
     'remoteShortcut',
     'remoteSwitcher',
+    'remoteQuick',
+    'remoteAdvanced',
     'appSwitcher',
     'remoteShortcutHelp',
     'pleaseWait',
