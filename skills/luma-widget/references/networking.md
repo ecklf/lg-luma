@@ -10,9 +10,11 @@ for offline widgets. A feed is a read-only GET; actions are separate.
   No redirects, proxies, embedded credentials or script-supplied headers.
 - Paired devices can read source, URLs and settings. Prefer an owner-controlled
   service that exposes only the required fields. Never put secrets in Lua or
-  the editor. A public HTTPS named JSON feed can reference an `auth` alias
-  provisioned separately by the owner for that exact URL (not LAN or images).
-  The alias is not a token. Preview never resolves it.
+  the editor. A named JSON feed can reference an `auth` alias provisioned
+  separately by the owner for that exact URL (not images). A LAN feed needs a
+  grant that also allows LAN. The owner's grant chooses `Authorization: Bearer`
+  or one `X-` header such as `X-Plex-Token`. The alias is not a token. Preview
+  never resolves it.
 - Preview uses sample JSON only. A failed refresh marks the previous good
   card stale for the current launcher session. Save validates the manifest;
   preview the render function separately.

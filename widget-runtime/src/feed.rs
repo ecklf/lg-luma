@@ -168,28 +168,76 @@ impl super::Feed {
         request(&self.url, CheckedResolver(self.lan))
     }
 
-    /// Approved URL comes from private host storage, never the widget configuration.
-    pub fn fetch_authorized(&self, approved: &str, token: &str) -> Result<Value, &'static str> {
-        if self.auth.is_none()
-            || self.lan
-            || self.url != approved
-            || approved.is_empty()
-            || !validate_url(approved, false)
-            || !(1..=2048).contains(&token.len())
-            || !token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
-        {
+    /// Approved URL, LAN permission and scheme come from private host storage, never the
+    /// widget configuration. A LAN grant must match a LAN feed and the reverse.
+    pub fn fetch_authorized(
+        &self,
+        approved: &str,
+        lan: bool,
+        scheme: Scheme,
+        token: &str,
+    ) -> Result<Value, &'static str> {
+        if !self.authorizes(approved, lan, scheme, token) {
             return Err("Invalid credential");
         }
-        authorized(approved, CheckedResolver(false), token)
+        authorized(approved, CheckedResolver(lan), scheme, token)
+    }
+
+    fn authorizes(&self, approved: &str, lan: bool, scheme: Scheme, token: &str) -> bool {
+        self.auth.is_some()
+            && self.lan == lan
+            && self.url == approved
+            && !approved.is_empty()
+            && validate_url(approved, lan)
+            && scheme.valid()
+            && (1..=2048).contains(&token.len())
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
     }
 }
 
-fn authorized(url: &str, resolver: impl Resolver, token: &str) -> Result<Value, &'static str> {
-    let bytes = download(url, resolver, "application/json", 64 * 1024, Some(token))?;
+/// How an owner-provisioned token is sent. Never selected by Lua or the paired editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme<'a> {
+    /// `Authorization: Bearer <token>`.
+    Bearer,
+    /// A service-specific `X-` header carrying the bare token, such as `X-Plex-Token`.
+    Header(&'a str),
+}
+
+impl Scheme<'_> {
+    fn valid(self) -> bool {
+        match self {
+            Self::Bearer => true,
+            // Only extension headers: never Host, Cookie, Authorization or framing headers.
+            Self::Header(name) => {
+                (3..=64).contains(&name.len())
+                    && name.as_bytes()[..2].eq_ignore_ascii_case(b"x-")
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && !name.ends_with('-')
+            }
+        }
+    }
+}
+
+fn authorized(
+    url: &str,
+    resolver: impl Resolver,
+    scheme: Scheme,
+    token: &str,
+) -> Result<Value, &'static str> {
+    let bytes = download(
+        url,
+        resolver,
+        "application/json",
+        64 * 1024,
+        Some((scheme, token)),
+    )?;
     let response: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")?;
-    // Don't forward a reflected Authorization header to the VM, even if
+    // Don't forward a reflected credential header to the VM, even if
     // the server escaped characters in the JSON string.
     if response.to_string().contains(token) {
         return Err("Invalid response");
@@ -217,15 +265,20 @@ fn download(
     resolver: impl Resolver,
     accept: &str,
     limit: u64,
-    bearer: Option<&str>,
+    credential: Option<(Scheme, &str)>,
 ) -> Result<Vec<u8>, &'static str> {
     let agent = client(resolver);
     let mut request = agent.get(url).header("Accept", accept);
-    if let Some(token) = bearer {
-        let mut header = ureq::http::HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|_| "Invalid credential")?;
+    if let Some((scheme, token)) = credential {
+        let (name, value) = match scheme {
+            Scheme::Bearer => ("Authorization", format!("Bearer {token}")),
+            Scheme::Header(name) => (name, token.to_owned()),
+        };
+        let Ok(mut header) = ureq::http::HeaderValue::from_str(&value) else {
+            return Err("Invalid credential");
+        };
         header.set_sensitive(true);
-        request = request.header("Authorization", header);
+        request = request.header(name, header);
     }
     let mut reply = request.call().map_err(|_| "Feed unavailable")?;
     if !reply.status().is_success() {
@@ -282,46 +335,57 @@ mod tests {
     }
 
     #[test]
-    fn only_approved_json_gets_attach_a_bearer_and_reflections_are_rejected() {
-        for (body, expected) in [
-            (r#"{"total":3}"#, Ok(serde_json::json!({"total":3}))),
-            (
-                r#"{"debug":"Bearer test\u002donly"}"#,
-                Err("Invalid response"),
-            ),
+    fn only_approved_json_gets_attach_a_credential_and_reflections_are_rejected() {
+        for (scheme, sent) in [
+            (Scheme::Bearer, "authorization: bearer test-only\r\n"),
+            (Scheme::Header("X-Api-Key"), "x-api-key: test-only\r\n"),
         ] {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}/metrics", listener.local_addr().unwrap());
-            let server = std::thread::spawn(move || {
-                let (mut client, _) = listener.accept().unwrap();
-                client
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let mut bytes = vec![];
-                let mut one = [0];
-                while !bytes.ends_with(b"\r\n\r\n") {
-                    client.read_exact(&mut one).unwrap();
-                    bytes.push(one[0]);
-                }
-                let headers = String::from_utf8(bytes).unwrap();
-                assert!(headers.starts_with("GET /metrics HTTP/1.1\r\n"));
-                assert!(
-                    headers
-                        .to_lowercase()
-                        .contains("authorization: bearer test-only\r\n")
-                );
-                write!(
-                    client,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-                    body.len()
-                )
-                .unwrap();
-            });
-            // Only the loopback fixture bypasses the public HTTPS checks.
-            let result = authorized(&url, DefaultResolver::default(), "test-only");
-            server.join().unwrap();
-            assert_eq!(result, expected);
+            for (body, expected) in [
+                (r#"{"total":3}"#, Ok(serde_json::json!({"total":3}))),
+                (
+                    r#"{"debug":"Bearer test\u002donly"}"#,
+                    Err("Invalid response"),
+                ),
+            ] {
+                assert_eq!(credential_request(scheme, sent, body), expected);
+            }
         }
+    }
+
+    fn credential_request(
+        scheme: Scheme<'static>,
+        sent: &'static str,
+        body: &'static str,
+    ) -> Result<Value, &'static str> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/metrics", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut bytes = vec![];
+            let mut one = [0];
+            while !bytes.ends_with(b"\r\n\r\n") {
+                client.read_exact(&mut one).unwrap();
+                bytes.push(one[0]);
+            }
+            let headers = String::from_utf8(bytes).unwrap().to_lowercase();
+            assert!(headers.starts_with("get /metrics http/1.1\r\n"));
+            assert!(headers.contains(sent));
+            // The token travels in exactly one header.
+            assert_eq!(headers.matches("test-only").count(), 1);
+            write!(
+                client,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        // Only the loopback fixture bypasses the public HTTPS and LAN checks.
+        let result = authorized(&url, DefaultResolver::default(), scheme, "test-only");
+        server.join().unwrap();
+        result
     }
 
     #[test]
@@ -338,14 +402,59 @@ mod tests {
             "https://example.invalid/other",
         ] {
             assert_eq!(
-                feed.fetch_authorized(url, "test-only"),
+                feed.fetch_authorized(url, false, Scheme::Bearer, "test-only"),
                 Err("Invalid credential")
             );
         }
         assert_eq!(
-            feed.fetch_authorized(&feed.url, "a\nb"),
+            feed.fetch_authorized(&feed.url, false, Scheme::Bearer, "a\nb"),
             Err("Invalid credential")
         );
+        // A public grant cannot serve a LAN feed and a LAN grant cannot serve a public one.
+        assert_eq!(
+            feed.fetch_authorized(&feed.url, true, Scheme::Bearer, "test-only"),
+            Err("Invalid credential")
+        );
+        for name in [
+            "Authorization",
+            "Host",
+            "Cookie",
+            "X-",
+            "X-Plex-",
+            "X-Plex Token",
+            "X-Plex_Token",
+            "X-Plex-Token\r\nHost",
+            "X-Ünicode",
+        ] {
+            let (url, token) = (feed.url.clone(), "test-only");
+            assert!(!feed.authorizes(&url, false, Scheme::Header(name), token));
+        }
+        let scheme = Scheme::Header("X-Plex-Token");
+        assert!(feed.authorizes(&feed.url, false, scheme, "test-only"));
+    }
+
+    #[test]
+    fn lan_grants_require_a_lan_feed_and_a_literal_private_address() {
+        let mut feed = crate::Feed {
+            url: "http://192.168.1.10:32400/hubs/continueWatching".into(),
+            lan: true,
+            auth: Some("plex".into()),
+            ..Default::default()
+        };
+        let scheme = Scheme::Header("X-Plex-Token");
+        assert!(feed.authorizes(&feed.url, true, scheme, "test-only"));
+        assert!(!feed.authorizes(&feed.url, false, scheme, "test-only"));
+        feed.lan = false;
+        assert!(!feed.authorizes(&feed.url, true, scheme, "test-only"));
+        feed.lan = true;
+        for url in [
+            "http://plex.local:32400/library",
+            "https://1-2-3-4.example.plex.direct:32400/library",
+            "http://8.8.8.8/library",
+        ] {
+            feed.url = url.into();
+            assert!(!feed.authorizes(url, true, scheme, "test-only"), "{url}");
+        }
     }
 
     #[test]

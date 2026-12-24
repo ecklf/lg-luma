@@ -1,7 +1,7 @@
 //! A refresh batch is shared only by workers dispatched together. No global
 //! responses, no action coalescing and no reusing pre-action readings.
 use super::{Value, decode_image};
-use luma_widget_runtime::Feed;
+use luma_widget_runtime::{Feed, Scheme};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -52,9 +52,7 @@ impl Batch {
                 return decode_image(&feed.image_bytes().ok()?).map(Response::Image);
             }
             let json = if let Some(alias) = &feed.auth {
-                let credential = credential(path, alias)?;
-                feed.fetch_authorized(&credential.url, &credential.bearer)
-                    .ok()?
+                credential(path, alias)?.fetch(feed)?
             } else {
                 feed.fetch().ok()?
             };
@@ -64,11 +62,36 @@ impl Batch {
 }
 
 // Owner-provisioned only. This type intentionally has no Debug or Serialize.
+// Either `bearer`, or `header` with `token`. `lan` lets the grant reach a literal
+// private IPv4 address, and only for a feed the owner also marked as LAN.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Credential {
     url: String,
-    bearer: String,
+    #[serde(default)]
+    lan: bool,
+    #[serde(default)]
+    bearer: Option<String>,
+    #[serde(default)]
+    header: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+}
+
+impl Credential {
+    fn scheme(&self) -> Option<(Scheme<'_>, &str)> {
+        match (&self.bearer, &self.header, &self.token) {
+            (Some(token), None, None) => Some((Scheme::Bearer, token.as_str())),
+            (None, Some(name), Some(token)) => Some((Scheme::Header(name), token.as_str())),
+            _ => None,
+        }
+    }
+
+    fn fetch(&self, feed: &Feed) -> Option<Value> {
+        let (scheme, token) = self.scheme()?;
+        let lan = self.lan;
+        feed.fetch_authorized(&self.url, lan, scheme, token).ok()
+    }
 }
 
 #[cfg(unix)]
@@ -148,5 +171,27 @@ mod tests {
         get(&feed, false);
         get(&feed, false);
         assert_eq!(calls, 6);
+    }
+
+    #[test]
+    fn grants_name_exactly_one_scheme() {
+        use serde_json::json;
+        let parse = |value| serde_json::from_value::<Credential>(value).ok();
+        let bearer = parse(json!({"url": "u", "bearer": "t"})).unwrap();
+        assert!(!bearer.lan);
+        assert_eq!(bearer.scheme(), Some((Scheme::Bearer, "t")));
+        let plex = json!({"url": "u", "lan": true, "header": "X-Plex-Token", "token": "t"});
+        let plex = parse(plex).unwrap();
+        assert!(plex.lan);
+        assert_eq!(plex.scheme(), Some((Scheme::Header("X-Plex-Token"), "t")));
+        for value in [
+            json!({"url": "u", "bearer": "t", "header": "X-Api-Key", "token": "t"}),
+            json!({"url": "u", "header": "X-Api-Key"}),
+            json!({"url": "u", "token": "t"}),
+            json!({"url": "u"}),
+        ] {
+            assert!(parse(value).unwrap().scheme().is_none());
+        }
+        assert!(parse(json!({"url": "u", "query": "t"})).is_none());
     }
 }

@@ -263,8 +263,10 @@ widget interval; provider-only changes reuse cached responses. `src/widgets/sche
 tracks monotonic deadlines and per-source last successful timestamps. Workers started
 in one tick share identical unauthenticated requests by exact URL, LAN grant and media
 kind. Authenticated requests, actions and later batches are never coalesced.
-`src/widgets/requests.rs` reads optional private, exact-URL bearer grants for named
-HTTPS feeds only. The [owner setup](WIDGETS.md#authenticated-feeds) is deliberately
+`src/widgets/requests.rs` reads optional private, exact-URL grants for named feeds. A
+grant sends either a bearer token or one owner-named `X-` header, and reaches a literal
+private IPv4 address only when both the grant and the feed allow LAN. The
+[owner setup](WIDGETS.md#authenticated-feeds) is deliberately
 outside the paired HTTP UI. A Weather mirror uses the selected instance's coordinates,
 the host's fixed query and the same bounded forecast parser. Apps/Inputs snapshots
 are separately opt-in and exclude hidden apps, placeholders, storage and artwork.
