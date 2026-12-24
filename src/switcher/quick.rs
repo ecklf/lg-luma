@@ -56,13 +56,20 @@ impl Menu {
         });
     }
 
-    pub fn open(&mut self) {
-        self.focus = Focus::default();
+    pub fn open(&mut self, advanced: bool) {
+        self.focus = if advanced {
+            Focus::Advanced
+        } else {
+            Focus::Inputs
+        };
         self.choice = None;
         self.failed = false;
         self.brightness = None;
-        self.panel = None;
-        self.expansion = 0.;
+        self.panel = advanced.then(|| Panel {
+            section: Section::Picture,
+            ..Panel::default()
+        });
+        self.expansion = if advanced { 1. } else { 0. };
         self.resize = None;
         if !TV {
             let controls: Vec<_> = Section::ALL
@@ -408,7 +415,7 @@ mod tests {
             (vec![Control::Picture], Focus::Value(Control::Picture)),
             (vec![], Focus::Advanced),
         ] {
-            menu.open();
+            menu.open(false);
             menu.values = Snapshot::default();
             let (tx, rx) = mpsc::channel();
             menu.pending = Some(rx);
@@ -427,7 +434,7 @@ mod tests {
     fn brightness_coalesces_to_the_latest_value_and_rolls_back_on_denial() {
         let c = Control::Brightness;
         let mut menu = Menu::default();
-        menu.open();
+        menu.open(false);
         for success in [true, false] {
             let (tx, rx) = mpsc::channel();
             menu.pending = Some(rx);
@@ -449,7 +456,7 @@ mod tests {
             assert_eq!(menu.failed, !success);
             assert_eq!(menu.index(c), Some(if success { 90 } else { 80 }));
             assert!(menu.pending.is_none());
-            menu.open();
+            menu.open(false);
         }
     }
 }

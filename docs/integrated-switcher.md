@@ -21,6 +21,16 @@ Choose **Open Quick Settings with** to bind a separate gesture, such as **Settin
 It starts off. A direct launch with `{"lumaQuickSettings":true}` opens the input list and TV
 controls. Press Back to return to the shelf, then Back again to dismiss the overlay.
 
+**Open Advanced Settings with** also starts off. Assign a free gesture to open Picture.
+Back from the category list returns to Quick Settings with Advanced selected.
+
+From the TV's SSH shell, either panel can be opened without a button mapping:
+
+```sh
+luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.ecklf.luma","params":{"lumaQuickSettings":true}}'
+luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.ecklf.luma","params":{"lumaAdvancedSettings":true}}'
+```
+
 The shortcut menu also offers other buttons and gestures. Single Back stays available for
 navigation. Choosing an occupied gesture leaves the previous shortcut intact.
 Off removes only the selected binding. Luma ignores the former General → Recent apps
@@ -33,8 +43,8 @@ stay centered on the screen. The clock is off by default. Choose **Animation** t
 
 ## Paired web remote
 
-With Luma running and **Full Control** connected, tap **App Switcher** or the adjacent
-**Quick Settings** sliders on **Remote**. No mapper setup or long press is needed.
+With Luma running and **Full Control** connected, tap **App Switcher**, the **Quick Settings**
+sliders or the **Advanced Settings** gear on **Remote**. No mapper setup or long press is needed.
 Use the D-pad, OK and Back as on the TV.
 The monitor button controls the preview independently.
 

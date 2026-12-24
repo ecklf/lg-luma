@@ -6,6 +6,7 @@ pub const DEFAULT: &str = "back_long";
 pub enum Destination {
     Switcher,
     Quick,
+    Advanced,
 }
 
 impl Destination {
@@ -13,16 +14,19 @@ impl Destination {
         match self {
             Self::Switcher => "switcher",
             Self::Quick => "quick",
+            Self::Advanced => "advanced",
         }
     }
 
     pub fn edit(request: &Value) -> Option<Self> {
-        match (request.get("switcher"), request.get("quick")) {
-            (Some(_), None) => Some(Self::Switcher),
-            (None, Some(_)) => Some(Self::Quick),
-            _ => None,
-        }
+        let mut edits = Self::ALL
+            .into_iter()
+            .filter(|d| request.get(d.field()).is_some());
+        let destination = edits.next()?;
+        edits.next().is_none().then_some(destination)
     }
+
+    pub const ALL: [Self; 3] = [Self::Switcher, Self::Quick, Self::Advanced];
 }
 pub const GESTURES: &[(&str, &str)] = &[
     ("long", "mapperLong"),
@@ -45,6 +49,7 @@ impl Destination {
         let (title, param) = match self {
             Self::Switcher => ("Luma (app switcher)", "lumaSwitcher"),
             Self::Quick => ("Luma (quick settings)", "lumaQuickSettings"),
+            Self::Advanced => ("Luma (advanced settings)", "lumaAdvancedSettings"),
         };
         json!({"function":"launch_app","inputs":{"app_id":crate::APP,"app_title":title,"params":{(param):true}}})
     }
@@ -123,6 +128,18 @@ fn quick_settings_and_switcher_can_share_a_button_but_never_a_gesture() {
     );
     assert!(Quick.change(&both, "settings_long").is_none());
     assert!(Switcher.change(&both, "settings_short").is_none());
+    assert!(Advanced.change(&both, "settings_short").is_none());
+    let all = Advanced.change(&both, "settings_double").unwrap();
+    assert_eq!(
+        all["settings"]["double"]["inputs"]["params"],
+        json!({"lumaAdvancedSettings":true})
+    );
+    assert_eq!(Advanced.current(&all), "settings_double");
+    assert_eq!(Advanced.change(&all, "off").unwrap(), both);
+    assert_eq!(
+        Destination::edit(&json!({"quick":"off","advanced":"off"})),
+        None
+    );
     let moved = Quick.change(&both, "code_241_short").unwrap();
     assert_eq!(Quick.current(&moved), "code_241_short");
     assert_eq!(Quick.change(&moved, "off").unwrap(), config);

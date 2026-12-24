@@ -5588,8 +5588,15 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
         state.back();
         assert_eq!(state.focus, Target::Setting(crate::state::QUICK_ROW));
         state.navigate(Direction::Down);
+        assert_eq!(state.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::AdvancedShortcut));
+        state.back();
+        assert_eq!(state.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        state.navigate(Direction::Down);
     }
     assert_eq!(state.focus, Target::Choice(1));
+    state.navigate(Direction::Up);
     state.navigate(Direction::Up);
     state.navigate(Direction::Up);
     state.navigate(Direction::Up);
@@ -5629,11 +5636,15 @@ fn web_remote_browses_the_remote_overview_and_backs_out_with_or_without_full_con
         press(&mut s, "down");
         assert_eq!(s.focus, Target::Setting(crate::state::QUICK_ROW));
         press(&mut s, "down");
+        assert_eq!(s.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        press(&mut s, "down");
         assert_eq!(s.focus, Target::Choice(1));
         for key in ["ok", "right"] {
             press(&mut s, key);
             assert!(s.buttons.take(false).is_none());
         }
+        press(&mut s, "up");
+        assert_eq!(s.focus, Target::Setting(crate::state::ADVANCED_ROW));
         press(&mut s, "up");
         assert_eq!(s.focus, Target::Setting(crate::state::QUICK_ROW));
         press(&mut s, "up");
@@ -5815,6 +5826,20 @@ fn switcher_binding_round_trips_between_remote_editors() {
     complete(&mut s, &mut preview, false); // Back skips first-run discovery.
     assert_eq!(s.focus, Target::Choice(1));
     s.navigate(Direction::Up);
+    assert_eq!(s.advanced_shortcut, "off");
+    s.activate();
+    assert_eq!(s.focus, Target::Choice(0));
+    s.focus = Target::Choice(
+        crate::web_settings::switcher_options(s.preferences.language)
+            .iter()
+            .position(|(key, _)| key == "settings_long")
+            .unwrap(),
+    );
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.advanced_shortcut, "settings_long");
+    s.back();
+    s.navigate(Direction::Up);
     assert_eq!(s.quick_shortcut, "off");
     s.activate();
     assert_eq!(s.focus, Target::Choice(0));
@@ -5843,6 +5868,19 @@ fn switcher_binding_round_trips_between_remote_editors() {
     );
     complete(&mut s, &mut preview, true);
     assert_eq!(s.quick_notice, Some("shortcutConflict"));
+    assert_eq!(
+        s.web_action("advanced_settings_short"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.advanced_notice, Some("shortcutConflict"));
+    assert_eq!(s.advanced_shortcut, "settings_long");
+    assert_eq!(
+        s.web_action("advanced_off"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.advanced_shortcut, "off");
     assert_eq!(s.quick_shortcut, "settings_short");
     assert_eq!(s.switcher_shortcut, "back_double");
     assert_eq!(s.web_action("quick_off"), vec![Effect::ButtonMapper(true)]);
@@ -5860,13 +5898,11 @@ fn switcher_binding_round_trips_between_remote_editors() {
 }
 
 fn select_mapper_action(s: &mut State) {
-    if s.focus == Target::Setting(crate::state::REMOTE_SHORTCUT_ROW) {
-        s.navigate(Direction::Down);
+    for row in crate::state::REMOTE_SHORTCUT_ROW..=crate::state::ADVANCED_ROW {
+        if s.focus == Target::Setting(row) {
+            s.navigate(Direction::Down);
+        }
     }
-    if s.focus == Target::Setting(crate::state::SWITCHER_ROW) {
-        s.navigate(Direction::Down);
-    }
-    s.navigate(Direction::Down);
     assert_eq!(s.focus, Target::Choice(1));
 }
 
@@ -7454,6 +7490,7 @@ fn button_mapper_settings_stay_last_when_saved_keys_scroll() {
     let page = scene(&s);
     let y = |index| page.require_control(&Target::Choice(index)).rect.y;
     let pitch = y(11) - y(10);
+    assert!(y(0) + page.require_control(&Target::Choice(0)).rect.h <= 1080.);
     assert!((y(last_page[1]) - y(1) - pitch).abs() < 0.01);
     assert!(y(0) - y(11) > pitch);
     for _ in 0..2 {

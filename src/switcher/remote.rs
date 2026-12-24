@@ -64,8 +64,13 @@ impl Remote<'_> {
                 };
                 let _ = reply.send(frame);
             }
-            Event::Key("quick") if allowed => return Continue(Some(DockInput::Quick)),
-            Event::Key("switcher" | "quick") | Event::Text(..) => {} // No nested dock or text field.
+            Event::Key("quick") if allowed => {
+                return Continue(Some(DockInput::Settings(super::Destination::Quick)));
+            }
+            Event::Key("advanced") if allowed => {
+                return Continue(Some(DockInput::Settings(super::Destination::Advanced)));
+            }
+            Event::Key("switcher" | "quick" | "advanced") | Event::Text(..) => {} // No nested dock or text field.
             Event::Key(key) => {
                 if let Some(owner) = grant.filter(|_| allowed) {
                     if let Some(key) = navigation(key) {

@@ -308,7 +308,20 @@ impl<'a> Dock<'a> {
     }
 
     pub(super) fn open_quick(&mut self) {
+        self.open_settings(super::Destination::Quick);
+    }
+
+    pub(super) fn open_settings(&mut self, destination: super::Destination) {
+        let advanced = destination == super::Destination::Advanced;
         if self.picker.is_some() {
+            // Preserve an active edit when the same shortcut fires again.
+            if advanced && self.menu.panel.is_none() {
+                self.repeat_arrow = None;
+                self.launch_status = None;
+                self.menu.choice = None;
+                self.menu.focus = Focus::Advanced;
+                self.menu.show(Some(super::advanced::Section::Picture));
+            }
             return;
         }
         self.repeat_arrow = None;
@@ -319,7 +332,7 @@ impl<'a> Dock<'a> {
             status: self.prefs.language.t("findingInputs"),
             ..Picker::default()
         });
-        self.menu.open();
+        self.menu.open(advanced);
         if self.loading.is_some() {
             self.refresh_after_load = true;
         } else {

@@ -581,7 +581,7 @@ select {
 }
 .remote-side {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: min(8px, 2%);
   width: 100%;
 }

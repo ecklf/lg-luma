@@ -86,7 +86,9 @@ pub use luma_tv_helper::shortcut_setting::switcher::Destination;
 
 pub fn requested(value: &serde_json::Value) -> Option<Destination> {
     let target = |v: &serde_json::Value| {
-        if v["lumaQuickSettings"] == true {
+        if v["lumaAdvancedSettings"] == true {
+            Some(Destination::Advanced)
+        } else if v["lumaQuickSettings"] == true {
             Some(Destination::Quick)
         } else if v["lumaSwitcher"] == true {
             Some(Destination::Switcher)
@@ -130,6 +132,14 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
         options.apply_launch_metadata(&metadata);
         assert_eq!(options.switcher, Some(Destination::Switcher));
     }
+    options.apply_launch_metadata(&json!({"params":{"lumaAdvancedSettings":true}}));
+    assert_eq!(options.switcher, Some(Destination::Advanced));
+    assert_eq!(
+        Lifecycle::from_reply(
+            &json!({"message":"relaunch","launchParams":r#"{"lumaAdvancedSettings":true}"#})
+        ),
+        Some(Lifecycle::Switcher(Destination::Advanced))
+    );
     options.apply_launch_metadata(&json!({"params":{"lumaQuickSettings":true}}));
     assert_eq!(options.switcher, Some(Destination::Quick));
     assert_eq!(
@@ -141,6 +151,8 @@ fn only_explicit_launch_requests_route_to_the_switcher() {
     for metadata in [
         json!({"lumaSwitcher":"true"}),
         json!({"lumaQuickSettings":"true"}),
+        json!({"lumaAdvancedSettings":"true"}),
+        json!({"preload":"warm","lumaAdvancedSettings":true}),
         json!({"preload":"warm","lumaQuickSettings":true}),
         json!({"parameters":"invalid"}),
         json!({"preload":"warm","lumaSwitcher":true}),
@@ -277,7 +289,7 @@ fn opening_hold_only_suppresses_early_native_exit_in_the_launcher() {
 }
 
 enum DockInput {
-    Quick,
+    Settings(Destination),
     Key(Keycode, bool),
     Pointer { x: f32, y: f32, click: bool },
     Native(Event),
@@ -286,7 +298,12 @@ enum DockInput {
 impl DockInput {
     fn native(event: Event, window: &Window, lifecycle: Option<u32>) -> Self {
         match event {
-            Event::User { type_, code: 4, .. } if Some(type_) == lifecycle => Self::Quick,
+            Event::User { type_, code: 4, .. } if Some(type_) == lifecycle => {
+                Self::Settings(Destination::Quick)
+            }
+            Event::User { type_, code: 5, .. } if Some(type_) == lifecycle => {
+                Self::Settings(Destination::Advanced)
+            }
             Event::KeyDown {
                 keycode: Some(key),
                 repeat,
@@ -340,10 +357,10 @@ pub fn run(
     let mut clock = String::new();
     let mut date = String::new();
     let mut dock = Dock::new(prefs);
-    if destination == Destination::Quick {
+    if destination != Destination::Switcher {
         // Reveal the panel directly without briefly painting recent apps below it.
         dock.picker_progress = 1.;
-        dock.open_quick();
+        dock.open_settings(destination);
     }
     if !TV
         && let Ok(style) = std::env::var("PROBE_STYLE")
@@ -581,7 +598,7 @@ pub fn run(
                 }
             }
             _ if pending || dock.dismissal.is_some() => continue,
-            DockInput::Quick => dock.open_quick(),
+            DockInput::Settings(destination) => dock.open_settings(destination),
             DockInput::Native(Event::MouseWheel {
                 x,
                 y,

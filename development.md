@@ -842,8 +842,9 @@ preserve both choices.
 | Back                     | Dismiss and restore the previous page and focus            |
 | Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
 
-On the paired Remote, `POST /api/key` with `{"key":"switcher"}` or `{"key":"quick"}` requires
-connected Full Control. The latter opens Quick Settings directly, reusing an existing dock.
+On the paired Remote, `POST /api/key` with `{"key":"switcher"}`, `{"key":"quick"}` or
+`{"key":"advanced"}` requires connected Full Control. Quick Settings and Advanced Settings
+reuse an existing dock. Advanced opens Picture and preserves any edit already in progress.
 The launcher rechecks the device, Full Control and screen privacy before using its existing
 foreground or warm switcher. This is a local request, not an SSAP button or mapper gesture.
 While the dock owns SDL, it consumes authorized D-pad, OK and Back presses and keeps volume
@@ -928,7 +929,7 @@ are bundled or saved into preferences. System and OTNCABI installation roots are
 bounded reader.
 
 Run `LUMA_SWITCHER=1 pnpm dev` for sample history and simulated actions or
-`LUMA_SWITCHER=quick pnpm dev` to open Quick Settings directly. The desktop smoke
+`LUMA_SWITCHER=quick pnpm dev` or `LUMA_SWITCHER=advanced pnpm dev` to open either panel directly. The desktop smoke
 test uses `PROBE_SCREENSHOT` to capture the shelf and panels. By default, `PROBE_FOCUS` is
 the zero-based app index.
 
@@ -2071,7 +2072,7 @@ removes the mapping. Configurable actions retain separate save and test controls
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
-reset. Reset clears mappings (including launcher, switcher and Quick Settings shortcuts) and turns the
+reset. Reset clears all mappings (including launcher and overlay shortcuts) and turns the
 pointer on. It preserves any receiver override, the boot hook and the exported `mappings.json`.
 
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
@@ -2120,11 +2121,12 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`. The `restore` command also handles
 a single runtime backup recorded by Luma.
 
-The TV and paired **Settings → Remote** panels show **Open Luma with**, **Open App Switcher with**
-and **Open Quick Settings with** only while the built-in mapper is running. The overlay pickers
-edit separate `launch_app` actions with `params: {"lumaSwitcher":true}` or
-`params: {"lumaQuickSettings":true}`. The helper checks the previous binding and rejects
-occupied gestures before saving. Quick Settings defaults to Off. Both pickers offer Settings
+The TV and paired **Settings → Remote** panels show **Open Luma with**, **Open App Switcher with**,
+**Open Quick Settings with** and **Open Advanced Settings with** only while the built-in mapper
+is running. The overlay pickers edit separate `launch_app` actions with `params: {"lumaSwitcher":true}`,
+`params: {"lumaQuickSettings":true}` or `params: {"lumaAdvancedSettings":true}`.
+The helper checks the previous binding and rejects occupied gestures before saving.
+Quick and Advanced Settings default to Off. All three overlay pickers offer Settings
 and Inputs (`code_241`). Single Back stays reserved for navigation.
 For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
