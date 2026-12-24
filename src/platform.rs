@@ -773,12 +773,28 @@ fn button_mapper_call(job: &button_mapper::Job, replies: &mpsc::Sender<Response>
 }
 
 fn mapper_exchange(request: &MapperRequest, prefetch: bool, argument: String) -> MapperReply {
-    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
-    let _ = (request, prefetch);
+    let operation = match request {
+        _ if prefetch => "prefetch",
+        MapperRequest::Status => "status",
+        MapperRequest::Configure(_) => "configure",
+        MapperRequest::Export => "export",
+        MapperRequest::Import(_) => "import",
+        MapperRequest::Discover { .. } => "discover",
+        MapperRequest::Settings(_) => "settings",
+        MapperRequest::Test(_) => "test",
+        MapperRequest::Apps => "apps",
+        MapperRequest::Logs => "logs",
+        MapperRequest::Install => "install",
+        MapperRequest::Start => "start",
+        MapperRequest::Stop => "stop",
+        MapperRequest::Uninstall => "uninstall",
+    };
     let command =
         helper_command("button-mapper", &[argument]).map_err(|_| "Cannot find the Luma helper.")?;
     let payload = json!({"command":command});
     let uri = "luna://org.webosbrew.hbchannel.service/exec";
+    let started = crate::overlay_probe::ENABLED.then(std::time::Instant::now);
+    crate::overlay_probe::record(format_args!("mapper {operation} start"));
     // A timeout may follow a committed change. Never replay a mutation.
     #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
     let response = crate::luna::call_with_timeout(
@@ -794,7 +810,19 @@ fn mapper_exchange(request: &MapperRequest, prefetch: bool, argument: String) ->
     );
     #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
     let response = raw_call(uri, &payload);
-    button_mapper_response(response)
+    let result = button_mapper_response(response);
+    if let Some(started) = started {
+        let status = match &result {
+            Ok(_) => "reply",
+            Err(error) if error == "The TV service timed out" => "timeout",
+            Err(_) => "error",
+        };
+        crate::overlay_probe::record(format_args!(
+            "mapper {operation} {status} elapsed_ms={}",
+            started.elapsed().as_millis()
+        ));
+    }
+    result
 }
 
 fn button_mapper_response(response: MapperReply) -> MapperReply {

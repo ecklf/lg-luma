@@ -27,6 +27,7 @@ mod keyboard_devices;
 mod luna;
 mod markets;
 mod model;
+mod overlay_probe;
 mod platform;
 mod preload;
 mod raster;
@@ -546,6 +547,7 @@ fn script(
 
 fn main() {
     if let Err(error) = run() {
+        overlay_probe::record(format_args!("startup or runtime error"));
         eprintln!("Luma native: {error}");
         std::process::exit(1);
     }
@@ -1040,13 +1042,36 @@ fn run() -> Result<(), String> {
     if platform::runs_as_lg_home() {
         log_home_output();
     }
-    let mut options = Options::parse()?;
+    // Capture older SAM launch formats that fail before SDL starts, without
+    // recording argv. Reuse the storage probe so it only runs once.
+    let probe_path = if overlay_probe::ENABLED && cfg!(feature = "webos") {
+        let path = storage::default_path(true)?;
+        overlay_probe::init(&path);
+        overlay_probe::record(format_args!("process started"));
+        Some(path)
+    } else {
+        None
+    };
+    let mut options = Options::parse().inspect_err(|_| {
+        overlay_probe::record(format_args!("launch argument parsing failed"));
+    })?;
     // A staged Home manifest (webOS 10/11) is only recognised from its launch parameters.
     #[cfg(all(feature = "webos", unix))]
     if options.webos_home && !platform::runs_as_lg_home() {
         log_home_output();
     }
     let webos = cfg!(feature = "webos");
+    if overlay_probe::ENABLED {
+        if !webos && let Some(path) = &options.preferences {
+            overlay_probe::init(path);
+        }
+        overlay_probe::record(format_args!(
+            "start destination={:?} home={} preload={}",
+            options.switcher,
+            options.webos_home,
+            options.preload.is_some()
+        ));
+    }
     // Exercise the shipping shader profile on a desktop without enabling TV services.
     let gles = webos || std::env::var("LUMA_GLES").as_deref() == Ok("1");
     let mut startup_stages = std::collections::BTreeMap::new();
@@ -1065,6 +1090,7 @@ fn run() -> Result<(), String> {
     if webos {
         // Explicit overlays need their own surface even when Home owns the launcher.
         if !options.webos_home && options.switcher.is_none() && platform::redirect_to_home()? {
+            overlay_probe::record(format_args!("redirected to Home"));
             return Ok(());
         }
         let surface_id = if options.webos_home {
@@ -1104,6 +1130,7 @@ fn run() -> Result<(), String> {
         .map(|now| now.offset())
         .unwrap_or(time::UtcOffset::UTC);
     let sdl = sdl2::init()?;
+    overlay_probe::record(format_args!("SDL initialized"));
     let mut events = sdl.event_pump()?;
     // Home Chooser's webOS 6–9 gate waits only three seconds for SAM to launch us
     // when the last app closes. SDL_Init loads libhelpers. Register as soon as the
@@ -1117,7 +1144,13 @@ fn run() -> Result<(), String> {
         match helper_lifecycle::subscribe(move |message| {
             eprintln!("Luma lifecycle (shared libhelpers): {message}");
             if let Some(lifecycle) = platform::Lifecycle::from_reply(&message) {
+                overlay_probe::record(format_args!("lifecycle {lifecycle:?}"));
                 push(lifecycle);
+            } else {
+                overlay_probe::record(format_args!(
+                    "registration or other event success={:?}",
+                    message["returnValue"].as_bool()
+                ));
             }
         }) {
             Ok(()) => {
@@ -1126,6 +1159,7 @@ fn run() -> Result<(), String> {
                 Some(event_type)
             }
             Err(error) => {
+                overlay_probe::record(format_args!("registration submission failed"));
                 eprintln!("Luma lifecycle: {error}; continuing without registration");
                 None
             }
@@ -1141,6 +1175,7 @@ fn run() -> Result<(), String> {
     let default_preferences = options
         .preferences
         .clone()
+        .or(probe_path)
         .map(Ok)
         .unwrap_or_else(|| storage::default_path(webos))?;
     let preferences_path = if options.test_extra_apps > 0 && options.preferences.is_none() {
@@ -1168,6 +1203,9 @@ fn run() -> Result<(), String> {
             _ => None,
         }
     };
+    overlay_probe::record(format_args!(
+        "preferences loaded destination={destination:?}"
+    ));
     if let Some(destination) = destination {
         #[cfg(all(feature = "webos", target_os = "linux", target_arch = "arm"))]
         let lifecycle = ordinary_event;
