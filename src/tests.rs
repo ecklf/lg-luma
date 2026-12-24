@@ -7379,6 +7379,7 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
 #[test]
 fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     use crate::button_mapper::Session;
+    use crate::i18n::Language;
     use magic_mapper_runtime::editor::Request;
     let s = ready();
     let snapshot = |session: &Session| session.snapshot(s.preferences.language, &s.inventory);
@@ -7427,7 +7428,34 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
         assert_eq!(rows[i]["group"], i == 3);
         assert_eq!(rows[i]["press"], i < 3);
     }
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["rows"][4]["title"], language.t("mapperRestoreAction"));
+    }
     pick(&mut session, 4);
+    for language in Language::ALL {
+        let confirmation = session.snapshot(language, &s.inventory);
+        assert!(
+            confirmation["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperRestoreActionQuestion"))
+        );
+        assert_eq!(confirmation["hint"], language.t("mapperRestoreActionHint"));
+        assert_eq!(
+            confirmation["rows"][1]["title"],
+            language.t("mapperRestoreAction")
+        );
+        if language != Language::En {
+            for key in [
+                "mapperRestoreAction",
+                "mapperRestoreActionQuestion",
+                "mapperRestoreActionHint",
+            ] {
+                assert_ne!(language.t(key), Language::En.t(key), "{language:?}: {key}");
+            }
+        }
+    }
     assert!(
         snapshot(&session)["title"]
             .as_str()
