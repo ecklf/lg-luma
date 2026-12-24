@@ -328,6 +328,7 @@ function showRemote() {
     ['key-home', strings.home],
     ['key-switcher', state?.labels.appSwitcher],
     ['key-quick', state?.labels.quickSettings],
+    ['key-advanced', state?.labels.advancedSettings],
     ['key-menu', strings.options],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
@@ -347,7 +348,9 @@ function showRemote() {
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
   for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
-    button.disabled = ['switcher', 'quick'].includes(button.dataset.key) ? !whole : !state;
+    button.disabled = ['switcher', 'quick', 'advanced'].includes(button.dataset.key)
+      ? !whole
+      : !state;
   for (const [key, label] of Object.entries({
     up: strings.up,
     down: strings.down,
@@ -1169,6 +1172,7 @@ function buttonMapperSection() {
     if (state.choices?.switcher) {
       rows.push(switcherSection('switcher', 'remoteSwitcher'));
       rows.push(switcherSection('quick', 'remoteQuick'));
+      rows.push(switcherSection('advanced', 'remoteAdvanced'));
     }
   }
   if (panel.message) {
@@ -1564,7 +1568,8 @@ setInterval(() => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (['shortcut', 'switcher', 'quick'].includes(document.activeElement?.name)) return;
+        if (['shortcut', 'switcher', 'quick', 'advanced'].includes(document.activeElement?.name))
+          return;
         const panel = state.system?.button_mapper;
         const shortcutChanged =
           panel?.root &&
@@ -1572,6 +1577,8 @@ setInterval(() => {
             state.system.switcher !== result.system.switcher ||
             state.system.quick !== result.system.quick ||
             state.system.quick_notice !== result.system.quick_notice ||
+            state.system.advanced !== result.system.advanced ||
+            state.system.advanced_notice !== result.system.advanced_notice ||
             state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&

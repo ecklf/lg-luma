@@ -1006,6 +1006,7 @@ fn lifecycle_sender(
             platform::Lifecycle::Close => 2,
             platform::Lifecycle::Switcher(switcher::Destination::Switcher) => 3,
             platform::Lifecycle::Switcher(switcher::Destination::Quick) => 4,
+            platform::Lifecycle::Switcher(switcher::Destination::Advanced) => 5,
         };
         let _ = sender.push_event(Event::User {
             timestamp: 0,
@@ -1163,6 +1164,7 @@ fn run() -> Result<(), String> {
         match std::env::var("LUMA_SWITCHER").as_deref() {
             Ok("1") => Some(switcher::Destination::Switcher),
             Ok("quick") => Some(switcher::Destination::Quick),
+            Ok("advanced") => Some(switcher::Destination::Advanced),
             _ => None,
         }
     };
@@ -1745,6 +1747,8 @@ fn run() -> Result<(), String> {
                     switcher_notice: state.switcher_notice.unwrap_or_default().into(),
                     quick: state.quick_shortcut.clone(),
                     quick_notice: state.quick_notice.unwrap_or_default().into(),
+                    advanced: state.advanced_shortcut.clone(),
+                    advanced_notice: state.advanced_notice.unwrap_or_default().into(),
                     tv_input: web_settings::TvInputStatus::of(state.tv_input),
                 },
                 widgets: web_settings::WebWidget::all(&state.preferences),
@@ -1843,15 +1847,15 @@ fn run() -> Result<(), String> {
                 }
                 // This is a Luma action, not a synthetic long press or an SSAP key.
                 // Leave subsequent commands in the bounded queue for the dock itself.
-                web_access::Event::Key(key @ ("switcher" | "quick")) => {
+                web_access::Event::Key(key @ ("switcher" | "quick" | "advanced")) => {
                     if whole
                         && !state.web_private()
                         && let Some(owner) = grant
                     {
-                        let destination = if key == "quick" {
-                            switcher::Destination::Quick
-                        } else {
-                            switcher::Destination::Switcher
+                        let destination = match key {
+                            "advanced" => switcher::Destination::Advanced,
+                            "quick" => switcher::Destination::Quick,
+                            _ => switcher::Destination::Switcher,
                         };
                         web_switcher = Some((owner, destination));
                         break;
@@ -2194,14 +2198,14 @@ fn run() -> Result<(), String> {
             let switcher = match input_events.front().map(|(event, _)| event) {
                 Some(Event::User {
                     type_,
-                    code: code @ (3 | 4),
+                    code: code @ 3..=5,
                     ..
                 }) if !options.webos_home && Some(*type_) == lifecycle_event => Some((
                     false,
-                    if *code == 4 {
-                        switcher::Destination::Quick
-                    } else {
-                        switcher::Destination::Switcher
+                    match *code {
+                        5 => switcher::Destination::Advanced,
+                        4 => switcher::Destination::Quick,
+                        _ => switcher::Destination::Switcher,
                     },
                 )),
                 Some(Event::KeyDown {
@@ -2392,7 +2396,7 @@ fn run() -> Result<(), String> {
             match event {
                 Event::Quit { .. } => running = false,
                 Event::User { type_, code, .. } if Some(type_) == lifecycle_event => {
-                    if code == 1 || (matches!(code, 3 | 4) && options.webos_home) {
+                    if code == 1 || (matches!(code, 3..=5) && options.webos_home) {
                         press = None;
                         pending = state.return_home();
                         pointer_motion.reset();

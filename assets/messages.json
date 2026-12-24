@@ -12099,6 +12099,28 @@
     "tr": "Sinyal yoksa otomatik kapat",
     "he": "כיבוי אוטומטי ללא אות"
   },
+  "remoteAdvanced": {
+    "en": "Open Advanced Settings with",
+    "de": "Erweiterte Einstellungen öffnen mit",
+    "es": "Abrir ajustes avanzados con",
+    "zh": "打开高级设置的按键",
+    "zh-tw": "開啟進階設定的按鍵",
+    "pt": "Abrir ajustes avançados com",
+    "it": "Apri impostazioni avanzate con",
+    "ru": "Кнопка дополнительных настроек",
+    "uk": "Кнопка додаткових налаштувань",
+    "pl": "Otwórz ustawienia zaawansowane przyciskiem",
+    "fr": "Ouvrir les paramètres avancés avec",
+    "vi": "Mở cài đặt nâng cao bằng",
+    "nl": "Geavanceerde instellingen openen met",
+    "sv": "Öppna avancerade inställningar med",
+    "cs": "Otevřít pokročilá nastavení tlačítkem",
+    "ca": "Obre la configuració avançada amb",
+    "hu": "Speciális beállítások megnyitása ezzel",
+    "bg": "Бутон за разширени настройки",
+    "tr": "Gelişmiş ayarlar tuşu",
+    "he": "פתיחת הגדרות מתקדמות באמצעות"
+  },
   "remoteQuick": {
     "en": "Open Quick Settings with",
     "de": "Schnelleinstellungen öffnen mit",

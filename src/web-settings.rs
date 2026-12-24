@@ -350,6 +350,8 @@ pub struct SystemStatus {
     pub switcher_notice: String,
     pub quick: String,
     pub quick_notice: String,
+    pub advanced: String,
+    pub advanced_notice: String,
     pub button_mapper: serde_json::Value,
 }
 
@@ -637,6 +639,8 @@ const LABELS: &[(&str, &str)] = &[
     ("remoteShortcut", "remoteShortcut"),
     ("remoteSwitcher", "remoteSwitcher"),
     ("remoteQuick", "remoteQuick"),
+    ("remoteAdvanced", "remoteAdvanced"),
+    ("advancedSettings", "whatsNewAdvanced"),
     ("quickSettings", "whatsNewQuick"),
     ("pleaseWait", "pleaseWait"),
     ("mapperSearch", "mapperSearch"),
@@ -866,6 +870,14 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
                 language.t("remoteSwitcher")
             );
             assert_eq!(listing["labels"]["remoteQuick"], language.t("remoteQuick"));
+            assert_eq!(
+                listing["labels"]["remoteAdvanced"],
+                language.t("remoteAdvanced")
+            );
+            assert_eq!(
+                listing["labels"]["advancedSettings"],
+                language.t("whatsNewAdvanced")
+            );
             assert_eq!(
                 listing["labels"]["quickSettings"],
                 language.t("whatsNewQuick")

@@ -363,11 +363,12 @@ try {
     const area = (left, top, width, height) =>
       image.clone().extract({ left, top, width, height }).raw().toBuffer();
     const quick = env.PROBE_QUICK || env.PROBE_INPUTS || env.LUMA_SWITCHER === 'quick';
-    if (env.PROBE_ADVANCED || quick) {
+    const advanced = env.PROBE_ADVANCED || env.LUMA_SWITCHER === 'advanced';
+    if (advanced || quick) {
       assert.ok((await area(318, 929, 1, 1))[3] > 200, 'Panel reaches the common bottom edge');
       assert.ok((await area(318, 935, 1, 1))[3] < 160, 'Only the shadow extends below the panel');
     }
-    if (env.PROBE_ADVANCED || name === 'quick-expand') {
+    if (advanced || name === 'quick-expand') {
       assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
       assert.ok(!hasInk(await area(95, 110, 920, 48)), 'No persistent title or signal header');
       assert.ok(!hasInk(await area(140, 948, 820, 54)), 'No floating adjustment hint');
@@ -428,6 +429,7 @@ try {
   await switcher('advanced-slider', { PROBE_ADVANCED: '3', PROBE_FOCUS: '4', PROBE_CHOICES: '1' });
   await switcher('quick', { PROBE_QUICK: '1' });
   await switcher('quick-direct', { LUMA_SWITCHER: 'quick' });
+  await switcher('advanced-direct', { LUMA_SWITCHER: 'advanced' });
   await switcher('quick-expand', { PROBE_QUICK: '1', PROBE_FOCUS: '5' });
   await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
   await switcher('apps-first', { PROBE_FOCUS: '0' });
@@ -681,7 +683,7 @@ try {
     125,
   );
   assert.ok(retryRemote.ui_text.includes('Blue'));
-  const running = `${setupRemote},button:back,up,up,up`;
+  const running = `${setupRemote},button:back,up,up,up,up`;
   const mapper = await scenario('button-mapper', running);
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
@@ -690,6 +692,7 @@ try {
         'Open Luma with',
         'Open App Switcher with',
         'Open Quick Settings with',
+        'Open Advanced Settings with',
         'Map button',
         'Choose by name',
         'Settings',
@@ -699,6 +702,7 @@ try {
       'Open Luma with',
       'Open App Switcher with',
       'Open Quick Settings with',
+      'Open Advanced Settings with',
       'Map button',
       'Settings',
     ],
@@ -719,7 +723,10 @@ try {
   assert.equal(quickPicker.subpage, 'QuickShortcut');
   assert.deepEqual(quickPicker.focus, { Choice: 0 });
   assert.ok(quickPicker.ui_text.includes('Settings (Single press)'));
-  const buttonMapper = `${running},down,down,down`;
+  const advancedPicker = await scenario('remote-advanced', `${running},down,down,down,right`);
+  assert.equal(advancedPicker.subpage, 'AdvancedShortcut');
+  assert.deepEqual(advancedPicker.focus, { Choice: 0 });
+  const buttonMapper = `${running},down,down,down,down`;
   // The fresh mapper lists its Back binding between Map button and Settings.
   const mapperSettings = buttonMapper + ',down,down,right';
   const nested = await scenario('button-mapper-navigation', `${mapperSettings},left`);

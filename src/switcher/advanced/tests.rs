@@ -2,6 +2,30 @@ use super::*;
 use crate::{i18n::Language, switcher::quick::Focus};
 use Keycode as K;
 
+#[test]
+fn direct_launch_preserves_edits_and_returns_to_quick_settings() {
+    use crate::switcher::Destination;
+    let prefs = Preferences::default();
+    for from_quick in [false, true] {
+        let mut d = Dock::new(&prefs);
+        if from_quick {
+            d.open_quick();
+        }
+        d.open_settings(Destination::Advanced);
+        d.set_inputs(Ok(vec![]));
+        assert_eq!(d.menu.section(), Some(Section::Picture));
+        d.menu.detail(0);
+        d.open_settings(Destination::Advanced);
+        assert_eq!(d.menu.panel.as_ref().unwrap().row, Some(0));
+        assert!(d.back());
+        assert!(d.back());
+        assert_eq!(d.menu.section(), None);
+        assert_eq!(d.menu.focus, Focus::Advanced);
+        assert!(d.back());
+        assert!(!d.back());
+    }
+}
+
 fn open(prefs: &Preferences) -> Dock<'_> {
     let mut d = Dock::new(prefs);
     d.set_history(Ok(crate::recents::demo()

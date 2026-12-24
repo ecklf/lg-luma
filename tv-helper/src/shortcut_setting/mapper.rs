@@ -434,7 +434,11 @@ fn request(sys: &impl System, command: Request, prefetch: bool) -> Result<Value>
             response["status"] = runtime.status().map_err(|_| FAILED)?;
             Ok(response)
         }
-        Request::Configure(v) if v.get("switcher").is_some() || v.get("quick").is_some() => {
+        Request::Configure(v)
+            if super::switcher::Destination::ALL
+                .iter()
+                .any(|d| v.get(d.field()).is_some()) =>
+        {
             let dest = super::switcher::Destination::edit(&v).ok_or(INVALID)?;
             let value = v[dest.field()]
                 .as_str()
