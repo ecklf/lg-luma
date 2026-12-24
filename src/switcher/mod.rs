@@ -6,6 +6,7 @@ mod quick;
 mod remote;
 use crate::{
     model::{App, Input, Preferences},
+    overlay_probe::{self, record},
     platform, recents,
     renderer::Renderer,
     sdl_events, view,
@@ -200,13 +201,52 @@ impl Drop for Hint {
     }
 }
 fn window(video: &sdl2::VideoSubsystem) -> Result<Window, String> {
+    let fullscreen = overlay_probe::fullscreen();
+    if overlay_probe::ENABLED {
+        record(format_args!(
+            "create overlay driver={} fullscreen={fullscreen}",
+            video.current_video_driver()
+        ));
+    }
     let _kind = Hint::set("SDL_WEBOS_WINDOW_TYPE", "_WEBOS_WINDOW_TYPE_OVERLAY")?;
-    video
-        .window("Luma switcher", 1920, 1080)
-        .opengl()
-        .borderless()
+    let mut builder = video.window("Luma switcher", 1920, 1080);
+    builder.opengl().borderless();
+    if fullscreen {
+        builder.fullscreen_desktop();
+    }
+    builder
         .build()
+        .inspect(|_| record(format_args!("window created")))
+        .inspect_err(|error| record(format_args!("window creation failed: {error}")))
         .map_err(|e| e.to_string())
+}
+
+fn trace_context(window: &Window) {
+    if !overlay_probe::ENABLED {
+        return;
+    }
+    use sdl2::sys::SDL_GLattr::*;
+    let attribute = |key| {
+        let mut value = 0;
+        // SAFETY: the SDL thread has a current context and the output is writable.
+        if unsafe { sdl2::sys::SDL_GL_GetAttribute(key, &mut value) } == 0 {
+            value
+        } else {
+            -1
+        }
+    };
+    record(format_args!(
+        "context drawable={:?} rgba={:?} samples={}",
+        window.drawable_size(),
+        [
+            SDL_GL_RED_SIZE,
+            SDL_GL_GREEN_SIZE,
+            SDL_GL_BLUE_SIZE,
+            SDL_GL_ALPHA_SIZE
+        ]
+        .map(attribute),
+        attribute(SDL_GL_MULTISAMPLESAMPLES)
+    ));
 }
 
 /// Per-opening state shared by cold, warm and foreground launches. The ordinary
@@ -230,18 +270,24 @@ pub fn cold(
     session: Session<'_>,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: cold launch");
+    record(format_args!("cold launch"));
     let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
     let video = sdl.video()?;
     let attr = video.gl_attr();
     let gles = TV || std::env::var("LUMA_GLES").as_deref() == Ok("1");
     crate::configure_gl(&attr, gles);
     let window = window(&video)?;
-    let _context = window.gl_create_context()?;
+    let _context = window
+        .gl_create_context()
+        .inspect_err(|e| record(format_args!("create context failed: {e}")))?;
+    trace_context(&window);
     gl::load_with(|name| video.gl_get_proc_address(name).cast());
     if attr.alpha_size() == 0 {
+        record(format_args!("missing alpha channel"));
         return Err("No alpha channel".into());
     }
     let mut renderer = Renderer::new(root, gles, 0.)?;
+    record(format_args!("renderer ready"));
     renderer.transparent = true;
     let assets = view::Assets::load(root.into(), TV)?;
     run(&window, pump, &mut renderer, &assets, session, None)
@@ -256,17 +302,22 @@ pub fn warm(
     session: Session<'_>,
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: warm launch");
+    record(format_args!("warm launch"));
     // Keep the launcher alive if this firmware rejects a second surface.
     let result = (|| {
         let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
         let window = window(launcher.subsystem())?;
-        window.gl_make_current(context)?;
+        window
+            .gl_make_current(context)
+            .inspect_err(|e| record(format_args!("bind context failed: {e}")))?;
+        trace_context(&window);
         renderer.transparent = true;
         run(&window, pump, renderer, assets, session, None)
     })();
     renderer.transparent = false;
     launcher.gl_make_current(context)?;
     Ok(result.unwrap_or_else(|error| {
+        record(format_args!("warm launch failed"));
         eprintln!("Luma switcher: {error}");
         Exit::Dismiss
     }))
@@ -343,6 +394,8 @@ pub fn run(
     } = session;
     let lang = prefs.language;
     let foreground = backdrop.is_some();
+    record(format_args!("dock {destination:?} foreground={foreground}"));
+    let mut first_frame = true;
     let mut draw = backdrop.unwrap_or_default();
     let base = draw.len();
     if foreground {
@@ -397,6 +450,7 @@ pub fn run(
         < Duration::from_secs(if dock.menu.panel.is_some() { 120 } else { 20 })
     {
         if let Ok(result) = rx.try_recv() {
+            record(format_args!("history success={}", result.is_ok()));
             dock.set_history(result);
             history_loaded = true;
             if let Some(index) = app_focus {
@@ -459,9 +513,15 @@ pub fn run(
             pending = false;
             dirty = true;
             match (result, launched) {
-                (Ok(()), Some(id)) => return Ok(Exit::Launched(id)),
+                (Ok(()), Some(id)) => {
+                    record(format_args!("exit: launched app"));
+                    return Ok(Exit::Launched(id));
+                }
                 (Ok(()), None) if closing => dock.dismiss(),
-                (Ok(()), None) => break,
+                (Ok(()), None) => {
+                    record(format_args!("exit: action completed"));
+                    break;
+                }
                 (Err(e), _) => {
                     eprintln!("Dock action: {e}");
                     dock.launch_status = Some(lang.t(if closing {
@@ -495,6 +555,9 @@ pub fn run(
             let switching = dock.animate_picker();
             draw.truncate(base);
             draw.extend(dock.scene(assets, &clock, &date));
+            if first_frame && overlay_probe::ENABLED {
+                record(format_args!("first render {w}x{h}"));
+            }
             renderer.render(&draw, w, h, None);
             if !TV
                 && t >= 1.
@@ -507,7 +570,18 @@ pub fn run(
                 renderer.capture(&draw, &PathBuf::from(file))?;
                 break;
             }
+            if first_frame && overlay_probe::ENABLED {
+                record(format_args!("first swap start"));
+                sdl2::clear_error();
+            }
             window.gl_swap_window();
+            if first_frame && overlay_probe::ENABLED {
+                record(format_args!(
+                    "first swap returned error={:?}",
+                    sdl2::get_error()
+                ));
+                first_frame = false;
+            }
             dirty = t < 1. || dock.reveal < 1. || switching;
         }
         // As in Luma's main loop, VSync paces the animation: waiting for events on top of
@@ -521,7 +595,10 @@ pub fn run(
             .as_mut()
             .map(|r| r.poll(renderer, assets, &draw, foreground))
         {
-            Some(std::ops::ControlFlow::Break(())) => break,
+            Some(std::ops::ControlFlow::Break(())) => {
+                record(format_args!("exit: deferred remote command"));
+                break;
+            }
             Some(std::ops::ControlFlow::Continue(Some(input))) => input,
             _ => {
                 let Some(event) = sdl_events::wait(pump, timeout, TV) else {
@@ -532,9 +609,13 @@ pub fn run(
         };
         let mut action = None;
         match input {
-            DockInput::Native(Event::Quit { .. }) => return Ok(Exit::Quit),
+            DockInput::Native(Event::Quit { .. }) => {
+                record(format_args!("exit: SDL quit"));
+                return Ok(Exit::Quit);
+            }
             DockInput::Native(Event::User { type_, code, .. }) if Some(type_) == lifecycle => {
                 eprintln!("Luma switcher: lifecycle {code}");
+                record(format_args!("dock lifecycle code={code}"));
                 match code {
                     1 => return Ok(Exit::Launcher),
                     2 => return Ok(Exit::Quit),
@@ -565,16 +646,21 @@ pub fn run(
                 },
             ) if foreground => {
                 eprintln!("Luma switcher: launcher {reason:?}");
+                record(format_args!("exit: launcher {reason:?}"));
                 deferred.push_back((event, false));
                 break;
             }
             DockInput::Native(Event::Window {
                 win_event: WindowEvent::Close,
                 ..
-            }) => break,
+            }) => {
+                record(format_args!("exit: overlay closed"));
+                break;
+            }
             DockInput::Key(k, _)
                 if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE =>
             {
+                record(format_args!("exit: Home"));
                 return Ok(Exit::Launcher);
             }
             DockInput::Native(Event::Window {
@@ -594,6 +680,7 @@ pub fn run(
                 }
                 eprintln!("Luma switcher: dismiss key {k:?}");
                 if pending || !dock.back() {
+                    record(format_args!("exit: dismiss {k:?}"));
                     break;
                 }
             }
@@ -644,5 +731,9 @@ pub fn run(
             });
         }
     }
+    record(format_args!(
+        "dismiss idle_ms={}",
+        last_input.elapsed().as_millis()
+    ));
     Ok(Exit::Dismiss)
 }

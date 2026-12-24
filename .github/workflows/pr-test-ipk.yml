@@ -45,7 +45,13 @@ jobs:
       - name: Cross-build and verify the test IPK
         run: |
           export WEBOS_NDK="$GITHUB_WORKSPACE/.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot"
+          if [[ "$GITHUB_HEAD_REF" == "fix/webos4-overlay-diagnostics" ]]; then
+            export LUMA_575_PROBE=1
+          fi
           pnpm build
+          if [[ -n "${LUMA_575_PROBE:-}" ]]; then
+            grep -aqF 'luma-575-fullscreen' target/armv7-unknown-linux-gnueabi/release/luma
+          fi
           node tools/package.mjs
       - name: Upload test IPK and checksum
         uses: actions/upload-artifact@v7
