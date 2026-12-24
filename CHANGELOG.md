@@ -1,5 +1,23 @@
 # lg-luma
 
+## 3.28.0
+
+### Minor Changes
+
+- d166c55: Open Advanced Settings directly on Picture with a shortcut chosen in Settings → Remote, the gear on the paired web remote with Full Control, or the `lumaAdvancedSettings` launch parameter.
+- b5f7bb1: With Full Control enabled, open the App Switcher from the paired web remote and use the D-pad to browse recent apps, Quick Settings and Advanced Settings.
+- 2b799f0: Open Quick Settings directly with a remote button or gesture chosen in Settings → Remote. On a paired device with Full Control, tap the two-switch icon in the top row of the remote.
+
+### Patch Changes
+
+- 1895a0d: Press Back to dismiss Quick or Advanced Settings when you open it directly. If you navigate there from the App Switcher, Back still returns one level at a time.
+- c470870: Keep the app drawer animation at 60 fps on webOS 6 TVs with a Mali-G52 (LG B1): the specialized paint shaders are now also used by default on its verified GLES driver.
+- 6c329e9: Keep the paired web remote and live preview working while browsing Settings → Remote. Press Back to return to the sidebar without reaching for the physical remote. Button capture and editing stay private to the TV.
+- 1895a0d: The paired web remote now has Quick Settings (two switches) and Advanced Settings (gear) in the top row. The bottom row is now Options, App Switcher, Back and Home.
+- 1895a0d: After you save a button shortcut in Settings → Remote, Luma returns to the row you opened. If the button is already taken, the picker stays open so you can choose another.
+- 1895a0d: The App Switcher now shows three short bars that brighten in sequence where recent apps will appear, instead of a loading message. Reduced motion keeps the bars static.
+- ab245bd: The App Switcher's focus animation runs at the full refresh rate instead of about 53 fps.
+
 ## 3.27.0
 
 ### Minor Changes
