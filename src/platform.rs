@@ -616,13 +616,19 @@ impl Platform {
     }
 }
 
+fn shell_argument(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 /// Homebrew remains the privilege boundary for normal app jails. Each argument is shell-quoted
 /// independently; there is no interpreter source and no untrusted command name.
 fn helper_command(operation: &str, arguments: &[String]) -> Result<String, String> {
     let executable = install_dir()?.join("luma-helper");
-    let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
-    let mut parts = vec![quote(&executable.to_string_lossy()), quote(operation)];
-    parts.extend(arguments.iter().map(|argument| quote(argument)));
+    let mut parts = vec![
+        shell_argument(&executable.to_string_lossy()),
+        shell_argument(operation),
+    ];
+    parts.extend(arguments.iter().map(|argument| shell_argument(argument)));
     Ok(parts.join(" "))
 }
 
@@ -631,34 +637,57 @@ fn helper_command(operation: &str, arguments: &[String]) -> Result<String, Strin
 /// Doubling dollars works on older TV systemd versions without --expand-environment=no.
 /// Leave `%` untouched: systemd-run passes ExecStart over D-Bus, not through unit-file parsing.
 fn update_argument(value: &str) -> String {
-    let escaped = value.replace('$', "$$");
-    format!("'{}'", escaped.replace('\'', "'\\''"))
+    shell_argument(&value.replace('$', "$$"))
 }
 
-/// Hands a downloaded, verified update to `tv/self-update.sh`, run as root through Homebrew
-/// Channel's exec in its own systemd unit: exec ends its children when the call returns, and the
-/// install closes Luma.
+/// Probe in Homebrew Channel's environment, outside Luma's app jail. On webOS 4
+/// (Upstart), detach from the exec service's process group and all three pipes.
+/// Never try a second launch after an ambiguous systemd-run failure.
+fn update_command(script: &str, args: [&str; 5]) -> String {
+    let invocation = |quote: fn(&str) -> String| {
+        format!(
+            "/bin/sh -c {} self-update {}",
+            quote(script),
+            args.map(quote).join(" ")
+        )
+    };
+    format!(
+        "if command -v systemd-run >/dev/null 2>&1; then
+            exec systemd-run --unit=luma-update-{} --collect {}
+        elif command -v setsid >/dev/null 2>&1 && command -v nohup >/dev/null 2>&1; then
+            nohup setsid {} </dev/null >/dev/null 2>&1 &
+        else
+            echo 'No supported Luma update launcher' >&2
+            exit 127
+        fi",
+        update_argument(args[4]),
+        invocation(update_argument),
+        invocation(shell_argument),
+    )
+}
+
+/// The installer must survive both the end of the exec call and Luma closing.
 pub fn start_update(
     release: &crate::update::Release,
     attempt: &str,
     ipk: &std::path::Path,
 ) -> Result<(), String> {
     let directory = install_dir()?;
-    let command = format!(
-        "systemd-run --unit=luma-update-{} --collect /bin/sh -c {} self-update {} {} {} {} {}",
-        attempt,
-        update_argument(include_str!("../tv/self-update.sh")),
-        update_argument(&ipk.to_string_lossy()),
-        update_argument(&release.sha256),
-        update_argument(&release.version),
-        update_argument(&directory.to_string_lossy()),
-        update_argument(attempt),
+    let command = update_command(
+        include_str!("../tv/self-update.sh"),
+        [
+            &ipk.to_string_lossy(),
+            &release.sha256,
+            &release.version,
+            &directory.to_string_lossy(),
+            attempt,
+        ],
     );
     let envelope = call(
         "luna://org.webosbrew.hbchannel.service/exec",
         json!({"command": command}),
     )?;
-    // systemd-run prints nothing on stdout once the unit started; only its exit status counts.
+    // Neither launcher needs to print a response on stdout.
     // A transport error can be ambiguous: the worker preserves the IPK and observes the result.
     for key in ["returnCode", "exitCode"] {
         if let Some(code) = envelope.get(key)
@@ -1567,6 +1596,56 @@ mod update_argument_tests {
         assert!(argument.contains("$$IPK"));
         assert!(argument.contains("%s"));
         assert!(!argument.contains("%%s"));
+    }
+
+    #[test]
+    fn upstart_handoff_preserves_the_script_and_all_five_arguments() {
+        let args = ["a '$path' $(exit 1)", "sha", "9.0.0", "space here", "abcd"];
+        let command = update_command(r#"printf '%s\n' "$0" "$@" >&3"#, args);
+        // Only the test shell waits for the background job. fd 3 captures the
+        // installer's arguments independently of its redirected standard streams.
+        let shell = format!(
+            r#"exec 3>&1
+            PATH=/nonexistent
+            nohup() {{ "$@"; }}
+            setsid() {{ "$@"; }}
+            {command}
+            wait"#
+        );
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &shell])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("self-update\n{}\n", args.join("\n"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_launchers_and_failed_systemd_runs_return_errors() {
+        let command = update_command("exit 0", ["abcd"; 5]);
+        let run = |path: &std::path::Path| {
+            std::process::Command::new("/bin/sh")
+                .args(["-c", &command])
+                .env("PATH", path)
+                .output()
+                .unwrap()
+                .status
+                .code()
+        };
+        let dir = std::env::temp_dir().join(format!("luma-launchers-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let missing = run(&dir);
+        for tool in ["systemd-run", "nohup", "setsid"] {
+            std::os::unix::fs::symlink("/bin/false", dir.join(tool)).unwrap();
+        }
+        let failed = run(&dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(missing, Some(127));
+        assert_eq!(failed, Some(1));
     }
 
     #[test]
