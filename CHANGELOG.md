@@ -1,5 +1,12 @@
 # lg-luma
 
+## 3.28.1
+
+### Patch Changes
+
+- 4f70499: Translate “Restore default action” and its confirmation in all supported languages on the TV and paired devices.
+- 003842e: Translate more remote button mapping summaries, app rules, and confirmation messages on the TV and paired devices.
+
 ## 3.28.0
 
 ### Minor Changes
