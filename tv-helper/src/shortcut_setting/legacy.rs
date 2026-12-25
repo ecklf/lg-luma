@@ -112,9 +112,10 @@ struct Session {
 impl Session {
     fn begin(sys: &impl System) -> Result<Self> {
         let boot = boot(sys)?;
-        let marked = path(sys, "/run").try_exists().map_err(|e| e.to_string())?;
+        // Without a trusted /run (missing, or not root-owned and private, as on some webOS
+        // boots) fall back to the boot ID alone instead of failing the whole change.
+        let marked = check_run(sys).is_ok();
         if marked {
-            check_run(sys)?;
             system::write(sys, MARKER, boot.as_bytes(), 0o600)?;
         }
         Ok(Self {
@@ -136,7 +137,9 @@ impl Session {
 }
 
 fn check_run(sys: &impl System) -> Result<()> {
-    let dir = fs::symlink_metadata(path(sys, "/run")).map_err(|e| e.to_string())?;
+    // webOS makes /run a symlink (/run -> /var/run -> /tmp/var/run). Check the directory it
+    // resolves to; a symlink itself would never pass is_dir().
+    let dir = fs::metadata(path(sys, "/run")).map_err(|e| e.to_string())?;
     if !dir.is_dir() || dir.uid() != system::Tv.uid() || dir.mode() & 0o022 != 0 {
         return Err("Invalid runtime directory".into());
     }
