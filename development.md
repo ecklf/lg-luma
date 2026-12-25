@@ -1710,9 +1710,11 @@ while checks, the status card, installation feedback and the separate What’s n
 The read-only checker never downloads an IPK. A separate installer worker rechecks release metadata,
 requires the exact offered version, and accepts only this project's ARM release assets with a bounded
 size and SHA-256. It downloads into a private random directory and verifies both before handing off
-to `tv/self-update.sh`, detached through Homebrew Channel's root service into a systemd unit.
-The handoff escapes dollar signs for systemd as well as quoting for the
-exec service's shell, so systemd cannot expand the embedded script before `/bin/sh` runs it.
+to `tv/self-update.sh` through Homebrew Channel's root service. The service shell checks for
+`systemd-run` and uses a transient unit when available. On webOS 4 (Upstart), it uses
+`nohup setsid` with all standard streams redirected to `/dev/null` so the installer can
+outlive the exec call and Luma itself. A failed systemd launch never starts a second installer.
+Both paths quote shell arguments. Only the systemd path doubles dollar signs for ExecStart.
 The installer locks, stages and re-verifies a root-owned copy, waits for installation completion and
 checks the installed version before reopening Luma. Home takeover refreshes from the new package;
 failed reapplication attempts verified LG Home recovery. Atomic attempt-specific results and a log
