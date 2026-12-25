@@ -1555,12 +1555,18 @@ function controlCenterSection() {
 }
 
 let tvInputAsked = false;
+let screensaverAsked = false;
 
 // Follow system tasks and Control Center switches changed on the TV or another device.
 let mapperPending = false;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter') {
+  if (
+    tab === 'system' ||
+    tab === 'remote' ||
+    tab === 'controlCenter' ||
+    (tab === 'general' && state.system?.screensaver?.busy)
+  ) {
     if (mapperPending) return;
     const before = state;
     call('api/settings')
@@ -3430,6 +3436,33 @@ function group(heading, ...rows) {
   return section;
 }
 
+function screensaverRow() {
+  const { labels, choices, system } = state;
+  const { current, busy, failed } = system.screensaver;
+  if (!screensaverAsked) {
+    screensaverAsked = true;
+    if (!busy) runAction('screensaver_status');
+  }
+  const options =
+    current === null
+      ? [
+          { value: null, label: busy ? labels.pleaseWait : labels.advUnavailable, disabled: true },
+          ...choices.screensaver,
+        ]
+      : choices.screensaver;
+  const row = choiceControl(labels.screenSaverTimer, 'screensaver', options, current, (value) => {
+    select.disabled = true;
+    runAction(`screensaver_${value}`).finally(() => {
+      select.value = JSON.stringify(current);
+      select.disabled = false;
+    });
+  });
+  const select = row.querySelector('select');
+  select.disabled = busy;
+  if (failed) row.append(create('span', 'hint', labels.quickFailed));
+  return row;
+}
+
 // Build only the current tab. Fetching every app sheet and wallpaper up front
 // can crowd out the guide and other visible assets on the TV's bounded server.
 function sections() {
@@ -3450,7 +3483,7 @@ function sections() {
         choiceRow('switcher_style', l.switcherAnimation),
         toggleRow('switcher_clock', l.switcherClock),
       ),
-      group(null, toggleRow('reduced_motion', l.reducedMotion)),
+      group(null, toggleRow('reduced_motion', l.reducedMotion), screensaverRow()),
     ],
     controlCenter: controlCenterSection,
     apps: appsSection,
@@ -3535,6 +3568,7 @@ function render() {
   if (showMapperPrompt()) return;
   const all = sections();
   if (!Object.hasOwn(all, tab)) tab = 'general';
+  if (tab !== 'general') screensaverAsked = false;
   renderCategories(all);
   const rows = all[tab]();
   if (!homeGuideDismissed || tab === 'system') {

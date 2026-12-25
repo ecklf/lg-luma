@@ -349,10 +349,63 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
     let mut state = ready();
     state.open(2);
     state.navigate(Direction::Right);
-    for index in [1, 4, 11, 13, crate::state::APP_SWITCHER_SETTING, 2] {
+    for index in [
+        1,
+        4,
+        11,
+        13,
+        crate::state::APP_SWITCHER_SETTING,
+        2,
+        crate::state::SCREENSAVER_TIMER_SETTING,
+    ] {
         assert_eq!(state.focus, Target::Setting(index));
         state.navigate(Direction::Down);
     }
+}
+
+#[test]
+fn screensaver_uses_tv_state_and_opens_with_mapper_running() {
+    use crate::{
+        model::ScreensaverTimer::*,
+        state::{SCREENSAVER_TIMER_SETTING, Subpage},
+    };
+    let mut s = ready();
+    s.open(2);
+    // General prefetches the mapper without opening the Remote category.
+    assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
+    let job = s.buttons.take(false).unwrap();
+    s.button_reply(
+        job,
+        Ok(json!({"status":{"installed":true,"active":true,"config":{}}})),
+    );
+    assert!(s.buttons.shortcut_visible());
+    assert_eq!(s.screensaver_due(), Some(Effect::ScreensaverTimer(None)));
+    assert_eq!(s.screensaver_due(), None);
+    s.screensaver_response(None, false);
+    let row = Target::Setting(SCREENSAVER_TIMER_SETTING);
+    s.focus = row.clone();
+    s.activate();
+    assert_eq!(s.subpage, Some(Subpage::ScreensaverTimer));
+    assert_eq!(s.focus, Target::Choice(0));
+    assert_eq!(s.screensaver.current, None);
+    s.back();
+    assert_eq!(s.focus, row);
+    s.screensaver_response(Some(Twenty), false);
+    s.navigate(Direction::Right);
+    assert_eq!(s.focus, Target::Choice(2));
+    s.navigate(Direction::Down);
+    assert_eq!(s.activate(), [Effect::ScreensaverTimer(Some(Thirty))]);
+    assert_eq!(s.screensaver.current, Some(Twenty));
+    assert!(s.web_action("screensaver_10").is_empty());
+    s.screensaver_response(Some(Twenty), true);
+    assert!(s.screensaver.failed);
+    assert_eq!(
+        s.web_action("screensaver_3"),
+        [Effect::ScreensaverTimer(Some(Three))]
+    );
+    s.screensaver_response(Some(Three), false);
+    assert!(!s.screensaver.failed);
+    assert_eq!(s.screensaver.current, Some(Three));
 }
 
 #[test]

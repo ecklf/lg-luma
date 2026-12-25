@@ -340,6 +340,7 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
+    Screensaver(Option<crate::model::ScreensaverTimer>),
 }
 pub enum Response {
     Inventory(Result<(Inventory, Option<String>), String>),
@@ -360,6 +361,10 @@ pub enum Response {
         target: bool,
     },
     Shortcut(Result<String, String>),
+    Screensaver {
+        current: Option<crate::model::ScreensaverTimer>,
+        failed: bool,
+    },
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
@@ -469,6 +474,7 @@ impl Platform {
         thread::spawn(move || {
             let mut desktop_inventory = demo_inventory();
             let mut desktop_tv_input = false;
+            let mut desktop_timer = crate::model::ScreensaverTimer::default();
             let mut storage = usb::Storage::default();
             while let Ok(request) = requests.recv() {
                 let response = match request {
@@ -567,6 +573,14 @@ impl Platform {
                             Ok(())
                         };
                         Response::Launched { id, result }
+                    }
+                    Request::Screensaver(request) if webos => screensaver(request, quick::invoke),
+                    Request::Screensaver(request) => {
+                        desktop_timer = request.unwrap_or(desktop_timer);
+                        Response::Screensaver {
+                            current: Some(desktop_timer),
+                            failed: false,
+                        }
                     }
                     Request::TvInput(request) => Response::TvInput {
                         request,
@@ -703,6 +717,67 @@ pub fn update_result_for(
     serde_json::from_str(output)
         .map(Some)
         .map_err(|e| format!("Invalid installer result: {e}"))
+}
+
+// Read back even after a timeout: webOS may already have applied the write.
+fn screensaver(
+    request: Option<crate::model::ScreensaverTimer>,
+    mut invoke: impl FnMut(&'static str, &Value) -> Result<Value, String>,
+) -> Response {
+    let write_failed = request.is_some_and(|timer| {
+        invoke(
+            "luna://com.webos.settingsservice/setSystemSettings",
+            &json!({"category":"option","settings":{"screenSaverTimer":timer}}),
+        )
+        .is_err()
+    });
+    let current = invoke(
+        "luna://com.webos.settingsservice/getSystemSettings",
+        &json!({"category":"option","keys":["screenSaverTimer"]}),
+    )
+    .ok()
+    .and_then(|reply| serde_json::from_value(reply["settings"]["screenSaverTimer"].clone()).ok());
+    Response::Screensaver {
+        current,
+        failed: write_failed || (request.is_some() && current != request),
+    }
+}
+
+#[test]
+fn screensaver_reads_without_writing_and_verifies_each_attempt() {
+    use crate::model::ScreensaverTimer::*;
+    for (request, denied, value, expected, error) in [
+        (None, false, "30", Some(Thirty), false),
+        (None, false, "99", None, false),
+        (Some(Three), true, "10", Some(Ten), true),
+        (Some(Three), false, "20", Some(Twenty), true),
+        (Some(Three), false, "3", Some(Three), false),
+    ] {
+        let mut writes = 0;
+        let reply = screensaver(request, |uri, payload| {
+            if uri.ends_with("/setSystemSettings") {
+                writes += 1;
+                assert_eq!(
+                    payload,
+                    &json!({"category":"option","settings":{"screenSaverTimer":"3"}})
+                );
+                if denied {
+                    return Err("denied".into());
+                }
+                return Ok(json!({"returnValue":true}));
+            }
+            assert!(uri.ends_with("/getSystemSettings"));
+            assert_eq!(
+                payload,
+                &json!({"category":"option","keys":["screenSaverTimer"]})
+            );
+            Ok(json!({"settings":{"screenSaverTimer":value}}))
+        });
+        assert_eq!(writes, usize::from(request.is_some()));
+        assert!(
+            matches!(reply, Response::Screensaver {current, failed} if current == expected && failed == error)
+        );
+    }
 }
 
 /// Reads or changes whether LG lists Luma as a TV input, through the packaged native helper

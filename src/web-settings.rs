@@ -344,6 +344,7 @@ pub struct SystemStatus {
     pub refreshing: bool,
     /// Whether LG lists Luma as a TV input.
     pub tv_input: TvInputStatus,
+    pub screensaver: crate::state::ScreensaverStatus,
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
     pub switcher: String,
@@ -643,6 +644,9 @@ const LABELS: &[(&str, &str)] = &[
     ("advancedSettings", "whatsNewAdvanced"),
     ("quickSettings", "whatsNewQuick"),
     ("pleaseWait", "pleaseWait"),
+    ("screenSaverTimer", "screenSaverTimer"),
+    ("quickFailed", "quickFailed"),
+    ("advUnavailable", "advUnavailable"),
     ("mapperSearch", "mapperSearch"),
     ("mapperNoMatches", "mapperNoMatches"),
     ("mapperResetHint", "mapperResetHint"),
@@ -715,6 +719,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .iter()
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
+        "screensaver": crate::model::ScreensaverTimer::ALL.map(|timer| choice(timer, t(timer.label_key()))),
         "switcher_style": SwitcherStyle::ALL.map(|style| choice(style, t(style.label_key()))),
         "weather_small": weather_sizes(HomeWidget::Weather),
         "weather_forecast_small": weather_sizes(HomeWidget::WeatherForecast),
@@ -815,6 +820,31 @@ fn paired_widget_actions_use_the_selected_language() {
             ("resetWidgetsHint", "webWidgetResetHint"),
         ] {
             assert_eq!(listing["labels"][label], language.t(key));
+        }
+    }
+}
+
+#[test]
+fn paired_screensaver_uses_the_tv_value_and_localized_choices() {
+    let mut catalog = Catalog::default();
+    catalog.system.screensaver.current = Some(crate::model::ScreensaverTimer::Ten);
+    for language in Language::ALL {
+        let settings = Settings::of(&Preferences {
+            language,
+            ..Default::default()
+        });
+        let listing = listing(&settings, &catalog);
+        assert!(listing["settings"].get("screensaver").is_none());
+        assert_eq!(listing["system"]["screensaver"]["current"], "10");
+        assert_eq!(
+            listing["labels"]["screenSaverTimer"],
+            language.t("screenSaverTimer")
+        );
+        for (index, value) in ["3", "10", "20", "30"].iter().enumerate() {
+            assert_eq!(
+                listing["choices"]["screensaver"][index],
+                choice(value, language.t(&format!("screenSaverTimer{value}")))
+            );
         }
     }
 }

@@ -496,6 +496,37 @@ impl WidgetPosition {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub enum ScreensaverTimer {
+    #[default]
+    #[serde(rename = "3")]
+    Three,
+    #[serde(rename = "10")]
+    Ten,
+    #[serde(rename = "20")]
+    Twenty,
+    #[serde(rename = "30")]
+    Thirty,
+}
+
+impl ScreensaverTimer {
+    pub const ALL: [Self; 4] = [Self::Three, Self::Ten, Self::Twenty, Self::Thirty];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Three => "screenSaverTimer3",
+            Self::Ten => "screenSaverTimer10",
+            Self::Twenty => "screenSaverTimer20",
+            Self::Thirty => "screenSaverTimer30",
+        }
+    }
+
+    pub fn from_action(action: &str) -> Option<Self> {
+        let value = action.strip_prefix("screensaver_")?;
+        serde_json::from_value(serde_json::Value::String(value.into())).ok()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ShortcutPlacement {
     pub id: String,
