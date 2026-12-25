@@ -418,7 +418,7 @@ pub(super) fn paint(
                     base[3] *= 0.79;
                     out.draw.push(Draw::RoundedGradient(
                         Rect::new(center - width / 2., bottom - h, width, h),
-                        width.min(h) * 0.5,
+                        (width * 0.25).min(8.).min(h * 0.5),
                         tint,
                         base,
                     ));
