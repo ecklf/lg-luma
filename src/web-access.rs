@@ -1878,6 +1878,7 @@ fn edit_lua(
                     "lightsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/lights.json")).unwrap(),
                     "visitors": include_str!("../skills/luma-widget/examples/visitors.lua"),
                     "visitorsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/visitors.json")).unwrap(),
+                    "solarHistory": crate::widgets::SOLAR_SCRIPT,
                     "sdk": include_str!("../examples/widgets/prompt.txt"),
                 }),
             );
@@ -1914,7 +1915,9 @@ fn edit_lua(
                 && !matches!(
                     manifest.provider,
                     Some(
-                        luma_widget_runtime::Provider::Apps | luma_widget_runtime::Provider::Inputs
+                        luma_widget_runtime::Provider::Apps
+                            | luma_widget_runtime::Provider::Inputs
+                            | luma_widget_runtime::Provider::Solarman
                     )
                 ) {
                 let (send, recv) = mpsc::channel();

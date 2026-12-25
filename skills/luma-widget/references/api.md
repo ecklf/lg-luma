@@ -52,7 +52,7 @@ Read the current typed values from `ctx.settings`. Unset values use defaults.
 | `select`  | `options={"A","B"}, default="A"` | Cycle 1–16 distinct strings                    |
 | `number`  | `min=1, max=7, default=3`        | Type a number within inclusive limits          |
 | `text`    | `default="Kitchen"`              | Single line, up to 128 characters              |
-| `color`   | `default="#60A5FA"`              | Enter six-digit hex with `#`                   |
+| `color`   | `default="#60A5FA"`              | Enter six-digit hex with or without `#`        |
 | `date`    | `default="2026-01-31"`           | Enter `YYYY-MM-DD` or clear                    |
 | `url`     | `default=""`                     | Public HTTPS URL or empty, passed as text only |
 
@@ -87,6 +87,13 @@ the original settings and service, including when the original is hidden.
     Resolution depends on regional forecast availability.
 - `stocks` or `crypto`: `kind`, `symbol`, `configured`, `failed`. A quote adds
   `price`, `currency`, `formatted`, `age` and optionally `change` (percent).
+- `solarman`: TV-only sign-in, one shared plant, `instance=0`. No URL, LAN, feeds,
+  images, inventory or actions. With `ctx.status.solarman`, expect `ctx.data.message`
+  during loading or failure, otherwise `asOf` (TV year/month/day), `realTime` with
+  optional `generationPower` (W) and `history` pages of `stationDataItems` with
+  year/month/day and `generationValue` (kWh). See [Solar](../examples/solar-history.lua).
+  Label simulated data clearly: previews and disconnected cards lack this flag.
+  Never ask for credentials in a script or settings.
 
 Two additional providers require explicit **inventory** consent in the paired
 editor and an empty main URL. They are read-only snapshots, not live device

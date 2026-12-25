@@ -10,7 +10,9 @@ use crate::weather::{self, Unit};
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
+mod history;
 mod lua_items;
+pub use history::{HistoryControl, HistoryCursor, HistoryPage};
 pub use lua_items::LuaSelection;
 
 pub const WIDGETS_SECTION: usize = 2;
@@ -143,6 +145,7 @@ pub enum Target {
     WidgetPage(usize),
     ShortcutCatalog,
     NewShortcut,
+    NewSolar,
     ShortcutName,
     ShortcutUrl,
     ShortcutMethod,
@@ -150,12 +153,18 @@ pub enum Target {
     SaveShortcut,
     HomeShortcut(String),
     LuaItem(u32, #[serde(skip)] Box<LuaSelection>),
+    LuaHistory(u32, #[serde(skip)] HistoryControl),
     LuaAction(u32, #[serde(skip)] String),
     LuaPrevious,
     LuaNext,
     ConfigureWidget(HomeWidget),
     LuaSize(u32),
     LuaField(u32, usize),
+    SolarAccount(u32),
+    SolarField(crate::solarman::Field),
+    SolarSignIn,
+    SolarPlant(usize),
+    SolarDisconnect,
     RemoveWidget(HomeWidget),
     MoveWidget(HomeWidget),
     DateToggle,
@@ -305,6 +314,7 @@ pub enum Subpage {
     Market(HomeWidget),
     WidgetPosition(HomeWidget),
     Lua(u32),
+    Solarman(u32),
     Greeting,
     DateFormat,
     Weather,
@@ -341,6 +351,7 @@ pub enum Subpage {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
     Lua(u32, usize),
+    Solar(crate::solarman::Field),
     ShortcutName,
     ShortcutUrl,
     GuestWifiSsid,
@@ -357,6 +368,7 @@ impl TextField {
     pub fn target(self) -> Target {
         match self {
             TextField::Lua(id, index) => Target::LuaField(id, index),
+            TextField::Solar(field) => Target::SolarField(field),
             TextField::ShortcutName => Target::ShortcutName,
             TextField::ShortcutUrl => Target::ShortcutUrl,
             TextField::Location => Target::WeatherQuery,
@@ -429,6 +441,7 @@ pub struct State {
     pub stock_search: crate::markets::StockSearch,
     pub markets: crate::markets::Markets,
     pub lua_cards: crate::widgets::Cards,
+    pub solar: crate::solarman::Account,
     pub builtin_cards: crate::widgets::Builtins,
     pub page: Page,
     pub focus: Target,
@@ -559,6 +572,7 @@ impl State {
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
             lua_cards: Default::default(),
+            solar: Default::default(),
             builtin_cards: Default::default(),
             stock_search: Default::default(),
             active_weather: HomeWidget::Weather,
@@ -857,6 +871,7 @@ impl State {
     }
 
     pub fn open(&mut self, index: usize) {
+        self.leave_solar();
         self.stock_search = Default::default();
         self.buttons.leave();
         self.weather.cancel_search();
@@ -1108,7 +1123,7 @@ impl State {
             .rev()
             .find(|control| {
                 // Moving presentations are not pointer targets until they reach their layout.
-                if matches!(control.target, Target::LuaItem(..))
+                if matches!(control.target, Target::LuaItem(..) | Target::LuaHistory(..))
                     && (self.page != Page::Home
                         || self.overlay.is_some()
                         || self.drawer_visibility > 0.)
@@ -1385,6 +1400,10 @@ impl State {
                     self.lua_cards.keys().find_map(|&widget| {
                         self.lua_selection(widget, None)
                             .map(|s| Target::LuaItem(widget, s))
+                            .or_else(|| {
+                                self.history_page(widget)
+                                    .map(|_| Target::LuaHistory(widget, HistoryControl::Period))
+                            })
                     })
                 })
                 .unwrap_or(if self.error.is_some() {
@@ -1440,6 +1459,7 @@ impl State {
             }
             self.section = section;
             self.stock_search = Default::default();
+            self.leave_solar();
             self.subpage = None;
         }
         self.dirty = true;
@@ -1544,6 +1564,7 @@ impl State {
             }
             self.section = section;
             self.stock_search = Default::default();
+            self.leave_solar();
             self.subpage = None;
         }
         self.focus = target;
@@ -1646,7 +1667,7 @@ impl State {
             || (self.remote_page() && (self.overlay.is_some() || self.buttons.private_editor()))
             || matches!(
                 self.subpage,
-                Some(Subpage::GuestWifi | Subpage::ShortcutEdit { .. })
+                Some(Subpage::GuestWifi | Subpage::Solarman(_) | Subpage::ShortcutEdit { .. })
             )
             || matches!(
                 self.overlay,
@@ -1669,6 +1690,9 @@ impl State {
     pub fn web_key_to_tv(&self, key: &str, foreground: bool) -> bool {
         // A key sent through webOS comes back as physical input, bypassing the
         // read-only overview below. Keep navigation local, not volume or playback.
+        if matches!(self.subpage, Some(Subpage::Solarman(_))) {
+            return false;
+        }
         if !foreground || !self.remote_page() {
             return self.whole_tv_ready();
         }
@@ -1698,6 +1722,7 @@ impl State {
         !matches!(
             target,
             Target::Setting(WEB_ACCESS_SETTING)
+                | Target::SolarAccount(_)
                 | Target::GuestWifiSettings
                 | Target::GuestWifiShortcut
                 | Target::GuestWifiToggle
@@ -1898,6 +1923,15 @@ impl State {
                 choices.push(Target::AddWidget(widget));
             }
         }
+        if !shortcuts
+            && !self
+                .preferences
+                .lua_widgets
+                .values()
+                .any(crate::widgets::Installed::solar)
+        {
+            choices.push(Target::NewSolar);
+        }
         if !shortcuts && show_shortcuts {
             choices.push(Target::ShortcutCatalog);
         }
@@ -1981,6 +2015,7 @@ impl State {
     }
 
     fn close_subpage(&mut self) {
+        self.leave_solar();
         self.stock_search = Default::default();
         if self.subpage == Some(Subpage::WeatherLocation) {
             self.weather.cancel_search();
@@ -1988,6 +2023,10 @@ impl State {
         self.panel_started = None;
         self.pointer = false;
         self.focus = match self.subpage.take() {
+            Some(Subpage::Solarman(id)) => {
+                self.subpage = Some(Subpage::Lua(id));
+                Target::SolarAccount(id)
+            }
             Some(Subpage::Lua(id)) => {
                 Target::WidgetCell(self.preferences.widget_position(HomeWidget::Lua(id)).cell())
             }
@@ -2478,7 +2517,10 @@ impl State {
             return vec![];
         }
         if self.overlay.is_none() {
-            if self.page == Page::Home && self.navigate_home_widgets(screen_direction, controls) {
+            if self.page == Page::Home
+                && (self.navigate_history(direction, controls)
+                    || self.navigate_home_widgets(screen_direction, controls))
+            {
                 return vec![];
             }
             if self.page == Page::Apps
@@ -2540,7 +2582,10 @@ impl State {
                         self.focus(Target::WebAccessPair, controls)
                     }
                     Direction::Down
-                        if matches!(self.subpage, Some(Subpage::Lua(_) | Subpage::AppSwitcher)) =>
+                        if matches!(
+                            self.subpage,
+                            Some(Subpage::Lua(_) | Subpage::Solarman(_) | Subpage::AppSwitcher)
+                        ) =>
                     {
                         if let Some(first) = controls.iter().find(|row| row.scrollable) {
                             self.focus(first.target.clone(), controls);
@@ -2639,7 +2684,7 @@ impl State {
             let pairing_rows;
             let stock_rows;
             let setting_rows: Option<&[Target]> = match self.subpage {
-                Some(Subpage::WebAccess | Subpage::Lua(_)) => {
+                Some(Subpage::WebAccess | Subpage::Lua(_) | Subpage::Solarman(_)) => {
                     // Follow the rendered device list, including rows scrolled above the header.
                     pairing_rows = controls
                         .iter()
@@ -2718,6 +2763,7 @@ impl State {
                             Target::ClockFormat
                                 | Target::SwitcherStyle
                                 | Target::LuaField(..)
+                                | Target::SolarField(_)
                                 | Target::LuaSize(_)
                                 | Target::ClockTimeFormat
                                 | Target::DateFormat
@@ -3268,8 +3314,12 @@ impl State {
     // Screen coordinates already reflect RTL. Preserve the default weather
     // setup route when there are neither shortcuts nor interactive lists.
     fn navigate_home_widgets(&mut self, direction: Direction, controls: &[Control]) -> bool {
-        let interactive =
-            |target: &Target| matches!(target, Target::HomeShortcut(_) | Target::LuaItem(..));
+        let interactive = |target: &Target| {
+            matches!(
+                target,
+                Target::HomeShortcut(_) | Target::LuaItem(..) | Target::LuaHistory(..)
+            )
+        };
         let in_grid = |target: &Target| {
             interactive(target)
                 || matches!(
@@ -3299,7 +3349,11 @@ impl State {
         }
         let next = controls
             .iter()
-            .filter(|c| in_grid(&c.target))
+            // Enter charts through their footer, not one of up to 31 plot
+            // targets. Internal chart navigation has already been handled.
+            .filter(|c| in_grid(&c.target)
+                && !matches!(c.target, Target::LuaHistory(_, HistoryControl::Bar(_)))
+                && !matches!((&self.focus, &c.target), (Target::LuaHistory(a, _), Target::LuaHistory(b, _)) if a == b))
             .filter_map(|c| {
                 let (cx, cy) = c.rect.center();
                 let (along, across) = match direction {
@@ -3639,7 +3693,7 @@ impl State {
         if self.hardware_editing() {
             let mut draft = self.editing_text().to_owned();
             let limit = match self.keyboard_field {
-                TextField::Lua(..) => 2048,
+                TextField::Lua(..) | TextField::Solar(_) => 2048,
                 TextField::Location => 120,
                 TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
                 _ => INPUT_NAME_LIMIT,
@@ -3662,7 +3716,7 @@ impl State {
                 self.input_name.extend(
                     text.chars().filter(|c| !c.is_control()).take(
                         (match self.keyboard_field {
-                            TextField::Lua(..) => 2048,
+                            TextField::Lua(..) | TextField::Solar(_) => 2048,
                             TextField::GuestWifiPassword => 63usize,
                             TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
                             _ => INPUT_NAME_LIMIT,
@@ -3723,6 +3777,7 @@ impl State {
             {
                 Some(TextField::Lua(id, i))
             }
+            Target::SolarField(field) if self.solar_editable() => Some(TextField::Solar(field)),
             Target::WeatherQuery => Some(TextField::Location),
             Target::ShortcutName => Some(TextField::ShortcutName),
             Target::ShortcutUrl => Some(TextField::ShortcutUrl),
@@ -3748,6 +3803,7 @@ impl State {
             self.keyboard_field = field;
             self.input_name = match field {
                 TextField::Lua(id, i) => self.preferences.lua_widgets[&id].value_text(i),
+                TextField::Solar(field) => self.solar.field(field).to_owned(),
                 TextField::ShortcutName | TextField::ShortcutUrl => {
                     let Some(Subpage::ShortcutEdit { draft, .. }) = &self.subpage else {
                         return false;
@@ -3818,7 +3874,9 @@ impl State {
     }
 
     pub fn editing_display(&self) -> String {
-        if self.keyboard_field == TextField::GuestWifiPassword {
+        if self.keyboard_field == TextField::GuestWifiPassword
+            || matches!(self.keyboard_field, TextField::Solar(field) if field.secret())
+        {
             return format!("{}|", "•".repeat(self.editing_text().chars().count()));
         }
         if self.hardware_editing() {
@@ -3867,6 +3925,10 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
+        if let TextField::Solar(field) = self.keyboard_field {
+            self.solar.set(field, std::mem::take(&mut self.input_name));
+            return vec![];
+        }
         if let TextField::Lua(id, i) = self.keyboard_field {
             let value = std::mem::take(&mut self.input_name);
             return self.change_lua(id, Some(i), Some(&value));
@@ -4460,6 +4522,28 @@ impl State {
             _ => &self.input_name,
         }
     }
+    // Numeric widget settings need a decimal point on the fallback keyboard.
+    // Reuse Space so all key targets and navigation stay in place.
+    pub fn keyboard_key(&self, index: usize) -> &'static str {
+        if matches!(self.keyboard_field, TextField::Solar(_)) {
+            return self.solar.key(index);
+        }
+        let key = KEYS[index];
+        if key == "Space"
+            && let TextField::Lua(id, i) = self.keyboard_field
+            && self
+                .preferences
+                .lua_widgets
+                .get(&id)
+                .and_then(|w| w.manifest.settings.get(i))
+                .is_some_and(|field| field.kind == luma_widget_runtime::Kind::Number)
+        {
+            "."
+        } else {
+            key
+        }
+    }
+
     pub fn open_keyboard(&mut self, field: TextField) {
         self.keyboard_field = field;
         // Pointer activation explicitly requests the on-screen keyboard, even
@@ -4532,6 +4616,7 @@ impl State {
         self.dirty = true;
         match self.focus.clone() {
             Target::LuaItem(..) | Target::LuaAction(..) => return self.activate_lua_item(),
+            Target::LuaHistory(id, control) => self.activate_history(id, control),
             Target::LuaPrevious => self.navigate_lua_detail(Direction::Up),
             Target::LuaNext => self.navigate_lua_detail(Direction::Down),
             Target::HomeShortcut(id) => {
@@ -4878,6 +4963,17 @@ impl State {
                     }
                 }
             }
+            Target::NewSolar
+                if matches!(
+                    self.overlay,
+                    Some(Overlay::WidgetCatalog {
+                        shortcuts: false,
+                        ..
+                    })
+                ) =>
+            {
+                self.solar.install()
+            }
             Target::NewShortcut => {
                 if let Some(Overlay::WidgetCatalog {
                     cell,
@@ -4933,6 +5029,25 @@ impl State {
                     return vec![Effect::Save];
                 }
             }
+            Target::SolarAccount(id)
+                if self.subpage == Some(Subpage::Lua(id))
+                    && self
+                        .preferences
+                        .lua_widgets
+                        .get(&id)
+                        .is_some_and(crate::widgets::Installed::solar) =>
+            {
+                self.subpage = Some(Subpage::Solarman(id));
+                self.focus = self.solar.open();
+                self.scroll = 0.;
+                self.animate_panel();
+            }
+            Target::SolarField(field) if self.solar_editable() => {
+                self.open_keyboard(TextField::Solar(field))
+            }
+            Target::SolarSignIn if self.solar_editable() => self.solar.sign_in(),
+            Target::SolarPlant(index) => self.solar.select(index),
+            Target::SolarDisconnect => self.solar.disconnect(),
             Target::LuaSize(id) => return self.change_lua(id, None, None),
             Target::LuaField(id, i) => {
                 if let Some(field) = self
@@ -4963,6 +5078,12 @@ impl State {
                     self.subpage = Some(Subpage::Lua(id));
                     self.focus = if self.preferences.lua_widgets[&id].manifest.sizes.len() > 1 {
                         Target::LuaSize(id)
+                    } else if self.preferences.lua_widgets[&id]
+                        .manifest
+                        .settings
+                        .is_empty()
+                    {
+                        Target::SolarAccount(id)
                     } else {
                         Target::LuaField(id, 0)
                     };
@@ -5113,6 +5234,7 @@ impl State {
                 }
             }
             Target::Sidebar(index) => {
+                self.leave_solar();
                 self.section = index;
                 self.scroll = 0.;
                 self.stock_search = Default::default();
@@ -5473,6 +5595,7 @@ impl State {
                     Some(
                         Subpage::WeatherLocation
                         | Subpage::Lua(_)
+                        | Subpage::Solarman(_)
                         | Subpage::Market(_)
                         | Subpage::Greeting
                         | Subpage::Clock
@@ -5626,7 +5749,8 @@ impl State {
                     return vec![Effect::Uninstall(id.clone())];
                 }
             }
-            Target::Key(index) => match KEYS[index] {
+            Target::Key(index) => match self.keyboard_key(index) {
+                "ABC" | "#+=" | "abc" => self.solar.switch_keys(),
                 "Space" => self.text(" "),
                 "Delete" => self.delete(),
                 "Clear" => self.set_editing_text(String::new()),
@@ -5641,6 +5765,15 @@ impl State {
     pub fn back(&mut self) -> Vec<Effect> {
         self.pointer = false;
         self.dirty = true;
+        if self.page == Page::Home
+            && self.overlay.is_none()
+            && let Target::LuaHistory(id, HistoryControl::Bar(_)) = self.focus
+        {
+            self.focus = Target::LuaHistory(id, HistoryControl::Period);
+            self.hover = None;
+            self.pressed = None;
+            return vec![];
+        }
         if let Some(Overlay::WhatsNew {
             page, confirming, ..
         }) = self.overlay

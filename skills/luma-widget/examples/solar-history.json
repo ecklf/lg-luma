@@ -1,0 +1,16 @@
+{
+  "asOf": { "year": 2026, "month": 12, "day": 6 },
+  "realTime": { "success": true, "generationPower": 482, "lastUpdateTime": 1796558400 },
+  "history": [
+    {
+      "success": true,
+      "stationDataItems": [
+        { "year": 2026, "month": 12, "day": 1, "generationValue": 1.42 },
+        { "year": 2026, "month": 12, "day": 2, "generationValue": 0 },
+        { "year": 2026, "month": 12, "day": 3, "generationValue": null },
+        { "year": 2026, "month": 12, "day": 5, "generationValue": 1.09 },
+        { "year": 2026, "month": 12, "day": 6, "generationValue": 0.32 }
+      ]
+    }
+  ]
+}

@@ -681,7 +681,30 @@ impl Language {
                 "יום א׳",
             ],
         }[weekday];
-        let month = match self {
+        match self {
+            Self::Zh => return format!("{month}月{day}日周{weekday}"),
+            Self::ZhTw => return format!("{month}月{day}日週{weekday}"),
+            Self::Vi => return format!("{weekday}, {day} thg {month}"),
+            Self::Cs => return format!("{weekday} {day}. {month}."),
+            Self::Bg => return format!("{weekday}, {day}.{month:02}"),
+            _ => {}
+        }
+        let month = self.short_month(now.month());
+        match self {
+            Self::En => format!("{weekday}, {month} {day}"),
+            Self::De => format!("{weekday}, {day}. {month}"),
+            Self::Pt => format!("{weekday}, {day} de {month}"),
+            Self::Fr if day == 1 => format!("{weekday} 1er {month}"),
+            Self::Fr | Self::It | Self::Nl | Self::Sv => format!("{weekday} {day} {month}"),
+            Self::Hu => format!("{month} {day}., {weekday}"),
+            Self::Tr => format!("{day} {month} {weekday}"),
+            Self::He => format!("{weekday}, {day} ב{month}"),
+            _ => format!("{weekday}, {day} {month}"),
+        }
+    }
+
+    pub fn short_month(self, month: time::Month) -> &'static str {
+        let names = match self {
             Self::En => [
                 "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
             ],
@@ -689,8 +712,10 @@ impl Language {
                 "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.",
                 "Nov.", "Dez.",
             ],
-            Self::Zh => return format!("{month}月{day}日周{weekday}"),
-            Self::ZhTw => return format!("{month}月{day}日週{weekday}"),
+            Self::Zh | Self::ZhTw => [
+                "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月",
+                "12月",
+            ],
             Self::Es => [
                 "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
             ],
@@ -722,7 +747,10 @@ impl Language {
                 "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
                 "nov.", "déc.",
             ],
-            Self::Vi => return format!("{weekday}, {day} thg {month}"),
+            Self::Vi => [
+                "Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11",
+                "Th12",
+            ],
             Self::Nl => [
                 "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
             ],
@@ -733,7 +761,9 @@ impl Language {
             Self::Tr => [
                 "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
             ],
-            Self::Cs => return format!("{weekday} {day}. {month}."),
+            Self::Cs | Self::Bg => [
+                "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
+            ],
             Self::Ca => [
                 "de gen.", "de febr.", "de març", "d’abr.", "de maig", "de juny", "de jul.",
                 "d’ag.", "de set.", "d’oct.", "de nov.", "de des.",
@@ -742,7 +772,6 @@ impl Language {
                 "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.",
                 "nov.", "dec.",
             ],
-            Self::Bg => return format!("{weekday}, {day}.{month:02}"),
             Self::Uk => [
                 "січ.",
                 "лют.",
@@ -761,18 +790,8 @@ impl Language {
                 "ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳",
                 "נוב׳", "דצמ׳",
             ],
-        }[usize::from(month) - 1];
-        match self {
-            Self::En => format!("{weekday}, {month} {day}"),
-            Self::De => format!("{weekday}, {day}. {month}"),
-            Self::Pt => format!("{weekday}, {day} de {month}"),
-            Self::Fr if day == 1 => format!("{weekday} 1er {month}"),
-            Self::Fr | Self::It | Self::Nl | Self::Sv => format!("{weekday} {day} {month}"),
-            Self::Hu => format!("{month} {day}., {weekday}"),
-            Self::Tr => format!("{day} {month} {weekday}"),
-            Self::He => format!("{weekday}, {day} ב{month}"),
-            _ => format!("{weekday}, {day} {month}"),
-        }
+        };
+        names[month as usize - 1]
     }
     pub fn clock(self, now: OffsetDateTime, hour24: bool, seconds: bool) -> String {
         let base = self.clock_base(now, hour24);

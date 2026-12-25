@@ -330,6 +330,27 @@ fn pairs_once_and_then_changes_settings() {
             assert!(!reply.contains("example.invalid"));
             assert!(reply.contains(expected));
         }
+        let solar = serde_json::json!({
+            "action":"preview", "source":{
+                "code":examples["solarHistory"],
+                "settings":r##"{"pricePerKwh":0.35,"currency":"GBP","barColor":"#60a5fa"}"##
+            }, "sample":""
+        });
+        let (status, _, reply) = post("/api/lua", &cookie, &solar.to_string());
+        assert_eq!(status, 200, "{reply}");
+        let preview: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert!(preview["rows"][0]["history"]["months"].is_array());
+        assert_eq!(preview["manifest"]["provider"], "solarman");
+        assert_eq!(preview["rows"][0]["history"]["title"], "Solar · Demo");
+        assert_eq!(preview["manifest"]["settings"][0]["default"], 0.28);
+        assert_eq!(preview["manifest"]["settings"][1]["default"], "EUR");
+        assert_eq!(preview["manifest"]["settings"][2]["type"], "color");
+        assert_eq!(preview["manifest"]["settings"][2]["default"], "#FFFFFF");
+        assert_eq!(preview["rows"][0]["history"]["color"], "#60a5fa");
+        assert_eq!(
+            preview["rows"][0]["history"]["price"],
+            serde_json::json!({"rate":0.35,"currency":"GBP"})
+        );
         let inventory = serde_json::json!({
             "action":"preview", "source":{
                 "code":"return {name='Apps',provider='apps',size={1,1},render=function(c) return ui.card{ui.number(#c.data.apps)} end}", "inventory":true

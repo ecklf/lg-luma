@@ -2288,6 +2288,69 @@ select {
 .lua-danger {
   color: #f97066;
 }
+.lua-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.lua-history-header,
+.lua-history-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lua-history-header > *,
+.lua-history-month > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lua-history-header {
+  flex-wrap: wrap;
+}
+.lua-history-header strong {
+  margin-inline-start: auto;
+}
+.lua-history-days {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: min(0.7%, 4px);
+  height: 76px;
+}
+.lua-history-bar,
+.lua-history-zero {
+  background: currentColor;
+  border-radius: 3px 3px 1px 1px;
+  min-height: 5px;
+}
+.lua-history-zero {
+  min-height: 2px;
+}
+.lua-history-missing {
+  justify-self: center;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+.lua-history-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+.lua-history-month [aria-hidden] {
+  font-size: 1.25rem;
+}
+.lua-history-dim {
+  opacity: 0.4;
+}
 .lua-bars .lua-point {
   background: transparent;
   border-top: 3px solid currentColor;

@@ -8,6 +8,8 @@ local function normalize(line)
     return line
 end
 local function column(rows, grid)
+    -- Preserve every key of a history card: ipairs would hide extra rows after a gap.
+    if type(rows[1]) == "table" and rows[1][1] == "history" then return rows end
     local result = {state=rows.state}
     for i, line in ipairs(rows) do
         if i > (grid and 7 or 6) then error("Too many rows") end
@@ -23,6 +25,7 @@ return {
     divider = function(options) return {"divider", options or {}} end,
     badge = function(value, options) return {"badge", tostring(value), options} end,
     band = function(options) return {"band", "band", options} end,
+    history = function(options) return {"history", options} end,
     image = function(name, options) return {"image", name, options} end,
     lineChart = function(values, options) return {"sparkline", values, options} end,
     spacer = function(width) return {"spacer", width} end,

@@ -328,6 +328,46 @@ These widgets reuse launcher inventory, not new TV services. Tuner access,
 programme guides and firmware-specific deep links need separate device support,
 maintainer ownership and hardware verification.
 
+### Calendar history and SOLARMAN Smart
+
+Run `pnpm dev:solar` after `pnpm assets` for an interactive native preview with
+isolated preferences. `--width=2`, `--width=3` (default) and `--width=4` select the
+footprint. `pnpm dev:solar --capture` uses a fixed date and saves the month, year
+and bar inspection views in `.build/solar-*.png`. These are not hardware captures.
+The preview reads the script's manifest through the widget runtime's `inspect` example,
+so its price, currency and bar color controls use the same defaults and validation as a paired install.
+The optional unit price is applied once to each unrounded period total, not to individual
+bars. It does not affect wattage or the chart scale.
+
+The [Solar widget](WIDGETS.md#solar-production-with-solarman-smart) is the same script in
+both catalogs. The native `solarman` provider uses the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
+not a device serial or the single-inverter bridge. `src/solarman.rs` keeps sign-in and
+plant choice TV-only. Only an explicit submission starts [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
+and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
+One worker operation at a time serializes polling, atomic writes and disconnect. The
+`preferences.solarman.json` sibling (0600, 128 KiB limit) holds the bearer token,
+expiry, numeric IDs and station-scoped daily cache, never the login form. Tokens
+are not hardware protected. All installed solar scripts share the selected plant.
+No session, station identifiers or raw responses go to Lua or the paired API.
+Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.
+
+Polling runs on visible Home every five minutes when subscribed. Each poll requests
+[plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data)
+and the latest 30 days of [history](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
+(`timeType=2`), plus at most two older pages until backfill completes. The worker
+projects these into `asOf`, `realTime` and `history`, not a single API response.
+Yearly bars aggregate the same daily series. The client has a fixed HTTPS host,
+no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
+builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
+calendar boundaries, partial days and TV keyboard behavior still need verification
+with a real authorized plant.
+
+`widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
+keeps a calendar cursor per installed card, separate from the Lua VM and persisted
+preferences. `src/view/widget_layout/history.rs` draws bars and fixed hit regions.
+The companion shows a static preview. On hardware, verify focus and hit positions for
+both remote and pointer, including Up/Back and opening a month in year view.
+
 ### Market price widgets
 
 `crypto` and `stocks` preferences hold `enabled`, `symbol`, `currency`, and `position`.

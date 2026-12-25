@@ -2038,7 +2038,9 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = if self.target == Target::WallpaperCycle {
+        let compact_value_width = if matches!(self.target, Target::SolarField(_)) {
+            Some(400.)
+        } else if self.target == Target::WallpaperCycle {
             Some(rotation_value_width(assets, state.preferences.language))
         } else if state.remote_page() && self.value.is_some() && self.icon.is_none() {
             Some(
@@ -2624,6 +2626,15 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 _ => None,
             };
             let sub = match &state.subpage {
+                Some(Subpage::Solarman(_)) => {
+                    if !state.solar.plants().is_empty() {
+                        language.t("solarPlant")
+                    } else if state.solar.connected {
+                        "SOLARMAN"
+                    } else {
+                        language.t("solarConnect")
+                    }
+                }
                 Some(Subpage::Lua(id)) => state
                     .preferences
                     .lua_widgets
@@ -3033,6 +3044,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::ShortcutEdit { .. }
                 | Subpage::Greeting
                 | Subpage::Lua(_)
+                | Subpage::Solarman(_)
                 | Subpage::Clock
                 | Subpage::WebAccess
                 | Subpage::GuestWifi
@@ -3050,6 +3062,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::ShortcutEdit { draft, .. } => endpoint_settings(out, state, assets, draft),
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Lua(id) => lua_settings(out, state, assets, *id),
+                Subpage::Solarman(_) => solar_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
@@ -3247,6 +3260,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::ShortcutEdit { .. }
             | Subpage::Greeting
             | Subpage::Lua(_)
+            | Subpage::Solarman(_)
             | Subpage::Clock
             | Subpage::WebAccess
             | Subpage::GuestWifi
@@ -4141,6 +4155,65 @@ fn lua_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32) {
             .draw(out, state, assets);
         y += 84.;
     }
+    if w.solar() {
+        let label = if state.solar.connected {
+            "SOLARMAN"
+        } else {
+            l.t("solarConnect")
+        };
+        Row::setting(Target::SolarAccount(id), y, label)
+            .value(state.solar.connected.then(|| l.t("connected")))
+            .chevron(true)
+            .draw(out, state, assets);
+    }
+}
+
+fn solar_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    use crate::solarman::Field;
+    let language = state.preferences.language;
+    let account = &state.solar;
+    let mut y = 164.8 - state.scroll;
+    if !account.plants().is_empty() {
+        for (index, name) in account.plants().iter().enumerate() {
+            Row::setting(Target::SolarPlant(index), y, name).draw(out, state, assets);
+            y += 84.;
+        }
+        return;
+    }
+    if account.connected {
+        Row::setting(Target::SolarDisconnect, y, language.t("solarDisconnect"))
+            .draw(out, state, assets);
+    } else {
+        for field in Field::ALL {
+            let value =
+                if state.text_input_active() && state.keyboard_field == TextField::Solar(field) {
+                    state.editing_display()
+                } else if field.secret() && !account.field(field).is_empty() {
+                    "••••••••".into()
+                } else {
+                    account.field(field).to_owned()
+                };
+            let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 320., 16.);
+            Row::setting(Target::SolarField(field), y, language.t(field.label()))
+                .value(Some(&value))
+                .chevron(true)
+                .draw(out, state, assets);
+            y += 84.;
+        }
+        let label = if account.busy() {
+            "solarChecking"
+        } else {
+            "solarSignIn"
+        };
+        Row::setting(Target::SolarSignIn, y, language.t(label)).draw(out, state, assets);
+    }
+    out.text(
+        language.t(account.error.unwrap_or("solarInfo")),
+        Rect::new(SETTINGS_X + 24., y + 108., 1040., 180.),
+        text(21., 450, -0.02).leading(1.5),
+        c(0xffffff, 0.73),
+        false,
+    );
 }
 
 fn greeting_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -4630,6 +4703,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             let key = match target {
                 Target::AddWidget(widget) => widget.key(),
                 Target::NewShortcut => "newTile",
+                Target::NewSolar => "Solar",
                 _ => "invokeEndpoint",
             };
             actions.push((target.clone(), key, "grid"));
@@ -5177,6 +5251,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::ShortcutUrl => language.t("tileUrl"),
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
+            TextField::Solar(field) => language.t(field.label()),
             TextField::Market(_) => language.t("marketSymbol"),
             TextField::StockSearch => language.t("stockSearch"),
             TextField::MapperSearch => language.t("mapperSearch"),
@@ -5208,8 +5283,9 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         WHITE,
         false,
     );
-    for (index, key) in KEYS.iter().enumerate() {
-        let label = match *key {
+    for index in 0..KEYS.len() {
+        let key = state.keyboard_key(index);
+        let label = match key {
             "Space" => language.t("space"),
             "Delete" => language.t("delete"),
             "Clear" => language.t("clear"),
