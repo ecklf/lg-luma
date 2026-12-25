@@ -2383,9 +2383,17 @@ select {
 }
 .lua-history-bar,
 .lua-history-zero {
+  display: grid;
+  container-type: inline-size;
   width: 61%;
   min-height: 4px;
-  border-radius: 999px;
+}
+.lua-history-bar::before,
+.lua-history-zero::before {
+  content: '';
+  /* Use the bar width for both axes, even on tall bars. */
+  border-radius: 2px;
+  border-radius: min(25cqi, 8px);
   background: currentColor;
   background: linear-gradient(currentColor, color-mix(in srgb, currentColor 79%, transparent));
 }
