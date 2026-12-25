@@ -150,6 +150,121 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
   `ui.number(ctx.data.lights)` in a card. Keep Home Assistant credentials on
   your server. For explicit controls, bind named actions as described below.
 
+### Solar production with SOLARMAN Smart
+
+#### Connect a plant directly on the TV
+
+1. Open **Settings → Widgets → Add widget → Solar**. Choose a free 3×2 space and
+   press OK. With no connection, **Solar · Demo** shows simulated production and
+   a fixed 482 W. If you already have the old offline-only script, add **Solar**
+   from the TV catalog or replace the old script in the paired editor.
+2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
+   select the placed **Solar → Configure → Connect SOLARMAN**. Enter your SOLARMAN
+   Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
+   Press **Sign in**. No serial number, computer, phone or bridge is required.
+3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
+   selected automatically. Return to Home to fetch its totals. Luma uses the TV's
+   calendar, so set it to the plant's time zone. Check W, kWh and dates against the
+   Smart app on first use; this integration was tested with mock responses only.
+
+A visible Home with Solar enabled refreshes the plant about every five minutes.
+The first refresh gets up to 90 days; previous days back to January two years ago
+fill in over subsequent refreshes. A dash means current power is unavailable or
+was older than 15 minutes when fetched. A failed poll is not replaced by demo data.
+Requests count against your SOLARMAN API allowance.
+
+**Privacy:** Only enter credentials in the native TV connection screen, never in
+Lua, chat or the paired editor. Luma saves the session token, expiry, numeric IDs
+and daily cache in an owner-only file on the TV, not the password, password hash,
+email or App Secret. The file is not encrypted against root access. Solar widgets
+on this installation share one connection and receive readings, not credentials.
+The paired editor preview is always simulated; a paired remote can see the chart
+on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
+SOLARMAN → Disconnect SOLARMAN** to erase the local session and cache. Removing a
+widget from the grid just disables it. Sign in again after token expiry or to
+choose a different plant after disconnecting.
+
+#### Chart controls and paired editor
+
+Alternatively, on a paired device choose **Widgets → Lua widgets → Add widget →
+solar-history.lua** and **Save**. No feed is needed. Choose 3×2 (default), 2×2 or
+4×2. **Preview** shows a static month. Sign in separately on the TV as above.
+
+- Set **Price per kWh** and **Currency** in the editor or on the TV under
+  **Settings → Widgets → Solar → Configure**. Enter the price in the selected
+  currency, not cents. The default `{"pricePerKwh":0.28,"currency":"EUR"}` means
+  28 euro cents per kWh. Enter `0` to hide the monetary value. If you installed an older
+  copy, open it in the paired editor, import the updated script and save it to get the controls.
+- Choose **Bar color** in the paired editor or enter six hex digits on the TV
+  (for example, `60A5FA` for blue). The default is white (`#FFFFFF`). When you
+  inspect a bar, the other bars dim and the selected column is highlighted.
+- Focus **‹**, the date or **›** with Left/Right, then press OK. The arrows step one
+  month or year. The date switches between daily and monthly bars. The top right shows
+  the selected period's production and its estimated value (e.g. `50.40 kWh · €14.11`).
+  The same flat rate applies to all production, including past periods. This isn't a
+  calculation of actual bill savings or export payments. Changing currency does not
+  convert the price.
+- Press **Up** from the controls, then Left/Right to inspect a day or month. In year
+  view press **OK** on a month to open it. **Down** or **Back** returns to the date.
+  A pointer can hover over bars and click months or controls directly.
+- A dot means missing, a short colored tick means zero and empty future days have
+  no target. `≥` marks a partial sum. See the [Lua example](skills/luma-widget/examples/solar-history.lua),
+  [test fixture](skills/luma-widget/examples/solar-history.json) and
+  [chart contract](skills/luma-widget/references/layout.md#calendar-history).
+
+#### Current readings · separate microinverter example
+
+This older, smaller card uses an external bridge for **one inverter**. It does not
+provide plant history and is not required for the Solar chart above.
+
+On a paired device, open **Widgets → Lua widgets → Import .lua** and select
+[solar.lua](skills/luma-widget/examples/solar.lua). Leave **Settings · JSON** at `{}`.
+Paste [solar.json](skills/luma-widget/examples/solar.json) into **Sample JSON for preview**
+and select **Preview**. Try `{}` for the empty state. The 1×1 card shows AC output
+and today's energy. The 2×1 card adds lifetime production. Neither needs a launcher rebuild.
+
+For live readings, Luma needs a read-only JSON GET. SOLARMAN uses authenticated POSTs,
+so run the optional [bridge](examples/widgets/solarman.mjs) on a computer on the same
+trusted network as the TV. The Android app does not have to stay open.
+
+1. [Request OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api)
+   for the SOLARMAN Smart account that can view the inverter. This example uses email login.
+   In the app's **Device** list, use the **Micro Inverter MI** serial number, not the logger's.
+2. On the computer, create a private file **outside this repository** (for example,
+   `~/.luma-solar.env`, mode `0600`). Replace the placeholders and both sample addresses.
+   `BRIDGE_IP` is the computer's private IPv4 address. Reserve both addresses on the router.
+   Keep the password and app secret out of Lua, the paired page, screenshots and chat.
+
+   ```dotenv
+   BRIDGE_IP=192.168.1.10
+   TV_IP=192.168.1.11
+   SOLARMAN_APP_ID='your-app-id'
+   SOLARMAN_APP_SECRET='your-app-secret'
+   SOLARMAN_EMAIL='your-account-email'
+   SOLARMAN_PASSWORD='your-account-password'
+   SOLARMAN_SN='your-inverter-serial'
+   ```
+
+   The default is the international data center. Add `SOLARMAN_REGION=china` only for
+   [accounts in the China data center](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide).
+
+3. With Node.js 24, run `node --env-file="$HOME/.luma-solar.env" examples/widgets/solarman.mjs`
+   from the project root. Leave it running while you want readings. It accepts requests
+   only from `TV_IP`. The LAN connection uses plain HTTP. Do not forward port 8787.
+4. Enter the printed URL (for example, `http://192.168.1.10:8787/solar.json`) in
+   **JSON · GET**, enable **LAN**, then **Save**. Check Home against SOLARMAN Smart.
+   Preview uses only the sample, even after you set a URL.
+
+The bridge reuses a [login token](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
+in memory and requests [device readings](https://doc.solarmanpv.com/en/Device%20interface/3.3Real-time%20device%20data)
+on demand at most once every five minutes. It expects [these MI fields](https://github.com/norberttech/ha-solarman/pull/10):
+`APo_t1` (W) and, when available, `Etdy_ge0` and `Et_ge0` (kWh). Other models may differ.
+An existing home server can instead return the sample JSON shape with `updatedAt` set to
+the measurement time in Unix seconds. Use `status` of `online`, `offline` or `alarm`.
+The card hides power after a failed refresh, an alarm, an offline report or a reading
+older than 15 minutes. Missing energy totals show a dash, not zero. The TV and inverter
+should share a time zone so yesterday's production isn't shown as today's.
+
 ## Lists, details and actions
 
 Try **lights.lua** in the paired editor. [The sample](skills/luma-widget/examples/lights.json)

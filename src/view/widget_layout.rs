@@ -1,6 +1,8 @@
 use super::*;
 use luma_widget_runtime::{Line, Row as LayoutRow, Series, Span};
 
+mod history;
+
 fn widget_color(name: &str, opacity: f32) -> [f32; 4] {
     match name {
         "secondary" => c(0xf5f5f5, opacity),
@@ -77,7 +79,11 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                 );
             } else {
                 let interactive = rows.iter().any(|line| matches!(line, Line::Item(_)));
-                let has_status = card.is_some_and(|c| c.failed || c.action_failed || c.pending);
+                let chart = matches!(rows, [Line::History(_)]);
+                // History replaces its current reading with the error status so the
+                // chart controls never move when the feed becomes unavailable.
+                let has_status =
+                    !chart && card.is_some_and(|c| c.failed || c.action_failed || c.pending);
                 // Reserve status space even when idle. A request or error must
                 // never move the row under a pointer between down and up.
                 let content = Rect {
@@ -91,7 +97,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                     content,
                     rows,
                     card.map(|c| &c.images),
-                    interactive.then_some((state, i)),
+                    (interactive || chart).then_some((state, i)),
                 );
                 if has_status {
                     let footer = Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.);
@@ -629,6 +635,13 @@ fn paint_lines(
             out.draw.push(Draw::Clip(Some(slot)));
         }
         match line {
+            Line::History(_) => {
+                if let Some((state, widget)) = interactive
+                    && let Some(page) = state.history_page(widget)
+                {
+                    history::paint(out, assets, state, widget, slot, page);
+                }
+            }
             Line::Item(item) => {
                 if let Some((state, widget)) = interactive {
                     item_row(out, state, assets, slot, widget, item);

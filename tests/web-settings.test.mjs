@@ -609,6 +609,260 @@ test('Customize a copy of Weather Forecast previews aligned bands with no live f
   assert.equal(rain.children.length, 2);
 });
 
+test('SOLARMAN guidance and TV-only connection labels cover all TV languages', async () => {
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const language of Object.keys(catalog.settings)) {
+    for (const key of [
+      'solarConnect',
+      'solarDisconnect',
+      'solarEmail',
+      'solarPlant',
+      'solarSignIn',
+      'solarChecking',
+      'solarInvalid',
+      'solarNoPlants',
+      'solarUnavailable',
+      'solarStorage',
+      'solarExpired',
+      'solarInfo',
+    ]) {
+      assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);
+    }
+    assert.match(catalog.luaSolarHint[language], /\{path\}/);
+  }
+});
+
+test('Lua solar history template previews only the latest month, without feeds or actions', async () => {
+  const { context, editor } = luaHarness();
+  vm.runInContext(between('function choiceControl(', 'function selectControl('), context);
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const key of ['settings', 'widgets', 'configure', 'solarConnect', 'luaSolarHint']) {
+    context.state.labels[key] = catalog[key].en;
+  }
+  const manifest = {
+    name: 'Solar',
+    provider: 'solarman',
+    width: 3,
+    height: 2,
+    sizes: [
+      [3, 2],
+      [2, 2],
+    ],
+    settings: [
+      {
+        type: 'number',
+        key: 'pricePerKwh',
+        label: 'Price per kWh (0 = off)',
+        default: 0.28,
+        min: 0,
+        max: 1e6,
+      },
+      {
+        type: 'select',
+        key: 'currency',
+        label: 'Currency',
+        default: 'EUR',
+        options: ['EUR', 'USD'],
+      },
+      { type: 'color', key: 'barColor', label: 'Bar color', default: '#FFFFFF' },
+    ],
+  };
+  const code = await fs.readFile(
+    new URL('../skills/luma-widget/examples/solar-history.lua', import.meta.url),
+    'utf8',
+  );
+  const requests = [];
+  context.call = async (route, body) => {
+    assert.equal(route, 'api/lua');
+    requests.push(structuredClone(body));
+    if (body.action === 'examples') return { clock: 'return {}', solarHistory: code };
+    if (body.action === 'inspect') return manifest;
+    if (body.action === 'save') return { widgets: [] };
+    const { pricePerKwh, currency, barColor } = JSON.parse(body.source.settings);
+    return {
+      manifest,
+      rows: [
+        {
+          history: {
+            price: { rate: pricePerKwh, currency },
+            title: 'Solar · Demo',
+            current: '482 W',
+            unit: 'kWh',
+            color: barColor,
+            months: [
+              { year: 2026, month: 10, days: Array(31).fill(100) },
+              { year: 2026, month: 11, days: [1.25, null, 0, 2.5] },
+            ],
+          },
+        },
+      ],
+    };
+  };
+  await editor()[0].children[0].listeners.click();
+  const draft = editor();
+  luaField(draft, 'Sample JSON for preview', '{"old":1}');
+  luaField(draft, 'JSON · GET', 'https://example.org/feed');
+  luaField(draft, 'ctx.feeds · JSON · GET', '{"old":{"url":"https://example.org/old"}}');
+  luaField(draft, 'ui.image · JSON · GET', '{invalid');
+  const lan = luaOption(draft, 'lan').children[0];
+  lan.checked = true;
+  lan.listeners.change();
+  const template = draft[1].children.find((node) => node.textContent === 'solar-history.lua');
+  await template.listeners.click();
+  const fields = editor();
+  assert.equal(luaField(fields, 'Lua 5.4').value, code);
+  assert.equal(luaField(fields, 'Sample JSON for preview').value, '');
+  await new Promise(setImmediate); // Wait for the manifest before editing its controls.
+  assert.equal(
+    fields[0].textContent,
+    catalog.luaSolarHint.en.replace(
+      '{path}',
+      'Settings → Widgets → Solar → Configure → Connect SOLARMAN',
+    ),
+  );
+  for (const label of [
+    'JSON · GET',
+    'ctx.feeds · JSON · GET',
+    'ui.image · JSON · GET',
+    'actions · JSON',
+    'Sample JSON for preview',
+  ]) {
+    assert.equal(fields.find((row) => row.textContent === label).hidden, true);
+  }
+  for (const key of ['lan', 'mirror', 'inventory'])
+    assert.equal(luaOption(fields, key).hidden, true);
+  const [sizeField, rateField, currencyField, colorField] = fields.find(
+    (node) => node.className === 'lua-settings',
+  ).children;
+  const size = sizeField.querySelector('select');
+  size.value = '1';
+  size.listeners.change();
+  const rate = rateField.children[0];
+  assert.equal(rate.step, 'any');
+  rate.valueAsNumber = 0.32;
+  rate.listeners.input();
+  const currency = currencyField.querySelector('select');
+  currency.value = '"USD"';
+  currency.listeners.change();
+  const color = colorField.children[0];
+  assert.equal(color.type, 'color');
+  assert.equal(color.value, '#FFFFFF');
+  color.value = '#60a5fa';
+  color.listeners.input();
+  await fields.at(-1).children[0].listeners.click();
+  assert.deepEqual(requests, [
+    { action: 'examples' },
+    { action: 'inspect', code },
+    {
+      action: 'preview',
+      source: {
+        code,
+        settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa"}',
+        size: [2, 2],
+        lan: false,
+        url: '',
+      },
+      sample: '',
+    },
+  ]);
+  const [, history] = fields.at(-2).children[0].children;
+  const [header, chart, footer] = history.children;
+  const [current, month] = footer.children;
+  assert.deepEqual(
+    header.children.map((node) => node.textContent),
+    ['Solar · Demo', '≥ 3.75 kWh · ≥ $1.20'],
+  );
+  assert.equal(current.textContent, '482 W');
+  assert.equal(chart.style.color, '#60a5fa');
+  assert.equal(chart.children.length, 30);
+  const [half, missing, zero, peak, ...future] = chart.children;
+  assert.equal(half.style.height, '50%');
+  assert.equal(peak.style.height, '100%');
+  assert.equal(missing.className, 'lua-history-missing');
+  assert.equal(zero.className, 'lua-history-zero');
+  assert.ok(future.every((bar) => !bar.className && !bar.style.height));
+  assert.deepEqual(
+    month.children.map((node) => node.textContent),
+    ['‹', 'November 2026', '›'],
+  );
+  for (const node of [...month.children, ...chart.children]) {
+    assert.equal(node.tagName, 'SPAN');
+    assert.equal(node.listeners.click, undefined);
+  }
+  await fields.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1), { action: 'save', source: requests[2].source, previous: null });
+});
+
+test('Pasting a SOLARMAN provider cannot submit stale preview data while inspection is pending', async () => {
+  const { context, editor } = luaHarness();
+  const solar = 'return {provider="solarman"}';
+  context.state.labels.luaHint = 'Use trusted URLs';
+  context.state.labels.luaSolarHint = 'Simulated data. TV only: {path}';
+  const requests = [];
+  let finish;
+  context.call = async (_, body) => {
+    if (body.action === 'examples') return { clock: 'return {}' };
+    if (body.action === 'inspect') {
+      if (body.code !== solar) return {};
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    }
+    requests.push(structuredClone(body));
+    return { manifest: { provider: 'solarman' }, rows: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  luaField(fields, 'Sample JSON for preview', '{"old":1}');
+  luaField(fields, 'actions · JSON', '{"old":{"app":"demo"}}');
+  const inspection = luaField(fields, 'Lua 5.4', solar).listeners.change();
+  const preview = fields.at(-1).children[0].listeners.click();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, []);
+  finish({ provider: 'solarman' });
+  await Promise.all([inspection, preview]);
+  assert.deepEqual(requests, [
+    { action: 'preview', source: { code: solar, settings: '{}', url: '', lan: false }, sample: '' },
+  ]);
+  assert.match(fields[0].textContent, /Simulated data/);
+  await luaField(fields, 'Lua 5.4', 'return {}').listeners.change();
+  assert.equal(fields[0].textContent, 'Use trusted URLs');
+  assert.equal(luaOption(fields, 'lan').hidden, false);
+  assert.equal(fields.find((row) => row.textContent === 'actions · JSON').hidden, false);
+});
+
+test('Lua history totals distinguish no readings from zero and respect calendar bounds', () => {
+  const { context } = luaHarness();
+  const preview = (year, month, days, price) => {
+    const history = { title: 'Energy', unit: 'kWh', months: [{ year, month, days }], price };
+    const [header, chart] = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1]
+      .children;
+    return [header.children[1], chart];
+  };
+  const [zero, leap] = preview(2024, 2, [0]);
+  assert.equal(zero.textContent, '0.00 kWh');
+  assert.equal(leap.children.length, 29);
+  const [missing, february] = preview(2026, 2, [null, null]);
+  assert.equal(missing.textContent, '— kWh');
+  assert.equal(february.children.length, 28);
+  const [full, december] = preview(2026, 12, Array(32).fill(1));
+  assert.equal(full.textContent, '31.00 kWh');
+  assert.equal(december.children.length, 31);
+  const price = { rate: 0.28, currency: 'EUR' };
+  assert.equal(preview(2026, 8, [25.2, 25.2], price)[0].textContent, '50.40 kWh · €14.11');
+  assert.equal(preview(2026, 8, [0], price)[0].textContent, '0.00 kWh · €0.00');
+  assert.equal(preview(2026, 8, [null], price)[0].textContent, '— kWh');
+  assert.equal(preview(2026, 8, [null, 2.83], price)[0].textContent, '≥ 2.83 kWh · ≥ €0.79');
+  assert.equal(
+    preview(2026, 8, [10], { rate: 0.35, currency: 'GBP' })[0].textContent,
+    '10.00 kWh · £3.50',
+  );
+});
+
 test('Lua preview shows inert item text and action names without saving the sample', async () => {
   const { context, editor } = luaHarness();
   const requests = [];

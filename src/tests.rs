@@ -35,6 +35,9 @@ mod glass_home_tests;
 #[path = "lua-item-tests.rs"]
 mod lua_item_tests;
 
+#[path = "history-tests.rs"]
+mod history_tests;
+
 #[path = "control-center-tests.rs"]
 mod control_center_tests;
 

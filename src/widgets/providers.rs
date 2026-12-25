@@ -55,6 +55,7 @@ pub fn export_source(entry: &crate::web_settings::WebWidget) -> String {
 #[derive(Clone, PartialEq)]
 enum Data {
     None,
+    Solar(crate::solarman::Snapshot),
     Greeting {
         name: String,
         show_date: bool,
@@ -87,7 +88,7 @@ pub struct Snapshot {
 fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     let n = manifest.instance;
     Some(match manifest.provider {
-        None | Some(Provider::Apps | Provider::Inputs) => return None,
+        None | Some(Provider::Apps | Provider::Inputs | Provider::Solarman) => return None,
         Some(Provider::Greeting) => HomeWidget::Greeting,
         Some(Provider::Weather) => {
             if n == 0 {
@@ -160,12 +161,15 @@ impl Snapshot {
         if !valid_binding(&state.preferences, manifest) {
             return None;
         }
-        Some(Self::capture(
-            state,
-            binding(manifest),
-            None,
-            manifest.forecast,
-        ))
+        let mut input = Self::capture(state, binding(manifest), None, manifest.forecast);
+        if manifest.provider == Some(Provider::Solarman) {
+            input.data = Data::Solar(state.solar.snapshot.clone());
+        }
+        Some(input)
+    }
+
+    pub(super) fn solar_plant(&self) -> bool {
+        matches!(self.data, Data::Solar(crate::solarman::Snapshot::Plant(_)))
     }
 
     pub(super) fn unavailable(&self, source: &Source) -> bool {
@@ -320,7 +324,9 @@ impl Snapshot {
     ) -> Result<luma_widget_runtime::Frame, String> {
         let l = self.language;
         let mut data = match &self.data {
-            Data::None => Value::Null,
+            Data::None | Data::Solar(crate::solarman::Snapshot::Demo) => Value::Null,
+            Data::Solar(crate::solarman::Snapshot::Message(key)) => json!({"message":l.t(key)}),
+            Data::Solar(crate::solarman::Snapshot::Plant(readings)) => (**readings).clone(),
             Data::Greeting { name, show_date } => {
                 json!({"greeting":l.greeting(now.hour(),name),"show_date":show_date})
             }
@@ -428,8 +434,16 @@ impl Snapshot {
         ] {
             labels[key] = json!(l.t(key));
         }
-        let context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
+        let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
             "language":l.code(),"feeds":feeds,"status":status,"state":saved});
+        if matches!(
+            self.data,
+            Data::Solar(
+                crate::solarman::Snapshot::Message(_) | crate::solarman::Snapshot::Plant(_)
+            )
+        ) {
+            context["status"]["solarman"] = json!(true);
+        }
         source.render_frame(&clock(now), &data, &context)
     }
 }
