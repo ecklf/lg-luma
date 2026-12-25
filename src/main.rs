@@ -1603,9 +1603,14 @@ fn run() -> Result<(), String> {
         &assets,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
+    let mut last_input = Instant::now();
     let mut lua_widgets = widgets::Scheduler::new(&preferences_path);
     while running {
         let frame_started = Instant::now();
+        if !state.ambient_active && last_input.elapsed() >= Duration::from_secs(60) {
+            state.ambient_active = true;
+            state.dirty = true;
+        }
         let now = options
             .time
             .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
@@ -2355,6 +2360,14 @@ fn run() -> Result<(), String> {
                 | Event::TextInput { .. } => true,
                 _ => false,
             };
+            if external_input {
+                last_input = Instant::now();
+                if state.ambient_active {
+                    state.ambient_active = false;
+                    state.dirty = true;
+                    continue;
+                }
+            }
             if script_owns_input && external_input {
                 continue;
             }

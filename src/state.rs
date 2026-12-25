@@ -499,6 +499,8 @@ pub struct State {
     pub tv_hour_24: Option<bool>,
     /// True while waiting for an initial async TV clock fallback read (before timeout).
     pub tv_clock_pending: bool,
+    pub ambient: f32,
+    pub ambient_active: bool,
 }
 
 impl State {
@@ -583,6 +585,8 @@ impl State {
             tv_input: TvInput::Unknown,
             tv_hour_24: None,
             tv_clock_pending: false,
+            ambient: 0.,
+            ambient_active: false,
         }
     }
 
@@ -722,6 +726,16 @@ impl State {
             .min(0.05);
         self.drawer_updated = now;
         self.animate_input_status(dt);
+        let ss_goal = if self.ambient_active { 1. } else { 0. };
+        if self.ambient != ss_goal {
+            let step = dt / 0.5;
+            self.ambient = if ss_goal > self.ambient {
+                (self.ambient + step).min(ss_goal)
+            } else {
+                (self.ambient - step).max(ss_goal)
+            };
+            self.dirty = true;
+        }
         if self.drawer_visibility != goal {
             self.drawer_visibility = if self.preferences.reduced_motion {
                 goal
@@ -827,7 +841,8 @@ impl State {
     }
 
     pub fn animating(&self) -> bool {
-        (self.drawer_visibility != if self.page == Page::Apps { 1. } else { 0. })
+        (self.ambient != if self.ambient_active { 1. } else { 0. })
+            || (self.drawer_visibility != if self.page == Page::Apps { 1. } else { 0. })
             || (!self.preferences.reduced_motion
                 && self.input_status_visibility.iter().any(|(id, value)| {
                     *value != if self.input_status_active(id) { 1. } else { 0. }
