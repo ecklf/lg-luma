@@ -461,8 +461,14 @@ To create your own, open **Widgets → Lua widgets** on a paired device. Start w
 [copy of a built-in widget](WIDGETS.md#customize-a-built-in-widget) or follow the
 [Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or
 **media.lua** to browse a queue. Use **visitors.lua** for a daily history.
-[Bind actions](WIDGETS.md#lists-details-and-actions)
-separately from the script. Preview never sends a request.
+[Bind actions](WIDGETS.md#lists-details-and-actions) separately from the script. Preview never
+sends a request.
+
+Add **Solar** on the TV to explore [daily and monthly production](WIDGETS.md#solar-production-with-solarman-smart).
+Choose bars or a smooth curve and set the chart color, price per kWh and currency.
+The demo needs no account. For plant
+readings, use **Solar → Configure → Connect SOLARMAN** on the TV with your Smart login and
+international OpenAPI keys. This integration has been tested with simulated responses.
 
 #### Invoke Endpoint widgets
 

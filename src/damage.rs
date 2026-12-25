@@ -228,6 +228,7 @@ pub fn bounds(command: &Draw) -> Option<Rect> {
         | Draw::Image(_, rect, ..)
         | Draw::TintedImage(_, rect, ..)
         | Draw::AppImage(_, rect, ..) => Some(rect.inset(-1.)),
+        Draw::Curve(rect, ..) => Some(rect.inset(-3.)),
         Draw::Shadow(rect, _, blur, _) => Some(rect.inset(-blur - 1.)),
         // Glyphs may extend past their layout box: redraw the full width of the line.
         Draw::Text(_, rect, style, ..) => Some(Rect::new(
@@ -248,6 +249,7 @@ fn same(a: &Draw, b: &Draw) -> bool {
         (Draw::Shape(r1, a1, b1, c1), Draw::Shape(r2, a2, b2, c2)) => {
             rect(r1, r2) && a1 == a2 && b1 == b2 && c1 == c2
         }
+        (Draw::Curve(r1, v1, c1), Draw::Curve(r2, v2, c2)) => rect(r1, r2) && v1 == v2 && c1 == c2,
         (Draw::RoundedGradient(r1, a1, t1, b1), Draw::RoundedGradient(r2, a2, t2, b2)) => {
             rect(r1, r2) && a1 == a2 && t1 == t2 && b1 == b2
         }

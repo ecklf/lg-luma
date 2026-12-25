@@ -8,6 +8,7 @@ use crate::{
     state::{Overlay, State, Subpage},
 };
 use luma_widget_runtime::{Line, Manifest, Source};
+pub(crate) use memory::read_private;
 pub use providers::{Builtins, Snapshot, export_source, extended, subscribed};
 pub use scheduler::Scheduler;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,39 @@ use time::OffsetDateTime;
 
 const LIBRARY_BYTES: usize = 1024 * 1024;
 const MAX_REFRESHES: usize = 4;
+pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solar-history.lua");
+
+// Like other catalog entries, an unplaced widget stays disabled until the
+// viewer picks a free cell. Inspect the packaged script on a worker, not SDL.
+pub fn solar_template() -> Option<Installed> {
+    let source = Source {
+        code: SOLAR_SCRIPT.into(),
+        ..Default::default()
+    };
+    Some(Installed {
+        revision: crate::companion::random_token().ok()?,
+        manifest: source.inspect().ok()?,
+        source,
+        position: Default::default(),
+        enabled: false,
+    })
+}
+
+pub fn prepare_solar(
+    prefs: &mut crate::model::Preferences,
+    widget: Installed,
+) -> Option<HomeWidget> {
+    if prefs.lua_widgets.values().any(Installed::solar) {
+        return None;
+    }
+    let index = (0..=u32::MAX).find(|i| !prefs.lua_widgets.contains_key(i))?;
+    prefs.lua_widgets.insert(index, widget);
+    if !serde_json::to_vec(&prefs.lua_widgets).is_ok_and(|bytes| bytes.len() <= LIBRARY_BYTES) {
+        prefs.lua_widgets.remove(&index);
+        return None;
+    }
+    Some(HomeWidget::Lua(index))
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Installed {
@@ -28,8 +62,12 @@ pub struct Installed {
 }
 
 impl Installed {
+    pub fn solar(&self) -> bool {
+        self.manifest.provider == Some(luma_widget_runtime::Provider::Solarman)
+    }
+
     pub fn configurable(&self) -> bool {
-        self.manifest.sizes.len() > 1 || !self.manifest.settings.is_empty()
+        self.solar() || self.manifest.sizes.len() > 1 || !self.manifest.settings.is_empty()
     }
 
     pub fn values(&self) -> Value {
@@ -58,7 +96,12 @@ impl Installed {
                 let i = field.options.iter().position(|v| old == v)?;
                 json!(field.options[(i + 1) % field.options.len()])
             }
-            Kind::Number => serde_json::from_str(input?.trim()).ok()?,
+            Kind::Number => serde_json::from_str(&input?.trim().replace(',', ".")).ok()?,
+            Kind::Color => {
+                // The fallback TV keyboard has hex digits but no # key.
+                let hex = input?.trim();
+                json!(format!("#{}", hex.strip_prefix('#').unwrap_or(hex)))
+            }
             _ => json!(input?),
         };
         if !field.accepts(&value) || !settings.is_object() {
@@ -72,6 +115,7 @@ impl Installed {
     pub fn valid(&self) -> bool {
         let m = &self.manifest;
         self.source.bounded()
+            && (!self.solar() || (m.instance == 0 && self.source.solar_compatible()))
             && (!self.source.mirror || m.provider == Some(luma_widget_runtime::Provider::Weather))
             && (!self.source.inventory
                 || (self.source.url.is_empty()
@@ -212,7 +256,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     }
     if matches!(
         state.subpage,
-        Some(Subpage::WidgetPosition(_) | Subpage::Lua(_))
+        Some(Subpage::WidgetPosition(_) | Subpage::Lua(_) | Subpage::Solarman(_))
     ) || matches!(
         state.overlay,
         Some(Overlay::WidgetOptions { .. } | Overlay::WidgetCatalog { .. })
@@ -288,6 +332,7 @@ pub fn clock(now: OffsetDateTime) -> Value {
 #[derive(Default)]
 pub struct Card {
     pub rows: Vec<Line>,
+    pub history: crate::state::HistoryCursor,
     pub failed: bool,
     pub images: Images,
     pub revision: String,

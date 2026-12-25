@@ -30,7 +30,7 @@ fn real_parent(path: &Path) -> bool {
         .is_none_or(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()))
 }
 
-pub(super) fn read_private(path: &Path, limit: usize, owner: Option<u32>) -> Option<Vec<u8>> {
+pub(crate) fn read_private(path: &Path, limit: usize, owner: Option<u32>) -> Option<Vec<u8>> {
     if !real_parent(path) {
         return None;
     }

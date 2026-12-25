@@ -35,6 +35,7 @@ mod renderer;
 #[path = "scroll-preview.rs"]
 mod scroll_preview;
 mod sdl_events;
+mod solarman;
 mod state;
 mod storage;
 mod switcher;
@@ -1902,8 +1903,12 @@ fn run() -> Result<(), String> {
                     let pending = state.web_launch(&id);
                     running &= services.apply(pending, &mut state);
                 }
-                // Never inject text or Enter into the TV's mapper from a paired device.
-                web_access::Event::Text(..) if luma_active && state.remote_page() => continue,
+                // Private TV forms must not accept browser text (including via webOS).
+                web_access::Event::Text(..)
+                    if state.web_private() || (luma_active && state.remote_page()) =>
+                {
+                    continue;
+                }
                 web_access::Event::Text(text, enter) => {
                     if whole {
                         send_tv(tv_remote::Command::Text(text));
@@ -2146,6 +2151,7 @@ fn run() -> Result<(), String> {
             page_visible,
             OffsetDateTime::now_utc().unix_timestamp(),
         );
+        state.tick_solar(&preferences_path, now, page_visible, widget_network);
         state.dirty |= lua_widgets.tick(&mut state, now, page_visible, widget_network);
         sync_press(&mut press, &mut state);
         if std::mem::take(&mut state.update_check_requested) {

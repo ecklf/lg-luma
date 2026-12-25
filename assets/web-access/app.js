@@ -2624,6 +2624,158 @@ function luaSkill(button) {
   return box;
 }
 
+let luaGradient = 0;
+
+function luaCurve(values, days) {
+  const svg = (tag, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+  const chart = create('div', 'lua-curve');
+  // The line stretches to fit. Markers live in the outer viewport so they stay circular.
+  const graph = svg('svg', { 'aria-hidden': true, fill: 'currentColor' });
+  const width = days ?? Math.max(1, values.length - 1);
+  const x = (i) => i + (days || values.length === 1 ? 0.5 : 0);
+  const y = values.map((v) => (Number.isFinite(v) ? 100 - 100 * v : null));
+  const plot = svg('svg', { viewBox: `0 0 ${width} 100`, preserveAspectRatio: 'none' });
+  const id = `lua-gradient-${++luaGradient}`;
+  const gradient = svg('linearGradient', { id, x2: 0, y2: 100, gradientUnits: 'userSpaceOnUse' });
+  gradient.append(
+    svg('stop', { offset: 0, 'stop-color': 'currentColor', 'stop-opacity': 0.48 }),
+    svg('stop', { offset: 1, 'stop-color': 'currentColor', 'stop-opacity': 0.03 }),
+  );
+  plot.append(gradient);
+  graph.append(plot);
+  chart.append(graph);
+
+  // Each contiguous run gets its own monotone Hermite spline. With unit spacing,
+  // the Bézier handles sit one third of the endpoint tangent away from each knot.
+  const last = y.findLastIndex(Number.isFinite);
+  for (let i = 0; i < y.length; i++) {
+    const start = i;
+    if (y[i] !== null) {
+      while (Number.isFinite(y[i + 1])) i++;
+    }
+    if (i > start) {
+      const tangent = (j) => {
+        if (j === start) return y[j + 1] - y[j];
+        if (j === i) return y[j] - y[j - 1];
+        const left = y[j] - y[j - 1];
+        const right = y[j + 1] - y[j];
+        return left * right > 0 ? (2 * left * right) / (left + right) : 0;
+      };
+      const handle = (j, offset) => `${x(j) + offset} ${y[j] + offset * tangent(j)}`;
+      let d = `M ${x(start)} ${y[start]}`;
+      for (let j = start; j < i; j++) {
+        d += ` C ${handle(j, 1 / 3)} ${handle(j + 1, -1 / 3)} ${x(j + 1)} ${y[j + 1]}`;
+      }
+      plot.append(
+        svg('path', { d: `${d} V 100 H ${x(start)} Z`, fill: `url(#${id})` }),
+        svg('path', {
+          d,
+          fill: 'none',
+          stroke: 'currentColor',
+          'vector-effect': 'non-scaling-stroke',
+        }),
+      );
+    }
+    if (i === last || i === start) {
+      const missing = y[i] === null;
+      graph.append(
+        svg('circle', {
+          cx: `${(x(i) / width) * 100}%`,
+          cy: `${y[i] ?? 100}%`,
+          r: missing ? 2 : 3,
+          class: missing ? 'lua-history-missing' : i === last ? 'lua-curve-end' : 'lua-curve-point',
+        }),
+      );
+    }
+  }
+  return chart;
+}
+
+function luaHistory({ title, current, unit, color, months, price, style }, tint) {
+  const { year, month, days } = months.at(-1);
+  // Day zero of the next month gives the last day of this 1-based month.
+  const end = new Date(Date.UTC(year, month, 0));
+  const count = end.getUTCDate();
+  const values = days.slice(0, count);
+  const readings = values.filter(Number.isFinite);
+  const peak = Math.max(0, ...readings);
+  const step = Math.max(10 ** Math.floor(Math.log10(peak)), 0.02);
+  const ceiling = peak === 0 ? 1 : Math.ceil(peak / step) * step;
+  const locale = strings.lang || 'en';
+  const total = readings.reduce((sum, value) => sum + value, 0);
+  const amount = total.toLocaleString(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const prefix = readings.length < values.length ? '≥ ' : '';
+  const summary = readings.length ? `${prefix}${amount}` : '—';
+
+  const history = create('div', 'lua-history');
+  const header = create('div', 'lua-history-header');
+  const totals = create('div', 'lua-history-total');
+  totals.append(create('strong', '', `${summary} ${unit}`));
+  if (price && readings.length) {
+    const value = (total * price.rate).toLocaleString(locale, {
+      style: 'currency',
+      currency: price.currency,
+    });
+    totals.append(create('span', '', `${prefix}${value}`));
+  }
+  header.append(create('span', '', title), totals);
+
+  const plot = create('div', 'lua-history-plot');
+  plot.setAttribute('role', 'img');
+  plot.setAttribute('aria-label', values.map((v, i) => `${i + 1}: ${v ?? '—'}`).join(', '));
+  const fractions = values.map((v) => (v === null ? null : v / ceiling));
+  const chart = style === 'curve' ? luaCurve(fractions, count) : create('div', 'lua-history-days');
+  tint(chart, color);
+  if (style !== 'curve') {
+    for (let i = 0; i < count; i++) {
+      const value = fractions[i];
+      const bar = create('span');
+      // Missing readings have dots, reported zeroes have ticks. Future slots stay empty.
+      if (value === null) bar.className = 'lua-history-missing';
+      else if (value === 0) bar.className = 'lua-history-zero';
+      else if (value > 0) {
+        bar.className = 'lua-history-bar';
+        bar.style.height = `${value * 100}%`;
+      }
+      chart.append(bar);
+    }
+  }
+  const scale = create('div', 'lua-history-scale');
+  for (const value of [ceiling, ceiling / 2, 0]) {
+    scale.append(create('span', '', value.toLocaleString(locale, { maximumFractionDigits: 2 })));
+  }
+  const dates = create('div', 'lua-history-dates');
+  dates.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+  for (let day = 1; day <= count; day++) {
+    if (day !== 1 && day !== count && (day % 5 !== 0 || count - day <= 2)) continue;
+    const tick = create('span', '', String(day));
+    tick.style.gridColumn = String(day);
+    dates.append(tick);
+  }
+  plot.append(chart, scale, dates);
+  const date = end.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const footer = create('div', 'lua-history-month');
+  const controls = create('div', 'lua-history-controls');
+  const prev = create('span', months.length > 1 ? '' : 'lua-history-dim', '‹');
+  const next = create('span', 'lua-history-dim', '›');
+  prev.setAttribute('aria-hidden', 'true');
+  next.setAttribute('aria-hidden', 'true');
+  controls.append(prev, create('span', '', date), next);
+  const power = create('strong', '', current);
+  if (current !== '–' && state?.labels?.historyNow)
+    power.append(create('small', '', state.labels.historyNow));
+  footer.append(power, controls);
+  history.append(header, plot, footer);
+  return history;
+}
+
 function luaPreview(result) {
   const tint = (element, color) => {
     if (color?.startsWith('#')) element.style.color = color;
@@ -2711,6 +2863,15 @@ function luaPreview(result) {
         line.append(value);
       }
       parent.append(line);
+    } else if (row.history) {
+      parent.append(luaHistory(row.history, tint));
+    } else if (row.curve) {
+      const values = row.curve.slice(0, 32);
+      const chart = luaCurve(values);
+      tint(chart, row.color);
+      chart.setAttribute('role', 'img');
+      chart.setAttribute('aria-label', values.join(', '));
+      parent.append(chart);
     } else if (row.bars || row.sparkline) {
       const bars = create('div', 'lua-bars');
       tint(bars, row.color);
@@ -2918,6 +3079,8 @@ function luaEditor() {
   }
   const draft = luaDraft;
   const { source, examples, revision } = draft;
+  const isSolar = () => draft.manifest?.provider === 'solarman';
+  const externalFields = [];
   const field = (label, owner, key, rows, onInput) => {
     const wrap = create('label', 'lua-field', label);
     const input = create(rows ? 'textarea' : 'input', 'text-field');
@@ -2931,10 +3094,12 @@ function luaEditor() {
       onInput?.();
     });
     wrap.append(input);
+    if (key !== 'code' && key !== 'settings') externalFields.push(wrap);
     box.append(wrap);
     return input;
   };
-  box.append(create('p', 'hint', l.luaHint));
+  const hint = create('p', 'hint', l.luaHint);
+  box.append(hint);
   const templates = create('div', 'tile-actions');
   const replaceCode = (code, sample = draft.sample) => {
     source.code = code;
@@ -2997,6 +3162,7 @@ function luaEditor() {
       ['lights', 'lights.lua', JSON.stringify(examples.lightsSample)],
       ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
       ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
+      ['solarHistory', 'solar-history.lua', ''],
     ]) {
       if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
     }
@@ -3041,7 +3207,8 @@ function luaEditor() {
       if (error instanceof PairingNeeded) startPairing(error.message);
     }
   };
-  codeInput.addEventListener('change', inspect);
+  let inspection;
+  codeInput.addEventListener('change', () => (inspection = inspect()));
   const url = field('JSON · GET', source, 'url', 0, () => {
     if (!source.url.trim()) {
       source.url = '';
@@ -3072,7 +3239,13 @@ function luaEditor() {
   const inventory = option('inventory');
   const syncEndpoint = () => {
     const provider = draft.manifest?.provider;
-    mirror.row.hidden = provider !== 'weather' && !source.mirror;
+    const solar = isSolar();
+    const path = [l.settings, l.widgets, 'Solar', l.configure, l.solarConnect];
+    hint.textContent = solar
+      ? l.luaSolarHint.replace('{path}', path.join(strings.lang === 'he' ? ' ← ' : ' → '))
+      : l.luaHint;
+    for (const row of externalFields) row.hidden = solar;
+    mirror.row.hidden = solar || (provider !== 'weather' && !source.mirror);
     inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
     if (!inventory.row.hidden) inventory.caption.textContent = `${l[provider]} · inventory`;
     url.disabled = !!source.inventory;
@@ -3083,9 +3256,6 @@ function luaEditor() {
     inventory.input.checked = !!source.inventory;
     inventory.input.disabled = !!source.url || source.lan;
   };
-  showSettings();
-  if (!draft.manifest && /sizes|settings|provider/.test(source.code)) void inspect();
-
   const maps = [
     ['ctx.feeds · JSON · GET', 'feeds', '{"calendar":{"url":"https://…","refresh":300}}'],
     ['ui.image · JSON · GET', 'images', '{"poster":{"url":"https://…","refresh":3600}}'],
@@ -3096,14 +3266,28 @@ function luaEditor() {
     ],
   ];
   const refreshHint = 'ctx.feeds / ui.image · refresh: 60–86400 s';
-  box.append(create('small', 'hint', refreshHint));
+  const refresh = create('small', 'hint', refreshHint);
+  box.append(refresh);
+  externalFields.push(lan.row, refresh);
   for (const [label, key, placeholder] of maps) {
     draft[key] ??= source[key] ? JSON.stringify(source[key], null, 2) : '';
     field(label, draft, key, key === 'actions' ? 4 : 2).placeholder = placeholder;
   }
   const sample = field(l.luaSample, draft, 'sample', 3);
   sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
-  const configuredSource = () => {
+  showSettings();
+  if (!draft.manifest && /sizes|settings|provider/.test(source.code)) inspection = inspect();
+
+  const configuredSource = async () => {
+    // A click can blur the code field and start provider inspection immediately before submit.
+    const code = source.code;
+    if (inspection) await inspection;
+    if (luaDraft !== draft || source.code !== code) return;
+    if (isSolar()) {
+      // Never forward bindings left in the draft by another template.
+      const { settings, size } = source;
+      return { code, settings, ...(size && { size }), url: '', lan: false };
+    }
     const configured = { ...source };
     if (source.mirror && !/^https:\/\/[^?#\s]+$/i.test(source.url))
       throw new Error(l.luaMirrorHint);
@@ -3148,11 +3332,12 @@ function luaEditor() {
   actions.append(
     button(strings.preview, async () => {
       try {
-        const configured = configuredSource();
+        const configured = await configuredSource();
+        if (!configured) return;
         const reply = await call('api/lua', {
           action: 'preview',
           source: configured,
-          sample: draft.sample,
+          sample: isSolar() ? '' : draft.sample,
         });
         if (luaDraft !== draft || source.code !== configured.code) return;
         draft.manifest = reply.manifest;
@@ -3187,12 +3372,10 @@ function luaEditor() {
   actions.append(
     button(
       l.save,
-      () =>
-        update({
-          action: 'save',
-          source: configuredSource(),
-          previous: revision,
-        }),
+      async () => {
+        const configured = await configuredSource();
+        if (configured) await update({ action: 'save', source: configured, previous: revision });
+      },
       'strong',
     ),
   );

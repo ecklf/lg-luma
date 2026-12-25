@@ -1,6 +1,8 @@
 use super::*;
 use luma_widget_runtime::{Line, Row as LayoutRow, Series, Span};
 
+mod history;
+
 fn widget_color(name: &str, opacity: f32) -> [f32; 4] {
     match name {
         "secondary" => c(0xf5f5f5, opacity),
@@ -77,7 +79,14 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                 );
             } else {
                 let interactive = rows.iter().any(|line| matches!(line, Line::Item(_)));
-                let has_status = card.is_some_and(|c| c.failed || c.action_failed || c.pending);
+                let chart = matches!(rows, [Line::History(_)]);
+                if chart {
+                    out.shadow(cell, 31., 20., 6., 0.2);
+                }
+                // History replaces its current reading with the error status so the
+                // chart controls never move when the feed becomes unavailable.
+                let has_status =
+                    !chart && card.is_some_and(|c| c.failed || c.action_failed || c.pending);
                 // Reserve status space even when idle. A request or error must
                 // never move the row under a pointer between down and up.
                 let content = Rect {
@@ -91,7 +100,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                     content,
                     rows,
                     card.map(|c| &c.images),
-                    interactive.then_some((state, i)),
+                    (interactive || chart).then_some((state, i)),
                 );
                 if has_status {
                     let footer = Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.);
@@ -629,6 +638,13 @@ fn paint_lines(
             out.draw.push(Draw::Clip(Some(slot)));
         }
         match line {
+            Line::History(_) => {
+                if let Some((state, widget)) = interactive
+                    && let Some(page) = state.history_page(widget)
+                {
+                    history::paint(out, assets, state, widget, slot, page);
+                }
+            }
             Line::Item(item) => {
                 if let Some((state, widget)) = interactive {
                     item_row(out, state, assets, slot, widget, item);
@@ -681,6 +697,25 @@ fn paint_lines(
             Line::Chart { series, color } => {
                 let color = widget_color(color, 1.);
                 match series {
+                    Series::Curve(values) => {
+                        let plot = slot.inset(6.);
+                        if plot.w > 0.
+                            && plot.h > 0.
+                            && let Some(value) = values.last()
+                        {
+                            let x = if values.len() == 1 {
+                                plot.center().0
+                            } else {
+                                out.draw.push(Draw::Curve(plot, values.clone(), color));
+                                plot.x + plot.w
+                            };
+                            let y = plot.y + (1. - value) * plot.h;
+                            let mut halo = color;
+                            halo[3] *= 0.22;
+                            out.shape(Rect::new(x - 6., y - 6., 12., 12.), 6., halo);
+                            out.shape(Rect::new(x - 3., y - 3., 6., 6.), 3., color);
+                        }
+                    }
                     Series::Sparkline(values) => {
                         let step = (cell.w - 4.) / (values.len().saturating_sub(1).max(1) as f32);
                         for (i, &v) in values.iter().enumerate() {

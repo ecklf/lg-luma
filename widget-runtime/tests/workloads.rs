@@ -9,6 +9,54 @@ fn widget(code: &str) -> Source {
 }
 
 #[test]
+fn solar_distinguishes_production_from_old_or_missing_readings() {
+    let mut source = widget(include_str!("../../skills/luma-widget/examples/solar.lua"));
+    let sample: Value =
+        serde_json::from_str(include_str!("../../skills/luma-widget/examples/solar.json")).unwrap();
+    let now = json!({"unix":1797681780,"hour":12,"minute":3});
+    for size in [[1, 1], [2, 1]] {
+        source.size = Some(size);
+        let (_, preview) = source.run(&Value::Null, &sample).unwrap();
+        let text = serde_json::to_string(&preview).unwrap();
+        assert!(text.contains("482 W") && text.contains("2.36 kWh") && text.contains("Preview"));
+        assert_eq!(text.contains("1248.71 kWh"), size[0] == 2);
+        let (_, empty) = source.run(&Value::Null, &json!({})).unwrap();
+        assert_eq!(empty[1], Line::Text("No readings yet".into()));
+
+        let live = |time: &Value, data: &Value, stale| {
+            let status = json!({"status":{"data":{"stale":stale}}});
+            let (_, rows) = source.run_with(time, data, &status).unwrap();
+            serde_json::to_string(&rows).unwrap()
+        };
+        let text = live(&now, &sample, false);
+        assert!(text.contains("3 min ago") && text.contains("482 W"));
+        let zero = json!({"status":"online","watts":0,"updatedAt":1797681600});
+        assert!(live(&now, &zero, false).contains("0 W"));
+        for (time, stale) in [
+            (now.clone(), true),
+            (json!({"unix":1797682501,"hour":12,"minute":15}), false),
+            (json!({"unix":1797681500,"hour":11,"minute":58}), false),
+        ] {
+            let text = live(&time, &sample, stale);
+            assert!(text.contains("Delayed") && !text.contains("482 W"));
+        }
+        for (status, label) in [("offline", "Offline"), ("alarm", "Alarm")] {
+            let mut stopped = sample.clone();
+            stopped["status"] = json!(status);
+            let text = live(&now, &stopped, false);
+            assert!(text.contains(label) && !text.contains("482 W") && text.contains("2.36 kWh"));
+        }
+        let midnight = json!({"unix":1797681780,"hour":0,"minute":1});
+        assert!(!live(&midnight, &sample, false).contains("2.36 kWh"));
+        for invalid in [json!(null), json!(-1), json!("482")] {
+            let mut data = sample.clone();
+            data["watts"] = invalid;
+            assert!(source.run(&now, &data).is_err());
+        }
+    }
+}
+
+#[test]
 fn lights_only_emit_names_for_known_states_and_survive_missing_bindings() {
     let source = widget(include_str!("../../skills/luma-widget/examples/lights.lua"));
     let mut data: Value = serde_json::from_str(include_str!(

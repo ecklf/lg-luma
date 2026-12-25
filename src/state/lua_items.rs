@@ -61,6 +61,19 @@ impl State {
     }
 
     pub fn reconcile_lua_focus(&mut self) {
+        if let (None, Target::LuaHistory(id, control)) = (&self.overlay, &self.focus) {
+            use super::HistoryControl::{Bar, Period};
+            self.focus = match self.history_page(*id) {
+                None => self.first_content(),
+                Some(page) if matches!(control, Bar(n) if !page.range().contains(n)) => {
+                    Target::LuaHistory(*id, Period)
+                }
+                _ => return,
+            };
+            self.hover = None;
+            self.dirty = true;
+            return;
+        }
         let (widget, selection, detail) = match (&self.overlay, &self.focus) {
             (Some(Overlay::LuaDetail { widget, selection }), _) => (*widget, selection, true),
             (None, Target::LuaItem(widget, selection)) => (*widget, selection, false),
