@@ -115,7 +115,7 @@ fn feeds_permissions_and_action_payloads_are_explicit_and_bounded() {
     for entry in [
         json!({"url":"https://example.org","refresh":59}),
         json!({"url":"https://example.org","refresh":86401}),
-        json!({"url":"http://192.168.1.1","lan":true,"auth":"site"}),
+        json!({"url":"http://plex.local","lan":true,"auth":"site"}),
         json!({"url":"https://example.org","auth":"../key"}),
     ] {
         source
@@ -123,6 +123,12 @@ fn feeds_permissions_and_action_payloads_are_explicit_and_bounded() {
             .insert("feed".into(), serde_json::from_value(entry).unwrap());
         assert!(!source.bounded());
     }
+    // A LAN feed may name a grant alias; the owner's grant must also allow LAN.
+    let feed = json!({"url":"http://192.168.1.1","lan":true,"auth":"site"});
+    source
+        .feeds
+        .insert("feed".into(), serde_json::from_value(feed).unwrap());
+    assert!(source.bounded());
     source.feeds.clear();
     for entry in [
         json!({"app":""}),

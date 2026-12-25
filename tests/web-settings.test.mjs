@@ -795,7 +795,10 @@ test('Customize saves a separate Weather copy with optional mirror and feed inte
   assert.equal(option.hidden, false);
   assert.equal(mirror.checked, false);
   assert.equal(mirror.disabled, true);
-  const feeds = { rain: { url: 'https://example.org/rain', refresh: 60, auth: 'Weather_1' } };
+  const feeds = {
+    rain: { url: 'https://example.org/rain', refresh: 60, auth: 'Weather_1' },
+    plex: { url: 'http://192.168.1.10:32400/hubs/continueWatching', lan: true, auth: 'Plex' },
+  };
   const images = { poster: { url: 'https://example.org/poster', refresh: 86400 } };
   const save = fields.at(-1).children.at(-1);
   const endpoint = 'https://example.org/forecast';

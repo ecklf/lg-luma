@@ -3113,12 +3113,13 @@ function luaEditor() {
         continue;
       }
       const entries = luaBindings(key, draft[key]);
-      for (const { auth, lan, refresh } of Object.values(entries)) {
-        // Only a host-side credential alias belongs in a public feed binding.
+      for (const { auth, refresh } of Object.values(entries)) {
+        // Only a host-side credential alias belongs in a named feed binding. The owner's
+        // grant decides whether it may reach a LAN address; the TV checks both.
         if (auth !== undefined) {
           const alias = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
-          if (key !== 'feeds' || lan || typeof auth !== 'string' || !alias.test(auth))
-            throw new Error(`ctx.feeds · HTTPS · auth: ${alias.source}`);
+          if (key !== 'feeds' || typeof auth !== 'string' || !alias.test(auth))
+            throw new Error(`ctx.feeds · auth: ${alias.source}`);
         }
         if (
           refresh !== undefined &&
