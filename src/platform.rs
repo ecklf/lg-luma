@@ -626,6 +626,41 @@ fn helper_command(operation: &str, arguments: &[String]) -> Result<String, Strin
     Ok(parts.join(" "))
 }
 
+/// Brings a panel left at 50 Hz by broadcast TV back to 60 Hz. The helper is its own process in
+/// both cases, so it still releases the video plane if Luma quits meanwhile: Luma in place of LG
+/// Home is root and starts it directly, in an app jail Homebrew Channel does.
+pub fn restore_panel_60hz() -> Result<(), String> {
+    use luma_tv_helper::system::{System, Tv, run_bounded};
+    if System::uid(&Tv) == 0 {
+        let executable = install_dir()?.join("luma-helper");
+        let output = run_bounded(
+            &executable.to_string_lossy(),
+            &["panel-60hz".into(), home_id().into()],
+            // Every call in the helper has its own limit; killing it would skip its cleanup.
+            std::time::Duration::from_secs(300),
+            64 * 1024,
+        )?;
+        return if output.success {
+            Ok(())
+        } else {
+            Err(output_excerpt(&String::from_utf8_lossy(&output.stderr)))
+        };
+    }
+    let reply = checked_response(raw_call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        &json!({"command": helper_command("panel-60hz", &[APP_ID.into()])?}),
+    )?)?;
+    let failed = ["returnCode", "exitCode"].iter().any(|key| {
+        reply
+            .get(key)
+            .is_some_and(|code| code != 0 && code != "0" && !code.is_null())
+    });
+    match reply["stderrString"].as_str().map(str::trim) {
+        None | Some("") if !failed => Ok(()),
+        error => Err(output_excerpt(error.unwrap_or_default())),
+    }
+}
+
 /// Quote for the exec service's shell and systemd's ExecStart environment expansion. Shell
 /// quoting alone does not protect `$` variables inside the embedded installer script.
 /// Doubling dollars works on older TV systemd versions without --expand-environment=no.

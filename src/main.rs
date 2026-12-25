@@ -27,6 +27,8 @@ mod keyboard_devices;
 mod luna;
 mod markets;
 mod model;
+#[path = "panel-rate.rs"]
+mod panel_rate;
 mod platform;
 mod preload;
 mod raster;
@@ -1570,6 +1572,11 @@ fn run() -> Result<(), String> {
     };
     // Whether a staged Home's relaunch reached the front; see platform::ForegroundCheck.
     let mut foreground = platform::ForegroundCheck::default();
+    // Without VSync the frame period says nothing about the panel. LUMA_PANEL_60HZ=0 leaves a
+    // 50 Hz panel alone, for comparisons.
+    let mut panel_watch =
+        (webos && vsync && std::env::var("LUMA_PANEL_60HZ").as_deref() != Ok("0"))
+            .then(panel_rate::Watch::default);
     let mut focused = !start_hidden;
     let mut pointer_motion = PointerMotion::default();
     pointer_motion.reset();
@@ -2441,6 +2448,9 @@ fn run() -> Result<(), String> {
                         focused = false;
                         pointer_motion.reset();
                         press = None;
+                        if let Some(watch) = &mut panel_watch {
+                            watch.hidden();
+                        }
                         if matches!(
                             state.overlay,
                             Some(Overlay::SystemKeyboard | Overlay::HardwareKeyboard)
@@ -2455,6 +2465,10 @@ fn run() -> Result<(), String> {
                     }
                     WindowEvent::FocusLost => {
                         pointer_motion.reset();
+                        // An app in front may play video that changes the panel rate.
+                        if let Some(watch) = &mut panel_watch {
+                            watch.hidden();
+                        }
                         if webos {
                             if matches!(
                                 state.overlay,
@@ -2909,7 +2923,12 @@ fn run() -> Result<(), String> {
                 && options
                     .profile_frames
                     .is_some_and(|limit| presented + 1 >= limit));
-        if ((state.dirty || options.profile_frames.is_some()) && visible) || final_frame {
+        // A just-shown Home presents a few frames back to back so the panel period is known
+        // before the first key press.
+        let probing =
+            visible && focused && panel_watch.as_ref().is_some_and(panel_rate::Watch::probing);
+        if ((state.dirty || probing || options.profile_frames.is_some()) && visible) || final_frame
+        {
             let compose_started = Instant::now();
             scene = compose(&mut state, &assets, now);
             let compose_ms = compose_started.elapsed().as_secs_f64() * 1000.;
@@ -2986,6 +3005,13 @@ fn run() -> Result<(), String> {
                 let swap_started = Instant::now();
                 window.gl_swap_window();
                 let swap_ms = swap_started.elapsed().as_secs_f64() * 1000.;
+                if visible
+                    && focused
+                    && let Some(watch) = &mut panel_watch
+                    && watch.presented(Instant::now())
+                {
+                    watch.restore();
+                }
                 if presented == 0 {
                     first_frame_stats = Some(renderer.stats().clone());
                     startup_stage("first frame");
@@ -3076,7 +3102,7 @@ fn run() -> Result<(), String> {
             end_registration();
         }
         // Shadow textures seen in recent frames are prepared between them, never inside one.
-        let idle = visible && !state.animating();
+        let idle = visible && !probing && !state.animating();
         if idle && let Some(key) = renderer.prepare_idle() {
             damage_tracker.refresh_shadows(
                 |draw| renderer.shadow_key(draw) == Some(key),
@@ -3224,7 +3250,10 @@ fn run() -> Result<(), String> {
         // budgets before wall-clock animations can finish.
         let timeout = if !visible {
             250
-        } else if state.animating() || options.profile_frames.is_some() {
+        } else if state.animating()
+            || options.profile_frames.is_some()
+            || (focused && panel_watch.as_ref().is_some_and(panel_rate::Watch::probing))
+        {
             animation_wait(vsync, frame_started.elapsed())
         } else if press.is_some() || options.frames.is_some() || assets.artwork.pending() {
             8
