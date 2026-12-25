@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn curve_changes_invalidate_the_stroke_and_fill() {
+    let chart = |v| Draw::Curve(Rect::new(20., 70., 300., 120.), vec![0., v, 1.], [1.; 4]);
+    let mut tracker = Tracker::default();
+    tracker.push(&[chart(0.4)]);
+    tracker.push(&[chart(0.6)]);
+    let changed = tracker.damage(1).unwrap();
+    assert!(changed.x <= 17. && changed.y <= 67.);
+    assert!(changed.x + changed.w >= 323. && changed.y + changed.h >= 193.);
+    assert!(changed.w < 330.);
+    tracker.push(&[chart(0.6)]);
+    assert_eq!(tracker.damage(1).unwrap().w, 0.);
+}
+
+#[test]
 fn glass_tracks_its_surface_and_wallpaper_changes_invalidate_the_backdrop() {
     let glass = |x| Draw::Glass(Rect::new(x, 200., 400., 100.), 28., [0.1, 0.15, 0.2, 0.96]);
     let mut tracker = Tracker::default();

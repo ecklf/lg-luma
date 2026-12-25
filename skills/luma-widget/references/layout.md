@@ -17,8 +17,11 @@ labels over fitting long sentences. Clamp fractions with
 `math.max(0, math.min(1, value))` after checking the denominator and inputs.
 Normalize a flat series explicitly instead of dividing by zero.
 
-`ui.sparkline(values)` uses the same range and count as `ui.bars`. Charts and
-progress are full lines. Use a horizontal row for up to six text, icon or spacer
+`ui.sparkline(values)` and `ui.curveChart(values, options)` use the same range and
+count as `ui.bars`. Use `ui.curveChart({0.1, 0.8, 0.4, 1}, {color="#60A5FA"})`
+for a smooth line with a shaded area beneath it. Supply 1–32 evenly spaced numbers
+in `[0, 1]`. A single sample draws a point. Use `ui.history` for missing dates or
+interactive inspection. Charts and progress are full lines. Use a horizontal row for up to six text, icon or spacer
 items. Rows cannot contain other rows.
 
 Use `ui.row {equal=true, gap=6, ...}` to center up to 12 single-line labels,
@@ -72,8 +75,11 @@ return ui.card {ui.history {
 ```
 
 `title`, `current` and `unit` are required single-line strings (48, 28 and 12
-characters respectively). Optional `color` tints the bars. `current` stays visible in
-both views, independent of the selected period. Use a separate, current measurement.
+characters respectively). Use `style="bars"` (default) or `style="curve"` for a
+smooth, shaded curve. Optional `color` tints either chart. The curve stops at missing
+readings, shows isolated readings as points and never goes beyond the values of two
+adjacent samples. `current` stays visible in both views, independent of the selected
+period. Use a separate, current measurement.
 
 Optional `price` adds the value of the selected period to its total. `rate` is a
 positive number up to 1,000,000 per unit, in the currency's major units. `currency`
@@ -84,12 +90,13 @@ Supply 1–36 consecutive months, oldest first (year 1970–9999, month 1–12).
 Each `days` array starts on day 1. Use nonnegative finite values up to 1 billion
 in the given unit, **not** normalized bar heights. Use Lua `false` for every
 missing day, never a sparse array. Include every calendar day except that the
-last month can end early. Omitted trailing days are blank. A real zero is a tick,
-a missing day is a dot and incomplete sums are lower bounds (`≥`).
+last month can end early. Omitted trailing days are blank. A real zero is a short
+bar or a point on the baseline. A missing day is a dot and incomplete sums are
+lower bounds (`≥`).
 
 Home starts at the latest month. Press OK on the date to toggle to yearly totals.
 The host groups daily values by calendar month. Arrows page within the supplied
-history. Move Up to inspect bars and press OK on a month to drill down. Back/Down
+history. Move Up to inspect a reading and press OK on a month to drill down. Back/Down
 returns to the date. Browsing changes only in-memory UI state; it cannot dispatch
 an action, run Lua, write `ctx.state` or request another URL. The paired editor
 previews the latest month only. See [solar-history.lua](../examples/solar-history.lua).

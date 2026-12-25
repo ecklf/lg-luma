@@ -1,10 +1,35 @@
 //! Decode only the expected fields. Never recursively deserialize a script's
 //! tables: they can contain cycles and shared subtrees.
 use super::{invalid, label};
-use mlua::{Result, Table};
+use mlua::{Result, Table, Value};
 use serde::Serialize;
 
 pub const ICONS: &[&str] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+
+// Lua's raw length is only a border. Reject outlying keys here; the indexed
+// reads in each parser reject holes. Only a bounded set of keys can pass.
+pub(super) fn keys(table: &Table, len: usize, fields: &[&str]) -> Result<()> {
+    table.for_each::<Value, Value>(|key, _| match key {
+        Value::Integer(i) if (1..=len as mlua::Integer).contains(&i) => Ok(()),
+        Value::String(s) if fields.iter().any(|field| s == *field) => Ok(()),
+        _ => Err(invalid("Unexpected field or array index")),
+    })
+}
+
+pub(super) fn curve(values: Table) -> Result<Vec<f32>> {
+    let len = values.raw_len();
+    if !(1..=32).contains(&len) {
+        return Err(invalid("Expected 1..32 curve samples"));
+    }
+    keys(&values, len, &[])?;
+    (1..=len)
+        .map(|i| match values.raw_get::<Value>(i)? {
+            Value::Integer(n @ 0..=1) => Ok(n as f32),
+            Value::Number(n) if (0.0..=1.0).contains(&n) => Ok(n as f32),
+            _ => Err(invalid("Expected a curve sample from 0 to 1")),
+        })
+        .collect()
+}
 
 pub(super) fn color(options: &Table) -> Result<String> {
     let value = options

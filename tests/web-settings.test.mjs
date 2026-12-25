@@ -243,6 +243,10 @@ function harness(confirm = () => true) {
   const calls = [];
   const context = vm.createContext({
     document: {
+      createElementNS(namespace, tag) {
+        assert.equal(namespace, 'http://www.w3.org/2000/svg');
+        return { ...node(), tagName: tag };
+      },
       createElement(tag) {
         const control = node();
         control.tagName = tag.toUpperCase();
@@ -640,7 +644,14 @@ test('Lua solar history template previews only the latest month, without feeds o
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
   );
-  for (const key of ['settings', 'widgets', 'configure', 'solarConnect', 'luaSolarHint']) {
+  for (const key of [
+    'settings',
+    'widgets',
+    'configure',
+    'solarConnect',
+    'luaSolarHint',
+    'historyNow',
+  ]) {
     context.state.labels[key] = catalog[key].en;
   }
   const manifest = {
@@ -668,7 +679,14 @@ test('Lua solar history template previews only the latest month, without feeds o
         default: 'EUR',
         options: ['EUR', 'USD'],
       },
-      { type: 'color', key: 'barColor', label: 'Bar color', default: '#FFFFFF' },
+      { type: 'color', key: 'barColor', label: 'Chart color', default: '#FFFFFF' },
+      {
+        type: 'select',
+        key: 'chartStyle',
+        label: 'Chart style',
+        default: 'Bars',
+        options: ['Bars', 'Curve'],
+      },
     ],
   };
   const code = await fs.readFile(
@@ -682,7 +700,7 @@ test('Lua solar history template previews only the latest month, without feeds o
     if (body.action === 'examples') return { clock: 'return {}', solarHistory: code };
     if (body.action === 'inspect') return manifest;
     if (body.action === 'save') return { widgets: [] };
-    const { pricePerKwh, currency, barColor } = JSON.parse(body.source.settings);
+    const { pricePerKwh, currency, barColor, chartStyle } = JSON.parse(body.source.settings);
     return {
       manifest,
       rows: [
@@ -693,6 +711,7 @@ test('Lua solar history template previews only the latest month, without feeds o
             current: '482 W',
             unit: 'kWh',
             color: barColor,
+            style: chartStyle === 'Curve' ? 'curve' : 'bars',
             months: [
               { year: 2026, month: 10, days: Array(31).fill(100) },
               { year: 2026, month: 11, days: [1.25, null, 0, 2.5] },
@@ -735,9 +754,15 @@ test('Lua solar history template previews only the latest month, without feeds o
   }
   for (const key of ['lan', 'mirror', 'inventory'])
     assert.equal(luaOption(fields, key).hidden, true);
-  const [sizeField, rateField, currencyField, colorField] = fields.find(
-    (node) => node.className === 'lua-settings',
-  ).children;
+  const controls = fields.find((node) => node.className === 'lua-settings');
+  const [sizeField, rateField, currencyField, colorField, styleField] = controls.children;
+  const style = styleField.querySelector('select');
+  assert.deepEqual(
+    style.children.map((option) => option.textContent),
+    ['Bars', 'Curve'],
+  );
+  assert.equal(style.children[0].selected, true);
+  assert.equal(colorField.textContent, 'Chart color');
   const size = sizeField.querySelector('select');
   size.value = '1';
   size.listeners.change();
@@ -770,18 +795,29 @@ test('Lua solar history template previews only the latest month, without feeds o
     },
   ]);
   const [, history] = fields.at(-2).children[0].children;
-  const [header, chart, footer] = history.children;
+  const [header, plot, footer] = history.children;
+  const [chart, scale, dates] = plot.children;
   const [current, month] = footer.children;
+  assert.equal(header.children[0].textContent, 'Solar · Demo');
   assert.deepEqual(
-    header.children.map((node) => node.textContent),
-    ['Solar · Demo', '≥ 3.75 kWh · ≥ $1.20'],
+    header.children[1].children.map((node) => node.textContent),
+    ['≥ 3.75 kWh', '≥ $1.20'],
   );
   assert.equal(current.textContent, '482 W');
+  assert.equal(current.children[0].textContent, 'Now');
   assert.equal(chart.style.color, '#60a5fa');
   assert.equal(chart.children.length, 30);
+  assert.deepEqual(
+    scale.children.map((node) => node.textContent),
+    ['3', '1.5', '0'],
+  );
+  assert.deepEqual(
+    dates.children.map((node) => node.textContent),
+    ['1', '5', '10', '15', '20', '25', '30'],
+  );
   const [half, missing, zero, peak, ...future] = chart.children;
-  assert.equal(half.style.height, '50%');
-  assert.equal(peak.style.height, '100%');
+  assert.equal(half.style.height, `${(1.25 / 3) * 100}%`);
+  assert.equal(peak.style.height, `${(2.5 / 3) * 100}%`);
   assert.equal(missing.className, 'lua-history-missing');
   assert.equal(zero.className, 'lua-history-zero');
   assert.ok(future.every((bar) => !bar.className && !bar.style.height));
@@ -793,8 +829,28 @@ test('Lua solar history template previews only the latest month, without feeds o
     assert.equal(node.tagName, 'SPAN');
     assert.equal(node.listeners.click, undefined);
   }
+  // Preview rebuilds the settings controls from the manifest. Switch style without losing them.
+  const chartStyle = controls.children[4].querySelector('select');
+  chartStyle.value = '"Curve"';
+  chartStyle.listeners.change();
+  await fields.at(-1).children[0].listeners.click();
+  const curveSource = {
+    ...requests[2].source,
+    settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa","chartStyle":"Curve"}',
+  };
+  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample: '' });
+  assert.equal(controls.children[4].querySelector('select').children[1].selected, true);
+  assert.equal(luaOption(fields, 'lan').hidden, true);
+  const curveHistory = fields.at(-2).children[0].children[1];
+  const [curve] = curveHistory.children[1].children;
+  assert.equal(curve.className, 'lua-curve');
+  assert.equal(curve.style.color, chart.style.color);
+  assert.deepEqual(
+    curveHistory.children[0].children[1].children.map((node) => node.textContent),
+    ['≥ 3.75 kWh', '≥ $1.20'],
+  );
   await fields.at(-1).children.at(-1).listeners.click();
-  assert.deepEqual(requests.at(-1), { action: 'save', source: requests[2].source, previous: null });
+  assert.deepEqual(requests.at(-1), { action: 'save', source: curveSource, previous: null });
 });
 
 test('Pasting a SOLARMAN provider cannot submit stale preview data while inspection is pending', async () => {
@@ -839,28 +895,102 @@ test('Lua history totals distinguish no readings from zero and respect calendar 
   const { context } = luaHarness();
   const preview = (year, month, days, price) => {
     const history = { title: 'Energy', unit: 'kWh', months: [{ year, month, days }], price };
-    const [header, chart] = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1]
+    const [header, plot] = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1]
       .children;
-    return [header.children[1], chart];
+    return [header.children[1].children.map((node) => node.textContent), ...plot.children];
   };
-  const [zero, leap] = preview(2024, 2, [0]);
-  assert.equal(zero.textContent, '0.00 kWh');
+  const [zero, leap, scale] = preview(2024, 2, [0]);
+  assert.deepEqual(zero, ['0.00 kWh']);
   assert.equal(leap.children.length, 29);
+  assert.deepEqual(
+    scale.children.map((node) => node.textContent),
+    ['1', '0.5', '0'],
+  );
   const [missing, february] = preview(2026, 2, [null, null]);
-  assert.equal(missing.textContent, '— kWh');
+  assert.deepEqual(missing, ['— kWh']);
   assert.equal(february.children.length, 28);
   const [full, december] = preview(2026, 12, Array(32).fill(1));
-  assert.equal(full.textContent, '31.00 kWh');
+  assert.deepEqual(full, ['31.00 kWh']);
   assert.equal(december.children.length, 31);
   const price = { rate: 0.28, currency: 'EUR' };
-  assert.equal(preview(2026, 8, [25.2, 25.2], price)[0].textContent, '50.40 kWh · €14.11');
-  assert.equal(preview(2026, 8, [0], price)[0].textContent, '0.00 kWh · €0.00');
-  assert.equal(preview(2026, 8, [null], price)[0].textContent, '— kWh');
-  assert.equal(preview(2026, 8, [null, 2.83], price)[0].textContent, '≥ 2.83 kWh · ≥ €0.79');
-  assert.equal(
-    preview(2026, 8, [10], { rate: 0.35, currency: 'GBP' })[0].textContent,
-    '10.00 kWh · £3.50',
-  );
+  assert.deepEqual(preview(2026, 8, [25.2, 25.2], price)[0], ['50.40 kWh', '€14.11']);
+  assert.deepEqual(preview(2026, 8, [0], price)[0], ['0.00 kWh', '€0.00']);
+  assert.deepEqual(preview(2026, 8, [null], price)[0], ['— kWh']);
+  assert.deepEqual(preview(2026, 8, [null, 2.83], price)[0], ['≥ 2.83 kWh', '≥ €0.79']);
+  assert.deepEqual(preview(2026, 8, [10], { rate: 0.35, currency: 'GBP' })[0], [
+    '10.00 kWh',
+    '£3.50',
+  ]);
+});
+
+test('History curves center dates, split at gaps, and leave future days blank', () => {
+  const { context } = luaHarness();
+  const preview = (days) => {
+    const history = { style: 'curve', unit: 'kWh', months: [{ year: 2024, month: 2, days }] };
+    const plot = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1].children[1];
+    return plot.children[0].children[0].children;
+  };
+  const [lines, gap1, gap2, zero, ...future] = preview([0.001, 0.002, null, 0, 0.004, null, 0]);
+  assert.equal(lines.attributes.viewBox, '0 0 29 100');
+  const [, fill1, line1, fill2, line2] = lines.children;
+  // Peak is below 0.02. Both runs use the same ceiling and stop at the last real day.
+  assert.match(line1.attributes.d, /^M 0\.5 95 C .* 1\.5 90$/);
+  assert.match(line2.attributes.d, /^M 3\.5 100 C .* 4\.5 80$/);
+  assert.equal(fill1.attributes.d, `${line1.attributes.d} V 100 H 0.5 Z`);
+  assert.equal(fill2.attributes.d, `${line2.attributes.d} V 100 H 3.5 Z`);
+  assert.equal(lines.children.length, 5);
+  for (const dot of [gap1, gap2]) {
+    assert.equal(dot.attributes.class, 'lua-history-missing');
+    assert.equal(dot.attributes.cy, '100%');
+  }
+  assert.equal(zero.attributes.class, 'lua-curve-end');
+  assert.equal(zero.attributes.cx, `${(6.5 / 29) * 100}%`);
+  assert.equal(zero.attributes.cy, '100%');
+  assert.equal(future.length, 0);
+  const [isolated, point, missing, marker] = preview([0.5, null, 1]);
+  assert.equal(isolated.children.length, 1); // Gradient only; no connecting path.
+  assert.equal(point.attributes.class, 'lua-curve-point');
+  assert.equal(point.attributes.cy, '50%');
+  assert.equal(missing.attributes.class, 'lua-history-missing');
+  assert.equal(marker.attributes.cy, '0%');
+  assert.equal(preview([null])[1].attributes.class, 'lua-history-missing');
+});
+
+test('Lua curve charts use independent tinted gradients and smooth monotone tangents', () => {
+  const { context } = luaHarness();
+  const [, first, second, singleton] = context.luaPreview({
+    manifest: {},
+    rows: [
+      { curve: [0, 0.18, 0.54, 0.3], color: 'success' },
+      { curve: [0.5, 0.5, 0], color: '#FFBD49' },
+      { curve: [0], color: 'white' },
+    ],
+  }).children;
+  assert.equal(first.className, 'lua-curve lua-success');
+  assert.equal(first.attributes.role, 'img');
+  assert.equal(second.style.color, '#FFBD49');
+  const [plot, end] = first.children[0].children;
+  const [gradient, area, line] = plot.children;
+  assert.equal(gradient.tagName, 'linearGradient');
+  assert.equal(gradient.children[0].attributes['stop-color'], 'currentColor');
+  assert.equal(area.attributes.fill, `url(#${gradient.attributes.id})`);
+  assert.equal(line.attributes.stroke, 'currentColor');
+  assert.equal(end.attributes.cx, '100%');
+  assert.equal(end.attributes.cy, '70%');
+  const [other, , flat] = second.children[0].children[0].children;
+  assert.notEqual(other.attributes.id, gradient.attributes.id);
+  // The first two secants (-18, -36) have harmonic mean -24. The peak has tangent 0.
+  const ordinates = (path) =>
+    path.attributes.d
+      .split(' ')
+      .filter((n) => n !== 'M' && n !== 'C')
+      .map(Number)
+      .filter((_, i) => i % 2);
+  assert.deepEqual(ordinates(line), [100, 94, 90, 82, 74, 46, 46, 46, 62, 70]);
+  assert.deepEqual(ordinates(flat).slice(0, 5), [50, 50, 50, 50, 50]);
+  const [, dot] = singleton.children[0].children;
+  assert.equal(dot.attributes.cx, '50%');
+  assert.equal(dot.attributes.cy, '100%');
 });
 
 test('Lua preview shows inert item text and action names without saving the sample', async () => {

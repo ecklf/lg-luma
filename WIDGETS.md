@@ -195,19 +195,21 @@ solar-history.lua** and **Save**. No feed is needed. Choose 3×2 (default), 2×2
   currency, not cents. The default `{"pricePerKwh":0.28,"currency":"EUR"}` means
   28 euro cents per kWh. Enter `0` to hide the monetary value. If you installed an older
   copy, open it in the paired editor, import the updated script and save it to get the controls.
-- Choose **Bar color** in the paired editor or enter six hex digits on the TV
-  (for example, `60A5FA` for blue). The default is white (`#FFFFFF`). When you
-  inspect a bar, the other bars dim and the selected column is highlighted.
+- Set **Chart style** to **Bars** (default) or **Curve** on the TV or in the paired
+  editor. **Chart color** defaults to white (`#FFFFFF`). Pick a color in the editor
+  or enter six hex digits on the TV, e.g. `60A5FA` for blue. The settings keys are
+  `chartStyle` and `barColor` for both styles.
 - Focus **‹**, the date or **›** with Left/Right, then press OK. The arrows step one
-  month or year. The date switches between daily and monthly bars. The top right shows
-  the selected period's production and its estimated value (e.g. `50.40 kWh · €14.11`).
+  month or year. The date switches between daily and monthly readings. The top right shows
+  the selected period's production and its estimated value (e.g. `50.40 kWh | €14.11`).
   The same flat rate applies to all production, including past periods. This isn't a
   calculation of actual bill savings or export payments. Changing currency does not
   convert the price.
 - Press **Up** from the controls, then Left/Right to inspect a day or month. In year
   view press **OK** on a month to open it. **Down** or **Back** returns to the date.
-  A pointer can hover over bars and click months or controls directly.
-- A dot means missing, a short colored tick means zero and empty future days have
+  A pointer can hover over dates and click months or controls directly.
+- A missing reading breaks the curve and shows a baseline dot in either style.
+  A measured zero reaches the baseline or shows a short bar. Future days have
   no target. `≥` marks a partial sum. See the [Lua example](skills/luma-widget/examples/solar-history.lua),
   [test fixture](skills/luma-widget/examples/solar-history.json) and
   [chart contract](skills/luma-widget/references/layout.md#calendar-history).
@@ -426,6 +428,9 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.grid {columns=2, ui.text("Left"), ui.badge("LIVE")}` for equal-width cells
 - `ui.stack {ui.image("poster"), ui.badge("NEW")}` to layer content in order
 - `ui.divider({color="#FFFFFF40"})` and `ui.lineChart({0, 0.4, 1})`
+- `ui.curveChart({0, 0.8, 0.4, 1}, {color="#60A5FA"})` for a smooth, shaded
+  curve with 1–32 evenly spaced fractions. For interactive daily and monthly
+  charts with gaps, use [`ui.history {style="curve", ...}`](skills/luma-widget/references/layout.md#calendar-history).
 
 Use the **ui.image · JSON · GET** field for up to two owner-selected image
 URLs, e.g. `{"poster":{"url":"https://example.org/poster.jpg"}}`.

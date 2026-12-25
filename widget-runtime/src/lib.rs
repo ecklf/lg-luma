@@ -7,7 +7,7 @@ mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
 pub use feed::{Action, Method, fetch, validate_url};
-pub use history::{History, HistoryMonth, HistoryPrice};
+pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
 pub use layout::{Band, ICONS, Row, Span};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
@@ -129,6 +129,7 @@ pub enum Series {
     Progress(f32),
     Bars(Vec<f32>),
     Sparkline(Vec<f32>),
+    Curve(Vec<f32>),
 }
 
 struct Program {
@@ -473,13 +474,15 @@ fn parse_lines(
                     items,
                 }
             }
-            kind @ ("progress" | "bars" | "sparkline") => {
+            kind @ ("progress" | "bars" | "sparkline" | "curve") => {
                 let color = match row.raw_get::<Option<Table>>(3)? {
                     Some(options) => layout::color(&options)?,
                     None => "white".into(),
                 };
                 let series = if kind == "progress" {
                     Series::Progress(fraction(row.raw_get(2)?)?)
+                } else if kind == "curve" {
+                    Series::Curve(layout::curve(row.raw_get(2)?)?)
                 } else {
                     let values: Table = row.raw_get(2)?;
                     if !(1..=32).contains(&values.raw_len()) {

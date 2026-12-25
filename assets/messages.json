@@ -219,6 +219,28 @@
     "tr": "Önizlemede simüle edilmiş veriler kullanılır. Anlık değerler için yalnızca TV’de oturum açın: {path}. Bu düzenleyiciye asla hesap bilgilerinizi girmeyin.",
     "he": "בתצוגה המקדימה מוצגים נתונים מדומים. לצפייה בנתונים בזמן אמת יש להיכנס לחשבון רק בטלוויזיה: {path}. אין להזין פרטי חשבון בעורך הזה."
   },
+  "historyNow": {
+    "en": "Now",
+    "de": "Jetzt",
+    "es": "Ahora",
+    "zh": "现在",
+    "zh-tw": "現在",
+    "pt": "Agora",
+    "it": "Ora",
+    "ru": "Сейчас",
+    "uk": "Зараз",
+    "pl": "Teraz",
+    "fr": "Maintenant",
+    "vi": "Hiện tại",
+    "nl": "Nu",
+    "sv": "Nu",
+    "cs": "Nyní",
+    "ca": "Ara",
+    "hu": "Most",
+    "bg": "Сега",
+    "tr": "Şimdi",
+    "he": "עכשיו"
+  },
   "solarConnect": {
     "en": "Connect SOLARMAN",
     "de": "SOLARMAN verbinden",

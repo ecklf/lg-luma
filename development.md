@@ -333,9 +333,10 @@ maintainer ownership and hardware verification.
 Run `pnpm dev:solar` after `pnpm assets` for an interactive native preview with
 isolated preferences. `--width=2`, `--width=3` (default) and `--width=4` select the
 footprint. `pnpm dev:solar --capture` uses a fixed date and saves the month, year
-and bar inspection views in `.build/solar-*.png`. These are not hardware captures.
+and inspection views in `.build/solar-*.png`. Add `--curve` to preview the smooth
+curve instead of bars and save to `.build/solar-curve-*.png`. These are not hardware captures.
 The preview reads the script's manifest through the widget runtime's `inspect` example,
-so its price, currency and bar color controls use the same defaults and validation as a paired install.
+so its price, currency, style and color controls match a paired install.
 The optional unit price is applied once to each unrounded period total, not to individual
 bars. It does not affect wattage or the chart scale.
 
@@ -356,7 +357,7 @@ Polling runs on visible Home every five minutes when subscribed. Each poll reque
 and the latest 30 days of [history](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
 (`timeType=2`), plus at most two older pages until backfill completes. The worker
 projects these into `asOf`, `realTime` and `history`, not a single API response.
-Yearly bars aggregate the same daily series. The client has a fixed HTTPS host,
+Both yearly chart styles aggregate the same daily series. The client has a fixed HTTPS host,
 no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
 builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
 calendar boundaries, partial days and TV keyboard behavior still need verification
@@ -364,8 +365,10 @@ with a real authorized plant.
 
 `widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
 keeps a calendar cursor per installed card, separate from the Lua VM and persisted
-preferences. `src/view/widget_layout/history.rs` draws bars and fixed hit regions.
-The companion shows a static preview. On hardware, verify focus and hit positions for
+preferences. `src/view/widget_layout/history.rs` shares the same scale and fixed hit
+regions between bars and curves. Missing dates split the plot into separate runs.
+`src/renderer/curve.rs` draws each run and standalone `ui.curveChart` series as
+bounded cubic segments with a shaded fill. The companion shows a static preview. On hardware, verify focus and hit positions for
 both remote and pointer, including Up/Back and opening a month in year view.
 
 ### Market price widgets

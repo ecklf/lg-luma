@@ -12,7 +12,9 @@ const code = await readFile(
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const width = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8) ?? 3);
 if (![2, 3, 4].includes(width)) throw new Error('Use --width=2, --width=3 or --width=4.');
-const source = { code, size: [width, 2], settings: '{}' };
+const curve = process.argv.includes('--curve');
+const settings = JSON.stringify(curve ? { chartStyle: 'Curve' } : {});
+const source = { code, size: [width, 2], settings };
 // Keep the persisted settings schema identical to an installation via /api/lua.
 const manifest = JSON.parse(
   execFileSync(
@@ -81,7 +83,7 @@ try {
         '--script',
         `home,wait,wait,wait,wait,wait${actions}`,
         '--screenshot',
-        path.join(scratch, `solar-${name}-${width}.png`),
+        path.join(scratch, `solar-${curve ? 'curve-' : ''}${name}-${width}.png`),
       );
     }
   } else {

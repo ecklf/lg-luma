@@ -2,7 +2,7 @@ local function row(items) return {"row", items} end
 local function normalize(line)
     local kind = line[1]
     if type(kind) == "table" then return {"column", line} end
-    if (line[3] and kind ~= "sparkline" and kind ~= "progress" and kind ~= "bars" and kind ~= "item")
+    if (line[3] and kind ~= "sparkline" and kind ~= "curve" and kind ~= "progress" and kind ~= "bars" and kind ~= "item")
         or kind == "icon" or kind == "weather" or kind == "spacer"
         or kind == "badge" or kind == "image" then return row {line} end
     return line
@@ -28,6 +28,7 @@ return {
     history = function(options) return {"history", options} end,
     image = function(name, options) return {"image", name, options} end,
     lineChart = function(values, options) return {"sparkline", values, options} end,
+    curveChart = function(values, options) return {"curve", values, options} end,
     spacer = function(width) return {"spacer", width} end,
     icon = function(name, options) return {"icon", name, options} end,
     weatherIcon = function(name, options) return {"weather", name, options} end,
