@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Line, Source};
+use luma_widget_runtime::{HistoryStyle, Kind, Line, Source};
 use serde_json::{Value, json};
 
 fn demo() -> Source {
@@ -84,6 +84,34 @@ fn solar_accepts_only_native_bindings_and_distinguishes_live_data_from_samples()
         binding["code"] = json!(source.code);
         let script: Source = serde_json::from_value(binding).unwrap();
         assert!(script.inspect().is_err());
+    }
+}
+
+#[test]
+fn solar_chart_style_defaults_to_bars_and_can_switch_to_curve() {
+    let mut source = demo();
+    let manifest = source.inspect().unwrap();
+    let field = &manifest.settings[3];
+    assert_eq!(field.key, "chartStyle");
+    assert_eq!(field.kind, Kind::Select);
+    assert_eq!(field.options, ["Bars", "Curve"]);
+    assert_eq!(field.default, "Bars");
+    let now = json!({"year":2026,"month":12,"day":31});
+    for (settings, expected) in [
+        (json!({}), HistoryStyle::Bars),
+        (json!({"chartStyle":"Curve"}), HistoryStyle::Curve),
+        (json!({"chartStyle":"Bars"}), HistoryStyle::Bars),
+    ] {
+        source.settings = settings.to_string();
+        let (_, rows) = source.run(&now, &Value::Null).unwrap();
+        let [Line::History(history)] = &rows[..] else {
+            panic!()
+        };
+        assert_eq!(history.style, expected);
+    }
+    for invalid in [json!("curve"), json!("Line"), json!(false)] {
+        source.settings = json!({"chartStyle":invalid}).to_string();
+        assert!(source.inspect().is_err());
     }
 }
 

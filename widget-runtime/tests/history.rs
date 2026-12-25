@@ -1,4 +1,4 @@
-use luma_widget_runtime::{History, HistoryMonth, Line, Size, Source};
+use luma_widget_runtime::{History, HistoryMonth, HistoryStyle, Line, Size, Source};
 use serde_json::{Value, json};
 
 const WIDGET: &str = r##"
@@ -41,6 +41,7 @@ fn history_is_a_single_typed_line_with_explicit_missing_days() {
         current: "482 W".into(),
         unit: "kWh".into(),
         color: "#FFBD49".into(),
+        style: HistoryStyle::Bars,
         price: None,
         months: vec![HistoryMonth {
             year: 2026,
@@ -58,6 +59,36 @@ fn history_is_a_single_typed_line_with_explicit_missing_days() {
                 "months":[{"year":2026,"month":12,"days":[1.2,null,0.0,3.1]}]
             }})
         );
+    }
+}
+
+#[test]
+fn history_style_accepts_only_lowercase_names_and_omits_bars_from_json() {
+    for (style, expected) in [("bars", HistoryStyle::Bars), ("curve", HistoryStyle::Curve)] {
+        let lines = render(&format!("options.style='{style}'")).unwrap();
+        let [Line::History(history)] = &lines[..] else {
+            panic!()
+        };
+        assert_eq!(history.style, expected);
+        let encoded = serde_json::to_value(history).unwrap();
+        if expected == HistoryStyle::Bars {
+            assert!(encoded.get("style").is_none());
+        } else {
+            assert_eq!(encoded["style"], "curve");
+        }
+    }
+    for bad in [
+        "'Bars'",
+        "'Curve'",
+        "'line'",
+        "''",
+        "'curve '",
+        "false",
+        "1",
+        "{}",
+        "string.char(255)",
+    ] {
+        assert!(render(&format!("options.style={bad}")).is_err(), "{bad}");
     }
 }
 

@@ -333,7 +333,7 @@ fn pairs_once_and_then_changes_settings() {
         let solar = serde_json::json!({
             "action":"preview", "source":{
                 "code":examples["solarHistory"],
-                "settings":r##"{"pricePerKwh":0.35,"currency":"GBP","barColor":"#60a5fa"}"##
+                "settings":r##"{"pricePerKwh":0.35,"currency":"GBP","barColor":"#60a5fa","chartStyle":"Curve"}"##
             }, "sample":""
         });
         let (status, _, reply) = post("/api/lua", &cookie, &solar.to_string());
@@ -346,6 +346,8 @@ fn pairs_once_and_then_changes_settings() {
         assert_eq!(preview["manifest"]["settings"][1]["default"], "EUR");
         assert_eq!(preview["manifest"]["settings"][2]["type"], "color");
         assert_eq!(preview["manifest"]["settings"][2]["default"], "#FFFFFF");
+        assert_eq!(preview["manifest"]["settings"][3]["default"], "Bars");
+        assert_eq!(preview["rows"][0]["history"]["style"], "curve");
         assert_eq!(preview["rows"][0]["history"]["color"], "#60a5fa");
         assert_eq!(
             preview["rows"][0]["history"]["price"],

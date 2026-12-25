@@ -1,7 +1,24 @@
-use super::{invalid, label, layout};
+use super::{
+    invalid, label,
+    layout::{self, keys},
+};
 use mlua::{Result, Table, Value};
 use serde::Serialize;
 use time::Month;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryStyle {
+    #[default]
+    Bars,
+    Curve,
+}
+
+impl HistoryStyle {
+    fn is_bars(&self) -> bool {
+        *self == Self::Bars
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct History {
@@ -9,6 +26,8 @@ pub struct History {
     pub current: String,
     pub unit: String,
     pub color: String,
+    #[serde(skip_serializing_if = "HistoryStyle::is_bars")]
+    pub style: HistoryStyle,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<HistoryPrice>,
     pub months: Vec<HistoryMonth>,
@@ -43,16 +62,6 @@ pub struct HistoryMonth {
     pub year: i32,
     pub month: u8,
     pub days: Vec<Option<f64>>,
-}
-
-// Lua's raw length is only a border. Reject outlying keys here; the indexed
-// reads below reject holes. Only the bounded set of allowed keys can pass.
-fn keys(table: &Table, len: usize, fields: &[&str]) -> Result<()> {
-    table.for_each::<Value, Value>(|key, _| match key {
-        Value::Integer(i) if (1..=len as mlua::Integer).contains(&i) => Ok(()),
-        Value::String(s) if fields.iter().any(|field| s == *field) => Ok(()),
-        _ => Err(invalid("Unexpected history field or array index")),
-    })
 }
 
 fn text(table: &Table, key: &str, limit: usize) -> Result<String> {
@@ -121,8 +130,16 @@ impl History {
         keys(
             &options,
             0,
-            &["title", "current", "unit", "color", "price", "months"],
+            &[
+                "title", "current", "unit", "color", "style", "price", "months",
+            ],
         )?;
+        let style = match options.raw_get::<Value>("style")? {
+            Value::Nil => HistoryStyle::Bars,
+            Value::String(s) if s == "bars" => HistoryStyle::Bars,
+            Value::String(s) if s == "curve" => HistoryStyle::Curve,
+            _ => return Err(invalid("Expected history style 'bars' or 'curve'")),
+        };
         let title = text(&options, "title", 48)?;
         let current = text(&options, "current", 28)?;
         let unit = text(&options, "unit", 12)?;
@@ -158,6 +175,7 @@ impl History {
             current,
             unit,
             color,
+            style,
             price,
             months,
         })

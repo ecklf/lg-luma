@@ -80,6 +80,9 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
             } else {
                 let interactive = rows.iter().any(|line| matches!(line, Line::Item(_)));
                 let chart = matches!(rows, [Line::History(_)]);
+                if chart {
+                    out.shadow(cell, 31., 20., 6., 0.2);
+                }
                 // History replaces its current reading with the error status so the
                 // chart controls never move when the feed becomes unavailable.
                 let has_status =
@@ -694,6 +697,25 @@ fn paint_lines(
             Line::Chart { series, color } => {
                 let color = widget_color(color, 1.);
                 match series {
+                    Series::Curve(values) => {
+                        let plot = slot.inset(6.);
+                        if plot.w > 0.
+                            && plot.h > 0.
+                            && let Some(value) = values.last()
+                        {
+                            let x = if values.len() == 1 {
+                                plot.center().0
+                            } else {
+                                out.draw.push(Draw::Curve(plot, values.clone(), color));
+                                plot.x + plot.w
+                            };
+                            let y = plot.y + (1. - value) * plot.h;
+                            let mut halo = color;
+                            halo[3] *= 0.22;
+                            out.shape(Rect::new(x - 6., y - 6., 12., 12.), 6., halo);
+                            out.shape(Rect::new(x - 3., y - 3., 6., 6.), 3., color);
+                        }
+                    }
                     Series::Sparkline(values) => {
                         let step = (cell.w - 4.) / (values.len().saturating_sub(1).max(1) as f32);
                         for (i, &v) in values.iter().enumerate() {

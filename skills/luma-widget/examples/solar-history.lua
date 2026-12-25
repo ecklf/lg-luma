@@ -38,7 +38,8 @@ return {
         {key="currency", type="select", label="Currency", default="EUR",
             options={"EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY", "CNY",
                 "BRL", "PLN", "CZK", "SEK", "HUF", "TRY", "ILS", "UAH"}},
-        {key="barColor", type="color", label="Bar color", default="#FFFFFF"}
+        {key="barColor", type="color", label="Chart color", default="#FFFFFF"},
+        {key="chartStyle", type="select", label="Chart style", default="Bars", options={"Bars", "Curve"}}
     },
     render = function(ctx)
         local data = ctx.data
@@ -76,6 +77,7 @@ return {
         local rate = ctx.settings.pricePerKwh
         return ui.card {ui.history {
             title=title, current=current, unit="kWh", color=ctx.settings.barColor, months=months,
+            style=string.lower(ctx.settings.chartStyle),
             price=rate > 0 and {rate=rate, currency=ctx.settings.currency} or nil
         }}
     end

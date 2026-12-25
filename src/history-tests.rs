@@ -67,7 +67,7 @@ fn history_footer_remote_and_plot_navigation_preserve_home_routes() {
         let mut state = demo(width, 8, 23);
         let dock = state.focus.clone();
         assert!(shows(&state, "August 2026"));
-        assert!(shows(&state, "50.40 kWh · €14.11"));
+        assert!(shows(&state, "50.40 kWh") && shows(&state, "€14.11"));
         assert!(state.has_control(&target(Bar(23))));
         assert!(!state.has_control(&target(Bar(24))));
         state.navigate(Direction::Up);
@@ -79,7 +79,7 @@ fn history_footer_remote_and_plot_navigation_preserve_home_routes() {
         assert_eq!(state.focus, target(Period));
         state.activate();
         assert!(state.history_page(0).unwrap().yearly);
-        assert!(shows(&state, "397.46 kWh · €111.29"));
+        assert!(shows(&state, "397.46 kWh") && shows(&state, "€111.29"));
         assert_eq!(state.history_page(0).unwrap().range(), 1..=8);
         state.navigate(Direction::Up);
         assert_eq!(state.focus, target(Bar(7)));
@@ -157,7 +157,7 @@ fn solar_color_uses_the_tv_keyboard_and_tints_only_the_bars() {
     state.focus = Target::WidgetCell(6);
     state.activate();
     state.activate();
-    assert!(shows(&state, "Bar color") && shows(&state, "#FFFFFF"));
+    assert!(shows(&state, "Chart color") && shows(&state, "#FFFFFF"));
     for _ in 0..3 {
         state.navigate(Direction::Down);
     }
@@ -176,10 +176,146 @@ fn solar_color_uses_the_tv_keyboard_and_tints_only_the_bars() {
         let colored = rendered
             .draw
             .iter()
-            .filter(|draw| matches!(draw, Draw::Shape(_, _, _, color) if *color == blue))
+            .filter(|draw| matches!(draw, Draw::RoundedGradient(_, _, color, _) if *color == blue))
             .count();
         assert_eq!(colored, count); // Bars only, no marker beside the title.
         tap(&mut state, Period);
+    }
+}
+
+#[test]
+fn solar_curve_preserves_controls_totals_and_missing_dates() {
+    let mut state = demo(3, 8, 23);
+    let rect = scene(&state).require_control(&target(Period)).rect;
+    state.open(2);
+    state.section = crate::state::WIDGETS_SECTION;
+    state.focus = Target::WidgetCell(6);
+    state.activate();
+    state.activate();
+    for _ in 0..4 {
+        state.navigate(Direction::Down);
+    }
+    assert_eq!(state.focus, Target::LuaField(0, 3));
+    assert!(shows(&state, "Chart style") && shows(&state, "Bars"));
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert_eq!(
+        state.preferences.lua_widgets[&0].values()["chartStyle"],
+        "Curve"
+    );
+    refresh_demo(&mut state);
+    let rendered = scene(&state);
+    assert_eq!(
+        rendered.require_control(&target(Period)).rect.center(),
+        rect.center()
+    );
+    assert!(shows(&state, "50.40 kWh") && shows(&state, "€14.11"));
+    assert!(
+        rendered
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Curve(_, v, _) if v.len() == 23))
+    );
+    assert!(!state.has_control(&target(Bar(24))));
+    tap(&mut state, Period);
+    assert!(shows(&state, "397.46 kWh") && shows(&state, "€111.29"));
+    assert!(
+        scene(&state)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Curve(_, v, _) if v.len()==8))
+    );
+    tap(&mut state, Bar(7));
+    assert!(shows(&state, "July 2026"));
+    let data: serde_json::Value = serde_json::from_str(include_str!(
+        "../skills/luma-widget/examples/solar-history.json"
+    ))
+    .unwrap();
+    let (_, rows) = state.preferences.lua_widgets[&0]
+        .source
+        .run(&serde_json::Value::Null, &data)
+        .unwrap();
+    let card = state.lua_cards.get_mut(&0).unwrap();
+    card.rows = rows;
+    card.history = Default::default();
+    let rendered = scene(&state);
+    let curves: Vec<_> = rendered
+        .draw
+        .iter()
+        .filter_map(|draw| match draw {
+            Draw::Curve(r, v, _) => Some((*r, v.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(curves.len(), 2); // Days 1–2, gap on 3–4, then 5–6.
+    assert_eq!(curves[0].1, [0.71, 0.]);
+    assert_eq!(curves[1].1, [0.545, 0.16]);
+    assert!(curves[0].0.x + curves[0].0.w < curves[1].0.x);
+    assert!(!state.has_control(&target(Bar(7))));
+    tap(&mut state, Bar(3));
+    assert!(shows(&state, "Dec 3   — kWh"));
+    tap(&mut state, Bar(2));
+    assert!(shows(&state, "Dec 2   0.00 kWh"));
+    assert!(shows(&state, "≥ €0.79"));
+    state.preferences.language = crate::i18n::Language::He;
+    assert!(
+        scene(&state)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw,Draw::Curve(_, v,_) if v==&[0.,0.71]))
+    );
+}
+
+#[test]
+fn standalone_curves_share_the_renderer_without_calendar_navigation() {
+    let mut state = demo(2, 8, 23);
+    let source = Source {
+        code: r##"return {name='Power',size={2,2},render=function()
+            return ui.card {ui.curveChart({0,0.5,1},{color='#60A5FA'}),ui.curveChart({0.25})}
+        end}"##
+            .into(),
+        ..Default::default()
+    };
+    let (manifest, rows) = source
+        .run(&serde_json::Value::Null, &serde_json::Value::Null)
+        .unwrap();
+    let installed = state.preferences.lua_widgets.get_mut(&0).unwrap();
+    installed.source = source;
+    installed.manifest = manifest;
+    state.lua_cards.get_mut(&0).unwrap().rows = rows;
+    let rendered = scene(&state);
+    let mut curves = rendered.draw.iter().filter_map(|d| match d {
+        Draw::Curve(r, v, color) => Some((r, v, color)),
+        _ => None,
+    });
+    let (rect, values, color) = curves.next().unwrap();
+    assert!(curves.next().is_none());
+    assert_eq!(values, &[0., 0.5, 1.]);
+    assert_eq!(*color, view::c(0x60a5fa, 1.));
+    assert!(rendered.draw.iter().any(|d| matches!(d, Draw::Shape(dot, 3., _, _) if dot.center().0 == rect.center().0 && dot.y > rect.y + rect.h)));
+    assert!(!state.has_control(&target(Period)));
+}
+
+#[test]
+fn history_price_is_aligned_to_the_energy_with_a_compact_gap() {
+    for width in 2..=4 {
+        let mut state = demo(width, 8, 23);
+        for (energy, price) in [("50.40 kWh", "€14.11"), ("397.46 kWh", "€111.29")] {
+            let rendered = scene(&state);
+            let find = |label: &str| {
+                rendered
+                    .draw
+                    .iter()
+                    .find_map(|draw| match draw {
+                        Draw::Text(s, rect, ..) if s == label => Some(*rect),
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let (sum, amount) = (find(energy), find(price));
+            let gap = amount.x - sum.x - sum.w;
+            assert!((20.0..=22.0).contains(&gap), "{gap}");
+            tap(&mut state, Period);
+        }
     }
 }
 
@@ -193,7 +329,7 @@ fn solar_sign_in_stays_on_the_tv_and_drops_unsubmitted_drafts() {
     state.focus = Target::WidgetCell(6);
     state.activate();
     state.activate();
-    for _ in 0..4 {
+    for _ in 0..5 {
         state.navigate(Direction::Down);
     }
     assert_eq!(state.focus, Target::SolarAccount(0));
@@ -323,7 +459,7 @@ fn solar_price_and_currency_can_be_edited_on_the_tv() {
     );
     assert_eq!(widget.manifest, widget.source.inspect().unwrap());
     refresh_demo(&mut state);
-    assert!(shows(&state, "50.40 kWh · $17.64"));
+    assert!(shows(&state, "50.40 kWh") && shows(&state, "$17.64"));
     assert!(crate::widgets::configure(
         &mut state.preferences,
         0,
@@ -357,7 +493,7 @@ fn monthly_and_annual_totals_exclude_gaps_but_keep_reported_zeroes() {
         .run(&serde_json::Value::Null, &sample)
         .unwrap();
     state.lua_cards.get_mut(&0).unwrap().rows = rows;
-    assert!(shows(&state, "≥ 2.83 kWh · ≥ €0.79"));
+    assert!(shows(&state, "≥ 2.83 kWh") && shows(&state, "≥ €0.79"));
     tap(&mut state, Bar(2));
     assert!(shows(&state, "Dec 2   0.00 kWh"));
     tap(&mut state, Bar(3));

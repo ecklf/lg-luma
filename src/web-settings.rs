@@ -589,6 +589,7 @@ const LABELS: &[(&str, &str)] = &[
     ("luaHint", "luaHint"),
     ("luaMirrorHint", "luaMirrorHint"),
     ("luaSolarHint", "luaSolarHint"),
+    ("historyNow", "historyNow"),
     ("solarConnect", "solarConnect"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),

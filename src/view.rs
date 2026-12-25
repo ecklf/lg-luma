@@ -258,6 +258,10 @@ impl Scene {
                 | Draw::Shadow(rect, ..)
                 | Draw::Image(_, rect, ..)
                 | Draw::AppImage(_, rect, ..) => flip(rect),
+                Draw::Curve(rect, values, _) => {
+                    flip(rect);
+                    values.reverse();
+                }
                 Draw::TintedImage(path, rect, ..) => {
                     flip(rect);
                     *path = mirrored_icon(path);
@@ -358,6 +362,7 @@ impl Scene {
             };
             match draw {
                 Draw::Glass(_, _, color)
+                | Draw::Curve(_, _, color)
                 | Draw::Shape(_, _, _, color)
                 | Draw::Shadow(_, _, _, color)
                 | Draw::Text(_, _, _, color, _)

@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Line, Source, validate_url};
+use luma_widget_runtime::{Line, Series, Source, validate_url};
 use serde_json::{Value, json};
 
 fn widget(code: &str) -> Source {
@@ -294,6 +294,75 @@ fn rich_rows_validate_untrusted_layout_and_asset_names() {
         serde_json::to_value(&rows[1]).unwrap(),
         json!({"sparkline":[0.0,0.5,1.0],"color":"white"})
     );
+}
+
+#[test]
+fn curve_charts_are_distinct_from_straight_sparklines() {
+    let script = widget(
+        r##"return {name="Curves", size={2,2}, render=function()
+            local full = {}
+            for i=1,32 do full[i] = i / 32 end
+            return ui.card {
+                ui.curveChart({0,0.25,1}, {color="#Fb4"}),
+                ui.curveChart({0.5}),
+                ui.curveChart(full, {color="success"}),
+                ui.lineChart({0,1}), ui.sparkline({0,1})
+            }
+        end}"##,
+    );
+    let (_, rows) = script.run(&Value::Null, &Value::Null).unwrap();
+    let Line::Chart {
+        series: Series::Curve(values),
+        color,
+    } = &rows[2]
+    else {
+        panic!()
+    };
+    assert_eq!(values.len(), 32);
+    assert_eq!(values[31], 1.);
+    assert_eq!(color, "success");
+    let rows = serde_json::to_value(rows).unwrap();
+    assert_eq!(rows[0], json!({"curve":[0.0,0.25,1.0],"color":"#FFbb44"}));
+    assert_eq!(rows[1], json!({"curve":[0.5],"color":"white"}));
+    assert_eq!(rows[3], json!({"sparkline":[0.0,1.0],"color":"white"}));
+    assert_eq!(rows[4], rows[3]);
+}
+
+#[test]
+fn curve_charts_require_dense_bounded_numeric_samples_and_valid_colors() {
+    for args in [
+        "{}",
+        "too_many",
+        "{0,nil,1}",
+        "{0,[4294967297]=1}",
+        "{0,[0]=1}",
+        "{0,[1.5]=1}",
+        "{0,extra=1}",
+        "{true}",
+        "{false}",
+        "{'0.5'}",
+        "{{}}",
+        "{-1e-99}",
+        "{1.000000001}",
+        "{0/0}",
+        "{1/0}",
+        "{-1/0}",
+        "{0}, {color='red'}",
+        "{1}, {color='#GGG'}",
+        "{1}, false",
+    ] {
+        let code = format!(
+            "return {{name='Curve',size={{1,1}},render=function()
+                local too_many = {{}}
+                for i=1,33 do too_many[i] = 0 end
+                return ui.card{{ui.curveChart({args})}}
+            end}}"
+        );
+        assert!(
+            widget(&code).run(&Value::Null, &Value::Null).is_err(),
+            "{args}"
+        );
+    }
 }
 
 #[test]
