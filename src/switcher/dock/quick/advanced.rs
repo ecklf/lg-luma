@@ -331,7 +331,7 @@ impl Dock<'_> {
         if item == Item::Signal && !p.status.signal.is_empty() {
             let width = super::signal::draw(draw, assets, &p.status.signal, end, cy);
             end -= width + 18.;
-        } else if item != Item::OpenLg {
+        } else if !matches!(item, Item::OpenLg | Item::OpenNetwork) {
             let value = self.readout(p, item).unwrap_or_else(|| {
                 if self.menu.loading() {
                     "—".into()

@@ -38,6 +38,7 @@ enum Wire {
 pub enum Command {
     ScreenOff,
     Settings,
+    NetworkSettings,
     Write(ValidatedWrite),
 }
 
@@ -62,6 +63,10 @@ impl Command {
             Self::Settings => (
                 "luna://com.webos.applicationManager/launch",
                 json!({"id":"com.palm.app.settings"}),
+            ),
+            Self::NetworkSettings => (
+                "luna://com.webos.applicationManager/launch",
+                json!({"id":"com.palm.app.settings","params":{"target":"network"}}),
             ),
             Self::Write(write) => {
                 let (category, key) = write.target;
@@ -478,6 +483,13 @@ mod tests {
             (
                 "luna://com.webos.applicationManager/launch",
                 json!({"id":"com.palm.app.settings"})
+            )
+        );
+        assert_eq!(
+            Command::NetworkSettings.request(),
+            (
+                "luna://com.webos.applicationManager/launch",
+                json!({"id":"com.palm.app.settings","params":{"target":"network"}})
             )
         );
     }

@@ -84,7 +84,10 @@ unavailable for the current source.
 
 - **Picture**, **Tone & color** and **Motion** include HDR tone mapping, gamma and TruMotion.
 - **[Sound](switcher-sound.jpg)** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
-  and other audio controls. **Network** shows the active connection and Wake on LAN.
+  and other audio controls.
+- **[Network](switcher-network.jpg)** shows the active connection and Wake on LAN.
+  Select **Open LG Network Settings** to manage Wi-Fi and Ethernet in LG’s app.
+  If your firmware opens the main settings page, choose Network there.
 - **[Gaming](switcher-gaming.jpg)** includes VRR, low latency, game genre, stabilizers and
   the TV’s own FPS counter position.
 - **[Calibration](switcher-calibration.jpg)** exposes white point and two-point RGB gains and
@@ -165,7 +168,9 @@ From each panel’s main list, press Back once and check that no other panel or 
    extra dialog or hint below the panel. Cancel a slider edit and verify that it did not change the TV.
    Switch categories quickly and check that late results cannot populate a different page. Check that
    Menu changes survive a cold launch and are visible in General on a paired device. Verify
-   Information → Open LG Settings, then reopen the overlay to check focus restoration.
+   Information → Open LG Settings and Network → Open LG Network Settings. Check which page LG
+   displays. Verify that neither shortcut nor [Screen off](switcher-screen-off.jpg) shows “Opening”.
+   Reopen the overlay to check focus restoration.
 
 10. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
     the launcher opens and still renders and accepts input. Check an ordinary
