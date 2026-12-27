@@ -1,0 +1,396 @@
+use super::*;
+
+pub(super) fn dim(mut tint: Color, alpha: f32) -> Color {
+    tint[3] *= alpha;
+    tint
+}
+
+pub(super) fn button(
+    draw: &mut Vec<Draw>,
+    r: Rect,
+    radius: f32,
+    selected: bool,
+    bg: Color,
+) -> Color {
+    if selected {
+        draw.push(Draw::Shadow(r, radius, 14., [0., 0., 0., 0.22]));
+        draw.push(Draw::RoundedGradient(r, radius, WHITE, BRIGHT));
+        INK
+    } else {
+        draw.push(Draw::Shape(r, radius, 0., bg));
+        draw.push(Draw::Shape(r, radius, 1.3, dim(WHITE, 0.09)));
+        WHITE
+    }
+}
+
+pub(super) fn panel(draw: &mut Vec<Draw>, r: Rect, radius: f32) {
+    draw.push(Draw::Shadow(
+        Rect::new(r.x + 4., r.y + 14., r.w, r.h),
+        radius,
+        46.,
+        [0., 0., 0., 0.49],
+    ));
+    draw.push(Draw::RoundedGradient(
+        r,
+        radius,
+        [0.15, 0.175, 0.21, 0.95],
+        [0.043, 0.053, 0.08, 0.97],
+    ));
+    draw.push(Draw::Shape(r, radius, 1.5, dim(WHITE, 0.24)));
+}
+
+pub(super) fn centered(assets: &Assets, text: &str, r: Rect, size: f32, color: Color) -> Draw {
+    let (label, style) = assets.fit_line(
+        text,
+        TextStyle::new(size).weight(550).tracking(-0.02),
+        r.w,
+        17.,
+    );
+    let h = style.size * style.line_height;
+    let rect = Rect::new(r.x, r.center().1 - h / 2., r.w, h);
+    Draw::Text(label, rect, style, color, true)
+}
+
+pub(super) fn display(lang: Language, c: Control, value: &str) -> String {
+    if c == Control::Sleep {
+        return match value {
+            "off" | "0" => lang.t("stateOff").into(),
+            _ => lang.format("webMinutes", &[("minutes", value)]),
+        };
+    }
+    if c == Control::Gamma {
+        return match value {
+            "low" => "1.9",
+            "medium" => "2.2",
+            "high1" => "2.4",
+            "high2" => "BT.1886",
+            other => other,
+        }
+        .into();
+    }
+    match value {
+        "adobeRGB" => "Adobe RGB",
+        "dci-p3" => "DCI-P3",
+        "off" | "false" => lang.t("stateOff"),
+        "on" | "true" => lang.t("stateOn"),
+        "auto" => lang.t("stateAuto"),
+        "low" | "min" => lang.t("advLow"),
+        "med" | "medium" => lang.t("advMedium"),
+        "high" | "max" => lang.t("advHigh"),
+        "external_optical" => lang.t("advOptical"),
+        "external_arc" => "HDMI ARC",
+        "tv_speaker" => lang.t("advSpeaker"),
+        "pcm" => "PCM",
+        "passThrough" => lang.t("advPassThrough"),
+        "topLeft" => lang.t("advTopLeft"),
+        "topRight" => lang.t("advTopRight"),
+        "bottomLeft" => lang.t("advBottomLeft"),
+        "bottomRight" => lang.t("advBottomRight"),
+        "warm1" | "warm2" | "warm3" => return format!("{} {}", lang.t("advWarm"), &value[4..]),
+        "cool" => lang.t("advCool"),
+        "native" => lang.t("advNative"),
+        "dynamic" => lang.t("advDynamic"),
+        "smooth" => lang.t("advSmooth"),
+        "natural" => lang.t("advNatural"),
+        "cinemaClear" => lang.t("advCinemaClear"),
+        "light" => lang.t("advLight"),
+        "strong" => lang.t("advStrong"),
+        "user" | "USER" => lang.t("advUser"),
+        "HGIG" => "HGiG",
+        "normal" | "standard" | "Standard" => lang.t("weatherStyleStandard"),
+        "vivid" => lang.t("quickVivid"),
+        "cinema" | "movie" => lang.t("quickCinema"),
+        "sports" | "Sports" => lang.t("quickSport"),
+        "game" => lang.t("quickGame"),
+        "music" => lang.t("quickMusic"),
+        "filmMaker" => "Filmmaker",
+        "aiSound" => "AI Sound",
+        "aiSoundPlus" => "AI Sound Pro+",
+        "news" => "Clear Voice Pro",
+        "expert1" => "ISF Bright",
+        "expert2" => "ISF Dark",
+        "eco" => "Eco",
+        // Unknown model-specific IDs stay distinguishable and never become
+        // service keys: writes always use the original validated choice.
+        other => other,
+    }
+    .into()
+}
+
+impl Dock<'_> {
+    pub(in crate::switcher::dock) fn paint_quick(
+        &self,
+        scene: &mut Scene,
+        assets: &Assets,
+        picker: &Picker,
+    ) {
+        // Expand one continuous surface. Its contents use their final positions
+        // throughout the reveal, including in RTL. Never scale text or hit boxes.
+        let resizing = self.menu.resize.is_some() && !self.settings.reduced_motion;
+        let expanded = self.menu.panel.is_some();
+        let compact = Layout::new(self.picker_progress, false).frame(picker);
+        let frame = if resizing {
+            let t = self.menu.expansion;
+            let full = advanced::FRAME;
+            let height = compact.h + (full.h - compact.h) * t;
+            Rect::new(
+                compact.x + (full.x - compact.x) * t,
+                BOTTOM - height,
+                compact.w + (full.w - compact.w) * t,
+                height,
+            )
+        } else if expanded {
+            advanced::FRAME
+        } else {
+            compact
+        };
+        let start = scene.draw.len();
+        panel(&mut scene.draw, frame, 42.);
+        let content = scene.draw.len();
+        if resizing {
+            scene.draw.push(Draw::Clip(Some(frame.inset(12.))));
+        }
+        if let Some(panel) = &self.menu.panel {
+            self.paint_advanced(scene, assets, panel);
+        } else {
+            self.paint_controls(scene, assets, picker);
+        }
+        if resizing {
+            scene.draw.push(Draw::Clip(None));
+            let alpha = if expanded {
+                self.menu.expansion
+            } else {
+                1. - self.menu.expansion
+            };
+            scene.fade(content, alpha, 1.);
+        }
+        if self.picker_progress < 1. {
+            scene.fade(start, self.picker_progress, 1.);
+        }
+    }
+
+    fn paint_controls(&self, scene: &mut Scene, assets: &Assets, picker: &Picker) {
+        let lang = self.prefs.language;
+        let rtl = lang.is_rtl();
+        let layout = Layout::new(self.picker_progress, rtl);
+        let p = layout.frame(picker);
+        let mut pane = Scene::new();
+        let draw = &mut pane.draw;
+        let inputs = layout.inputs(picker);
+        button(draw, inputs, 24., false, SOFT);
+        self.paint_inputs(draw, assets, picker, inputs);
+        self.paint_adjustments(draw, assets, layout);
+        let advanced = layout.row(Focus::Advanced);
+        let selected = self.menu.focus == Focus::Advanced;
+        let tint = if selected {
+            button(draw, advanced, 22., true, SOFT)
+        } else {
+            dim(WHITE, 0.88)
+        };
+        let (label, style) = assets.fit_line(
+            lang.t("mapperAdvanced"),
+            TextStyle::new(24.).weight(550).tracking(-0.02),
+            advanced.w - 74.,
+            18.,
+        );
+        let width = assets.width(&label, style).ceil() + 3.;
+        let x = advanced.center().0 - (width + 30.) / 2.;
+        draw.push(line(label, style, x, advanced.center().1, width, tint));
+        draw.push(icon(
+            assets,
+            "chevron-down",
+            Rect::new(x + width + 4., advanced.center().1 - 14., 28., 28.),
+            tint,
+        ));
+        if let Some(message) = self
+            .launch_status
+            .or_else(|| self.menu.failed.then(|| lang.t("quickFailed")))
+        {
+            notice(draw, assets, p, message);
+        }
+        if let (Some(index), Focus::Value(c)) = (self.menu.choice, self.menu.focus) {
+            let r = layout.options(&self.menu, rtl);
+            panel(draw, r, 30.);
+            let values = self.menu.values.choices(c);
+            for (i, row) in choices(&self.menu, r, c) {
+                let fg = if i == index {
+                    button(draw, row, 20., true, SOFT)
+                } else {
+                    WHITE
+                };
+                let (text, style) = assets.fit_line(
+                    &display(lang, c, &values[i]),
+                    TextStyle::new(23.).weight(550).tracking(-0.02),
+                    row.w - 74.,
+                    18.,
+                );
+                draw.push(line(
+                    text,
+                    style,
+                    row.x + 22.,
+                    row.center().1,
+                    row.w - 74.,
+                    fg,
+                ));
+                if self.menu.index(c) == Some(i) {
+                    draw.push(icon(
+                        assets,
+                        "check",
+                        Rect::new(row.x + row.w - 42., row.center().1 - 11., 22., 22.),
+                        fg,
+                    ));
+                }
+            }
+            if values.len() > OPTIONS {
+                let track = r.h - 60.;
+                let unit = track / values.len() as f32;
+                let y = r.y + 30. + self.menu.first as f32 * unit;
+                draw.push(Draw::Shape(
+                    Rect::new(r.x + r.w - 7., y, 4., OPTIONS as f32 * unit),
+                    2.,
+                    0.,
+                    dim(WHITE, 0.55),
+                ));
+            }
+        }
+        if rtl {
+            pane.mirror();
+        }
+        scene.draw.extend(pane.draw);
+    }
+
+    fn paint_adjustments(&self, draw: &mut Vec<Draw>, assets: &Assets, layout: Layout) {
+        use Control::*;
+        let lang = self.prefs.language;
+        let group = layout.row(Focus::Value(Picture));
+        for row in &ROWS[..ROWS.len() - 1] {
+            let r = layout.row(*row);
+            let enabled = self.menu.enabled(*row);
+            let selected = enabled && self.menu.focus == *row;
+            let (symbol, key) = match row {
+                Focus::Value(Brightness) => ("weather-sun", "quickBrightness"),
+                Focus::Value(Picture) => ("picture", "quickPicture"),
+                Focus::Value(Sound) => ("volume", "quickSound"),
+                Focus::Value(Sleep) => ("weather-moon", "webSleepTimer"),
+                Focus::ScreenOff => ("eye-off", "webScreenOff"),
+                _ => unreachable!(),
+            };
+            let slider = *row == Focus::Value(Brightness);
+            if *row == Focus::Value(Picture) {
+                button(
+                    draw,
+                    Rect::new(group.x, group.y, group.w, group.h * 3.),
+                    26.,
+                    false,
+                    SOFT,
+                );
+            }
+            let mut tint = if slider || *row == Focus::ScreenOff || selected {
+                if selected && self.menu.choice.is_some() {
+                    // Mark the parent without giving two rows the white focus fill.
+                    button(draw, r, 24., false, dim(WHITE, 0.19))
+                } else {
+                    button(draw, r, 24., selected, SOFT)
+                }
+            } else {
+                WHITE
+            };
+            if !enabled {
+                tint[3] *= 0.42;
+            }
+            let y = if slider { r.y + 35. } else { r.center().1 };
+            draw.push(icon(
+                assets,
+                symbol,
+                Rect::new(r.x + 23., y - 14., 28., 28.),
+                tint,
+            ));
+            let mut end = r.x + r.w - 24.;
+            if let Focus::Value(c) = *row {
+                let index = self.menu.index(c);
+                let values = self.menu.values.choices(c);
+                if slider {
+                    let track = layout.track();
+                    draw.push(Draw::Shape(track, 6., 0., dim(tint, 0.21)));
+                    if let Some(i) = index {
+                        let fraction = i as f32 / values.len().saturating_sub(1).max(1) as f32;
+                        let filled = Rect::new(track.x, track.y, track.w * fraction, track.h);
+                        if filled.w > 0. {
+                            draw.push(Draw::Shape(filled, 6., 0., tint));
+                        }
+                        if selected {
+                            draw.push(Draw::Shape(
+                                Rect::new(
+                                    track.x + filled.w - 10.,
+                                    track.center().1 - 10.,
+                                    20.,
+                                    20.,
+                                ),
+                                10.,
+                                0.,
+                                tint,
+                            ));
+                        }
+                    }
+                } else if enabled {
+                    draw.push(icon(
+                        assets,
+                        "right",
+                        Rect::new(end - 17., y - 13., 26., 26.),
+                        dim(tint, 0.66),
+                    ));
+                    end -= 24.;
+                }
+                let value = index
+                    .map(|i| display(lang, c, &values[i]))
+                    .unwrap_or_else(|| "—".into());
+                let (label, style) = assets.fit_line(
+                    &value,
+                    TextStyle::new(22.).weight(500).tracking(-0.02).right(),
+                    160.,
+                    18.,
+                );
+                let width = assets.width(&label, style).ceil() + 3.;
+                draw.push(line(label, style, end - width, y, width, dim(tint, 0.75)));
+                end -= width + 16.;
+            }
+            let width = end - r.x - 69.;
+            let (label, style) = assets.fit_line(
+                lang.t(key),
+                TextStyle::new(24.).weight(550).tracking(-0.02),
+                width,
+                18.,
+            );
+            draw.push(line(label, style, r.x + 69., y, width, tint));
+        }
+        for i in 1..=2 {
+            if self.menu.focus != ROWS[i] && self.menu.focus != ROWS[i + 1] {
+                draw.push(Draw::Shape(
+                    Rect::new(
+                        group.x + 69.,
+                        group.y + i as f32 * group.h,
+                        group.w - 91.,
+                        1.,
+                    ),
+                    0.,
+                    0.,
+                    dim(WHITE, 0.14),
+                ));
+            }
+        }
+    }
+}
+
+/// Notices appear outside the panel so their arrival never moves a target.
+pub(super) fn notice(draw: &mut Vec<Draw>, assets: &Assets, frame: Rect, message: &str) {
+    let style = TextStyle::new(21.).weight(550).tracking(-0.02);
+    let width = (assets.width(message, style).ceil() + 46.).clamp(80., frame.w);
+    let r = Rect::new(
+        frame.center().0 - width / 2.,
+        frame.y + frame.h + 16.,
+        width,
+        52.,
+    );
+    panel(draw, r, 26.);
+    draw.push(centered(assets, message, r.inset(14.), 21., WHITE));
+}

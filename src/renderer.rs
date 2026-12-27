@@ -17,6 +17,8 @@ use std::{
     time::Instant,
 };
 
+mod curve;
+
 pub type Color = [f32; 4];
 pub const WHITE: Color = [0.96, 0.96, 0.96, 1.];
 #[cfg(test)]
@@ -79,6 +81,7 @@ pub fn fingerprint(commands: &[Draw]) -> u64 {
             Draw::RoundedGradient(rect, radius, top, bottom) => {
                 format!("r{rect:?}{radius}{top:?}{bottom:?}")
             }
+            Draw::Curve(rect, samples, color) => format!("u{rect:?}{samples:?}{color:?}"),
             Draw::Shadow(rect, radius, blur, color) => format!("h{rect:?}{radius}{blur}{color:?}"),
             Draw::Text(text, rect, style, color, centered) => {
                 format!("t{text}{rect:?}{style:?}{color:?}{centered}")
@@ -105,6 +108,8 @@ pub enum Draw {
     Glass(Rect, f32, Color),
     Shape(Rect, f32, f32, Color),
     RoundedGradient(Rect, f32, Color, Color),
+    /// One contiguous run of equidistant, normalized readings, from the first x to the last.
+    Curve(Rect, Vec<f32>, Color),
     Shadow(Rect, f32, f32, Color),
     Text(String, Rect, TextStyle, Color, bool),
     Image(String, Rect, f32, bool),
@@ -400,6 +405,17 @@ fn intersect(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
     [x, y, (right - x).max(0), (top - y).max(0)]
 }
 
+/// TV drivers on which the split paint programs were measured faster and compared pixel by pixel
+/// with the general program: webOS 5 (LG UN71) and webOS 6 (LG B1).
+fn verified_mali(renderer: &str, version: &str) -> bool {
+    [
+        ("Mali-TDVX", "OpenGL ES 3.2 v1.r11p0"),
+        ("Mali-G52", "OpenGL ES 3.2 v1.r23p0"),
+    ]
+    .iter()
+    .any(|(name, driver)| renderer == *name && version.starts_with(driver))
+}
+
 /// Square images skip the rounded-rectangle distance field: a negative radius selects the
 /// shader's plain texture path. Per pixel that field cost as much as the rest of the Home scene
 /// on a webOS 5 Mali for the full-screen wallpaper.
@@ -427,7 +443,7 @@ fn profile_skip(command: &Draw) -> bool {
         }
         Draw::Image(..) | Draw::TintedImage(..) => "image",
         Draw::AppImage(..) => "app",
-        Draw::Shape(..) => "shape",
+        Draw::Shape(..) | Draw::Curve(..) => "shape",
         Draw::Glass(..) => "glass",
         Draw::RoundedGradient(..) => "gradient",
         Draw::Shadow(..) => "shadow",
@@ -620,9 +636,7 @@ impl Renderer {
         let fragment_highp = !gles || precision > 0;
         let renderer_name = gl_string(gl::RENDERER);
         let version_name = gl_string(gl::VERSION);
-        let verified_mali = gles
-            && renderer_name == "Mali-TDVX"
-            && version_name.starts_with("OpenGL ES 3.2 v1.r11p0");
+        let verified_mali = gles && verified_mali(&renderer_name, &version_name);
         let use_paint_programs = match std::env::var("LUMA_PAINT_SHADERS").as_deref() {
             Ok("1") => true,
             Ok("0") => false,
@@ -2255,6 +2269,7 @@ impl Renderer {
                         self.translucent_interior(*rect, *radius)
                     },
                 ),
+                Draw::Curve(rect, samples, color) => self.curve(*rect, samples, *color),
                 Draw::RoundedGradient(rect, radius, top, bottom) => self.gradient_quad(
                     *rect,
                     [0., 0., 1., 1.],

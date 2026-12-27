@@ -580,13 +580,35 @@ exec ../../../../test-bin --exact shortcut_setting::tests::preview_child
         assert_ne!(run(json!("Install"))["firstSetup"], true);
         {
             let config = run(json!("Status"))["status"]["config"].clone();
-            assert_eq!(switcher::current(&config), "back_long");
+            assert_eq!(
+                switcher::Destination::Switcher.current(&config),
+                "back_long"
+            );
             let change = |previous: &str, value: &str| {
                 run(json!({"Configure":{"switcher":value,"previous":previous}}))
             };
             let moved = change("back_long", "red_double");
-            assert_eq!(switcher::current(&moved["status"]["config"]), "red_double");
+            assert_eq!(
+                switcher::Destination::Switcher.current(&moved["status"]["config"]),
+                "red_double"
+            );
             assert_eq!(change("back_long", "off")["stale"], true);
+            let quick = |previous: &str, value: &str| {
+                run(json!({"Configure":{"quick":value,"previous":previous}}))
+            };
+            assert_eq!(quick("off", "red_double")["switcherConflict"], true);
+            for value in ["settings_short", "code_241_short"] {
+                let updated = quick("off", value);
+                assert_eq!(
+                    switcher::Destination::Quick.current(&updated["status"]["config"]),
+                    value
+                );
+                assert_eq!(quick("off", "off")["stale"], true);
+                assert_eq!(
+                    quick(value, "off")["status"]["config"],
+                    moved["status"]["config"]
+                );
+            }
             assert_eq!(change("red_double", "off")["status"]["config"], json!({}));
         }
         let settings = run(json!({"Settings":{"block_mouse":true}}));

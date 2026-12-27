@@ -1,12 +1,14 @@
 //! Luma's declarative widget runtime. The host owns all I/O and activation.
 mod config;
 mod feed;
+mod history;
 mod layout;
 mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
 pub use feed::{Action, Method, fetch, validate_url};
-pub use layout::{ICONS, Row, Span};
+pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
+pub use layout::{Band, ICONS, Row, Span};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
 use mlua::{
@@ -78,6 +80,7 @@ pub enum Provider {
     Weather,
     Crypto,
     Stocks,
+    Solarman,
     Apps,
     Inputs,
 }
@@ -111,6 +114,7 @@ pub enum Line {
         items: Vec<Line>,
     },
     Divider(String),
+    History(Box<History>),
     #[serde(untagged)]
     Chart {
         #[serde(flatten)]
@@ -125,6 +129,7 @@ pub enum Series {
     Progress(f32),
     Bars(Vec<f32>),
     Sparkline(Vec<f32>),
+    Curve(Vec<f32>),
 }
 
 struct Program {
@@ -198,6 +203,17 @@ fn valid_key(key: &str) -> bool {
 }
 
 impl Source {
+    /// Solar receives only native station readings, never owner-provided network bindings.
+    pub fn solar_compatible(&self) -> bool {
+        self.url.is_empty()
+            && self.feeds.is_empty()
+            && self.images.is_empty()
+            && self.actions.is_empty()
+            && !self.mirror
+            && !self.inventory
+            && !self.lan
+    }
+
     pub fn bounded(&self) -> bool {
         !self.code.is_empty()
             && self.code.len() <= 32768
@@ -262,6 +278,11 @@ impl Source {
         let instance = widget
             .raw_get::<Option<u8>>("instance")?
             .unwrap_or_default();
+        if provider == Some(Provider::Solarman) && (instance != 0 || !self.solar_compatible()) {
+            return Err(invalid(
+                "SOLARMAN uses the TV connection only. Remove feeds, images, actions and LAN access.",
+            ));
+        }
         let forecast = widget.raw_get::<bool>("forecast")?;
         if (forecast || self.mirror) && provider != Some(Provider::Weather) {
             return Err(invalid("forecast and mirror require the weather provider"));
@@ -347,7 +368,12 @@ impl Program {
         ctx.set("data", self.lua.to_value(data)?)?;
         let card: Table = self.render.call(ctx)?;
         let state = memory::parse(&card)?;
-        let lines = parse_lines(card, 0, &mut 32)?;
+        let lines = parse_lines(card, 0, &mut 32, 6)?;
+        if matches!(lines.as_slice(), [Line::History(_)])
+            && (!(2..=4).contains(&self.manifest.width) || self.manifest.height != 2)
+        {
+            return Err(invalid("History requires size {2..4, 2}"));
+        }
         if lines.iter().any(|line| matches!(line, Line::Item(_)))
             && lines
                 .iter()
@@ -370,9 +396,14 @@ impl Program {
     }
 }
 
-fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Vec<Line>> {
+fn parse_lines(
+    card: Table,
+    depth: usize,
+    budget: &mut usize,
+    limit: usize,
+) -> mlua::Result<Vec<Line>> {
     let len = card.raw_len();
-    if !(1..=6).contains(&len) || depth > 3 || len > *budget {
+    if !(1..=limit).contains(&len) || depth > 3 || len > *budget {
         return Err(invalid("Layout exceeds depth, item or line budget"));
     }
     *budget -= len;
@@ -414,8 +445,16 @@ fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Ve
             "text" => Line::Text(label(row.raw_get(2)?, 96)?),
             "row" => Line::Row(Row::parse(row.raw_get(2)?)?),
             "divider" => Line::Divider(layout::color(&row.raw_get(2)?)?),
+            "history" => {
+                if depth != 0 || len != 1 {
+                    return Err(invalid("History must be the only line in a card"));
+                }
+                Line::History(Box::new(History::parse(&card, &row)?))
+            }
             kind @ ("grid" | "stack" | "column") => {
-                let items = parse_lines(row.raw_get(2)?, depth + 1, budget)?;
+                // A week fits in one grid. Cards, stacks and columns retain the six-line limit.
+                let limit = if kind == "grid" { 7 } else { 6 };
+                let items = parse_lines(row.raw_get(2)?, depth + 1, budget, limit)?;
                 let columns = if kind == "grid" {
                     row.raw_get::<Option<usize>>("columns")?
                         .unwrap_or(items.len())
@@ -425,7 +464,7 @@ fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Ve
                 let gap = row
                     .raw_get::<Option<f32>>("gap")?
                     .unwrap_or(if kind == "grid" { 8. } else { 0. });
-                if !(1..=6).contains(&columns) || !(0.0..=48.).contains(&gap) {
+                if !(1..=limit).contains(&columns) || !(0.0..=48.).contains(&gap) {
                     return Err(invalid("Invalid columns or gap"));
                 }
                 Line::Layout {
@@ -435,13 +474,15 @@ fn parse_lines(card: Table, depth: usize, budget: &mut usize) -> mlua::Result<Ve
                     items,
                 }
             }
-            kind @ ("progress" | "bars" | "sparkline") => {
+            kind @ ("progress" | "bars" | "sparkline" | "curve") => {
                 let color = match row.raw_get::<Option<Table>>(3)? {
                     Some(options) => layout::color(&options)?,
                     None => "white".into(),
                 };
                 let series = if kind == "progress" {
                     Series::Progress(fraction(row.raw_get(2)?)?)
+                } else if kind == "curve" {
+                    Series::Curve(layout::curve(row.raw_get(2)?)?)
                 } else {
                     let values: Table = row.raw_get(2)?;
                     if !(1..=32).contains(&values.raw_len()) {

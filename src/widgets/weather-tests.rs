@@ -20,6 +20,37 @@ fn vienna() -> weather::Location {
 }
 
 #[test]
+fn builtin_forecast_shares_only_the_primary_weather_request_and_stops_when_hidden() {
+    use crate::web_settings::WidgetChange;
+    let mut state = State::new(Preferences {
+        weather_location: Some(vienna()),
+        show_weather_forecast: true,
+        ..Default::default()
+    });
+    assert!(!extended(&state.preferences, HomeWidget::ExtraWeather(0)));
+    assert!(state.weather.sync(&state.preferences, false, 1).0.is_none());
+    assert!(matches!(
+        state.weather.sync(&state.preferences, true, 2).0,
+        Some(weather::Command::Extended { .. })
+    ));
+    state.apply_web_widget(WidgetChange::Remove {
+        widget: HomeWidget::Weather,
+    });
+    assert!(state.weather.sync(&state.preferences, true, 3).0.is_none());
+    assert!(state.weather.fetching());
+    state.apply_web_widget(WidgetChange::Remove {
+        widget: HomeWidget::WeatherForecast,
+    });
+    assert!(state.weather.sync(&state.preferences, true, 4).0.is_none());
+    assert!(!state.weather.fetching());
+    state.preferences.show_weather = true;
+    assert!(matches!(
+        state.weather.sync(&state.preferences, true, 5).0,
+        Some(weather::Command::Forecast { .. })
+    ));
+}
+
+#[test]
 fn mirror_follows_only_the_selected_instance_and_ignores_script_settings() {
     let mut source = mirror(
         r#"return {name="Local", instance=1, provider="weather", size={1,1},
@@ -89,10 +120,17 @@ fn mirror_obeys_forecast_bounds_and_reset_restores_native_data() {
             local d = ctx.data
             if d.temperature == 12 then
                 local f = assert(d.forecast)
-                assert(#f.daily == 4 and #f.hourly == 24 and #f.minutely_15 == 12)
+                assert(#f.daily == 7 and #f.hourly == 24 and #f.minutely_15 == 12)
                 assert(f.current.uv_index == 2 and not f.current.relative_humidity_2m)
+                assert(f.current.time == "2026-12-19T23:45")
+                assert(f.daily[1].time == f.current.time:sub(1, 10))
+                assert(f.hourly[1].time:sub(1, 13) == f.current.time:sub(1, 13))
+                assert(f.hourly[1].icon == "moon" and f.hourly[1].is_day == 0)
+                assert(f.hourly[1].sunshine_duration == 0)
                 assert(not d.daily and not d.extra and not f.daily[1].temperature_2m_max)
                 assert(f.daily[1].temperature_2m_min == 7)
+                assert(f.daily[1].icon == "sun" and f.daily[1].weekday == 6)
+                assert(f.daily[2].weekday == 7 and f.daily[3].weekday == 1)
             end
             return ui.card {ui.text(d.formatted or "No reading")}
         end}"#,
@@ -117,12 +155,15 @@ fn mirror_obeys_forecast_bounds_and_reset_restores_native_data() {
     assert!(url.contains(
         "temperature_2m,is_day,weather_code,relative_humidity_2m,wind_speed_10m,uv_index"
     ));
-    assert!(url.ends_with("&forecast_days=4&forecast_hours=24&forecast_minutely_15=12"));
+    assert!(url.contains("&timezone=auto&"));
+    assert!(url.contains("&hourly=temperature_2m,weather_code,precipitation,precipitation_probability,relative_humidity_2m,wind_speed_10m,uv_index,is_day,sunshine_duration&"));
+    assert!(url.ends_with("&forecast_days=7&forecast_hours=24&forecast_minutely_15=12"));
+    let dates: Vec<_> = (19..29).map(|d| format!("2026-12-{d}")).collect();
     let feed = json!({
-        "current":{"temperature_2m":12,"weather_code":2,"is_day":0,"relative_humidity_2m":110,"uv_index":2},
-        "daily":{"time":vec!["2026-12-19";10],"temperature_2m_min":[7],"temperature_2m_max":[90]},
-        "hourly":{"time":vec!["2026-12-19T15:00";30]},
-        "minutely_15":{"time":vec!["2026-12-19T15:00";30]},
+        "current":{"time":"2026-12-19T23:45","temperature_2m":12,"weather_code":2,"is_day":0,"relative_humidity_2m":110,"uv_index":2},
+        "daily":{"time":dates,"temperature_2m_min":[7],"temperature_2m_max":[90],"weather_code":[0]},
+        "hourly":{"time":vec!["2026-12-19T23:00";30],"weather_code":[0],"is_day":[0],"sunshine_duration":[0]},
+        "minutely_15":{"time":vec!["2026-12-19T23:45";30]},
         "extra":"ignored"
     });
     let render = |source: &Source, sample: Option<&Value>| {
@@ -159,5 +200,27 @@ fn mirror_obeys_forecast_bounds_and_reset_restores_native_data() {
     assert_eq!(
         render(&source, None).unwrap().1,
         [Line::Text("20°C".into())]
+    );
+
+    // A native subscription upgrades the cached reading and exposes the same rows as the mirror.
+    let Some(weather::Command::Extended { id, location }) = state.weather.sync(prefs, true, 2).0
+    else {
+        panic!("Expected a native extended request");
+    };
+    let result = weather_service::parse_forecast(&feed, true);
+    assert!(
+        state
+            .weather
+            .accept_response(id, &location.key(), result, 3)
+            .0
+    );
+    assert!(state.weather.sync(prefs, true, 4).0.is_none());
+    let native = Snapshot::for_script(&state, &manifest).unwrap();
+    assert_eq!(
+        native
+            .render(&source, OffsetDateTime::UNIX_EPOCH, None)
+            .unwrap()
+            .1,
+        [Line::Text("12°C".into())]
     );
 }

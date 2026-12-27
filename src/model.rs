@@ -213,6 +213,28 @@ impl AppDrawerStyle {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum SwitcherStyle {
+    #[default]
+    #[serde(rename = "tvos")]
+    TvOs,
+    Wings,
+    CoverFlow,
+}
+
+impl SwitcherStyle {
+    pub const ALL: [Self; 3] = [Self::TvOs, Self::Wings, Self::CoverFlow];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::TvOs => "appDrawerTvos",
+            Self::Wings => "switcherWings",
+            Self::CoverFlow => "switcherCoverFlow",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AppSorting {
     #[default]
     Alphabetical,
@@ -315,6 +337,7 @@ pub const HOME_GRID_CELLS: usize = HOME_GRID_COLUMNS * HOME_GRID_ROWS;
 #[serde(rename_all = "snake_case")]
 pub enum HomeWidget {
     Weather,
+    WeatherForecast,
     Greeting,
     Crypto,
     Stocks,
@@ -335,12 +358,31 @@ impl HomeWidget {
         }
     }
 
-    pub const ALL: [Self; 4] = [Self::Greeting, Self::Weather, Self::Crypto, Self::Stocks];
+    pub const ALL: [Self; 5] = [
+        Self::Greeting,
+        Self::Weather,
+        Self::WeatherForecast,
+        Self::Crypto,
+        Self::Stocks,
+    ];
+
+    pub fn is_weather(self) -> bool {
+        matches!(self.kind(), Self::Weather | Self::WeatherForecast)
+    }
+
+    pub fn weather_size_label(self, small: bool) -> &'static str {
+        match (self, small) {
+            (Self::WeatherForecast, false) => "4 × 2",
+            (Self::WeatherForecast, true) | (_, false) => "2 × 2",
+            (_, true) => "1 × 1",
+        }
+    }
 
     pub fn span(self) -> (u8, u8) {
         match self.kind() {
             Self::Greeting => (4, 1),
             Self::Weather => (2, 2),
+            Self::WeatherForecast => (4, 2),
             Self::Crypto | Self::Stocks => (1, 1),
             Self::Lua(_) | Self::Shortcut(_) => (1, 1),
             _ => unreachable!(),
@@ -350,6 +392,7 @@ impl HomeWidget {
     pub fn key(self) -> &'static str {
         match self.kind() {
             Self::Weather => "weather",
+            Self::WeatherForecast => "weatherForecast",
             Self::Greeting => "greeting",
             Self::Crypto => "crypto",
             Self::Stocks => "stocks",
@@ -364,13 +407,14 @@ impl HomeWidget {
             column: match self.kind() {
                 Self::Greeting => 0,
                 Self::Weather => 0,
+                Self::WeatherForecast => 2,
                 Self::Crypto => 0,
                 Self::Stocks => 1,
                 Self::Lua(_) | Self::Shortcut(_) => 0,
                 _ => unreachable!(),
             },
             row: match self.kind() {
-                Self::Weather => 1,
+                Self::Weather | Self::WeatherForecast => 1,
                 Self::Crypto | Self::Stocks => 2,
                 _ => 0,
             },
@@ -482,6 +526,10 @@ pub struct Preferences {
     pub crypto: crate::markets::Settings,
     #[serde(deserialize_with = "crate::markets::deserialize_settings")]
     pub stocks: crate::markets::Settings,
+    // Weather Forecast shares the primary Weather provider, not its layout.
+    pub show_weather_forecast: bool,
+    pub weather_forecast_position: WidgetPosition,
+    pub weather_forecast_small: bool,
     pub weather_small: bool,
     pub weather_show_location: bool,
     pub weather_show_icon: bool,
@@ -515,6 +563,8 @@ pub struct Preferences {
     #[serde(rename = "hour_24", skip_serializing)]
     pub legacy_hour_24: Option<bool>,
     pub reduced_motion: bool,
+    pub switcher_style: SwitcherStyle,
+    pub switcher_clock: bool,
     pub ui_sounds: bool,
     pub show_seconds: bool,
     pub show_greeting: bool,
@@ -574,6 +624,9 @@ impl Default for Preferences {
                 position: HomeWidget::Stocks.default_position(),
                 ..Default::default()
             },
+            show_weather_forecast: false,
+            weather_forecast_position: HomeWidget::WeatherForecast.default_position(),
+            weather_forecast_small: false,
             weather_small: false,
             weather_show_location: true,
             weather_show_icon: true,
@@ -596,6 +649,8 @@ impl Default for Preferences {
             clock_hour_24: None,
             legacy_hour_24: None,
             reduced_motion: false,
+            switcher_style: SwitcherStyle::default(),
+            switcher_clock: false,
             ui_sounds: false,
             show_seconds: false,
             show_greeting: true,
@@ -626,6 +681,12 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub fn hour_24_clock(&self, tv_hour_24: Option<bool>) -> bool {
+        self.clock_hour_24
+            .or(tv_hour_24)
+            .unwrap_or(self.language != crate::i18n::Language::En)
+    }
+
     /// Standard Wi-Fi QR payload. Escape every delimiter, including quotes and backslashes.
     pub fn guest_wifi_payload(&self) -> Option<String> {
         let ssid = &self.guest_wifi_ssid;
@@ -699,11 +760,15 @@ impl Preferences {
             return self.extra_weather[usize::from(i)].clone();
         }
         WeatherWidgetSettings {
-            enabled: self.show_weather,
-            position: self.weather_position,
+            enabled: self.has_widget(widget),
+            position: self.widget_position(widget),
             location: self.weather_location.clone(),
             unit: self.temperature_unit,
-            small: self.weather_small,
+            small: if widget == HomeWidget::WeatherForecast {
+                self.weather_forecast_small
+            } else {
+                self.weather_small
+            },
             style: self.weather_style,
             show_location: self.weather_show_location,
             show_icon: self.weather_show_icon,
@@ -721,11 +786,15 @@ impl Preferences {
         if let HomeWidget::ExtraWeather(i) = widget {
             self.extra_weather[usize::from(i)] = config;
         } else {
-            self.show_weather = config.enabled;
-            self.weather_position = config.position;
+            self.set_widget_present(widget, config.enabled);
+            self.set_widget_position(widget, config.position);
             self.weather_location = config.location;
             self.temperature_unit = config.unit;
-            self.weather_small = config.small;
+            if widget == HomeWidget::WeatherForecast {
+                self.weather_forecast_small = config.small;
+            } else {
+                self.weather_small = config.small;
+            }
             self.weather_style = config.style;
             self.weather_show_location = config.show_location;
             self.weather_show_icon = config.show_icon;
@@ -772,6 +841,9 @@ impl Preferences {
         {
             return (s.manifest.width, s.manifest.height);
         }
+        if widget == HomeWidget::WeatherForecast && self.weather_forecast_small {
+            return (2, 2);
+        }
         if widget.kind() == HomeWidget::Weather {
             let config = self.weather_settings(widget);
             if config.small {
@@ -787,7 +859,7 @@ impl Preferences {
     }
 
     pub fn widget_fits(&self, widget: HomeWidget, position: WidgetPosition) -> bool {
-        if widget.kind() != HomeWidget::Weather && !matches!(widget, HomeWidget::Lua(_)) {
+        if !widget.is_weather() && !matches!(widget, HomeWidget::Lua(_)) {
             return position.fits(widget);
         }
         let (w, h) = self.widget_span(widget);
@@ -839,13 +911,14 @@ impl Preferences {
     }
 
     pub fn weather_visible(&self) -> bool {
-        self.show_weather
+        self.show_weather || self.show_weather_forecast
     }
 
     pub fn widget_position(&self, widget: HomeWidget) -> WidgetPosition {
         match widget {
             HomeWidget::Greeting => self.greeting_position,
             HomeWidget::Weather => self.weather_position,
+            HomeWidget::WeatherForecast => self.weather_forecast_position,
             HomeWidget::Crypto => self.crypto.position,
             HomeWidget::Stocks => self.stocks.position,
             HomeWidget::Shortcut(i) => self
@@ -866,6 +939,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.show_greeting,
             HomeWidget::Weather => self.show_weather,
+            HomeWidget::WeatherForecast => self.show_weather_forecast,
             HomeWidget::Crypto => self.crypto.enabled,
             HomeWidget::Stocks => self.stocks.enabled,
             HomeWidget::Shortcut(i) => self.shortcut_widgets.get(&i).is_some_and(|s| s.enabled),
@@ -906,6 +980,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.show_greeting = present,
             HomeWidget::Weather => self.show_weather = present,
+            HomeWidget::WeatherForecast => self.show_weather_forecast = present,
             HomeWidget::Crypto => self.crypto.enabled = present,
             HomeWidget::Stocks => self.stocks.enabled = present,
             HomeWidget::Shortcut(i) => {
@@ -963,6 +1038,7 @@ impl Preferences {
         match widget {
             HomeWidget::Greeting => self.greeting_position = position,
             HomeWidget::Weather => self.weather_position = position,
+            HomeWidget::WeatherForecast => self.weather_forecast_position = position,
             HomeWidget::Crypto => self.crypto.position = position,
             HomeWidget::Stocks => self.stocks.position = position,
             HomeWidget::Shortcut(i) => {

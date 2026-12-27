@@ -2,7 +2,7 @@
 
 A native launcher for rooted LG webOS TVs, inspired by Apple TV.
 
-https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
+https://github.com/user-attachments/assets/14fb7450-6e4e-47b5-85c6-0abd6897498d
 
 <details>
 <summary>Screenshots</summary>
@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
     opens as a native overlay.
 - **Home screen**
   - Upload your photos and choose a rotation interval from 1 minute to 24 hours in **Settings → Background → Rotation**. Rotation is off by default. When enabled, it also advances once when Luma starts.
-  - Use built-in weather, stock and crypto widgets or build your own with the [Lua Widget SDK](WIDGETS.md).
+  - Use built-in Weather, [Weather Forecast](WIDGETS.md#weather-forecast), stock and crypto widgets, or build your own with the [Lua Widget SDK](WIDGETS.md).
 - **Remote and automation**
   - [Remap remote buttons](#remap-buttons) by app and assign actions to single, double or long presses.
   - Trigger webhooks from Home with [Invoke Endpoint widgets](#invoke-endpoint-widgets).
@@ -45,8 +45,11 @@ https://github.com/user-attachments/assets/f61ec048-453e-4837-a9d2-3205254d2a84
     to use it as a TV remote with a live preview.
   - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
 
-Luma is available in **19 languages**. Find the **in-app updater** under **Settings → System**.
+Luma is available in **20 languages**. Find the **in-app updater** under **Settings → System**.
 Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
+
+Replay the latest feature guide under **Settings → System → What’s new** on the TV or a paired
+device. Turn off **Show What’s new updates** in the same menu to skip future guides at startup.
 
 ## Compatibility
 
@@ -175,7 +178,7 @@ IP address on port **22** as **root**, and install the IPK.
 On your computer, replace `TV_IP` with your TV's IP address and adjust the IPK path if needed:
 
 ```sh
-scp -O dist/com.ecklf.luma_3.26.0_arm.ipk root@TV_IP:/tmp/luma.ipk
+scp -O dist/com.ecklf.luma_3.28.0_arm.ipk root@TV_IP:/tmp/luma.ipk
 ssh root@TV_IP
 ```
 
@@ -384,7 +387,7 @@ Under **Remote → Settings**, you can toggle the **Magic Remote pointer** for t
 - **Backup and restore** saves mappings on the TV. Copy
   `/var/lib/webosbrew/magic-mapper/mappings.json` over SSH for an external backup.
   Keep it private. It can contain webhook URLs and headers.
-- **Reset to defaults** clears all mappings, including Luma and App Switcher shortcuts,
+- **Reset to defaults** clears all mappings, including Luma, App Switcher, Quick Settings and Advanced Settings shortcuts,
   and turns the pointer on. The mapper stays enabled and keeps your backup.
 
 To switch to Luma, back up and uninstall the other mapper, then select **Check again**.
@@ -400,15 +403,28 @@ script and clears the Luma shortcut unless there's a conflict. Other mappings st
 
 ### App Switcher
 
-The App Switcher shows recent apps and inputs over the app you’re using.
+After a fresh [mapper setup](#remap-buttons), hold **Back** for more than a second to open the
+App Switcher. Existing shortcuts stay unchanged. To change or disable yours, go to
+**Settings → Remote → Open App Switcher with**.
 
-- **New mapper setup:** [Set up the mapper](#remap-buttons), then hold **Back** for more than a second.
-- **Existing mappings:** Luma keeps your shortcuts. Open **Settings → Remote → Open App Switcher with**
-  and choose **Back (Long press)** or another shortcut. Choose **Off** to disable it.
+To skip the recent apps shelf, go to **Settings → Remote** on the TV or a paired device.
+Choose **Open Quick Settings with** for the input list or **Open Advanced Settings with**
+for Picture. Pick a free gesture, such as **Settings (Single press)**. Both shortcuts start
+off. Choosing **Off** later removes only that shortcut.
 
-Use **Left** and **Right** to browse recent apps and **OK** to open one. Press **Up** on the
-Luma card to choose an input or **Down** to cycle through the tvOS, Wings and Cover Flow layouts.
-Tap **Back** to dismiss the overlay.
+On a [paired device](#device-pairing-web-access) with **Full Control** connected, tap
+**App Switcher** below the D-pad. The top row has **Quick Settings** (two switches) and
+**Advanced Settings** (gear). All three work without a button mapping or live preview.
+
+If you open Quick or Advanced Settings directly, press **Back** from its main list to dismiss it.
+If you navigate there from the App Switcher, **Back** retraces your steps.
+
+- **Switch apps:** Browse with **Left**, **Right** or the wheel. Press **OK** to open an app,
+  **Up** to remove it from history or **Back** to close the switcher.
+- **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).
+  From **Screen off**, press **Down** to open [Advanced](docs/integrated-switcher.md#advanced-settings).
+- **Customize the switcher:** In **Settings → General → App Switcher**, choose an animation
+  or turn on **Show time and date**.
 
 ### Device Pairing (web access)
 
@@ -419,6 +435,10 @@ Tap **Back** to dismiss the overlay.
 
 On wide screens, **Remote** opens with a live preview. On phones, tap the monitor button to
 show or hide it. Protected video may appear black. The remote works without the preview.
+
+You can browse **Settings → Remote** on the TV with the web remote. Press **Back** to return
+to the sidebar. To change button mappings from your phone, use **Settings → Remote** on the
+paired page instead. The TV’s mapping editor stays private.
 
 After an update, open the same TV address in the same browser. If the address changed or the
 browser lost its cookie, pair again and remove the old entry from the TV.
@@ -441,8 +461,14 @@ To create your own, open **Widgets → Lua widgets** on a paired device. Start w
 [copy of a built-in widget](WIDGETS.md#customize-a-built-in-widget) or follow the
 [Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or
 **media.lua** to browse a queue. Use **visitors.lua** for a daily history.
-[Bind actions](WIDGETS.md#lists-details-and-actions)
-separately from the script. Preview never sends a request.
+[Bind actions](WIDGETS.md#lists-details-and-actions) separately from the script. Preview never
+sends a request.
+
+Add **Solar** on the TV to explore [daily and monthly production](WIDGETS.md#solar-production-with-solarman-smart).
+Choose bars or a smooth curve and set the chart color, price per kWh and currency.
+The demo needs no account. For plant
+readings, use **Solar → Configure → Connect SOLARMAN** on the TV with your Smart login and
+international OpenAPI keys. This integration has been tested with simulated responses.
 
 #### Invoke Endpoint widgets
 
@@ -501,7 +527,7 @@ pnpm run package
 ```
 
 Run `pnpm sdk` once per checkout. Set `WEBOS_NDK` only to use a different SDK. The build
-writes `com.ecklf.luma_3.26.0_arm.ipk`, checksums and the Homebrew feed to `dist/`.
+writes `com.ecklf.luma_3.28.0_arm.ipk`, checksums and the Homebrew feed to `dist/`.
 
 See the [development guide](development.md) for controls, tests, rendering and
 [TV startup diagnostics](development.md#tv-startup-diagnostics). The

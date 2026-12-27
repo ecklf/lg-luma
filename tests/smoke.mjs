@@ -83,28 +83,62 @@ try {
   const textRenderingRow = `${whatsNewRow},down,down`;
   const intro = await scenario('whats-new', 'wait', guide, 24);
   assert.equal(intro.modal, true);
-  assert.ok(intro.ui_text.includes('Recent apps, now in any app.'));
-  assert.ok(intro.ui_text.some((line) => line.includes('Press Right')));
+  assert.ok(intro.ui_text.includes('Revised App Switcher'));
+  assert.ok(intro.ui_text.some((line) => line.includes('feedback in GitHub issues')));
+  assert.ok(intro.ui_text.includes('Settings › General › App Switcher'));
   assert.ok(intro.ui_text.includes('Exit'));
+  const quickSettings = await scenario('whats-new-quick', 'right', guide, 32);
+  assert.ok(quickSettings.ui_text.includes('Quick Settings'));
+  assert.ok(quickSettings.ui_text.includes('Inspired by webOS Quick Menu.'));
+  const advancedSettings = await scenario('whats-new-advanced', 'right,enter', guide, 36);
+  assert.ok(advancedSettings.ui_text.includes('Advanced settings'));
+  assert.ok(
+    advancedSettings.ui_text.some((line) => line.includes('“Screen off” to open Advanced')),
+  );
+  const forecastGuide = await scenario('whats-new-forecast', 'right,enter,right', guide, 42);
+  assert.ok(forecastGuide.ui_text.includes('Weather Forecast'));
+  assert.ok(
+    forecastGuide.ui_text.some((line) =>
+      line.includes('Compact (2 × 2): 12 hours, 3 days\nWide (4 × 2): 24 hours, 6 days'),
+    ),
+  );
+  assert.ok(forecastGuide.ui_text.includes('Settings › Widgets › Add widget › Weather Forecast'));
   const exitPrompt = await scenario('whats-new-exit', 'left,enter', guide, 32);
   assert.equal(exitPrompt.focus, 'CloseDialog');
   assert.ok(exitPrompt.ui_text.includes('Finish What’s New?'));
-  const signOff = await scenario('whats-new-thanks', 'right,enter,right', guide, 42);
+  const signOff = await scenario('whats-new-thanks', 'right,enter,right,enter', guide, 48);
   assert.equal(signOff.focus, 'WhatsNewFinish');
   assert.ok(signOff.ui_text.includes('Thanks for using Luma.'));
   assert.ok(signOff.ui_text.includes('Finish'));
   assert.ok(!signOff.ui_text.includes('OK'));
-  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
-  assert.ok(signOff.ui_text.includes(replayHint));
+  const checkReplayHint = ({ ui_text }) => {
+    const first = ui_text.findIndex((s) => s.startsWith('You can revisit'));
+    assert.notEqual(first, -1);
+    assert.deepEqual(ui_text.slice(first, first + 6), [
+      'You can revisit this guide in ',
+      'Settings › System › What’s new',
+      '.',
+      'To stop seeing guides, turn off “',
+      'Show What’s new updates',
+      '”.',
+    ]);
+  };
+  checkReplayHint(signOff);
   const finishPrompt = await scenario('whats-new-confirm', 'right,back', guide, 32);
   assert.equal(finishPrompt.focus, 'CloseDialog');
   assert.ok(finishPrompt.ui_text.includes('Cancel'));
-  assert.ok(finishPrompt.ui_text.includes(replayHint));
+  checkReplayHint(finishPrompt);
   const resumed = await scenario('whats-new-resumed', 'right,back,enter', guide, 32);
   assert.deepEqual(resumed.focus, { WhatsNewNext: 2 });
   assert.equal(JSON.parse(await fs.readFile(preferences, 'utf8')).whats_new, undefined);
-  const guideFinished = await scenario('whats-new-finished', 'right,enter,right,enter', guide, 42);
+  const guideFinished = await scenario(
+    'whats-new-finished',
+    'right,enter,right,enter,enter',
+    guide,
+    54,
+  );
   assert.equal(guideFinished.modal, false);
+  assert.equal(guideFinished.preferences.whats_new.edition, 2);
   assert.equal(
     guideFinished.preferences.whats_new.confirmed_version,
     JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version,
@@ -126,10 +160,10 @@ try {
   assert.equal((await scenario('whats-new-skipped', 'wait', guide, 24)).modal, false);
   const replay = await scenario('whats-new-replay', `${whatsNewRow},enter`, guide, 52);
   assert.equal(replay.modal, true);
-  assert.ok(replay.ui_text.includes('Recent apps, now in any app.'));
+  assert.ok(replay.ui_text.includes('Revised App Switcher'));
   const replayReturn = await scenario(
     'whats-new-return',
-    `${whatsNewRow},enter,right,right,right,enter`,
+    `${whatsNewRow},enter,right,right,right,right,enter`,
     guide,
     60,
   );
@@ -168,17 +202,17 @@ try {
   // #350: preserve bright glass and verify actual dark glyphs, not just scene colors.
   await fs.writeFile(preferences, JSON.stringify({ language: 'it' }));
   for (const [name, script, label, environment] of [
-    ['settings-focus', 'settings', { left: 184, top: 188, width: 330, height: 25 }, {}],
+    ['settings-focus', 'settings', { left: 108, top: 188, width: 330, height: 25 }, {}],
     [
       'settings-focus-gles',
       'settings',
-      { left: 184, top: 188, width: 330, height: 25 },
+      { left: 108, top: 188, width: 330, height: 25 },
       { LUMA_GLES: '1' },
     ],
     [
       'settings-row-focus-fallback',
       'settings,right',
-      { left: 704, top: 186, width: 300, height: 32 },
+      { left: 780, top: 186, width: 300, height: 32 },
       { LUMA_GLASS: '0' },
     ],
     [
@@ -202,7 +236,7 @@ try {
     [
       'wallpaper-action-focus-gles',
       `${backgroundsPage},enter`,
-      { left: 1072, top: 292, width: 350, height: 28 },
+      { left: 1148, top: 292, width: 350, height: 28 },
       { LUMA_GLES: '1' },
     ],
   ]) {
@@ -318,16 +352,116 @@ try {
   assert.equal(homeBack.modal, false);
   assert.equal(homeBack.page, 'Home');
   assert.deepEqual(homeBack.focus, { App: 'netflix' });
-  const dock = path.join(temporary, 'switcher.png');
-  run(binary, ['--preferences', preferences], {
-    LUMA_SWITCHER: '1',
-    PROBE_SCREENSHOT: dock,
-  });
-  const strip = await sharp(dock)
-    .extract({ left: 0, top: 848, width: 1920, height: 232 })
-    .png()
-    .toBuffer();
-  assert.ok((await sharp(strip).stats()).channels[0].stdev > 15);
+  const switcher = async (name, env) => {
+    const file = path.join(temporary, `switcher-${name}.png`);
+    run(binary, ['--preferences', preferences, ...fixedTime], {
+      LUMA_SWITCHER: '1',
+      PROBE_SCREENSHOT: file,
+      ...env,
+    });
+    const image = sharp(file);
+    const area = (left, top, width, height) =>
+      image.clone().extract({ left, top, width, height }).raw().toBuffer();
+    const quick = env.PROBE_QUICK || env.PROBE_INPUTS || env.LUMA_SWITCHER === 'quick';
+    const advanced = env.PROBE_ADVANCED || env.LUMA_SWITCHER === 'advanced';
+    if (advanced || quick) {
+      assert.ok((await area(318, 929, 1, 1))[3] > 200, 'Panel reaches the common bottom edge');
+      assert.ok((await area(318, 935, 1, 1))[3] < 160, 'Only the shadow extends below the panel');
+    }
+    if (advanced || name === 'quick-expand') {
+      assert.equal((await area(1300, 460, 1, 1))[3], 0, 'Keep the playing picture visible');
+      assert.ok(!hasInk(await area(95, 110, 920, 48)), 'No persistent title or signal header');
+      assert.ok(!hasInk(await area(140, 948, 820, 54)), 'No floating adjustment hint');
+      if (name === 'advanced-clock') {
+        const track = await area(946, 277, 1, 1);
+        assert.ok(track[1] > track[0] + 80, 'One OK switches the clock on in place');
+      }
+      assert.ok(hasInk(await area(142, 411, 194, 37)), 'Gaming category text');
+      if (name === 'advanced-slider') {
+        assert.ok(
+          hasInk(await area(745, 555, 195, 34)),
+          'Slider still has an explicit confirm button',
+        );
+        return;
+      }
+      assert.ok(hasInk(await area(425, 191, 244, 32)), 'First setting label');
+      assert.ok(hasInk(await area(824, 191, 148, 32)), 'First setting value');
+      return;
+    }
+    if (quick) {
+      for (const [x, y] of [
+        [1200, 940],
+        [1200, 310],
+        [1730, 930],
+        [420, 1050],
+      ]) {
+        assert.equal((await area(x, y, 1, 1))[3], 0, 'Hide shelf and clock behind Quick Settings');
+      }
+      const picker = await area(82, 242, 470, 128);
+      assert.ok(hasInk(await area(145, 316, 195, 45)), 'Input list above controls');
+      assert.ok(hasInk(await area(142, 403, 190, 38)), 'Brightness below inputs');
+      assert.ok(hasInk(await area(251, 858, 132, 40)), 'Missing bottom Advanced action');
+      assert.ok(!hasInk(await area(125, 949, 380, 44)), 'No persistent notice');
+      assert.equal(hasInk(await area(610, 372, 300, 446)), Boolean(env.PROBE_CHOICES));
+      return { picker, controls: await area(82, 388, 470, 524) };
+    }
+    // Outside the cards, the transparent picture should fade gradually to the bottom.
+    const fade = await area(12, 770, 1, 310);
+    const alpha = (y) => fade[(y - 770) * 4 + 3];
+    assert.equal(alpha(770), 0);
+    assert.ok(alpha(830) > 0 && alpha(830) < alpha(900) && alpha(900) < alpha(1070));
+    assert.ok(!hasInk(await area(42, 902, 174, 100)), 'No Settings shortcut on the shelf');
+    const cards = await area(268, 860, 1342, 180);
+    assert.ok(
+      cards.some((v, i) => i % 4 === 0 && v > 200),
+      `${name}: missing app cards`,
+    );
+    // The last demo card ends before x=1720 even at full shelf width.
+    const clock = await area(1720, 900, 126, 52);
+    const date = await area(1720, 953, 126, 46);
+    return { cards, clock, date };
+  };
+  const hasInk = (line) => line.some((v, i) => i % 4 === 0 && v > 140);
+  await switcher('advanced-picture', { PROBE_ADVANCED: '0', PROBE_FOCUS: '1' });
+  await switcher('advanced-gaming', { PROBE_ADVANCED: '3', PROBE_FOCUS: '6' });
+  await switcher('advanced-info', { PROBE_ADVANCED: '9', PROBE_HDR: 'dolbyvision' });
+  await switcher('advanced-clock', { PROBE_ADVANCED: '8', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
+  await switcher('advanced-slider', { PROBE_ADVANCED: '3', PROBE_FOCUS: '4', PROBE_CHOICES: '1' });
+  await switcher('quick', { PROBE_QUICK: '1' });
+  await switcher('quick-direct', { LUMA_SWITCHER: 'quick' });
+  await switcher('advanced-direct', { LUMA_SWITCHER: 'advanced' });
+  await switcher('quick-expand', { PROBE_QUICK: '1', PROBE_FOCUS: '5' });
+  await switcher('picture', { PROBE_QUICK: '1', PROBE_FOCUS: '1', PROBE_CHOICES: '1' });
+  await switcher('apps-first', { PROBE_FOCUS: '0' });
+  const recents = await switcher('apps', { PROBE_FOCUS: '2' });
+  assert.ok(!hasInk(recents.clock) && !hasInk(recents.date));
+  const switcherPage = 'settings,right,down,down,down,down,enter';
+  const animation = await scenario('switcher-animation', `${switcherPage},enter,down,down,enter`);
+  assert.equal(animation.subpage, 'AppSwitcher');
+  assert.equal(animation.focus, 'SwitcherStyle');
+  assert.equal(animation.preferences.switcher_style, 'cover_flow');
+  assert.equal(animation.preferences.switcher_clock, false);
+  assert.ok(animation.ui_text.includes('Cover Flow'));
+  // A new switcher process must use the saved choice, not just the settings label.
+  const coverFlow = await switcher('cover-flow', { PROBE_FOCUS: '2' });
+  assert.ok(!recents.cards.equals(coverFlow.cards));
+  const clockSetting = await scenario('switcher-clock', `${switcherPage},down,enter`);
+  assert.equal(clockSetting.preferences.switcher_clock, true);
+  const withClock = await switcher('apps-clock', { PROBE_FOCUS: '2' });
+  await switcher('apps-first-clock', { PROBE_FOCUS: '0' });
+  assert.ok(hasInk(withClock.clock) && hasInk(withClock.date));
+  assert.deepEqual(coverFlow.cards, withClock.cards, 'The clock must not shift a short app row');
+  const list = { PROBE_INPUTS: '1', PROBE_APP_FOCUS: '2' };
+  const first = await switcher('inputs-first', { ...list, PROBE_FOCUS: '0' });
+  const second = await switcher('inputs', { ...list, PROBE_FOCUS: '1' });
+  await fs.writeFile(preferences, originalPreferences);
+  assert.ok(!first.picker.equals(second.picker), 'Selection moves inside the input list');
+  assert.deepEqual(first.controls, second.controls, 'Browsing inputs must not move the controls');
+  // Count the solid centers of both 12px dots, allowing for antialiased edges.
+  const green = second.picker.filter(
+    (v, i, pixels) => i % 4 === 0 && v === 96 && pixels[i + 1] === 230 && pixels[i + 2] === 160,
+  );
+  assert.ok(green.length >= 150, 'Connected input dots should remain easy to see');
   const appOptions = await scenario('app-options', `${manageApps},enter`);
   assert.deepEqual(appOptions.focus, 'OpenApp');
   assert.ok(appOptions.ui_text.includes('Delete app'));
@@ -549,7 +683,7 @@ try {
     125,
   );
   assert.ok(retryRemote.ui_text.includes('Blue'));
-  const running = `${setupRemote},button:back,up,up`;
+  const running = `${setupRemote},button:back,up,up,up,up`;
   const mapper = await scenario('button-mapper', running);
   assert.ok(mapper.ui_text.includes('Open Luma with'));
   assert.deepEqual(
@@ -557,15 +691,24 @@ try {
       [
         'Open Luma with',
         'Open App Switcher with',
+        'Open Quick Settings with',
+        'Open Advanced Settings with',
         'Map button',
         'Choose by name',
         'Settings',
       ].includes(line),
     ),
-    ['Open Luma with', 'Open App Switcher with', 'Map button', 'Settings'],
+    [
+      'Open Luma with',
+      'Open App Switcher with',
+      'Open Quick Settings with',
+      'Open Advanced Settings with',
+      'Map button',
+      'Settings',
+    ],
   );
   assert.ok(!mapper.ui_text.includes('Button Mapper'));
-  const remotePicker = await scenario('remote-button', `${running},right,down,enter`);
+  const remotePicker = await scenario('remote-button', `${running},right,down`);
   assert.equal(remotePicker.subpage, 'RemoteShortcut');
   assert.deepEqual(remotePicker.focus, { Choice: 1 });
   assert.ok(remotePicker.ui_text.includes('Netflix'));
@@ -576,7 +719,18 @@ try {
   const switcherPicker = await scenario('remote-switcher', `${running},down,right`);
   assert.equal(switcherPicker.subpage, 'SwitcherShortcut');
   assert.deepEqual(switcherPicker.focus, { Choice: 1 });
-  const buttonMapper = `${running},down,down`;
+  const savedSwitcher = await scenario('remote-switcher-saved', `${running},down,enter,down,enter`);
+  assert.equal(savedSwitcher.subpage, null);
+  assert.deepEqual(savedSwitcher.focus, { Setting: 21 });
+  assert.ok(savedSwitcher.ui_text.includes('Back (Double press)'));
+  const quickPicker = await scenario('remote-quick', `${running},down,down,right`);
+  assert.equal(quickPicker.subpage, 'QuickShortcut');
+  assert.deepEqual(quickPicker.focus, { Choice: 0 });
+  assert.ok(quickPicker.ui_text.includes('Settings (Single press)'));
+  const advancedPicker = await scenario('remote-advanced', `${running},down,down,down,right`);
+  assert.equal(advancedPicker.subpage, 'AdvancedShortcut');
+  assert.deepEqual(advancedPicker.focus, { Choice: 0 });
+  const buttonMapper = `${running},down,down,down,down`;
   // The fresh mapper lists its Back binding between Map button and Settings.
   const mapperSettings = buttonMapper + ',down,down,right';
   const nested = await scenario('button-mapper-navigation', `${mapperSettings},left`);
@@ -986,7 +1140,7 @@ try {
     '--time',
     '2026-10-22T02:00:00+02:00',
   ]);
-  assert.ok(overnight.ui_text.includes('Still up?'));
+  assert.ok(overnight.ui_text.includes('Welcome back.'));
   assert.ok(!overnight.ui_text.includes('One more moment.'));
   const personalized = await scenario(
     'greeting-personalized',
@@ -994,7 +1148,7 @@ try {
     ['--time', '2026-10-22T02:00:00+02:00'],
   );
   assert.equal(personalized.preferences.greeting_name, 'Ana');
-  assert.ok(personalized.ui_text.includes('Still up, Ana?'));
+  assert.ok(personalized.ui_text.includes('Welcome back, Ana.'));
   const greetingRestart = await scenario('greeting-restart', 'home', [
     '--time',
     '2026-10-22T09:00:00+02:00',

@@ -17,9 +17,22 @@ labels over fitting long sentences. Clamp fractions with
 `math.max(0, math.min(1, value))` after checking the denominator and inputs.
 Normalize a flat series explicitly instead of dividing by zero.
 
-`ui.sparkline(values)` uses the same range and count as `ui.bars`. Charts and
-progress are full lines. Use a horizontal row for up to six text, icon or spacer
+`ui.sparkline(values)` and `ui.curveChart(values, options)` use the same range and
+count as `ui.bars`. Use `ui.curveChart({0.1, 0.8, 0.4, 1}, {color="#60A5FA"})`
+for a smooth line with a shaded area beneath it. Supply 1–32 evenly spaced numbers
+in `[0, 1]`. A single sample draws a point. Use `ui.history` for missing dates or
+interactive inspection. Charts and progress are full lines. Use a horizontal row for up to six text, icon or spacer
 items. Rows cannot contain other rows.
+
+Use `ui.row {equal=true, gap=6, ...}` to center up to 12 single-line labels,
+icons, spacers or chart bands in equal-width columns. Repeat the same item count,
+left and right insets and gap to align multiple rows. Do not combine `equal` with `fit`,
+`wrap`, badges or images. In an equal row, `ui.band {height=60, upper=0.4,
+lower=0.2, point=0.7}` draws an amber fill from the top, a blue fill from the
+bottom and a dot measured from the bottom. All three fractions are optional
+and must be in 0–1. `color` tints the dot and optional `highlight=true` outline.
+`footer` extends the tile backdrop by 0–280 pixels below the plot, behind later
+rows. See [Weather Forecast](../examples/weather-timeline.lua).
 
 ```lua
 return ui.column {
@@ -41,13 +54,52 @@ return ui.column {
 - `ui.weatherIcon(name, {size=32, icons="kuankuan"})` accepts `sun`, `moon`,
   `partly-cloudy`, `partly-cloudy-night`, `cloud`, `fog`, `drizzle`, `rain`,
   `snow`, `storm`. Sets: `kuankuan`, `lucide`, `kickstand`, `breezy`.
-- Row options: `left`, `top`, `gap` (default 8), `fit=true` to shrink text
+- Row options: `left` and `right` insets, `top`, `gap` (default 8), `fit=true` to shrink text
   together, `center=true` to center a stack vertically. One cell measures
   272×128 logical pixels, with 24-pixel gutters. Up to six explicit `top`
   rows can share a card. Check that they fit the chosen footprint.
 
 Use a 1×1 card for one reading and a 2×1 card for a wider forecast. There is
 no HTML, event callback or script-controlled focus.
+
+## Calendar history
+
+Return `ui.history` as the **only** line in a 2×2, 3×2 or 4×2 card. For example:
+
+```lua
+return ui.card {ui.history {
+    title="Energy", current="482 W", unit="kWh", color="#FFBD49",
+    price={rate=0.28, currency="EUR"},
+    months={{year=2026, month=12, days={1.20, false, 0, 2.10}}}
+}}
+```
+
+`title`, `current` and `unit` are required single-line strings (48, 28 and 12
+characters respectively). Use `style="bars"` (default) or `style="curve"` for a
+smooth, shaded curve. Optional `color` tints either chart. The curve stops at missing
+readings, shows isolated readings as points and never goes beyond the values of two
+adjacent samples. `current` stays visible in both views, independent of the selected
+period. Use a separate, current measurement.
+
+Optional `price` adds the value of the selected period to its total. `rate` is a
+positive number up to 1,000,000 per unit, in the currency's major units. `currency`
+is a three-letter uppercase code. Omit `price` for the original quantity-only
+header. Missing readings are not priced as zero; partial values retain `≥`.
+
+Supply 1–36 consecutive months, oldest first (year 1970–9999, month 1–12).
+Each `days` array starts on day 1. Use nonnegative finite values up to 1 billion
+in the given unit, **not** normalized bar heights. Use Lua `false` for every
+missing day, never a sparse array. Include every calendar day except that the
+last month can end early. Omitted trailing days are blank. A real zero is a short
+bar or a point on the baseline. A missing day is a dot and incomplete sums are
+lower bounds (`≥`).
+
+Home starts at the latest month. Press OK on the date to toggle to yearly totals.
+The host groups daily values by calendar month. Arrows page within the supplied
+history. Move Up to inspect a reading and press OK on a month to drill down. Back/Down
+returns to the date. Browsing changes only in-memory UI state; it cannot dispatch
+an action, run Lua, write `ctx.state` or request another URL. The paired editor
+previews the latest month only. See [solar-history.lua](../examples/solar-history.lua).
 
 ## Lists and details
 
@@ -67,7 +119,7 @@ layout. Luma manages focus, Back, pointer input and stale/action feedback.
 
 ## Composing layouts
 
-Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to six
+Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to seven
 items in row-major order. Columns default to the number of items. Use
 `ui.column {...}` in a cell for equal-height rows. `ui.stack {...}` draws
 layers in order in the same space. Children are clipped to their cells.

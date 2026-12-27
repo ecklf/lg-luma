@@ -5,6 +5,7 @@
 //! the TV remote; the TV then hands out a client key that is kept next to Luma's preferences. With
 //! it, buttons reach whatever app is in front, and volume, power and text input work too. Nothing
 //! here runs unless the owner turns "Full Control" on.
+use crate::web_access::{Grant, TvAnswer, TvChange};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
@@ -134,7 +135,9 @@ impl Queued {
 
 pub struct Service {
     sender: mpsc::SyncSender<Queued>,
-    pub receiver: mpsc::Receiver<Status>,
+    receiver: mpsc::Receiver<Status>,
+    status: Status,
+    sleep_at: Option<(Instant, Grant)>,
     enabled: bool,
     /// What the switch says now; the worker checks it before every command, so turning control
     /// off takes effect ahead of anything still queued.
@@ -189,6 +192,8 @@ impl Service {
         Self {
             sender,
             receiver,
+            status: Status::Off,
+            sleep_at: None,
             enabled: false,
             wanted,
             diagnostic,
@@ -201,6 +206,59 @@ impl Service {
             self.wanted.store(enabled, Ordering::Release);
             // Only wakes the worker; with a full queue it sees the switch at the next command.
             self.send(Command::Wake, None);
+        }
+    }
+
+    /// Both the launcher and its modal switcher service the same handset.
+    pub fn tick(&mut self, web: &crate::web_access::Service) -> Status {
+        for status in self.receiver.try_iter() {
+            self.status = status;
+            web.remote_status(status, self.diagnostic());
+        }
+        if let Some((at, owner)) = &self.sleep_at {
+            if !self.enabled || !owner.valid() {
+                self.sleep_at = None;
+            } else if Instant::now() >= *at {
+                self.send(Command::PowerOff, Some(owner.clone()));
+                self.sleep_at = None;
+            }
+        }
+        self.status
+    }
+
+    pub fn press(&self, key: &str, owner: Grant) {
+        match button(key) {
+            Some(button) => self.send(Command::Button(button), Some(owner)),
+            None if key == "power" => self.send(Command::PowerOff, Some(owner)),
+            None => {}
+        }
+    }
+
+    pub fn change(&mut self, change: TvChange, owner: Option<Grant>) -> TvAnswer {
+        let (reading, answer) = mpsc::channel();
+        if let Some(owner) = owner {
+            if let Some(level) = change.volume {
+                self.send(Command::Volume(level), Some(owner.clone()));
+            }
+            if let Some(on) = change.screen {
+                self.send(Command::Screen(on), Some(owner.clone()));
+            }
+            if let Some(minutes) = change.sleep {
+                self.sleep_at = (minutes != 0).then(|| {
+                    (
+                        Instant::now() + Duration::from_secs(u64::from(minutes) * 60),
+                        owner.clone(),
+                    )
+                });
+            }
+            self.send(Command::Read(reading), Some(owner));
+        }
+        TvAnswer {
+            sleep_left: self
+                .sleep_at
+                .as_ref()
+                .map(|(at, _)| at.saturating_duration_since(Instant::now())),
+            reading: answer,
         }
     }
 

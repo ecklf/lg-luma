@@ -123,7 +123,7 @@ fn move_instructions_are_not_controls_and_remote_can_confirm_and_cancel() {
             .draw
             .into_iter()
             .find_map(|draw| match draw {
-                Draw::Image(_, rect, ..) if rect.w == 1120. && rect.h == 630. => {
+                Draw::Image(_, rect, ..) if rect.w == SETTINGS_WIDTH && rect.h == 630. => {
                     Some((rect.x, rect.y, rect.w, rect.h))
                 }
                 _ => None,
@@ -192,7 +192,7 @@ fn unconfigured_markets_show_not_set_and_settings_hint_and_help_is_in_a_card() {
                 .draw
                 .iter()
                 .find_map(|draw| match draw {
-                    Draw::Glass(rect, ..) if rect.x == 640. && rect.y > 250. => Some(*rect),
+                    Draw::Glass(rect, ..) if rect.x == SETTINGS_X && rect.y > 250. => Some(*rect),
                     _ => None,
                 })
                 .unwrap();

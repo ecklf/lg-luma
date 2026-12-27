@@ -170,8 +170,21 @@ test('handset keeps primary controls visible and secondary actions in accessible
   assert.match(html, /id="preview-panel"[^>]*hidden/);
   assert.match(html, /aria-haspopup="menu"/);
   assert.doesNotMatch(html, /id="input-select"|sleep-button-label|keyboard-button-label/);
-  for (const id of ['key-back', 'key-home', 'key-menu']) {
-    assert.match(remote, new RegExp(`<button\\s+id="${id}"`));
+  const top = remote.slice(
+    remote.indexOf('class="remote-top"'),
+    remote.indexOf('class="remote-actions"'),
+  );
+  const navigation = remote.match(/<div class="remote-side">(.*?)<\/div>/s)[1];
+  const keys = (row) => Array.from(row.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
+  assert.deepEqual(keys(top), ['quick', 'advanced']);
+  assert.deepEqual(keys(navigation), ['menu', 'switcher', 'back', 'home']);
+  for (const key of [...keys(top), ...keys(navigation)]) {
+    assert.match(
+      remote,
+      new RegExp(
+        `<button\\s+id="key-${key}"[^>]*data-key="${key}"[^>]*>\\s*<svg[^>]*aria-hidden="true"`,
+      ),
+    );
   }
   assert.match(html, /id="category-label" class="sr-only"/);
   assert.match(html, /aria-controls="stage"/);
@@ -230,8 +243,13 @@ function harness(confirm = () => true) {
   const calls = [];
   const context = vm.createContext({
     document: {
+      createElementNS(namespace, tag) {
+        assert.equal(namespace, 'http://www.w3.org/2000/svg');
+        return { ...node(), tagName: tag };
+      },
       createElement(tag) {
         const control = node();
+        control.tagName = tag.toUpperCase();
         if (tag === 'dialog') {
           control.showModal = () => {
             elements.set(control.id, control);
@@ -301,6 +319,68 @@ function harness(confirm = () => true) {
   );
   return { context, calls, elements, documentListeners };
 }
+
+test('General offers only the App Switcher animation and clock and saves them independently', async () => {
+  const { context, calls } = harness();
+  Object.assign(context, { appsSection() {}, systemSection() {} });
+  context.state.inputs = [];
+  context.state.settings.switcher_style = 'wings';
+  context.state.settings.switcher_clock = false;
+  context.state.choices = {
+    hour_24: [],
+    show_seconds: [],
+    language: [],
+    app_drawer_style: [],
+    app_sorting: [],
+    switcher_style: [
+      { value: 'tvos', label: 'tvOS' },
+      { value: 'wings', label: 'Wings' },
+      { value: 'cover_flow', label: 'Cover Flow' },
+    ],
+  };
+  Object.assign(context.state.labels, {
+    appDrawer: 'App Drawer',
+    appSwitcher: 'App Switcher',
+    reducedMotion: 'Reduced motion',
+    switcherAnimation: 'Animation',
+    switcherClock: 'Show time and date',
+  });
+  vm.runInContext(
+    between('function pickerRow(', 'function wallpapers()') +
+      between('function sections()', '// Desktop sidebar'),
+    context,
+  );
+  const general = context.sections().general();
+  assert.equal(general.at(-3).children[0].textContent, 'App Drawer');
+  assert.equal(
+    general.at(-1).children[0].children[0].querySelector('input').attributes['aria-label'],
+    'Reduced motion',
+  );
+  const [heading, list] = general.at(-2).children;
+  assert.equal(heading.textContent, 'App Switcher');
+  assert.equal(list.children.length, 2);
+  const [animation, clock] = list.children;
+  const select = animation.querySelector('select');
+  assert.equal(select.attributes['aria-label'], 'Animation');
+  assert.equal(select.children[1].selected, true);
+  select.value = select.children[2].value;
+  select.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/settings?change=switcher_style');
+  assert.equal(calls[0].settings.switcher_style, 'cover_flow');
+  assert.equal(calls[0].settings.switcher_clock, false);
+
+  const input = clock.querySelector('input');
+  assert.equal(input.attributes['aria-label'], 'Show time and date');
+  assert.equal(input.role, 'switch');
+  assert.equal(input.checked, false);
+  input.checked = true;
+  input.listeners.change();
+  await context.queue;
+  assert.equal(calls[1].route, 'api/settings?change=switcher_clock');
+  assert.equal(calls[1].settings.switcher_clock, true);
+  assert.equal(calls[1].settings.switcher_style, 'cover_flow');
+});
 
 test('configuration choices use native selects and preserve typed values', () => {
   const { context } = harness();
@@ -409,6 +489,509 @@ function luaField(fields, label, value) {
 }
 
 const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
+
+test('Weather Forecast is available in the widget grid and has its own size control', async () => {
+  const { context, calls, grid } = widgetHarness();
+  vm.runInContext(
+    between('function choiceControl(', 'function selectControl(') +
+      between('function forecastSize()', 'function widgetCards()'),
+    context,
+  );
+  context.state.grid = { columns: 6, rows: 4 };
+  context.state.widgets.push({
+    widget: 'weather_forecast',
+    number: 1,
+    present: false,
+    width: 4,
+    height: 2,
+  });
+  context.state.choices = {
+    weather_forecast_small: [
+      { value: false, label: '4 × 2' },
+      { value: true, label: '2 × 2' },
+    ],
+  };
+  Object.assign(context.state.labels, { weatherForecast: 'Weather Forecast', widgetSize: 'Size' });
+  const [picker] = grid()[2].children[0].children;
+  const option = picker.children.find((item) => item.textContent === 'Weather Forecast');
+  picker.value = option.value;
+  picker.listeners.change();
+  const [board] = grid();
+  assert.equal(board.children[2].disabled, false);
+  assert.equal(board.children[3].disabled, true);
+  const [row] = context.forecastSize();
+  const select = row.querySelector('select');
+  assert.equal(select.attributes['aria-label'], 'Weather Forecast · Size');
+  assert.equal(select.children[0].selected, true);
+  select.value = select.children[1].value;
+  select.listeners.change();
+  await context.queue;
+  assert.deepEqual(structuredClone(calls), [
+    { route: 'api/widgets', settings: { action: 'weather_forecast', small: true } },
+  ]);
+});
+
+test('Customize a copy of Weather Forecast previews aligned bands with no live feed', async () => {
+  const { context, editor } = luaHarness();
+  context.state.labels.weatherForecast = 'Weather Forecast';
+  context.state.widgets.push({ widget: 'weather_forecast', number: 1, present: false });
+  const timeline = await fs.readFile(
+    new URL('../skills/luma-widget/examples/weather-timeline.lua', import.meta.url),
+    'utf8',
+  );
+  const timelineSample = JSON.parse(
+    await fs.readFile(
+      new URL('../skills/luma-widget/examples/weather-timeline.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  context.call = async (_, body) => {
+    if (body.action === 'export') {
+      assert.equal(body.widget, 'weather_forecast');
+      return { code: timeline };
+    }
+    if (body.action === 'examples') return { timelineSample };
+    if (body.action === 'inspect') return { provider: 'weather' };
+    assert.equal(body.action, 'preview');
+    assert.equal(body.source.code, timeline);
+    assert.equal(body.source.url, '');
+    assert.deepEqual(JSON.parse(body.sample), timelineSample);
+    return {
+      manifest: { name: 'Weather Forecast', width: 4, height: 2 },
+      rows: [
+        {
+          row: {
+            equal: true,
+            items: [
+              { band: { upper: 0.5, lower: 0, point: 0, highlight: true }, color: 'white' },
+              { band: { upper: 0, lower: 0.25, point: null }, color: 'white' },
+            ],
+            gap: 6,
+          },
+        },
+        {
+          layout: {
+            kind: 'grid',
+            columns: 1,
+            gap: 6,
+            items: [
+              {
+                row: {
+                  equal: true,
+                  left: 16,
+                  right: 16,
+                  gap: 0,
+                  items: [{ kind: 'text', value: 'Thu', size: 20 }],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  };
+  const [customize] = editor()[2].children;
+  customize.selectedIndex = customize.children.findIndex(
+    (node) => node.textContent === 'Weather Forecast',
+  );
+  await customize.listeners.change();
+  const fields = editor();
+  await fields.at(-1).children[0].listeners.click();
+  const [, strip, daily] = fields.at(-2).children[0].children;
+  assert.equal(strip.className, 'lua-columns');
+  assert.equal(strip.style.gap, '6px');
+  assert.equal(daily.style.gap, strip.style.gap);
+  const [day] = daily.children;
+  assert.equal(day.style.paddingInlineStart, '16px');
+  assert.equal(day.style.paddingInlineEnd, '16px');
+  assert.equal(day.style.gap, '0px');
+  const [sun, rain] = strip.children;
+  assert.ok(sun.className.includes('lua-highlight'));
+  assert.equal(sun.children[0].style.height, '50%');
+  assert.equal(sun.children[2].style.bottom, '0%');
+  assert.equal(rain.children[1].style.height, '25%');
+  assert.equal(rain.children.length, 2);
+});
+
+test('SOLARMAN guidance and TV-only connection labels cover all TV languages', async () => {
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const language of Object.keys(catalog.settings)) {
+    for (const key of [
+      'solarConnect',
+      'solarDisconnect',
+      'solarEmail',
+      'solarPlant',
+      'solarSignIn',
+      'solarChecking',
+      'solarInvalid',
+      'solarNoPlants',
+      'solarUnavailable',
+      'solarStorage',
+      'solarExpired',
+      'solarInfo',
+    ]) {
+      assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);
+    }
+    assert.match(catalog.luaSolarHint[language], /\{path\}/);
+  }
+});
+
+test('Lua solar history template previews only the latest month, without feeds or actions', async () => {
+  const { context, editor } = luaHarness();
+  vm.runInContext(between('function choiceControl(', 'function selectControl('), context);
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const key of [
+    'settings',
+    'widgets',
+    'configure',
+    'solarConnect',
+    'luaSolarHint',
+    'historyNow',
+  ]) {
+    context.state.labels[key] = catalog[key].en;
+  }
+  const manifest = {
+    name: 'Solar',
+    provider: 'solarman',
+    width: 3,
+    height: 2,
+    sizes: [
+      [3, 2],
+      [2, 2],
+    ],
+    settings: [
+      {
+        type: 'number',
+        key: 'pricePerKwh',
+        label: 'Price per kWh (0 = off)',
+        default: 0.28,
+        min: 0,
+        max: 1e6,
+      },
+      {
+        type: 'select',
+        key: 'currency',
+        label: 'Currency',
+        default: 'EUR',
+        options: ['EUR', 'USD'],
+      },
+      { type: 'color', key: 'barColor', label: 'Chart color', default: '#FFFFFF' },
+      {
+        type: 'select',
+        key: 'chartStyle',
+        label: 'Chart style',
+        default: 'Bars',
+        options: ['Bars', 'Curve'],
+      },
+    ],
+  };
+  const code = await fs.readFile(
+    new URL('../skills/luma-widget/examples/solar-history.lua', import.meta.url),
+    'utf8',
+  );
+  const requests = [];
+  context.call = async (route, body) => {
+    assert.equal(route, 'api/lua');
+    requests.push(structuredClone(body));
+    if (body.action === 'examples') return { clock: 'return {}', solarHistory: code };
+    if (body.action === 'inspect') return manifest;
+    if (body.action === 'save') return { widgets: [] };
+    const { pricePerKwh, currency, barColor, chartStyle } = JSON.parse(body.source.settings);
+    return {
+      manifest,
+      rows: [
+        {
+          history: {
+            price: { rate: pricePerKwh, currency },
+            title: 'Solar · Demo',
+            current: '482 W',
+            unit: 'kWh',
+            color: barColor,
+            style: chartStyle === 'Curve' ? 'curve' : 'bars',
+            months: [
+              { year: 2026, month: 10, days: Array(31).fill(100) },
+              { year: 2026, month: 11, days: [1.25, null, 0, 2.5] },
+            ],
+          },
+        },
+      ],
+    };
+  };
+  await editor()[0].children[0].listeners.click();
+  const draft = editor();
+  luaField(draft, 'Sample JSON for preview', '{"old":1}');
+  luaField(draft, 'JSON · GET', 'https://example.org/feed');
+  luaField(draft, 'ctx.feeds · JSON · GET', '{"old":{"url":"https://example.org/old"}}');
+  luaField(draft, 'ui.image · JSON · GET', '{invalid');
+  const lan = luaOption(draft, 'lan').children[0];
+  lan.checked = true;
+  lan.listeners.change();
+  const template = draft[1].children.find((node) => node.textContent === 'solar-history.lua');
+  await template.listeners.click();
+  const fields = editor();
+  assert.equal(luaField(fields, 'Lua 5.4').value, code);
+  assert.equal(luaField(fields, 'Sample JSON for preview').value, '');
+  await new Promise(setImmediate); // Wait for the manifest before editing its controls.
+  assert.equal(
+    fields[0].textContent,
+    catalog.luaSolarHint.en.replace(
+      '{path}',
+      'Settings → Widgets → Solar → Configure → Connect SOLARMAN',
+    ),
+  );
+  for (const label of [
+    'JSON · GET',
+    'ctx.feeds · JSON · GET',
+    'ui.image · JSON · GET',
+    'actions · JSON',
+    'Sample JSON for preview',
+  ]) {
+    assert.equal(fields.find((row) => row.textContent === label).hidden, true);
+  }
+  for (const key of ['lan', 'mirror', 'inventory'])
+    assert.equal(luaOption(fields, key).hidden, true);
+  const controls = fields.find((node) => node.className === 'lua-settings');
+  const [sizeField, rateField, currencyField, colorField, styleField] = controls.children;
+  const style = styleField.querySelector('select');
+  assert.deepEqual(
+    style.children.map((option) => option.textContent),
+    ['Bars', 'Curve'],
+  );
+  assert.equal(style.children[0].selected, true);
+  assert.equal(colorField.textContent, 'Chart color');
+  const size = sizeField.querySelector('select');
+  size.value = '1';
+  size.listeners.change();
+  const rate = rateField.children[0];
+  assert.equal(rate.step, 'any');
+  rate.valueAsNumber = 0.32;
+  rate.listeners.input();
+  const currency = currencyField.querySelector('select');
+  currency.value = '"USD"';
+  currency.listeners.change();
+  const color = colorField.children[0];
+  assert.equal(color.type, 'color');
+  assert.equal(color.value, '#FFFFFF');
+  color.value = '#60a5fa';
+  color.listeners.input();
+  await fields.at(-1).children[0].listeners.click();
+  assert.deepEqual(requests, [
+    { action: 'examples' },
+    { action: 'inspect', code },
+    {
+      action: 'preview',
+      source: {
+        code,
+        settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa"}',
+        size: [2, 2],
+        lan: false,
+        url: '',
+      },
+      sample: '',
+    },
+  ]);
+  const [, history] = fields.at(-2).children[0].children;
+  const [header, plot, footer] = history.children;
+  const [chart, scale, dates] = plot.children;
+  const [current, month] = footer.children;
+  assert.equal(header.children[0].textContent, 'Solar · Demo');
+  assert.deepEqual(
+    header.children[1].children.map((node) => node.textContent),
+    ['≥ 3.75 kWh', '≥ $1.20'],
+  );
+  assert.equal(current.textContent, '482 W');
+  assert.equal(current.children[0].textContent, 'Now');
+  assert.equal(chart.style.color, '#60a5fa');
+  assert.equal(chart.children.length, 30);
+  assert.deepEqual(
+    scale.children.map((node) => node.textContent),
+    ['3', '1.5', '0'],
+  );
+  assert.deepEqual(
+    dates.children.map((node) => node.textContent),
+    ['1', '5', '10', '15', '20', '25', '30'],
+  );
+  const [half, missing, zero, peak, ...future] = chart.children;
+  assert.equal(half.style.height, `${(1.25 / 3) * 100}%`);
+  assert.equal(peak.style.height, `${(2.5 / 3) * 100}%`);
+  assert.equal(missing.className, 'lua-history-missing');
+  assert.equal(zero.className, 'lua-history-zero');
+  assert.ok(future.every((bar) => !bar.className && !bar.style.height));
+  assert.deepEqual(
+    month.children.map((node) => node.textContent),
+    ['‹', 'November 2026', '›'],
+  );
+  for (const node of [...month.children, ...chart.children]) {
+    assert.equal(node.tagName, 'SPAN');
+    assert.equal(node.listeners.click, undefined);
+  }
+  // Preview rebuilds the settings controls from the manifest. Switch style without losing them.
+  const chartStyle = controls.children[4].querySelector('select');
+  chartStyle.value = '"Curve"';
+  chartStyle.listeners.change();
+  await fields.at(-1).children[0].listeners.click();
+  const curveSource = {
+    ...requests[2].source,
+    settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa","chartStyle":"Curve"}',
+  };
+  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample: '' });
+  assert.equal(controls.children[4].querySelector('select').children[1].selected, true);
+  assert.equal(luaOption(fields, 'lan').hidden, true);
+  const curveHistory = fields.at(-2).children[0].children[1];
+  const [curve] = curveHistory.children[1].children;
+  assert.equal(curve.className, 'lua-curve');
+  assert.equal(curve.style.color, chart.style.color);
+  assert.deepEqual(
+    curveHistory.children[0].children[1].children.map((node) => node.textContent),
+    ['≥ 3.75 kWh', '≥ $1.20'],
+  );
+  await fields.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1), { action: 'save', source: curveSource, previous: null });
+});
+
+test('Pasting a SOLARMAN provider cannot submit stale preview data while inspection is pending', async () => {
+  const { context, editor } = luaHarness();
+  const solar = 'return {provider="solarman"}';
+  context.state.labels.luaHint = 'Use trusted URLs';
+  context.state.labels.luaSolarHint = 'Simulated data. TV only: {path}';
+  const requests = [];
+  let finish;
+  context.call = async (_, body) => {
+    if (body.action === 'examples') return { clock: 'return {}' };
+    if (body.action === 'inspect') {
+      if (body.code !== solar) return {};
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    }
+    requests.push(structuredClone(body));
+    return { manifest: { provider: 'solarman' }, rows: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  luaField(fields, 'Sample JSON for preview', '{"old":1}');
+  luaField(fields, 'actions · JSON', '{"old":{"app":"demo"}}');
+  const inspection = luaField(fields, 'Lua 5.4', solar).listeners.change();
+  const preview = fields.at(-1).children[0].listeners.click();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, []);
+  finish({ provider: 'solarman' });
+  await Promise.all([inspection, preview]);
+  assert.deepEqual(requests, [
+    { action: 'preview', source: { code: solar, settings: '{}', url: '', lan: false }, sample: '' },
+  ]);
+  assert.match(fields[0].textContent, /Simulated data/);
+  await luaField(fields, 'Lua 5.4', 'return {}').listeners.change();
+  assert.equal(fields[0].textContent, 'Use trusted URLs');
+  assert.equal(luaOption(fields, 'lan').hidden, false);
+  assert.equal(fields.find((row) => row.textContent === 'actions · JSON').hidden, false);
+});
+
+test('Lua history totals distinguish no readings from zero and respect calendar bounds', () => {
+  const { context } = luaHarness();
+  const preview = (year, month, days, price) => {
+    const history = { title: 'Energy', unit: 'kWh', months: [{ year, month, days }], price };
+    const [header, plot] = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1]
+      .children;
+    return [header.children[1].children.map((node) => node.textContent), ...plot.children];
+  };
+  const [zero, leap, scale] = preview(2024, 2, [0]);
+  assert.deepEqual(zero, ['0.00 kWh']);
+  assert.equal(leap.children.length, 29);
+  assert.deepEqual(
+    scale.children.map((node) => node.textContent),
+    ['1', '0.5', '0'],
+  );
+  const [missing, february] = preview(2026, 2, [null, null]);
+  assert.deepEqual(missing, ['— kWh']);
+  assert.equal(february.children.length, 28);
+  const [full, december] = preview(2026, 12, Array(32).fill(1));
+  assert.deepEqual(full, ['31.00 kWh']);
+  assert.equal(december.children.length, 31);
+  const price = { rate: 0.28, currency: 'EUR' };
+  assert.deepEqual(preview(2026, 8, [25.2, 25.2], price)[0], ['50.40 kWh', '€14.11']);
+  assert.deepEqual(preview(2026, 8, [0], price)[0], ['0.00 kWh', '€0.00']);
+  assert.deepEqual(preview(2026, 8, [null], price)[0], ['— kWh']);
+  assert.deepEqual(preview(2026, 8, [null, 2.83], price)[0], ['≥ 2.83 kWh', '≥ €0.79']);
+  assert.deepEqual(preview(2026, 8, [10], { rate: 0.35, currency: 'GBP' })[0], [
+    '10.00 kWh',
+    '£3.50',
+  ]);
+});
+
+test('History curves center dates, split at gaps, and leave future days blank', () => {
+  const { context } = luaHarness();
+  const preview = (days) => {
+    const history = { style: 'curve', unit: 'kWh', months: [{ year: 2024, month: 2, days }] };
+    const plot = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1].children[1];
+    return plot.children[0].children[0].children;
+  };
+  const [lines, gap1, gap2, zero, ...future] = preview([0.001, 0.002, null, 0, 0.004, null, 0]);
+  assert.equal(lines.attributes.viewBox, '0 0 29 100');
+  const [, fill1, line1, fill2, line2] = lines.children;
+  // Peak is below 0.02. Both runs use the same ceiling and stop at the last real day.
+  assert.match(line1.attributes.d, /^M 0\.5 95 C .* 1\.5 90$/);
+  assert.match(line2.attributes.d, /^M 3\.5 100 C .* 4\.5 80$/);
+  assert.equal(fill1.attributes.d, `${line1.attributes.d} V 100 H 0.5 Z`);
+  assert.equal(fill2.attributes.d, `${line2.attributes.d} V 100 H 3.5 Z`);
+  assert.equal(lines.children.length, 5);
+  for (const dot of [gap1, gap2]) {
+    assert.equal(dot.attributes.class, 'lua-history-missing');
+    assert.equal(dot.attributes.cy, '100%');
+  }
+  assert.equal(zero.attributes.class, 'lua-curve-end');
+  assert.equal(zero.attributes.cx, `${(6.5 / 29) * 100}%`);
+  assert.equal(zero.attributes.cy, '100%');
+  assert.equal(future.length, 0);
+  const [isolated, point, missing, marker] = preview([0.5, null, 1]);
+  assert.equal(isolated.children.length, 1); // Gradient only; no connecting path.
+  assert.equal(point.attributes.class, 'lua-curve-point');
+  assert.equal(point.attributes.cy, '50%');
+  assert.equal(missing.attributes.class, 'lua-history-missing');
+  assert.equal(marker.attributes.cy, '0%');
+  assert.equal(preview([null])[1].attributes.class, 'lua-history-missing');
+});
+
+test('Lua curve charts use independent tinted gradients and smooth monotone tangents', () => {
+  const { context } = luaHarness();
+  const [, first, second, singleton] = context.luaPreview({
+    manifest: {},
+    rows: [
+      { curve: [0, 0.18, 0.54, 0.3], color: 'success' },
+      { curve: [0.5, 0.5, 0], color: '#FFBD49' },
+      { curve: [0], color: 'white' },
+    ],
+  }).children;
+  assert.equal(first.className, 'lua-curve lua-success');
+  assert.equal(first.attributes.role, 'img');
+  assert.equal(second.style.color, '#FFBD49');
+  const [plot, end] = first.children[0].children;
+  const [gradient, area, line] = plot.children;
+  assert.equal(gradient.tagName, 'linearGradient');
+  assert.equal(gradient.children[0].attributes['stop-color'], 'currentColor');
+  assert.equal(area.attributes.fill, `url(#${gradient.attributes.id})`);
+  assert.equal(line.attributes.stroke, 'currentColor');
+  assert.equal(end.attributes.cx, '100%');
+  assert.equal(end.attributes.cy, '70%');
+  const [other, , flat] = second.children[0].children[0].children;
+  assert.notEqual(other.attributes.id, gradient.attributes.id);
+  // The first two secants (-18, -36) have harmonic mean -24. The peak has tangent 0.
+  const ordinates = (path) =>
+    path.attributes.d
+      .split(' ')
+      .filter((n) => n !== 'M' && n !== 'C')
+      .map(Number)
+      .filter((_, i) => i % 2);
+  assert.deepEqual(ordinates(line), [100, 94, 90, 82, 74, 46, 46, 46, 62, 70]);
+  assert.deepEqual(ordinates(flat).slice(0, 5), [50, 50, 50, 50, 50]);
+  const [, dot] = singleton.children[0].children;
+  assert.equal(dot.attributes.cx, '50%');
+  assert.equal(dot.attributes.cy, '100%');
+});
 
 test('Lua preview shows inert item text and action names without saving the sample', async () => {
   const { context, editor } = luaHarness();
@@ -983,10 +1566,11 @@ test('reconnect action avoids duplicate retries and clears its busy state', asyn
   assert.equal(elements.get('reconnect').disabled, false);
 });
 
-test('Remote navigation works without video and narrow screens require an explicit preview', () => {
-  const { context, elements } = harness();
+function remoteHarness() {
+  const { context, elements, calls } = harness();
   Object.assign(context, {
     tab: 'general',
+    navigator: {},
     remoteOpen: true,
     previewOnScreen: false,
     previewEnabled: false,
@@ -1002,12 +1586,64 @@ test('Remote navigation works without video and narrow screens require an explic
     stopPreview() {},
     closeRemoteDialogs() {},
   });
-  const arrow = { disabled: true };
-  context.element('remote').querySelectorAll = () => [arrow];
-  vm.runInContext(
-    between('function showRemote()', "element('view-toggle').addEventListener"),
-    context,
-  );
+  const buttons = ['quick', 'advanced', 'up', 'menu', 'switcher', 'back', 'home'].map((key) => {
+    const button = context.element(`key-${key}`);
+    button.dataset.key = key;
+    return button;
+  });
+  context.element('remote').querySelectorAll = (selector) => {
+    assert.equal(selector, '[data-key]', 'bind and update keys in both handset rows');
+    return buttons;
+  };
+  vm.runInContext(between('function press(key)', '/* ---------- Whole TV:'), context);
+  return { context, elements, calls };
+}
+
+test('Remote App Switcher requires connected Full Control but not a live preview', () => {
+  const { context, elements, calls } = remoteHarness();
+  const switcher = elements.get('key-switcher');
+  const quick = elements.get('key-quick');
+  const advanced = elements.get('key-advanced');
+  context.state.labels.advancedSettings = 'Erweiterte Einstellungen';
+  context.state.labels.quickSettings = 'Schnelleinstellungen';
+  context.state.labels.appSwitcher = 'App-Umschalter';
+  context.showRemote();
+  assert.equal(switcher.attributes['aria-label'], 'App-Umschalter');
+  assert.equal(switcher.title, 'App-Umschalter');
+  assert.equal(quick.attributes['aria-label'], 'Schnelleinstellungen');
+  assert.equal(advanced.attributes['aria-label'], 'Erweiterte Einstellungen');
+  assert.equal(advanced.disabled, true);
+  assert.equal(quick.disabled, true);
+  assert.equal(switcher.disabled, true, 'Full Control is off even though the status is ready');
+  for (const key of ['back', 'home', 'menu'])
+    assert.equal(elements.get(`key-${key}`).disabled, false);
+
+  context.state.settings.tv_remote = true;
+  context.showRemote();
+  assert.equal(elements.get('preview-panel').hidden, true);
+  assert.equal(switcher.disabled, false);
+  switcher.listeners.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].route, 'api/key');
+  assert.equal(calls[0].settings.key, 'switcher');
+  assert.equal(quick.disabled, false);
+  quick.listeners.click();
+  assert.equal(calls[1].settings.key, 'quick');
+  assert.equal(advanced.disabled, false);
+  advanced.listeners.click();
+  assert.equal(calls[2].settings.key, 'advanced');
+
+  context.state.tvRemote = 'unavailable';
+  context.showRemote();
+  assert.equal(switcher.disabled, true, 'losing Full Control disables the switcher again');
+  assert.equal(advanced.disabled, true);
+  assert.equal(quick.disabled, true);
+  assert.equal(elements.get('key-home').disabled, false);
+});
+
+test('Remote navigation works without video and narrow screens require an explicit preview', () => {
+  const { context, elements } = remoteHarness();
+  const arrow = elements.get('key-up');
   vm.runInContext('showRemote()', context);
   assert.equal(elements.get('stage').hidden, false);
   assert.equal(elements.get('settings-panel').hidden, true);
@@ -1374,6 +2010,8 @@ test('center selection is larger and textless, navigation icons are centered and
   const css = await fs.readFile(new URL('../assets/web-access/web.css', import.meta.url), 'utf8');
   assert.match(html, /data-key="ok" class="dpad-ok"><\/button>/);
   assert.match(css, /--center-key:\s*calc\(var\(--pad-key, 56px\) \* 1\.3\)/);
+  assert.match(css, /\.remote-top\s*\{[^}]*grid-template-columns:\s*repeat\(5,/);
+  assert.match(css, /\.remote-side\s*\{[^}]*grid-template-columns:\s*repeat\(4,/);
   assert.match(
     css,
     /\.remote-side \.pill-button\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/s,
@@ -1588,32 +2226,51 @@ test('unpair failures remain visible inside the dialog and allow retry', async (
 
 function whatsNewHarness(lang = 'en') {
   const { context, calls, elements, documentListeners } = pairingDialogHarness();
-  const replayHint = 'You can revisit this update summary in Settings › System › What’s new.';
+  const replayHint =
+    'You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”.';
   const guide = {
-    version: '3.25.0',
+    version: '3.26.0',
     finishTitle: 'Finish What’s New?',
     replayHint,
+    replayLines: [
+      {
+        before: 'You can revisit this guide in ',
+        label: 'Settings › System › What’s new',
+        after: '.',
+      },
+      {
+        before: 'To stop seeing guides, turn off “',
+        label: 'Show What’s new updates',
+        after: '”.',
+      },
+    ],
     slides: [
       {
-        title: 'Recent apps',
-        body: 'Switch apps',
-        note: 'Setup required',
+        title: 'Revised App Switcher',
+        body: 'Thanks to everyone who shared feedback in GitHub issues! Choose how the cards move and whether to show the time and date.',
+        note: 'Settings › General › App Switcher',
         image: 'api/whats-new/0',
       },
       {
-        title: 'Mapping',
-        body: 'Back up',
-        note: 'Restart',
-        credit: 'Thanks to Afonso Jorge Ramos for the underlying API.',
-        image: null,
+        title: 'Quick Settings',
+        body: 'Press Down in the App Switcher to switch inputs, adjust brightness or change picture and sound modes.',
+        note: null,
+        credit: 'Inspired by webOS Quick Menu.',
+        image: 'api/whats-new/1',
       },
       {
-        title: 'Setup',
-        body: 'Select “Open App Switcher with” and e.g. choose “Back (Long press)”.',
+        title: 'Advanced settings',
+        body: 'Press Down past “Screen off” to open Advanced. Fine-tune the picture, adjust gaming settings or check the video signal.',
         note: null,
-        image: null,
+        image: 'api/whats-new/2',
       },
-      { title: 'Thanks', body: null, note: replayHint, image: 'api/whats-new/3' },
+      {
+        title: 'Weather Forecast',
+        body: 'See temperature, sunshine and precipitation in two-hour steps, plus daily highs and lows.\n\nCompact (2 × 2): 12 hours, 3 days\nWide (4 × 2): 24 hours, 6 days',
+        note: 'Settings › Widgets › Add widget › Weather Forecast',
+        image: 'api/whats-new/3',
+      },
+      { title: 'Thanks for using Luma.', body: null, note: replayHint, image: 'api/whats-new/4' },
     ],
   };
   Object.assign(context.state.labels, {
@@ -1667,7 +2324,7 @@ function whatsNewHarness(lang = 'en') {
       poll = callback;
     },
     async call(route, body) {
-      if (body !== undefined) return call(route, body);
+      if (body !== undefined) return { ...context.state, ...(await call(route, body)) };
       calls.push({ route });
       return route === 'api/settings' ? { ...context.state } : guide;
     },
@@ -1702,8 +2359,8 @@ test('System can mute update notifications independently of What’s new', async
   assert.equal(calls[0].settings.show_whats_new, true);
 });
 
-test('System shows updates, then replay and its switch before the mobile tip', async () => {
-  const { section, rows, calls, context } = whatsNewHarness();
+test('System keeps manual replay available after opting out of automatic guides', async () => {
+  const { section, rows, calls, context, dialog, guide } = whatsNewHarness();
   assert.equal(section.children[0].children[0].children[0].className, 'row stacked update-card');
   const [replay, automatic] = rows();
   assert.equal(replay.textContent, 'What’s new');
@@ -1721,9 +2378,27 @@ test('System shows updates, then replay and its switch before the mobile tip', a
   assert.equal(calls[0].settings.show_whats_new, false);
   assert.equal(rows()[1].querySelector('input').checked, false);
   assert.equal(rows()[0].textContent, 'What’s new');
+  await rows()[0].listeners.click();
+  const [, content, actions] = dialog().children;
+  for (const slide of guide.slides) {
+    assert.equal(content.children[0].textContent, slide.title);
+    actions.children[1].listeners.click();
+  }
+  assert.equal(dialog(), undefined);
+  assert.equal(context.state.settings.show_whats_new, false);
+  assert.deepEqual(calls.slice(1), [{ route: 'api/whats-new' }]);
 });
 
-test('replay survives a System poll, reads one guide and returns focus to the new trigger', async () => {
+function checkReplayNote(note, guide) {
+  assert.equal(note.className, 'muted');
+  assert.deepEqual(
+    note.children.filter((child) => child.tagName === 'STRONG').map((child) => child.textContent),
+    guide.replayLines.map((line) => line.label),
+  );
+  assert.equal(note.children.map((child) => child.textContent ?? child).join(''), guide.replayHint);
+}
+
+test('five-page replay survives a System poll and returns focus to the new trigger', async () => {
   const { context, calls, rows, dialog, guide, poll } = whatsNewHarness();
   const trigger = rows()[0];
   await trigger.listeners.click();
@@ -1731,34 +2406,46 @@ test('replay survives a System poll, reads one guide and returns focus to the ne
   const [previous, next] = actions.children;
   assert.equal(dialog().attributes['aria-label'], 'What’s new');
   assert.equal(content.attributes['aria-live'], 'polite');
-  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
-  assert.equal(content.children.at(-1).src, 'http://luma.test/api/whats-new/0');
-  assert.equal(previous.hidden, true);
+  assert.equal(previous.textContent, 'Previous');
   assert.equal(context.document.activeElement, next);
+  function checkPage(index) {
+    const slide = guide.slides[index];
+    const last = index === 4;
+    assert.equal(
+      header.children[0].textContent,
+      index === 0 ? `What’s new · ${guide.version}` : `${index + 1} / 5`,
+    );
+    assert.equal(previous.hidden, index === 0);
+    assert.equal(next.textContent, last ? 'Finish' : 'Next');
+    assert.deepEqual(
+      content.children.slice(0, last ? -2 : -1).map((child) => child.textContent),
+      [slide.title, slide.body, !last && slide.note, slide.credit].filter(Boolean),
+    );
+    if (slide.note && !last) assert.equal(content.children.at(-2).className, 'whats-new-path');
+    if (slide.credit) assert.equal(content.children.at(-2).className, 'whats-new-credit');
+    const image = content.children.at(-1);
+    assert.equal(image.src, `http://luma.test/api/whats-new/${index}`);
+    assert.equal(image.alt, '');
+    assert.deepEqual([image.width, image.height], last ? [268, 146] : [640, 360]);
+  }
+  checkPage(0);
   next.listeners.click();
   poll();
   await new Promise(setImmediate);
   assert.notEqual(trigger, rows()[0]);
   assert.equal(dialog().open, true);
-  assert.equal(header.children[0].textContent, '2 / 4');
-  assert.deepEqual(
-    content.children.map((child) => child.textContent),
-    ['Mapping', 'Back up', 'Restart', guide.slides[1].credit],
-  );
-  assert.equal(content.children.at(-1).className, 'whats-new-credit');
+  checkPage(1);
   previous.listeners.click();
-  assert.equal(header.children[0].textContent, 'What’s new · 3.25.0');
+  checkPage(0);
+  for (let page = 1; page < 5; page++) {
+    next.listeners.click();
+    checkPage(page);
+  }
+  checkReplayNote(content.children[1], guide);
+  previous.listeners.click();
+  checkPage(3);
   next.listeners.click();
-  next.listeners.click();
-  assert.deepEqual(
-    content.children.map((child) => child.textContent),
-    ['Setup', guide.slides[2].body],
-  );
-  next.listeners.click();
-  assert.equal(content.children.length, 3);
-  assert.equal(content.children[1].textContent, guide.replayHint);
-  assert.equal(content.children[2].src, 'http://luma.test/api/whats-new/3');
-  assert.equal(next.textContent, 'Finish');
+  checkPage(4);
   next.listeners.click();
   assert.equal(dialog(), undefined);
   assert.equal(context.document.activeElement, rows()[0]);
@@ -1793,12 +2480,12 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     assert.equal(exit.textContent, '×');
     assert.equal(exit.attributes['aria-label'], 'Close');
     assert.equal(header.children[0].dir, 'ltr', 'progress keeps the current page before the total');
-    const mapping = content.children[0];
-    assert.equal(mapping.textContent, 'Mapping');
+    const quick = content.children[0];
+    assert.equal(quick.textContent, 'Quick Settings');
     back();
     assert.equal(question.hidden, false);
     assert.equal(question.children[0].textContent, guide.finishTitle);
-    assert.equal(question.children[1].textContent, guide.replayHint);
+    checkReplayNote(question.children[1], guide);
     assert.equal(content.hidden && actions.hidden, true);
     assert.equal(cancel.textContent, 'Cancel');
     assert.equal(context.document.activeElement, cancel);
@@ -1806,10 +2493,10 @@ test('replay mirrors arrows and confirms native Back without sending TV keys', a
     back();
     assert.equal(question.hidden, true);
     assert.equal(content.hidden, false);
-    assert.equal(content.children[0], mapping, 'resume the same slide, without a reload');
+    assert.equal(content.children[0], quick, 'resume the same slide, without a reload');
     key(lang === 'he' ? 'ArrowRight' : 'ArrowLeft');
     assert.equal(header.children[0].dir, lang === 'he' ? 'rtl' : 'ltr');
-    assert.equal(content.children[0].textContent, 'Recent apps');
+    assert.equal(content.children[0].textContent, 'Revised App Switcher');
     assert.equal(exit.textContent, context.state.labels.whatsNewExit);
     exit.listeners.click();
     assert.equal(context.document.activeElement, cancel);
@@ -2009,7 +2696,7 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
     { value: 'back_long', label: 'Back (Long press)' },
   ];
   context.state.system.switcher = 'back_long';
-  const switcher = () => context.switcherSection().children[0].children;
+  const switcher = () => context.switcherSection('switcher', 'remoteSwitcher').children[0].children;
   assert.equal(switcher()[0].querySelector('select').disabled, true);
   context.state.system.button_mapper.busy = false;
   const picker = switcher()[0].querySelector('select');
@@ -2020,6 +2707,25 @@ test('paired Remote shortcuts load lazily, block busy changes and allow recovery
   assert.equal(calls.at(-1), 'switcher_off');
   context.state.system.switcher_notice = 'shortcutConflict';
   assert.equal(switcher()[1].textContent, labels.shortcutConflict);
+  context.state.labels.remoteQuick = 'Open Quick Settings with';
+  context.state.system.quick = 'off';
+  const quick = context.switcherSection('quick', 'remoteQuick').children[0].children;
+  assert.equal(quick.length, 1);
+  const quickPicker = quick[0].querySelector('select');
+  assert.equal(quickPicker.children[0].selected, true);
+  quickPicker.value = JSON.stringify('back_long');
+  quickPicker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'quick_back_long');
+  context.state.labels.remoteAdvanced = 'Open Advanced Settings with';
+  context.state.system.advanced = 'off';
+  const advanced = context.switcherSection('advanced', 'remoteAdvanced').children[0].children;
+  const advancedPicker = advanced[0].querySelector('select');
+  assert.equal(advancedPicker.children[0].selected, true);
+  advancedPicker.value = JSON.stringify('back_long');
+  advancedPicker.listeners.change();
+  await context.queue;
+  assert.equal(calls.at(-1), 'advanced_back_long');
 });
 
 test('remote button labels cover all TV languages', async () => {
@@ -2029,6 +2735,9 @@ test('remote button labels cover all TV languages', async () => {
   for (const key of [
     'remoteShortcut',
     'remoteSwitcher',
+    'remoteQuick',
+    'remoteAdvanced',
+    'appSwitcher',
     'remoteShortcutHelp',
     'pleaseWait',
     'mapperSearch',

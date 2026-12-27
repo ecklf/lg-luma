@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Line, Source, validate_url};
+use luma_widget_runtime::{Line, Series, Source, validate_url};
 use serde_json::{Value, json};
 
 fn widget(code: &str) -> Source {
@@ -32,6 +32,150 @@ fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
     for bad in [r#"{"rain":1}"#, r#"{"accent":"red"}"#] {
         source.settings = bad.into();
         assert!(source.inspect().is_err());
+    }
+}
+
+#[test]
+fn weather_timeline_uses_turkish_weekdays_in_both_sizes() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.lua"
+    ));
+    let ctx = json!({"language": "tr"});
+    let names = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+    for (width, count) in [(2, 3), (4, 6)] {
+        source.size = Some([width, 2]);
+        for start in [0, 3, 6] {
+            let days: Vec<_> = (start..start + 7)
+                .map(|day| json!({"weekday": day % 7 + 1}))
+                .collect();
+            let data = json!({"forecast": {"daily": days}});
+            let (_, lines) = source.run_with(&Value::Null, &data, &ctx).unwrap();
+            let grid = serde_json::to_value(lines.last().unwrap()).unwrap();
+            let rows = grid["layout"]["items"].as_array().unwrap();
+            assert_eq!(rows.len(), count);
+            for (index, row) in rows.iter().enumerate() {
+                assert_eq!(row["row"]["items"][0]["value"], names[(start + index) % 7]);
+            }
+        }
+    }
+}
+
+#[test]
+fn weather_timeline_aligns_local_hours_and_handles_partial_forecasts() {
+    let mut source = widget(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.lua"
+    ));
+    let sample: Value = serde_json::from_str(include_str!(
+        "../../skills/luma-widget/examples/weather-timeline.json"
+    ))
+    .unwrap();
+    let ctx = json!({"language":"de", "fahrenheit":true});
+    for (width, count) in [(4, 12), (2, 6)] {
+        source.size = Some([width, 2]);
+        let (manifest, lines) = source.run_with(&Value::Null, &sample, &ctx).unwrap();
+        assert!(manifest.forecast);
+        assert_eq!(lines.len(), 5);
+        for line in &lines[..4] {
+            assert!(matches!(line, Line::Row(row) if row.equal && row.items.len() == count));
+        }
+        let rows = serde_json::to_value(&lines).unwrap();
+        assert!(!rows.to_string().contains("Vienna"));
+        assert_eq!(rows[0]["row"]["top"], 0.);
+        let bands = &rows[0]["row"]["items"];
+        assert_eq!(bands[0]["band"]["highlight"], true);
+        assert_eq!(bands[1]["band"]["highlight"], false);
+        assert_eq!(bands[2]["band"]["upper"], 1.);
+        assert!(bands[5]["band"]["lower"].as_f64().unwrap() > 0.);
+        assert_eq!(rows[1]["row"]["items"][0]["value"], "57°F");
+        assert_eq!(rows[1]["row"]["items"][2]["value"], "66°");
+        assert_eq!(rows[3]["row"]["items"][0]["value"], "10:00");
+        let days = rows[4]["layout"]["items"].as_array().unwrap();
+        assert_eq!(days.len(), count / 2);
+        assert_eq!(rows[4]["layout"]["columns"], days.len());
+        assert_eq!(rows[4]["layout"]["gap"], rows[0]["row"]["gap"]);
+        for day in days {
+            let row = &day["row"];
+            assert_eq!(row["equal"], true);
+            assert_eq!(row["left"], row["right"]);
+            assert_eq!(row["gap"], 0.);
+        }
+        assert_eq!(days[0]["row"]["items"][0]["value"], "Do");
+        assert_eq!(days[0]["row"]["items"][2]["value"], "46°");
+        assert_eq!(days[0]["row"]["items"][3]["value"], "66°");
+    }
+    for (data, status) in [
+        (json!({}), "setWeatherLocation"),
+        (json!({"location":"A","loading":true}), "loadingWeather"),
+        (json!({"location":"A","failed":true}), "weatherUnavailable"),
+    ] {
+        let (_, lines) = source.run(&json!({}), &data).unwrap();
+        assert!(matches!(&lines[0], Line::Row(r) if r.items[0].value == "weatherForecast"));
+        assert!(matches!(&lines[1], Line::Row(r) if r.items[0].value == status));
+    }
+    let cached = json!({"temperature":5,"failed":true});
+    let (_, lines) = source.run(&json!({}), &cached).unwrap();
+    assert!(matches!(&lines[0], Line::Row(r) if r.items[1].value == "wifi-off"));
+    let partial = json!({"temperature":0, "icons":"none", "location":"Private", "show_location":false,
+        "forecast":{"hourly":[{"time":"2026-04-03T23:00","temperature_2m":0}, {}, {"temperature_2m":null}]}});
+    let (_, lines) = source.run(&Value::Null, &partial).unwrap();
+    let text = serde_json::to_string(&lines).unwrap();
+    assert!(!text.contains("Private") && !text.contains("\"kind\":\"weather\""));
+    assert!(
+        matches!(&lines[0], Line::Row(r) if r.items[0].band.as_ref().unwrap().point == Some(0.5) && r.items[1].band.as_ref().unwrap().point.is_none())
+    );
+    let mut stale = sample;
+    stale["failed"] = json!(true);
+    let (_, lines) = source.run(&Value::Null, &stale).unwrap();
+    assert!(matches!(&lines[0], Line::Row(r) if !r.items[0].band.as_ref().unwrap().highlight));
+    assert!(matches!(&lines[3], Line::Row(r) if r.items[0].value == "wifi-off"));
+}
+
+#[test]
+fn only_grids_allow_a_seventh_cell() {
+    for (container, count, valid) in [
+        ("grid", 7, true),
+        ("grid", 8, false),
+        ("card", 7, false),
+        ("column", 7, false),
+        ("stack", 7, false),
+    ] {
+        let code = format!(
+            r#"return {{name='Week',size={{4,2}},render=function()
+            local items = {{}}
+            for i=1,{count} do items[i] = ui.text(i) end
+            return ui.card{{ui.{container}(items)}}
+        end}}"#
+        );
+        assert_eq!(
+            widget(&code).run(&Value::Null, &Value::Null).is_ok(),
+            valid,
+            "{container} {count}"
+        );
+    }
+}
+
+#[test]
+fn equal_columns_bound_band_values_and_item_counts() {
+    for bad in [
+        "upper=-0.01",
+        "lower=1.01",
+        "point=0/0",
+        "point=1/0",
+        "footer=281",
+    ] {
+        let code = format!(
+            "return {{name='x',size={{1,1}},render=function() return ui.card{{ui.row{{equal=true,ui.band{{{bad}}}}}}} end}}"
+        );
+        assert!(
+            widget(&code).run(&Value::Null, &Value::Null).is_err(),
+            "{bad}"
+        );
+    }
+    for (equal, n) in [(false, 7), (true, 13)] {
+        let code = format!(
+            "return {{name='x',size={{1,1}},render=function() local row={{equal={equal}}} for i=1,{n} do row[i]=ui.text(i) end return ui.card{{ui.row(row)}} end}}"
+        );
+        assert!(widget(&code).run(&Value::Null, &Value::Null).is_err());
     }
 }
 
@@ -150,6 +294,75 @@ fn rich_rows_validate_untrusted_layout_and_asset_names() {
         serde_json::to_value(&rows[1]).unwrap(),
         json!({"sparkline":[0.0,0.5,1.0],"color":"white"})
     );
+}
+
+#[test]
+fn curve_charts_are_distinct_from_straight_sparklines() {
+    let script = widget(
+        r##"return {name="Curves", size={2,2}, render=function()
+            local full = {}
+            for i=1,32 do full[i] = i / 32 end
+            return ui.card {
+                ui.curveChart({0,0.25,1}, {color="#Fb4"}),
+                ui.curveChart({0.5}),
+                ui.curveChart(full, {color="success"}),
+                ui.lineChart({0,1}), ui.sparkline({0,1})
+            }
+        end}"##,
+    );
+    let (_, rows) = script.run(&Value::Null, &Value::Null).unwrap();
+    let Line::Chart {
+        series: Series::Curve(values),
+        color,
+    } = &rows[2]
+    else {
+        panic!()
+    };
+    assert_eq!(values.len(), 32);
+    assert_eq!(values[31], 1.);
+    assert_eq!(color, "success");
+    let rows = serde_json::to_value(rows).unwrap();
+    assert_eq!(rows[0], json!({"curve":[0.0,0.25,1.0],"color":"#FFbb44"}));
+    assert_eq!(rows[1], json!({"curve":[0.5],"color":"white"}));
+    assert_eq!(rows[3], json!({"sparkline":[0.0,1.0],"color":"white"}));
+    assert_eq!(rows[4], rows[3]);
+}
+
+#[test]
+fn curve_charts_require_dense_bounded_numeric_samples_and_valid_colors() {
+    for args in [
+        "{}",
+        "too_many",
+        "{0,nil,1}",
+        "{0,[4294967297]=1}",
+        "{0,[0]=1}",
+        "{0,[1.5]=1}",
+        "{0,extra=1}",
+        "{true}",
+        "{false}",
+        "{'0.5'}",
+        "{{}}",
+        "{-1e-99}",
+        "{1.000000001}",
+        "{0/0}",
+        "{1/0}",
+        "{-1/0}",
+        "{0}, {color='red'}",
+        "{1}, {color='#GGG'}",
+        "{1}, false",
+    ] {
+        let code = format!(
+            "return {{name='Curve',size={{1,1}},render=function()
+                local too_many = {{}}
+                for i=1,33 do too_many[i] = 0 end
+                return ui.card{{ui.curveChart({args})}}
+            end}}"
+        );
+        assert!(
+            widget(&code).run(&Value::Null, &Value::Null).is_err(),
+            "{args}"
+        );
+    }
 }
 
 #[test]

@@ -399,11 +399,17 @@ select {
     0 16px 48px rgba(0, 0, 0, 0.18);
 }
 .remote-top {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, var(--key-size, 44px)));
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: min(8px, 2%);
   width: 100%;
+}
+.remote-top .remote-tool {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 4px;
 }
 .input-dropdown {
   position: relative;
@@ -581,8 +587,8 @@ select {
 }
 .remote-side {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: min(8px, 2%);
   width: 100%;
 }
 .remote-side .pill-button {
@@ -698,7 +704,7 @@ select {
 }
 .docked .remote-tool,
 .docked .remote-side .pill-button {
-  min-width: var(--key-size);
+  min-width: min(100%, var(--key-size));
   min-height: var(--key-size);
 }
 .docked .round {
@@ -814,9 +820,6 @@ select {
     border-radius: 0;
     background: none;
     box-shadow: none;
-  }
-  .remote-view .remote-top {
-    padding: 0 8px;
   }
 }
 @media (max-width: 899px) and (max-height: 760px) {
@@ -2076,6 +2079,12 @@ select {
 }
 .whats-new-slide p {
   margin: 14px 0 0;
+  white-space: pre-line;
+}
+.whats-new-slide strong,
+.whats-new-path {
+  color: var(--ink);
+  font-weight: 700;
 }
 .whats-new-slide img {
   display: block;
@@ -2207,11 +2216,57 @@ select {
 }
 .lua-preview {
   display: grid;
+  overflow-x: auto;
+  min-width: 0;
   padding: 18px;
   border-radius: 16px;
   background: #101214;
   overflow-wrap: anywhere;
   gap: 8px;
+}
+.lua-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(48px, 1fr);
+  gap: 4px;
+  text-align: center;
+}
+.lua-grid:has(> .lua-columns) {
+  min-width: max-content;
+}
+.lua-grid > .lua-columns {
+  grid-auto-columns: minmax(40px, 1fr);
+  align-items: center;
+}
+.lua-band {
+  position: relative;
+  height: 64px;
+  border-radius: 8px;
+  background: #ffffff12;
+  overflow: hidden;
+}
+.lua-band.lua-highlight {
+  outline: 2px solid currentColor;
+}
+.lua-upper,
+.lua-lower {
+  position: absolute;
+  inset: 0 0 auto;
+  background: #ffbd494d;
+}
+.lua-lower {
+  inset: auto 0 0;
+  background: #55aaffaa;
+}
+.lua-dot {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, 50%);
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #10121480;
 }
 .lua-number {
   font-size: 2rem;
@@ -2232,6 +2287,176 @@ select {
 }
 .lua-danger {
   color: #f97066;
+}
+.lua-curve {
+  min-width: 0;
+  height: 48px;
+  margin: 6px;
+}
+.lua-curve svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+[dir='rtl'] .lua-curve > svg {
+  transform: scaleX(-1);
+}
+.lua-curve path {
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.lua-curve-end {
+  stroke: currentColor;
+  stroke-opacity: 0.22;
+  stroke-width: 6;
+  paint-order: stroke;
+}
+.lua-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 14px;
+  padding: 14px clamp(10px, 3%, 20px);
+  border: 1px solid #ffffff24;
+  border-radius: 20px;
+  background: linear-gradient(155deg, #79bbdd28, #a8b0ff14 65%, #9b82ed20);
+  box-shadow: inset 0 1px #ffffff0a;
+  font-variant-numeric: tabular-nums;
+}
+.lua-history-header,
+.lua-history-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lua-history-header > *,
+.lua-history-total > *,
+.lua-history-month > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lua-history-header {
+  flex-wrap: wrap;
+}
+.lua-history-total {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
+.lua-history-total strong,
+.lua-history-month strong {
+  font-weight: 600;
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+}
+.lua-history-total span {
+  margin-inline-start: 8px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid #ffffff42;
+  color: var(--ink-soft);
+}
+.lua-history-plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  color: var(--ink-soft);
+  font-size: 0.6875rem;
+}
+.lua-history-days,
+.lua-history-plot .lua-curve {
+  --rule: linear-gradient(to right, #ffffff26 44%, transparent 44%);
+  margin: 0;
+  height: 80px;
+  background:
+    var(--rule) 0 0 / 8px 1px repeat-x,
+    var(--rule) 0 50% / 8px 1px repeat-x;
+  box-shadow: inset 0 -1px #ffffff38;
+}
+.lua-history-days {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  place-items: end center;
+}
+.lua-history-bar,
+.lua-history-zero {
+  display: grid;
+  container-type: inline-size;
+  width: 61%;
+  min-height: 4px;
+}
+.lua-history-bar::before,
+.lua-history-zero::before {
+  content: '';
+  /* Use the bar width for both axes, even on tall bars. */
+  border-radius: 2px;
+  border-radius: min(25cqi, 8px);
+  background: currentColor;
+  background: linear-gradient(currentColor, color-mix(in srgb, currentColor 79%, transparent));
+}
+.lua-history-zero {
+  min-height: 2px;
+}
+.lua-history-days .lua-history-missing {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+.lua-curve .lua-history-missing {
+  fill: var(--ink-faint);
+}
+.lua-history-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  line-height: 1;
+  margin-block: -0.5em;
+  max-width: 5em;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.lua-history-dates {
+  display: grid;
+  justify-items: center;
+}
+.lua-history-month {
+  flex-wrap: wrap;
+}
+.lua-history-month small {
+  margin-inline-start: 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.lua-history-controls {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  padding-block: 4px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  border: 1px solid #ffffff30;
+  border-radius: 999px;
+  background: linear-gradient(#ffffff26, #ffffff0d);
+}
+.lua-history-controls span {
+  padding-inline: 10px;
+}
+.lua-history-controls span:not([aria-hidden]) {
+  border-inline: 1px solid #ffffff38;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lua-history-month [aria-hidden] {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.lua-history-dim {
+  opacity: 0.4;
 }
 .lua-bars .lua-point {
   background: transparent;

@@ -139,9 +139,9 @@ pub(crate) fn forecast_query<'a>(
     if extended {
         query.extend([
             ("daily", "weather_code,temperature_2m_min,temperature_2m_max,precipitation_sum,sunrise,sunset,uv_index_max"),
-            ("hourly", "temperature_2m,weather_code,precipitation,precipitation_probability,relative_humidity_2m,wind_speed_10m,uv_index"),
+            ("hourly", "temperature_2m,weather_code,precipitation,precipitation_probability,relative_humidity_2m,wind_speed_10m,uv_index,is_day,sunshine_duration"),
             ("minutely_15", "precipitation"),
-            ("forecast_days", "4"),
+            ("forecast_days", "7"),
             ("forecast_hours", "24"),
             ("forecast_minutely_15", "12"),
         ]);
@@ -158,11 +158,17 @@ pub(crate) fn parse_forecast(raw: &Value, extended: bool) -> Result<(Reading, Va
 
 // Keep optional fields independent: a malformed interval must not discard current conditions.
 fn details(raw: &Value) -> Value {
+    use crate::weather::{condition_for_code, parse_day, parse_weather_code};
     use serde_json::json;
+    use time::{Date, PrimitiveDateTime, format_description::parse_borrowed};
+
+    // timezone=auto returns the location's calendar dates and wall clock, not the TV's.
+    let date_format = parse_borrowed::<3>("[year]-[month]-[day]").unwrap();
+    let time_format = parse_borrowed::<3>("[year]-[month]-[day]T[hour]:[minute]").unwrap();
     let mut result = json!({});
     for (group, limit) in [
         ("current", 1),
-        ("daily", 4),
+        ("daily", 7),
         ("hourly", 24),
         ("minutely_15", 12),
     ] {
@@ -178,27 +184,59 @@ fn details(raw: &Value) -> Value {
             };
             let timestamp = |key: &str| {
                 get(key).as_str().filter(|s| {
-                    matches!(s.len(), 10 | 16)
-                        && s.bytes()
-                            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b':' | b'T'))
+                    s.len() == 16
+                        && PrimitiveDateTime::parse(s, &time_format).is_ok_and(|t| t.year() > 0)
                 })
             };
             let mut row = json!({});
-            if let Some(time) = timestamp("time") {
+            if group == "daily" {
+                let Some(date) = get("time")
+                    .as_str()
+                    .filter(|s| s.len() == 10)
+                    .and_then(|s| Date::parse(s, &date_format).ok())
+                    .filter(|d| d.year() > 0)
+                else {
+                    continue;
+                };
+                row["time"] = get("time").clone();
+                row["weekday"] = json!(date.weekday().number_from_monday());
+                for key in ["sunrise", "sunset"] {
+                    if let Some(value) = timestamp(key) {
+                        row[key] = json!(value);
+                    }
+                }
+            } else if let Some(time) = timestamp("time") {
                 row["time"] = json!(time);
             } else if group != "current" {
                 continue;
             }
-            for key in ["sunrise", "sunset"] {
-                if let Some(value) = timestamp(key) {
-                    row[key] = json!(value);
+            let daylight = match group {
+                "daily" => Some(true),
+                "hourly" => {
+                    let day = parse_day(get("is_day"));
+                    if let Some(is_day) = day {
+                        row["is_day"] = json!(u8::from(is_day));
+                    }
+                    if let Some(seconds) = get("sunshine_duration")
+                        .as_f64()
+                        .filter(|s| (0.0..=3600.0).contains(s))
+                    {
+                        row["sunshine_duration"] = json!(seconds);
+                    }
+                    day
+                }
+                _ => None,
+            };
+            if let Some(code) = parse_weather_code(get("weather_code")) {
+                row["weather_code"] = json!(code);
+                if let Some(is_day) = daylight {
+                    row["icon"] = json!(condition_for_code(code, is_day).icon);
                 }
             }
             for (key, min, max) in [
                 ("temperature_2m", -100., 70.),
                 ("temperature_2m_min", -100., 70.),
                 ("temperature_2m_max", -100., 70.),
-                ("weather_code", 0., 99.),
                 ("precipitation", 0., 2000.),
                 ("precipitation_sum", 0., 4000.),
                 ("precipitation_probability", 0., 100.),
@@ -431,6 +469,74 @@ mod tests {
         assert_eq!(value["daily"][0]["sunset"], "2026-12-19T16:58");
         assert_eq!(value["minutely_15"].as_array().unwrap().len(), 12);
         assert!(value["minutely_15"][1]["precipitation"].is_null());
+    }
+
+    #[test]
+    fn forecast_validates_local_calendar_dates_and_clocks_without_losing_current() {
+        let raw = serde_json::json!({
+            "current":{"time":"2026-02-29T00:00","weather_code":0,"is_day":1,"temperature_2m":12},
+            "daily":{
+                "time":["2026-02-29","2024-02-29","2024-03-01T00:00","2024-W09-4","2024-04-31"],
+                "sunrise":[null,"2024-02-29T06:18"],"sunset":[null,"2024-02-29T25:15"],
+                "weather_code":[0,2.0]
+            },
+            "hourly":{
+                "time":["2024-02-29","2024-02-29T24:00","2024-02-29T00:60","2024-02-29T01:00"],
+                "weather_code":[0,0,0,2],"is_day":[1,1,1,0.0]
+            },
+            "minutely_15":{"time":["----------------","2024-02-29T01:15"],"precipitation":[0.5,1.5]}
+        });
+        let (reading, value) = parse_forecast(&raw, true).unwrap();
+        assert_eq!(reading.temperature, 12.);
+        assert!(value["current"].get("time").is_none());
+        assert_eq!(
+            value["daily"],
+            serde_json::json!([{
+                "time":"2024-02-29","weekday":4,"sunrise":"2024-02-29T06:18",
+                "weather_code":2,"icon":"partly-cloudy"
+            }])
+        );
+        assert_eq!(
+            value["hourly"],
+            serde_json::json!([{
+                "time":"2024-02-29T01:00","weather_code":2,"is_day":0,"icon":"partly-cloudy-night"
+            }])
+        );
+        assert_eq!(
+            value["minutely_15"],
+            serde_json::json!([{
+                "time":"2024-02-29T01:15","precipitation":1.5
+            }])
+        );
+        assert_eq!(parse_forecast(&raw, false).unwrap(), (reading, Value::Null));
+    }
+
+    #[test]
+    fn invalid_intervals_do_not_imply_icons_or_hide_valid_measurements() {
+        let value = details(&serde_json::json!({
+            "hourly":{
+                "time":vec!["2026-12-19T15:00";6],
+                "weather_code":[0,1.5,100,2,3,0],"is_day":[1,1,0,0.5,true],
+                "sunshine_duration":[3600,0.25,-1,3600.1,"123",null],
+                "temperature_2m":[null,1,2,3,4,5]
+            },
+            "daily":{"time":["2026-12-19"],"weather_code":[-1],"icon":["sun"],"weekday":[1]}
+        }));
+        let hours = value["hourly"].as_array().unwrap();
+        assert_eq!(hours[0]["icon"], "sun");
+        assert_eq!(hours[0]["sunshine_duration"], 3600.);
+        assert_eq!(hours[1]["sunshine_duration"], 0.25);
+        for (i, row) in hours.iter().enumerate().skip(1) {
+            assert_eq!(row["temperature_2m"], i as f64);
+            assert!(row.get("icon").is_none());
+            assert_eq!(row.get("sunshine_duration").is_some(), i == 1);
+            assert_eq!(row.get("weather_code").is_some(), i >= 3);
+            assert_eq!(row.get("is_day").is_some(), i < 3);
+        }
+        assert_eq!(
+            value["daily"][0],
+            serde_json::json!({"time":"2026-12-19","weekday":6})
+        );
     }
 
     #[test]

@@ -1,21 +1,28 @@
 use super::*;
 use std::io::{Read, Write};
 
-fn http(request: &str) -> (u16, String, String) {
+fn http_bytes(request: &str) -> (u16, String, Vec<u8>) {
     let mut stream = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
     stream.write_all(request.as_bytes()).unwrap();
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).unwrap();
-    let reply = String::from_utf8_lossy(&bytes).into_owned();
-    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = std::str::from_utf8(&bytes[..end]).unwrap().to_owned();
     let status = head[9..12].parse().unwrap();
-    (status, head.to_owned(), body.to_owned())
+    (status, head, bytes.split_off(end + 4))
+}
+
+fn http(request: &str) -> (u16, String, String) {
+    let (status, head, body) = http_bytes(request);
+    (status, head, String::from_utf8_lossy(&body).into_owned())
+}
+
+fn get_request(route: &str, cookie: &str) -> String {
+    format!("GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n")
 }
 
 fn get(route: &str, cookie: &str) -> (u16, String, String) {
-    http(&format!(
-        "GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nCookie: {cookie}\r\n\r\n"
-    ))
+    http(&get_request(route, cookie))
 }
 
 fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
@@ -23,6 +30,38 @@ fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
         "POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     ))
+}
+
+fn paired_guide(cookie: &str, lang: crate::i18n::Language) -> serde_json::Value {
+    let (status, _, body) = get("/api/whats-new", cookie);
+    assert_eq!(status, 200);
+    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(guide["version"], crate::update::CURRENT);
+    assert_eq!(guide["finishTitle"], lang.t("whatsNewFinishTitle"));
+    let slides = guide["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    for (i, slide) in slides.iter().enumerate() {
+        let tv = crate::whats_new::SLIDES[i].localized(lang);
+        assert_eq!(slide["title"], tv.title);
+        assert_eq!(slide["body"], serde_json::json!(tv.body));
+        assert_eq!(slide["note"], serde_json::json!(tv.note));
+        assert_eq!(slide["credit"], serde_json::json!(tv.credit));
+        assert_eq!(slide["image"], format!("api/whats-new/{i}"));
+    }
+    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
+    let lines = guide["replayLines"].as_array().unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        lines[0]["label"],
+        format!(
+            "{} › {} › {}",
+            lang.t("settings"),
+            lang.t("system"),
+            lang.t("whatsNew")
+        )
+    );
+    assert_eq!(lines[1]["label"], lang.t("whatsNewAutomatic"));
+    guide
 }
 
 fn next_event(service: &Service) -> Event {
@@ -318,6 +357,29 @@ fn pairs_once_and_then_changes_settings() {
             assert!(!reply.contains("example.invalid"));
             assert!(reply.contains(expected));
         }
+        let solar = serde_json::json!({
+            "action":"preview", "source":{
+                "code":examples["solarHistory"],
+                "settings":r##"{"pricePerKwh":0.35,"currency":"GBP","barColor":"#60a5fa","chartStyle":"Curve"}"##
+            }, "sample":""
+        });
+        let (status, _, reply) = post("/api/lua", &cookie, &solar.to_string());
+        assert_eq!(status, 200, "{reply}");
+        let preview: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert!(preview["rows"][0]["history"]["months"].is_array());
+        assert_eq!(preview["manifest"]["provider"], "solarman");
+        assert_eq!(preview["rows"][0]["history"]["title"], "Solar · Demo");
+        assert_eq!(preview["manifest"]["settings"][0]["default"], 0.28);
+        assert_eq!(preview["manifest"]["settings"][1]["default"], "EUR");
+        assert_eq!(preview["manifest"]["settings"][2]["type"], "color");
+        assert_eq!(preview["manifest"]["settings"][2]["default"], "#FFFFFF");
+        assert_eq!(preview["manifest"]["settings"][3]["default"], "Bars");
+        assert_eq!(preview["rows"][0]["history"]["style"], "curve");
+        assert_eq!(preview["rows"][0]["history"]["color"], "#60a5fa");
+        assert_eq!(
+            preview["rows"][0]["history"]["price"],
+            serde_json::json!({"rate":0.35,"currency":"GBP"})
+        );
         let inventory = serde_json::json!({
             "action":"preview", "source":{
                 "code":"return {name='Apps',provider='apps',size={1,1},render=function(c) return ui.card{ui.number(#c.data.apps)} end}", "inventory":true
@@ -334,6 +396,13 @@ fn pairs_once_and_then_changes_settings() {
         });
         service.shared.lock().unwrap().catalog.widgets =
             crate::web_settings::WebWidget::all(&state.preferences);
+        let (status, _, body) = post(
+            "/api/lua",
+            &cookie,
+            r#"{"action":"export","widget":"weather_forecast"}"#,
+        );
+        assert_eq!(status, 200);
+        assert!(body.contains("Weather Forecast"));
         let (status, _, body) = post(
             "/api/lua",
             &cookie,
@@ -388,48 +457,47 @@ fn pairs_once_and_then_changes_settings() {
     );
     assert_eq!(get("/icon/bell.svg", "").0, 200);
     assert_eq!(get("/api/whats-new", "").0, 401);
-    assert_eq!(get("/api/whats-new/0", "").0, 401);
-    let (status, _, body) = get("/api/whats-new", &cookie);
-    assert_eq!(status, 200);
-    let guide: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(guide["version"], crate::update::CURRENT);
-    let slides = guide["slides"].as_array().unwrap();
-    assert_eq!(slides.len(), crate::whats_new::SLIDES.len());
+    let guide = paired_guide(&cookie, settings.language);
+    let slides = &guide["slides"];
+    assert_eq!(slides[0]["note"], "Settings › General › App Switcher");
+    assert!(slides[1]["body"].as_str().unwrap().contains("Down"));
+    assert_eq!(slides[1]["credit"], "Inspired by webOS Quick Menu.");
+    assert!(slides[1]["note"].is_null() && slides[2]["note"].is_null());
     assert_eq!(
-        guide["finishTitle"],
-        settings.language.t("whatsNewFinishTitle")
+        slides[3]["note"],
+        "Settings › Widgets › Add widget › Weather Forecast"
     );
-    assert_eq!(guide["replayHint"], slides.last().unwrap()["note"]);
-    assert_eq!(
-        slides[1]["credit"],
-        "Thanks to Afonso Jorge Ramos for the underlying API."
-    );
-    assert_eq!(
-        slides[2]["body"],
-        crate::whats_new::SLIDES[2]
-            .localized(settings.language)
-            .body
-            .unwrap()
-    );
-    assert!(slides[2]["image"].is_null());
-    assert!(slides[2]["note"].is_null());
     assert_eq!(
         guide["replayHint"],
-        "You can revisit this update summary in Settings › System › What’s new."
+        "You can revisit this guide in Settings › System › What’s new.\nTo stop seeing guides, turn off “Show What’s new updates”."
     );
-    for (i, slide) in slides.iter().enumerate() {
-        assert_eq!(
-            slide["title"],
-            settings.language.t(crate::whats_new::SLIDES[i].title)
+    for (i, path) in [
+        "whats-new/app-switcher.jpg",
+        "whats-new/quick-settings.jpg",
+        "whats-new/advanced-settings.jpg",
+        "whats-new/weather-forecast.jpg",
+        "ui-icons/signature.svg",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let route = format!("/api/whats-new/{i}");
+        assert_eq!(get(&route, "").0, 401);
+        let (status, headers, bytes) = http_bytes(&get_request(&route, &cookie));
+        assert_eq!(status, 200, "{route}");
+        let mime = if i == 4 {
+            "image/svg+xml"
+        } else {
+            "image/jpeg"
+        };
+        assert!(headers.contains(&format!("Content-Type: {mime}")));
+        let expected = std::fs::read(catalog.assets_root.join(path)).unwrap();
+        assert!(
+            !bytes.is_empty() && bytes == expected,
+            "{route} must serve {path}"
         );
-        if let Some(image) = slide["image"].as_str() {
-            let (status, headers, bytes) = get(&format!("/{image}"), &cookie);
-            assert_eq!(status, 200);
-            assert!(headers.contains("Content-Type: image/"));
-            assert!(!bytes.is_empty());
-        }
     }
-    assert_eq!(get("/api/whats-new/1", &cookie).0, 404);
+    assert_eq!(get("/api/whats-new/5", &cookie).0, 404);
     assert_eq!(get("/api/whats-new/9999", &cookie).0, 404);
     assert_eq!(get("/api/whats-new/../preferences.json", &cookie).0, 404);
 
@@ -527,6 +595,16 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(get("/api/preview.jpg", "").0, 401);
     assert_eq!(post("/api/key", "", r#"{"key":"ok"}"#).0, 401);
     assert_eq!(post("/api/key", &cookie, r#"{"key":"unknown"}"#).0, 422);
+    let switcher = r#"{"key":"switcher"}"#;
+    let quick = r#"{"key":"quick"}"#;
+    let advanced = r#"{"key":"advanced"}"#;
+    assert_eq!(post("/api/key", "", advanced).0, 401);
+    assert_eq!(post("/api/key", &cookie, advanced).0, 403);
+    assert_eq!(post("/api/key", "", quick).0, 401);
+    assert_eq!(post("/api/key", &cookie, quick).0, 403);
+    assert_eq!(post("/api/key", "", switcher).0, 401);
+    assert_eq!(post("/api/key", &cookie, switcher).0, 403);
+    assert!(service.next_event().is_none());
     assert_eq!(post("/api/tap", &cookie, r#"{"x":-1,"y":0}"#).0, 422);
     assert_eq!(post("/api/key", &cookie, r#"{"key":"back"}"#).0, 200);
     assert!(matches!(next_event(&service), Event::Key("back")));
@@ -746,6 +824,44 @@ fn pairs_once_and_then_changes_settings() {
     assert!(!enabled.guest_wifi);
     service.acknowledge(revision);
 
+    // Opting in is not enough until the TV accepts the remote. No mapper
+    // assignment, preview request or remote-interface button is needed.
+    assert_eq!(post("/api/key", &cookie, switcher).0, 403);
+    let ready = Catalog {
+        tv_remote: crate::tv_remote::Status::Ready,
+        ..catalog.clone()
+    };
+    service.sync(true, false, &enabled, &ready);
+    assert_eq!(post("/api/key", &cookie, quick).0, 200);
+    assert!(
+        matches!(service.next_event(),Some((Event::Key("quick"),Some(owner))) if owner.full_control())
+    );
+    assert!(crate::tv_remote::button("quick").is_none());
+    assert_eq!(post("/api/key", &cookie, advanced).0, 200);
+    assert!(
+        matches!(service.next_event(),Some((Event::Key("advanced"),Some(owner))) if owner.full_control())
+    );
+    assert_eq!(post("/api/key", &cookie, switcher).0, 200);
+    let (Event::Key("switcher"), Some(owner)) = service.next_event().unwrap() else {
+        panic!("expected a paired switcher request")
+    };
+    assert!(crate::tv_remote::button("switcher").is_none());
+    let mut launcher = crate::state::State::new(crate::model::Preferences {
+        web_access: true,
+        tv_remote: true,
+        ..Default::default()
+    });
+    let allowed = crate::switcher::Remote::allowed;
+    assert!(!allowed(&launcher, &owner));
+    launcher.tv_remote = crate::tv_remote::Status::Ready;
+    assert!(allowed(&launcher, &owner));
+    launcher.overlay = Some(crate::state::Overlay::WebAccessPair);
+    assert!(!allowed(&launcher, &owner));
+    launcher.overlay = None;
+    service.sync(true, false, &enabled, &catalog);
+    assert!(owner.valid() && !allowed(&launcher, &owner));
+    assert!(service.next_event().is_none());
+
     let (status, _, body) = post(
         "/api/settings?change=guest_wifi",
         &cookie,
@@ -786,6 +902,15 @@ fn pairs_once_and_then_changes_settings() {
     };
     assert_eq!(updated.show_whats_new, Some(false));
     service.acknowledge(revision);
+    // Opting out affects automatic display only. Replays follow the TV's current
+    // language without changing that preference or creating a launcher event.
+    let mut translated = updated.clone();
+    translated.language = crate::i18n::Language::De;
+    service.sync(true, false, &translated, &catalog);
+    let replay = paired_guide(&cookie, translated.language);
+    assert_ne!(replay["slides"][1]["body"], guide["slides"][1]["body"]);
+    service.sync(true, false, &updated, &catalog);
+    assert!(service.receiver.try_recv().is_err());
     legacy["show_whats_new"] = serde_json::json!(true);
     let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
     assert_eq!(status, 200);
@@ -812,6 +937,59 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(status, 200);
     assert!(body.contains("\"update_notifications\":false"));
     assert!(service.receiver.try_recv().is_err());
+
+    // Only an explicit, valid animation choice can change the saved style.
+    assert_eq!(settings_reply["settings"]["switcher_style"], "tvos");
+    let route = "/api/settings?change=switcher_style";
+    let mut edit = legacy.clone();
+    edit.as_object_mut().unwrap().remove("switcher_style");
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    for invalid in [serde_json::Value::Null, "unknown".into(), 1.into()] {
+        edit["switcher_style"] = invalid;
+        assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    }
+    edit["switcher_style"] = "cover_flow".into();
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected a switcher animation change")
+    };
+    assert_eq!(
+        updated.switcher_style,
+        Some(crate::model::SwitcherStyle::CoverFlow)
+    );
+    service.acknowledge(revision);
+
+    // Enabling the clock from a stale snapshot must not reset the animation.
+    assert_eq!(settings_reply["settings"]["switcher_clock"], false);
+    let route = "/api/settings?change=switcher_clock";
+    let mut edit = legacy.clone();
+    edit.as_object_mut().unwrap().remove("switcher_clock");
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    for invalid in [serde_json::Value::Null, "true".into()] {
+        edit["switcher_clock"] = invalid;
+        assert_eq!(post(route, &cookie, &edit.to_string()).0, 422);
+    }
+    edit["switcher_clock"] = true.into();
+    assert_eq!(post(route, &cookie, &edit.to_string()).0, 200);
+    let Event::Settings(revision, updated) = next_event(&service) else {
+        panic!("expected switcher clock opt-in")
+    };
+    assert_eq!(updated.switcher_clock, Some(true));
+    service.acknowledge(revision);
+
+    // Both stale and older pages preserve the saved values on unrelated edits.
+    for omitted in [false, true] {
+        if omitted {
+            legacy.as_object_mut().unwrap().remove("switcher_style");
+            legacy.as_object_mut().unwrap().remove("switcher_clock");
+        }
+        let (status, _, body) = post("/api/settings", &cookie, &legacy.to_string());
+        assert_eq!(status, 200);
+        let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply["settings"]["switcher_style"], "cover_flow");
+        assert_eq!(reply["settings"]["switcher_clock"], true);
+        assert!(service.receiver.try_recv().is_err());
+    }
 
     // The sharing switch does not open a write path for private credentials.
     for key in ["guest_wifi_ssid", "guest_wifi_password"] {
@@ -1117,6 +1295,8 @@ fn pairs_once_and_then_changes_settings() {
     let (_, grant) = service.next_event().unwrap();
     let grant = grant.unwrap();
     assert!(grant.valid());
+    // A launcher request handed back by the modal must not bypass revocation.
+    service.defer(Event::Launch("netflix".into()), Some(grant.clone()));
     assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 200);
     service.forget(Some(&id)).unwrap();
     assert!(!grant.valid());

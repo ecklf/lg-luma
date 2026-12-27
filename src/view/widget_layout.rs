@@ -1,6 +1,8 @@
 use super::*;
 use luma_widget_runtime::{Line, Row as LayoutRow, Series, Span};
 
+mod history;
+
 fn widget_color(name: &str, opacity: f32) -> [f32; 4] {
     match name {
         "secondary" => c(0xf5f5f5, opacity),
@@ -77,7 +79,14 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                 );
             } else {
                 let interactive = rows.iter().any(|line| matches!(line, Line::Item(_)));
-                let has_status = card.is_some_and(|c| c.failed || c.action_failed || c.pending);
+                let chart = matches!(rows, [Line::History(_)]);
+                if chart {
+                    out.shadow(cell, 31., 20., 6., 0.2);
+                }
+                // History replaces its current reading with the error status so the
+                // chart controls never move when the feed becomes unavailable.
+                let has_status =
+                    !chart && card.is_some_and(|c| c.failed || c.action_failed || c.pending);
                 // Reserve status space even when idle. A request or error must
                 // never move the row under a pointer between down and up.
                 let content = Rect {
@@ -91,7 +100,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                     content,
                     rows,
                     card.map(|c| &c.images),
-                    interactive.then_some((state, i)),
+                    (interactive || chart).then_some((state, i)),
                 );
                 if has_status {
                     let footer = Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.);
@@ -104,19 +113,28 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
         }
         let rows = state.builtin_cards.rows(state, widget, now, None);
         let first = out.draw.len();
+        let forecast = widget == HomeWidget::WeatherForecast;
+        if forecast {
+            out.draw.push(Draw::Clip(Some(cell)));
+        }
         paint_lines(out, assets, cell, &rows, None, None);
+        if forecast {
+            // Nested daily rows restore the card clip. Don't clip later Home content.
+            out.draw.push(Draw::Clip(None));
+        }
         // Focus and actions belong to the launcher, never to untrusted code.
-        if widget.kind() == HomeWidget::Weather {
+        if widget.is_weather() {
             let config = p.weather_settings(widget);
             if config.location.is_none() {
-                let target = if widget == HomeWidget::Weather {
+                let target = if widget == HomeWidget::Weather || (forecast && !p.show_weather) {
                     Target::WeatherConfigure
                 } else {
                     Target::ConfigureWidget(widget)
                 };
-                let small = config.small || config.style == crate::model::WeatherStyle::OneLine;
+                let whole_card =
+                    forecast || config.small || config.style == crate::model::WeatherStyle::OneLine;
                 let mut hit = cell;
-                if !small {
+                if !whole_card {
                     hit.h = if config.style == crate::model::WeatherStyle::Compact {
                         168.
                     } else {
@@ -124,7 +142,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                     };
                 }
                 if state.focus == target && !state.pointer {
-                    if small {
+                    if whole_card {
                         out.border(cell.inset(-5.), 8.6, 2., WHITE);
                     } else if let Some(Draw::Text(_, r, font, ..)) = out.draw[first..].last() {
                         let leading = font.size * (font.line_height - 1.).max(0.);
@@ -381,6 +399,52 @@ fn centered_height(assets: &Assets, row: &LayoutRow, width: f32) -> f32 {
         .fold(0., f32::max)
 }
 
+fn paint_band(out: &mut Scene, bounds: Rect, span: &Span, band: &luma_widget_runtime::Band) {
+    let rect = Rect {
+        h: span.height.unwrap_or(span.size).min(bounds.h),
+        ..bounds
+    };
+    let tile = Rect {
+        h: (rect.h + band.footer).min(bounds.h),
+        ..rect
+    };
+    let radius = 10_f32.min(rect.w * 0.5).min(rect.h * 0.5);
+    let color = widget_color(&span.color, span.opacity);
+    out.shape(tile, radius, c(0x090e16, 0.36));
+    out.shape(rect, radius, c(0xffffff, 0.08));
+    if band.highlight {
+        out.shape(tile, radius, c(0x919dff, 0.14));
+    }
+    for (value, offset, tint) in [
+        (band.upper, 0., c(0xffbd49, 0.35)),
+        (band.lower, 1. - band.lower, c(0x55aaff, 0.75)),
+    ] {
+        if value > 0. {
+            let fill = Rect {
+                y: rect.y + rect.h * offset,
+                h: rect.h * value,
+                ..rect
+            };
+            out.shape(fill, radius.min(fill.h * 0.5), tint);
+        }
+    }
+    if band.highlight {
+        out.border(tile, radius, 2., color);
+    }
+    if let Some(point) = band.point {
+        let r = 6_f32.min(radius);
+        let x = rect.x + rect.w * 0.5;
+        let y = rect.y + r + (rect.h - 2. * r) * (1. - point);
+        for (radius, tint) in [(r, c(0x101214, 0.5)), (r * 0.67, color)] {
+            out.shape(
+                Rect::new(x - radius, y - radius, 2. * radius, 2. * radius),
+                radius,
+                tint,
+            );
+        }
+    }
+}
+
 fn paint_row(
     out: &mut Scene,
     assets: &Assets,
@@ -390,7 +454,8 @@ fn paint_row(
     images: Option<&crate::widgets::Images>,
 ) {
     let mut x = cell.x + row.left;
-    let right = cell.x + cell.w;
+    let right = cell.x + cell.w - row.right;
+    let column = (right - x + row.gap) / row.items.len() as f32 - row.gap;
     let fixed = |s: &Span| matches!(s.kind.as_str(), "icon" | "weather" | "spacer");
     let mut reserved = 0.;
     let mut shrink = 0.;
@@ -417,6 +482,9 @@ fn paint_row(
         }
     }
     for (i, s) in row.items.iter().enumerate() {
+        if row.equal {
+            x = cell.x + row.left + i as f32 * (column + row.gap);
+        }
         if row.fit && i > 0 {
             reserved -= row.gap;
         }
@@ -427,12 +495,30 @@ fn paint_row(
             (s.size - shrink).max(s.min)
         };
         let top = y + s.offset;
-        let space = right - x - reserved;
+        let space = if row.equal {
+            column
+        } else {
+            right - x - reserved
+        };
         if space < 2. || top >= cell.y + cell.h {
             break;
         }
+        if let Some(band) = &s.band {
+            paint_band(
+                out,
+                Rect::new(x, top, space, cell.y + cell.h - top),
+                s,
+                band,
+            );
+            continue;
+        }
         let color = widget_color(&s.color, s.opacity);
-        let rect = Rect::new(x, top, size, size);
+        let rect = if row.equal {
+            let side = size.min(space);
+            Rect::new(x + (space - side) * 0.5, top, side, side)
+        } else {
+            Rect::new(x, top, size, size)
+        };
         let advance = match s.kind.as_str() {
             "spacer" => size,
             "image" => {
@@ -505,6 +591,10 @@ fn paint_row(
                             1.
                         }
                 });
+                if row.equal {
+                    out.text(label, Rect::new(x, top, space, h), style, color, true);
+                    continue;
+                }
                 let advance = assets.width(&label, style);
                 let advance = if row.fit {
                     (advance + 2.).min(width)
@@ -548,6 +638,13 @@ fn paint_lines(
             out.draw.push(Draw::Clip(Some(slot)));
         }
         match line {
+            Line::History(_) => {
+                if let Some((state, widget)) = interactive
+                    && let Some(page) = state.history_page(widget)
+                {
+                    history::paint(out, assets, state, widget, slot, page);
+                }
+            }
             Line::Item(item) => {
                 if let Some((state, widget)) = interactive {
                     item_row(out, state, assets, slot, widget, item);
@@ -600,6 +697,25 @@ fn paint_lines(
             Line::Chart { series, color } => {
                 let color = widget_color(color, 1.);
                 match series {
+                    Series::Curve(values) => {
+                        let plot = slot.inset(6.);
+                        if plot.w > 0.
+                            && plot.h > 0.
+                            && let Some(value) = values.last()
+                        {
+                            let x = if values.len() == 1 {
+                                plot.center().0
+                            } else {
+                                out.draw.push(Draw::Curve(plot, values.clone(), color));
+                                plot.x + plot.w
+                            };
+                            let y = plot.y + (1. - value) * plot.h;
+                            let mut halo = color;
+                            halo[3] *= 0.22;
+                            out.shape(Rect::new(x - 6., y - 6., 12., 12.), 6., halo);
+                            out.shape(Rect::new(x - 3., y - 3., 6., 6.), 3., color);
+                        }
+                    }
                     Series::Sparkline(values) => {
                         let step = (cell.w - 4.) / (values.len().saturating_sub(1).max(1) as f32);
                         for (i, &v) in values.iter().enumerate() {

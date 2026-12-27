@@ -19,6 +19,9 @@ fn builtin(widget: HomeWidget) -> String {
     match widget.kind() {
         HomeWidget::Greeting => include_str!("../../assets/widgets/greeting.lua").into(),
         HomeWidget::Weather => include_str!("../../assets/widgets/weather.lua").into(),
+        HomeWidget::WeatherForecast => {
+            include_str!("../../skills/luma-widget/examples/weather-timeline.lua").into()
+        }
         HomeWidget::Stocks => include_str!("../../assets/widgets/markets.lua").into(),
         HomeWidget::Crypto => include_str!("../../assets/widgets/markets.lua")
             .replace("\"Stocks\"", "\"Crypto\"")
@@ -35,6 +38,9 @@ pub fn export_source(entry: &crate::web_settings::WebWidget) -> String {
             &format!("size = {{{}, {}}}", entry.width, entry.height),
             1,
         );
+    } else if entry.widget == HomeWidget::WeatherForecast && entry.width == 2 {
+        // The first size in an exported script becomes the copy's default.
+        code = code.replacen("{{4, 2}, {2, 2}}", "{{2, 2}, {4, 2}}", 1);
     }
     if entry.number > 1 {
         code = code.replacen(
@@ -49,6 +55,7 @@ pub fn export_source(entry: &crate::web_settings::WebWidget) -> String {
 #[derive(Clone, PartialEq)]
 enum Data {
     None,
+    Solar(crate::solarman::Snapshot),
     Greeting {
         name: String,
         show_date: bool,
@@ -81,7 +88,7 @@ pub struct Snapshot {
 fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     let n = manifest.instance;
     Some(match manifest.provider {
-        None | Some(Provider::Apps | Provider::Inputs) => return None,
+        None | Some(Provider::Apps | Provider::Inputs | Provider::Solarman) => return None,
         Some(Provider::Greeting) => HomeWidget::Greeting,
         Some(Provider::Weather) => {
             if n == 0 {
@@ -107,20 +114,28 @@ fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     })
 }
 
-pub fn subscribed(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
-    prefs
-        .lua_widgets
-        .values()
-        .any(|w| w.enabled && w.source.url.is_empty() && binding(&w.manifest) == Some(widget))
-}
-
-pub fn extended(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+fn has_subscriber(
+    prefs: &crate::model::Preferences,
+    widget: HomeWidget,
+    forecast_only: bool,
+) -> bool {
+    if widget == HomeWidget::Weather && prefs.show_weather_forecast {
+        return true;
+    }
     prefs.lua_widgets.values().any(|w| {
         w.enabled
-            && w.manifest.forecast
+            && (!forecast_only || w.manifest.forecast)
             && w.source.url.is_empty()
             && binding(&w.manifest) == Some(widget)
     })
+}
+
+pub fn subscribed(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+    has_subscriber(prefs, widget, false)
+}
+
+pub fn extended(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+    has_subscriber(prefs, widget, true)
 }
 
 pub fn valid_binding(prefs: &crate::model::Preferences, manifest: &Manifest) -> bool {
@@ -146,12 +161,15 @@ impl Snapshot {
         if !valid_binding(&state.preferences, manifest) {
             return None;
         }
-        Some(Self::capture(
-            state,
-            binding(manifest),
-            None,
-            manifest.forecast,
-        ))
+        let mut input = Self::capture(state, binding(manifest), None, manifest.forecast);
+        if manifest.provider == Some(Provider::Solarman) {
+            input.data = Data::Solar(state.solar.snapshot.clone());
+        }
+        Some(input)
+    }
+
+    pub(super) fn solar_plant(&self) -> bool {
+        matches!(self.data, Data::Solar(crate::solarman::Snapshot::Plant(_)))
     }
 
     pub(super) fn unavailable(&self, source: &Source) -> bool {
@@ -212,7 +230,7 @@ impl Snapshot {
                 name: p.greeting_name.clone(),
                 show_date: p.show_date,
             },
-            HomeWidget::Weather => {
+            HomeWidget::Weather | HomeWidget::WeatherForecast => {
                 let mut config = p.weather_settings(widget);
                 input.fahrenheit = config.unit == weather::Unit::Fahrenheit;
                 let service = state.widget_weather(widget);
@@ -306,7 +324,9 @@ impl Snapshot {
     ) -> Result<luma_widget_runtime::Frame, String> {
         let l = self.language;
         let mut data = match &self.data {
-            Data::None => Value::Null,
+            Data::None | Data::Solar(crate::solarman::Snapshot::Demo) => Value::Null,
+            Data::Solar(crate::solarman::Snapshot::Message(key)) => json!({"message":l.t(key)}),
+            Data::Solar(crate::solarman::Snapshot::Plant(readings)) => (**readings).clone(),
             Data::Greeting { name, show_date } => {
                 json!({"greeting":l.greeting(now.hour(),name),"show_date":show_date})
             }
@@ -400,6 +420,7 @@ impl Snapshot {
             "stocks",
             "crypto",
             "weather",
+            "weatherForecast",
             "greeting",
             "marketChangeUnavailable",
             "configureInSettings",
@@ -413,8 +434,16 @@ impl Snapshot {
         ] {
             labels[key] = json!(l.t(key));
         }
-        let context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
+        let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
             "language":l.code(),"feeds":feeds,"status":status,"state":saved});
+        if matches!(
+            self.data,
+            Data::Solar(
+                crate::solarman::Snapshot::Message(_) | crate::solarman::Snapshot::Plant(_)
+            )
+        ) {
+            context["status"]["solarman"] = json!(true);
+        }
         source.render_frame(&clock(now), &data, &context)
     }
 }
@@ -422,6 +451,7 @@ impl Snapshot {
 type Rows = Arc<[Line]>;
 struct Work {
     widget: HomeWidget,
+    size: Option<[u8; 2]>,
     input: Snapshot,
     now: OffsetDateTime,
     reply: mpsc::Sender<Rows>,
@@ -437,6 +467,7 @@ fn worker() -> &'static mpsc::SyncSender<Work> {
             while let Ok(job) = recv.recv() {
                 let source = Source {
                     code: builtin(job.widget),
+                    size: job.size,
                     ..Default::default()
                 };
                 let rows = match job.input.render(&source, job.now, None) {
@@ -491,7 +522,8 @@ impl Builtins {
         now: OffsetDateTime,
         preview: Option<WeatherStyle>,
     ) -> Rows {
-        let input = Snapshot::capture(state, Some(widget), preview, false);
+        let forecast = widget == HomeWidget::WeatherForecast;
+        let input = Snapshot::capture(state, Some(widget), preview, forecast);
         let hour = if widget == HomeWidget::Greeting {
             (now.unix_timestamp() + i64::from(now.offset().whole_seconds())).div_euclid(3600)
         } else {
@@ -510,6 +542,7 @@ impl Builtins {
         let (reply, rx) = mpsc::channel();
         let work = Work {
             widget,
+            size: forecast.then(|| state.preferences.widget_span(widget).into()),
             input: input.clone(),
             now,
             reply,
@@ -574,7 +607,12 @@ mod tests {
                 ..Default::default()
             };
             let manifest = source.inspect().unwrap();
-            assert_eq!(binding(&manifest), Some(widget));
+            let provider = if widget == HomeWidget::WeatherForecast {
+                HomeWidget::Weather
+            } else {
+                widget
+            };
+            assert_eq!(binding(&manifest), Some(provider));
             assert_eq!((manifest.width, manifest.height), prefs.widget_span(widget));
             let input = Snapshot::for_script(&state, &manifest).unwrap();
             let (_, rows) = input
@@ -592,13 +630,13 @@ mod tests {
                     revision: "12345678".into(),
                 },
             );
-            assert!(subscribed(&prefs, widget));
+            assert!(subscribed(&prefs, provider));
             prefs.lua_widgets.get_mut(&0).unwrap().source.url =
                 "https://mirror.invalid/status".into();
-            assert!(!subscribed(&prefs, widget));
+            assert!(!subscribed(&prefs, provider));
             prefs.lua_widgets.get_mut(&0).unwrap().source.url.clear();
             prefs.set_widget_present(HomeWidget::Lua(0), false);
-            assert!(!subscribed(&prefs, widget));
+            assert!(!subscribed(&prefs, provider));
         }
     }
 

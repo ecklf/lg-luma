@@ -11,6 +11,8 @@ use std::{collections::HashSet, sync::mpsc, thread};
 
 #[path = "platform-install.rs"]
 mod installation;
+pub(crate) mod quick;
+pub(crate) mod status;
 #[path = "platform-usb.rs"]
 mod usb;
 
@@ -174,7 +176,7 @@ pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'st
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
-    Switcher,
+    Switcher(crate::switcher::Destination),
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
     /// Exit.
@@ -194,8 +196,9 @@ impl Lifecycle {
             .or_else(|| reply.get("message"))
             .and_then(Value::as_str)?;
         match name {
-            "relaunch" if crate::switcher::requested(reply) => Some(Self::Switcher),
-            "relaunch" => Some(Self::Relaunch),
+            "relaunch" => {
+                Some(crate::switcher::requested(reply).map_or(Self::Relaunch, Self::Switcher))
+            }
             "close" => Some(Self::Close),
             _ => None,
         }
@@ -253,6 +256,53 @@ fn launch_target(
         host()?
     };
     is_home_id(target.trim()).then(|| target.trim().to_owned())
+}
+
+/// SAM jails can omit /etc/starfish-release. Read the host's copy once on a
+/// worker when the local release is unavailable, including Home Chooser launches.
+pub fn webos_major() -> Option<u8> {
+    let local = std::fs::read_to_string("/etc/starfish-release").ok();
+    release_major(local.as_deref(), || {
+        let reply = call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            json!({"command":"head -c 256 /etc/starfish-release"}),
+        )
+        .ok()?;
+        Some(reply["stdoutString"].as_str()?.to_owned())
+    })
+}
+
+fn release_major(local: Option<&str>, host: impl FnOnce() -> Option<String>) -> Option<u8> {
+    fn parse(release: &str) -> Option<u8> {
+        let mut words = release.split_whitespace();
+        words.find(|word| *word == "release")?;
+        let (major, rest) = words.next()?.split_once('.')?;
+        rest.starts_with(|c: char| c.is_ascii_digit())
+            .then_some(())?;
+        major.parse().ok()
+    }
+    local
+        .and_then(parse)
+        .or_else(|| host().as_deref().and_then(parse))
+}
+
+#[test]
+fn jailed_release_detection_falls_back_to_the_host() {
+    for local in [None, Some(""), Some("release"), Some("release 5.invalid")] {
+        for (host, expected) in [
+            (
+                "Rockhopper release 4.10.2-29 (goldilocks2-grampians)\n",
+                Some(4),
+            ),
+            ("Rockhopper release 5.6.2", Some(5)),
+            ("release 11.2", Some(11)),
+            ("unknown", None),
+        ] {
+            assert_eq!(release_major(local, || Some(host.into())), expected);
+        }
+        assert_eq!(release_major(local, || None), None);
+    }
+    assert_eq!(release_major(Some("release 4.4.3"), || panic!()), Some(4));
 }
 
 fn host_home_target() -> Option<String> {
@@ -381,8 +431,7 @@ impl Platform {
             let replies = responses.clone();
             thread::spawn(move || {
                 while refreshes.recv().is_ok() {
-                    let format = tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH))
-                        .or_else(tv_clock);
+                    let format = clock_format();
                     if replies.send(Response::Clock(format)).is_err() {
                         break;
                     }
@@ -827,7 +876,7 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
     response
 }
 
-pub(crate) fn call(uri: &str, payload: Value) -> Result<Value, String> {
+fn call(uri: &str, payload: Value) -> Result<Value, String> {
     raw_call(uri, &payload)
         .and_then(checked_response)
         .map_err(|error| {
@@ -1081,6 +1130,11 @@ fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
         .read_to_end(&mut bytes)
         .ok()?;
     tv_clock_from_locale_file_bytes(&bytes)
+}
+
+/// Read on a worker, including for a cold App Switcher with no launcher state.
+pub(crate) fn clock_format() -> Option<bool> {
+    tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH)).or_else(tv_clock)
 }
 
 fn read_tv_clock(
@@ -1411,6 +1465,23 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
     Ok(apps)
 }
 
+// Use the same exact identities in inventory and history. Physical sources
+// belong on the Inputs row where visibility settings and launch routing apply.
+pub(crate) fn physical_port(id: &str) -> Option<(&'static str, u8)> {
+    let (suffix, kind) = if let Some(n) = id.strip_prefix("com.webos.app.hdmi") {
+        (n, "HDMI")
+    } else {
+        (id.strip_prefix("com.webos.app.externalinput.av")?, "AV")
+    };
+    if !(1..=2).contains(&suffix.len())
+        || suffix.starts_with('0')
+        || !suffix.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((kind, suffix.parse().ok()?))
+}
+
 pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
     let entries = raw
         .as_array()
@@ -1421,24 +1492,14 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         let Some(id) = entry.get("appId").and_then(Value::as_str) else {
             continue;
         };
-        let (prefix, kind) = if id.starts_with("com.webos.app.hdmi") {
-            ("com.webos.app.hdmi", "HDMI")
-        } else {
-            ("com.webos.app.externalinput.av", "AV")
-        };
-        let Some(number) = id
-            .strip_prefix(prefix)
-            .and_then(|s| s.parse::<u8>().ok())
-            .filter(|n| *n > 0 && *n < 100)
-        else {
+        let Some((kind, number)) = physical_port(id) else {
             continue;
         };
-        if id != format!("{prefix}{number}")
-            || entries
-                .iter()
-                .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
-                .count()
-                != 1
+        if entries
+            .iter()
+            .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
+            .count()
+            != 1
         {
             continue;
         }

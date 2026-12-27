@@ -1,0 +1,216 @@
+use super::*;
+use crate::{model::Preferences, widgets::Scheduler};
+use serde_json::json;
+
+fn setup() -> State {
+    let mut state = State::new(Preferences::default());
+    let mut widget = widgets::solar_template().unwrap();
+    widget.enabled = true;
+    state.preferences.lua_widgets.insert(0, widget);
+    state.open(2);
+    state.subpage = Some(Subpage::Lua(0));
+    state.focus = Target::SolarAccount(0);
+    state.activate();
+    state
+}
+
+fn submit(state: &mut State) {
+    for (field, value) in Field::ALL.into_iter().zip([
+        "plant@example.org",
+        "My pass! ",
+        "example-id",
+        "example-secret",
+    ]) {
+        state.solar.set(field, value.into());
+    }
+    state.focus = Target::SolarSignIn;
+    state.activate();
+    let Some(Job::Login(credentials)) = state.solar.queued.take() else {
+        panic!()
+    };
+    assert_eq!(credentials.password, "My pass! ");
+    assert_eq!(credentials.email, "plant@example.org");
+    assert_eq!(credentials.app_id, "example-id");
+    assert_eq!(credentials.app_secret, "example-secret");
+    assert!(Field::ALL.iter().all(|&f| state.solar.field(f).is_empty()));
+}
+
+#[test]
+fn cancellation_and_rejected_login_never_write_or_connect() {
+    let mut state = setup();
+    state.solar.sign_in();
+    assert_eq!(state.solar.error, Some("solarInvalid"));
+    assert!(!state.solar.busy());
+    submit(&mut state);
+    state.solar_reply(Reply::Login(Err(Error::NoPlants)));
+    assert_eq!(state.solar.error, Some("solarNoPlants"));
+    assert!(state.solar_editable());
+    submit(&mut state);
+    state.back();
+    state.activate(); // A fresh form must not inherit the previous login.
+    let now = OffsetDateTime::now_utc();
+    state.solar_reply(Reply::Login(Ok((
+        api::test_session(now),
+        vec!["First".into()],
+    ))));
+    assert!(state.solar_editable());
+    submit(&mut state);
+    state.solar_reply(Reply::Login(Ok((
+        api::test_session(now),
+        vec!["Only".into()],
+    ))));
+    assert!(matches!(state.solar.queued, Some(Job::Save(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn plant_choice_saves_a_private_session_and_disconnect_removes_it() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = std::env::temp_dir().join(format!(
+        "luma-solar-{}",
+        crate::companion::random_token().unwrap()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("preferences.solarman.json");
+    let now = OffsetDateTime::now_utc();
+    let mut state = setup();
+    submit(&mut state);
+    state.solar_reply(Reply::Login(Ok((
+        api::test_session(now),
+        vec!["My plant".into(), "Cabin".into()],
+    ))));
+    assert_eq!(state.focus, Target::SolarPlant(0));
+    assert!(state.web_private() && !state.solar.busy());
+    state.solar.select(99);
+    assert!(!state.solar.busy());
+    state.focus = Target::SolarPlant(1);
+    state.activate();
+    let reply = state.solar.queued.take().unwrap().run(&path, now).unwrap();
+    state.solar_reply(reply);
+    assert_eq!(state.subpage, Some(Subpage::Lua(0)));
+    assert_eq!(state.focus, Target::SolarAccount(0));
+    assert!(state.solar.connected && state.solar.plants().is_empty());
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let bytes = fs::read_to_string(&path).unwrap();
+    let stored: Value = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(stored["session"]["station"], 20);
+    for secret in [
+        "plant@example.org",
+        "My pass!",
+        "example-secret",
+        "example-id",
+        "Cabin",
+    ] {
+        assert!(!bytes.contains(secret));
+    }
+    assert!(
+        !serde_json::to_string(&state.preferences)
+            .unwrap()
+            .contains("sample-token")
+    );
+    let link = dir.join("link");
+    symlink(&path, &link).unwrap();
+    assert!(Saved::load(&link).is_err());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(Saved::load(&path).is_err());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(Job::Restore.run(&path, now), Ok(Reply::Connected)));
+    assert!(matches!(
+        Job::Restore.run(&path, now + time::Duration::days(1)),
+        Ok(Reply::Data(Err(Error::Auth)))
+    ));
+    assert!(!fs::read_to_string(&path).unwrap().contains("sample-token"));
+    assert!(matches!(
+        Job::Restore.run(&path, now),
+        Ok(Reply::Data(Err(Error::Auth)))
+    ));
+    state.activate();
+    assert_eq!(state.focus, Target::SolarDisconnect);
+    state.activate();
+    let reply = state.solar.queued.take().unwrap().run(&path, now).unwrap();
+    state.solar_reply(reply);
+    assert!(!path.exists() && !state.solar.connected);
+    assert!(matches!(state.solar.snapshot, Snapshot::Demo));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn provider_delivers_only_live_rows_and_invalidates_them_on_session_changes() {
+    let mut state = setup();
+    state.open(0);
+    let path = std::env::temp_dir().join(format!(
+        "solar-{}.json",
+        crate::companion::random_token().unwrap()
+    ));
+    let mut scheduler = Scheduler::new(&path);
+    let now = OffsetDateTime::now_utc();
+    let mut refresh = |state: &mut State| {
+        let start = Instant::now();
+        loop {
+            scheduler.tick(state, now, true, false);
+            if state.lua_cards.get(&0).is_some_and(|c| !c.refreshing) {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    refresh(&mut state);
+    assert_eq!(state.history_page(0).unwrap().data.title, "Solar · Demo");
+    state.solar_reply(Reply::Connected);
+    refresh(&mut state);
+    assert!(state.history_page(0).is_none());
+    let mut sample: Value = serde_json::from_str(include_str!(
+        "../../skills/luma-widget/examples/solar-history.json"
+    ))
+    .unwrap();
+    sample["realTime"]["generationPower"] = json!(735);
+    state.solar_reply(Reply::Data(Ok(sample.clone())));
+    refresh(&mut state);
+    let history = state.history_page(0).unwrap();
+    assert_eq!(history.data.title, "Solar");
+    assert_eq!(history.data.current, "735 W");
+    state.focus = Target::LuaHistory(0, crate::state::HistoryControl::Period);
+    state.activate();
+    sample["realTime"]["generationPower"] = Value::Null;
+    state.solar_reply(Reply::Data(Ok(sample)));
+    refresh(&mut state);
+    assert!(state.history_page(0).unwrap().yearly);
+    assert_eq!(state.history_page(0).unwrap().data.current, "–");
+    for error in [Error::Network, Error::Auth] {
+        state.solar_reply(Reply::Data(Err(error)));
+        refresh(&mut state);
+        assert!(state.history_page(0).is_none());
+        assert!(!state.lua_cards[&0].failed);
+        assert!(
+            !serde_json::to_string(&state.lua_cards[&0].rows)
+                .unwrap()
+                .contains("Demo")
+        );
+    }
+    assert_eq!(state.solar.error, Some("solarExpired"));
+    assert!(!state.solar.connected);
+}
+
+#[test]
+fn hidden_disabled_offline_or_not_due_never_start_a_refresh() {
+    let mut state = setup();
+    state.solar.initialized = true;
+    state.solar_reply(Reply::Connected);
+    let path = Path::new("unused");
+    let now = OffsetDateTime::now_utc();
+    state.tick_solar(path, now, true, true);
+    state.open(0);
+    state.tick_solar(path, now, false, true);
+    state.tick_solar(path, now, true, false);
+    state.preferences.lua_widgets.get_mut(&0).unwrap().enabled = false;
+    state.tick_solar(path, now, true, true);
+    assert!(!state.solar.busy() && state.solar.next.is_none());
+    state.preferences.lua_widgets.get_mut(&0).unwrap().enabled = true;
+    state.solar.next = Some(Instant::now() + REFRESH);
+    state.tick_solar(path, now, true, true);
+    assert!(!state.solar.busy());
+}

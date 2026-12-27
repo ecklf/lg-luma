@@ -42,6 +42,16 @@ impl Session {
         })
     }
 
+    pub fn private_editor(&self) -> bool {
+        // Discovery clears its prompt while the helper arms the receiver. Keep that
+        // interval private too, but not the initial status read on an empty page.
+        self.nested()
+            || self
+                .model
+                .as_ref()
+                .is_some_and(|m| m.busy && !m.status.is_null())
+    }
+
     pub fn listening(&self) -> bool {
         self.model
             .as_ref()
@@ -959,6 +969,8 @@ fn context_label(l: Language, part: &str) -> String {
     let translated = label(l, &name);
     if translated == name {
         part.to_owned()
+    } else if l == Language::Tr {
+        translated.replace('i', "İ").to_uppercase()
     } else {
         translated.to_uppercase()
     }
@@ -967,6 +979,25 @@ fn context_label(l: Language, part: &str) -> String {
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    if let Some(gesture) = s
+        .strip_prefix("Remove this ")
+        .and_then(|s| s.strip_suffix(" mapping"))
+        && let Some((_, key)) = GESTURES
+            .iter()
+            .find(|(_, key)| Language::En.t(key).eq_ignore_ascii_case(gesture))
+    {
+        let value = if l == Language::En { gesture } else { l.t(key) };
+        return l.format("mapperRemoveMapping", &[("gesture", value)]);
+    }
+    if let Some(app) = s.strip_prefix("Opens ") {
+        return l.format("mapperOpens", &[("app", app)]);
+    }
+    if let Some(count) = s
+        .strip_suffix(" custom actions")
+        .filter(|n| n.parse::<usize>().is_ok())
+    {
+        return l.format("mapperCustomCount", &[("count", count)]);
+    }
     if let Some(button) = s.strip_prefix("Acts like ") {
         return l.format("mapperActsLike", &[("button", &label(l, button))]);
     }
@@ -983,6 +1014,43 @@ fn runtime_text(l: Language, s: &str) -> String {
         return l.format("mapperKey", &[("code", code)]);
     }
     let key = match s {
+        "Single press" => "mapperSingle",
+        "Long press" => "mapperLong",
+        "Double press" => "mapperDouble",
+        "Change one action without replacing the others." => "mapperEditOne",
+        "Disabled, default action blocked" => "mapperDisabledAction",
+        "Replace custom rule?" => "mapperReplaceQuestion",
+        "Saving a new action replaces all actions and app conditions for this press only." => {
+            "mapperReplaceHint"
+        }
+        "Change action" => "mapperChangeAction",
+        "Replace all actions" => "mapperReplaceAll",
+        "Choose an app" => "mapperChooseApp",
+        "Set an action while that app is open." => "mapperChooseAppHint",
+        "Default action" => "mapperDefaultAction",
+        "Every app" => "mapperEveryApp",
+        "Remove rule" => "mapperRemoveRule",
+        "Only this rule changes." => "mapperOnlyRule",
+        "Keep the other actions." => "mapperKeepOthers",
+        "Adding an app keeps the current action for other apps." => "mapperAddHint",
+        "Actions marked “Every app” also run when an app rule matches." => "mapperEveryHint",
+        "The default action runs when the current app is known and no earlier rule matches." => {
+            "mapperDefaultHint"
+        }
+        "Without a matching app rule, the button keeps its usual behavior." => "mapperNoMatchHint",
+        "Try it once without saving." => "mapperTryHint",
+        "Run test?" => "mapperRunQuestion",
+        "Run test" => "mapperRunTest",
+        "This runs the action now. It can change TV settings or control other devices. Your mapping stays unchanged." => {
+            "mapperRunHint"
+        }
+        "Test action sent" => "mapperTestSent",
+        "Action validated in preview" => "mapperPreviewValid",
+        "Restore default action" => "mapperRestoreAction",
+        "Restore default action?" => "mapperRestoreActionQuestion",
+        "This removes all actions and app conditions for this press only." => {
+            "mapperRestoreActionHint"
+        }
         "No button detected" => "mapperNoButton",
         "Reconnect your remote" => "mapperReconnect",
         "Another app is using the remote" => "mapperRemoteBusy",
@@ -991,9 +1059,55 @@ fn runtime_text(l: Language, s: &str) -> String {
         "Choose a group. Back returns one level." => "mapperChooseGroup",
         "On" => "stateOn",
         "Off" => "stateOff",
+        _ if l == Language::Tr => return turkish_runtime_text(s),
         _ => return czech_runtime_text(l, s),
     };
     l.t(key).to_owned()
+}
+
+fn turkish_runtime_text(s: &str) -> String {
+    static TR: std::sync::LazyLock<std::collections::BTreeMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/mapper-tr.json"))
+                .expect("Turkish mapper translations")
+        });
+    if let Some(text) = TR.get(s) {
+        return (*text).into();
+    }
+    if let Some(rest) = s.strip_prefix("Labels vary by region. ") {
+        return format!(
+            "Tuş adları bölgeye göre değişir. {}",
+            runtime_text(Language::Tr, rest)
+        );
+    }
+    if let Some(app) = s.strip_prefix("Open ") {
+        return format!("{app} uygulamasını aç");
+    }
+    if let Some(value) = s.strip_prefix("Set OLED light to ") {
+        return format!("OLED ışığını {value} olarak ayarla");
+    }
+    if let Some(value) = s.strip_prefix("Decrease OLED light by ") {
+        return format!("OLED ışığını {value} azalt");
+    }
+    if let Some(value) = s.strip_prefix("Increase OLED light by ") {
+        return format!("OLED ışığını {value} artır");
+    }
+    if let Some(code) = s.strip_prefix("HDMI-CEC key ") {
+        return format!("HDMI-CEC tuşu {code}");
+    }
+    s.into()
+}
+
+#[test]
+fn turkish_mapper_preserves_app_names_and_capitalizes_dotted_i() {
+    let tr = Language::Tr;
+    assert_eq!(context_label(tr, "GREEN"), "YEŞİL");
+    assert_eq!(runtime_text(tr, "Opens İzTV"), "İzTV uygulamasını açar");
+    assert_eq!(
+        runtime_text(tr, "Set OLED light to 45"),
+        "OLED ışığını 45 olarak ayarla"
+    );
+    assert_eq!(label(tr, "Accessibility"), "Erişilebilirlik");
 }
 
 fn czech_runtime_text(l: Language, s: &str) -> String {
@@ -1013,7 +1127,6 @@ fn czech_runtime_text(l: Language, s: &str) -> String {
     }
     for (prefix, translated) in [
         ("Open ", "Otevřít "),
-        ("Opens ", "Otevírá "),
         ("Set OLED light to ", "Nastavit jas OLED na "),
         ("Decrease OLED light by ", "Snížit jas OLED o "),
         ("Increase OLED light by ", "Zvýšit jas OLED o "),
@@ -1083,9 +1196,6 @@ pub fn label(l: Language, s: &str) -> String {
         "Disable mapper" => "mapperDisable",
         "Disable at startup" => "mapperDisableStartup",
         "App rules" => "mapperRules",
-        "Long press" => "mapperLong",
-        "Double press" => "mapperDouble",
-        "Single press" => "mapperSingle",
         "Save action" => "mapperSave",
         "Test action" => "mapperTest",
         _ => return runtime_text(l, s),
@@ -1101,6 +1211,9 @@ pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &
     let id = match &row.op {
         Op::App(value) => value["id"].as_str().unwrap_or_default(),
         Op::AddRule(id) => id.as_str(),
+        Op::EditRule(_) if matches!(row.title.as_str(), "Default action" | "Every app") => {
+            return label(language, &row.title);
+        }
         Op::EditRule(_) => &row.title,
         _ => return label(language, &row.title),
     };
@@ -1308,7 +1421,8 @@ impl Preview {
                 {
                     use luma_tv_helper::shortcut_setting::switcher;
                     reply["firstSetup"] = json!(true);
-                    s["config"] = switcher::change(&s["config"], switcher::DEFAULT)
+                    s["config"] = switcher::Destination::Switcher
+                        .change(&s["config"], switcher::DEFAULT)
                         .ok_or("Invalid shortcut")?;
                     s["configDigest"] = json!(s["config"].to_string());
                 }
@@ -1332,25 +1446,27 @@ impl Preview {
                     s["settings"][key] = value.clone();
                 }
             }
-            Request::Configure(edit) if edit.get("switcher").is_some() => {
-                use luma_tv_helper::shortcut_setting::switcher;
-                let value = edit["switcher"].as_str().ok_or("Invalid shortcut")?;
-                if edit["previous"] != switcher::current(&s["config"]) {
-                    reply["stale"] = json!(true);
-                } else if let Some(next) = switcher::change(&s["config"], value) {
-                    s["config"] = next;
-                } else {
-                    reply["switcherConflict"] = json!(true);
-                }
-            }
             Request::Configure(edit) => {
-                let key = edit["key"].as_str().ok_or("Missing button")?;
-                if s["config"][key] != edit["previous"] {
-                    reply["stale"] = json!(true);
-                } else if edit["binding"].is_null() {
-                    s["config"].as_object_mut().unwrap().remove(key);
+                if let Some(dest) =
+                    luma_tv_helper::shortcut_setting::switcher::Destination::edit(edit)
+                {
+                    let value = edit[dest.field()].as_str().ok_or("Invalid shortcut")?;
+                    if edit["previous"] != dest.current(&s["config"]) {
+                        reply["stale"] = json!(true);
+                    } else if let Some(next) = dest.change(&s["config"], value) {
+                        s["config"] = next;
+                    } else {
+                        reply["switcherConflict"] = json!(true);
+                    }
                 } else {
-                    s["config"][key] = edit["binding"].clone();
+                    let key = edit["key"].as_str().ok_or("Missing button")?;
+                    if s["config"][key] != edit["previous"] {
+                        reply["stale"] = json!(true);
+                    } else if edit["binding"].is_null() {
+                        s["config"].as_object_mut().unwrap().remove(key);
+                    } else {
+                        s["config"][key] = edit["binding"].clone();
+                    }
                 }
             }
             Request::Export => self.backup = Some(s["config"].clone()),

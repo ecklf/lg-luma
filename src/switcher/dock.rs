@@ -1,40 +1,95 @@
-use super::{Dock, LUMA, Picker, ROWS, SHORTCUTS};
+use super::Dock;
 use crate::{
-    i18n::Language,
     renderer::{Color, Draw, TextStyle},
-    state::Rect,
+    state::{HOME_TILE_HEIGHT, HOME_TILE_WIDTH, Rect},
     view::{self, Assets, Scene},
 };
+use std::time::Instant;
 
-const WHITE: Color = [1.; 4];
-const INK: Color = [0.06, 0.08, 0.11, 1.];
-const TOP: f32 = 848.;
-const MID: f32 = (TOP + 1080.) / 2.;
-const DIVIDER: f32 = 81. + 87. * LUMA as f32;
-const STRIP: Rect = Rect::new(DIVIDER + 16., 0., 1920. - DIVIDER - 16., 1080.);
-const FIRST_LEFT: f32 = STRIP.x + 23.;
-const ROW: f32 = 82.;
-
+mod inputs;
+mod quick;
 #[path = "styles.rs"]
 mod styles;
 pub(super) use styles::Style;
+#[cfg(test)]
+mod tests;
 
-fn shortcut(i: usize) -> Rect {
-    Rect::new(59. + i as f32 * 87., MID - 37., 74., 74.)
+const WHITE: Color = [1.; 4];
+// Stack spacing and perspective are authored for a 298px-wide front card.
+const FRONT: f32 = 298.;
+const SCALE: f32 = HOME_TILE_WIDTH / FRONT;
+const FRONT_HALF_HEIGHT: f32 = HOME_TILE_HEIGHT / 2.;
+const STATUS_SCALE: f32 = 1.10;
+const RING: f32 = 4.;
+// Keep the bottom of the focus ring 50px above the screen edge in every style.
+const MID: f32 = 1080. - 50. - RING - FRONT_HALF_HEIGHT;
+// Reserve equal space on both sides so the clock never shifts the row off center.
+const STRIP_MARGIN: f32 = 58.;
+const CLOCK_MARGIN: f32 = 310.;
+const CLOCK_INSET: f32 = 74.;
+// Leave room for the 22px shadow without forcing a five-card row to scroll.
+const GUTTER: f32 = 23.;
+const CLOCK_SCALE: f32 = 1.13;
+const CLOCK_WIDTH: f32 = 196. * CLOCK_SCALE;
+
+fn smoothstep(t: f32, start: f32, end: f32) -> f32 {
+    let x = ((t - start) / (end - start)).clamp(0., 1.);
+    x * x * (3. - 2. * x)
 }
+
+// Let the departing card clear its neighbours before they slide over it.
+pub(super) fn close_gap(t: f32) -> f32 {
+    smoothstep(t, 0.29, 1.)
+}
+
 struct Cover {
     index: usize,
     rect: Rect,
     depth: f32,
     tilt: f32,
+    // Positive on the right wing (the left side of the card is hidden).
+    covered: f32,
 }
+
 impl Cover {
+    fn exposed(&self) -> Rect {
+        Rect::new(
+            self.rect.x + self.covered.max(0.),
+            self.rect.y,
+            self.rect.w - self.covered.abs(),
+            self.rect.h,
+        )
+    }
+
+    // Fade clipped cards as a unit. A fully exposed face, including a tilted
+    // one, keeps the original artwork and avoids any extra rendering work.
+    fn opacity(&self, strip: Rect) -> f32 {
+        let r = self.exposed();
+        let cx = self.rect.center().0;
+        let project = |x: f32| cx + (x - cx) / (1. + (x - cx) * self.tilt);
+        let (left, right) = (project(r.x), project(r.x + r.w));
+        let visible = right.min(strip.x + strip.w) - left.max(strip.x);
+        smoothstep(visible / (right - left), 0., 1.)
+    }
+
+    fn tuck(&mut self, t: f32) {
+        // Pull back quickly, then recede more slowly as the gap closes.
+        let scale = 1. - 0.31 * smoothstep(t, 0., 0.37) - 0.13 * smoothstep(t, 0.36, 0.94);
+        let (cx, cy) = self.rect.center();
+        let (w, h) = (self.rect.w * scale, self.rect.h * scale);
+        self.rect = Rect::new(cx - w / 2., cy - h / 2., w, h);
+        self.covered *= scale;
+        self.tilt /= scale;
+    }
+
     fn contains(&self, x: f32, y: f32) -> bool {
+        // Invert projectCard in shaders/perspective.glsl before testing the face.
         let (cx, cy) = self.rect.center();
         let w = 1. - (x - cx) * self.tilt;
         w > 0. && self.rect.contains(cx + (x - cx) / w, cy + (y - cy) / w)
     }
 }
+
 fn icon(assets: &Assets, name: &str, r: Rect, tint: Color) -> Draw {
     Draw::TintedImage(
         assets
@@ -48,16 +103,328 @@ fn icon(assets: &Assets, name: &str, r: Rect, tint: Color) -> Draw {
         tint,
     )
 }
-fn text(title: &str, r: Rect, size: f32, weight: u16, color: Color, center: bool) -> Draw {
+
+fn line(label: String, style: TextStyle, x: f32, cy: f32, width: f32, color: Color) -> Draw {
     Draw::Text(
-        title.into(),
-        r,
-        TextStyle::new(size).weight(weight).tracking(-0.02),
+        label,
+        Rect::new(x, cy - 0.6 * style.size, width, 1.2 * style.size),
+        style,
         color,
-        center,
+        false,
     )
 }
-fn panel(draw: &mut Vec<Draw>, r: Rect, radius: f32) {
+
+impl Dock<'_> {
+    fn shelf_mid(&self) -> f32 {
+        MID + 70. * SCALE * (1. - self.reveal)
+    }
+
+    fn card_top(&self) -> f32 {
+        self.shelf_mid() - FRONT_HALF_HEIGHT - RING
+    }
+
+    fn strip(&self) -> Rect {
+        let margin = if self.settings.clock {
+            CLOCK_MARGIN
+        } else {
+            STRIP_MARGIN
+        };
+        Rect::new(margin, 0., 1920. - 2. * margin, 1080.)
+    }
+
+    fn covers(&self) -> Vec<Cover> {
+        let row = &self.recents;
+        let strip = self.strip();
+        let count = self.apps.len();
+        let style = self.style;
+        let shift = self.dismissal.map_or(0., close_gap);
+        let last = count.saturating_sub(1) as f32;
+        let anchor = style.anchor(strip, row.position, last - shift);
+        let mid = self.shelf_mid();
+        // Even the tightest pitch is over 110px. Bound work by the viewport, not
+        // history length, including a spare slot for the closing animation.
+        let center = row.position as usize;
+        let mut cards = Vec::with_capacity(16);
+        for index in center.saturating_sub(16)..(center + 16).min(count) {
+            let card = if let Some(t) = self.dismissal.filter(|_| index == row.selected) {
+                // Keep the original projection even as a short row recentres or a long row scrolls.
+                let origin = style.anchor(strip, row.from, last);
+                let mut card = style.card(index, index as f32 - row.from, origin, mid);
+                card.tuck(t);
+                card
+            } else {
+                let offset =
+                    index as f32 - row.position - if index > row.selected { shift } else { 0. };
+                style.card(index, offset, anchor, mid)
+            };
+            // Omit near-invisible slivers from both drawing and pointer hits.
+            if card.opacity(strip) > 0.03 {
+                cards.push(card);
+            }
+        }
+        let behind = shift > 0.;
+        cards.sort_by(|a, b| {
+            (behind && b.index == row.selected)
+                .cmp(&(behind && a.index == row.selected))
+                .then_with(|| b.depth.total_cmp(&a.depth))
+        });
+        cards
+    }
+
+    pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        if let Some(picker) = &self.picker {
+            if self.menu.panel.is_some() || self.menu.choice.is_some() {
+                return None;
+            }
+            return picker.hit(self.input_panel(picker), x, y);
+        }
+        if !self.strip().contains(x, y) {
+            return None;
+        }
+        self.covers()
+            .iter()
+            .rev()
+            .find(|c| c.contains(x, y))
+            .map(|c| c.index)
+    }
+
+    fn paint_card(&self, scene: &mut Scene, assets: &Assets, card: &Cover) {
+        let r = card.rect;
+        let selected = card.index == self.recents.selected;
+        let radius = view::APP_CARD_RADIUS * (r.w / HOME_TILE_WIDTH);
+        if card.tilt != 0. {
+            let (x, y) = r.center();
+            scene.draw.push(Draw::Perspective([x, y, card.tilt]));
+        }
+        scene.draw.push(Draw::Shadow(
+            Rect::new(r.x, r.y + 6., r.w, r.h),
+            radius,
+            22.,
+            [0., 0., 0., 0.55],
+        ));
+        view::app_face_inset(
+            scene,
+            assets,
+            &self.apps[card.index],
+            r,
+            self.prefs.language,
+            radius,
+            card.exposed(),
+        );
+        if !selected {
+            if card.depth > 0. {
+                scene.draw.push(Draw::Shape(
+                    r,
+                    radius,
+                    0.,
+                    [0.01, 0.015, 0.03, 0.14 * card.depth.min(3.)],
+                ));
+            }
+            scene
+                .draw
+                .push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.2]));
+        }
+        let ring = if selected {
+            1. - self.picker_progress
+        } else if let Some(t) = self.dismissal
+            && self.successor() == Some(card.index)
+        {
+            smoothstep(t, 0.62, 1.)
+        } else {
+            0.
+        };
+        if ring > 0. {
+            scene.draw.push(Draw::Shape(
+                r.inset(-RING),
+                radius + RING,
+                3.,
+                [1., 1., 1., ring],
+            ));
+        }
+        if card.tilt != 0. {
+            scene.draw.push(Draw::Perspective([0.; 3]));
+        }
+    }
+
+    // Let a fast history read join the shelf's existing entrance without flashing the loader.
+    const LOADER_DELAY: f32 = 0.10;
+
+    fn history_opacity(&self, now: Instant) -> f32 {
+        let Some(ready) = self.history_ready else {
+            return 0.;
+        };
+        if self.settings.reduced_motion
+            || ready.duration_since(self.opened).as_secs_f32() < Self::LOADER_DELAY
+        {
+            return 1.;
+        }
+        smoothstep(now.duration_since(ready).as_secs_f32(), 0., 0.16)
+    }
+
+    pub(super) fn history_animating(&self, now: Instant) -> bool {
+        self.picker_progress < 1. && !self.settings.reduced_motion && self.history_opacity(now) < 1.
+    }
+
+    fn paint_loading(&self, scene: &mut Scene, elapsed: f32) {
+        let time = elapsed - Self::LOADER_DELAY;
+        let opacity = if self.settings.reduced_motion {
+            1.
+        } else {
+            smoothstep(time, 0., 0.14)
+        };
+        let center = self.strip().center().0;
+        for i in [0., 1., 2.] {
+            // Overlap the three pulses, with a short rest before the next wave.
+            let pulse = if self.settings.reduced_motion {
+                0.5
+            } else {
+                let phase = (time - i * 0.16).rem_euclid(1.08);
+                (std::f32::consts::PI * (phase / 0.66).min(1.))
+                    .sin()
+                    .powi(2)
+            };
+            let x = center + (i - 1.) * 42.;
+            scene.draw.push(Draw::Shape(
+                Rect::new(x - 16., self.shelf_mid() - 5., 32., 10.),
+                4.,
+                0.,
+                [1., 1., 1., opacity * (0.36 + 0.64 * pulse)],
+            ));
+        }
+    }
+
+    fn paint_row(&self, scene: &mut Scene, assets: &Assets) {
+        let now = Instant::now();
+        if self.history_ready.is_none() {
+            self.paint_loading(scene, now.duration_since(self.opened).as_secs_f32());
+            return;
+        }
+        let row_start = scene.draw.len();
+        let strip = self.strip();
+        scene.draw.push(Draw::Clip(Some(strip)));
+        for card in self.covers() {
+            let start = scene.draw.len();
+            self.paint_card(scene, assets, &card);
+            let opacity = card.opacity(strip);
+            if let Some(t) = self
+                .dismissal
+                .filter(|_| card.index == self.recents.selected)
+            {
+                let brightness = 1. - 0.66 * smoothstep(t, 0., 0.70);
+                // At either end of the row a neighbour may not fully cover the face.
+                scene.fade(
+                    start,
+                    opacity * (1. - smoothstep(t, 0.74, 0.97)),
+                    brightness,
+                );
+            } else if opacity < 1. {
+                scene.fade(start, opacity, 1.);
+            }
+        }
+        if !self.recents.status.is_empty() {
+            let width = strip.w - 2. * GUTTER;
+            let (label, style) = assets.fit_line(
+                self.recents.status,
+                TextStyle::new(25. * STATUS_SCALE)
+                    .weight(500)
+                    .tracking(-0.02),
+                width,
+                19. * STATUS_SCALE,
+            );
+            scene.draw.push(line(
+                label,
+                style,
+                strip.x + GUTTER,
+                self.shelf_mid(),
+                width,
+                [1., 1., 1., 0.74],
+            ));
+        }
+        scene.draw.push(Draw::Clip(None));
+        let opacity = self.history_opacity(now);
+        if opacity < 1. {
+            scene.fade(row_start, opacity, 1.);
+        }
+    }
+
+    pub(super) fn scene(&self, assets: &Assets, clock: &str, date: &str) -> Vec<Draw> {
+        let mut scene = Scene::new();
+        if self.picker_progress < 1. {
+            self.paint_shelf(&mut scene, assets, clock, date);
+        }
+        if let Some(picker) = self.visible_picker()
+            && self.picker_progress > 0.
+        {
+            scene.fade(0, 1. - self.picker_progress, 1.);
+            self.paint_quick(&mut scene, assets, picker);
+        }
+        if self.reveal < 1. {
+            scene.fade(0, self.reveal, 1.);
+        }
+        scene.draw
+    }
+
+    fn paint_clock(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
+        let x = 1920. - CLOCK_INSET - CLOCK_WIDTH;
+        for (value, dy, size, weight, alpha) in
+            [(clock, -17., 38., 550, 0.99), (date, 23., 24., 500, 0.80)]
+        {
+            let style = TextStyle::new(size * CLOCK_SCALE)
+                .weight(weight)
+                .tracking(-0.025)
+                .right();
+            let (label, style) = assets.fit_line(value, style, CLOCK_WIDTH, 18.);
+            scene.draw.push(line(
+                label,
+                style,
+                x,
+                self.shelf_mid() + dy * CLOCK_SCALE,
+                CLOCK_WIDTH,
+                [1., 1., 1., alpha],
+            ));
+        }
+    }
+
+    fn paint_shelf(&self, scene: &mut Scene, assets: &Assets, clock: &str, date: &str) {
+        // Two soft falloffs keep the TV picture visible above the shelf without
+        // sampling the underlying frame or introducing a horizontal seam.
+        for (height, strength) in [(300., 0.83), (274., 0.52)] {
+            scene.draw.push(Draw::RoundedGradient(
+                Rect::new(0., 1080. - height, 1920., height),
+                0.,
+                [0.022, 0.032, 0.056, 0.],
+                [0.022, 0.032, 0.056, strength],
+            ));
+        }
+        self.paint_row(scene, assets);
+        if self.settings.clock {
+            self.paint_clock(scene, assets, clock, date);
+        }
+        if self.picker.is_none()
+            && let Some(message) = self.launch_status
+        {
+            launch_message(&mut scene.draw, assets, message, self.card_top());
+        }
+    }
+}
+
+fn launch_message(draw: &mut Vec<Draw>, assets: &Assets, message: &str, top: f32) {
+    let (label, style) = assets.fit_line(
+        message,
+        TextStyle::new(24. * STATUS_SCALE)
+            .weight(550)
+            .tracking(-0.02),
+        720. * STATUS_SCALE,
+        19. * STATUS_SCALE,
+    );
+    let width = (assets.width(&label, style).ceil() + 56. * STATUS_SCALE).max(260. * STATUS_SCALE);
+    let r = Rect::new(
+        960. - width / 2.,
+        top - 80. * STATUS_SCALE,
+        width,
+        58. * STATUS_SCALE,
+    );
+    let radius = r.h / 2.;
     draw.push(Draw::Shadow(
         Rect::new(r.x, r.y + 10., r.w, r.h),
         radius,
@@ -71,518 +438,11 @@ fn panel(draw: &mut Vec<Draw>, r: Rect, radius: f32) {
         [0.075, 0.085, 0.11, 0.98],
     ));
     draw.push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.18]));
-}
-
-impl Dock {
-    // Keep the first card beside the shortcuts until enough earlier cards
-    // exist to fill the left wing. Then slide the stack under a fixed focus.
-    fn covers(&self) -> Vec<Cover> {
-        let start = (self.position as usize).saturating_sub(12);
-        let end = (self.position as usize + 20).min(self.apps.len());
-        let mut cards = Vec::with_capacity(18);
-        for index in start..end {
-            let shift = if index + LUMA > self.selected {
-                self.dismissal.map_or(0., |t| 1. - (1. - t).powi(3))
-            } else {
-                0.
-            };
-            let mut card = self.style.card(index, index as f32 - shift, self.position);
-            if index + LUMA == self.selected
-                && let Some(t) = self.dismissal
-            {
-                card.rect.y -= 1100. * t * t;
-            }
-            let r = card.rect;
-            if r.x + r.w > STRIP.x - 24. && r.x < 1944. {
-                cards.push(card);
-            }
-        }
-        cards.sort_by(|a, b| b.depth.total_cmp(&a.depth));
-        if self.dismissal.is_some() {
-            cards.sort_by_key(|c| c.index + LUMA == self.selected);
-        }
-        cards
-    }
-
-    pub(super) fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        if !(0. ..1920.).contains(&x) {
-            return None;
-        }
-        if let Some(p) = &self.picker {
-            return (0..p.inputs.len().min(ROWS))
-                .find(|&slot| p.row(slot).contains(x, y))
-                .map(|slot| p.first + slot);
-        }
-        if let Some(i) = (0..LUMA).find(|&i| shortcut(i).contains(x, y)) {
-            return Some(i);
-        }
-        if !STRIP.contains(x, y) {
-            return None;
-        }
-        self.covers()
-            .iter()
-            .rev()
-            .find(|c| c.contains(x, y))
-            .map(|c| c.index + LUMA)
-    }
-
-    pub(super) fn scene(&self, assets: &Assets) -> Vec<Draw> {
-        let mut scene = Scene::new();
-        let draw = &mut scene.draw;
-        // The TV owns the picture behind us. A transparent falloff keeps it
-        // visible without sampling or copying the underlying application's frame.
-        draw.push(Draw::RoundedGradient(
-            Rect::new(0., 680., 1920., 400.),
-            0.,
-            [0.025, 0.035, 0.055, 0.],
-            [0.025, 0.035, 0.055, 0.94],
-        ));
-        draw.push(Draw::RoundedGradient(
-            Rect::new(0., TOP, 1920., 1080. - TOP),
-            0.,
-            [0.095, 0.115, 0.145, 0.74],
-            [0.05, 0.06, 0.08, 0.95],
-        ));
-        draw.push(Draw::Shape(
-            Rect::new(0., TOP, 1920., 1.),
-            0.,
-            0.,
-            [1., 1., 1., 0.14],
-        ));
-        draw.push(Draw::Shape(
-            Rect::new(DIVIDER, MID - 41., 1., 82.),
-            0.,
-            0.,
-            [1., 1., 1., 0.24],
-        ));
-        for (i, name) in SHORTCUTS.iter().enumerate() {
-            let selected = self.selected == i;
-            let r = shortcut(i);
-            let radius = r.w / 2.;
-            draw.push(Draw::Shape(
-                r,
-                radius,
-                0.,
-                if selected { WHITE } else { [1., 1., 1., 0.11] },
-            ));
-            draw.push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.16]));
-            draw.push(icon(
-                assets,
-                name,
-                r.inset(20.),
-                if selected { INK } else { WHITE },
-            ));
-        }
-        scene.draw.push(Draw::Clip(Some(STRIP)));
-        for Cover {
-            index,
-            rect: r,
-            depth,
-            tilt,
-        } in self.covers()
-        {
-            let app = &self.apps[index];
-            let selected = index + LUMA == self.selected;
-            let radius = 20. * r.w / 298.;
-            if self.style != Style::TvOs {
-                let (x, y) = r.center();
-                scene.draw.push(Draw::Perspective([x, y, tilt]));
-            }
-            scene.draw.push(Draw::Shadow(
-                Rect::new(r.x, r.y + 6., r.w, r.h),
-                radius,
-                22.,
-                [0., 0., 0., 0.55],
-            ));
-            if app.id == crate::platform::APP_ID {
-                scene.draw.push(Draw::RoundedGradient(
-                    r,
-                    radius,
-                    [0.17, 0.29, 0.43, 1.],
-                    [0.045, 0.07, 0.14, 1.],
-                ));
-                let (x, y) = r.center();
-                let s = r.h * 0.76;
-                scene.draw.push(icon(
-                    assets,
-                    "luma-mark",
-                    Rect::new(x - s / 2., y - s / 2., s, s),
-                    WHITE,
-                ));
-            } else {
-                view::app_face(&mut scene, assets, app, r, Language::En, radius);
-            }
-            if depth > 0. && !selected {
-                scene.draw.push(Draw::Shape(
-                    r,
-                    radius,
-                    0.,
-                    [0.01, 0.015, 0.03, 0.14 * depth.min(3.)],
-                ));
-            }
-            if selected {
-                scene
-                    .draw
-                    .push(Draw::Shape(r.inset(-4.), radius + 4., 3., WHITE));
-            } else {
-                scene
-                    .draw
-                    .push(Draw::Shape(r, radius, 1.5, [1., 1., 1., 0.2]));
-            }
-        }
-        let draw = &mut scene.draw;
-        if self.style != Style::TvOs {
-            draw.push(Draw::Perspective([0.; 3]));
-        }
-        draw.push(Draw::Clip(None));
-        if !self.status.is_empty() {
-            draw.push(text(
-                self.status,
-                Rect::new(FIRST_LEFT + 341., MID - 22., 620., 44.),
-                25.,
-                500,
-                [1., 1., 1., 0.74],
-                false,
-            ));
-        }
-        if let Some(p) = &self.picker {
-            p.paint(draw, assets, self.launch_status);
-        } else if let Some(message) = self.launch_status {
-            let r = Rect::new(830., TOP - 80., 260., 58.);
-            panel(draw, r, 29.);
-            draw.push(text(message, r.inset(14.), 24., 550, WHITE, true));
-        }
-        if self.reveal < 1. {
-            scene.fade(0, self.reveal, 1.);
-            let dy = 70. * (1. - self.reveal);
-            for cmd in &mut scene.draw {
-                match cmd {
-                    Draw::Perspective(p) => p[1] += dy,
-                    Draw::Clip(Some(r))
-                    | Draw::RoundedGradient(r, ..)
-                    | Draw::Shape(r, ..)
-                    | Draw::Shadow(r, ..)
-                    | Draw::Text(_, r, ..)
-                    | Draw::TintedImage(_, r, ..)
-                    | Draw::AppImage(_, r, ..) => r.y += dy,
-                    _ => {}
-                }
-            }
-        }
-        scene.draw
-    }
-}
-
-impl Picker {
-    fn panel(&self) -> Rect {
-        let h = 24. + ROW * self.inputs.len().clamp(1, ROWS) as f32;
-        Rect::new(54., TOP - 22. - h, 490., h)
-    }
-    fn row(&self, slot: usize) -> Rect {
-        let p = self.panel();
-        Rect::new(
-            p.x + 14.,
-            p.y + 14. + slot as f32 * ROW,
-            p.w - 28.,
-            ROW - 4.,
-        )
-    }
-    fn paint(&self, draw: &mut Vec<Draw>, assets: &Assets, message: Option<&str>) {
-        let p = self.panel();
-        panel(draw, p, 34.);
-        if self.inputs.len() > ROWS {
-            let step = (p.h - 56.) / self.inputs.len() as f32;
-            draw.push(Draw::Shape(
-                Rect::new(
-                    p.x + p.w - 9.,
-                    p.y + 28. + self.first as f32 * step,
-                    4.,
-                    ROWS as f32 * step,
-                ),
-                2.,
-                0.,
-                [1., 1., 1., 0.55],
-            ));
-        }
-        if self.inputs.is_empty() {
-            draw.push(text(
-                self.status,
-                self.row(0).inset(24.),
-                24.,
-                500,
-                [1., 1., 1., 0.8],
-                true,
-            ));
-        }
-        for (slot, input) in self.inputs.iter().skip(self.first).take(ROWS).enumerate() {
-            let r = self.row(slot);
-            let selected = self.selected == self.first + slot;
-            let fg = if selected { INK } else { WHITE };
-            if selected {
-                draw.push(Draw::Shape(r, 20., 0., WHITE));
-            }
-            let asset = format!("input-{}", view::input_icon(input, None));
-            draw.push(icon(
-                assets,
-                &asset,
-                Rect::new(r.x + 18., r.y + 20., 48., 38.),
-                fg,
-            ));
-            let title = if selected { message } else { None }
-                .or_else(|| (input.title != input.port).then_some(input.title.as_str()));
-            if let Some(title) = title {
-                let (name, style) = assets.fit_line(
-                    title,
-                    TextStyle::new(24.).weight(600).tracking(-0.02),
-                    r.w - 112.,
-                    20.,
-                );
-                draw.push(Draw::Text(
-                    name,
-                    Rect::new(r.x + 84., r.y + 10., r.w - 112., 32.),
-                    style,
-                    fg,
-                    false,
-                ));
-            }
-            let dot = match (input.connected, input.signal) {
-                (Some(true), Some(false)) => [0.92, 0.61, 0.16, 1.],
-                (Some(true), _) => [0.1, 0.76, 0.46, 1.],
-                _ => [0.54, 0.58, 0.64, 1.],
-            };
-            let (cy, size, weight, opacity) = if title.is_some() {
-                (r.y + 54., 19., 500, 0.72)
-            } else {
-                (r.center().1, 24., 600, 1.)
-            };
-            draw.push(Draw::Shape(
-                Rect::new(r.x + 85., cy - 5., 10., 10.),
-                5.,
-                0.,
-                dot,
-            ));
-            let mut secondary = fg;
-            secondary[3] = opacity;
-            draw.push(text(
-                &input.port,
-                Rect::new(r.x + 104., cy - size * 0.6, r.w - 125., size * 1.2),
-                size,
-                weight,
-                secondary,
-                false,
-            ));
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{model::demo_inventory, switcher::Action};
-    #[test]
-    fn shortcuts_start_with_settings_directly_left_of_luma() {
-        let mut d = Dock::new();
-        assert_eq!(d.style, Style::TvOs);
-        d.step(-1);
-        assert!(matches!(d.activate(), Some(Action::Settings)));
-        d.step(-1);
-        assert!(matches!(d.activate(), Some(Action::Network)));
-        d.step(-1);
-        assert_eq!(d.selected, 0);
-        for i in 0..LUMA {
-            let r = shortcut(i);
-            assert_eq!(r.y - TOP, 1080. - r.y - r.h);
-            assert_eq!(d.hit(r.center().0, MID), Some(i));
-        }
-    }
-    #[test]
-    fn wings_leave_a_small_gap_outside_the_focus_ring() {
-        let front = Style::Wings.card(1, 1., 1.);
-        for i in [0, 2] {
-            let side = Style::Wings.card(i, i as f32, 1.);
-            let half = side.rect.w / 2.;
-            let projected = half / (1. + side.tilt.abs() * half);
-            let gap = (side.rect.center().0 - front.rect.center().0).abs()
-                - projected
-                - front.rect.w / 2.
-                - 4.;
-            assert!((6. ..=12.).contains(&gap));
-        }
-    }
-    #[test]
-    fn cover_flow_keeps_centres_level_and_hits_the_front_card_in_each_overlap() {
-        let mut d = Dock::new();
-        d.apps.extend(demo_inventory().apps);
-        d.focus(LUMA + 2, true);
-        d.animate(1.);
-        d.style = Style::CoverFlow;
-        let cards = d.covers();
-        let front = cards.last().unwrap();
-        assert_eq!(cards.iter().filter(|c| c.depth == 1.).count(), 2);
-        for side in cards.iter().filter(|c| c.depth == 1.) {
-            assert_eq!(front.rect.center().1, side.rect.center().1);
-            let half = side.rect.w / 2.;
-            let overlap = front.rect.w / 2. + half / (1. + side.tilt.abs() * half)
-                - (side.rect.center().0 - front.rect.center().0).abs();
-            assert!((overlap - 12.).abs() < 0.5);
-            let x = if side.index < front.index {
-                front.rect.x + overlap / 2.
-            } else {
-                front.rect.x + front.rect.w - overlap / 2.
-            };
-            let y = side.rect.center().1 - 20.;
-            assert!(side.contains(x, y));
-            assert_eq!(d.hit(x, y), Some(LUMA + 2));
-        }
-    }
-    #[test]
-    fn remote_and_number_keys_choose_the_same_styles() {
-        for (i, style) in Style::ALL.into_iter().enumerate() {
-            for code in [49 + i as i32, (1 << 30) | (486 + i as i32)] {
-                assert_eq!(
-                    Style::key(super::super::Keycode::from_i32(code).unwrap()),
-                    Some(style)
-                );
-            }
-        }
-        for code in [52, 53, (1 << 30) | 489] {
-            assert_eq!(
-                Style::key(super::super::Keycode::from_i32(code).unwrap()),
-                None
-            );
-        }
-    }
-    #[test]
-    fn each_layout_keeps_focus_visible_and_hit_tests_projected_cards() {
-        let mut d = Dock::new();
-        d.apps.extend(demo_inventory().apps);
-        for style in Style::ALL {
-            d.style = style;
-            for i in 0..d.apps.len() {
-                d.focus(LUMA + i, true);
-                d.animate(1.);
-                let cards = d.covers();
-                let front = cards.last().unwrap();
-                assert_eq!(front.index, i);
-                let (x, y) = front.rect.center();
-                assert_eq!(d.hit(x, y), Some(LUMA + i));
-                assert!(STRIP.contains(front.rect.x - 4., y));
-                assert!(STRIP.contains(front.rect.x + front.rect.w + 4., y));
-                assert!(front.rect.y - 4. >= TOP + 28.);
-                for card in &cards {
-                    let r = card.rect;
-                    assert!(((r.y - TOP) - (1080. - r.y - r.h)).abs() < 0.001);
-                }
-                for c in cards.iter().filter(|c| c.tilt != 0.) {
-                    let (x, y) = c.rect.center();
-                    let dx = c.rect.w * 0.49 * c.tilt.signum();
-                    let w = 1. + dx * c.tilt;
-                    assert!(c.contains(x + dx / w, y + 0.49 * c.rect.h / w));
-                    assert!(!c.contains(x + dx / w, y + 0.51 * c.rect.h / w));
-                }
-            }
-        }
-    }
-    #[test]
-    fn up_removes_only_confirmed_recents_and_returns_to_luma() {
-        let mut d = Dock::new();
-        d.apps.extend(demo_inventory().apps.into_iter().take(2));
-        while d.apps.len() > 1 {
-            d.focus(LUMA + 1, true);
-            d.animate(1.);
-            let id = d.apps[1].id.clone();
-            assert!(matches!(d.up(),Some(Action::Close(target)) if target==id));
-            assert_eq!(d.apps[1].id, id);
-            d.dismiss();
-            d.animate(0.5);
-            assert!(d.covers().last().unwrap().rect.y < TOP);
-            d.animate(1.);
-            assert!(d.apps.iter().all(|a| a.id != id));
-        }
-        assert_eq!(d.selected, LUMA);
-        assert!(d.up().is_none());
-        assert!(d.picker.is_some());
-    }
-    #[test]
-    fn luma_keeps_its_left_margin_through_the_first_transitions() {
-        let mut d = Dock::new();
-        d.style = Style::TvOs;
-        d.apps.extend(demo_inventory().apps);
-        for step in 0..=40 {
-            d.position = step as f32 / 10.;
-            let first = d.covers().into_iter().find(|c| c.index == 0).unwrap();
-            assert!(first.rect.x >= STRIP.x + 6.);
-            if step <= 30 {
-                assert!((first.rect.x - FIRST_LEFT).abs() < 0.01);
-            }
-        }
-    }
-    #[test]
-    fn overlapping_cards_hit_front_first_and_hover_keeps_depth() {
-        let mut d = Dock::new();
-        d.style = Style::TvOs;
-        assert_eq!(d.hit(1919., MID), None);
-        d.apps.extend(demo_inventory().apps);
-        assert_eq!(d.hit(FIRST_LEFT + 269., MID), Some(LUMA));
-        let next = d.hit(FIRST_LEFT + 349., MID).unwrap();
-        assert_eq!(next, LUMA + 1);
-        d.focus(next, false);
-        d.animate(1.);
-        assert_eq!(d.position, 0.);
-        assert_eq!(d.hit(FIRST_LEFT + 349., MID), Some(next));
-        d.focus(next, true);
-        d.animate(0.3);
-        let current = d.position;
-        assert!(current > 0. && current < 1.);
-        d.step(1);
-        d.animate(0.);
-        assert_eq!(d.position, current);
-        for i in 0..d.apps.len() {
-            d.focus(LUMA + i, true);
-            d.animate(1.);
-            let front = d.covers().pop().unwrap();
-            assert_eq!(front.index, i);
-            assert!(front.rect.y - 4. - TOP >= 28.);
-            assert!(front.rect.x > STRIP.x && front.rect.x + front.rect.w < 1920.);
-            assert_eq!(d.hit(front.rect.center().0, MID), Some(LUMA + i));
-        }
-    }
-    #[test]
-    fn inputs_are_modal_and_back_restores_shortcut() {
-        let mut d = Dock::new();
-        d.focus(0, true);
-        d.picker = Some(Picker::load(Ok(demo_inventory().inputs)));
-        assert_eq!(d.hit(480., MID), None);
-        let (x, y) = d.picker.as_ref().unwrap().row(1).center();
-        assert_eq!(d.hit(x, y), Some(1));
-        d.step(1);
-        assert!(matches!(d.activate(),Some(Action::Input(i)) if i.id=="com.webos.app.hdmi2"));
-        assert!(d.close_picker());
-        assert_eq!(d.selected, 0);
-        assert!(!d.close_picker());
-    }
-    #[test]
-    fn picker_scrolls_to_signal_and_keeps_all_ports_reachable() {
-        let mut inputs = demo_inventory()
-            .inputs
-            .into_iter()
-            .cycle()
-            .take(ROWS + 2)
-            .collect::<Vec<_>>();
-        inputs[ROWS + 1].signal = Some(true);
-        let mut p = Picker::load(Ok(inputs));
-        assert_eq!((p.selected, p.first), (ROWS + 1, 2));
-        p.select(0);
-        assert_eq!((p.selected, p.first), (0, 0));
-    }
-    #[test]
-    fn missing_inventory_never_launches_an_app() {
-        let mut d = Dock::new();
-        for result in [Ok(vec![]), Err("unavailable".into())] {
-            d.picker = Some(Picker::load(result));
-            d.step(1);
-            assert!(d.activate().is_none());
-            assert_eq!(d.hit(120., 760.), None);
-        }
-    }
+    draw.push(Draw::Text(
+        label,
+        r.inset(14. * STATUS_SCALE),
+        style,
+        WHITE,
+        true,
+    ));
 }

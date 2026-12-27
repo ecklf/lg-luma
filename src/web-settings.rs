@@ -3,7 +3,7 @@
 use crate::i18n::Language;
 use crate::model::{
     AppDrawerStyle, AppSorting, DateFormat, HomeWidget, INPUT_ICONS, InputMode, Preferences,
-    WeatherIconStyle, WeatherStyle,
+    SwitcherStyle, WeatherIconStyle, WeatherStyle,
 };
 use crate::text_rendering::TextRendering;
 use crate::weather::Unit;
@@ -24,6 +24,9 @@ pub struct Settings {
     /// The drawer grid turns opaque before its motion ends.
     pub smooth_drawer_fade: bool,
     pub reduced_motion: bool,
+    /// Older pages may omit these settings. Each edit names just one field.
+    pub switcher_style: Option<SwitcherStyle>,
+    pub switcher_clock: Option<bool>,
     pub ui_sounds: bool,
     /// Older paired pages omit this switch. Only explicit edits may change it.
     #[serde(default)]
@@ -70,6 +73,8 @@ impl Settings {
             show_drawer_app_names: preferences.show_drawer_app_names,
             smooth_drawer_fade: preferences.smooth_drawer_fade,
             reduced_motion: preferences.reduced_motion,
+            switcher_style: Some(preferences.switcher_style),
+            switcher_clock: Some(preferences.switcher_clock),
             ui_sounds: preferences.ui_sounds,
             show_whats_new: Some(preferences.show_whats_new),
             update_notifications: Some(preferences.update_notifications),
@@ -307,6 +312,10 @@ pub enum WidgetChange {
         widget: HomeWidget,
     },
     Reset,
+    /// The forecast has its own footprint, but uses the first Weather widget's data.
+    WeatherForecast {
+        small: bool,
+    },
     /// Any weather widget's own settings (the place has its own request).
     Weather {
         widget: HomeWidget,
@@ -341,6 +350,10 @@ pub struct SystemStatus {
     pub shortcut: String,
     pub switcher: String,
     pub switcher_notice: String,
+    pub quick: String,
+    pub quick_notice: String,
+    pub advanced: String,
+    pub advanced_notice: String,
     pub button_mapper: serde_json::Value,
 }
 
@@ -361,15 +374,20 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("home", "webHomeKey"),
 ];
 
-pub fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
+fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
     format!("{} ({})", language.t(button), language.t(press))
 }
 
 pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
     use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
     let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
-    for (button, label) in
-        std::iter::once(("back", "back")).chain(SHORTCUT_OPTIONS[1..].iter().copied())
+    for (button, label) in [
+        ("back", "back"),
+        ("settings", "settings"),
+        ("code_241", "inputs"),
+    ]
+    .into_iter()
+    .chain(SHORTCUT_OPTIONS[1..].iter().copied())
     {
         for &(gesture, press) in GESTURES {
             let key = format!("{button}_{gesture}");
@@ -572,6 +590,9 @@ const LABELS: &[(&str, &str)] = &[
     ("luaCopy", "luaCopy"),
     ("luaHint", "luaHint"),
     ("luaMirrorHint", "luaMirrorHint"),
+    ("luaSolarHint", "luaSolarHint"),
+    ("historyNow", "historyNow"),
+    ("solarConnect", "solarConnect"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),
     ("system", "system"),
@@ -606,6 +627,7 @@ const LABELS: &[(&str, &str)] = &[
     ("date", "date"),
     ("dateFormat", "dateFormat"),
     ("weather", "weather"),
+    ("weatherForecast", "weatherForecast"),
     ("temperature", "temperature"),
     ("weatherStyle", "weatherStyle"),
     ("wallpaperCycle", "wallpaperCycle"),
@@ -615,9 +637,16 @@ const LABELS: &[(&str, &str)] = &[
     ("drawerStyle", "style"),
     ("showAppNames", "showAppNames"),
     ("smoothDrawerFade", "smoothDrawerFade"),
+    ("appSwitcher", "appSwitcher"),
+    ("switcherAnimation", "switcherAnimation"),
+    ("switcherClock", "switcherClock"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
     ("remoteSwitcher", "remoteSwitcher"),
+    ("remoteQuick", "remoteQuick"),
+    ("remoteAdvanced", "remoteAdvanced"),
+    ("advancedSettings", "whatsNewAdvanced"),
+    ("quickSettings", "whatsNewQuick"),
     ("pleaseWait", "pleaseWait"),
     ("mapperSearch", "mapperSearch"),
     ("mapperNoMatches", "mapperNoMatches"),
@@ -653,6 +682,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         .iter()
         .map(|(name, key)| ((*name).to_owned(), serde_json::json!(t(key))))
         .collect();
+    let weather_sizes = |widget: HomeWidget| {
+        [false, true].map(|small| choice(small, widget.weather_size_label(small)))
+    };
     let choices = serde_json::json!({
         "hour_24": crate::model::CLOCK_FORMATS.map(|(value, key)| choice(value, t(key))),
         "show_seconds": [choice(false, "HH:MM"), choice(true, "HH:MM:SS")],
@@ -688,7 +720,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
             .iter()
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
-        "weather_small": [choice(false, "2 × 2"), choice(true, "1 × 1")],
+        "switcher_style": SwitcherStyle::ALL.map(|style| choice(style, t(style.label_key()))),
+        "weather_small": weather_sizes(HomeWidget::Weather),
+        "weather_forecast_small": weather_sizes(HomeWidget::WeatherForecast),
         "weather_icons": WeatherIconStyle::ALL
             .iter()
             .map(|item| choice(item, item.label()))
@@ -818,6 +852,38 @@ fn paired_widget_actions_use_the_selected_language() {
 }
 
 #[test]
+fn paired_switcher_offers_only_the_tv_animation_and_clock() {
+    for language in Language::ALL {
+        let settings = Settings::of(&Preferences {
+            language,
+            ..Default::default()
+        });
+        let listing = listing(&settings, &Catalog::default());
+        for key in ["appSwitcher", "switcherAnimation", "switcherClock"] {
+            assert_eq!(listing["labels"][key], language.t(key));
+        }
+        let fields = listing["settings"].as_object().unwrap();
+        assert_eq!(
+            fields
+                .keys()
+                .filter(|key| key.starts_with("switcher_"))
+                .count(),
+            2
+        );
+        assert_eq!(fields["switcher_clock"], false);
+        assert_eq!(fields["switcher_style"], "tvos");
+        assert_eq!(
+            listing["choices"]["switcher_style"],
+            serde_json::json!([
+                choice("tvos", language.t("appDrawerTvos")),
+                choice("wings", language.t("switcherWings")),
+                choice("cover_flow", language.t("switcherCoverFlow")),
+            ])
+        );
+    }
+}
+
+#[test]
 fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
     let mut catalog = Catalog::default();
     catalog.system.shortcut = "lg_channels".into();
@@ -835,7 +901,23 @@ fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
                 listing["labels"]["remoteSwitcher"],
                 language.t("remoteSwitcher")
             );
+            assert_eq!(listing["labels"]["remoteQuick"], language.t("remoteQuick"));
+            assert_eq!(
+                listing["labels"]["remoteAdvanced"],
+                language.t("remoteAdvanced")
+            );
+            assert_eq!(
+                listing["labels"]["advancedSettings"],
+                language.t("whatsNewAdvanced")
+            );
+            assert_eq!(
+                listing["labels"]["quickSettings"],
+                language.t("whatsNewQuick")
+            );
             let options = listing["choices"]["switcher"].as_array().unwrap();
+            for key in ["settings_short", "code_241_short"] {
+                assert!(options.iter().any(|option| option["value"] == key));
+            }
             assert_eq!(options[0]["value"], "off");
             assert_eq!(options[1]["value"], "back_long");
             assert_eq!(

@@ -24,12 +24,12 @@ native executable and served temporarily to the owner's phone or computer; they 
 TV interface.
 The paired-device page uses solid dark surfaces, never the configured TV wallpaper as a backdrop.
 The floating preview does not use liquidGL, WebGL effects or an ambient background.
-Its dedicated Remote page uses a compact handset layout with a large directional pad, Back/Home/
-Options, audio and playback controls. Four clipped ring sectors with chevrons provide clear
-directional segments and hit boundaries. The dark, textless center retains its enlarged size
-and localized Select name. Focus and pressed states distinguish the selected sector without
-moving controls. Playback uses equal-sized SVG glyphs, and
-Back/Home/Options use centered flex layout. Navigation and utility buttons are icon-only with localized
+Its dedicated Remote page uses a compact handset layout with a large directional pad, a row of
+Options, App Switcher, Back and Home buttons, audio and playback controls. Four clipped ring sectors
+with chevrons provide clear directional segments and hit boundaries. The dark, textless center retains
+its enlarged size and localized Select name. Focus and pressed states distinguish the selected sector
+without moving controls. Playback uses equal-sized SVG glyphs. The navigation row centers each icon
+with flex layout. Navigation and utility buttons are icon-only with localized
 accessible names and tooltips. Inputs use an icon-triggered dropdown menu with arrow/Home/End
 navigation, Escape/Tab dismissal, outside-click dismissal and focus return. Polling does not
 rebuild an unchanged open menu. Keyboard, sleep and power
@@ -63,8 +63,9 @@ to fit without scrolling. Desktop scales the handset, buttons and D-pad to the a
 The floating preview has a compact 32px toolbar and defaults above
 the D-pad on portrait phones. Status messages are fixed toasts so
 they cannot wrap the header and move the controls.
-Playback, sleep and keyboard sit below the power row, followed by volume. The directional pad
-and Back/Home/Options occupy the lower part of the handset for one-handed navigation.
+The top row holds Power, Inputs, Quick Settings (two switches), Advanced Settings (gear) and Preview.
+Playback, sleep and keyboard sit below it, followed by volume. The directional pad and
+navigation row occupy the lower part of the handset for one-handed use.
 Page selection is remembered locally, with Settings as the default. Both views share header
 spacing, and the toggle reserves room for the longer of its two localized labels. Settings
 uses a category sidebar at 900px and above and a native select below that breakpoint, sharing one
@@ -221,8 +222,10 @@ opened automatically. Input is ignored while Luma is unfocused or hidden; discon
 cancels pending holds. USB/Bluetooth availability depends on the TV firmware and SDL
 backend; verify both on hardware before claiming support for a specific TV.
 
-General orders Clock, Language, UI sounds, App drawer and Reduced motion.
-App drawer uses distinct layout and text-field icons for Style and App names. System's
+The native Settings columns align with the header at 84 px from either edge. A 560 px category
+column leaves room for nested paths, with a 72 px gap before the 1120 px detail column.
+General orders Clock, Language, UI sounds, App Drawer, App Switcher and Reduced motion.
+App Drawer uses distinct layout and text-field icons for Style and App names. System's
 Attributions action uses a copyright icon without a trailing chevron.
 
 Home returns select the first favorite, including TV focus restoration from Home or the drawer
@@ -235,7 +238,7 @@ only fresh position changes can replace remote focus. Remote keys arriving
 before the window-focus event also trigger Home recovery. Verify
 returning from an app and an HDMI input, and dismissing the system keyboard, on a TV.
 
-General → App drawer → App names is off by default, preserving the compact, unlabeled drawer.
+General → App Drawer → App names is off by default, preserving the compact, unlabeled drawer.
 When enabled, the app drawer shows a centered, single-line name beneath the focused grid card
 in both styles, with wider row spacing and scroll padding for the name. Long names are ellipsized
 to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
@@ -248,7 +251,7 @@ vendored Lua 5.4 through mlua. It owns the restricted environment, feed policy a
 validation. `src/widgets.rs` budgets 1 MiB of compact JSON for installed widgets in preferences,
 checks edit revisions and schedules up to four concurrent Home refreshes off SDL.
 `src/view/widget_layout.rs` consumes only
-validated rows. Greeting, Weather (including style previews), Stocks and Crypto use
+validated rows. Greeting, Weather (including style previews), Weather Forecast, Stocks and Crypto use
 the same sandbox and layout primitives as installed scripts. `assets/widgets/markets.lua`
 is shared between both quote types. `src/widgets/providers.rs` captures provider state,
 formats localized data and caches results by input. A separate bounded queue for bundled
@@ -292,6 +295,18 @@ Lua on SDL. The paired editor inspects source on its HTTP worker. Widget revisio
 invalidate stale edits and renders. The native weather worker requests bounded
 forecast intervals only for active subscribers to that location. Extended fields
 stay in memory while the regular Celsius reading retains its existing disk cache.
+The built-in [Weather Forecast](WIDGETS.md#weather-forecast) uses the primary Weather
+provider even when the current-conditions card is hidden. It shares the city, unit and icons,
+not placement or size. `show_weather_forecast` defaults to false; `weather_forecast_position`
+and `weather_forecast_small` persist its footprint. The paired page sets size through
+`/api/widgets` with `{"action":"weather_forecast","small":true}`. Its bundled script
+uses `forecast=true` to receive up to 24 local hours and seven calendar days. It displays
+six days at 4×2 or three at 2×2, each centered under two hourly tiles. The provider
+validates timestamps, maps condition icons and supplies numeric weekdays independently
+of the TV clock. `ui.row {equal=true, ...}` aligns the chart, readings, icons and times.
+Run `pnpm screenshots --weather-forecast` to capture both sizes with the same offline
+sample served over loopback by the screenshot tool.
+
 The widget worker decodes owner-configured images and shares thumbnails with
 the renderer for upload. `widget-runtime/build.rs` derives allowed icon names
 from the SVG source directory.
@@ -312,6 +327,49 @@ For manual hardware verification, use a test installation and synthetic data:
 These widgets reuse launcher inventory, not new TV services. Tuner access,
 programme guides and firmware-specific deep links need separate device support,
 maintainer ownership and hardware verification.
+
+### Calendar history and SOLARMAN Smart
+
+Run `pnpm dev:solar` after `pnpm assets` for an interactive native preview with
+isolated preferences. `--width=2`, `--width=3` (default) and `--width=4` select the
+footprint. `pnpm dev:solar --capture` uses a fixed date and saves the month, year
+and inspection views in `.build/solar-*.png`. Add `--curve` to preview the smooth
+curve instead of bars and save to `.build/solar-curve-*.png`. These are not hardware captures.
+The preview reads the script's manifest through the widget runtime's `inspect` example,
+so its price, currency, style and color controls match a paired install.
+The optional unit price is applied once to each unrounded period total, not to individual
+bars. It does not affect wattage or the chart scale.
+
+The [Solar widget](WIDGETS.md#solar-production-with-solarman-smart) is the same script in
+both catalogs. The native `solarman` provider uses the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
+not a device serial or the single-inverter bridge. `src/solarman.rs` keeps sign-in and
+plant choice TV-only. Only an explicit submission starts [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
+and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
+One worker operation at a time serializes polling, atomic writes and disconnect. The
+`preferences.solarman.json` sibling (0600, 128 KiB limit) holds the bearer token,
+expiry, numeric IDs and station-scoped daily cache, never the login form. Tokens
+are not hardware protected. All installed solar scripts share the selected plant.
+No session, station identifiers or raw responses go to Lua or the paired API.
+Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.
+
+Polling runs on visible Home every five minutes when subscribed. Each poll requests
+[plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data)
+and the latest 30 days of [history](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
+(`timeType=2`), plus at most two older pages until backfill completes. The worker
+projects these into `asOf`, `realTime` and `history`, not a single API response.
+Both yearly chart styles aggregate the same daily series. The client has a fixed HTTPS host,
+no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
+builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
+calendar boundaries, partial days and TV keyboard behavior still need verification
+with a real authorized plant.
+
+`widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
+keeps a calendar cursor per installed card, separate from the Lua VM and persisted
+preferences. `src/view/widget_layout/history.rs` shares the same scale and fixed hit
+regions between bars and curves. Missing dates split the plot into separate runs.
+`src/renderer/curve.rs` draws each run and standalone `ui.curveChart` series as
+bounded cubic segments with a shaded fill. The companion shows a static preview. On hardware, verify focus and hit positions for
+both remote and pointer, including Up/Back and opening a month in year view.
 
 ### Market price widgets
 
@@ -367,8 +425,8 @@ CI runs this as its own isolated smoke suite. Tests never call public market fee
 `greeting_name` is a locally saved, trimmed, control-free name limited to 40 characters.
 Greeting settings reuse the native/desktop keyboard paths and commit typed replacements on
 Done, Back, keyboard dismissal or a system Home return. An empty edit preserves the old name;
-Clear name explicitly removes it. Existing saved names are restored. The midnight-to-5am
-translation remains a greeting, not a loading message.
+Clear name explicitly removes it. Existing saved names are restored. From midnight until 5 a.m. the widget
+says “Welcome back.” or “Welcome back, Ana.” in the selected language.
 
 `weather_small` defaults to false. When enabled, Weather uses a true 1×1 footprint
 for rendering, placement, collision checks and sanitization. The size toggle preserves
@@ -493,7 +551,8 @@ Invalid positions are red and cannot be committed. Removing a widget frees its c
 its settings. Adding is atomic: browsing/cancelling placement does not install or save a widget.
 The legacy `show_greeting` and `show_weather` fields now store whether each widget is installed;
 old hidden widgets start removed. Configuration menus have no widget visibility or position rows.
-`show_date` optionally hides the combined Greeting's date line. Removed Weather never requests forecasts.
+`show_date` optionally hides the combined Greeting's date line. Removed Weather only requests forecasts
+when Weather Forecast or an enabled Lua widget still subscribes to that location.
 Greeting settings contain the date toggle, format picker, Name and Clear name actions,
 with no separate Date widget or position.
 The date uses 18.4px/600/+0.12 tracking at 72% opacity; Greeting uses
@@ -650,7 +709,7 @@ is persisted per input across restarts; choosing **Automatic** clears only that 
 icon override and restores label-based detection. Existing inputs without an override continue
 using Automatic. This is a backward-compatible feature and does not change input names or visibility.
 
-Home favorites form one horizontal glass dock. General → App drawer groups Style, Sorting,
+Home favorites form one horizontal glass dock. General → App Drawer groups Style, Sorting,
 and Show app names. Style selects `tvos` (default) or
 `minimal`, persisted as `app_drawer_style`. tvOS leaves 57.6 logical pixels below the glass and shows
 a clipped, non-interactive 24-logical-pixel peek of the next app row. Minimal lowers the dock to leave 48 logical pixels below
@@ -805,19 +864,95 @@ Configure **Remote → Open App Switcher with** on the TV or paired device.
 Fresh mapper installations default to a long Back press. Existing mappings remain intact.
 Single Back navigates or dismisses the active overlay. The launcher has no local hold timer.
 See the [single-IPK overlay](docs/integrated-switcher.md) for launch parameters and TV checks.
-The first
-card opens Luma. Left reaches Settings, Network and Inputs. Down cycles tvOS, Wings
-and Cover Flow. Pointer hit testing starts at the front card and accounts for perspective.
-Up removes a recent app after confirmation from webOS. Held-Up repeats are ignored.
+While recent apps load, three fixed-size rounded bars pulse in brightness at the center of the shelf.
+Fast reads skip the indicator, and Reduced motion keeps it static. Empty and unavailable histories
+retain their localized messages.
+The switcher focuses the first recent app. In all three styles,
+the front card matches the 270×154.4 px tiles on Home and in the app drawer. Its focus ring
+sits 50 px above the bottom edge. The optional clock sits on the right and follows the launcher's
+format and seconds preference. Equal side margins keep the app row centered on the screen with or
+without the clock. Longer shelves scroll to keep the focused card visible. A transparent gradient
+behind the shelf does not sample the app underneath.
 
-| Input                 | Action                                      |
-| --------------------- | ------------------------------------------- |
-| Left / Right or wheel | Browse recent cards                         |
-| OK on a card          | Launch the app                              |
-| Up from a recent card | Remove that app from history                |
-| Up from Luma          | Open the input picker                       |
-| Pointer               | Select a card                               |
-| Back                  | Return to the exact previous page and focus |
+In **General → App Switcher** on the TV or paired device, choose **Animation** for recent apps:
+tvOS (default), Wings or Cover Flow. **Show time and date** defaults off, so the switcher skips
+TV clock-format requests and time-based redraws until enabled. The paired page sends explicit
+changes to `switcher_style` (`tvos`, `wings`, `cover_flow`) and `switcher_clock` so older pages
+preserve both choices.
+
+| App shelf control        | Action                                                     |
+| ------------------------ | ---------------------------------------------------------- |
+| Left / Right or wheel    | Browse recent apps                                         |
+| OK or pointer click      | Open the selected app                                      |
+| Down                     | Open Quick Settings from any card or an empty shelf        |
+| Up                       | Remove from history after webOS confirms, ignoring repeats |
+| Back                     | Dismiss and restore the previous page and focus            |
+| Red/1, Green/2, Yellow/3 | Choose tvOS, Wings or Cover Flow for recents this session  |
+
+On the paired Remote, `POST /api/key` with `{"key":"switcher"}`, `{"key":"quick"}` or
+`{"key":"advanced"}` requires connected Full Control. Quick Settings and Advanced Settings
+reuse an existing dock. Advanced opens Picture and preserves any edit already in progress.
+A panel opened directly by launch parameter, mapper shortcut or paired key is the root for Back.
+Leaving that panel dismisses the dock without showing skipped panels. A repeated request that
+leaves the current panel in place does not change its Back path.
+The launcher rechecks the device, Full Control and screen privacy before using its existing
+foreground or warm switcher. This is a local request, not an SSAP button or mapper gesture.
+While the dock owns SDL, it consumes authorized D-pad, OK and Back presses and keeps volume
+polling and the sleep timer running. A second switcher press does not open another dock. Foreground
+previews use the dock scene and support taps. Over another app, the existing display capture rules
+apply. A launcher-only request returns to the main loop with its original device grant.
+
+**Down** opens Quick Settings from the shelf. The shelf and clock fade out together.
+The vertical input list sits above brightness in the same panel. It honors saved visibility,
+custom names and icon overrides. Each port has a connection dot in the Home colors. Up to five
+inputs are visible at once; longer lists scroll.
+
+Use **Up**, **Down** or the wheel to move through inputs and into the controls. **OK** or a click
+selects an input or applies a choice. On an input, **Left** or **Right** exits Quick Settings
+like **Back**. On the brightness row, these keys adjust the level. **Back** or an outside click
+closes one layer at a time. When returning to the shelf, the same app stays focused.
+
+From the first input, press **Up** to focus **Advanced**, then **OK** to open it. Clicking
+**Advanced** or moving down from **Screen off** opens it directly. Key repeats stop at Picture.
+Only **Information → Open LG Settings** launches LG’s app.
+
+`src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
+Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
+moves through the current column or list. A single OK or click toggles a switch in place.
+Directional navigation never changes a switch. For sliders and lists, OK opens the editor and
+confirms a draft. Back cancels the draft first, then returns from the row to the section list.
+From there, Back restores the originating quick control only if you navigated in from Quick Settings.
+Quick Settings and Advanced share a fixed bottom edge throughout the resize.
+Reduced motion skips the resize. Pointer hits wait for the transition to finish. The idle timeout
+is 120 seconds in Advanced Settings and 20 seconds elsewhere. Menu edits the existing switcher
+animation, clock and reduced-motion preferences also available on the paired General page.
+Cold, warm and foreground sessions merge only these fields on exit. Color-key previews are
+still temporary.
+
+Other adjustments are commands for the current TV source, not Luma preferences. The native switcher
+keeps privileged settings-service access off the paired HTTP API. The paired Remote retains
+its own screen control and session-owned sleep timer. Quick Settings uses the TV's independent
+`time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
+and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
+`sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
+Only **Information** requests `videooutput/getStatus`. Its Video signal row shows resolution,
+refresh rate and format for the connected MAIN video output. Quick Settings and the other
+sections make no signal request. The Dolby Atmos mark labels the Sound control only. No TV
+settings are cached on disk.
+
+`src/platform/quick/` groups settings reads by category and app scope. Only the visible section
+loads. Rapid category changes coalesce behind one pending job. Partial results are accepted
+only on reads with valid per-key values and descriptions. The TV’s range, step, active options
+and wire type constrain each write. Game Optimizer uses its own picture keys. Two-point gains
+and offsets are enabled only when the TV reports that method. Mode changes refresh the page.
+Network shows connection details and Wake on LAN, not a password editor or Wi-Fi setup flow.
+Network and device details stay in the native session and are not added to the companion API.
+
+After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
+Focus moves to the next app, or to the previous one if the removed card was last.
+
+Reduced motion skips transitions. Projected pointer hits use the frontmost visible app card, and
+hover does not shift the stack. The cold desktop preview uses the same GL profile as the launcher.
 
 The platform worker uses the stock-Home operations captured on webOS 26:
 
@@ -833,10 +968,10 @@ application impersonation. Mutations are sent once and checked for `returnValue:
 Each opening owns its worker response channels so late replies cannot update a later session.
 Reopen the switcher to refresh history after a read failure.
 
-History order is preserved, including input entries, with Luma/Home identities and duplicates
-excluded. The native integration still needs manual verification in both normal-tile and
-Home-takeover modes, including app/input launching, closing individual apps, short/long Back,
-focus restoration and service-denial handling.
+History order is preserved. Luma/Home identities and duplicates are excluded, and physical HDMI
+and AV entries appear only in the input list. The native integration still needs manual verification
+in both normal-tile and Home-takeover modes, including app/input launching, closing individual apps,
+short/long Back, focus restoration and service-denial handling.
 
 Cards share the Home/Apps face renderer: the same exact-ID curated vectors, surfaces, relative logo
 proportions, installed icons and generic fallbacks. Recent splash/snapshot artwork is not loaded.
@@ -844,8 +979,18 @@ Installed icons keep the existing artwork worker and bounded caches. No TV image
 are bundled or saved into preferences. System and OTNCABI installation roots are supported by the
 bounded reader.
 
-Desktop preview uses sample history and simulated actions. Use `LUMA_SWITCHER=1 pnpm dev`
-to open the dock. The desktop smoke test captures the dock with `PROBE_SCREENSHOT`.
+Run `LUMA_SWITCHER=1 pnpm dev` for sample history and simulated actions or
+`LUMA_SWITCHER=quick pnpm dev` or `LUMA_SWITCHER=advanced pnpm dev` to open either panel directly. The desktop smoke
+test uses `PROBE_SCREENSHOT` to capture the shelf and panels. By default, `PROBE_FOCUS` is
+the zero-based app index.
+
+- `PROBE_INPUTS=1` opens Quick Settings with `PROBE_FOCUS` as the zero-based input index.
+  `PROBE_APP_FOCUS` sets the zero-based app index to restore on dismissal.
+- `PROBE_QUICK=1` opens the same panel on brightness. `PROBE_FOCUS` counts Down presses from
+  brightness (4 for Screen off, 5 for Advanced). `PROBE_CHOICES=1` presses OK on the selected row.
+- `PROBE_ADVANCED=0` through `9` selects an advanced section. `PROBE_FOCUS` is the zero-based
+  detail row and `PROBE_CHOICES=1` toggles a switch or opens an editor. Use `PROBE_HDR=dolbyvision` or
+  `PROBE_HDR=hdr10+` to preview signal marks in Information (`PROBE_ADVANCED=9`, default: HDR10).
 
 ## Custom wallpaper uploads
 
@@ -1206,8 +1351,10 @@ the whole frame, as does `LUMA_PARTIAL=0`. The startup log names the mode
 On webOS 4, partial redraw defaults off as a conservative workaround for flashing/stale tiles
 reported on the LG 32LM6300PLA (#140) and confirmed to disappear with full redraw on the
 32LM625BPSB (#438). This is a platform fallback, not a confirmed diagnosis for every webOS 4 TV.
-Other releases, unreadable/unknown release files and desktop previews retain the enabled default.
-Detection uses the `release 4.` version in `/etc/starfish-release`, not panel resolution or GPU names.
+For automatic selection a worker reads `/etc/starfish-release`. A SAM or Home Chooser jail
+can hide that file, so a missing or unrecognized release triggers one bounded read of the host
+copy via Homebrew Channel. Luma draws full frames while waiting and if detection fails. Only
+webOS 5 or newer enables automatic partial redraw. Desktop previews keep the enabled default.
 
 The saved `partial_redraw` preference is `null` (automatic) by default. To force full redraw on any
 TV, fully close Luma, set `"partial_redraw": false` in its existing `preferences.json`, then reopen
@@ -1548,7 +1695,7 @@ Mock servers accept only literal loopback HTTP origins and are refused in TV bui
 
 `assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German, Hebrew,
 Hungarian, Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish,
-Traditional Chinese, Ukrainian and Vietnamese, including locale formatting and weather labels. App/device
+Traditional Chinese, Turkish, Ukrainian and Vietnamese, including locale formatting and weather labels. App/device
 names and saved city names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
@@ -1568,7 +1715,12 @@ Finishing a replay returns to its System row. **Show What’s new updates**
 (`show_whats_new`, default on) controls only automatic startup, not software update checks.
 Paired devices can toggle it and read the same slides locally through `GET /api/whats-new`.
 A paired replay does not interrupt the TV or edit its local acknowledgement. The guide
-never uninstalls apps, starts the mapper or changes a shortcut.
+does not open the features shown or change their settings.
+
+Edition 2 introduces the App Switcher, Quick Settings, Advanced settings and the Weather
+Forecast widget, followed by the signed replay and opt-out reminder. The first four pages
+use bundled screenshots, not live TV data or weather requests. Users who finished edition 1
+are eligible even if their previous confirmation used the same binary version.
 
 To publish a new guide, replace `SLIDES` and increment `EDITION` in `src/whats_new.rs`.
 Use bundled message keys, replace obsolete images in `assets/whats-new/` and run `pnpm assets`.
@@ -1943,6 +2095,12 @@ one base64-encoded JSON request and refuses uninstall. The companion receives on
 current menu and sends commands for that menu revision. Desktop previews share an
 in-memory store and never run mapped actions.
 
+The paired remote can browse the TV’s Remote overview and return to the sidebar with Back.
+When this page has focus, Luma handles navigation locally even with Full Control so a forwarded
+OK or arrow cannot activate a mapper action. Use the paired Settings editor to change mappings.
+The TV’s capture prompts, editors and confirmations stay out of the live preview and do not
+accept paired remote input. Full Control still routes keys to other foreground apps.
+
 On a fresh install the helper adds the default App Switcher binding and returns
 `firstSetup`. The editor queues discovery immediately. Existing configurations,
 migrations and restarts skip this step.
@@ -1965,7 +2123,7 @@ removes the mapping. Configurable actions retain separate save and test controls
 The paired command identifies only the current menu revision and reset row. Under the helper
 lock, Luma checks ownership and compares the current mapping digest, pointer and IR input
 settings with the confirmed snapshot. A mismatch refreshes the editor without replaying the
-reset. Reset clears mappings (including both launcher and switcher shortcuts) and turns the
+reset. Reset clears all mappings (including launcher and overlay shortcuts) and turns the
 pointer on. It preserves any receiver override, the boot hook and the exported `mappings.json`.
 
 The runtime identifies legacy startup scripts and Python mapper processes. The helper
@@ -2014,10 +2172,17 @@ The TV needs only Luma. The helper also accepts `shortcut-setting diagnose`, `pa
 `init.d` in `/var/lib/webosbrew/luma-shortcut/paused`. The `restore` command also handles
 a single runtime backup recorded by Luma.
 
-The TV and paired **Settings → Remote** panels show **Open Luma with** and
-**Open App Switcher with** only while the built-in mapper is running. The switcher
-picker edits a `launch_app` action with `params: {"lumaSwitcher":true}`. The helper
-checks the previous binding and rejects occupied gestures before saving.
+The TV and paired **Settings → Remote** panels show **Open Luma with**, **Open App Switcher with**,
+**Open Quick Settings with** and **Open Advanced Settings with** only while the built-in mapper
+is running. On the TV, OK or a click returns to the originating row once the mapper confirms the
+save. Conflicts leave the picker open. Status reads, paired edits and replies from an earlier visit
+must not close the current picker.
+
+The overlay pickers edit separate `launch_app` actions with `params: {"lumaSwitcher":true}`,
+`params: {"lumaQuickSettings":true}` or `params: {"lumaAdvancedSettings":true}`.
+The helper checks the previous binding and rejects occupied gestures before saving.
+Quick and Advanced Settings default to Off. All three overlay pickers offer Settings
+and Inputs (`code_241`). Single Back stays reserved for navigation.
 For **Open Luma with**, both interfaces use the same button list and call
 `luma-helper shortcut-setting status|off|BUTTON` through Homebrew Channel. This setting
 belongs to the TV and stays out of preference imports. **Off** clears the shortcut, not

@@ -1,13 +1,14 @@
 //! One guide per feature release, not one interruption per app update.
 use crate::{
     i18n::Language,
+    model::HomeWidget,
     state::{Direction, Effect, Overlay, Page, State, Target},
 };
 use serde::{Deserialize, Serialize};
 
 // Increment only when replacing the guide. The running version is assigned by
 // the release workflow, so never predict it here or compare version strings.
-const EDITION: u32 = 1;
+const EDITION: u32 = 2;
 
 pub const INDICATOR_DURATION: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -61,57 +62,100 @@ impl Receipt {
 
 pub enum Visual {
     Screenshot(&'static str),
-    Message,
     SignOff,
+}
+
+enum Note {
+    Settings(&'static [&'static str]),
+    Replay,
 }
 
 pub struct Slide {
     pub title: &'static str,
-    pub body: Option<&'static str>,
-    pub note: Option<&'static str>,
-    pub credit: Option<&'static str>,
+    body: Option<&'static str>,
+    note: Option<Note>,
+    credit: Option<&'static str>,
     pub visual: Visual,
 }
 
 pub const SLIDES: &[Slide] = &[
     Slide {
-        title: "whatsNewRecent",
-        body: Some("whatsNewRecentBody"),
-        note: Some("whatsNewSetupHint"),
+        title: "whatsNewSwitcher",
+        body: Some("whatsNewSwitcherBody"),
+        note: Some(Note::Settings(&["interface", "appSwitcher"])),
         credit: None,
         visual: Visual::Screenshot("whats-new/app-switcher.jpg"),
     },
     Slide {
-        title: "whatsNewRemove",
-        body: Some("whatsNewRemoveBody"),
-        note: Some("whatsNewRestart"),
-        credit: Some("whatsNewMapperCredit"),
-        visual: Visual::Message,
+        title: "whatsNewQuick",
+        body: Some("whatsNewQuickBody"),
+        note: None,
+        credit: Some("whatsNewQuickCredit"),
+        visual: Visual::Screenshot("whats-new/quick-settings.jpg"),
     },
     Slide {
-        title: "whatsNewSetup",
-        body: Some("whatsNewSetupBody"),
+        title: "whatsNewAdvanced",
+        body: Some("whatsNewAdvancedBody"),
         note: None,
         credit: None,
-        visual: Visual::Message,
+        visual: Visual::Screenshot("whats-new/advanced-settings.jpg"),
+    },
+    Slide {
+        title: "weatherForecast",
+        body: Some("whatsNewForecastBody"),
+        note: Some(Note::Settings(&["widgets", "addWidget", "weatherForecast"])),
+        credit: None,
+        visual: Visual::Screenshot("whats-new/weather-forecast.jpg"),
     },
     Slide {
         title: "whatsNewThanks",
         body: None,
-        note: Some("whatsNewReplay"),
+        note: Some(Note::Replay),
         credit: None,
         visual: Visual::SignOff,
     },
 ];
 
-pub fn replay_hint(lang: Language) -> String {
-    let path = format!(
-        "{} › {} › {}",
-        lang.t("settings"),
-        lang.t("system"),
-        lang.t("whatsNew")
-    );
-    lang.format("whatsNewReplay", &[("path", &path)])
+fn settings_path(lang: Language, keys: &[&str]) -> String {
+    let mut path = lang.t("settings").to_owned();
+    for key in keys {
+        path.push_str(" › ");
+        path.push_str(lang.t(key));
+    }
+    path
+}
+
+/// Translators place the label within each sentence. Keep the runs separate so
+/// both renderers can emphasize the same words without parsing markup.
+#[derive(Serialize)]
+pub struct ReplayLine {
+    pub before: &'static str,
+    pub label: String,
+    pub after: &'static str,
+}
+
+pub fn replay_lines(lang: Language) -> [ReplayLine; 2] {
+    let mut lines = lang.t("whatsNewReplay").lines();
+    [
+        ("{path}", settings_path(lang, &["system", "whatsNew"])),
+        ("{automatic}", lang.t("whatsNewAutomatic").to_owned()),
+    ]
+    .map(|(placeholder, label)| {
+        let line = lines.next().unwrap_or_default();
+        let (before, after) = line.split_once(placeholder).unwrap_or((line, ""));
+        ReplayLine {
+            before,
+            label,
+            after,
+        }
+    })
+}
+
+// Keep the plain-text note and replayHint for existing paired pages.
+fn replay_hint(lang: Language) -> String {
+    replay_lines(lang)
+        .map(|line| [line.before, &line.label, line.after].concat())
+        .join("\n")
 }
 
 /// Use the same localized menu names in the TV guide and paired-device replay.
@@ -126,22 +170,19 @@ pub struct LocalizedSlide {
 
 impl Slide {
     pub fn localized(&self, lang: Language) -> LocalizedSlide {
-        let remote = format!("{} › {}", lang.t("settings"), lang.t("webRemote"));
-        let shortcut = crate::web_settings::switcher_label(lang, "back", "mapperLong");
+        let forecast = HomeWidget::WeatherForecast;
         let labels = [
-            ("remote", remote.as_str()),
-            ("check", lang.t("checkAgain")),
-            ("disable", lang.t("mapperDisableStartup")),
-            ("setup", lang.t("mapperSetup")),
-            ("switcher", lang.t("remoteSwitcher")),
-            ("shortcut", shortcut.as_str()),
+            ("screenOff", lang.t("webScreenOff")),
+            ("advanced", lang.t("mapperAdvanced")),
+            ("compact", forecast.weather_size_label(true)),
+            ("wide", forecast.weather_size_label(false)),
         ];
         LocalizedSlide {
             title: lang.t(self.title),
             body: self.body.map(|key| lang.format(key, &labels)),
-            note: self.note.map(|key| match key {
-                "whatsNewReplay" => replay_hint(lang),
-                _ => lang.format(key, &labels),
+            note: self.note.as_ref().map(|note| match note {
+                Note::Settings(keys) => settings_path(lang, keys),
+                Note::Replay => replay_hint(lang),
             }),
             credit: self.credit.map(|key| lang.t(key)),
         }
@@ -154,9 +195,7 @@ pub fn web_guide(lang: Language) -> serde_json::Value {
         .enumerate()
         .map(|(i, slide)| {
             let mut page = serde_json::json!(slide.localized(lang));
-            let image = matches!(slide.visual, Visual::Screenshot(_) | Visual::SignOff)
-                .then(|| format!("api/whats-new/{i}"));
-            page["image"] = serde_json::json!(image);
+            page["image"] = serde_json::json!(format!("api/whats-new/{i}"));
             page
         })
         .collect();
@@ -165,6 +204,7 @@ pub fn web_guide(lang: Language) -> serde_json::Value {
         "slides": slides,
         "finishTitle": lang.t("whatsNewFinishTitle"),
         "replayHint": replay_hint(lang),
+        "replayLines": replay_lines(lang),
     })
 }
 

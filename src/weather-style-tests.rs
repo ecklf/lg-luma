@@ -112,14 +112,15 @@ fn icon_picker_matches_style_row_height_and_sidebar_keeps_only_the_last_three_le
         state.section = WIDGETS_SECTION;
         state.subpage = Some(Subpage::WeatherIcons);
         state.focus = Target::Choice(0);
-        let rendered = ltr_scene(&state);
+        let rendered = scene(&state);
+        let pill = rendered
+            .require_control(&Target::Sidebar(WIDGETS_SECTION))
+            .rect;
         let breadcrumb: Vec<_> = rendered
             .draw
             .iter()
             .filter_map(|draw| match draw {
-                Draw::Text(label, rect, ..)
-                    if rect.x >= 160. && rect.x < 564. && rect.y > 584. && rect.y < 658. =>
-                {
+                Draw::Text(label, rect, ..) if pill.contains(rect.x, rect.y) => {
                     Some(label.as_str())
                 }
                 _ => None,
@@ -160,7 +161,7 @@ fn weather_picker_insets_match_outer_corner_radii() {
         {
             assert!(rendered.draw.iter().any(|draw| matches!(draw,
                 Draw::Shape(inner, radius, ..)
-                    if inner.x == 1040.
+                    if inner.x + inner.w == row.rect.x + row.rect.w - 20.
                     && inner.y == row.rect.y + 20.
                     && inner.w == 700.
                     && inner.h == row.rect.h - 40.
@@ -647,6 +648,99 @@ fn small_weather_renders_readings_setup_loading_and_saved_readings() {
     state.preferences.weather_location = configured().preferences.weather_location;
     state.weather.loading = true;
     assert!(scene(&state).draw.iter().any(|draw| matches!(draw, Draw::Text(label, ..) if label == state.preferences.language.t("loadingWeather"))));
+}
+
+#[test]
+fn weather_forecast_is_a_builtin_with_its_own_layout_and_shared_weather_settings() {
+    use crate::model::HomeWidget;
+    let forecast = HomeWidget::WeatherForecast;
+    let mut state = ready();
+    state.open(2);
+    state.section = WIDGETS_SECTION;
+    state.focus = Target::WidgetAdd;
+    state.activate();
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::AddWidget(forecast));
+    assert!(
+        scene(&state)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(label, ..) if label == "Weather Forecast"))
+    );
+    state.activate();
+    assert!(!state.preferences.has_widget(forecast));
+    assert_eq!(state.activate(), [Effect::Save]);
+    let anchor = state.preferences.widget_position(forecast);
+    assert_eq!(state.focus, Target::WidgetCell(anchor.cell()));
+    assert!(state.preferences.lua_widgets.is_empty());
+    assert_eq!(state.preferences.widget_span(forecast), (4, 2));
+    assert_eq!(state.preferences.available_widget(forecast), None);
+    state.activate();
+    assert_eq!(state.focus, Target::ConfigureWidget(forecast));
+    state.activate();
+    assert_eq!(state.active_weather, forecast);
+    assert!(!state.has_control(&Target::WeatherStyle));
+    assert_eq!(state.focus, Target::WeatherLocation);
+    state.navigate(Direction::Down);
+    state.activate();
+    state.navigate(Direction::Down);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert_eq!(
+        state.preferences.temperature_unit,
+        weather::Unit::Fahrenheit
+    );
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WeatherShowIcon);
+    state.activate();
+    assert!(!state.preferences.weather_show_icon);
+    state.navigate(Direction::Down);
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::WeatherIcons));
+    state.back();
+    assert_eq!(state.subpage, Some(Subpage::Weather));
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WeatherSize);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert_eq!(state.preferences.widget_span(forecast), (2, 2));
+    assert!(!state.preferences.weather_small);
+    state.back();
+    assert_eq!(state.focus, Target::WidgetCell(anchor.cell()));
+    state.activate();
+    assert!(
+        scene(&state)
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(label, ..) if label == "Size · 2 × 2"))
+    );
+    state.focus = Target::RemoveWidget(forecast);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert!(!state.preferences.has_widget(forecast));
+    assert!(state.preferences.show_weather);
+    assert_eq!(state.preferences.widget_span(forecast), (2, 2));
+}
+
+#[test]
+fn forecast_alone_can_set_up_the_primary_location_from_home() {
+    use crate::model::HomeWidget;
+    let mut state = ready();
+    state.preferences.show_weather = false;
+    state.preferences.show_weather_forecast = true;
+    state.focus = Target::InputsMenu;
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WeatherConfigure);
+    let rendered = scene(&state);
+    rendered.require_control(&state.focus);
+    for expected in ["Weather Forecast", "Set weather location"] {
+        assert!(
+            rendered
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(label, ..) if label == expected))
+        );
+    }
+    state.activate();
+    assert_eq!(state.active_weather, HomeWidget::WeatherForecast);
+    assert_eq!(state.subpage, Some(Subpage::WeatherLocation));
 }
 
 #[test]

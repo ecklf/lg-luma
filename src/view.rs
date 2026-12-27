@@ -8,8 +8,9 @@ use crate::{
     renderer::{Color, Draw, TextStyle, WHITE},
     state::{
         APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
-        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_PITCH, HOME_TILE_WIDTH,
-        INPUTS_SECTION, KEYS, Overlay, Page, Rect, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
+        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_HEIGHT, HOME_TILE_PITCH,
+        HOME_TILE_WIDTH, INPUTS_SECTION, KEYS, Overlay, Page, Rect, SETTINGS_MARGIN,
+        SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
         Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::Unit,
@@ -21,8 +22,9 @@ use std::{
 use time::OffsetDateTime;
 
 const MAIN_TOP: f32 = 108.8;
-const FACE_HEIGHT: f32 = 154.4;
-const GRID_PITCH: f32 = 296.4;
+const SETTINGS_GAP: f32 = 72.;
+const SIDEBAR_WIDTH: f32 = SETTINGS_X - SETTINGS_MARGIN - SETTINGS_GAP;
+pub(crate) const APP_CARD_RADIUS: f32 = 19.2;
 const COMPANION_BACKGROUND: u32 = 0x1b2023;
 
 fn input_icon_width(name: &str, size: f32) -> f32 {
@@ -84,7 +86,7 @@ impl Assets {
         self.path(format!("wallpapers/{id}{suffix}.jpg"))
     }
 
-    fn width(&self, value: &str, style: TextStyle) -> f32 {
+    pub(crate) fn width(&self, value: &str, style: TextStyle) -> f32 {
         let key = format!(
             "{}{}",
             if style.size >= 32. { "display-" } else { "" },
@@ -256,6 +258,10 @@ impl Scene {
                 | Draw::Shadow(rect, ..)
                 | Draw::Image(_, rect, ..)
                 | Draw::AppImage(_, rect, ..) => flip(rect),
+                Draw::Curve(rect, values, _) => {
+                    flip(rect);
+                    values.reverse();
+                }
                 Draw::TintedImage(path, rect, ..) => {
                     flip(rect);
                     *path = mirrored_icon(path);
@@ -356,6 +362,7 @@ impl Scene {
             };
             match draw {
                 Draw::Glass(_, _, color)
+                | Draw::Curve(_, _, color)
                 | Draw::Shape(_, _, _, color)
                 | Draw::Shadow(_, _, _, color)
                 | Draw::Text(_, _, _, color, _)
@@ -462,7 +469,7 @@ fn guest_wifi_settings(out: &mut Scene, state: &State, assets: &Assets) {
     }
     out.text(
         language.t("guestWifiHint"),
-        Rect::new(664., 540. - state.scroll, 1040., 180.),
+        Rect::new(SETTINGS_X + 24., 540. - state.scroll, 1040., 180.),
         text(21., 450, -0.02).leading(1.5),
         c(0xffffff, 0.73),
         false,
@@ -696,7 +703,7 @@ fn companion(
     out.control(Target::CloseDialog, close, false);
 }
 
-fn c(rgb: u32, alpha: f32) -> Color {
+pub(crate) fn c(rgb: u32, alpha: f32) -> Color {
     [
         ((rgb >> 16) & 255) as f32 / 255.,
         ((rgb >> 8) & 255) as f32 / 255.,
@@ -724,7 +731,7 @@ fn mirrored_icon(path: &str) -> String {
 }
 
 pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
-    let mut out = scene_ltr(state, assets, now);
+    let mut out = scene_ltr(state, assets, now, false);
     if state.layout_rtl() {
         out.mirror();
     }
@@ -733,7 +740,18 @@ pub fn scene(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
 
 mod whats_new;
 
-fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
+/// The switcher owns its controls and optional clock. Preserve the underlying
+/// page and focus for Back without drawing a second carousel on Home.
+pub(crate) fn switcher_backdrop(state: &State, assets: &Assets, now: OffsetDateTime) -> Vec<Draw> {
+    let mut out = scene_ltr(state, assets, now, true);
+    if state.layout_rtl() {
+        out.mirror();
+    }
+    out.shape(Rect::new(0., 0., 1920., 1080.), 0., c(0x000000, 0.30));
+    out.draw
+}
+
+fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switcher: bool) -> Scene {
     if let Some(Overlay::WhatsNew {
         page,
         indicator_from,
@@ -772,6 +790,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
         out.draw.push(Draw::Clip(Some(viewport)));
     }
     match state.page {
+        Page::Home if behind_switcher && state.overlay.is_none() => {
+            home_widgets(&mut out, state, assets, now)
+        }
         Page::Home => home(&mut out, state, assets, now),
         Page::Apps => library(&mut out, state, assets, now),
         Page::Settings => settings(&mut out, state, assets, now),
@@ -814,7 +835,9 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime) -> Scene {
     }
     out.draw.push(Draw::EdgeFade(None));
     out.draw.push(Draw::Clip(None));
-    header(&mut out, state, assets, now);
+    if !behind_switcher || state.overlay.is_some() {
+        header(&mut out, state, assets, now);
+    }
     if matches!(state.overlay, Some(Overlay::Inputs | Overlay::Settings)) {
         corner_menu(&mut out, state, assets);
     }
@@ -1162,7 +1185,13 @@ pub fn initial_drawer_labels(state: &State, assets: &Assets) -> Vec<Draw> {
         .drawer_apps()
         .into_iter()
         .take(4 * APPS_COLUMNS)
-        .map(|app| drawer_label(assets, app, Rect::new(0., 0., 270., FACE_HEIGHT)))
+        .map(|app| {
+            drawer_label(
+                assets,
+                app,
+                Rect::new(0., 0., HOME_TILE_WIDTH, HOME_TILE_HEIGHT),
+            )
+        })
         .collect()
 }
 
@@ -1236,12 +1265,19 @@ fn tile(
     let focused = state.focus == target;
     out.shadow(
         rect,
-        19.2,
+        APP_CARD_RADIUS,
         if focused { 34. } else { 22. },
         if focused { 14. } else { 9. },
         if focused { 0.4 } else { 0.165 },
     );
-    let favorite_color = app_face(out, assets, app, rect, state.preferences.language, 19.2);
+    let favorite_color = app_face(
+        out,
+        assets,
+        app,
+        rect,
+        state.preferences.language,
+        APP_CARD_RADIUS,
+    );
     if dock.is_none()
         && state
             .preferences
@@ -1284,7 +1320,7 @@ fn tile(
         );
     }
     if focused {
-        out.ring(rect, 19.2);
+        out.ring(rect, APP_CARD_RADIUS);
         if dock.is_none() && state.page == Page::Apps && state.preferences.show_drawer_app_names {
             out.draw.push(drawer_label(assets, app, rect));
         }
@@ -1382,7 +1418,7 @@ pub fn app_sheet(state: &State, assets: &Assets, apps: &[&App]) -> Scene {
             app,
             sheet_rect(index),
             state.preferences.language,
-            19.2,
+            APP_CARD_RADIUS,
         );
     }
     out
@@ -1395,6 +1431,19 @@ pub(crate) fn app_face(
     rect: Rect,
     language: Language,
     radius: f32,
+) -> Color {
+    app_face_inset(out, assets, app, rect, language, radius, rect)
+}
+
+/// The card surface extends under its neighbor. Center its artwork on the exposed part.
+pub(crate) fn app_face_inset(
+    out: &mut Scene,
+    assets: &Assets,
+    app: &App,
+    rect: Rect,
+    language: Language,
+    radius: f32,
+    visible: Rect,
 ) -> Color {
     let logo = crate::branding::for_key(&app.brand);
     let artwork = logo
@@ -1429,26 +1478,33 @@ pub(crate) fn app_face(
     out.border(rect, radius, 1., c(0xffffff, 0.063));
     if let Some(brand) = logo {
         let (ratio, height) = brand.artwork_size();
-        let height = height * rect.h / FACE_HEIGHT;
+        let height = height * rect.h / HOME_TILE_HEIGHT;
+        let mut logo_rect = Rect::new(
+            rect.x + rect.w * (1. - ratio) / 2.,
+            rect.y + (rect.h - height) / 2.,
+            rect.w * ratio,
+            height,
+        );
+        if visible.w < rect.w {
+            // Ease into the full logo inset as the next card covers 8% of this face.
+            let overlap = ((rect.w - visible.w) / (rect.w * 0.08)).min(1.);
+            logo_rect.w = logo_rect.w.min(visible.w * (1. - 0.26 * overlap));
+            logo_rect.x = visible.center().0 - logo_rect.w / 2.;
+        }
         out.image(
             assets.path(format!("logos/{}.lvec", app.brand)),
-            Rect::new(
-                rect.x + rect.w * (1. - ratio) / 2.,
-                rect.y + (rect.h - height) / 2.,
-                rect.w * ratio,
-                height,
-            ),
+            logo_rect,
             0.,
             true,
         );
     } else if !installed {
-        brand_mark(out, assets, app, rect, language);
+        brand_mark(out, assets, app, visible, language);
     }
     favorite_color
 }
 
 fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language: Language) {
-    let scale = rect.h / FACE_HEIGHT;
+    let scale = rect.h / HOME_TILE_HEIGHT;
     let rect = Rect::new(
         rect.x / scale,
         rect.y / scale,
@@ -1597,7 +1653,7 @@ fn home_widget_rect(widget: HomeWidget, position: WidgetPosition) -> Rect {
 }
 
 fn configured_widget_rect(state: &State, widget: HomeWidget, position: WidgetPosition) -> Rect {
-    if widget.kind() != HomeWidget::Weather && !matches!(widget, HomeWidget::Lua(_)) {
+    if !widget.is_weather() && !matches!(widget, HomeWidget::Lua(_)) {
         return home_widget_rect(widget, position);
     }
     let (width, height) = state.preferences.widget_span(widget);
@@ -1616,7 +1672,7 @@ use widget_layout::home_widgets;
 fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let dock_y = state.dock_y();
-    let dock_height = FACE_HEIGHT;
+    let dock_height = HOME_TILE_HEIGHT;
     let apps = state.dock_apps();
     let card = state.dock_viewport_for(apps.len());
     let left = card.x + HOME_DOCK_PADDING;
@@ -1633,8 +1689,13 @@ fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     if state.loading && state.inventory.apps.is_empty() {
         for index in 0..6 {
             out.shape(
-                Rect::new(84. + index as f32 * GRID_PITCH, dock_y, 270., FACE_HEIGHT),
-                19.2,
+                Rect::new(
+                    84. + index as f32 * HOME_TILE_PITCH,
+                    dock_y,
+                    HOME_TILE_WIDTH,
+                    HOME_TILE_HEIGHT,
+                ),
+                APP_CARD_RADIUS,
                 c(0xffffff, 0.06),
             );
         }
@@ -1676,7 +1737,7 @@ fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
                 left + index as f32 * HOME_TILE_PITCH - scroll,
                 dock_y,
                 HOME_TILE_WIDTH,
-                FACE_HEIGHT,
+                HOME_TILE_HEIGHT,
             ),
             Some(card),
         );
@@ -1762,7 +1823,7 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     };
     let mut cards = Vec::new();
     for row in apps.chunks(APPS_COLUMNS).take(rows) {
-        let row_height = FACE_HEIGHT;
+        let row_height = HOME_TILE_HEIGHT;
         for (column, app) in row.iter().enumerate() {
             let start = out.draw.len();
             let focused = tile(
@@ -1771,10 +1832,10 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
                 assets,
                 app,
                 Rect::new(
-                    84. + column as f32 * GRID_PITCH,
+                    84. + column as f32 * HOME_TILE_PITCH,
                     y - s + offset,
-                    270.,
-                    FACE_HEIGHT,
+                    HOME_TILE_WIDTH,
+                    HOME_TILE_HEIGHT,
                 ),
                 None,
             );
@@ -1900,7 +1961,7 @@ fn toggle_value_width(assets: &Assets, language: Language) -> f32 {
 
 impl<'a> Row<'a> {
     fn setting(target: Target, y: f32, title: &'a str) -> Self {
-        Self::new(target, Rect::new(640., y, 1120., 72.), title)
+        Self::new(target, Rect::settings_row(y, 72.), title)
     }
 
     fn new(target: Target, rect: Rect, title: &'a str) -> Self {
@@ -1982,7 +2043,9 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = if self.target == Target::WallpaperCycle {
+        let compact_value_width = if matches!(self.target, Target::SolarField(_)) {
+            Some(400.)
+        } else if self.target == Target::WallpaperCycle {
             Some(rotation_value_width(assets, state.preferences.language))
         } else if state.remote_page() && self.value.is_some() && self.icon.is_none() {
             Some(
@@ -2100,7 +2163,7 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let style = text(18.4, 450, 0.).leading(1.4);
     let city_lines = city.map_or(1, |city| assets.lines(city, style, 450.));
     let height = (34. + city_lines as f32 * 25.76).max(72.);
-    let rect = Rect::new(640., 164.8 - s, 1120., height);
+    let rect = Rect::settings_row(164.8 - s, height);
     Row::new(Target::WeatherLocation, rect, language.t("location"))
         .icon(Some("location"))
         .chevron(true)
@@ -2129,14 +2192,20 @@ fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
         .value(Some(config.unit.symbol()))
         .chevron(true)
         .draw(out, state, assets);
-    Row::setting(Target::WeatherStyle, y + 84., language.t("weatherStyle"))
+    let size_y = if state.active_weather == HomeWidget::WeatherForecast {
+        weather_icon_rows(out, state, assets, y + 84.);
+        y + 252.
+    } else {
+        Row::setting(Target::WeatherStyle, y + 84., language.t("weatherStyle"))
+            .icon(Some("grid"))
+            .value(Some(language.t(config.style.label_key())))
+            .chevron(true)
+            .draw(out, state, assets);
+        y + 168.
+    };
+    Row::setting(Target::WeatherSize, size_y, language.t("widgetSize"))
         .icon(Some("grid"))
-        .value(Some(language.t(config.style.label_key())))
-        .chevron(true)
-        .draw(out, state, assets);
-    Row::setting(Target::WeatherSize, y + 168., language.t("widgetSize"))
-        .icon(Some("grid"))
-        .value(Some(if config.small { "1 × 1" } else { "2 × 2" }))
+        .value(Some(state.active_weather.weather_size_label(config.small)))
         .draw(out, state, assets);
 }
 
@@ -2151,12 +2220,7 @@ fn weather_preview_checkmark(out: &mut Scene, assets: &Assets, row: Rect) {
 fn weather_icon_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let config = state.preferences.weather_settings(state.active_weather);
     for (index, style) in WeatherIconStyle::ALL.into_iter().enumerate() {
-        let rect = Rect::new(
-            640.,
-            164.8 + index as f32 * 216. - state.scroll,
-            1120.,
-            200.,
-        );
+        let rect = Rect::settings_row(164.8 + index as f32 * 216. - state.scroll, 200.);
         Row::new(
             Target::Choice(index),
             rect,
@@ -2168,7 +2232,7 @@ fn weather_icon_settings(out: &mut Scene, state: &State, assets: &Assets) {
         )
         .draw(out, state, assets);
         out.shape(
-            Rect::new(1040., rect.y + 20., 700., rect.h - 40.),
+            Rect::new(rect.x + rect.w - 720., rect.y + 20., 700., rect.h - 40.),
             28.,
             c(0x192129, 1.),
         );
@@ -2181,7 +2245,12 @@ fn weather_icon_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 assets,
                 style,
                 condition,
-                Rect::new(1084. + position as f32 * 128., rect.y + 68., 64., 64.),
+                Rect::new(
+                    rect.x + rect.w - 676. + position as f32 * 128.,
+                    rect.y + 68.,
+                    64.,
+                    64.,
+                ),
             );
         }
         if style == config.icons {
@@ -2190,21 +2259,10 @@ fn weather_icon_settings(out: &mut Scene, state: &State, assets: &Assets) {
     }
 }
 
-fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
+fn weather_icon_rows(out: &mut Scene, state: &State, assets: &Assets, y: f32) {
     let language = state.preferences.language;
     let config = state.preferences.weather_settings(state.active_weather);
     for (index, (target, title, icon, value, chevron)) in [
-        (
-            Target::WeatherShowLocation,
-            "weatherShowLocation",
-            "location",
-            language.t(if config.show_location {
-                "stateOn"
-            } else {
-                "stateOff"
-            }),
-            false,
-        ),
         (
             Target::WeatherShowIcon,
             "weatherShowIcon",
@@ -2231,36 +2289,41 @@ fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
     .into_iter()
     .enumerate()
     {
-        Row::setting(
-            target,
-            164.8 + index as f32 * 84. - state.scroll,
-            language.t(title),
-        )
-        .icon(Some(icon))
-        .value(Some(value))
-        .chevron(chevron)
-        .draw(out, state, assets);
+        Row::setting(target, y + index as f32 * 84., language.t(title))
+            .icon(Some(icon))
+            .value(Some(value))
+            .chevron(chevron)
+            .draw(out, state, assets);
     }
+}
+
+fn weather_style_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    let language = state.preferences.language;
+    let config = state.preferences.weather_settings(state.active_weather);
+    let y = 164.8 - state.scroll;
+    Row::setting(
+        Target::WeatherShowLocation,
+        y,
+        language.t("weatherShowLocation"),
+    )
+    .icon(Some("location"))
+    .value(Some(language.t(if config.show_location {
+        "stateOn"
+    } else {
+        "stateOff"
+    })))
+    .draw(out, state, assets);
+    weather_icon_rows(out, state, assets, y + 84.);
     for (index, style) in crate::model::WeatherStyle::ALL.into_iter().enumerate() {
-        let rect = Rect::new(
-            640.,
-            432.8 + index as f32 * 216. - state.scroll,
-            1120.,
-            200.,
-        );
+        let rect = Rect::settings_row(432.8 + index as f32 * 216. - state.scroll, 200.);
         Row::new(Target::Choice(index), rect, language.t(style.label_key()))
             .draw(out, state, assets);
         // A dark inset keeps the weather preview separate from the row's focus treatment.
         // Match the outer 48px corners with a 20px inset: 48 - 20 = 28.
-        let preview = Rect::new(1040., rect.y + 20., 700., rect.h - 40.);
+        let preview = Rect::new(rect.x + rect.w - 720., rect.y + 20., 700., rect.h - 40.);
         out.shape(preview, 28., c(0x192129, 1.));
         widget_layout::preview(out, state, assets, style, preview);
-        if style
-            == state
-                .preferences
-                .weather_settings(state.active_weather)
-                .style
-        {
+        if style == config.style {
             weather_preview_checkmark(out, assets, rect);
         }
     }
@@ -2271,30 +2334,30 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let mut y = 164.8 - state.scroll;
     if let Some(place) = &config.location {
-        let rect = Rect::new(640., y, 1120., 76.2);
+        let rect = Rect::settings_row(y, 76.2);
         out.glass(rect, 20.);
         out.border(rect, 20., 1., c(0xffffff, 0.04));
         out.icon(
             assets,
             "location",
-            Rect::new(664.2, y + 29.1, 18., 18.),
+            Rect::new(rect.x + 24.2, y + 29.1, 18., 18.),
             c(0xcccccc, 1.),
         );
         out.text(
             &place.name,
-            Rect::new(698.2, y + 17., 920., 25.),
+            Rect::new(rect.x + 58.2, y + 17., 920., 25.),
             text(18.4, 500, 0.),
             WHITE,
             false,
         );
         out.text(
             place.detail(),
-            Rect::new(698.2, y + 42.3, 920., 22.),
+            Rect::new(rect.x + 58.2, y + 42.3, 920., 22.),
             text(14.4, 400, 0.),
             c(0xf5f5f5, 0.56),
             false,
         );
-        let clear = Rect::new(1695.8, y + 18.1, 40., 40.);
+        let clear = Rect::new(rect.x + rect.w - 64.2, y + 18.1, 40., 40.);
         out.shape(clear, 20., c(0x23282c, 0.5));
         out.border(clear, 20., 1., c(0xffffff, 0.07));
         out.icon(assets, "close", clear.inset(12.), WHITE);
@@ -2304,7 +2367,7 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
         out.control(Target::WeatherClear, clear, true);
         y += 96.2;
     }
-    let query = Rect::new(640., y, 1044., 64.);
+    let query = Rect::new(SETTINGS_X, y, SETTINGS_WIDTH - 76., 64.);
     let focused = state.focus == Target::WeatherQuery;
     out.glass(query, 48.);
     out.border(
@@ -2319,7 +2382,7 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
     out.icon(
         assets,
         "search",
-        Rect::new(664.2, y + 21.2, 21.6, 21.6),
+        Rect::new(query.x + 24.2, y + 21.2, 21.6, 21.6),
         c(0xeeeeee, 0.73),
     );
     let query_text = if state.hardware_editing() && state.keyboard_field == TextField::Location {
@@ -2333,13 +2396,13 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
         } else {
             &query_text
         },
-        Rect::new(699.4, y + 20.9, 950., 24.),
+        Rect::new(query.x + 59.4, y + 20.9, 950., 24.),
         text(18.4, 400, -0.02),
         c(0xeeeeee, 0.73),
         false,
     );
     out.control(Target::WeatherQuery, query, true);
-    let search = Rect::new(1696., y, 64., 64.);
+    let search = Rect::new(SETTINGS_RIGHT - 64., y, 64., 64.);
     out.glass(search, 32.);
     out.border(search, 32., 1., c(0xffffff, 0.07));
     out.icon(
@@ -2364,7 +2427,7 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
             } else {
                 language.t(state.weather.message.as_deref().unwrap_or(""))
             },
-            Rect::new(664.2, y, 1071.6, 58.),
+            Rect::new(SETTINGS_X + 24.2, y, SETTINGS_WIDTH - 48.4, 58.),
             text(16., 400, 0.).leading(1.5),
             c(0xe0e0e0, 0.68),
             false,
@@ -2377,7 +2440,7 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
             + 4.8
             + assets.lines(&detail, text(15.2, 400, 0.), 1020.) as f32 * 22.8)
             .max(90.7);
-        let rect = Rect::new(640., y, 1120., height);
+        let rect = Rect::settings_row(y, height);
         Row::new(Target::WeatherResult(index), rect, &place.name)
             .icon(Some("location"))
             .description(Some(&detail))
@@ -2391,7 +2454,7 @@ fn location_settings(out: &mut Scene, state: &State, assets: &Assets) {
             out.icon(
                 assets,
                 "check",
-                Rect::new(1717.4, y + (height - 18.4) / 2., 18.4, 18.4),
+                Rect::new(rect.x + rect.w - 42.6, y + (height - 18.4) / 2., 18.4, 18.4),
                 if state.focus == Target::WeatherResult(index) {
                     c(0x444444, 1.)
                 } else {
@@ -2478,7 +2541,12 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "webRemote",
         ][index];
         let label = language.t(key);
-        let rect = Rect::new(160., 164.8 + position as f32 * 84., 403.2, 72.);
+        let rect = Rect::new(
+            SETTINGS_MARGIN,
+            164.8 + position as f32 * 84.,
+            SIDEBAR_WIDTH,
+            72.,
+        );
         let focused = state.focus == Target::Sidebar(index);
         out.pill(rect, focused, state.section == index);
         let color = if focused {
@@ -2498,6 +2566,10 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                         "sorting"
                     }),
                 ]),
+                Some(Subpage::SwitcherStyle) => Some(vec![
+                    language.t("appSwitcher"),
+                    language.t("switcherAnimation"),
+                ]),
                 Some(Subpage::DateFormat) => {
                     Some(vec![language.t("greeting"), language.t("dateFormat")])
                 }
@@ -2509,7 +2581,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 }
                 Some(Subpage::WeatherLocation | Subpage::Temperature | Subpage::WeatherStyle) => {
                     Some(vec![
-                        language.t("weather"),
+                        language.t(state.active_weather.key()),
                         language.t(if state.subpage == Some(Subpage::WeatherLocation) {
                             "location"
                         } else if state.subpage == Some(Subpage::Temperature) {
@@ -2517,6 +2589,14 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                         } else {
                             "weatherStyle"
                         }),
+                    ])
+                }
+                Some(Subpage::WeatherIcons)
+                    if state.active_weather == HomeWidget::WeatherForecast =>
+                {
+                    Some(vec![
+                        language.t("weatherForecast"),
+                        language.t("weatherIconStyle"),
                     ])
                 }
                 Some(Subpage::WeatherIcons) => Some(vec![
@@ -2551,6 +2631,15 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 _ => None,
             };
             let sub = match &state.subpage {
+                Some(Subpage::Solarman(_)) => {
+                    if !state.solar.plants().is_empty() {
+                        language.t("solarPlant")
+                    } else if state.solar.connected {
+                        "SOLARMAN"
+                    } else {
+                        language.t("solarConnect")
+                    }
+                }
                 Some(Subpage::Lua(id)) => state
                     .preferences
                     .lua_widgets
@@ -2558,15 +2647,18 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                     .map_or(language.t("luaWidgets"), |w| w.manifest.name.as_str()),
                 Some(Subpage::Market(kind)) => language.t(kind.key()),
                 Some(Subpage::Greeting) => language.t("greeting"),
-                Some(Subpage::Weather) => language.t("weather"),
+                Some(Subpage::Weather) => language.t(state.active_weather.key()),
                 Some(Subpage::ShortcutEdit { .. }) => language.t("invokeEndpoint"),
                 Some(Subpage::Clock) => language.t("clock"),
                 Some(Subpage::RemoteShortcut) => language.t("remoteShortcut"),
                 Some(Subpage::SwitcherShortcut) => language.t("remoteSwitcher"),
+                Some(Subpage::QuickShortcut) => language.t("remoteQuick"),
+                Some(Subpage::AdvancedShortcut) => language.t("remoteAdvanced"),
                 Some(Subpage::Language) => language.t("language"),
                 Some(Subpage::AppSorting) => language.t("sorting"),
                 Some(Subpage::AppDrawerStyle) => language.t("style"),
                 Some(Subpage::AppDrawer) => language.t("appDrawer"),
+                Some(Subpage::AppSwitcher) => language.t("appSwitcher"),
                 Some(Subpage::TextRendering) => language.t("textRendering"),
                 Some(Subpage::WallpaperRotation) => language.t("wallpaperCycle"),
                 Some(Subpage::WebAccess) => language.t("webAccess"),
@@ -2618,7 +2710,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
         } else {
             out.text(
                 label,
-                Rect::new(rect.x + 24.2, rect.y + 23.5, 330., 25.),
+                Rect::new(rect.x + 24.2, rect.y + 23.5, rect.w - 48.4 - 24.4, 25.),
                 text(20.8, 550, -0.02),
                 color,
                 false,
@@ -2688,10 +2780,10 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         let (value, style) = assets.fit_line(
             &value.replace(['\n', '\r'], " "),
             text(size, 500, 0.),
-            1120.,
+            SETTINGS_WIDTH,
             17.,
         );
-        out.text(value, Rect::new(640., y, 1120., 40.), style, WHITE, false);
+        out.text(value, Rect::settings_row(y, 40.), style, WHITE, false);
     };
     if !listening && !title.is_empty() {
         line(out, &title, 164., 26.);
@@ -2702,7 +2794,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
     if !listening && !show_rows(m) {
         if root {
             // Reserve the first row without making a pending action focusable.
-            let rect = Rect::new(640., 164.8, 1120., 60.);
+            let rect = Rect::settings_row(164.8, 60.);
             settings_surface(out, rect, 48.);
             out.shape(
                 Rect::new(rect.x + 24., rect.y + 22., 156., 16.),
@@ -2729,7 +2821,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         );
         for (index, key) in k.keys().iter().enumerate() {
             let rect = Rect::new(
-                640. + (index % 10) as f32 * 113.,
+                SETTINGS_X + (index % 10) as f32 * 113.,
                 435. + (index / 10) as f32 * 76.,
                 103.,
                 62.,
@@ -2755,7 +2847,12 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         .panels
         .last()
         .map_or((2, m.start, HOME_ROWS), |p| (0, p.start, PANEL_ROWS));
-    let pitch = 72.;
+    // Fit four shortcuts, the mapper's full scrolling window and both pinned rows.
+    let pitch = if root && m.main.len() >= HOME_ROWS + 2 {
+        68.
+    } else {
+        72.
+    };
     let mut y = if listening || (title.is_empty() && hint.is_empty()) {
         164.8
     } else if hint.is_empty() {
@@ -2774,24 +2871,40 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
         };
         Row::new(
             Target::Setting(crate::state::REMOTE_SHORTCUT_ROW),
-            Rect::new(640., y, 1120., 60.),
+            Rect::settings_row(y, 60.),
             language.t("remoteShortcut"),
         )
         .value(shortcut)
         .chevron(true)
         .draw(out, state, assets);
         y += pitch;
-        {
-            let options = crate::web_settings::switcher_options(language);
+        let options = crate::web_settings::switcher_options(language);
+        for (row, label, current) in [
+            (
+                crate::state::SWITCHER_ROW,
+                "remoteSwitcher",
+                &state.switcher_shortcut,
+            ),
+            (
+                crate::state::QUICK_ROW,
+                "remoteQuick",
+                &state.quick_shortcut,
+            ),
+            (
+                crate::state::ADVANCED_ROW,
+                "remoteAdvanced",
+                &state.advanced_shortcut,
+            ),
+        ] {
             let value = options
                 .iter()
-                .find(|(key, _)| key == &state.switcher_shortcut)
+                .find(|(key, _)| key == current)
                 .map(|(_, label)| label.as_str())
                 .unwrap_or_else(|| language.t("shortcutConflict"));
             Row::new(
-                Target::Setting(crate::state::SWITCHER_ROW),
-                Rect::new(640., y, 1120., 60.),
-                language.t("remoteSwitcher"),
+                Target::Setting(row),
+                Rect::settings_row(y, 60.),
+                language.t(label),
             )
             .value(Some(value))
             .chevron(true)
@@ -2812,7 +2925,7 @@ fn button_mapper(out: &mut Scene, state: &State, assets: &Assets) {
             title.push_str(&query);
         }
         let (title, _) = assets.fit_line(&title, text(20.8, 550, -0.02), 960., 20.8);
-        Row::new(Target::MapperSearch, Rect::new(640., y, 1120., 60.), &title)
+        Row::new(Target::MapperSearch, Rect::settings_row(y, 60.), &title)
             .icon(Some("search"))
             .chevron(true)
             .draw(out, state, assets);
@@ -2912,7 +3025,7 @@ fn mapper_row(
         mapper_detail_width(assets, &title) - offset - 2.,
         18.4,
     );
-    let mut row = Row::new(target, Rect::new(640., y, 1120., 60.), &title);
+    let mut row = Row::new(target, Rect::settings_row(y, 60.), &title);
     row.app = app;
     row.icon(icon)
         .value((!detail.is_empty()).then_some(detail.as_str()))
@@ -2936,10 +3049,12 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::ShortcutEdit { .. }
                 | Subpage::Greeting
                 | Subpage::Lua(_)
+                | Subpage::Solarman(_)
                 | Subpage::Clock
                 | Subpage::WebAccess
                 | Subpage::GuestWifi
                 | Subpage::AppDrawer
+                | Subpage::AppSwitcher
                 | Subpage::WidgetPosition(_)
         ) {
             match subpage {
@@ -2952,9 +3067,27 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::ShortcutEdit { draft, .. } => endpoint_settings(out, state, assets, draft),
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Lua(id) => lua_settings(out, state, assets, *id),
+                Subpage::Solarman(_) => solar_settings(out, state, assets),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
+                Subpage::AppSwitcher => {
+                    let preferences = &state.preferences;
+                    let y = 164.8 - s;
+                    Row::setting(Target::SwitcherStyle, y, language.t("switcherAnimation"))
+                        .icon(Some("slide-card"))
+                        .value(Some(language.t(preferences.switcher_style.label_key())))
+                        .chevron(true)
+                        .draw(out, state, assets);
+                    Row::setting(Target::SwitcherClock, y + 84., language.t("switcherClock"))
+                        .icon(Some("clock"))
+                        .value(Some(language.t(if preferences.switcher_clock {
+                            "stateOn"
+                        } else {
+                            "stateOff"
+                        })))
+                        .draw(out, state, assets);
+                }
                 Subpage::AppDrawer => {
                     for (position, (index, key, icon, value, chevron)) in [
                         (
@@ -3033,11 +3166,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .map(|(label, interval)| (label, None, interval == selected))
                     .collect()
             }
-            Subpage::SwitcherShortcut => {
+            Subpage::SwitcherShortcut | Subpage::QuickShortcut | Subpage::AdvancedShortcut => {
+                let current = match state.subpage {
+                    Some(Subpage::AdvancedShortcut) => &state.advanced_shortcut,
+                    Some(Subpage::QuickShortcut) => &state.quick_shortcut,
+                    _ => &state.switcher_shortcut,
+                };
                 switcher_options = crate::web_settings::switcher_options(language);
                 switcher_options
                     .iter()
-                    .map(|(key, label)| (label.as_str(), None, key == &state.switcher_shortcut))
+                    .map(|(key, label)| (label.as_str(), None, key == current))
                     .collect()
             }
             Subpage::DateFormat => crate::model::DateFormat::ALL
@@ -3127,10 +3265,12 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::ShortcutEdit { .. }
             | Subpage::Greeting
             | Subpage::Lua(_)
+            | Subpage::Solarman(_)
             | Subpage::Clock
             | Subpage::WebAccess
             | Subpage::GuestWifi
             | Subpage::AppDrawer
+            | Subpage::AppSwitcher
             | Subpage::Market(_) => {
                 unreachable!()
             }
@@ -3150,6 +3290,16 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                         language.t(style.label_key()),
                         None,
                         style == state.preferences.app_drawer_style,
+                    )
+                })
+                .collect(),
+            Subpage::SwitcherStyle => crate::model::SwitcherStyle::ALL
+                .into_iter()
+                .map(|style| {
+                    (
+                        language.t(style.label_key()),
+                        None,
+                        style == state.preferences.switcher_style,
                     )
                 })
                 .collect(),
@@ -3185,7 +3335,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             };
             out.text(
                 help,
-                Rect::new(640., top - s, 1120., 60.),
+                Rect::settings_row(top - s, 60.),
                 text(20.8, 450, -0.02).leading(1.4),
                 c(0xeeeeee, 0.8),
                 false,
@@ -3207,7 +3357,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             };
             Row::new(
                 Target::Choice(index),
-                Rect::new(640., top + index as f32 * (h + 12.) - s, 1120., h),
+                Rect::settings_row(top + index as f32 * (h + 12.) - s, h),
                 title,
             )
             .icon(icon.as_deref())
@@ -3232,7 +3382,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             let mut cards = Vec::new();
             for row in apps.chunks(3) {
                 for (column, app) in row.iter().enumerate() {
-                    let rect = Rect::new(640. + column as f32 * 380., y - s, 360., 202.5);
+                    let rect = Rect::new(SETTINGS_X + column as f32 * 380., y - s, 360., 202.5);
                     let start = out.draw.len();
                     let focused = tile(out, state, assets, app, rect, None);
                     if state.preferences.hidden.contains(&app.id) {
@@ -3264,6 +3414,13 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     false,
                 ),
                 (13, "appDrawer", "grid", None, true),
+                (
+                    crate::state::APP_SWITCHER_SETTING,
+                    "appSwitcher",
+                    "recent",
+                    None,
+                    true,
+                ),
                 (
                     2,
                     "reducedMotion",
@@ -3307,10 +3464,10 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             // Share the remaining toolbar space after the upload button and two gaps.
             let width = (gradient.max(cycle) + 111.6)
                 .ceil()
-                .min((1120. - upload_width - 40.) / 2.);
+                .min((SETTINGS_WIDTH - upload_width - 40.) / 2.);
             Row::new(
                 Target::WallpaperCycle,
-                Rect::new(1760. - width, 164.8, width, 64.),
+                Rect::new(SETTINGS_RIGHT - width, 164.8, width, 64.),
                 cycle_label,
             )
             .icon(Some(if state.preferences.wallpaper_cycle {
@@ -3326,7 +3483,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             .draw(out, state, assets);
             Row::new(
                 Target::WallpaperGradient,
-                Rect::new(1760. - 2. * width - 20., 164.8, width, 64.),
+                Rect::new(SETTINGS_RIGHT - 2. * width - 20., 164.8, width, 64.),
                 gradient_label,
             )
             .icon(Some(if state.preferences.wallpaper_gradient {
@@ -3339,7 +3496,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             Row::new(
                 Target::UploadWallpaper,
                 Rect::new(
-                    1760. - 2. * width - 40. - upload_width,
+                    SETTINGS_RIGHT - 2. * width - 40. - upload_width,
                     164.8,
                     upload_width,
                     64.,
@@ -3354,7 +3511,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 let id = state.background_id(index).unwrap();
                 let custom = state.wallpapers.iter().find(|item| item.id == id);
                 let rect = Rect::new(
-                    640. + (index % 3) as f32 * 380.,
+                    SETTINGS_X + (index % 3) as f32 * 380.,
                     252.8 + (index / 3) as f32 * 226.5 - s,
                     360.,
                     202.5,
@@ -3397,7 +3554,8 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     .min(500.);
                 (target, key, icon, width)
             });
-            let mut x = 1760. - actions.iter().map(|(_, _, _, width)| width).sum::<f32>() - 20.;
+            let mut x =
+                SETTINGS_RIGHT - actions.iter().map(|(_, _, _, width)| width).sum::<f32>() - 20.;
             for (target, key, icon, width) in actions {
                 Row::new(target, Rect::new(x, 164.8, width, 64.), language.t(key))
                     .icon(Some(icon))
@@ -3437,7 +3595,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
         crate::state::REMOTE_SECTION => button_mapper(out, state, assets),
         SYSTEM_SECTION => {
             let start = out.draw.len();
-            let rect = Rect::new(640., 164.8 - s, 1120., 220.);
+            let rect = Rect::settings_row(164.8 - s, 220.);
             let title = update_title(state);
             settings_surface(out, rect, 20.);
             out.text(
@@ -3611,7 +3769,7 @@ fn inputs_settings(out: &mut Scene, state: &State, assets: &Assets) {
             .unwrap_or_default();
         Row::new(
             Target::InputMode(input.id.clone()),
-            Rect::new(640., 164.8 + index as f32 * 102.7 - s, 1120., 90.7),
+            Rect::settings_row(164.8 + index as f32 * 102.7 - s, 90.7),
             state.preferences.input_title(input),
         )
         .icon(Some(&input_icon_asset(state, input)))
@@ -3632,7 +3790,7 @@ fn inputs_settings(out: &mut Scene, state: &State, assets: &Assets) {
     if state.inventory.inputs.is_empty() {
         out.text(
             language.t("noInputs"),
-            Rect::new(664., 165. - s, 1000., 26.),
+            Rect::new(SETTINGS_X + 24., 165. - s, 1000., 26.),
             text(16.8, 400, 0.).leading(1.5),
             c(0xf5f5f5, 0.72),
             false,
@@ -3656,7 +3814,7 @@ fn widget_position_settings(out: &mut Scene, state: &State, assets: &Assets, wid
     widget_grid(out, state, assets, Some(widget));
     let language = state.preferences.language;
     let style = text(20.8, 500, -0.02);
-    let mut x = 640.;
+    let mut x = SETTINGS_X;
     for (key, action) in [("← ↑ → ↓", "move"), ("OK", "confirm"), ("", "cancel")] {
         let key_width = if key.is_empty() {
             out.icon(assets, "backspace", Rect::new(x, 184., 28., 28.), WHITE);
@@ -3710,7 +3868,7 @@ fn widget_label(state: &State, widget: HomeWidget) -> String {
 fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<HomeWidget>) {
     // A scaled Home canvas: cell anchors remain separate hit targets even when
     // the preview widget spans multiple cells. Browsing never changes saved positions.
-    let preview = Rect::new(640., widget_preview_top(state) - state.scroll, 1120., 630.);
+    let preview = Rect::settings_row(widget_preview_top(state) - state.scroll, 630.);
     let background = state
         .wallpapers
         .iter()
@@ -3891,7 +4049,7 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
                 };
                 out.text(
                     language.t(key),
-                    Rect::new(664., top, 1072., 110.),
+                    Rect::new(SETTINGS_X + 24., top, 1072., 110.),
                     text(20., 450, 0.),
                     WHITE,
                     false,
@@ -3939,7 +4097,7 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
     let heights = notes.map(|(_, label)| {
         assets.lines(label, style, 1000.) as f32 * style.size * style.line_height
     });
-    let panel = Rect::new(640., top, 1120., 96. + heights.iter().sum::<f32>() + 16.);
+    let panel = Rect::settings_row(top, 96. + heights.iter().sum::<f32>() + 16.);
     out.glass(panel, 20.);
     out.border(panel, 20., 1., c(0xffffff, 0.07));
     out.text(
@@ -3948,7 +4106,7 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
         } else {
             "Yahoo Finance · AAPL, SAP.DE"
         },
-        Rect::new(664., top + 24., 1072., 28.),
+        Rect::new(SETTINGS_X + 24., top + 24., 1072., 28.),
         text(20., 550, -0.02),
         WHITE,
         false,
@@ -3958,12 +4116,12 @@ fn market_settings(out: &mut Scene, state: &State, assets: &Assets, kind: HomeWi
         out.icon(
             assets,
             icon,
-            Rect::new(664., y + 3., 20., 20.),
+            Rect::new(SETTINGS_X + 24., y + 3., 20., 20.),
             c(0xffffff, 0.55),
         );
         out.text(
             label,
-            Rect::new(700., y, 1000., height),
+            Rect::new(panel.x + 60., y, 1000., height),
             style,
             c(0xf5f5f5, 0.72),
             false,
@@ -4002,6 +4160,65 @@ fn lua_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32) {
             .draw(out, state, assets);
         y += 84.;
     }
+    if w.solar() {
+        let label = if state.solar.connected {
+            "SOLARMAN"
+        } else {
+            l.t("solarConnect")
+        };
+        Row::setting(Target::SolarAccount(id), y, label)
+            .value(state.solar.connected.then(|| l.t("connected")))
+            .chevron(true)
+            .draw(out, state, assets);
+    }
+}
+
+fn solar_settings(out: &mut Scene, state: &State, assets: &Assets) {
+    use crate::solarman::Field;
+    let language = state.preferences.language;
+    let account = &state.solar;
+    let mut y = 164.8 - state.scroll;
+    if !account.plants().is_empty() {
+        for (index, name) in account.plants().iter().enumerate() {
+            Row::setting(Target::SolarPlant(index), y, name).draw(out, state, assets);
+            y += 84.;
+        }
+        return;
+    }
+    if account.connected {
+        Row::setting(Target::SolarDisconnect, y, language.t("solarDisconnect"))
+            .draw(out, state, assets);
+    } else {
+        for field in Field::ALL {
+            let value =
+                if state.text_input_active() && state.keyboard_field == TextField::Solar(field) {
+                    state.editing_display()
+                } else if field.secret() && !account.field(field).is_empty() {
+                    "••••••••".into()
+                } else {
+                    account.field(field).to_owned()
+                };
+            let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 320., 16.);
+            Row::setting(Target::SolarField(field), y, language.t(field.label()))
+                .value(Some(&value))
+                .chevron(true)
+                .draw(out, state, assets);
+            y += 84.;
+        }
+        let label = if account.busy() {
+            "solarChecking"
+        } else {
+            "solarSignIn"
+        };
+        Row::setting(Target::SolarSignIn, y, language.t(label)).draw(out, state, assets);
+    }
+    out.text(
+        language.t(account.error.unwrap_or("solarInfo")),
+        Rect::new(SETTINGS_X + 24., y + 108., 1040., 180.),
+        text(21., 450, -0.02).leading(1.5),
+        c(0xffffff, 0.73),
+        false,
+    );
 }
 
 fn greeting_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -4096,7 +4313,7 @@ fn input_name_rows(out: &mut Scene, state: &State, assets: &Assets, id: &str, y:
     };
     Row::new(
         Target::InputRename,
-        Rect::new(640., y, 1120., 90.7),
+        Rect::settings_row(y, 90.7),
         language.t("renameInput"),
     )
     .icon(Some("type"))
@@ -4152,7 +4369,7 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
     .draw(out, state, assets);
     Row::new(
         Target::WebAccessToggle,
-        Rect::new(640., 248.8 - s, 1120., 90.7),
+        Rect::settings_row(248.8 - s, 90.7),
         language.t("webAccessToggle"),
     )
     .icon(Some("globe"))
@@ -4165,7 +4382,7 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
     .draw(out, state, assets);
     Row::new(
         Target::TvRemoteToggle,
-        Rect::new(640., 351.5 - s, 1120., 90.7),
+        Rect::settings_row(351.5 - s, 90.7),
         language.t("webTvRemote"),
     )
     .icon(Some("remote-control"))
@@ -4209,7 +4426,7 @@ fn web_access_settings(out: &mut Scene, state: &State, assets: &Assets, now: Off
         );
         Row::new(
             Target::WebAccessDevice(device.id.clone()),
-            Rect::new(640., 474.2 + index as f32 * 102.7 - s, 1120., 90.7),
+            Rect::settings_row(474.2 + index as f32 * 102.7 - s, 90.7),
             &device.name,
         )
         .icon(Some("circle-minus"))
@@ -4364,7 +4581,7 @@ fn device_icon(name: &str) -> &'static str {
         "hdmi"
     }
 }
-fn input_status_color(input: &Input) -> u32 {
+pub(crate) fn input_status_color(input: &Input) -> u32 {
     match (input.connected, input.signal) {
         (Some(true), Some(false)) => 0xf5b84b,
         (Some(true), _) => 0x60e6a0,
@@ -4491,6 +4708,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             let key = match target {
                 Target::AddWidget(widget) => widget.key(),
                 Target::NewShortcut => "newTile",
+                Target::NewSolar => "Solar",
                 _ => "invokeEndpoint",
             };
             actions.push((target.clone(), key, "grid"));
@@ -4503,7 +4721,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             actions.push((Target::ConfigureWidget(widget), "configure", "settings"));
         }
         actions.push((Target::MoveWidget(widget), "move", "left"));
-        if widget.kind() == HomeWidget::Weather {
+        if widget.is_weather() {
             actions.push((Target::WeatherSize, "widgetSize", "grid"));
         }
         actions.push((Target::RemoveWidget(widget), "removeWidget", "circle-minus"));
@@ -4517,9 +4735,9 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         || home_grid_cell_rect(position),
         |widget| configured_widget_rect(state, widget, state.preferences.widget_position(widget)),
     );
-    let scale = 1120. / 1920.;
+    let scale = SETTINGS_WIDTH / 1920.;
     let card = Rect::new(
-        640. + logical.x * scale,
+        SETTINGS_X + logical.x * scale,
         widget_preview_top(state) - state.scroll + logical.y * scale,
         logical.w * scale,
         logical.h * scale,
@@ -4595,15 +4813,9 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         {
             widget_label(state, *widget)
         } else if target == Target::WeatherSize {
-            format!(
-                "{} · {}",
-                language.t(key),
-                if state.preferences.weather_settings(widget.unwrap()).small {
-                    "1 × 1"
-                } else {
-                    "2 × 2"
-                }
-            )
+            let widget = widget.unwrap();
+            let small = state.preferences.weather_settings(widget).small;
+            format!("{} · {}", language.t(key), widget.weather_size_label(small))
         } else {
             language.t(key).to_owned()
         };
@@ -4680,7 +4892,7 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
         out.image(path, card, 16., false);
         out.border(card, 16., 1., c(0xffffff, 0.086));
     } else if let Some(app) = app.filter(|_| !shortcut) {
-        let favorite_color = app_face(out, assets, app, card, language, 19.2);
+        let favorite_color = app_face(out, assets, app, card, language, APP_CARD_RADIUS);
         if favorite {
             favorite_badge(out, assets, card, favorite_color);
         }
@@ -5044,6 +5256,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::ShortcutUrl => language.t("tileUrl"),
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
+            TextField::Solar(field) => language.t(field.label()),
             TextField::Market(_) => language.t("marketSymbol"),
             TextField::StockSearch => language.t("stockSearch"),
             TextField::MapperSearch => language.t("mapperSearch"),
@@ -5075,8 +5288,9 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
         WHITE,
         false,
     );
-    for (index, key) in KEYS.iter().enumerate() {
-        let label = match *key {
+    for index in 0..KEYS.len() {
+        let key = state.keyboard_key(index);
+        let label = match key {
             "Space" => language.t("space"),
             "Delete" => language.t("delete"),
             "Clear" => language.t("clear"),
@@ -5761,7 +5975,7 @@ mod tests {
                 assert_eq!(
                     rect.w,
                     match widget {
-                        HomeWidget::Greeting => 1160.,
+                        HomeWidget::Greeting | HomeWidget::WeatherForecast => 1160.,
                         HomeWidget::Weather => 568.,
                         _ => 272.,
                     }
@@ -5783,7 +5997,7 @@ mod tests {
             });
             let mut scene = Scene::new();
             widget_grid(&mut scene, &state, &assets, moving);
-            let dock_top = widget_preview_top(&state) + 860. * 1120. / 1920.;
+            let dock_top = widget_preview_top(&state) + 860. * SETTINGS_WIDTH / 1920.;
             assert!(
                 !scene
                     .draw

@@ -324,9 +324,12 @@ function showRemote() {
   );
   element('preview-toggle').title = strings.livePreview ?? strings.preview ?? '';
   for (const [id, label] of [
+    ['key-quick', state?.labels.quickSettings],
+    ['key-advanced', state?.labels.advancedSettings],
+    ['key-menu', strings.options],
+    ['key-switcher', state?.labels.appSwitcher],
     ['key-back', strings.back],
     ['key-home', strings.home],
-    ['key-menu', strings.options],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
     element(id).title = label ?? '';
@@ -344,8 +347,10 @@ function showRemote() {
   element('tv-remote-error').textContent = diagnostic ?? '';
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
-  for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
-    button.disabled = !state;
+  for (const button of element('remote').querySelectorAll('[data-key]'))
+    button.disabled = ['switcher', 'quick', 'advanced'].includes(button.dataset.key)
+      ? !whole
+      : !state;
   for (const [key, label] of Object.entries({
     up: strings.up,
     down: strings.down,
@@ -1028,23 +1033,18 @@ function homeScreenGuide() {
 
 let shortcutAsked = false;
 
-function switcherSection() {
+function switcherSection(field, label) {
   const { labels, choices, system } = state;
-  const row = choiceControl(
-    labels.remoteSwitcher,
-    'switcher',
-    choices.switcher,
-    system.switcher,
-    (value) => {
-      select.disabled = true;
-      runAction(`switcher_${value}`).finally(() => {
-        select.disabled = false;
-      });
-    },
-  );
+  const status = system[`${field}_notice`];
+  const row = choiceControl(labels[label], field, choices.switcher, system[field], (value) => {
+    select.disabled = true;
+    runAction(`${field}_${value}`).finally(() => {
+      select.disabled = false;
+    });
+  });
   const select = row.querySelector('select');
-  select.disabled = system.button_mapper?.busy === true || system.switcher_notice === 'pleaseWait';
-  const notice = labels[system.switcher_notice];
+  select.disabled = system.button_mapper?.busy === true || status === 'pleaseWait';
+  const notice = labels[status];
   if (!notice) return group(null, row);
   const warning = create('p', 'hint', notice);
   warning.setAttribute('role', 'status');
@@ -1169,7 +1169,11 @@ function buttonMapperSection() {
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
   if (panel.root && panel.shortcut) {
     rows.push(shortcutSection());
-    if (state.choices?.switcher) rows.push(switcherSection());
+    if (state.choices?.switcher) {
+      rows.push(switcherSection('switcher', 'remoteSwitcher'));
+      rows.push(switcherSection('quick', 'remoteQuick'));
+      rows.push(switcherSection('advanced', 'remoteAdvanced'));
+    }
   }
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
@@ -1363,6 +1367,15 @@ async function replayWhatsNew() {
     if (!dialog.open) return;
     if (!guide?.slides?.length) throw new Error(strings.offline);
     const { slides, version } = guide;
+    function replayNote() {
+      if (!guide.replayLines) return create('p', 'muted', guide.replayHint);
+      const note = create('p', 'muted');
+      guide.replayLines.forEach(({ before, label, after }, index) => {
+        if (index) note.append('\n');
+        note.append(before, create('strong', '', label), after);
+      });
+      return note;
+    }
     const actions = create('div', 'pairing-info-actions');
     const previous = create('button', 'pill-button', l.whatsNewPrevious);
     const next = create('button', 'pill-button strong');
@@ -1384,7 +1397,7 @@ async function replayWhatsNew() {
       if (page === 0) close.prepend(element('key-back').querySelector('svg').cloneNode(true));
       const parts = [create('h2', '', slide.title)];
       if (slide.body) parts.push(create('p', '', slide.body));
-      if (slide.note) parts.push(create('p', 'muted', slide.note));
+      if (slide.note) parts.push(last ? replayNote() : create('p', 'whats-new-path', slide.note));
       if (slide.credit) parts.push(create('p', 'whats-new-credit', slide.credit));
       if (slide.image) {
         const url = new URL(slide.image, location.href);
@@ -1427,7 +1440,7 @@ async function replayWhatsNew() {
     // an explicit Finish or loss of pairing still closes the dialog directly.
     const question = create('div', 'whats-new-slide');
     question.hidden = true;
-    const hint = create('p', 'muted', guide.replayHint);
+    const hint = replayNote();
     hint.id = 'whats-new-replay-hint';
     const choices = create('div', 'pairing-info-actions');
     const cancel = create('button', 'pill-button strong', l.cancel);
@@ -1565,7 +1578,7 @@ setInterval(() => {
         }
         // Replacing a focused native picker closes its menu mid-selection.
         if (
-          ['shortcut', 'switcher'].includes(document.activeElement?.name) ||
+          ['shortcut', 'switcher', 'quick', 'advanced'].includes(document.activeElement?.name) ||
           (!liveTab && document.activeElement?.tagName === 'SELECT')
         )
           return;
@@ -1594,6 +1607,10 @@ setInterval(() => {
           panel?.root &&
           (state.system.shortcut !== result.system.shortcut ||
             state.system.switcher !== result.system.switcher ||
+            state.system.quick !== result.system.quick ||
+            state.system.quick_notice !== result.system.quick_notice ||
+            state.system.advanced !== result.system.advanced ||
+            state.system.advanced_notice !== result.system.advanced_notice ||
             state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&
@@ -2433,7 +2450,13 @@ function widgetName(entry) {
   if (entry.lua) return entry.lua.name;
   const l = state.labels;
   const kind = widgetKind(entry.widget);
-  const name = { greeting: l.greeting, crypto: l.crypto, stocks: l.stocks }[kind] ?? l.weather;
+  const name =
+    {
+      greeting: l.greeting,
+      weather_forecast: l.weatherForecast,
+      crypto: l.crypto,
+      stocks: l.stocks,
+    }[kind] ?? l.weather;
   // The next available widget (e.g. Weather 2 in the Add picker) does not count yet.
   const more = state.widgets.some(
     (other) =>
@@ -2633,10 +2656,174 @@ function luaSkill(button) {
   return box;
 }
 
+let luaGradient = 0;
+
+function luaCurve(values, days) {
+  const svg = (tag, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+  const chart = create('div', 'lua-curve');
+  // The line stretches to fit. Markers live in the outer viewport so they stay circular.
+  const graph = svg('svg', { 'aria-hidden': true, fill: 'currentColor' });
+  const width = days ?? Math.max(1, values.length - 1);
+  const x = (i) => i + (days || values.length === 1 ? 0.5 : 0);
+  const y = values.map((v) => (Number.isFinite(v) ? 100 - 100 * v : null));
+  const plot = svg('svg', { viewBox: `0 0 ${width} 100`, preserveAspectRatio: 'none' });
+  const id = `lua-gradient-${++luaGradient}`;
+  const gradient = svg('linearGradient', { id, x2: 0, y2: 100, gradientUnits: 'userSpaceOnUse' });
+  gradient.append(
+    svg('stop', { offset: 0, 'stop-color': 'currentColor', 'stop-opacity': 0.48 }),
+    svg('stop', { offset: 1, 'stop-color': 'currentColor', 'stop-opacity': 0.03 }),
+  );
+  plot.append(gradient);
+  graph.append(plot);
+  chart.append(graph);
+
+  // Each contiguous run gets its own monotone Hermite spline. With unit spacing,
+  // the Bézier handles sit one third of the endpoint tangent away from each knot.
+  const last = y.findLastIndex(Number.isFinite);
+  for (let i = 0; i < y.length; i++) {
+    const start = i;
+    if (y[i] !== null) {
+      while (Number.isFinite(y[i + 1])) i++;
+    }
+    if (i > start) {
+      const tangent = (j) => {
+        if (j === start) return y[j + 1] - y[j];
+        if (j === i) return y[j] - y[j - 1];
+        const left = y[j] - y[j - 1];
+        const right = y[j + 1] - y[j];
+        return left * right > 0 ? (2 * left * right) / (left + right) : 0;
+      };
+      const handle = (j, offset) => `${x(j) + offset} ${y[j] + offset * tangent(j)}`;
+      let d = `M ${x(start)} ${y[start]}`;
+      for (let j = start; j < i; j++) {
+        d += ` C ${handle(j, 1 / 3)} ${handle(j + 1, -1 / 3)} ${x(j + 1)} ${y[j + 1]}`;
+      }
+      plot.append(
+        svg('path', { d: `${d} V 100 H ${x(start)} Z`, fill: `url(#${id})` }),
+        svg('path', {
+          d,
+          fill: 'none',
+          stroke: 'currentColor',
+          'vector-effect': 'non-scaling-stroke',
+        }),
+      );
+    }
+    if (i === last || i === start) {
+      const missing = y[i] === null;
+      graph.append(
+        svg('circle', {
+          cx: `${(x(i) / width) * 100}%`,
+          cy: `${y[i] ?? 100}%`,
+          r: missing ? 2 : 3,
+          class: missing ? 'lua-history-missing' : i === last ? 'lua-curve-end' : 'lua-curve-point',
+        }),
+      );
+    }
+  }
+  return chart;
+}
+
+function luaHistory({ title, current, unit, color, months, price, style }, tint) {
+  const { year, month, days } = months.at(-1);
+  // Day zero of the next month gives the last day of this 1-based month.
+  const end = new Date(Date.UTC(year, month, 0));
+  const count = end.getUTCDate();
+  const values = days.slice(0, count);
+  const readings = values.filter(Number.isFinite);
+  const peak = Math.max(0, ...readings);
+  const step = Math.max(10 ** Math.floor(Math.log10(peak)), 0.02);
+  const ceiling = peak === 0 ? 1 : Math.ceil(peak / step) * step;
+  const locale = strings.lang || 'en';
+  const total = readings.reduce((sum, value) => sum + value, 0);
+  const amount = total.toLocaleString(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const prefix = readings.length < values.length ? '≥ ' : '';
+  const summary = readings.length ? `${prefix}${amount}` : '—';
+
+  const history = create('div', 'lua-history');
+  const header = create('div', 'lua-history-header');
+  const totals = create('div', 'lua-history-total');
+  totals.append(create('strong', '', `${summary} ${unit}`));
+  if (price && readings.length) {
+    const value = (total * price.rate).toLocaleString(locale, {
+      style: 'currency',
+      currency: price.currency,
+    });
+    totals.append(create('span', '', `${prefix}${value}`));
+  }
+  header.append(create('span', '', title), totals);
+
+  const plot = create('div', 'lua-history-plot');
+  plot.setAttribute('role', 'img');
+  plot.setAttribute('aria-label', values.map((v, i) => `${i + 1}: ${v ?? '—'}`).join(', '));
+  const fractions = values.map((v) => (v === null ? null : v / ceiling));
+  const chart = style === 'curve' ? luaCurve(fractions, count) : create('div', 'lua-history-days');
+  tint(chart, color);
+  if (style !== 'curve') {
+    for (let i = 0; i < count; i++) {
+      const value = fractions[i];
+      const bar = create('span');
+      // Missing readings have dots, reported zeroes have ticks. Future slots stay empty.
+      if (value === null) bar.className = 'lua-history-missing';
+      else if (value === 0) bar.className = 'lua-history-zero';
+      else if (value > 0) {
+        bar.className = 'lua-history-bar';
+        bar.style.height = `${value * 100}%`;
+      }
+      chart.append(bar);
+    }
+  }
+  const scale = create('div', 'lua-history-scale');
+  for (const value of [ceiling, ceiling / 2, 0]) {
+    scale.append(create('span', '', value.toLocaleString(locale, { maximumFractionDigits: 2 })));
+  }
+  const dates = create('div', 'lua-history-dates');
+  dates.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+  for (let day = 1; day <= count; day++) {
+    if (day !== 1 && day !== count && (day % 5 !== 0 || count - day <= 2)) continue;
+    const tick = create('span', '', String(day));
+    tick.style.gridColumn = String(day);
+    dates.append(tick);
+  }
+  plot.append(chart, scale, dates);
+  const date = end.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const footer = create('div', 'lua-history-month');
+  const controls = create('div', 'lua-history-controls');
+  const prev = create('span', months.length > 1 ? '' : 'lua-history-dim', '‹');
+  const next = create('span', 'lua-history-dim', '›');
+  prev.setAttribute('aria-hidden', 'true');
+  next.setAttribute('aria-hidden', 'true');
+  controls.append(prev, create('span', '', date), next);
+  const power = create('strong', '', current);
+  if (current !== '–' && state?.labels?.historyNow)
+    power.append(create('small', '', state.labels.historyNow));
+  footer.append(power, controls);
+  history.append(header, plot, footer);
+  return history;
+}
+
 function luaPreview(result) {
   const tint = (element, color) => {
     if (color?.startsWith('#')) element.style.color = color;
     else if (color) element.className += ` lua-${color}`;
+  };
+  const weather = {
+    sun: '☀️',
+    moon: '🌙',
+    'partly-cloudy': '⛅',
+    'partly-cloudy-night': '☁️',
+    cloud: '☁️',
+    rain: '🌧️',
+    drizzle: '🌦️',
+    snow: '🌨️',
+    storm: '⛈️',
+    fog: '🌫️',
   };
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
@@ -2668,10 +2855,39 @@ function luaPreview(result) {
       if (action) line.append(create('code', 'lua-item-badge', action));
       parent.append(line);
     } else if (row.row) {
-      const line = create('div', 'lua-line');
+      const line = create('div', row.row.equal ? 'lua-columns' : 'lua-line');
+      const { left, right, gap } = row.row;
+      if (left) line.style.paddingInlineStart = `${left}px`;
+      if (right) line.style.paddingInlineEnd = `${right}px`;
+      if (gap != null) line.style.gap = `${gap}px`;
       for (const item of row.row.items) {
+        if (item.band) {
+          const band = create('span', item.band.highlight ? 'lua-band lua-highlight' : 'lua-band');
+          tint(band, item.color);
+          const { upper, lower, point } = item.band;
+          const top = create('span', 'lua-upper');
+          const bottom = create('span', 'lua-lower');
+          top.style.height = `${upper * 100}%`;
+          bottom.style.height = `${lower * 100}%`;
+          band.append(top, bottom);
+          if (point !== null) {
+            const dot = create('span', 'lua-dot');
+            dot.style.bottom = `${point * 100}%`;
+            band.append(dot);
+          }
+          line.append(band);
+          continue;
+        }
         const label = item.kind === 'spacer' ? '' : item.value;
-        const value = create('span', `lua-item-${item.kind}`, label);
+        const value = create(
+          'span',
+          `lua-item-${item.kind}`,
+          item.kind === 'weather' ? weather[label] : label,
+        );
+        if (item.kind === 'weather') {
+          value.setAttribute('role', 'img');
+          value.setAttribute('aria-label', label);
+        }
         tint(value, item.color);
         value.style.fontSize = `${Math.min(40, item.size)}px`;
         value.style.fontWeight = String(item.weight);
@@ -2679,6 +2895,15 @@ function luaPreview(result) {
         line.append(value);
       }
       parent.append(line);
+    } else if (row.history) {
+      parent.append(luaHistory(row.history, tint));
+    } else if (row.curve) {
+      const values = row.curve.slice(0, 32);
+      const chart = luaCurve(values);
+      tint(chart, row.color);
+      chart.setAttribute('role', 'img');
+      chart.setAttribute('aria-label', values.join(', '));
+      parent.append(chart);
     } else if (row.bars || row.sparkline) {
       const bars = create('div', 'lua-bars');
       tint(bars, row.color);
@@ -2819,7 +3044,7 @@ function luaEditor() {
   };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, code, copy = false) => {
+    const open = async (revision, code, copy = null) => {
       const examples = await call('api/lua', { action: 'examples' });
       const saved = revision ? await call('api/lua', { action: 'read', revision }) : null;
       const source = saved?.source ?? {
@@ -2829,7 +3054,8 @@ function luaEditor() {
         lan: false,
       };
       if (!state) return;
-      luaDraft = { revision, examples, source, sample: '', copy, manifest: saved?.manifest };
+      const sample = copy === 'weather_forecast' ? JSON.stringify(examples.timelineSample) : '';
+      luaDraft = { revision, examples, source, sample, copy, manifest: saved?.manifest };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
@@ -2843,7 +3069,8 @@ function luaEditor() {
           entry.present ||
           entry.weather ||
           entry.market ||
-          entry.widget === 'greeting'),
+          entry.widget === 'greeting' ||
+          entry.widget === 'weather_forecast'),
     );
     const addPicker = (entries, label, customize) => {
       if (!entries.length) return;
@@ -2859,7 +3086,7 @@ function luaEditor() {
         try {
           const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
           const { code } = await call('api/lua', { action: 'export', ...target });
-          if (customize) await open(null, code, true);
+          if (customize) await open(null, code, entry.widget);
           else downloadLua(widgetName(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
@@ -2884,6 +3111,8 @@ function luaEditor() {
   }
   const draft = luaDraft;
   const { source, examples, revision } = draft;
+  const isSolar = () => draft.manifest?.provider === 'solarman';
+  const externalFields = [];
   const field = (label, owner, key, rows, onInput) => {
     const wrap = create('label', 'lua-field', label);
     const input = create(rows ? 'textarea' : 'input', 'text-field');
@@ -2897,10 +3126,12 @@ function luaEditor() {
       onInput?.();
     });
     wrap.append(input);
+    if (key !== 'code' && key !== 'settings') externalFields.push(wrap);
     box.append(wrap);
     return input;
   };
-  box.append(create('p', 'hint', l.luaHint));
+  const hint = create('p', 'hint', l.luaHint);
+  box.append(hint);
   const templates = create('div', 'tile-actions');
   const replaceCode = (code, sample = draft.sample) => {
     source.code = code;
@@ -2963,6 +3194,7 @@ function luaEditor() {
       ['lights', 'lights.lua', JSON.stringify(examples.lightsSample)],
       ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
       ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
+      ['solarHistory', 'solar-history.lua', ''],
     ]) {
       if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
     }
@@ -3007,7 +3239,8 @@ function luaEditor() {
       if (error instanceof PairingNeeded) startPairing(error.message);
     }
   };
-  codeInput.addEventListener('change', inspect);
+  let inspection;
+  codeInput.addEventListener('change', () => (inspection = inspect()));
   const url = field('JSON · GET', source, 'url', 0, () => {
     if (!source.url.trim()) {
       source.url = '';
@@ -3038,7 +3271,13 @@ function luaEditor() {
   const inventory = option('inventory');
   const syncEndpoint = () => {
     const provider = draft.manifest?.provider;
-    mirror.row.hidden = provider !== 'weather' && !source.mirror;
+    const solar = isSolar();
+    const path = [l.settings, l.widgets, 'Solar', l.configure, l.solarConnect];
+    hint.textContent = solar
+      ? l.luaSolarHint.replace('{path}', path.join(strings.lang === 'he' ? ' ← ' : ' → '))
+      : l.luaHint;
+    for (const row of externalFields) row.hidden = solar;
+    mirror.row.hidden = solar || (provider !== 'weather' && !source.mirror);
     inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
     if (!inventory.row.hidden) inventory.caption.textContent = `${l[provider]} · inventory`;
     url.disabled = !!source.inventory;
@@ -3049,9 +3288,6 @@ function luaEditor() {
     inventory.input.checked = !!source.inventory;
     inventory.input.disabled = !!source.url || source.lan;
   };
-  showSettings();
-  if (!draft.manifest && /sizes|settings|provider/.test(source.code)) void inspect();
-
   const maps = [
     ['ctx.feeds · JSON · GET', 'feeds', '{"calendar":{"url":"https://…","refresh":300}}'],
     ['ui.image · JSON · GET', 'images', '{"poster":{"url":"https://…","refresh":3600}}'],
@@ -3062,14 +3298,28 @@ function luaEditor() {
     ],
   ];
   const refreshHint = 'ctx.feeds / ui.image · refresh: 60–86400 s';
-  box.append(create('small', 'hint', refreshHint));
+  const refresh = create('small', 'hint', refreshHint);
+  box.append(refresh);
+  externalFields.push(lan.row, refresh);
   for (const [label, key, placeholder] of maps) {
     draft[key] ??= source[key] ? JSON.stringify(source[key], null, 2) : '';
     field(label, draft, key, key === 'actions' ? 4 : 2).placeholder = placeholder;
   }
   const sample = field(l.luaSample, draft, 'sample', 3);
   sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
-  const configuredSource = () => {
+  showSettings();
+  if (!draft.manifest && /sizes|settings|provider/.test(source.code)) inspection = inspect();
+
+  const configuredSource = async () => {
+    // A click can blur the code field and start provider inspection immediately before submit.
+    const code = source.code;
+    if (inspection) await inspection;
+    if (luaDraft !== draft || source.code !== code) return;
+    if (isSolar()) {
+      // Never forward bindings left in the draft by another template.
+      const { settings, size } = source;
+      return { code, settings, ...(size && { size }), url: '', lan: false };
+    }
     const configured = { ...source };
     if (source.mirror && !/^https:\/\/[^?#\s]+$/i.test(source.url))
       throw new Error(l.luaMirrorHint);
@@ -3114,11 +3364,12 @@ function luaEditor() {
   actions.append(
     button(strings.preview, async () => {
       try {
-        const configured = configuredSource();
+        const configured = await configuredSource();
+        if (!configured) return;
         const reply = await call('api/lua', {
           action: 'preview',
           source: configured,
-          sample: draft.sample,
+          sample: isSolar() ? '' : draft.sample,
         });
         if (luaDraft !== draft || source.code !== configured.code) return;
         draft.manifest = reply.manifest;
@@ -3153,12 +3404,10 @@ function luaEditor() {
   actions.append(
     button(
       l.save,
-      () =>
-        update({
-          action: 'save',
-          source: configuredSource(),
-          previous: revision,
-        }),
+      async () => {
+        const configured = await configuredSource();
+        if (configured) await update({ action: 'save', source: configured, previous: revision });
+      },
       'strong',
     ),
   );
@@ -3166,7 +3415,22 @@ function luaEditor() {
   return box;
 }
 
-// Below the grid: every crypto and stocks widget, and weather widgets after the first.
+// Below the grid: the forecast shares Weather's city, temperature unit and icons.
+function forecastSize() {
+  const entry = state.widgets.find((item) => item.widget === 'weather_forecast');
+  if (!entry) return [];
+  const label = `${state.labels.weatherForecast} · ${state.labels.widgetSize}`;
+  return [
+    choiceControl(
+      label,
+      'weather_forecast_small',
+      state.choices.weather_forecast_small,
+      entry.width === 2,
+      (small) => changeWidgets({ action: 'weather_forecast', small }),
+    ),
+  ];
+}
+
 function widgetCards() {
   return state.widgets
     .filter((entry) => (entry.weather && entry.number > 1) || entry.market)
@@ -3388,12 +3652,7 @@ function sections() {
   return {
     general: () => [
       group(l.clock, choiceRow('hour_24', l.clockFormat), choiceRow('show_seconds', l.timeFormat)),
-      group(
-        null,
-        choiceRow('language', l.language),
-        toggleRow('reduced_motion', l.reducedMotion),
-        toggleRow('ui_sounds', l.uiSounds),
-      ),
+      group(null, choiceRow('language', l.language), toggleRow('ui_sounds', l.uiSounds)),
       group(
         l.appDrawer,
         choiceRow('app_drawer_style', l.drawerStyle),
@@ -3401,6 +3660,12 @@ function sections() {
         toggleRow('show_drawer_app_names', l.showAppNames),
         toggleRow('smooth_drawer_fade', l.smoothDrawerFade),
       ),
+      group(
+        l.appSwitcher,
+        choiceRow('switcher_style', l.switcherAnimation),
+        toggleRow('switcher_clock', l.switcherClock),
+      ),
+      group(null, toggleRow('reduced_motion', l.reducedMotion)),
     ],
     controlCenter: controlCenterSection,
     apps: appsSection,
@@ -3424,6 +3689,7 @@ function sections() {
         choiceRow('temperature_unit', l.temperature),
         choiceRow('weather_style', l.weatherStyle),
         choiceRow('weather_small', l.widgetSize),
+        ...forecastSize(),
         toggleRow('weather_show_location', l.weatherShowLocation),
         toggleRow('weather_show_icon', l.weatherShowIcon),
         ...(state.settings.weather_show_icon
@@ -3559,6 +3825,8 @@ function changeMany(values) {
         'hour_24',
         'show_whats_new',
         'update_notifications',
+        'switcher_style',
+        'switcher_clock',
       ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);
