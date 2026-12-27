@@ -914,7 +914,10 @@ closes one layer at a time. When returning to the shelf, the same app stays focu
 
 From the first input, press **Up** to focus **Advanced**, then **OK** to open it. Clicking
 **Advanced** or moving down from **Screen off** opens it directly. Key repeats stop at Picture.
-Only **Information → Open LG Settings** launches LG’s app.
+**Information → Open LG Settings** launches LG’s app without parameters.
+**Network → Open LG Network Settings** requests `com.palm.app.settings` with
+`params.target` set to `network`. LG handles network selection and credentials.
+Only recent app launches show “Opening”. Failed actions still show an error.
 
 `src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
 Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
@@ -945,7 +948,7 @@ loads. Rapid category changes coalesce behind one pending job. Partial results a
 only on reads with valid per-key values and descriptions. The TV’s range, step, active options
 and wire type constrain each write. Game Optimizer uses its own picture keys. Two-point gains
 and offsets are enabled only when the TV reports that method. Mode changes refresh the page.
-Network shows connection details and Wake on LAN, not a password editor or Wi-Fi setup flow.
+Network keeps the LG shortcut available even when connection details or Wake on LAN are unavailable.
 Network and device details stay in the native session and are not added to the companion API.
 
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.

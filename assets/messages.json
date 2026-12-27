@@ -10603,6 +10603,28 @@
     "tr": "Bilgi",
     "he": "מידע"
   },
+  "advOpenNetwork": {
+    "en": "Open LG Network Settings",
+    "de": "LG-Netzwerkeinstellungen öffnen",
+    "es": "Abrir ajustes de red de LG",
+    "zh": "打开 LG 网络设置",
+    "zh-tw": "開啟 LG 網路設定",
+    "pt": "Abrir ajustes de rede da LG",
+    "it": "Apri impostazioni di rete LG",
+    "ru": "Открыть настройки сети LG",
+    "uk": "Відкрити налаштування мережі LG",
+    "pl": "Otwórz ustawienia sieci LG",
+    "fr": "Ouvrir les paramètres réseau LG",
+    "vi": "Mở cài đặt mạng LG",
+    "nl": "LG-netwerkinstellingen openen",
+    "sv": "Öppna LG:s nätverksinställningar",
+    "cs": "Otevřít nastavení sítě LG",
+    "ca": "Obre la configuració de xarxa d’LG",
+    "hu": "LG hálózati beállítások megnyitása",
+    "bg": "Отваряне на мрежовите настройки на LG",
+    "tr": "LG ağ ayarlarını aç",
+    "he": "פתיחת הגדרות הרשת של LG"
+  },
   "advOpenLg": {
     "en": "Open LG Settings",
     "de": "LG-Einstellungen öffnen",

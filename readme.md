@@ -423,6 +423,8 @@ If you navigate there from the App Switcher, **Back** retraces your steps.
   **Up** to remove it from history or **Back** to close the switcher.
 - **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).
   From **Screen off**, press **Down** to open [Advanced](docs/integrated-switcher.md#advanced-settings).
+  To change Wi-Fi or Ethernet settings, choose **Network → Open LG Network Settings**.
+  If LG opens the main settings page, select **Network** there.
 - **Customize the switcher:** In **Settings → General → App Switcher**, choose an animation
   or turn on **Show time and date**.
 
