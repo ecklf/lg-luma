@@ -1,4 +1,4 @@
-//! One bounded LS2 round trip on the platform worker's own GLib context.
+//! Bounded LS2 calls on each worker thread's reused GLib context and handle.
 //! The hub sees the installed native executable. LSCallFromApplication (the
 //! luna-send-pub -a path) instead requires an impersonation privilege we lack.
 //! `subscribe_as_app` is the one exception: as root, it holds a subscription
@@ -7,7 +7,9 @@ use crate::app_subscription::{self, AppSubscription};
 use libc::{c_char, c_int, c_ulong, c_void};
 use serde_json::Value;
 use std::{
+    cell::RefCell,
     ffi::{CStr, CString},
+    io::{self, Write},
     panic::{AssertUnwindSafe, catch_unwind},
     process::Command,
     ptr,
@@ -57,6 +59,9 @@ unsafe extern "C" {
     ) -> bool;
     fn LSCallCancel(handle: *mut c_void, token: c_ulong, error: *mut Error) -> bool;
     fn LSMessageGetPayload(message: *mut c_void) -> *const c_char;
+    fn LSMessageGetResponseToken(message: *mut c_void) -> c_ulong;
+    fn LSMessageIsHubErrorMessage(message: *mut c_void) -> bool;
+    fn LSMessageGetMethod(message: *mut c_void) -> *const c_char;
 }
 
 #[link(name = "glib-2.0")]
@@ -101,7 +106,28 @@ impl Drop for Error {
 
 #[derive(Default)]
 struct Reply {
-    result: Option<Result<Value, String>>,
+    token: c_ulong,
+    result: Option<Result<(Value, bool), String>>,
+}
+
+/// Ordinary service replies (including application-level `returnValue: false`) and deterministic
+/// hub refusals leave the client's hub connection healthy. Discard the connection only on hub
+/// transport/service-down errors or request/timeout failures so normal fallback paths do not
+/// recreate per-call connections.
+fn reusable_reply(hub_error: bool, method: Option<&str>) -> bool {
+    if !hub_error {
+        return true;
+    }
+    matches!(
+        method,
+        Some(
+            "UnknownMethod"
+                | "PermissionDenied"
+                | "ServiceNotExist"
+                | "BadMessage"
+                | "UnAuthorised"
+        )
+    )
 }
 
 extern "C" fn receive(_handle: *mut c_void, message: *mut c_void, userdata: *mut c_void) -> bool {
@@ -109,11 +135,29 @@ extern "C" fn receive(_handle: *mut c_void, message: *mut c_void, userdata: *mut
         return true;
     }
     // SAFETY: LS2 invokes this only while this connection's context is iterated
-    // on the worker. The heap slot outlives cancellation/unregistration.
+    // on the worker. `userdata` is the raw pointer owned by `Connection` and
+    // stays valid until `Drop` reclaims it after `LSUnregister` succeeds.
     unsafe {
-        let reply = &mut *userdata.cast::<Reply>();
+        let reply = userdata.cast::<Reply>();
+        // The connection is reused, so a late reply to an earlier call must not answer this one.
+        let expected = ptr::addr_of!((*reply).token).read();
+        if expected == 0 || LSMessageGetResponseToken(message) != expected {
+            return true;
+        }
+        let hub_error = LSMessageIsHubErrorMessage(message);
+        let method = if hub_error {
+            let method = LSMessageGetMethod(message);
+            if method.is_null() {
+                None
+            } else {
+                Some(CStr::from_ptr(method).to_string_lossy())
+            }
+        } else {
+            None
+        };
+        let reusable = reusable_reply(hub_error, method.as_deref());
         let payload = LSMessageGetPayload(message);
-        reply.result = Some(if payload.is_null() {
+        let outcome = if payload.is_null() {
             Err("Luna reply has no payload".into())
         } else {
             let size = libc::strnlen(payload, MAX_REPLY + 1);
@@ -121,9 +165,12 @@ extern "C" fn receive(_handle: *mut c_void, message: *mut c_void, userdata: *mut
                 Err("TV response is too large".into())
             } else {
                 let bytes = std::slice::from_raw_parts(payload.cast::<u8>(), size);
-                serde_json::from_slice(bytes).map_err(|error| format!("Invalid Luna JSON: {error}"))
+                serde_json::from_slice(bytes)
+                    .map(|value| (value, reusable))
+                    .map_err(|error| format!("Invalid Luna JSON: {error}"))
             }
-        });
+        };
+        let _ = ptr::replace(ptr::addr_of_mut!((*reply).result), Some(outcome));
     }
     true
 }
@@ -131,7 +178,7 @@ extern "C" fn receive(_handle: *mut c_void, message: *mut c_void, userdata: *mut
 struct Connection {
     handle: *mut c_void,
     context: *mut c_void,
-    reply: Option<Box<Reply>>,
+    reply: *mut Reply,
 }
 
 impl Connection {
@@ -147,7 +194,7 @@ impl Connection {
             handle: ptr::null_mut(),
             // SAFETY: GLib returns a new context owned by this connection.
             context: unsafe { g_main_context_new() },
-            reply: None,
+            reply: Box::into_raw(Box::default()),
         };
         if connection.context.is_null() {
             return Err("Could not allocate a Luna event context".into());
@@ -166,15 +213,25 @@ impl Connection {
         Ok(connection)
     }
 
-    fn request(&mut self, uri: &str, payload: &Value, timeout: Duration) -> Result<Value, String> {
+    fn request(
+        &mut self,
+        uri: &str,
+        payload: &Value,
+        timeout: Duration,
+    ) -> Result<(Value, bool), String> {
         let uri = CString::new(uri).map_err(|_| "Invalid Luna URI")?;
         let payload = CString::new(payload.to_string()).map_err(|_| "Invalid Luna payload")?;
         let mut error = Error::new();
-        let mut reply = Box::<Reply>::default();
-        let userdata = ptr::from_mut(reply.as_mut()).cast();
-        self.reply = Some(reply);
+        // SAFETY: only this thread accesses `self.reply`, and no LS2 callback runs
+        // until `g_main_context_iteration` below. Using raw pointers throughout
+        // preserves `userdata`'s provenance instead of aliasing through a `Box`.
+        unsafe {
+            ptr::addr_of_mut!((*self.reply).token).write(0);
+            let _ = ptr::replace(ptr::addr_of_mut!((*self.reply).result), None);
+        }
+        let userdata = self.reply.cast::<c_void>();
         let mut token = 0;
-        // SAFETY: strings and the stable reply allocation outlive this request.
+        // SAFETY: the strings outlive this request, and the reply slot outlives the handle.
         if !unsafe {
             LSCallOneReply(
                 self.handle,
@@ -188,12 +245,18 @@ impl Connection {
         } {
             return Err(error.describe("call submission"));
         }
+        // Replies arrive only while this thread iterates the context below.
+        // SAFETY: same single-threaded raw-pointer access as above.
+        unsafe { ptr::addr_of_mut!((*self.reply).token).write(token) };
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
             // SAFETY: only this worker drives this private context. Iteration is
             // nonblocking, so a missing service cannot hold the UI or this loop.
             unsafe { g_main_context_iteration(self.context, 0) };
-            if let Some(result) = self.reply.as_mut().and_then(|reply| reply.result.take()) {
+            // SAFETY: `g_main_context_iteration` has returned, so no callback is active.
+            if let Some(result) =
+                unsafe { ptr::replace(ptr::addr_of_mut!((*self.reply).result), None) }
+            {
                 return result;
             }
             thread::sleep(Duration::from_millis(2));
@@ -202,7 +265,11 @@ impl Connection {
         // SAFETY: handle/token belong to this live request. Even a refused cancel
         // leaves its callback allocation alive until unregistering on drop.
         if !unsafe { LSCallCancel(self.handle, token, &mut cancel_error) } {
-            eprintln!("{}", cancel_error.describe("timeout cancellation"));
+            let _ = writeln!(
+                io::stderr(),
+                "{}",
+                cancel_error.describe("timeout cancellation")
+            );
         }
         Err("The TV service timed out".into())
     }
@@ -214,16 +281,27 @@ impl Drop for Connection {
             let mut error = Error::new();
             // SAFETY: unregister before freeing the context or callback storage.
             if !unsafe { LSUnregister(self.handle, &mut error) } {
-                eprintln!("{}", error.describe("unregistration"));
                 // A refused unregister can retain the callback. Preserve its
-                // context and heap slot rather than leave dangling pointers.
-                std::mem::forget(self.reply.take());
+                // context and heap slot before logging so a stderr error cannot
+                // free them or abort thread-local teardown.
+                self.handle = ptr::null_mut();
+                self.context = ptr::null_mut();
+                self.reply = ptr::null_mut();
+                let _ = writeln!(io::stderr(), "{}", error.describe("unregistration"));
                 return;
             }
+            self.handle = ptr::null_mut();
         }
         if !self.context.is_null() {
             // SAFETY: no live LS2 connection can now dispatch on this context.
             unsafe { g_main_context_unref(self.context) };
+            self.context = ptr::null_mut();
+        }
+        if !self.reply.is_null() {
+            // SAFETY: allocated with `Box::into_raw` in `open_named`; no live
+            // LS2 handle can dispatch to it after `LSUnregister` succeeds.
+            unsafe { drop(Box::from_raw(self.reply)) };
+            self.reply = ptr::null_mut();
         }
     }
 }
@@ -232,8 +310,24 @@ pub fn call(uri: &str, payload: &Value) -> Result<Value, String> {
     call_with_timeout(uri, payload, Duration::from_millis(6500))
 }
 
+thread_local! {
+    static IDLE: RefCell<Option<Connection>> = const { RefCell::new(None) };
+}
+
+/// Reuses this thread's connection. LG's Node service library holds a caller's socket until its
+/// garbage collector runs, so a connection per call grows Homebrew Channel's descriptors without
+/// a practical bound. Transport, timeout and hub service-down failures discard the connection so
+/// the next call opens a fresh one without replaying the failed call.
 pub fn call_with_timeout(uri: &str, payload: &Value, timeout: Duration) -> Result<Value, String> {
-    Connection::open()?.request(uri, payload, timeout)
+    let mut connection = match IDLE.take() {
+        Some(connection) => connection,
+        None => Connection::open()?,
+    };
+    let (response, reusable) = connection.request(uri, payload, timeout)?;
+    if reusable {
+        IDLE.set(Some(connection));
+    }
+    Ok(response)
 }
 
 type Sink = Box<dyn FnMut(Value) + Send>;

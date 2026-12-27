@@ -7,7 +7,11 @@ use crate::{
 };
 use magic_mapper_runtime::editor::{Reply as MapperReply, Request as MapperRequest};
 use serde_json::{Value, json};
-use std::{collections::HashSet, sync::mpsc, thread};
+use std::{
+    collections::HashSet,
+    sync::{Mutex, mpsc},
+    thread,
+};
 
 #[path = "platform-install.rs"]
 mod installation;
@@ -986,24 +990,93 @@ pub fn capture_display() -> Result<Vec<u8>, String> {
     let reply = if luma_tv_helper::system::System::uid(&luma_tv_helper::system::Tv) == 0 {
         luma_tv_helper::capture::display(&luma_tv_helper::system::Tv)?
     } else {
-        let command = helper_command("capture-display", &[])?;
-        // Do not use call(): its generic error logger could print captured pixel data.
-        let envelope = raw_call(
-            "luna://org.webosbrew.hbchannel.service/exec",
-            &json!({"command": command}),
-        )?;
-        command_reply(&envelope).map_err(|_| {
-            format!(
-                "Display capture helper failed: {}",
-                output_excerpt(
-                    envelope["stderrString"]
-                        .as_str()
-                        .unwrap_or("No helper diagnostic")
-                )
-            )
-        })?
+        capture_display_via_helper()?
     };
     display_jpeg(&reply)
+}
+
+fn capture_display_helper_once() -> Result<Value, String> {
+    let command = helper_command("capture-display", &[])?;
+    // Do not use call(): its generic error logger could print captured pixel data.
+    let envelope = raw_call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        &json!({"command": command}),
+    )?;
+    command_reply(&envelope).map_err(|_| {
+        format!(
+            "Display capture helper failed: {}",
+            output_excerpt(
+                envelope["stderrString"]
+                    .as_str()
+                    .unwrap_or("No helper diagnostic")
+            )
+        )
+    })
+}
+
+type CaptureJob = (
+    Box<dyn FnOnce() -> Result<Value, String> + Send>,
+    mpsc::SyncSender<Result<Value, String>>,
+);
+
+struct CaptureWorker {
+    generation: u64,
+    sender: mpsc::Sender<CaptureJob>,
+}
+
+/// Run helper-backed display captures on one persistent worker so per-request
+/// web threads reuse its thread-local Luna connection instead of opening a new
+/// connection for every preview frame.
+fn capture_display_via_helper() -> Result<Value, String> {
+    static WORKER: Mutex<(u64, Option<CaptureWorker>)> = Mutex::new((0, None));
+    run_on_persistent_worker(&WORKER, capture_display_helper_once)
+}
+
+fn run_on_persistent_worker(
+    worker: &Mutex<(u64, Option<CaptureWorker>)>,
+    task: impl FnOnce() -> Result<Value, String> + Send + 'static,
+) -> Result<Value, String> {
+    let (generation, sender) = {
+        let mut state = worker.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = state.1.as_ref() {
+            (existing.generation, existing.sender.clone())
+        } else {
+            let (tx, rx) = mpsc::channel::<CaptureJob>();
+            thread::Builder::new()
+                .name("luma-display-capture".into())
+                .spawn(move || {
+                    while let Ok((job, reply)) = rx.recv() {
+                        let _ = reply.send(job());
+                    }
+                })
+                .map_err(|error| format!("Display capture worker failed to start: {error}"))?;
+            state.0 = state.0.wrapping_add(1);
+            let generation = state.0;
+            state.1 = Some(CaptureWorker {
+                generation,
+                sender: tx.clone(),
+            });
+            (generation, tx)
+        }
+    };
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    if sender.send((Box::new(task), reply_tx)).is_err() {
+        let mut state = worker.lock().unwrap_or_else(|e| e.into_inner());
+        if state.1.as_ref().is_some_and(|w| w.generation == generation) {
+            state.1 = None;
+        }
+        return Err("Display capture worker stopped".to_owned());
+    }
+    match reply_rx.recv() {
+        Ok(result) => result,
+        Err(_) => {
+            let mut state = worker.lock().unwrap_or_else(|e| e.into_inner());
+            if state.1.as_ref().is_some_and(|w| w.generation == generation) {
+                state.1 = None;
+            }
+            Err("Display capture worker stopped".to_owned())
+        }
+    }
 }
 
 fn display_jpeg(reply: &Value) -> Result<Vec<u8>, String> {
@@ -2227,5 +2300,42 @@ mod tv_clock_tests {
                 result: Ok(ref list)
             } if list.len() == 1
         ));
+    }
+
+    #[test]
+    fn persistent_capture_worker_reuses_one_thread_across_callers_and_recovers() {
+        let worker: Mutex<(u64, Option<CaptureWorker>)> = Mutex::new((0, None));
+        let first = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    run_on_persistent_worker(&worker, || {
+                        Ok(json!(format!("{:?}", thread::current().id())))
+                    })
+                })
+                .join()
+                .unwrap()
+                .unwrap()
+        });
+        let second = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    run_on_persistent_worker(&worker, || {
+                        Ok(json!(format!("{:?}", thread::current().id())))
+                    })
+                })
+                .join()
+                .unwrap()
+                .unwrap()
+        });
+        assert_eq!(first, second);
+
+        // If the worker stops unexpectedly, the caller gets an error and the next call respawns it.
+        let panic_err = run_on_persistent_worker(&worker, || panic!("simulated worker exit"));
+        assert!(panic_err.is_err());
+        let recovered = run_on_persistent_worker(&worker, || {
+            Ok(json!(format!("{:?}", thread::current().id())))
+        })
+        .unwrap();
+        assert_ne!(recovered, first);
     }
 }
