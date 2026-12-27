@@ -15,6 +15,7 @@ const requests = [];
 const places = {
   ca: { name: 'Viena', region: 'Viena', country: 'Àustria' },
   hu: { name: 'Bécs', region: 'Bécs', country: 'Ausztria' },
+  el: { name: 'Βιέννη', region: 'Βιέννη', country: 'Αυστρία' },
   bg: { name: 'Виена', region: 'Виена', country: 'Австрия' },
   uk: { name: 'Відень', region: 'Відень', country: 'Австрія' },
   en: { name: 'Vienna', region: 'Vienna', country: 'Austria' },
@@ -146,7 +147,7 @@ try {
 
   const chinese = await scenario(
     'zh-home',
-    `${picker},${Array(17).fill('down').join(',')},enter,home`,
+    `${picker},${Array(18).fill('down').join(',')},enter,home`,
   );
   assert.equal(chinese.preferences.language, 'zh');
   contains(chinese, 'setWeatherLocation', 'zh');
@@ -165,7 +166,7 @@ try {
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
   const changed = await scenario(
     'de-weather',
-    `${picker},${Array(17).fill('up').join(',')},enter,home,await-weather`,
+    `${picker},${Array(18).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
   assert.equal(changed.preferences.weather_location.name, '维也纳');
@@ -311,16 +312,16 @@ try {
   const turkishFocused = await scenario('tr-picker', turkishPicker);
   assert.deepEqual(turkishFocused.focus, { Choice: 12 });
   assert.ok(turkishFocused.ui_text.includes('Türkçe'));
-  const ukrainianPicker = `${turkishPicker},down,down,down,down`;
+  const ukrainianPicker = `${turkishPicker},down,down,down,down,down`;
   const ukrainianFocused = await scenario('uk-picker', ukrainianPicker);
-  assert.deepEqual(ukrainianFocused.focus, { Choice: 16 });
+  assert.deepEqual(ukrainianFocused.focus, { Choice: 17 });
   assert.ok(ukrainianFocused.ui_text.includes('Українська'));
   const hebrewPicker = `${ukrainianPicker},down`;
   const hebrewFocused = await scenario('he-picker', hebrewPicker);
-  assert.deepEqual(hebrewFocused.focus, { Choice: 17 });
+  assert.deepEqual(hebrewFocused.focus, { Choice: 18 });
   assert.ok(hebrewFocused.ui_text.includes('עברית'));
   const chineseFocused = await scenario('zh-picker-last', `${hebrewPicker},down`);
-  assert.deepEqual(chineseFocused.focus, { Choice: 18 });
+  assert.deepEqual(chineseFocused.focus, { Choice: 19 });
   assert.ok(chineseFocused.scroll > 0, 'Simplified Chinese must scroll fully into view');
   assert.ok(chineseFocused.ui_text.includes('简体中文'));
   const vietnamese = await scenario('vi-home', `${vietnamesePicker},enter,home`);
@@ -398,9 +399,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const traditionalPicker = `${picker},${Array(17).fill('down').join(',')}`;
+  const traditionalPicker = `${picker},${Array(18).fill('down').join(',')}`;
   const traditionalFocused = await scenario('zh-tw-picker', traditionalPicker);
-  assert.deepEqual(traditionalFocused.focus, { Choice: 19 });
+  assert.deepEqual(traditionalFocused.focus, { Choice: 20 });
   assert.ok(traditionalFocused.scroll > 0);
   assert.ok(traditionalFocused.ui_text.includes('繁體中文'));
   const traditional = await scenario('zh-tw-home', `${traditionalPicker},enter,home`);
@@ -507,9 +508,53 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const bulgarianPicker = `${picker},${Array(12).fill('down').join(',')}`;
+  const greekPicker = `${picker},${Array(12).fill('down').join(',')}`;
+  const greekFocused = await scenario('el-picker', greekPicker);
+  assert.deepEqual(greekFocused.focus, { Choice: 14 });
+  assert.ok(greekFocused.scroll > 0, 'Greek must scroll fully into view');
+  assert.ok(greekFocused.ui_text.includes('Ελληνικά'));
+  const greek = await scenario('el-home', `${greekPicker},enter,home`);
+  assert.equal(greek.preferences.language, 'el');
+  contains(greek, 'setWeatherLocation', 'el');
+  assert.ok(greek.ui_text.includes('ΤΕΤΑΡΤΗ 21 ΟΚΤΩΒΡΙΟΥ'));
+  assert.ok(!greek.ui_text.includes('Netflix'), 'Home remains artwork-only');
+  const greekSettings = await scenario('el-settings', 'settings');
+  assert.equal(greekSettings.preferences.language, 'el', 'Greek survives a restart');
+  assert.ok(greekSettings.ui_text.includes('Ελληνικά'));
+  for (const key of ['language', 'clock']) contains(greekSettings, key, 'el');
+  const greekDelete = await scenario('el-delete-confirm', deleteConfirmation);
+  assert.equal(greekDelete.focus, 'CancelDelete');
+  contains(greekDelete, 'cancel', 'el');
+  assert.ok(
+    greekDelete.ui_text.includes(messages.deleteAppWarning.el.replace('{app}', 'Netflix')),
+    'The deletion warning must be Greek and preserve the installed app name',
+  );
+  const greekKeyboard = await scenario('el-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
+    contains(greekKeyboard, key, 'el');
+  const greekWeather = await scenario(
+    'el-weather',
+    `${location},type:Βιέννη,back,enter,await-search,down,enter,home,await-weather`,
+  );
+  assert.equal(greekWeather.preferences.weather_location.name, 'Βιέννη');
+  assert.equal(greekWeather.preferences.weather_location.country, 'Αυστρία');
+  containsWeatherCondition(greekWeather, 'el');
+  const greekSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
+  assert.equal(greekSearch.query.language, 'el', 'Geocoding must use the Greek locale');
+  assert.equal(greekSearch.query.name, 'Βιέννη', 'Greek queries must round-trip unchanged');
+
+  await fs.writeFile(
+    preferences,
+    JSON.stringify({
+      language: 'en',
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
+  );
+  const bulgarianPicker = `${greekPicker},down`;
   const bulgarianFocused = await scenario('bg-picker', bulgarianPicker);
-  assert.deepEqual(bulgarianFocused.focus, { Choice: 14 });
+  assert.deepEqual(bulgarianFocused.focus, { Choice: 15 });
   assert.ok(bulgarianFocused.scroll > 0, 'Bulgarian must scroll fully into view');
   assert.ok(bulgarianFocused.ui_text.includes('Български'));
   const bulgarian = await scenario('bg-home', `${bulgarianPicker},enter,home`);
@@ -562,7 +607,7 @@ try {
   );
 
   console.log(
-    'Native translation checks passed: saved language selection, shared labels, locale formatting, accented and Cyrillic glyphs, deletion dialogs, localized geocoding/weather, unchanged app names and Chinese glyphs.',
+    'Native translation checks passed: saved language selection, shared labels, locale formatting, accented, Greek and Cyrillic glyphs, deletion dialogs, localized geocoding/weather, unchanged app names and Chinese glyphs.',
   );
 } finally {
   server.closeAllConnections();

@@ -960,7 +960,7 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
 // The editor uppercases the key and gesture before joining them.
 fn context_label(l: Language, part: &str) -> String {
     if let Some(code) = part.strip_prefix("KEY ") {
-        return l.format("mapperKey", &[("code", code)]).to_uppercase();
+        return l.uppercase(&l.format("mapperKey", &[("code", code)]));
     }
     let mut name = part.to_ascii_lowercase();
     if let Some(first) = name.get_mut(..1) {
@@ -969,10 +969,8 @@ fn context_label(l: Language, part: &str) -> String {
     let translated = label(l, &name);
     if translated == name {
         part.to_owned()
-    } else if l == Language::Tr {
-        translated.replace('i', "İ").to_uppercase()
     } else {
-        translated.to_uppercase()
+        l.uppercase(&translated)
     }
 }
 
@@ -1060,6 +1058,7 @@ fn runtime_text(l: Language, s: &str) -> String {
         "On" => "stateOn",
         "Off" => "stateOff",
         _ if l == Language::Tr => return turkish_runtime_text(s),
+        _ if l == Language::El => return greek_runtime_text(s),
         _ => return czech_runtime_text(l, s),
     };
     l.t(key).to_owned()
@@ -1108,6 +1107,68 @@ fn turkish_mapper_preserves_app_names_and_capitalizes_dotted_i() {
         "OLED ışığını 45 olarak ayarla"
     );
     assert_eq!(label(tr, "Accessibility"), "Erişilebilirlik");
+}
+
+fn greek_runtime_text(s: &str) -> String {
+    static EL: std::sync::LazyLock<std::collections::BTreeMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/mapper-el.json"))
+                .expect("Greek mapper translations")
+        });
+    if let Some(text) = EL.get(s) {
+        return (*text).into();
+    }
+    let el = Language::El;
+    if let Some(rest) = s.strip_prefix("Labels vary by region. ") {
+        return format!("{} {}", el.t("mapperRegion"), runtime_text(el, rest));
+    }
+    if let Some(app) = s.strip_prefix("Open ") {
+        return format!("{} {app}", el.t("open"));
+    }
+    for (prefix, action) in [
+        ("Set OLED light to ", "Set OLED light"),
+        ("Decrease OLED light by ", "Decrease OLED light"),
+        ("Increase OLED light by ", "Increase OLED light"),
+    ] {
+        if let Some(value) = s.strip_prefix(prefix)
+            && let Some(translated) = EL.get(action)
+        {
+            return format!("{translated}: {value}");
+        }
+    }
+    if let Some(code) = s.strip_prefix("HDMI-CEC key ") {
+        return el.format("mapperKey", &[("code", &format!("HDMI-CEC {code}"))]);
+    }
+    s.into()
+}
+
+#[test]
+fn greek_mapper_localizes_prefixes_and_keeps_app_names_and_values() {
+    let el = Language::El;
+    assert_eq!(
+        context_label(el, "GREEN"),
+        el.uppercase(el.t("shortcutGreen"))
+    );
+    assert_eq!(
+        context_label(el, "KEY 401"),
+        el.uppercase(&el.format("mapperKey", &[("code", "401")]))
+    );
+    assert_ne!(label(el, "Accessibility"), "Accessibility");
+    for (prefix, value) in [
+        ("Open ", "My TV+"),
+        ("Set OLED light to ", "45"),
+        ("Decrease OLED light by ", "10"),
+        ("Increase OLED light by ", "20"),
+        ("HDMI-CEC key ", "0x45"),
+    ] {
+        let translated = runtime_text(el, &format!("{prefix}{value}"));
+        assert!(!translated.contains(prefix), "{translated}");
+        assert!(translated.contains(value), "{translated}");
+    }
+    let region = runtime_text(el, "Labels vary by region. Open My TV+");
+    assert!(!region.contains("Labels vary by region."));
+    assert!(region.ends_with(&runtime_text(el, "Open My TV+")));
+    assert_eq!(runtime_text(el, "My TV+"), "My TV+");
 }
 
 fn czech_runtime_text(l: Language, s: &str) -> String {
