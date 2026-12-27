@@ -1558,18 +1558,50 @@ let tvInputAsked = false;
 
 // Follow system tasks and Control Center switches changed on the TV or another device.
 let mapperPending = false;
+const INPUT_WAIT_LIMIT = 20;
+let inputWaitPolls = 0;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter') {
+  const liveTab = tab === 'system' || tab === 'remote' || tab === 'controlCenter';
+  const waitingForInputs =
+    state.inputsReady === false && !state.inputs?.length && inputWaitPolls < INPUT_WAIT_LIMIT;
+  if (liveTab || waitingForInputs) {
     if (mapperPending) return;
     const before = state;
+    if (!liveTab) inputWaitPolls++;
     call('api/settings')
       .then((result) => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
+        if (result.inputsReady !== false || result.inputs?.length) {
+          inputWaitPolls = 0;
+        }
         // Replacing a focused native picker closes its menu mid-selection.
-        if (['shortcut', 'switcher', 'quick', 'advanced'].includes(document.activeElement?.name))
+        if (
+          ['shortcut', 'switcher', 'quick', 'advanced'].includes(document.activeElement?.name) ||
+          (!liveTab && document.activeElement?.tagName === 'SELECT')
+        )
           return;
+        if (!liveTab) {
+          // Wait until the initial input read completes (or inputs arrive) so
+          // unrelated tabs and the Remote view are not rebuilt needlessly.
+          if (result.inputsReady === false && !result.inputs.length) {
+            if (
+              remoteOpen &&
+              (state.tvRemote !== result.tvRemote ||
+                state.settings.tv_remote !== result.settings.tv_remote ||
+                state.tvRemoteError !== result.tvRemoteError)
+            ) {
+              state.tvRemote = result.tvRemote;
+              state.tvRemoteError = result.tvRemoteError;
+              state.settings.tv_remote = result.settings.tv_remote;
+              showRemote();
+            }
+            return;
+          }
+          apply(result);
+          return;
+        }
         const panel = state.system?.button_mapper;
         const shortcutChanged =
           panel?.root &&
@@ -3756,6 +3788,7 @@ function show(view) {
 
 function apply(result) {
   const previousRevision = state?.system?.button_mapper?.revision;
+  const firstInputs = !state?.inputs?.length && result.inputs?.length;
   state = result;
   strings = result.strings;
   const focused = document.activeElement;
@@ -3764,8 +3797,14 @@ function apply(result) {
     focused?.classList.contains('text-field') &&
     (!['mapper-field', 'mapper-search'].includes(focused.name) ||
       previousRevision === result.system?.button_mapper?.revision)
-  )
+  ) {
+    // The first successful listing stops polling, even if the field never changes.
+    if (firstInputs) {
+      renderCategories(sections());
+      showInputs();
+    }
     return;
+  }
   // Nor may it pull the piece out from under a finger mid-drag; the drop renders.
   if (dragging) return;
   render();

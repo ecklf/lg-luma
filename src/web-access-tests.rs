@@ -285,6 +285,31 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(status, 409);
 
     // Pairing is done; the page now works with the dialog closed.
+    // Verify Service::sync propagates inputs_ready independently of input-list equality.
+    let mut pending_catalog = Catalog {
+        inputs: vec![],
+        inputs_ready: false,
+        ..catalog.clone()
+    };
+    service.sync(true, false, &settings, &pending_catalog);
+    let (status, _, body) = get("/api/settings", &cookie);
+    assert_eq!(status, 200);
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["inputsReady"], false);
+    assert_eq!(reply["inputs"], serde_json::json!([]));
+
+    pending_catalog.inputs_ready = true;
+    service.sync(true, false, &settings, &pending_catalog);
+    let (status, _, body) = get("/api/settings", &cookie);
+    assert_eq!(status, 200);
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["inputsReady"], true);
+    assert_eq!(reply["inputs"], serde_json::json!([]));
+
+    let catalog = Catalog {
+        inputs_ready: true,
+        ..catalog
+    };
     service.sync(true, false, &settings, &catalog);
     service.shared.lock().unwrap().devices = load_devices(&path);
     assert!(!service.devices()[0].verified);
@@ -294,6 +319,8 @@ fn pairs_once_and_then_changes_settings() {
     assert!(!load_devices(&path)[0].verified);
     assert!(body.contains("test failure"));
     let settings_reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(settings_reply["inputsReady"], true);
+    assert_eq!(settings_reply["inputs"].as_array().unwrap().len(), 1);
     let runtime = settings_reply["runtime"].as_str().unwrap();
     assert!(runtime.contains(env!("CARGO_PKG_VERSION")));
     assert!(runtime.contains(prefs.to_str().unwrap()));

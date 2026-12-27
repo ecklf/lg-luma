@@ -3298,3 +3298,142 @@ test('stock search cancels stale replies and only saves a selected listing to it
   assert.equal(results.children[0].textContent, 'Empty');
   assert.equal(edits.length, 1);
 });
+
+test('general and apps tabs poll settings until initial inputs are ready and then stop', async () => {
+  for (const startTab of ['general', 'apps']) {
+    const { context } = harness();
+    let poll;
+    const routes = [];
+    const applied = [];
+    let reply = { ...context.state, inputs: [], inputsReady: false };
+    Object.assign(context, {
+      tab: startTab,
+      remoteOpen: false,
+      document: { visibilityState: 'visible', activeElement: null },
+      setInterval(callback) {
+        poll = callback;
+      },
+      call: async (route) => {
+        routes.push(route);
+        return reply;
+      },
+      apply(result) {
+        context.state = result;
+        applied.push(result);
+      },
+    });
+    context.state = { ...context.state, inputs: [], inputsReady: false };
+    vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+
+    // While inputsReady is still false and no inputs arrived, poll without rebuilding the tab.
+    poll();
+    await new Promise(setImmediate);
+    assert.deepEqual(routes, ['api/settings']);
+    assert.equal(applied.length, 0);
+
+    // Once the initial input read completes, apply the updated catalog (including Inputs).
+    reply = {
+      ...context.state,
+      inputsReady: true,
+      inputs: [
+        {
+          id: 'com.webos.app.hdmi1',
+          port: 'HDMI 1',
+          name: '',
+          mode: 'auto',
+          icon: '',
+          auto_icon: 'hdmi',
+        },
+      ],
+    };
+    poll();
+    await new Promise(setImmediate);
+    assert.deepEqual(routes, ['api/settings', 'api/settings']);
+    assert.equal(applied.length, 1);
+    assert.equal(context.state.inputsReady, true);
+    assert.equal(context.state.inputs.length, 1);
+
+    // Afterwards, non-live tabs stop polling api/settings.
+    poll();
+    await new Promise(setImmediate);
+    assert.deepEqual(routes, ['api/settings', 'api/settings']);
+  }
+});
+
+test('first inputs reach both menus without rebuilding a focused widget editor', async () => {
+  const { context } = harness();
+  let poll;
+  let calls = 0;
+  let renders = 0;
+  Object.assign(context, {
+    tab: 'widgets',
+    remoteOpen: false,
+    dragging: false,
+    appsSection() {},
+    systemSection() {},
+    render() {
+      renders++;
+    },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => {
+      calls++;
+      return {
+        ...context.state,
+        inputsReady: true,
+        inputs: [{ id: 'hdmi1', port: 'HDMI 1' }],
+      };
+    },
+  });
+  Object.assign(context.state, { inputsReady: false, inputs: [] });
+  context.document.visibilityState = 'visible';
+  context.document.activeElement = { tagName: 'INPUT', classList: { contains: () => true } };
+  vm.runInContext(
+    between('function sections()', '// Desktop sidebar') +
+      between('function renderCategories(', 'function render()') +
+      between('function showInputs()', 'function closeInputs(') +
+      between('function apply(result)', 'function change(key,') +
+      between('// Follow system tasks', '/* ---------- Own photos'),
+    context,
+  );
+  poll();
+  await new Promise(setImmediate);
+  context.document.activeElement = null;
+  poll();
+  await new Promise(setImmediate);
+  assert.equal(calls, 1);
+  assert.equal(renders, 0);
+  assert.ok(context.element('category-select').children.some((item) => item.value === 'inputs'));
+  assert.equal(context.element('input-menu').children[0].textContent, 'HDMI 1');
+});
+
+test('initial input readiness polling stops after a bounded number of persistent failures', async () => {
+  const { context } = harness();
+  let poll;
+  const routes = [];
+  Object.assign(context, {
+    tab: 'general',
+    remoteOpen: false,
+    document: { visibilityState: 'visible', activeElement: null },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async (route) => {
+      routes.push(route);
+      return { ...context.state, inputs: [], inputsReady: false };
+    },
+    apply() {
+      throw new Error('must not rebuild while inputsReady stays false');
+    },
+  });
+  context.state = { ...context.state, inputs: [], inputsReady: false };
+  vm.runInContext(between('// Follow system tasks', '/* ---------- Own photos'), context);
+
+  for (let i = 0; i < 25; i++) {
+    poll();
+    await new Promise(setImmediate);
+  }
+  assert.equal(routes.length, 20);
+  assert.ok(routes.every((route) => route === 'api/settings'));
+});
