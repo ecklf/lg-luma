@@ -3360,6 +3360,54 @@ test('general and apps tabs poll settings until initial inputs are ready and the
   }
 });
 
+test('first inputs reach both menus without rebuilding a focused widget editor', async () => {
+  const { context } = harness();
+  let poll;
+  let calls = 0;
+  let renders = 0;
+  Object.assign(context, {
+    tab: 'widgets',
+    remoteOpen: false,
+    dragging: false,
+    appsSection() {},
+    systemSection() {},
+    render() {
+      renders++;
+    },
+    setInterval(callback) {
+      poll = callback;
+    },
+    call: async () => {
+      calls++;
+      return {
+        ...context.state,
+        inputsReady: true,
+        inputs: [{ id: 'hdmi1', port: 'HDMI 1' }],
+      };
+    },
+  });
+  Object.assign(context.state, { inputsReady: false, inputs: [] });
+  context.document.visibilityState = 'visible';
+  context.document.activeElement = { tagName: 'INPUT', classList: { contains: () => true } };
+  vm.runInContext(
+    between('function sections()', '// Desktop sidebar') +
+      between('function renderCategories(', 'function render()') +
+      between('function showInputs()', 'function closeInputs(') +
+      between('function apply(result)', 'function change(key,') +
+      between('// Follow system tasks', '/* ---------- Own photos'),
+    context,
+  );
+  poll();
+  await new Promise(setImmediate);
+  context.document.activeElement = null;
+  poll();
+  await new Promise(setImmediate);
+  assert.equal(calls, 1);
+  assert.equal(renders, 0);
+  assert.ok(context.element('category-select').children.some((item) => item.value === 'inputs'));
+  assert.equal(context.element('input-menu').children[0].textContent, 'HDMI 1');
+});
+
 test('initial input readiness polling stops after a bounded number of persistent failures', async () => {
   const { context } = harness();
   let poll;

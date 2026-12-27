@@ -3788,6 +3788,7 @@ function show(view) {
 
 function apply(result) {
   const previousRevision = state?.system?.button_mapper?.revision;
+  const firstInputs = !state?.inputs?.length && result.inputs?.length;
   state = result;
   strings = result.strings;
   const focused = document.activeElement;
@@ -3796,8 +3797,14 @@ function apply(result) {
     focused?.classList.contains('text-field') &&
     (!['mapper-field', 'mapper-search'].includes(focused.name) ||
       previousRevision === result.system?.button_mapper?.revision)
-  )
+  ) {
+    // The first successful listing stops polling, even if the field never changes.
+    if (firstInputs) {
+      renderCategories(sections());
+      showInputs();
+    }
     return;
+  }
   // Nor may it pull the piece out from under a finger mid-drag; the drop renders.
   if (dragging) return;
   render();

@@ -745,12 +745,14 @@ fn input_refresh_active(state: &State, webos: bool, focused: bool, visible: bool
 /// Whether an already-completed input snapshot can be merged into `State`.
 /// Hidden or unfocused preload applies snapshots immediately so paired devices
 /// can see and launch TV inputs, while active interactions still defer updates.
-fn input_snapshot_ready(state: &State, focused: bool, visible: bool) -> bool {
+fn input_snapshot_ready(state: &State, focused: bool, visible: bool, initial: bool) -> bool {
     !state.loading
         && state.moving.is_none()
         && state.pressed.is_none()
         && (!focused
             || !visible
+            // The startup guide has no input targets and can outlast companion polling.
+            || (initial && state.showing_whats_new())
             || state.overlay.is_none()
             || matches!(state.overlay, Some(Overlay::Inputs)))
 }
@@ -2915,7 +2917,8 @@ fn run() -> Result<(), String> {
         }
         // Process queued pointer-down/up events first: keep their displayed hit targets
         // stable until release, even if an input reply arrived in the same event-loop turn.
-        let inputs_ready = input_snapshot_ready(&state, focused, visible) && press.is_none();
+        let inputs_ready =
+            input_snapshot_ready(&state, focused, visible, !inputs_applied) && press.is_none();
         let inputs_active =
             input_refresh_active(&state, webos, focused, visible) && press.is_none();
         if platform.take_input_changed() {

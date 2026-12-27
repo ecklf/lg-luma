@@ -423,14 +423,14 @@ fn a_disconnect_snapshot_cannot_move_the_pressed_card_before_release() {
     assert!(refresh.completed(Instant::now(), 1, Ok(inputs)).unwrap());
     assert!(
         refresh
-            .take_pending(crate::input_snapshot_ready(&state, true, true))
+            .take_pending(crate::input_snapshot_ready(&state, true, true, false))
             .is_none()
     );
     assert!(state.has_control(&Target::Input(id.clone())));
     state.pressed = None;
     state.set_inputs(
         refresh
-            .take_pending(crate::input_snapshot_ready(&state, true, true))
+            .take_pending(crate::input_snapshot_ready(&state, true, true, false))
             .unwrap(),
     );
     assert!(!state.has_control(&Target::Input(id.clone())));
@@ -546,11 +546,39 @@ fn cold_boot_apps_arrive_before_inputs_and_input_timeout_does_not_retry_apps() {
             .unwrap()
     );
     let pending = refresh
-        .take_pending(crate::input_snapshot_ready(&state, true, true))
+        .take_pending(crate::input_snapshot_ready(&state, true, true, true))
         .unwrap();
     state.set_inputs(pending);
     assert_eq!(state.inventory.inputs, demo.inputs);
     assert_eq!(state.inventory.apps.len(), demo.apps.len());
+}
+
+#[test]
+fn startup_guide_allows_initial_inputs_without_moving_focus_or_starting_polls() {
+    let mut state = crate::state::State::new(Preferences::default());
+    state.show_whats_new(0);
+    let focus = state.focus.clone();
+    let demo = demo_inventory();
+    state.set_apps(demo.apps);
+    let mut refresh = Refresh::default();
+    refresh.started(1);
+    assert!(
+        refresh
+            .completed(Instant::now(), 1, Ok(demo.inputs))
+            .unwrap()
+    );
+    assert!(!crate::input_refresh_active(&state, true, true, true));
+    assert!(!crate::input_snapshot_ready(&state, true, true, false));
+    state.pressed = Some(focus.clone());
+    assert!(!crate::input_snapshot_ready(&state, true, true, true));
+    state.pressed = None;
+    let inputs = refresh
+        .take_pending(crate::input_snapshot_ready(&state, true, true, true))
+        .unwrap();
+    state.set_inputs(inputs);
+    assert!(!crate::web_inputs(&state).is_empty());
+    assert!(state.showing_whats_new());
+    assert_eq!(state.focus, focus);
 }
 
 #[test]
@@ -568,10 +596,10 @@ fn hidden_preload_merges_inputs_for_paired_devices_while_deferring_interactions(
     // input snapshots so paired companion devices can see and launch inputs immediately.
     assert!(!crate::input_refresh_active(&state, true, false, false));
     assert!(!crate::input_refresh_active(&state, true, false, true));
-    assert!(crate::input_snapshot_ready(&state, false, false));
-    assert!(crate::input_snapshot_ready(&state, false, true));
+    assert!(crate::input_snapshot_ready(&state, false, false, true));
+    assert!(crate::input_snapshot_ready(&state, false, true, true));
     let pending = refresh
-        .take_pending(crate::input_snapshot_ready(&state, false, false))
+        .take_pending(crate::input_snapshot_ready(&state, false, false, true))
         .unwrap();
     state.set_inputs(pending);
     assert_eq!(state.inventory.inputs, demo.inputs);
@@ -579,15 +607,15 @@ fn hidden_preload_merges_inputs_for_paired_devices_while_deferring_interactions(
 
     // Active interactions on a visible, focused window still defer snapshot application.
     state.moving = Some(state.inventory.apps[0].id.clone());
-    assert!(!crate::input_snapshot_ready(&state, true, true));
+    assert!(!crate::input_snapshot_ready(&state, true, true, true));
     state.moving = None;
     state.pressed = Some(Target::Input(state.inventory.inputs[0].id.clone()));
-    assert!(!crate::input_snapshot_ready(&state, true, true));
+    assert!(!crate::input_snapshot_ready(&state, true, true, true));
     state.pressed = None;
     state.overlay = Some(Overlay::Settings);
-    assert!(!crate::input_snapshot_ready(&state, true, true));
+    assert!(!crate::input_snapshot_ready(&state, true, true, true));
     state.overlay = Some(Overlay::Inputs);
-    assert!(crate::input_snapshot_ready(&state, true, true));
+    assert!(crate::input_snapshot_ready(&state, true, true, true));
 }
 
 #[test]
