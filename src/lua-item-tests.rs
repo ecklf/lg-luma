@@ -192,6 +192,7 @@ fn detail_requires_deliberate_confirmation_and_back_restores_the_item() {
 fn detail_paging_wraps_skips_plain_actions_and_preserves_pointer_positions() {
     let mut state = list();
     state.lua_cards.get_mut(&0).unwrap().rows[0] = Line::Item(luma_widget_runtime::Item {
+        tile: None,
         id: "note".into(),
         label: "Note".into(),
         detail: Some("A fairly long note. ".repeat(4)),
@@ -476,4 +477,49 @@ fn buttons_beside_a_picture_stack_on_the_right_and_keep_their_navigation() {
     assert_eq!(state.focus, kitchen.target);
     assert!(state.navigate(Direction::Up).is_empty());
     assert_eq!(state.focus, row(&state, "living").target);
+}
+
+#[test]
+fn tiles_are_square_and_send_only_what_the_viewer_presses() {
+    let mut state = list();
+    let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
+    widget.source.code = r#"return {name='House', size={2,2}, render=function()
+        return ui.card {
+            side=ui.image('plan', {width=412,height=248}),
+            ui.tile('Living', {id='living', state='on', action='toggle'}),
+            ui.tile('Kitchen', {id='kitchen', state='unknown'})
+        }
+    end}"#
+        .into();
+    widget.position = WidgetPosition { column: 0, row: 1 };
+    let (manifest, rows) = widget.source.run(&json!({}), &json!({})).unwrap();
+    widget.manifest = manifest;
+    state.lua_cards.get_mut(&0).unwrap().rows = rows;
+    let (living, kitchen) = (row(&state, "living"), row(&state, "kitchen"));
+    assert_eq!(living.rect.w, living.rect.h);
+    assert_eq!(
+        (living.rect.x, living.rect.w),
+        (kitchen.rect.x, kitchen.rect.w)
+    );
+    assert!(living.rect.y + living.rect.h < kitchen.rect.y);
+    // The picture is no control.
+    let beside = (living.rect.x - 60., living.rect.y + 40.);
+    assert!(!matches!(
+        state.hit_test(&controls(&state), beside.0, beside.1),
+        Some(Target::LuaItem(..))
+    ));
+    state.focus = living.target.clone();
+    assert!(state.navigate(Direction::Down).is_empty());
+    assert_eq!(state.focus, kitchen.target);
+    assert!(state.activate().is_empty());
+    assert!(state.lua_cards[&0].request.is_none());
+    assert!(state.navigate(Direction::Up).is_empty());
+    assert_eq!(state.focus, living.target);
+    assert!(state.activate().is_empty());
+    assert!(state.lua_cards[&0].request.is_some());
+    // Waiting for the answer moves nothing and sends nothing twice.
+    assert_eq!(row(&state, "living").rect.center(), living.rect.center());
+    state.lua_cards.get_mut(&0).unwrap().request = None;
+    assert!(state.activate().is_empty());
+    assert!(state.lua_cards[&0].request.is_none());
 }

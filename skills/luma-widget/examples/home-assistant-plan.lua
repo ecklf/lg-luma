@@ -8,6 +8,13 @@ local function state(ctx, key)
     local light = ctx.live[ctx.settings[key]]
     return light and (light.state == "on" or light.state == "off") and light.state or nil
 end
+-- Without both states, no picture would be right.
+local function picture(ctx)
+    local first, second = state(ctx, "first"), state(ctx, "second")
+    if not first or not second then return nil end
+    local name = (first == "on" and "1" or "0") .. (second == "on" and "1" or "0")
+    return "/local/luma/plan-" .. name .. ".png"
+end
 return {
     sdk = 3, name = "House", size = {2, 2}, refresh = 300,
     connection = {server = "lan", token = "bearer", expired = {type = {"auth_invalid"}}},
@@ -40,10 +47,8 @@ return {
     end,
     -- The lights pick the picture. Luma keeps each one, so going back to it is instant.
     requests = function(ctx)
-        local first, second = state(ctx, "first"), state(ctx, "second")
-        if not first or not second then return {} end
-        local name = (first == "on" and "1" or "0") .. (second == "on" and "1" or "0")
-        return {plan = {path = "/local/luma/plan-" .. name .. ".png", image = true, refresh = 86400}}
+        local path = picture(ctx)
+        return path and {plan = {path = path, image = true, refresh = 86400}} or {}
     end,
     actions = function(ctx)
         local result = {}
@@ -55,13 +60,14 @@ return {
         return result
     end,
     render = function(ctx)
-        local rows = {side = {width = 0.58, ui.image("plan", {width = 320, height = 192})}}
+        local rows = {side = picture(ctx) and ui.image("plan", {width = 412, height = 248})
+            or ui.text("No picture")}
         for _, key in ipairs(keys) do
             local light, now = ctx.live[ctx.settings[key]] or {}, state(ctx, key)
             local name = light.name
             if type(name) ~= "string" or name == "" or #name > 80 then name = ctx.settings[key] end
-            table.insert(rows, ui.item(name .. " · " .. (now or "?"), {
-                id = key, action = now and key or nil
+            table.insert(rows, ui.tile(name, {
+                id = key, state = now or "unknown", action = now and key or nil
             }))
         end
         return ui.card(rows)

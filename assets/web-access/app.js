@@ -2850,8 +2850,14 @@ function luaPreview(result) {
       parent.append(progress);
     } else if (row.item) {
       // A preview describes the TV action; it never invokes the owner's binding.
-      const { label, detail, action } = row.item;
-      const line = create('div', 'lua-line');
+      const { label, detail, action, tile } = row.item;
+      const line = create('div', tile ? `lua-tile lua-tile-${tile}` : 'lua-line');
+      if (tile) {
+        const icon = create('span', '', { on: '☀', off: '☾', unknown: '−' }[tile]);
+        icon.setAttribute('role', 'img');
+        icon.setAttribute('aria-label', tile);
+        line.append(icon);
+      }
       line.append(create('span', '', label));
       if (detail) line.append(create('span', 'hint', detail));
       if (action) line.append(create('code', 'lua-item-badge', action));
@@ -2932,7 +2938,9 @@ function luaPreview(result) {
   if (beside) {
     const split = create('div', 'lua-split');
     const { width, items } = beside;
-    split.style.gridTemplateColumns = `minmax(0,${width}fr) minmax(0,${1 - width}fr)`;
+    split.style.gridTemplateColumns = rows[1]?.item?.tile
+      ? 'minmax(0,1fr) minmax(6rem,30%)'
+      : `minmax(0,${width}fr) minmax(0,${1 - width}fr)`;
     const side = create('div');
     for (const item of items) appendRow(side, item);
     body = create('div');

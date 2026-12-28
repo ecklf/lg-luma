@@ -1078,6 +1078,18 @@ test('Lua preview puts a picture beside the rows it belongs to', () => {
   assert.equal(body.children[0].children[0].textContent, 'Kitchen · on');
   assert.equal(body.children.length, 1);
   assert.equal(rows.length, 2);
+  // Tiles say their state, and stay as inert as any other control in a preview.
+  const tile = (id, state) => ({ item: { id, label: id, tile: state, action: 'toggle' } });
+  const tiles = [rows[0], tile('Living', 'on'), tile('Kitchen', 'off')];
+  const [, card] = context.luaPreview({ manifest, rows: tiles }).children;
+  const [on, off] = card.children[1].children;
+  assert.equal(on.className, 'lua-tile lua-tile-on');
+  assert.deepEqual(
+    on.children.map((node) => node.textContent),
+    ['☀', 'Living', 'toggle'],
+  );
+  assert.equal(off.children[0].attributes['aria-label'], 'off');
+  assert.equal(on.listeners?.click, undefined);
 });
 
 test('Lua preview shows inert item text and action names without saving the sample', async () => {

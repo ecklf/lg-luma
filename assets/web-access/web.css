@@ -2193,6 +2193,28 @@ select {
   gap: 12px;
   align-items: center;
 }
+.lua-tile {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #16202c;
+  color: #e1ecfa;
+}
+.lua-tile + .lua-tile {
+  margin-top: 8px;
+}
+.lua-tile > :first-child {
+  font-size: 1.6rem;
+}
+.lua-tile-on {
+  background: #ffd58a;
+  color: #3d2810;
+}
+.lua-tile-unknown {
+  color: #a8a8a8;
+}
 .lua-stack > * {
   grid-area: 1 / 1;
 }

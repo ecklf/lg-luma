@@ -141,7 +141,22 @@ ui.card {
 
 It stands on the left and takes `width` of the card, 0.2–0.8 and half by default. It uses none
 of the card's rows and is centered. It can hold up to six lines but no `ui.item`. Luma scales
-images down to 320×280, so a larger one gets blurry. See
+images down to 320×280, so a larger one gets softer.
+
+For lights and switches, use square tiles instead of items. The picture then gets all the
+space they leave, so omit `width`:
+
+```lua
+ui.card {
+    side = ui.image("plan", {width = 412, height = 248}),
+    ui.tile("Living room", {id = "living", state = "on", action = "living"}),
+    ui.tile("Kitchen", {id = "kitchen", state = "unknown"})
+}
+```
+
+`state` is `"on"` for a warm sun, `"off"` for a dark moon or `"unknown"`, which takes no action.
+Everything else works as for `ui.item`. Tiles need a `side`, one per grid row of the card and no
+other rows. They need `sdk = 3`. Keep labels short, as a tile is about 124 pixels wide. See
 [home-assistant-plan.lua](../examples/home-assistant-plan.lua).
 
 `ui.badge("LIVE",{color="danger"})` draws a tinted pill. `ui.divider()`

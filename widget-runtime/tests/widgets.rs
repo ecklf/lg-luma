@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Line, Series, Source, validate_url};
+use luma_widget_runtime::{Line, Series, Source, TileState, validate_url};
 use serde_json::{Value, json};
 
 fn widget(code: &str) -> Source {
@@ -473,5 +473,57 @@ fn a_picture_can_stand_beside_the_rows() {
         format!("side=ui.image('plan'),{ITEMS},ui.text('fourth')"),
     ] {
         assert!(card(&wrong).is_err(), "{wrong}");
+    }
+}
+
+#[test]
+fn tiles_stand_beside_a_picture_and_know_their_state() {
+    let card = |size: &str, body: &str| {
+        Source {
+            code: format!(
+                "return {{name='House',size={size},render=function() return ui.card{{{body}}} end}}"
+            ),
+            ..Default::default()
+        }
+        .run(&Value::Null, &Value::Null)
+        .map(|(_, rows)| rows)
+    };
+    const SIDE: &str = "side=ui.image('plan')";
+    const ON: &str = "ui.tile('Living',{id='living',state='on',action='toggle'})";
+    const UNKNOWN: &str = "ui.tile('Kitchen',{id='kitchen',state='unknown'})";
+    let rows = card("{2,2}", &format!("{SIDE},{ON},{UNKNOWN}")).unwrap();
+    let states: Vec<_> = rows[1..]
+        .iter()
+        .map(|line| match line {
+            Line::Item(item) => item.tile.unwrap(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(states, [TileState::On, TileState::Unknown]);
+    assert_eq!(
+        serde_json::to_value(&rows[1]).unwrap()["item"]["tile"],
+        "on"
+    );
+    // Items say nothing about tiles, so older previews read them as before.
+    let plain = card("{1,1}", "ui.item('A',{id='a'})").unwrap();
+    let json = serde_json::to_value(&plain[0]).unwrap();
+    assert!(json["item"].get("tile").is_none());
+    assert!(card("{2,1}", &format!("{SIDE},{ON}")).is_ok());
+    for (size, body) in [
+        ("{2,2}", format!("{ON},{UNKNOWN}")),
+        ("{2,1}", format!("{SIDE},{ON},{UNKNOWN}")),
+        ("{2,2}", format!("{SIDE},{ON},ui.item('A',{{id='a'}})")),
+        (
+            "{2,2}",
+            format!("{SIDE},{ON},{}", ON.replace("Living", "Other")),
+        ),
+        (
+            "{2,2}",
+            format!("{SIDE},{}", ON.replace("'on'", "'unknown'")),
+        ),
+        ("{2,2}", format!("{SIDE},{}", ON.replace("'on'", "'dim'"))),
+        ("{2,2}", format!("{SIDE},ui.tile('A',{{id='a'}})")),
+    ] {
+        assert!(card(size, &body).is_err(), "{size} {body}");
     }
 }

@@ -100,8 +100,19 @@ pub enum Provider {
     Inputs,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TileState {
+    On,
+    Off,
+    Unknown,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
+    /// Drawn as a square button with an icon for its state instead of a full row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tile: Option<TileState>,
     pub id: String,
     pub label: String,
     pub detail: Option<String>,
@@ -512,6 +523,16 @@ impl Program {
         {
             return Err(invalid("History requires size {2..4, 2}"));
         }
+        let tile = |line: &Line| matches!(line, Line::Item(item) if item.tile.is_some());
+        if lines.iter().any(tile)
+            && (side == 0
+                || !lines[1..].iter().all(tile)
+                || lines.len() - 1 > usize::from(self.manifest.height))
+        {
+            return Err(invalid(
+                "Tiles stand beside a side, one per grid row and without other rows",
+            ));
+        }
         if lines.iter().any(|line| matches!(line, Line::Item(_)))
             && lines
                 .iter()
@@ -556,7 +577,7 @@ fn parse_lines(
             }
         };
         lines.push(match row.raw_get::<String>(1)?.as_str() {
-            "item" if depth == 0 => {
+            kind @ ("item" | "tile") if depth == 0 => {
                 let options = row.raw_get::<Table>(3)?;
                 let id = options.raw_get::<String>("id")?;
                 let action = options.raw_get::<Option<String>>("action")?;
@@ -568,7 +589,20 @@ fn parse_lines(
                 {
                     return Err(invalid("Use unique item IDs and valid named actions"));
                 }
+                let tile = if kind == "tile" {
+                    Some(match options.raw_get::<String>("state")?.as_str() {
+                        "on" => TileState::On,
+                        "off" => TileState::Off,
+                        "unknown" if action.is_none() => TileState::Unknown,
+                        _ => {
+                            return Err(invalid("A tile is on, off, or unknown without an action"));
+                        }
+                    })
+                } else {
+                    None
+                };
                 Line::Item(Item {
+                    tile,
                     id,
                     action,
                     label: label(row.raw_get(2)?, 96)?,

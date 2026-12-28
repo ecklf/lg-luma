@@ -537,6 +537,7 @@ fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
     // Stand in for a card that had a reading.
     let row = json!({"id":"switch","label":"Switch","action":"switch"});
     let item = Item {
+        tile: None,
         id: "switch".into(),
         label: row["label"].as_str().unwrap().into(),
         detail: None,

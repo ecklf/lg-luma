@@ -2,7 +2,7 @@ local function row(items) return {"row", items} end
 local function normalize(line)
     local kind = line[1]
     if type(kind) == "table" then return {"column", line} end
-    if (line[3] and kind ~= "sparkline" and kind ~= "curve" and kind ~= "progress" and kind ~= "bars" and kind ~= "item")
+    if (line[3] and kind ~= "sparkline" and kind ~= "curve" and kind ~= "progress" and kind ~= "bars" and kind ~= "item" and kind ~= "tile")
         or kind == "icon" or kind == "weather" or kind == "spacer"
         or kind == "badge" or kind == "image" then return row {line} end
     return line
@@ -36,6 +36,7 @@ end
 return {
     card = card, column = column, row = row,
     item = function(label, options) return {"item", tostring(label), options} end,
+    tile = function(label, options) return {"tile", tostring(label), options} end,
     grid = function(items) return {"grid", column(items, true), columns=items.columns, gap=items.gap} end,
     stack = function(items) return {"stack", column(items)} end,
     divider = function(options) return {"divider", options or {}} end,
