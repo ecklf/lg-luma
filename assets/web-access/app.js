@@ -2728,7 +2728,7 @@ function luaCurve(values, days) {
 }
 
 function luaHistory({ title, current, unit, color, months, price, style }, tint) {
-  const { year, month, days } = months.at(-1);
+  const { year, month, days, total: monthTotal } = months.at(-1);
   // Day zero of the next month gives the last day of this 1-based month.
   const end = new Date(Date.UTC(year, month, 0));
   const count = end.getUTCDate();
@@ -2738,19 +2738,21 @@ function luaHistory({ title, current, unit, color, months, price, style }, tint)
   const step = Math.max(10 ** Math.floor(Math.log10(peak)), 0.02);
   const ceiling = peak === 0 ? 1 : Math.ceil(peak / step) * step;
   const locale = strings.lang || 'en';
-  const total = readings.reduce((sum, value) => sum + value, 0);
+  const explicit = Number.isFinite(monthTotal) && monthTotal >= 0 && monthTotal <= 1e9;
+  const hasTotal = explicit || readings.length > 0;
+  const total = explicit ? monthTotal : readings.reduce((sum, value) => sum + value, 0);
   const amount = total.toLocaleString(locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  const prefix = readings.length < values.length ? '≥ ' : '';
-  const summary = readings.length ? `${prefix}${amount}` : '—';
+  const prefix = !explicit && readings.length < values.length ? '≥ ' : '';
+  const summary = hasTotal ? `${prefix}${amount}` : '—';
 
   const history = create('div', 'lua-history');
   const header = create('div', 'lua-history-header');
   const totals = create('div', 'lua-history-total');
   totals.append(create('strong', '', `${summary} ${unit}`));
-  if (price && readings.length) {
+  if (price && hasTotal) {
     const value = (total * price.rate).toLocaleString(locale, {
       style: 'currency',
       currency: price.currency,

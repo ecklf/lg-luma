@@ -88,6 +88,38 @@ impl Saved {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Period {
+    Year(i32),
+    Month(i32, u8),
+}
+
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Plant {
+    readings: Value,
+    monthly: std::collections::BTreeMap<i32, [Option<f64>; 12]>,
+    loaded: Vec<Period>,
+}
+
+impl Plant {
+    // Keep period coverage private. Only measured values, never cache keys or
+    // synthetic days, cross the provider boundary on the Lua worker.
+    pub fn widget_data(&self) -> Value {
+        let mut data = self.readings.clone();
+        let mut totals = Vec::new();
+        for (year, months) in &self.monthly {
+            for (i, value) in months.iter().enumerate() {
+                if let Some(value) = value {
+                    totals
+                        .push(serde_json::json!({"year":year,"month":i+1,"generationValue":value}));
+                }
+            }
+        }
+        data["monthly"] = Value::Array(totals);
+        data
+    }
+}
+
 // A single outstanding operation serializes writes with disconnect. Login alone
 // cannot write a token: the TV must still be on the authorizing screen when the
 // worker returns, and multiple stations require an explicit choice.
@@ -97,6 +129,7 @@ enum Job {
     Login(Credentials),
     Save(Session),
     Refresh,
+    Detail(Period, Option<f64>),
     Forget,
 }
 
@@ -105,7 +138,8 @@ enum Reply {
     Disconnected,
     Login(Result<(Session, Vec<String>), Error>),
     Connected,
-    Data(Result<Value, Error>),
+    Data(Result<Plant, Error>),
+    DetailFailed,
     Storage,
 }
 
@@ -113,7 +147,7 @@ impl Job {
     fn run(self, path: &Path, now: OffsetDateTime) -> Result<Reply, ()> {
         match self {
             Self::Template => Ok(Reply::Template(widgets::solar_template().map(Box::new))),
-            Self::Restore | Self::Refresh => {
+            Self::Restore | Self::Refresh | Self::Detail(..) => {
                 let Some(mut account) = Saved::load(path)? else {
                     return Ok(Reply::Disconnected);
                 };
@@ -126,9 +160,16 @@ impl Job {
                     return Ok(Reply::Connected);
                 } else {
                     let previous = account.cache.clone();
-                    let result = Client::new().read(session, &mut account.cache, now);
-                    // Avoid rewriting TV flash overnight when daily totals don't change.
-                    if result.is_ok() && account.cache != previous {
+                    let client = Client::new();
+                    let result = match self {
+                        Self::Detail(period, power) => {
+                            client.detail(session, &mut account.cache, now, period, power)
+                        }
+                        _ => client.read(session, &mut account.cache, now),
+                    };
+                    // Preserve validated pages even if another request failed. Never
+                    // rewrite unchanged readings or keep a rejected session.
+                    if account.cache != previous && !matches!(result, Err(Error::Auth)) {
                         account.store(path)?;
                     }
                     result
@@ -139,6 +180,8 @@ impl Job {
                         cache: Cache::default(),
                     }
                     .store(path)?;
+                } else if data.is_err() && matches!(self, Self::Detail(..)) {
+                    return Ok(Reply::DetailFailed);
                 }
                 Ok(Reply::Data(data))
             }
@@ -171,7 +214,7 @@ pub enum Snapshot {
     #[default]
     Demo,
     Message(&'static str),
-    Plant(Arc<Value>),
+    Plant(Arc<Plant>),
 }
 
 #[derive(Default)]
@@ -192,9 +235,18 @@ pub struct Account {
     queued: Option<Job>,
     pending: Option<mpsc::Receiver<Reply>>,
     next: Option<Instant>,
+    browse: Option<(u32, Instant)>,
 }
 
 impl Account {
+    pub fn browse(&mut self, widget: u32) {
+        // Coalesce fast paging. Resolve the final visible period after any
+        // pending refresh, not the one that happened to be under the pointer.
+        if self.connected {
+            self.browse = Some((widget, Instant::now() + Duration::from_millis(250)));
+        }
+    }
+
     pub fn field(&self, field: Field) -> &str {
         self.form
             .as_ref()
@@ -390,6 +442,7 @@ impl State {
                     Snapshot::Demo
                 };
                 account.next = None;
+                account.browse = None;
                 account.error = None;
                 if form_open {
                     self.back();
@@ -411,6 +464,11 @@ impl State {
                 if form_open && !account.connected {
                     self.focus = account.open();
                 }
+            }
+            Reply::DetailFailed => {
+                // An older month may be unavailable even though the current plant
+                // is healthy. Keep both the readings and the browsing cursor.
+                self.notify(self.preferences.language.t("solarUnavailable"));
             }
             Reply::Storage => {
                 account.error = Some("solarStorage");
@@ -479,6 +537,35 @@ impl State {
             }
             account.next = Some(at + REFRESH);
             account.spawn(Job::Refresh, path, now);
+        } else if visible
+            && self.page == Page::Home
+            && let Some((id, due)) = account.browse
+            && Instant::now() >= due
+        {
+            account.browse = None;
+            if let Some(job) = self.solar_detail(id) {
+                self.solar.spawn(job, path, now);
+            }
         }
+    }
+
+    fn solar_detail(&self, id: u32) -> Option<Job> {
+        if !self.solar.connected || !self.preferences.lua_widgets.get(&id)?.solar() {
+            return None;
+        }
+        let Snapshot::Plant(plant) = &self.solar.snapshot else {
+            return None;
+        };
+        let page = self.history_page(id)?;
+        let period = if page.yearly {
+            Period::Year(page.anchor.year)
+        } else {
+            Period::Month(page.anchor.year, page.anchor.month)
+        };
+        if plant.loaded.contains(&period) {
+            return None;
+        }
+        let power = plant.readings["realTime"]["generationPower"].as_f64();
+        Some(Job::Detail(period, power))
     }
 }

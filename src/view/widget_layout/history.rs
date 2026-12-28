@@ -20,6 +20,18 @@ impl Amount {
         }
     }
 
+    fn month(month: &luma_widget_runtime::HistoryMonth) -> Self {
+        let mut amount = Self::default();
+        if month.total.is_some() {
+            amount.add(month.total);
+        } else {
+            for &value in &month.days {
+                amount.add(value);
+            }
+        }
+        amount
+    }
+
     fn label(self, unit: &str) -> String {
         match self.sum {
             None => format!("— {unit}"),
@@ -50,15 +62,15 @@ fn readings(page: &HistoryPage<'_>) -> ([Amount; 31], Amount) {
     if page.yearly {
         total.partial = *page.range().start() != 1;
         for month in page.year() {
-            for &value in &month.days {
-                bars[usize::from(month.month) - 1].add(value);
-                total.add(value);
-            }
+            let bar = Amount::month(month);
+            bars[usize::from(month.month) - 1] = bar;
+            total.add(bar.sum);
+            total.partial |= bar.partial;
         }
     } else {
+        total = Amount::month(page.anchor);
         for (bar, &value) in bars.iter_mut().zip(&page.anchor.days) {
             bar.add(value);
-            total.add(value);
         }
     }
     (bars, total)

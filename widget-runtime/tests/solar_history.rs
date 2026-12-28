@@ -88,6 +88,31 @@ fn solar_accepts_only_native_bindings_and_distinguishes_live_data_from_samples()
 }
 
 #[test]
+fn solar_monthly_generation_can_arrive_before_power_or_daily_detail() {
+    let mut source = demo();
+    let mut data = json!({
+        "asOf":{"year":2026,"month":3,"day":4}, "history":[],
+        "monthly":[{"year":2026,"month":3,"generationValue":0},
+                   {"year":2025,"month":3,"generationValue":10.25}]
+    });
+    let live = json!({"status":{"solarman":true}});
+    for width in 2..=4 {
+        source.size = Some([width, 2]);
+        let (_, lines) = source.run_with(&Value::Null, &data, &live).unwrap();
+        let [Line::History(history)] = &lines[..] else {
+            panic!()
+        };
+        assert_eq!(history.current, "–");
+        assert_eq!(history.months[14].total, Some(10.25));
+        assert_eq!(history.months[25].total, None);
+        assert_eq!(history.months[26].total, Some(0.));
+        assert_eq!(history.months[26].days, [None; 4]);
+    }
+    data["monthly"][0]["month"] = json!(4);
+    assert!(source.run_with(&Value::Null, &data, &live).is_err());
+}
+
+#[test]
 fn solar_chart_style_defaults_to_bars_and_can_switch_to_curve() {
     let mut source = demo();
     let manifest = source.inspect().unwrap();

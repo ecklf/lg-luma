@@ -923,6 +923,37 @@ test('Lua history totals distinguish no readings from zero and respect calendar 
   ]);
 });
 
+test('Lua history uses a valid latest month total instead of adding or inventing daily readings', () => {
+  const { context } = luaHarness();
+  const preview = (total, days) => {
+    const history = {
+      unit: 'kWh',
+      price: { rate: 0.25, currency: 'EUR' },
+      months: [
+        { year: 2026, month: 11, days: Array(30).fill(1), total: 30 },
+        { year: 2026, month: 12, days, total },
+      ],
+    };
+    const [header, plot] = context.luaPreview({ manifest: {}, rows: [{ history }] }).children[1]
+      .children;
+    return [header.children[1].children.map((node) => node.textContent), plot.children[0].children];
+  };
+  const [zero, empty] = preview(0, []);
+  assert.deepEqual(zero, ['0.00 kWh', '€0.00']);
+  assert.ok(empty.every((bar) => !bar.className && !bar.style.height));
+  assert.deepEqual(preview(0, [2, null])[0], zero);
+  assert.deepEqual(preview(8, [null])[0], ['8.00 kWh', '€2.00']);
+  const [partial, bars] = preview(12, [2, null, 1]);
+  assert.deepEqual(partial, ['12.00 kWh', '€3.00']);
+  assert.equal(bars[0].style.height, '100%');
+  assert.equal(bars[1].className, 'lua-history-missing');
+  assert.equal(bars[2].style.height, '50%');
+  assert.deepEqual(preview(4, [2, 2])[0], ['4.00 kWh', '€1.00']);
+  for (const invalid of [null, false, '8', -1, 1e9 + 1, NaN, Infinity]) {
+    assert.deepEqual(preview(invalid, [2, null])[0], ['≥ 2.00 kWh', '≥ €0.50']);
+  }
+});
+
 test('History curves center dates, split at gaps, and leave future days blank', () => {
   const { context } = luaHarness();
   const preview = (days) => {

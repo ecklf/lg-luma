@@ -66,6 +66,20 @@ impl Installed {
         self.manifest.provider == Some(luma_widget_runtime::Provider::Solarman)
     }
 
+    // Installed widgets contain their own Lua source. Only update the unmodified
+    // daily-only Solar template, whose manifest and settings are unchanged.
+    pub fn upgrade_solar(&mut self) {
+        use ring::digest::{SHA256, digest};
+        const DAILY_ONLY: [u8; 32] = [
+            0x54, 0x7f, 0x32, 0x5b, 0xf2, 0xef, 0x22, 0x1f, 0xd5, 0xdc, 0xa7, 0x43, 0x47, 0x27,
+            0x62, 0x19, 0x5f, 0x9d, 0xc1, 0x96, 0xc9, 0xd8, 0x4b, 0xf0, 0xf8, 0x10, 0x6e, 0xda,
+            0x26, 0x6c, 0x18, 0xcb,
+        ];
+        if self.solar() && digest(&SHA256, self.source.code.as_bytes()).as_ref() == DAILY_ONLY {
+            self.source.code = SOLAR_SCRIPT.into();
+        }
+    }
+
     pub fn configurable(&self) -> bool {
         self.solar() || self.manifest.sizes.len() > 1 || !self.manifest.settings.is_empty()
     }
@@ -447,6 +461,30 @@ mod tests {
             .write_to(&mut large, image::ImageFormat::Png)
             .unwrap();
         assert!(decode_image(large.get_ref()).is_none());
+    }
+
+    #[test]
+    fn solar_template_upgrade_preserves_installation_and_leaves_edits_alone() {
+        let mut widget = solar_template().unwrap();
+        // Reconstruct the original bundled template before monthly totals.
+        let start = SOLAR_SCRIPT.find("        -- Monthly generation").unwrap();
+        let end = SOLAR_SCRIPT
+            .find("        for _, page in ipairs(data.history)")
+            .unwrap();
+        widget.source.code.replace_range(start..end, "");
+        widget.source.settings = r#"{"pricePerKwh":0.42,"chartStyle":"Curve"}"#.into();
+        let mut custom = widget.clone();
+        custom.source.code.push_str("-- user edit\n");
+        let mut prefs = Preferences::default();
+        prefs.lua_widgets.insert(0, widget.clone());
+        prefs.lua_widgets.insert(1, custom.clone());
+        prefs.sanitize();
+        let upgraded = &prefs.lua_widgets[&0];
+        assert_eq!(upgraded.source.code, SOLAR_SCRIPT);
+        assert_eq!(upgraded.source.settings, widget.source.settings);
+        assert_eq!(upgraded.revision, widget.revision);
+        assert_eq!(upgraded.manifest, widget.source.inspect().unwrap());
+        assert_eq!(prefs.lua_widgets[&1].source.code, custom.source.code);
     }
 
     #[test]

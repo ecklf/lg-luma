@@ -90,8 +90,10 @@ the original settings and service, including when the original is hidden.
 - `solarman`: TV-only sign-in, one shared plant, `instance=0`. No URL, LAN, feeds,
   images, inventory or actions. With `ctx.status.solarman`, expect `ctx.data.message`
   during loading or failure, otherwise `asOf` (TV year/month/day), `realTime` with
-  optional `generationPower` (W) and `history` pages of `stationDataItems` with
-  year/month/day and `generationValue` (kWh). See [Solar](../examples/solar-history.lua).
+  optional `generationPower` (W), a `monthly` array of `{year, month, generationValue}`
+  in kWh, and `history` pages of `stationDataItems` with year/month/day and
+  `generationValue` (kWh). Monthly totals may arrive before daily detail. Pass them
+  as `month.total`, not as extra days. See [Solar](../examples/solar-history.lua).
   Label simulated data clearly: previews and disconnected cards lack this flag.
   Never ask for credentials in a script or settings.
 

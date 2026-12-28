@@ -61,6 +61,9 @@ impl HistoryPrice {
 pub struct HistoryMonth {
     pub year: i32,
     pub month: u8,
+    /// Authoritative period total, independent of the availability of daily detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<f64>,
     pub days: Vec<Option<f64>>,
 }
 
@@ -84,7 +87,17 @@ fn number(value: Value) -> Result<f64> {
 
 impl HistoryMonth {
     fn parse(table: Table, newest: bool) -> Result<Self> {
-        keys(&table, 0, &["year", "month", "days"])?;
+        keys(&table, 0, &["year", "month", "days", "total"])?;
+        let total = match table.raw_get::<Value>("total")? {
+            Value::Nil => None,
+            value => {
+                let n = number(value)?;
+                if !(0.0..=1e9).contains(&n) {
+                    return Err(invalid("Expected a history total from 0 to 1e9"));
+                }
+                Some(n)
+            }
+        };
         let year = number(table.raw_get("year")?)?;
         let month = number(table.raw_get("month")?)?;
         if !(1970.0..=9999.0).contains(&year) || year.fract() != 0. || month.fract() != 0. {
@@ -117,6 +130,7 @@ impl HistoryMonth {
         Ok(Self {
             year,
             month: month as u8,
+            total,
             days,
         })
     }

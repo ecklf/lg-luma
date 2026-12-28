@@ -46,6 +46,7 @@ fn history_is_a_single_typed_line_with_explicit_missing_days() {
         months: vec![HistoryMonth {
             year: 2026,
             month: 12,
+            total: None,
             days: vec![Some(1.2), None, Some(0.), Some(3.1)],
         }],
     }));
@@ -59,6 +60,23 @@ fn history_is_a_single_typed_line_with_explicit_missing_days() {
                 "months":[{"year":2026,"month":12,"days":[1.2,null,0.0,3.1]}]
             }})
         );
+    }
+}
+
+#[test]
+fn an_optional_month_total_is_bounded_and_independent_of_day_gaps() {
+    for value in [0., 3.25, 1e9] {
+        let lines = render(&format!("month.total={value}")).unwrap();
+        let Line::History(history) = &lines[0] else {
+            panic!()
+        };
+        let month = &history.months[0];
+        assert_eq!(month.total, Some(value));
+        assert_eq!(month.days[1], None);
+        assert_eq!(serde_json::to_value(month).unwrap()["total"], value);
+    }
+    for bad in ["false", "'0'", "{}", "0/0", "1/0", "-1", "1e9+1"] {
+        assert!(render(&format!("month.total={bad}")).is_err(), "{bad}");
     }
 }
 

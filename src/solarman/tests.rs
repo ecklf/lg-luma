@@ -168,15 +168,19 @@ fn provider_delivers_only_live_rows_and_invalidates_them_on_session_changes() {
     ))
     .unwrap();
     sample["realTime"]["generationPower"] = json!(735);
-    state.solar_reply(Reply::Data(Ok(sample.clone())));
+    let mut plant = Plant {
+        readings: sample,
+        ..Default::default()
+    };
+    state.solar_reply(Reply::Data(Ok(plant.clone())));
     refresh(&mut state);
     let history = state.history_page(0).unwrap();
     assert_eq!(history.data.title, "Solar");
     assert_eq!(history.data.current, "735 W");
     state.focus = Target::LuaHistory(0, crate::state::HistoryControl::Period);
     state.activate();
-    sample["realTime"]["generationPower"] = Value::Null;
-    state.solar_reply(Reply::Data(Ok(sample)));
+    plant.readings["realTime"]["generationPower"] = Value::Null;
+    state.solar_reply(Reply::Data(Ok(plant)));
     refresh(&mut state);
     assert!(state.history_page(0).unwrap().yearly);
     assert_eq!(state.history_page(0).unwrap().data.current, "–");
@@ -193,6 +197,80 @@ fn provider_delivers_only_live_rows_and_invalidates_them_on_session_changes() {
     }
     assert_eq!(state.solar.error, Some("solarExpired"));
     assert!(!state.solar.connected);
+}
+
+#[test]
+fn browsing_requests_only_missing_periods_and_keeps_the_live_poll_deadline() {
+    use crate::state::HistoryControl::{Bar, Period as Toggle, Previous};
+    let mut state = setup();
+    state.open(0);
+    state.solar_reply(Reply::Connected);
+    state.solar.initialized = true;
+    let deadline = Instant::now() + REFRESH;
+    state.solar.next = Some(deadline);
+    let mut plant = Plant {
+        readings: serde_json::from_str(include_str!(
+            "../../skills/luma-widget/examples/solar-history.json"
+        ))
+        .unwrap(),
+        loaded: vec![Period::Year(2026), Period::Month(2026, 12)],
+        ..Default::default()
+    };
+    plant.monthly.insert(2026, [Some(5.); 12]);
+    state.solar_reply(Reply::Data(Ok(plant.clone())));
+    let widget = &state.preferences.lua_widgets[&0];
+    let (_, rows) = widgets::Snapshot::for_script(&state, &widget.manifest)
+        .unwrap()
+        .render_with_feeds(
+            &widget.source,
+            OffsetDateTime::now_utc(),
+            None,
+            &Value::Null,
+        )
+        .unwrap();
+    state.lua_cards.insert(
+        0,
+        widgets::Card {
+            revision: widget.revision.clone(),
+            rows,
+            ..Default::default()
+        },
+    );
+    let activate = |state: &mut State, control| {
+        state.focus = Target::LuaHistory(0, control);
+        assert!(state.activate().is_empty());
+    };
+    assert_eq!(state.history_page(0).unwrap().anchor.total, Some(5.));
+    activate(&mut state, Toggle);
+    assert!(state.solar_detail(0).is_none());
+    activate(&mut state, Previous);
+    assert!(matches!(
+        state.solar_detail(0),
+        Some(Job::Detail(Period::Year(2025), Some(482.)))
+    ));
+    activate(&mut state, Bar(2));
+    assert!(matches!(state.solar.browse, Some((0, _))));
+    assert!(matches!(
+        state.solar_detail(0),
+        Some(Job::Detail(Period::Month(2025, 2), _))
+    ));
+    state.solar_reply(Reply::DetailFailed);
+    assert_eq!(state.history_page(0).unwrap().anchor.month, 2);
+    assert!(state.solar_detail(0).is_some());
+    let now = OffsetDateTime::now_utc();
+    let path = Path::new("unused");
+    state.solar.browse = Some((0, Instant::now()));
+    state.tick_solar(path, now, false, true);
+    state.tick_solar(path, now, true, false);
+    assert!(!state.solar.busy());
+    state.preferences.lua_widgets.get_mut(&0).unwrap().enabled = false;
+    assert!(state.solar_detail(0).is_none());
+    state.preferences.lua_widgets.get_mut(&0).unwrap().enabled = true;
+    plant.loaded.push(Period::Month(2025, 2));
+    state.solar_reply(Reply::Data(Ok(plant)));
+    state.tick_solar(path, now, true, true);
+    assert!(state.solar.browse.is_none() && !state.solar.busy());
+    assert_eq!(state.solar.next, Some(deadline));
 }
 
 #[test]

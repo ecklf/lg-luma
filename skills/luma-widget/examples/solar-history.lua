@@ -60,6 +60,15 @@ return {
             end
         end
         local found = false
+        -- Monthly generation is an independent reading, not another daily sample.
+        for _, item in ipairs(data.monthly or {}) do
+            local month = months[(item.year - now.year + 2) * 12 + item.month]
+            assert(month and month.month == item.month and month.total == nil)
+            if type(item.generationValue) == "number" then
+                month.total = item.generationValue
+                found = true
+            end
+        end
         for _, page in ipairs(data.history) do
             assert(page.success == true and #page.stationDataItems <= 30)
             for _, item in ipairs(page.stationDataItems) do
