@@ -1098,6 +1098,46 @@ fn turkish_runtime_text(s: &str) -> String {
 }
 
 #[test]
+fn bluetooth_audio_mapper_localizes_fields_choices_and_address_errors() {
+    let id = "toggle_bluetooth_audio";
+    let action = magic_mapper_core::catalog()["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap();
+    let invalid = magic_mapper_core::Action::parse(&json!({
+        "function": id, "inputs": {"address": "bad"}
+    }))
+    .unwrap_err();
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let check = |text: &str| {
+            let translated = runtime_text(language, text);
+            assert!(!translated.is_empty());
+            assert_ne!(translated, text, "{language:?}: {text}");
+        };
+        check(action["title"].as_str().unwrap());
+        check(action["summary"].as_str().unwrap());
+        for field in action["inputs"].as_array().unwrap() {
+            let label = field["label"].as_str().unwrap();
+            check(label);
+            if field["name"] == "address" {
+                check(&format!("Enter {label}."));
+            }
+            if let Some(options) = field["options"].as_array() {
+                for option in options {
+                    if option["value"] != "external_arc" {
+                        check(option["label"].as_str().unwrap());
+                    }
+                }
+            }
+        }
+        check(&invalid);
+        assert!(runtime_text(language, &invalid).contains("aa:bb:cc:dd:ee:ff"));
+    }
+}
+
+#[test]
 fn turkish_mapper_preserves_app_names_and_capitalizes_dotted_i() {
     let tr = Language::Tr;
     assert_eq!(context_label(tr, "GREEN"), "YEŞİL");

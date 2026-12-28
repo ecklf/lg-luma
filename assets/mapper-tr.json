@@ -131,5 +131,15 @@
   "Record": "Kaydet",
   "Stop": "Durdur",
   "Rewind": "Geri sar",
-  "Fast-forward": "İleri sar"
+  "Fast-forward": "İleri sar",
+  "Toggle Bluetooth audio device": "Bluetooth ses cihazını bağla veya ayır",
+  "Connect or disconnect a paired Bluetooth audio device by address and restore TV speakers on disconnect.": "Eşleştirilmiş bir Bluetooth ses cihazını adresiyle bağlar veya ayırır, ayırınca TV hoparlörlerine döner.",
+  "Device address": "Cihaz adresi",
+  "Enter Device address.": "Cihaz adresini girin.",
+  "Enter a Bluetooth address like aa:bb:cc:dd:ee:ff": "aa:bb:cc:dd:ee:ff biçiminde bir Bluetooth adresi girin",
+  "Output after disconnect": "Ayırdıktan sonraki çıkış",
+  "TV speakers": "TV hoparlörleri",
+  "Optical": "Optik",
+  "External speaker": "Harici hoparlör",
+  "Wired headphones": "Kablolu kulaklık"
 }
