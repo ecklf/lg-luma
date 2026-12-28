@@ -597,16 +597,14 @@ try {
     contains(koreanKeyboard, key, 'ko');
   const koreanWeather = await scenario(
     'ko-weather',
-    `${location},type:빈,back,enter,await-search,down,enter,home,await-weather`,
+    `${location},type:비엔나,back,enter,await-search,down,enter,home,await-weather`,
   );
+  const koreanSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
+  assert.equal(koreanSearch.query.language, 'ko', 'Geocoding must use the Korean locale');
+  assert.equal(koreanSearch.query.name, '비엔나', 'Hangul queries must round-trip unchanged');
   assert.equal(koreanWeather.preferences.weather_location.name, '빈');
   assert.equal(koreanWeather.preferences.weather_location.country, '오스트리아');
   containsWeatherCondition(koreanWeather, 'ko');
-  assert.equal(
-    requests.filter((request) => request.path === '/v1/search').at(-1).query.language,
-    'ko',
-    'Geocoding must use the Korean locale',
-  );
 
   console.log(
     'Native translation checks passed: saved language selection, shared labels, locale formatting, accented, Cyrillic, Chinese and Korean glyphs, deletion dialogs, localized geocoding/weather and unchanged app names.',
