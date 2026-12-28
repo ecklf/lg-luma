@@ -1696,7 +1696,7 @@ a location change resets this bounded startup backoff. Unit changes convert unro
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
-`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German, Hebrew,
+`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German, Greek, Hebrew,
 Hungarian, Italian, Korean, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish,
 Swedish, Traditional Chinese, Turkish, Ukrainian and Vietnamese, including locale formatting and
 weather labels. App/device

@@ -832,6 +832,27 @@ fn paired_rotation_lists_off_and_the_tv_intervals() {
 }
 
 #[test]
+fn paired_language_picker_and_tile_editor_follow_the_tv_locale() {
+    for language in Language::ALL {
+        let listing = listing(
+            &Settings {
+                language,
+                ..Settings::default()
+            },
+            &Catalog::default(),
+        );
+        assert_eq!(listing["strings"]["lang"], language.code());
+        assert_eq!(
+            listing["choices"]["language"][language.index()],
+            choice(language, language.name())
+        );
+        for (index, (_, key)) in crate::model::TILE_ICONS.iter().enumerate() {
+            assert_eq!(listing["tileIcons"][index]["name"], language.t(key));
+        }
+    }
+}
+
+#[test]
 fn paired_widget_actions_use_the_selected_language() {
     for language in Language::ALL {
         let listing = listing(

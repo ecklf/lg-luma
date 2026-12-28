@@ -36,12 +36,13 @@ fn adaptive_weather_uses_the_selected_footprint_and_validated_settings() {
 }
 
 #[test]
-fn weather_timeline_uses_turkish_and_korean_weekdays_in_both_sizes() {
+fn weather_timeline_uses_local_weekdays_in_both_sizes() {
     let mut source = widget(include_str!(
         "../../skills/luma-widget/examples/weather-timeline.lua"
     ));
     for (lang, names) in [
         ("tr", ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]),
+        ("el", ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"]),
         ("ko", ["월", "화", "수", "목", "금", "토", "일"]),
     ] {
         let ctx = json!({"language": lang});
