@@ -648,7 +648,7 @@ test('Lua solar history template previews only the latest month, without feeds o
   context.state.labels.luaConnection = catalog.advConnection.en;
   const manifest = {
     name: 'Solar',
-    connection: { server: { fixed: 'https://api.example.org' }, login: {}, demo: true },
+    connection: { server: { fixed: 'https://api.example.org' }, login: {} },
     width: 3,
     height: 2,
     sizes: [
@@ -699,7 +699,7 @@ test('Lua solar history template previews only the latest month, without feeds o
         {
           history: {
             price: { rate: pricePerKwh, currency },
-            title: 'Solar · Demo',
+            title: 'Solar',
             current: '482 W',
             unit: 'kWh',
             color: barColor,
@@ -726,7 +726,13 @@ test('Lua solar history template previews only the latest month, without feeds o
   await template.listeners.click();
   const fields = editor();
   assert.equal(luaField(fields, 'Lua 5.4').value, code);
-  assert.equal(luaField(fields, 'Sample JSON for preview').value, '');
+  // The sample is in plain sight, and its dates are the ones the card can show.
+  const sample = luaField(fields, 'Sample JSON for preview').value;
+  const { power, days } = JSON.parse(sample).feeds;
+  const today = new Date();
+  assert.equal(power.generationPower, 482);
+  assert.equal(days.stationDataItems.length, today.getDate());
+  assert.equal(days.stationDataItems[0].month, today.getMonth() + 1);
   await new Promise(setImmediate); // Wait for the manifest before editing its controls.
   assert.equal(
     fields[0].textContent,
@@ -777,14 +783,14 @@ test('Lua solar history template previews only the latest month, without feeds o
         lan: false,
         url: '',
       },
-      sample: '',
+      sample,
     },
   ]);
   const [, history] = fields.at(-2).children[0].children;
   const [header, plot, footer] = history.children;
   const [chart, scale, dates] = plot.children;
   const [current, month] = footer.children;
-  assert.equal(header.children[0].textContent, 'Solar · Demo');
+  assert.equal(header.children[0].textContent, 'Solar');
   assert.deepEqual(
     header.children[1].children.map((node) => node.textContent),
     ['≥ 3.75 kWh', '≥ $1.20'],
@@ -824,7 +830,7 @@ test('Lua solar history template previews only the latest month, without feeds o
     ...requests[2].source,
     settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa","chartStyle":"Curve"}',
   };
-  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample: '' });
+  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample });
   assert.equal(controls.children[4].querySelector('select').children[1].selected, true);
   assert.equal(luaOption(fields, 'lan').hidden, true);
   const curveHistory = fields.at(-2).children[0].children[1];

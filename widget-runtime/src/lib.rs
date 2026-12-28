@@ -9,7 +9,7 @@ mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
 pub use connection::{Access, Connection, Plan, Request, SDK, Server, Values, origin};
-pub use feed::{Action, DENIED, Method, OFFLINE, Scheme, fetch, valid_token, validate_url};
+pub use feed::{Action, Failure, Method, Scheme, fetch, valid_token, validate_url};
 pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
 pub use layout::{Band, ICONS, Row, Span};
 pub use login::{Choice, Login, LoginField, LoginKind, Session, SignInError};

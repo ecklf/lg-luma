@@ -4,7 +4,6 @@ ctx.theme = {text="white", secondary="secondary", success="success", danger="dan
 ctx.feeds = type(host.feeds) == "table" and host.feeds or {}
 ctx.status = type(host.status) == "table" and host.status or {feeds={}, images={}}
 ctx.state = type(host.state) == "table" and host.state or {}
-ctx.connected = host.connected == true
 ctx.history = type(host.history) == "table" and host.history or nil
 ctx.locale = {language=host.language or "en"}
 ctx.i18n = function(key) return (host.labels or {})[key] or key end

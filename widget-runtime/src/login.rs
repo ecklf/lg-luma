@@ -1,7 +1,7 @@
 //! Exchange details typed on the TV for a session, as the script describes it. Only the
 //! host sees the details and replies. The details are dropped as soon as this returns.
 use super::{
-    Connection, Method, Request, Scheme,
+    Connection, Failure, Method, Request, Scheme,
     connection::{Values, only, reply_path, short},
     feed, invalid, valid_key,
 };
@@ -187,14 +187,15 @@ pub struct Choice {
     pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Reasons come from the server, if it gave one.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignInError {
     /// Something typed is missing or cannot be right. Nothing was sent.
     Invalid,
-    Rejected,
+    Rejected(Option<String>),
     /// The sign-in worked, but there is no account to choose.
     Empty,
-    Unavailable,
+    Unavailable(Option<String>),
 }
 
 impl Connection {
@@ -210,7 +211,7 @@ impl Connection {
         }
         self.sign_in_with(typed, now, |request, values, token| {
             let bytes = request.send(server, self.lan(), values, token, feed::Kind::Login)?;
-            serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON".into())
         })
     }
 
@@ -222,7 +223,7 @@ impl Connection {
             &Request,
             &Values,
             Option<(Scheme, &str)>,
-        ) -> std::result::Result<Value, &'static str>,
+        ) -> std::result::Result<Value, Failure>,
     ) -> std::result::Result<(Session, Vec<Choice>), SignInError> {
         use SignInError::*;
         let login = self.login.as_ref().ok_or(Invalid)?;
@@ -250,20 +251,30 @@ impl Connection {
             }
             details.insert(field.key.clone(), text.into());
         }
-        let failed = |error| {
-            if error == feed::DENIED {
-                Rejected
-            } else {
-                Unavailable
-            }
+        let failed = |failure| match failure {
+            Failure::Denied => Rejected(None),
+            Failure::Offline => Unavailable(None),
+            Failure::Failed(reason) => Unavailable(Some(reason)),
         };
+        let unusable = || Unavailable(None);
         let reply = send(&login.request, &details, None).map_err(failed)?;
+        if self.check(&reply).is_err() {
+            // Some services repeat what was sent. Never show a password again.
+            let secrets = login
+                .fields
+                .iter()
+                .filter(|field| field.kind == LoginKind::Password)
+                .filter_map(|field| details[&field.key].as_str());
+            let reason = self.explanation(&reply);
+            return Err(Rejected(reason.filter(|reason| {
+                !secrets.clone().any(|secret| reason.contains(secret.trim()))
+            })));
+        }
         drop(details);
-        self.check(&reply).map_err(|_| Rejected)?;
         let token = at(&reply, &login.token)
             .and_then(Value::as_str)
             .filter(|token| feed::valid_token(token))
-            .ok_or(Unavailable)?
+            .ok_or_else(unusable)?
             .to_owned();
         let expires = match &login.expires {
             None => None,
@@ -271,7 +282,7 @@ impl Connection {
                 let seconds = at(&reply, path)
                     .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
                     .filter(|seconds| (120..=MAX_AGE).contains(seconds))
-                    .ok_or(Unavailable)?;
+                    .ok_or_else(unusable)?;
                 Some(now + seconds as i64)
             }
         };
@@ -282,25 +293,25 @@ impl Connection {
                 Some(value) if identifier(value) => {
                     values.insert(name.clone(), value.clone());
                 }
-                _ => return Err(Unavailable),
+                _ => return Err(unusable()),
             }
         }
         let mut choices = Vec::new();
         if let Some(accounts) = &login.accounts {
             let credential = Some((self.scheme(), token.as_str()));
             let reply = send(&accounts.request, &values, credential).map_err(failed)?;
-            self.check(&reply).map_err(|_| Unavailable)?;
+            self.check(&reply).map_err(failed)?;
             let list = match at(&reply, &accounts.list) {
                 Some(Value::Array(list)) => list.as_slice(),
                 Some(Value::Null) => &[],
-                _ => return Err(Unavailable),
+                _ => return Err(unusable()),
             };
             for entry in list.iter().take(CHOICES) {
                 let id = at(entry, &accounts.id)
                     .filter(|id| identifier(id))
-                    .ok_or(Unavailable)?;
+                    .ok_or_else(unusable)?;
                 if choices.iter().any(|c: &Choice| c.id == *id) {
-                    return Err(Unavailable);
+                    return Err(unusable());
                 }
                 let name: String = at(entry, &accounts.name)
                     .and_then(Value::as_str)

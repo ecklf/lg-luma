@@ -7,7 +7,7 @@ use crate::{
     model::{DateFormat, HomeWidget, WeatherStyle, WeatherWidgetSettings},
     weather, weather_service,
 };
-use luma_widget_runtime::Provider;
+use luma_widget_runtime::{Provider, Row, Span};
 use std::{
     cell::RefCell,
     fmt::Write,
@@ -92,7 +92,6 @@ pub struct Live<'a> {
     pub feeds: &'a Value,
     pub status: &'a Value,
     pub saved: &'a Value,
-    pub connected: bool,
     pub history: Option<View>,
 }
 
@@ -102,7 +101,6 @@ impl Default for Live<'_> {
             feeds: &Value::Null,
             status: &Value::Null,
             saved: &Value::Null,
-            connected: false,
             history: None,
         }
     }
@@ -448,12 +446,41 @@ impl Snapshot {
         source.plan(&clock(now), &self.context(now, live))
     }
 
-    /// Shown instead of the script's card while it cannot have any data.
-    pub(super) fn notice(&self, manifest: &Manifest, key: &str) -> Vec<Line> {
-        vec![
-            Line::Text(manifest.name.clone()),
-            Line::Text(self.language.t(key).into()),
-        ]
+    /// Shown instead of the script's card while it has nothing to work with.
+    pub(super) fn notice(&self, manifest: &Manifest, key: &str, reason: Option<&str>) -> Vec<Line> {
+        let line = |value: &str, size, weight, opacity| {
+            Line::Row(Row {
+                top: None,
+                left: 0.,
+                right: 0.,
+                gap: 0.,
+                fit: false,
+                center: true,
+                equal: false,
+                items: vec![Span {
+                    band: None,
+                    kind: "text".into(),
+                    value: value.into(),
+                    size,
+                    weight,
+                    tracking: 0.,
+                    leading: 1.5,
+                    color: "#FFFFFF".into(),
+                    opacity,
+                    min: 14.,
+                    width: None,
+                    height: None,
+                    offset: 0.,
+                    wrap: false,
+                    icons: String::new(),
+                }],
+            })
+        };
+        let message = line(self.language.t(key), 22., 400, 0.85);
+        [line(&manifest.name, 24., 600, 1.), message]
+            .into_iter()
+            .chain(reason.map(|reason| line(reason, 18., 400, 0.65)))
+            .collect()
     }
 
     fn context(&self, now: OffsetDateTime, live: &Live) -> Value {
@@ -478,7 +505,7 @@ impl Snapshot {
             labels[key] = json!(l.t(key));
         }
         let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
-            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved,"connected":live.connected});
+            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved});
         if let Some((year, month, yearly)) = live.history {
             context["history"] = json!({"year":year,"month":month,"yearly":yearly});
         }

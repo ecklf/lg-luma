@@ -9,7 +9,7 @@ use super::{
     requests::{Batch, Response, connected},
 };
 use crate::connections::{Record, Status};
-use luma_widget_runtime::{Access, Feed, Provider, Request};
+use luma_widget_runtime::{Access, Failure, Feed, Provider, Request};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -42,6 +42,8 @@ pub(super) struct FeedCache {
     provider_unavailable: bool,
     // The server refused the owner's token.
     denied: bool,
+    // Why there is nothing at all to show.
+    failure: Option<Failure>,
     replies: replies::Replies,
     // What the rows on screen may trigger at the connected server.
     actions: BTreeMap<String, Request>,
@@ -197,7 +199,7 @@ struct Work {
     inventory: Option<Value>,
     connection: Option<Arc<Record>>,
     // Shown instead of the script while it has no connection to use.
-    setup: Option<&'static str>,
+    setup: &'static str,
     history: Option<View>,
     path: PathBuf,
     at: Instant,
@@ -224,15 +226,19 @@ impl Work {
         };
         let now = self.now.unix_timestamp();
         if let Some(connection) = &manifest.connection {
-            if let Some(key) = self.setup {
-                return Some(self.input.notice(manifest, key));
-            }
-            // Without a record this is the script's own demo, which never sends anything.
-            if let Some(record) = &self.connection {
-                self.exchange(cache, &record.access(connection))?;
-            }
+            let Some(record) = &self.connection else {
+                return Some(self.input.notice(manifest, self.setup, None));
+            };
+            self.exchange(cache, &record.access(connection))?;
             if cache.denied {
-                return Some(self.input.notice(manifest, "connectionDenied"));
+                return Some(self.input.notice(manifest, "connectionDenied", None));
+            }
+            if let Some(failure) = &cache.failure {
+                let (key, reason) = match failure {
+                    Failure::Failed(reason) => ("connectionFailed", Some(reason.as_str())),
+                    _ => ("connectionUnavailable", None),
+                };
+                return Some(self.input.notice(manifest, key, reason));
             }
         } else {
             cache.refresh(requests, manifest.refresh, self.at, now, |feed, image| {
@@ -274,7 +280,6 @@ impl Work {
         Live {
             feeds: cache.feeds(),
             saved: cache.saved.as_ref().unwrap_or(&Value::Null),
-            connected: self.connection.is_some(),
             history: self.history,
             ..Default::default()
         }
@@ -293,7 +298,7 @@ impl Work {
             let fresh =
                 cache.refresh_connected(&plan.requests, interval, self.at, now, |request| {
                     if self.batch.is_none() {
-                        return Err("Offline");
+                        return Err(Failure::Offline);
                     }
                     connected(access, request)
                 });
@@ -361,8 +366,10 @@ impl Job {
                 card.refreshing = false;
                 card.revision.clone_from(&self.revision);
                 card.expires = Some(cache.next(self.next));
+                // A card that explains a failure is not an old reading.
+                let explained = cache.denied || cache.failure.is_some();
                 card.failed = rows.is_none()
-                    || cache.stale()
+                    || (cache.stale() && !explained)
                     || (cache.provider_unavailable
                         && rows.as_ref().is_some_and(|lines| {
                             lines.iter().any(|line| matches!(line, Line::Item(_)))
@@ -558,7 +565,6 @@ impl Scheduler {
             job.input = Some(input.clone());
             job.inventory = current_inventory.clone();
             job.shown = job.view;
-            let demo = connected.is_some_and(|c| c.demo);
             let work = Work {
                 id,
                 generation: job.generation,
@@ -566,11 +572,10 @@ impl Scheduler {
                 script: widget.clone(),
                 inventory: current_inventory,
                 connection: state.connections.ready(id),
-                setup: match state.connections.status(id) {
-                    Status::Missing if !demo => Some("configureInSettings"),
-                    Status::Changed => Some("configureInSettings"),
-                    Status::Expired => Some("connectionExpired"),
-                    _ => None,
+                setup: if state.connections.status(id) == Status::Expired {
+                    "connectionExpired"
+                } else {
+                    "configureInSettings"
                 },
                 history: job.view,
                 path: self.path.clone(),
@@ -583,6 +588,11 @@ impl Scheduler {
                 }),
             };
             let card = state.lua_cards.entry(id).or_default();
+            if work.connection.is_some() && card.rows.is_empty() {
+                card.rows = work.input.notice(manifest, "connectionChecking", None);
+                card.revision.clone_from(&widget.revision);
+                dirty = true;
+            }
             card.refreshing = true;
             dirty |= !source.actions.is_empty() || !card.actions.is_empty();
             let mut cache = std::mem::take(&mut job.cache);

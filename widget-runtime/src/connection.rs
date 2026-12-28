@@ -2,7 +2,7 @@
 //! signs in on the TV. Lua never sees a token or typed secret, or picks another host.
 use super::{
     Method, Scheme,
-    feed::{self, CheckedResolver},
+    feed::{self, CheckedResolver, Failure},
     invalid, label,
     login::{Login, at, same},
     valid_key, validate_url,
@@ -46,14 +46,14 @@ pub struct Connection {
     /// Exchange typed details for a session. Without it, the owner types a token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login: Option<Box<Login>>,
-    /// Render without data until the owner connects, instead of asking for setup.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub demo: bool,
     // Some services report failures inside a successful reply.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     accept: BTreeMap<String, Value>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     expired: BTreeMap<String, Vec<Value>>,
+    // Where such a reply explains itself, for the viewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
 }
 
 // A misspelled option must not silently change what the owner is asked to approve.
@@ -158,7 +158,7 @@ impl Connection {
         }
         only(
             &table,
-            &["server", "token", "login", "accept", "expired", "demo"],
+            &["server", "token", "login", "accept", "expired", "message"],
         )?;
         let server = table.raw_get::<String>("server")?;
         let server = if server == "lan" {
@@ -220,9 +220,12 @@ impl Connection {
                 .raw_get::<Option<Table>>("login")?
                 .map(|table| Login::parse(table).map(Box::new))
                 .transpose()?,
-            demo: table.raw_get::<Option<bool>>("demo")?.unwrap_or(false),
             accept,
             expired,
+            message: match table.raw_get::<LuaValue>("message")? {
+                LuaValue::Nil => None,
+                _ => Some(reply_path(&table, "message")?),
+            },
         };
         if !connection.scheme().valid() {
             return Err(invalid(
@@ -253,18 +256,39 @@ impl Connection {
     }
 
     /// Apply the script's rules for failures inside a successful reply.
-    pub(super) fn check(&self, reply: &Value) -> std::result::Result<(), &'static str> {
+    pub(super) fn check(&self, reply: &Value) -> std::result::Result<(), Failure> {
         let expired = self.expired.iter().any(|(path, values)| {
             at(reply, path).is_some_and(|found| values.iter().any(|value| same(found, value)))
         });
         if expired {
-            return Err(feed::DENIED);
+            return Err(Failure::Denied);
         }
-        self.accept
+        let accepted = self
+            .accept
             .iter()
-            .all(|(path, value)| at(reply, path).is_some_and(|found| same(found, value)))
-            .then_some(())
-            .ok_or("Request refused")
+            .all(|(path, value)| at(reply, path).is_some_and(|found| same(found, value)));
+        if accepted {
+            Ok(())
+        } else {
+            let reason = self.explanation(reply);
+            Err(Failure::Failed(
+                reason.unwrap_or_else(|| "Request refused".into()),
+            ))
+        }
+    }
+
+    /// The service's own words, as one short line of plain text.
+    pub(super) fn explanation(&self, reply: &Value) -> Option<String> {
+        let text: String = at(reply, self.message.as_ref()?)?
+            .as_str()?
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+            .take(80)
+            .collect();
+        (!text.is_empty()).then_some(text)
     }
 
     // Values a data request may name. Typed sign-in details are never among them.
@@ -451,7 +475,7 @@ impl Request {
         values: &Values,
         token: Option<(Scheme, &str)>,
         kind: feed::Kind,
-    ) -> std::result::Result<Vec<u8>, &'static str> {
+    ) -> std::result::Result<Vec<u8>, Failure> {
         let url = self.url(server, lan, values).ok_or("Invalid request")?;
         let body = self.body.as_ref().and_then(|body| fill(body, values));
         feed::Call {
@@ -537,25 +561,22 @@ pub struct Access<'a> {
 }
 
 impl Access<'_> {
-    fn send(
-        &self,
-        request: &Request,
-        kind: feed::Kind,
-    ) -> std::result::Result<Vec<u8>, &'static str> {
+    fn send(&self, request: &Request, kind: feed::Kind) -> std::result::Result<Vec<u8>, Failure> {
         if !self.connection.accepts(self.server) || !feed::valid_token(self.token) {
-            return Err("Invalid connection");
+            return Err("Invalid connection".into());
         }
         let token = Some((self.connection.scheme(), self.token));
         request.send(self.server, self.connection.lan(), self.values, token, kind)
     }
 
-    pub fn json(&self, request: &Request) -> std::result::Result<Value, &'static str> {
-        let reply = feed::parse(&self.send(request, feed::Kind::Json)?, self.token)?;
+    pub fn json(&self, request: &Request) -> std::result::Result<Value, Failure> {
+        let bytes = self.send(request, feed::Kind::Json)?;
+        let reply = feed::parse(&bytes, self.token)?;
         self.connection.check(&reply)?;
         Ok(reply)
     }
 
-    pub fn image(&self, request: &Request) -> std::result::Result<Vec<u8>, &'static str> {
+    pub fn image(&self, request: &Request) -> std::result::Result<Vec<u8>, Failure> {
         self.send(request, feed::Kind::Image)
     }
 

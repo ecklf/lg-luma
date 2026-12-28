@@ -272,26 +272,29 @@ fn plan(fields: &str) -> BTreeMap<String, Request> {
     source.plan(&Value::Null, &Value::Null).unwrap().requests
 }
 
-fn reply(value: i64) -> Result<Response, &'static str> {
+fn reply(value: i64) -> Result<Response, Failure> {
     Ok(Response::Json(json!(value)))
 }
 
 #[test]
 fn connected_requests_tell_a_lost_token_from_a_forbidden_or_missing_reply() {
-    use luma_widget_runtime::{DENIED, OFFLINE};
     let start = Instant::now();
     let at = |s| start + Duration::from_secs(s);
     let both = plan("list={path='/list'},poster={path='/poster',image=true}");
     let mut cache = FeedCache::default();
     let fresh = cache.refresh_connected(&both, 300, start, 10, |request| {
-        if request.image { Err(DENIED) } else { reply(1) }
+        if request.image {
+            Err(Failure::Denied)
+        } else {
+            reply(1)
+        }
     });
     assert!(fresh && !cache.denied && cache.stale());
     assert_eq!(cache.named["list"], 1);
     // The list worked before, so its refusal counts even while other replies are kept.
     let kept = plan("list={path='/list'},year={path='/year',refresh=86400}");
     cache.refresh_connected(&kept, 300, at(1), 11, |_| reply(2));
-    let fresh = cache.refresh_connected(&kept, 300, at(301), 311, |_| Err(DENIED));
+    let fresh = cache.refresh_connected(&kept, 300, at(301), 311, |_| Err(Failure::Denied));
     assert!(!fresh && cache.denied);
     cache.refresh_connected(&kept, 300, at(601), 611, |_| reply(3));
     assert!(!cache.denied);
@@ -301,10 +304,22 @@ fn connected_requests_tell_a_lost_token_from_a_forbidden_or_missing_reply() {
     let mut offline = FeedCache::default();
     offline.refresh_connected(&both, 300, start, 10, |_| {
         calls += 1;
-        Err(OFFLINE)
+        Err(Failure::Offline)
     });
     assert_eq!(calls, 1);
     assert!(offline.stale() && !offline.denied);
+    assert_eq!(offline.failure, Some(Failure::Offline));
+    // One reading is enough to show the script's own card.
+    let two = plan("a={path='/a'},b={path='/b'}");
+    let mut partial = FeedCache::default();
+    partial.refresh_connected(&two, 300, start, 10, |request| {
+        if request.identity().contains("/a") {
+            Err("HTTP 404".into())
+        } else {
+            reply(1)
+        }
+    });
+    assert!(partial.stale() && partial.failure.is_none());
 }
 
 #[test]
@@ -319,8 +334,9 @@ fn connected_replies_follow_the_request_not_its_name() {
     let mut cache = FeedCache::default();
     cache.refresh_connected(&month(12), 300, start, 10, |_| reply(12));
     // The same name for another month never shows the old month's reading.
-    cache.refresh_connected(&month(11), 300, at(1), 11, |_| Err("Feed unavailable"));
+    cache.refresh_connected(&month(11), 300, at(1), 11, |_| Err("HTTP 500".into()));
     assert_eq!(cache.named, json!({}));
+    assert_eq!(cache.failure, Some("HTTP 500".into()));
     assert_eq!(cache.next(at(9000)), at(301));
     cache.refresh_connected(&month(11), 300, at(301), 311, |_| reply(11));
     assert_eq!(cache.named, json!({"month":11}));

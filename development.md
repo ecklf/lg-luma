@@ -354,10 +354,12 @@ Its token is erased, but the file stays so the card keeps asking for a new sign-
 not by name, in memory only. A pass plans, fetches and plans again while new JSON arrives, up to
 three times. It stops at the first unreachable request and after 15 seconds, so one server cannot
 hold the four shared workers. The token counts as refused if a request that worked before gets HTTP
-401 (or a reply listed in `expired`), or if nothing on the card is current.
+401 (or a reply listed in `expired`), or if nothing on the card is current. Without a single JSON
+reply, Luma shows its own card with the reason: no connection, the HTTP status or the text the script
+names in `message`. That text is cut to 80 plain characters and never repeats a typed password.
 
 The Connection screen is a TV-only exception to the paired settings rule: it is hidden from live
-previews and refuses paired remote input. Scripted captures and demo runs keep connections in
+previews and refuses paired remote input. Scripted captures and desktop demo runs keep connections in
 memory, never submit a sign-in and never read or write these files.
 
 ### Calendar history and SOLARMAN Smart
@@ -379,7 +381,8 @@ not a device serial or the single-inverter bridge: [authentication](https://doc.
 [station list](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account),
 [generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
 and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
-Scripted captures and `pnpm dev:solar` show the demo and never contact SOLARMAN.
+The script has no made-up readings. `pnpm dev:solar`, its captures and the chart tests wrap it in
+`tools/solar-sample.lua`, which Luma never bundles, and never contact SOLARMAN.
 
 With Solar enabled on visible Home, the first pass requests this year's months (`timeType=3`), this
 month's days (`timeType=2`, at most 30 days per request) and plant power. The five-minute poll repeats

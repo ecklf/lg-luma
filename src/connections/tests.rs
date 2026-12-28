@@ -314,7 +314,8 @@ fn cards_ask_for_a_connection_and_drop_readings_when_it_changes() {
     connect(&mut state);
     state.open(0);
     let connected = card(&mut state);
-    assert!(connected.contains("No reading yet") && !connected.contains(&setup));
+    let offline = state.preferences.language.t("connectionUnavailable");
+    assert!(connected.contains(offline) && !connected.contains(&setup));
     open(&mut state);
     state.activate();
     state.return_home();
@@ -324,7 +325,7 @@ fn cards_ask_for_a_connection_and_drop_readings_when_it_changes() {
 const PLANT: &str = r#"return {
     sdk=2, name="Plant", size={1,1},
     connection={
-        server="https://api.example.org", token="bearer", demo=true,
+        server="https://api.example.org", token="bearer",
         login={
             fields={{key="email",type="email"},{key="pass",type="password"},{key="app",label="App ID"}},
             request={path="/token", body={e="{email}",p="{pass}",a="{app}"}},
@@ -335,7 +336,6 @@ const PLANT: &str = r#"return {
     requests={now={path="/now", query={plant="{account}"}}},
     actions={switch={path="/switch", body={plant="{account}"}}},
     render=function(ctx)
-        if not ctx.connected then return ui.card{ui.text("Demo")} end
         return ui.card{ui.item("Switch", {id="switch", action="switch"})}
     end
 }"#;
@@ -398,8 +398,12 @@ fn signing_in_offers_accounts_and_saves_only_the_session() {
     fill_in(&mut state);
     assert_eq!(state.connections.field(Field::Login(1)), " My pass! ");
     // A failed attempt keeps what was typed, so only the mistake needs fixing.
-    answer(&mut state, Err(SignInError::Rejected));
+    answer(
+        &mut state,
+        Err(SignInError::Rejected(Some("auth invalid".into()))),
+    );
     assert_eq!(state.connections.error, Some("connectionRejected"));
+    assert_eq!(state.connections.reason.as_deref(), Some("auth invalid"));
     assert_eq!(state.focus, Target::ConnectionField(Field::Login(0)));
     assert_eq!(state.connections.field(Field::Login(2)), "app-1");
     assert!(!fixture.secret().exists());
@@ -457,7 +461,7 @@ fn sign_in(state: &mut State, expires: Option<i64>) {
 }
 
 #[test]
-fn an_ended_session_is_forgotten_and_never_falls_back_to_the_demo() {
+fn an_ended_session_is_forgotten_and_still_explained_after_a_restart() {
     let fixture = Fixture::new();
     let mut state = fixture.state();
     save(&mut state, &fixture.path, PLANT, None);
@@ -489,34 +493,61 @@ fn an_ended_session_is_forgotten_and_never_falls_back_to_the_demo() {
     assert_eq!(restarted.connections.status(0), Status::Expired);
 }
 
+/// What a card without readings tells the viewer, line by line.
+fn words(rows: &[Line]) -> Vec<String> {
+    let text = |line: &Line| match line {
+        Line::Row(row) => row.items[0].value.clone(),
+        other => panic!("{other:?}"),
+    };
+    rows.iter().map(text).collect()
+}
+
 #[test]
-fn a_demo_renders_until_connected_and_actions_need_the_connection() {
+fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
     let fixture = Fixture::new();
     let mut state = fixture.state();
     save(&mut state, &fixture.path, PLANT, None);
     state.open(0);
     let mut scheduler = Scheduler::new(&fixture.path);
     let now = OffsetDateTime::from_unix_timestamp(NOW).unwrap();
+    let t = |state: &State, key: &str| state.preferences.language.t(key).to_owned();
     let mut card = |state: &mut State| {
         let start = Instant::now();
         loop {
             scheduler.tick(state, now, true, false);
             if state.lua_cards.get(&0).is_some_and(|c| !c.refreshing) {
-                return state.lua_cards[&0].rows.clone();
+                return words(&state.lua_cards[&0].rows);
             }
+            // Never an empty card while the first request is on its way.
+            assert!(state.connections.ready(0).is_none() || !state.lua_cards[&0].rows.is_empty());
             assert!(start.elapsed() < Duration::from_secs(3));
             std::thread::sleep(Duration::from_millis(1));
         }
     };
-    assert_eq!(card(&mut state), [Line::Text("Demo".into())]);
+    let name = "Plant".to_owned();
+    let setup = [name.clone(), t(&state, "configureInSettings")];
+    assert_eq!(card(&mut state), setup);
     assert!(state.lua_cards[&0].actions.is_empty());
     sign_in(&mut state, None);
     state.return_home();
-    let rows = card(&mut state);
-    assert!(matches!(&rows[0], Line::Item(Item { id, .. }) if id == "switch"));
+    let offline = [name, t(&state, "connectionUnavailable")];
+    assert_eq!(card(&mut state), offline);
+    // Nothing was read before, so this is no "last saved reading".
+    assert!(!state.lua_cards[&0].failed);
+    // Stand in for a card that had a reading.
+    let row = json!({"id":"switch","label":"Switch","action":"switch"});
+    let item = Item {
+        id: "switch".into(),
+        label: row["label"].as_str().unwrap().into(),
+        detail: None,
+        action: Some("switch".into()),
+    };
+    let shown = state.lua_cards.get_mut(&0).unwrap();
+    shown.rows = vec![Line::Item(item)];
+    shown.failed = true;
     let actions = &state.lua_cards[&0].actions;
     assert!(actions["switch"].identity().contains("{account}"));
-    // The reading failed offline, so the row must not act on it.
+    // The last request failed, so the row must not act on what it showed.
     assert!(!state.lua_selection(0, None).unwrap().actionable);
     let card_state = state.lua_cards.get_mut(&0).unwrap();
     card_state.failed = false;
@@ -530,5 +561,5 @@ fn a_demo_renders_until_connected_and_actions_need_the_connection() {
     ));
     state.connections.expire(0);
     let expired = state.preferences.language.t("connectionExpired").to_owned();
-    assert_eq!(card(&mut state)[1], Line::Text(expired));
+    assert_eq!(card(&mut state)[1], expired);
 }

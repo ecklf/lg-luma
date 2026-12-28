@@ -1,7 +1,7 @@
 //! Replies of one connected widget, kept by what was requested rather than by name. A
 //! month the viewer opened earlier is still there when they come back to it.
 use super::{FeedCache, Reading, Response, Slot};
-use luma_widget_runtime::{DENIED, OFFLINE, Request};
+use luma_widget_runtime::{Failure, Request};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -18,7 +18,8 @@ struct Reply {
     size: usize,
     next: Instant,
     updated: Option<i64>,
-    stale: bool,
+    // Why the last attempt failed. Data from an earlier one may still be there.
+    failure: Option<Failure>,
     used: Instant,
 }
 
@@ -57,7 +58,7 @@ impl FeedCache {
         interval: u32,
         at: Instant,
         now: i64,
-        mut fetch: impl FnMut(&Request) -> Result<Response, &'static str>,
+        mut fetch: impl FnMut(&Request) -> Result<Response, Failure>,
     ) -> bool {
         // An activated row makes the visible readings due again.
         for (slot, reading) in &self.readings {
@@ -80,7 +81,7 @@ impl FeedCache {
                 size: 0,
                 next: at,
                 updated: None,
-                stale: false,
+                failure: None,
                 used: at,
             });
             reply.used = at;
@@ -89,7 +90,7 @@ impl FeedCache {
             }
             reply.next = at + Duration::from_secs(request.refresh.unwrap_or(interval).into());
             match if offline {
-                Err(OFFLINE)
+                Err(Failure::Offline)
             } else {
                 fetch(request)
             } {
@@ -99,18 +100,18 @@ impl FeedCache {
                         fresh = true;
                     }
                     reply.data = Some(data);
-                    reply.stale = false;
+                    reply.failure = None;
                     reply.updated = Some(now);
                     granted = true;
                 }
-                Err(error) => {
+                Err(failure) => {
                     // Try a missing reply again soon, however long it could be kept.
                     let retry = Duration::from_secs(interval.into());
                     reply.next = reply.next.min(at + retry);
-                    reply.stale = true;
-                    offline |= error == OFFLINE;
-                    refused |= error == DENIED;
-                    revoked |= error == DENIED && reply.data.is_some();
+                    offline |= failure == Failure::Offline;
+                    refused |= failure == Failure::Denied;
+                    revoked |= failure == Failure::Denied && reply.data.is_some();
+                    reply.failure = Some(failure);
                 }
             }
         }
@@ -130,7 +131,7 @@ impl FeedCache {
                 Reading {
                     next: reply.next,
                     updated: reply.updated,
-                    stale: reply.stale,
+                    stale: reply.failure.is_some(),
                 },
             );
             match &reply.data {
@@ -141,6 +142,14 @@ impl FeedCache {
                 None => {}
             }
         }
+        // Without a single reading, the card says why instead of looking empty.
+        self.failure = self
+            .replies
+            .current
+            .iter()
+            .filter(|(name, _)| !requests[*name].image)
+            .find_map(|(_, id)| self.replies.entries[id].failure.clone())
+            .filter(|_| named.as_object().is_some_and(|feeds| feeds.is_empty()));
         self.named = named;
         // A request that worked before and is now refused means the token is gone. One the
         // token never covered must not hide what the others can still fetch.

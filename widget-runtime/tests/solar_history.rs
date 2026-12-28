@@ -11,6 +11,15 @@ fn solar() -> Source {
     }
 }
 
+/// The same script over three years of made-up readings.
+fn sampled() -> Source {
+    Source {
+        code: include_str!("../../tools/solar-sample.lua")
+            .replace("--[[solar-history.lua]]", &solar().code),
+        ..Default::default()
+    }
+}
+
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
         "../../skills/luma-widget/examples/solar-history.json"
@@ -31,7 +40,7 @@ fn chart(source: &Source, time: &Value, context: &Value) -> History {
 }
 
 fn plan(time: &Value, view: Value) -> BTreeMap<String, Request> {
-    let context = json!({"connected":true,"history":view});
+    let context = json!({"history":view});
     solar().plan(time, &context).unwrap().requests
 }
 
@@ -88,7 +97,7 @@ fn reply(request: &Request) -> Value {
 
 fn live(requests: &BTreeMap<String, Request>) -> Value {
     let feeds: BTreeMap<_, _> = requests.iter().map(|(n, r)| (n, reply(r))).collect();
-    json!({"connected":true,"feeds":feeds,"status":{"feeds":{"power":{"updated":1900,"stale":false}}}})
+    json!({"feeds":feeds,"status":{"feeds":{"power":{"updated":1900,"stale":false}}}})
 }
 
 #[test]
@@ -157,7 +166,7 @@ fn complete_days_overtake_an_older_monthly_total_but_gaps_never_do() {
             .enumerate()
             .map(|(i, v)| json!({"year":2026,"month":3,"day":i + 1,"generationValue":v}))
             .collect();
-        let context = json!({"connected":true,"feeds":{
+        let context = json!({"feeds":{
             "y2026":{"stationDataItems":[{"year":2026,"month":3,"generationValue":total}]},
             "d202603_1":{"stationDataItems":items}
         }});
@@ -178,7 +187,6 @@ fn old_missing_or_failed_power_is_never_shown_as_live() {
     let time = day(2026, 12, 6);
     let current = |power: Value, status: Value| {
         let mut context = fixture();
-        context["connected"] = json!(true);
         context["feeds"]["power"] = power;
         context["status"] = json!({"feeds":{"power":status}});
         chart(&solar(), &time, &context).current
@@ -212,14 +220,14 @@ fn readings_appear_in_each_size_and_absent_days_stay_empty() {
         let history = chart(&source, &day(2026, 12, 6), &fixture());
         assert_eq!(
             (history.title.as_str(), history.color.as_str()),
-            ("Solar · Demo", "#FFFFFF")
+            ("Solar", "#FFFFFF")
         );
         assert_eq!(history.current, "482 W");
         assert_eq!(
             history.months.last().unwrap().days,
             [Some(1.42), Some(0.), None, None, Some(1.09), Some(0.32)]
         );
-        let nothing = json!({"connected":true});
+        let nothing = json!({});
         let (_, rows) = source
             .run_with(&day(2026, 12, 6), &Value::Null, &nothing)
             .unwrap();
@@ -230,7 +238,7 @@ fn readings_appear_in_each_size_and_absent_days_stay_empty() {
 
 #[test]
 fn malformed_replies_are_ignored_instead_of_breaking_the_card() {
-    let context = json!({"connected":true,"feeds":{
+    let context = json!({"feeds":{
         "y2026":{"stationDataItems":null},
         "power":{"generationPower":"x"},
         "d202612_1":{"stationDataItems":[
@@ -253,7 +261,7 @@ fn it_signs_in_only_at_solarman_and_takes_no_other_data() {
     let manifest = solar().inspect().unwrap();
     assert_eq!(manifest.provider, None);
     let connection = manifest.connection.unwrap();
-    assert!(connection.demo && connection.accepts("https://globalapi.solarmanpv.com"));
+    assert!(connection.accepts("https://globalapi.solarmanpv.com"));
     let keys: Vec<_> = connection
         .login
         .unwrap()
@@ -276,7 +284,7 @@ fn it_signs_in_only_at_solarman_and_takes_no_other_data() {
 
 #[test]
 fn solar_chart_style_defaults_to_bars_and_can_switch_to_curve() {
-    let mut source = solar();
+    let mut source = sampled();
     let manifest = source.inspect().unwrap();
     let field = &manifest.settings[3];
     assert_eq!(field.key, "chartStyle");
@@ -304,7 +312,7 @@ fn solar_chart_style_defaults_to_bars_and_can_switch_to_curve() {
 
 #[test]
 fn solar_pricing_is_optional_and_validated_per_installation() {
-    let mut source = solar();
+    let mut source = sampled();
     let now = json!({"year":2026,"month":8,"day":23});
     for (settings, price) in [
         (json!({}), json!({"rate":0.28,"currency":"EUR"})),
@@ -334,8 +342,8 @@ fn solar_pricing_is_optional_and_validated_per_installation() {
 }
 
 #[test]
-fn offline_demo_preserves_leap_days_and_merges_split_months() {
-    let source = solar();
+fn three_years_include_leap_days_and_a_partial_month() {
+    let source = sampled();
     let now = json!({"year":2026, "month":12,"day":31});
     let (_, rows) = source.run(&now, &Value::Null).unwrap();
     let [Line::History(history)] = &rows[..] else {

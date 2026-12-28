@@ -99,7 +99,7 @@ fn a_request_never_leaves_the_approved_server() {
         ("http://192.168.1.10", "a\r\nHost: evil"),
     ] {
         let result = access(server, token).json(&request("/"));
-        assert_eq!(result, Err("Invalid connection"));
+        assert_eq!(result, Err("Invalid connection".into()));
         assert!(!access(server, token).act(&request("/")));
     }
 }
@@ -132,18 +132,36 @@ fn placeholders_keep_types_and_drop_absent_fields() {
 fn replies_can_report_a_refusal_or_an_expired_session() {
     let rules = connection(
         "server='https://api.example.org',token={authorization='bearer'},
-        accept={success=true},expired={code={2101019,'E1'},['error.kind']={'expired'}}",
+        accept={success=true},message='msg',expired={code={2101019,'E1'},['error.kind']={'expired'}}",
     );
     assert_eq!(rules.scheme(), Scheme::Authorization("bearer"));
     for (reply, expected) in [
         (json!({"success":true,"x":1}), Ok(())),
         (json!({"success":"true"}), Ok(())),
-        (json!({"success":false,"code":2101019}), Err(feed::DENIED)),
-        (json!({"success":false,"code":"2101019"}), Err(feed::DENIED)),
-        (json!({"success":true,"code":"E1"}), Err(feed::DENIED)),
-        (json!({"error":{"kind":"expired"}}), Err(feed::DENIED)),
-        (json!({"success":false,"code":7}), Err("Request refused")),
-        (json!([]), Err("Request refused")),
+        (
+            json!({"success":false,"code":2101019}),
+            Err(Failure::Denied),
+        ),
+        (
+            json!({"success":false,"code":"2101019"}),
+            Err(Failure::Denied),
+        ),
+        (json!({"success":true,"code":"E1"}), Err(Failure::Denied)),
+        (json!({"error":{"kind":"expired"}}), Err(Failure::Denied)),
+        (
+            json!({"success":false,"code":7}),
+            Err("Request refused".into()),
+        ),
+        (
+            json!({"success":false,"code":7,"msg":" No\n such\u{0} plant "}),
+            Err("No such plant".into()),
+        ),
+        (
+            json!({"msg":"x".repeat(200)}),
+            Err("x".repeat(80).as_str().into()),
+        ),
+        (json!({"msg":{"a":1}}), Err("Request refused".into())),
+        (json!([]), Err("Request refused".into())),
     ] {
         assert_eq!(rules.check(&reply), expected, "{reply}");
     }

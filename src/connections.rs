@@ -100,7 +100,7 @@ pub struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scheme: Option<String>,
     // Empty once a session is over. The rest survives a restart, so the card keeps
-    // asking for a new sign-in instead of going back to a demo.
+    // saying so instead of looking like it was never connected.
     token: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     login: bool,
@@ -190,6 +190,8 @@ pub struct Connections {
     generation: u64,
     form: Option<Form>,
     pub error: Option<&'static str>,
+    /// The server's own words about a failed sign-in.
+    pub reason: Option<String>,
 }
 
 fn digest(script: &str) -> String {
@@ -416,6 +418,7 @@ impl Connections {
         if let Some(form) = self.form.as_mut().filter(|form| form.choices.is_none()) {
             form.queued = true;
             self.error = None;
+            self.reason = None;
         }
     }
 
@@ -459,7 +462,7 @@ impl Connections {
         let result = match form.pending.as_ref()?.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => Err(SignInError::Unavailable),
+            Err(mpsc::TryRecvError::Disconnected) => Err(SignInError::Unavailable(None)),
         };
         form.pending = None;
         match result {
@@ -476,11 +479,14 @@ impl Connections {
                 })
             }
             Err(error) => {
-                self.error = Some(match error {
-                    SignInError::Invalid | SignInError::Rejected => "connectionRejected",
-                    SignInError::Empty => "connectionNoAccounts",
-                    SignInError::Unavailable => "connectionUnavailable",
-                });
+                let (key, reason) = match error {
+                    SignInError::Invalid => ("connectionRejected", None),
+                    SignInError::Rejected(reason) => ("connectionRejected", reason),
+                    SignInError::Empty => ("connectionNoAccounts", None),
+                    SignInError::Unavailable(reason) => ("connectionUnavailable", reason),
+                };
+                self.error = Some(key);
+                self.reason = reason;
                 Some(Progress::Failed)
             }
         }
@@ -653,6 +659,7 @@ impl State {
             ..Default::default()
         });
         self.connections.error = None;
+        self.connections.reason = None;
         self.subpage = Some(Subpage::Connection(id));
         self.focus = self.connection_focus(id);
         self.scroll = 0.;

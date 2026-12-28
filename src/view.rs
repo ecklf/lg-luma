@@ -4242,8 +4242,14 @@ fn connection_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32)
         Server::Fixed(server) => server,
         Server::Lan => "",
     });
+    let mut note = language.t(note).replace("{server}", server);
+    if account.error.is_some()
+        && let Some(reason) = &account.reason
+    {
+        note = format!("{note} ({reason})");
+    }
     out.text(
-        language.t(note).replace("{server}", server),
+        note,
         Rect::new(SETTINGS_X + 24., y + 24., 1040., 180.),
         text(21., 450, -0.02).leading(1.5),
         c(0xffffff, 0.73),

@@ -106,10 +106,10 @@ return {
   period and always include the newest month.
 - A connection excludes `provider`, feeds, images, inventory and LAN access from the
   editor.
-- Until the owner connects, or once the token or session no longer works, Luma shows its own
-  card instead of calling `render`. With `demo = true` in `connection`, an installation that
-  was never connected calls `render` with `ctx.connected == false` instead. Label such data
-  clearly. Preview always has `ctx.connected == false`. Give it `{"feeds":{"sensor":{"state":"42"}}}`.
+- Luma shows its own card instead of calling `render` until the owner connects, once the
+  token or session no longer works, and while no JSON request has ever succeeded. It then
+  gives the reason, such as `HTTP 404`. Never replace missing readings with made-up ones.
+  Preview with `{"feeds":{"sensor":{"state":"42"}}}`.
 - Any change to the script needs the owner's approval on the TV. Changing settings or size
   does not.
 
@@ -132,7 +132,7 @@ connection = {
         accounts = {request = {path = "/plants", query = {user = "{user}"}},
             list = "data.plants", id = "id", name = "name"}
     },
-    accept = {success = true}, expired = {code = {2101019}}
+    accept = {success = true}, expired = {code = {2101019}}, message = "msg"
 }
 ```
 
@@ -146,7 +146,8 @@ connection = {
 - `requests` and `actions` can use `"{account}"` and the names in `keep`. A field whose value
   is missing is left out.
 - `accept` lists reply fields every successful reply must have. `expired` lists values that
-  mean the session is over. Use them for services that answer errors with HTTP 200.
+  mean the session is over. `message` names the field that explains a refusal, which Luma
+  shows to the viewer. Use them for services that answer errors with HTTP 200.
 
 ## Read-only providers## Read-only providers
 

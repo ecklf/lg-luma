@@ -8,12 +8,30 @@ use crate::{
 use luma_widget_runtime::Source;
 use serde_json::Value;
 
+/// Solar over three years of made-up readings, which only development builds have.
+fn sampled() -> String {
+    include_str!("../tools/solar-sample.lua")
+        .replace("--[[solar-history.lua]]", crate::widgets::SOLAR_SCRIPT)
+}
+
+/// The installed script over these replies instead.
+fn solar_rows(state: &State, context: &Value) -> Vec<luma_widget_runtime::Line> {
+    let source = Source {
+        code: crate::widgets::SOLAR_SCRIPT.into(),
+        ..state.preferences.lua_widgets[&0].source.clone()
+    };
+    source
+        .run_with(&december(), &Value::Null, context)
+        .unwrap()
+        .1
+}
+
 fn demo(width: u8, month: u8, day: u8) -> State {
     let mut state = ready();
     state.preferences.show_weather = false;
     state.preferences.reduced_motion = true;
     let source = Source {
-        code: include_str!("../skills/luma-widget/examples/solar-history.lua").into(),
+        code: sampled(),
         size: Some([width, 2]),
         ..Default::default()
     };
@@ -235,10 +253,7 @@ fn solar_curve_preserves_controls_totals_and_missing_dates() {
         "../skills/luma-widget/examples/solar-history.json"
     ))
     .unwrap();
-    let (_, rows) = state.preferences.lua_widgets[&0]
-        .source
-        .run_with(&december(), &serde_json::Value::Null, &data)
-        .unwrap();
+    let rows = solar_rows(&state, &data);
     let card = state.lua_cards.get_mut(&0).unwrap();
     card.rows = rows;
     card.history = Default::default();
@@ -329,6 +344,9 @@ fn solar_sign_in_stays_on_the_tv_and_drops_unsubmitted_drafts() {
     use crate::connections::Field;
     use crate::state::{Subpage, WIDGETS_SECTION};
     let mut state = demo(3, 8, 23);
+    let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
+    widget.source.code = crate::widgets::SOLAR_SCRIPT.into();
+    widget.manifest = widget.source.inspect().unwrap();
     state.open(2);
     state.section = WIDGETS_SECTION;
     state.focus = Target::WidgetCell(6);
@@ -493,10 +511,7 @@ fn monthly_and_annual_totals_exclude_gaps_but_keep_reported_zeroes() {
         "../skills/luma-widget/examples/solar-history.json"
     ))
     .unwrap();
-    let (_, rows) = state.preferences.lua_widgets[&0]
-        .source
-        .run_with(&december(), &serde_json::Value::Null, &sample)
-        .unwrap();
+    let rows = solar_rows(&state, &sample);
     state.lua_cards.get_mut(&0).unwrap().rows = rows;
     assert!(shows(&state, "≥ 2.83 kWh") && shows(&state, "≥ €0.79"));
     tap(&mut state, Bar(2));
@@ -521,7 +536,6 @@ fn solar_history_uses_each_month_once_and_keeps_daily_gaps() {
         let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
         widget.source.settings = json!({"chartStyle":style,"pricePerKwh":0.25}).to_string();
         let mut sample = json!({
-            "connected":true,
             "feeds":{
                 "y2026":{"stationDataItems":(1..=12)
                     .map(|m| json!({"year":2026,"month":m,"generationValue":m}))
@@ -532,10 +546,7 @@ fn solar_history_uses_each_month_once_and_keeps_daily_gaps() {
             }
         });
         let render = |state: &mut State, sample: &Value| {
-            let (_, rows) = state.preferences.lua_widgets[&0]
-                .source
-                .run_with(&december(), &Value::Null, sample)
-                .unwrap();
+            let rows = solar_rows(state, sample);
             state.lua_cards.get_mut(&0).unwrap().rows = rows;
         };
         render(&mut state, &sample);

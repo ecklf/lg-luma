@@ -256,7 +256,7 @@ fn follow_ups_actions_and_the_visible_month_come_from_context() {
             if ctx.history then r.month = {{path='/m', query={{m=ctx.history.month}}}} end
             return r
         end,
-        actions=function(ctx) return {{toggle={{path='/toggle', body={{on=not ctx.connected}}}}}} end"
+        actions=function(ctx) return {{toggle={{path='/toggle', body={{on=ctx.history ~= nil}}}}}} end"
     ));
     let names = |context: Value| {
         let plan = widget.plan(&Value::Null, &context).unwrap();

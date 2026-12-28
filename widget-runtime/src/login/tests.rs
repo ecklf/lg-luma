@@ -9,7 +9,7 @@ fn connection() -> Connection {
         sdk=2, name="Plant", size={1,1}, render=function() end, requests={},
         connection={
             server="https://api.example.org", token={authorization="bearer"},
-            accept={success=true}, expired={code={2101019}},
+            accept={success=true}, expired={code={2101019}}, message="msg",
             login={
                 fields={
                     {key="email", type="email"},
@@ -118,15 +118,24 @@ fn failures_are_told_apart_and_never_retried() {
         Ok(reply)
     };
     for (reply, expected) in [
-        (Err(feed::DENIED), Rejected),
-        (Err(feed::OFFLINE), Unavailable),
-        (Ok(json!({"success":false})), Rejected),
-        (Ok(json!({"success":false,"code":2101019})), Rejected),
-        (with("access_token", json!("t\r\nX: y")), Unavailable),
-        (with("access_token", Value::Null), Unavailable),
-        (with("expires_in", json!(0)), Unavailable),
-        (with("expires_in", Value::Null), Unavailable),
-        (with("uid", json!({"id":1})), Unavailable),
+        (Err(Failure::Denied), Rejected(None)),
+        (Err(Failure::Offline), Unavailable(None)),
+        (Err("HTTP 500".into()), Unavailable(Some("HTTP 500".into()))),
+        (Ok(json!({"success":false})), Rejected(None)),
+        (
+            Ok(json!({"success":false,"code":2101019,"msg":"auth invalid"})),
+            Rejected(Some("auth invalid".into())),
+        ),
+        // The typed password is "abc".
+        (
+            Ok(json!({"success":false,"msg":"bad: abc"})),
+            Rejected(None),
+        ),
+        (with("access_token", json!("t\r\nX: y")), Unavailable(None)),
+        (with("access_token", Value::Null), Unavailable(None)),
+        (with("expires_in", json!(0)), Unavailable(None)),
+        (with("expires_in", Value::Null), Unavailable(None)),
+        (with("uid", json!({"id":1})), Unavailable(None)),
     ] {
         let mut calls = 0;
         let result = connection().sign_in_with(&typed(), NOW, |_, _, _| {
@@ -138,9 +147,9 @@ fn failures_are_told_apart_and_never_retried() {
     for (plants, expected) in [
         (json!([]), Empty),
         (Value::Null, Empty),
-        (json!("x"), Unavailable),
-        (json!([{"name":"No ID"}]), Unavailable),
-        (json!([{"id":1},{"id":1}]), Unavailable),
+        (json!("x"), Unavailable(None)),
+        (json!([{"name":"No ID"}]), Unavailable(None)),
+        (json!([{"id":1},{"id":1}]), Unavailable(None)),
     ] {
         let result = connection().sign_in_with(&typed(), NOW, |_, _, token| {
             Ok(match token {
@@ -208,8 +217,8 @@ fn solar_sends_the_exchange_solarman_expects() {
     assert_eq!(run(Value::Null)[1].1, json!({"page":1,"size":50}));
     for code in [json!(2101019), json!("2101025")] {
         let reply = json!({"success":false,"code":code});
-        assert_eq!(solar.check(&reply), Err(feed::DENIED));
+        assert_eq!(solar.check(&reply), Err(Failure::Denied));
     }
-    let limited = json!({"success":false,"code":2101002});
-    assert_eq!(solar.check(&limited), Err("Request refused"));
+    let limited = json!({"success":false,"code":2101002,"msg":"system busy"});
+    assert_eq!(solar.check(&limited), Err("system busy".into()));
 }

@@ -1,7 +1,7 @@
 -- Solar production from SOLARMAN Smart. Sign in on the TV under Connection, never here.
--- Until then, and in the paired preview, the card shows labeled demo data.
+-- The card shows real readings or says why there are none.
 -- Price is in major currency units per kWh (0.28 EUR = 28 cents). Set 0 to hide.
--- solar-history.json is a test fixture for December 2026. Leave the sample empty for the demo.
+-- Preview with solar-history.json, whose readings are from December 2026.
 local function days(year, month)
     if month == 2 and year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) then return 29 end
     return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
@@ -36,22 +36,6 @@ local function yearly(result, now, year)
         string.format("%04d-%02d", year, current and now.month or 12), current and 86400 or 2592000)
 end
 
-local function demo(now)
-    local items = {}
-    local season = {88, 135, 248, 320, 388, 412, 428, 368, 286, 197, 119, 77}
-    for year = now.year - 2, now.year do
-        for month = 1, year == now.year and now.month or 12 do
-            local count = year == now.year and month == now.month and now.day or days(year, month)
-            for day = 1, count do
-                local sunlight = 0.15 + 0.85 * ((year * 31 + month * 17 + day * day * 7 + day * 19) % 101) / 100
-                table.insert(items, {year=year, month=month, day=day,
-                    generationValue=math.floor(season[month] * sunlight + 0.5) / 100})
-            end
-        end
-    end
-    return {power={generationPower=482, lastUpdateTime=0}, demo={stationDataItems=items}}
-end
-
 local function reading(value)
     return type(value) == "number" and value >= 0 and value <= 1e9 and value or false
 end
@@ -59,7 +43,7 @@ end
 return {
     sdk = 2, name = "Solar", sizes = {{3, 2}, {2, 2}, {4, 2}}, refresh = 300,
     connection = {
-        server = "https://globalapi.solarmanpv.com", token = {authorization="bearer"}, demo = true,
+        server = "https://globalapi.solarmanpv.com", token = {authorization="bearer"},
         login = {
             fields = {
                 {key="email", type="email"}, {key="password", type="password"},
@@ -77,7 +61,7 @@ return {
             }
         },
         -- Errors arrive with HTTP 200. These codes mean the session is over.
-        accept = {success=true},
+        accept = {success=true}, message = "msg",
         expired = {code={2101017, 2101018, 2101019, 2101020, 2101021, 2101023, 2101025}}
     },
     settings = {
@@ -102,8 +86,6 @@ return {
     end,
     render = function(ctx)
         local now, feeds = ctx.time, ctx.feeds
-        local title = ctx.connected and "Solar" or "Solar · Demo"
-        if not ctx.connected and not next(feeds) then feeds = demo(now) end
         local months = {}
         for year = now.year - 2, now.year do
             for month = 1, year == now.year and now.month or 12 do
@@ -144,10 +126,10 @@ return {
                 current, found = string.format("%.0f W", watts), true
             end
         end
-        if not found then return ui.card {ui.text(title), ui.text("No readings yet")} end
+        if not found then return ui.card {ui.text("Solar"), ui.text("No readings yet")} end
         local rate = ctx.settings.pricePerKwh
         return ui.card {ui.history {
-            title=title, current=current, unit="kWh", color=ctx.settings.barColor, months=months,
+            title="Solar", current=current, unit="kWh", color=ctx.settings.barColor, months=months,
             style=string.lower(ctx.settings.chartStyle),
             price=rate > 0 and {rate=rate, currency=ctx.settings.currency} or nil
         }}

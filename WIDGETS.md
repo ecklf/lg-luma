@@ -155,9 +155,7 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 #### Connect a plant directly on the TV
 
 1. Open **Settings → Widgets → Add widget → Solar**. Choose a free 3×2 space and
-   press OK. With no connection, **Solar · Demo** shows simulated production and
-   a fixed 482 W. If you already have the old offline-only script, add **Solar**
-   from the TV catalog or replace the old script in the paired editor.
+   press OK. The card asks for setup until you sign in. It never shows made-up readings.
 2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
    select the placed **Solar → Configure → Connection**. Enter your SOLARMAN
    Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
@@ -172,7 +170,8 @@ for this month. Select an older year or open a month to fetch its missing detail
 back to January two years ago. Luma keeps the results until it restarts. A monthly total
 can appear before the daily chart fills in. A visible Home with Solar enabled refreshes current
 production about every five minutes. A dash means current power is unavailable or
-was older than 15 minutes when fetched. A failed poll is not replaced by demo data.
+was older than 15 minutes when fetched. If nothing can be loaded, the card says why, with
+SOLARMAN's own message if it sent one. A failed sign-in does the same on the TV.
 Requests count against your SOLARMAN API allowance.
 
 **Privacy:** Only enter credentials in the native TV connection screen, never in
@@ -180,7 +179,7 @@ Lua, chat or the paired editor. Solar is an ordinary [connected widget](#connect
 Luma saves the session token, its expiry and the plant and user IDs in an owner-only file
 on the TV, not the password, password hash, email or App Secret. The file is not encrypted
 against root access. The script receives readings, not credentials. Each Solar widget has
-its own sign-in. The paired editor preview is always simulated. A paired remote can see the
+its own sign-in. The paired editor preview uses the sample readings shown there. A paired remote can see the
 chart on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
 Connection → Disconnect** to erase the session. Removing a widget from the grid just
 disables it. Sign in again after the session ends or to choose a different plant after

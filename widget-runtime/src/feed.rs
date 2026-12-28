@@ -196,10 +196,32 @@ pub fn valid_token(token: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
 }
 
-/// The server refused the token or sign-in, unlike a server that is merely unavailable.
-pub const DENIED: &str = "Access denied";
-/// No reply at all, so other requests to the same server would only wait as well.
-pub const OFFLINE: &str = "Server unreachable";
+/// Why a connected request gave nothing to use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The server refused the token or sign-in.
+    Denied,
+    /// No reply at all, so other requests to the same server would only wait as well.
+    Offline,
+    /// The server answered, but not with data. Short enough to show on the TV.
+    Failed(String),
+}
+
+impl From<&str> for Failure {
+    fn from(reason: &str) -> Self {
+        Self::Failed(reason.into())
+    }
+}
+
+const TOO_LARGE: &str = "Feed too large or incomplete";
+
+// Feeds configured in the editor only report whether they worked.
+fn plain(failure: Failure) -> &'static str {
+    match failure {
+        Failure::Failed(reason) if reason == TOO_LARGE => TOO_LARGE,
+        _ => "Feed unavailable",
+    }
+}
 
 /// How an owner-provisioned token is sent. Never selected by Lua or the paired editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,7 +283,7 @@ fn get<'a>(url: &'a str, token: Option<(Scheme<'a>, &'a str)>, kind: Kind) -> Ca
 }
 
 fn image(url: &str, resolver: impl Resolver) -> Result<Vec<u8>, &'static str> {
-    get(url, None, Kind::Image).send(resolver)
+    get(url, None, Kind::Image).send(resolver).map_err(plain)
 }
 
 fn authorized(
@@ -270,7 +292,9 @@ fn authorized(
     scheme: Scheme,
     token: &str,
 ) -> Result<Value, &'static str> {
-    let bytes = get(url, Some((scheme, token)), Kind::Json).send(resolver)?;
+    let bytes = get(url, Some((scheme, token)), Kind::Json)
+        .send(resolver)
+        .map_err(plain)?;
     parse(&bytes, token)
 }
 
@@ -285,7 +309,7 @@ pub(super) fn parse(bytes: &[u8], token: &str) -> Result<Value, &'static str> {
 }
 
 fn request(url: &str, resolver: impl Resolver) -> Result<Value, &'static str> {
-    let bytes = get(url, None, Kind::Json).send(resolver)?;
+    let bytes = get(url, None, Kind::Json).send(resolver).map_err(plain)?;
     serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")
 }
 
@@ -300,7 +324,7 @@ fn client(resolver: impl Resolver) -> ureq::Agent {
 }
 
 impl Call<'_> {
-    pub(super) fn send(self, resolver: impl Resolver) -> Result<Vec<u8>, &'static str> {
+    pub(super) fn send(self, resolver: impl Resolver) -> Result<Vec<u8>, Failure> {
         let (accept, limit) = match self.kind {
             Kind::Json => ("application/json", 64 * 1024),
             Kind::Image => ("image/png,image/jpeg,image/webp", 512 * 1024),
@@ -322,7 +346,7 @@ impl Call<'_> {
                 Scheme::Header(name) => (name, token.to_owned()),
             };
             let Ok(mut header) = ureq::http::HeaderValue::from_str(&value) else {
-                return Err("Invalid credential");
+                return Err("Invalid credential".into());
             };
             header.set_sensitive(true);
             request = request.header(name, header);
@@ -339,20 +363,20 @@ impl Call<'_> {
             }
         };
         let mut reply = reply.map_err(|error| match error {
-            ureq::Error::StatusCode(401) if self.token.is_some() => DENIED,
-            ureq::Error::StatusCode(400 | 401 | 403) if self.kind == Kind::Login => DENIED,
-            ureq::Error::StatusCode(_) => "Feed unavailable",
-            _ => OFFLINE,
+            ureq::Error::StatusCode(401) if self.token.is_some() => Failure::Denied,
+            ureq::Error::StatusCode(400 | 401 | 403) if self.kind == Kind::Login => Failure::Denied,
+            ureq::Error::StatusCode(code) => Failure::Failed(format!("HTTP {code}")),
+            _ => Failure::Offline,
         })?;
         if !reply.status().is_success() {
-            return Err("Feed unavailable");
+            return Err(Failure::Failed(format!("HTTP {}", reply.status().as_u16())));
         }
         reply
             .body_mut()
             .with_config()
             .limit(limit)
             .read_to_vec()
-            .map_err(|_| "Feed too large or incomplete")
+            .map_err(|_| TOO_LARGE.into())
     }
 }
 
@@ -456,9 +480,9 @@ mod tests {
     fn images_carry_the_token_and_only_a_refused_one_reports_denied() {
         for (status, credential, expected) in [
             ("200 OK", true, Ok(b"png".to_vec())),
-            ("401 Unauthorized", true, Err(DENIED)),
-            ("403 Forbidden", true, Err("Feed unavailable")),
-            ("401 Unauthorized", false, Err("Feed unavailable")),
+            ("401 Unauthorized", true, Err(Failure::Denied)),
+            ("403 Forbidden", true, Err("HTTP 403".into())),
+            ("401 Unauthorized", false, Err("HTTP 401".into())),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/poster", listener.local_addr().unwrap());
@@ -488,11 +512,11 @@ mod tests {
     fn a_post_carries_its_json_body_and_tells_refusals_from_outages() {
         for (status, kind, expected) in [
             ("200 OK", Kind::Json, Ok(b"{}".to_vec())),
-            ("401 Unauthorized", Kind::Json, Err(DENIED)),
-            ("403 Forbidden", Kind::Json, Err("Feed unavailable")),
-            ("403 Forbidden", Kind::Login, Err(DENIED)),
-            ("500 Error", Kind::Login, Err("Feed unavailable")),
-            ("307 Moved", Kind::Json, Err("Feed unavailable")),
+            ("401 Unauthorized", Kind::Json, Err(Failure::Denied)),
+            ("403 Forbidden", Kind::Json, Err("HTTP 403".into())),
+            ("403 Forbidden", Kind::Login, Err(Failure::Denied)),
+            ("500 Error", Kind::Login, Err("HTTP 500".into())),
+            ("307 Moved", Kind::Json, Err("HTTP 307".into())),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/token?app=1", listener.local_addr().unwrap());
@@ -533,7 +557,7 @@ mod tests {
         let url = format!("http://{}/", closed.local_addr().unwrap());
         drop(closed);
         let result = get(&url, None, Kind::Json).send(DefaultResolver::default());
-        assert_eq!(result, Err(OFFLINE));
+        assert_eq!(result, Err(Failure::Offline));
     }
 
     #[test]
