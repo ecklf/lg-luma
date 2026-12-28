@@ -10,11 +10,11 @@ use crate::{
     storage, widgets,
 };
 use api::{Cache, Client, Credentials, Error, Session};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
@@ -48,43 +48,53 @@ impl Field {
     }
 }
 
+// Written only by sign-in, expiry and disconnect, never by a poll. Unknown fields are
+// ignored so TVs with a test build that also kept readings here stay signed in.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Saved {
     // An expired marker survives restart, without retaining a rejected token or
     // silently switching an account back to synthetic production.
     session: Option<Session>,
-    cache: Cache,
 }
 
-impl Saved {
-    fn load(path: &Path) -> Result<Option<Self>, ()> {
-        match fs::symlink_metadata(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(()),
-            Ok(_) => {}
-        }
-        #[cfg(unix)]
-        let owner = {
-            use std::os::unix::fs::MetadataExt;
-            let dir = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            fs::symlink_metadata(dir).map_err(|_| ())?.uid()
-        };
-        #[cfg(not(unix))]
-        let owner = 0; // read_private fails closed without file permission checks.
-        let bytes = widgets::read_private(path, LIMIT, Some(owner)).ok_or(())?;
-        serde_json::from_slice(&bytes).map(Some).map_err(|_| ())
-    }
+/// Readings live beside the session, without its token. Losing them only costs a refetch.
+fn readings_path(session: &Path) -> PathBuf {
+    session.with_extension("cache.json")
+}
 
-    fn store(&self, path: &Path) -> Result<(), ()> {
-        let bytes = serde_json::to_vec(self).map_err(|_| ())?;
-        if bytes.len() > LIMIT {
-            return Err(());
-        }
-        storage::write_atomic(path, &bytes).map_err(|_| ())
+fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, ()> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
+        Ok(_) => {}
+    }
+    #[cfg(unix)]
+    let owner = {
+        use std::os::unix::fs::MetadataExt;
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::symlink_metadata(dir).map_err(|_| ())?.uid()
+    };
+    #[cfg(not(unix))]
+    let owner = 0; // read_private fails closed without file permission checks.
+    let bytes = widgets::read_private(path, LIMIT, Some(owner)).ok_or(())?;
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| ())
+}
+
+fn store(path: &Path, value: &impl Serialize) -> Result<(), ()> {
+    let bytes = serde_json::to_vec(value).map_err(|_| ())?;
+    if bytes.len() > LIMIT {
+        return Err(());
+    }
+    storage::write_atomic(path, &bytes).map_err(|_| ())
+}
+
+fn remove(path: &Path) -> Result<(), ()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(()),
+        _ => Ok(()),
     }
 }
 
@@ -145,13 +155,14 @@ enum Reply {
 
 impl Job {
     fn run(self, path: &Path, now: OffsetDateTime) -> Result<Reply, ()> {
+        let readings = readings_path(path);
         match self {
             Self::Template => Ok(Reply::Template(widgets::solar_template().map(Box::new))),
             Self::Restore | Self::Refresh | Self::Detail(..) => {
-                let Some(mut account) = Saved::load(path)? else {
+                let Some(Saved { session }) = load(path)? else {
                     return Ok(Reply::Disconnected);
                 };
-                let Some(session) = &account.session else {
+                let Some(session) = session else {
                     return Ok(Reply::Data(Err(Error::Auth)));
                 };
                 let data = if !session.valid(now) {
@@ -159,27 +170,26 @@ impl Job {
                 } else if matches!(self, Self::Restore) {
                     return Ok(Reply::Connected);
                 } else {
-                    let previous = account.cache.clone();
+                    // Unreadable readings must not cost the owner their sign-in.
+                    let mut cache: Cache = load(&readings).ok().flatten().unwrap_or_default();
+                    let previous = cache.clone();
                     let client = Client::new();
                     let result = match self {
                         Self::Detail(period, power) => {
-                            client.detail(session, &mut account.cache, now, period, power)
+                            client.detail(&session, &mut cache, now, period, power)
                         }
-                        _ => client.read(session, &mut account.cache, now),
+                        _ => client.read(&session, &mut cache, now),
                     };
                     // Preserve validated pages even if another request failed. Never
-                    // rewrite unchanged readings or keep a rejected session.
-                    if account.cache != previous && !matches!(result, Err(Error::Auth)) {
-                        account.store(path)?;
+                    // rewrite unchanged readings or keep those of a rejected session.
+                    if cache != previous && !matches!(result, Err(Error::Auth)) {
+                        store(&readings, &cache)?;
                     }
                     result
                 };
                 if matches!(data, Err(Error::Auth)) {
-                    Saved {
-                        session: None,
-                        cache: Cache::default(),
-                    }
-                    .store(path)?;
+                    store(path, &Saved { session: None })?;
+                    remove(&readings)?;
                 } else if data.is_err() && matches!(self, Self::Detail(..)) {
                     return Ok(Reply::DetailFailed);
                 }
@@ -190,19 +200,16 @@ impl Job {
                 if !session.valid(now) {
                     return Ok(Reply::Data(Err(Error::Auth)));
                 }
-                Saved {
-                    session: Some(session),
-                    cache: Cache::default(),
-                }
-                .store(path)?;
+                remove(&readings)?;
+                let session = Some(session);
+                store(path, &Saved { session })?;
                 Ok(Reply::Connected)
             }
             Self::Forget => {
-                if let Err(e) = fs::remove_file(path)
-                    && e.kind() != std::io::ErrorKind::NotFound
-                {
-                    return Err(());
-                }
+                // Attempt both: a stuck readings file must not keep the token.
+                let cleared = remove(&readings);
+                remove(path)?;
+                cleared?;
                 Ok(Reply::Disconnected)
             }
         }

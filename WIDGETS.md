@@ -176,9 +176,9 @@ was older than 15 minutes when fetched. A failed poll is not replaced by demo da
 Requests count against your SOLARMAN API allowance.
 
 **Privacy:** Only enter credentials in the native TV connection screen, never in
-Lua, chat or the paired editor. Luma saves the session token, expiry, numeric IDs
-and cached readings in an owner-only file on the TV, not the password, password hash,
-email or App Secret. The file is not encrypted against root access. Solar widgets
+Lua, chat or the paired editor. Luma saves the session token, expiry and numeric IDs
+in one owner-only file on the TV and cached readings in another, not the password,
+password hash, email or App Secret. Neither is encrypted against root access. Solar widgets
 on this installation share one connection and receive readings, not credentials.
 The paired editor preview is always simulated; a paired remote can see the chart
 on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
