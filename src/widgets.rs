@@ -9,7 +9,7 @@ use crate::{
 };
 use luma_widget_runtime::{Line, Manifest, Source};
 pub(crate) use memory::read_private;
-pub use providers::{Builtins, Snapshot, export_source, extended, subscribed};
+pub use providers::{Builtins, Live, Snapshot, View, export_source, extended, subscribed};
 pub use scheduler::Scheduler;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -366,8 +366,18 @@ pub struct Card {
     pub refreshing: bool,
     pub action_failed: bool,
     pub expires: Option<Instant>,
-    pub request: Option<luma_widget_runtime::Action>,
+    /// Requests this card's rows may trigger at its connected server.
+    pub actions: BTreeMap<String, luma_widget_runtime::Request>,
+    pub request: Option<Invocation>,
 }
+
+#[derive(Debug)]
+pub enum Invocation {
+    /// A fixed endpoint the owner bound in the paired editor.
+    Owner(luma_widget_runtime::Action),
+    Connected(luma_widget_runtime::Request),
+}
+
 impl Card {
     pub fn action_ready(&self) -> bool {
         !self.failed
@@ -396,10 +406,19 @@ pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effec
     if card.revision != widget.revision || !card.action_ready() {
         return vec![];
     }
-    let Some(binding) = card.rows.iter().find_map(|line| match line {
-        Line::Item(row) if row.id == item => widget.source.actions.get(row.action.as_ref()?),
+    let Some(name) = card.rows.iter().find_map(|line| match line {
+        Line::Item(row) if row.id == item => row.action.as_ref(),
         _ => None,
     }) else {
+        return vec![];
+    };
+    // The owner's own binding wins over one the script brings along.
+    let Some(binding) = widget.source.actions.get(name) else {
+        if let Some(request) = card.actions.get(name).cloned() {
+            card.action_failed = false;
+            card.pending = true;
+            card.request = Some(Invocation::Connected(request));
+        }
         return vec![];
     };
     card.action_failed = false;
@@ -415,7 +434,7 @@ pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effec
         }
         Action::Endpoint { .. } => {
             card.pending = true;
-            card.request = Some(binding.clone());
+            card.request = Some(Invocation::Owner(binding.clone()));
         }
     }
     vec![]

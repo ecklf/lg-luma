@@ -168,6 +168,7 @@ pub enum Target {
     Connection(u32),
     ConnectionField(crate::connections::Field),
     ConnectionConnect,
+    ConnectionAccount(usize),
     ConnectionAllow,
     ConnectionDisconnect,
     RemoveWidget(HomeWidget),
@@ -3925,10 +3926,9 @@ impl State {
     }
 
     pub fn editing_display(&self) -> String {
-        if matches!(
-            self.keyboard_field,
-            TextField::GuestWifiPassword | TextField::Connection(crate::connections::Field::Token)
-        ) || matches!(self.keyboard_field, TextField::Solar(field) if field.secret())
+        if self.keyboard_field == TextField::GuestWifiPassword
+            || matches!(self.keyboard_field, TextField::Connection(field) if self.connection_secret(field))
+            || matches!(self.keyboard_field, TextField::Solar(field) if field.secret())
         {
             return format!("{}|", "•".repeat(self.editing_text().chars().count()));
         }
@@ -5116,9 +5116,10 @@ impl State {
             Target::ConnectionField(field) if self.connection_editable() => {
                 self.open_keyboard(TextField::Connection(field))
             }
-            Target::ConnectionConnect | Target::ConnectionAllow | Target::ConnectionDisconnect => {
-                self.change_connection()
-            }
+            Target::ConnectionConnect
+            | Target::ConnectionAccount(_)
+            | Target::ConnectionAllow
+            | Target::ConnectionDisconnect => self.change_connection(),
             Target::LuaSize(id) => return self.change_lua(id, None, None),
             Target::LuaField(id, i) => {
                 if let Some(field) = self

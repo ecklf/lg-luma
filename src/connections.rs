@@ -8,13 +8,16 @@ use crate::{
     storage,
     widgets::{self, Installed},
 };
-use luma_widget_runtime::{Access, Connection, Scheme, Server, origin, valid_token};
+use luma_widget_runtime::{
+    Access, Choice, Connection, LoginKind, Server, Session, SignInError, Values, origin,
+    valid_token,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, mpsc},
 };
 
 const LIMIT: usize = 128 * 1024;
@@ -83,15 +86,8 @@ impl Layers {
 pub enum Field {
     Server,
     Token,
-}
-
-impl Field {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Server => "connectionServer",
-            Self::Token => "connectionToken",
-        }
-    }
+    /// One of the details the script's login asks for.
+    Login(usize),
 }
 
 /// Intentionally has no Debug, so the token cannot reach a log.
@@ -101,21 +97,49 @@ pub struct Record {
     server: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     header: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scheme: Option<String>,
+    // Empty once a session is over. The rest survives a restart, so the card keeps
+    // asking for a new sign-in instead of going back to a demo.
     token: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    login: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires: Option<i64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    values: Values,
     // SHA-256 of the script the owner allowed to use this token.
     script: String,
 }
 
 impl Record {
-    pub fn access(&self, connection: &Connection) -> Access<'_> {
+    fn new(connection: &Connection, server: String, token: String, script: String) -> Self {
+        Self {
+            server,
+            header: connection.header.clone(),
+            scheme: connection.scheme.clone(),
+            token,
+            login: connection.login.is_some(),
+            expires: None,
+            values: Values::new(),
+            script,
+        }
+    }
+
+    /// A token belongs to one server and is sent one way.
+    fn fits(&self, connection: &Connection) -> bool {
+        connection.accepts(&self.server)
+            && self.header == connection.header
+            && self.scheme == connection.scheme
+            && self.login == connection.login.is_some()
+    }
+
+    pub fn access<'a>(&'a self, connection: &'a Connection) -> Access<'a> {
         Access {
+            connection,
             server: &self.server,
-            lan: connection.lan(),
-            scheme: self
-                .header
-                .as_deref()
-                .map_or(Scheme::Bearer, Scheme::Header),
             token: &self.token,
+            values: &self.values,
         }
     }
 }
@@ -126,6 +150,8 @@ pub enum Status {
     Missing,
     /// A token exists, but the script changed since the owner allowed it.
     Changed,
+    /// The session ended. The owner has to sign in again.
+    Expired,
     Ready,
 }
 
@@ -140,7 +166,20 @@ struct Entry {
 struct Form {
     server: String,
     token: String,
+    login: BTreeMap<usize, String>,
     keyboard: Layers,
+    queued: bool,
+    pending: Option<mpsc::Receiver<SignedIn>>,
+    // Signed in, but the owner still has to pick one of several accounts.
+    choices: Option<(Session, Vec<Choice>)>,
+}
+
+type SignedIn = Result<(Session, Vec<Choice>), SignInError>;
+
+enum Progress {
+    Connected,
+    Choose,
+    Failed,
 }
 
 #[derive(Default)]
@@ -202,9 +241,8 @@ impl Connections {
                     .and_then(|path| load(&path).ok().flatten())
                     .map(Arc::new),
             };
-            // A token belongs to one server and header. A script asking for another starts over.
-            let fits = |r: &Record| connection.accepts(&r.server) && r.header == connection.header;
-            if record.as_deref().is_some_and(|r| !fits(r)) {
+            // A script asking for another server or header starts over.
+            if record.as_deref().is_some_and(|r| !r.fits(connection)) {
                 self.erase(id);
                 self.set(id, widget, None);
             } else {
@@ -217,6 +255,7 @@ impl Connections {
         self.generation += 1;
         let status = match &record {
             None => Status::Missing,
+            Some(r) if r.token.is_empty() => Status::Expired,
             Some(r) if r.script == digest(&widget.source.code) => Status::Ready,
             Some(_) => Status::Changed,
         };
@@ -236,7 +275,7 @@ impl Connections {
             .file(id)
             .is_some_and(|path| store(&path, &record).is_err())
         {
-            self.error = Some("solarStorage");
+            self.error = Some("connectionStorage");
             return false;
         }
         self.error = None;
@@ -248,6 +287,52 @@ impl Connections {
         let erased = self.file(id).is_none_or(|path| remove(&path).is_ok());
         self.entries.remove(&id);
         erased
+    }
+
+    /// Forget a session the server or the clock ended. Typed tokens have no end to know.
+    pub fn expire(&mut self, id: u32) {
+        let path = self.file(id);
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return;
+        };
+        let Some(record) = entry.record.as_deref().filter(|r| r.login) else {
+            return;
+        };
+        let record = Record {
+            token: String::new(),
+            expires: None,
+            values: Values::new(),
+            ..record.clone()
+        };
+        // Never leave the old token behind because the marker could not be written.
+        if let Some(path) = path
+            && store(&path, &record).is_err()
+        {
+            let _ = remove(&path);
+        }
+        self.generation += 1;
+        entry.record = Some(Arc::new(record));
+        entry.status = Status::Expired;
+        entry.generation = self.generation;
+    }
+
+    /// Leave enough time for a whole refresh before a session ends.
+    fn expire_due(&mut self, now: i64) {
+        let due: Vec<u32> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| e.status != Status::Expired)
+            .filter(|(_, e)| {
+                e.record
+                    .as_ref()
+                    .and_then(|r| r.expires)
+                    .is_some_and(|end| end <= now + 60)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for id in due {
+            self.expire(id);
+        }
     }
 
     pub fn status(&self, id: u32) -> Status {
@@ -275,15 +360,17 @@ impl Connections {
         self.form.as_ref().map_or("", |form| match field {
             Field::Server => &form.server,
             Field::Token => &form.token,
+            Field::Login(i) => form.login.get(&i).map_or("", String::as_str),
         })
     }
 
     pub fn set_field(&mut self, field: Field, value: &str) {
         if let Some(form) = &mut self.form {
-            let value = value.trim().to_owned();
             match field {
-                Field::Server => form.server = value,
-                Field::Token => form.token = value,
+                Field::Server => form.server = value.trim().to_owned(),
+                Field::Token => form.token = value.trim().to_owned(),
+                // Spaces can be part of a password. The login trims what it may.
+                Field::Login(i) => drop(form.login.insert(i, value.to_owned())),
             }
             self.error = None;
         }
@@ -301,24 +388,139 @@ impl Connections {
         }
     }
 
+    fn typed_server(form: &Form, connection: &Connection) -> Option<String> {
+        match &connection.server {
+            Server::Lan => origin(&form.server, true),
+            Server::Fixed(server) => Some(server.clone()),
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|form| form.queued || form.pending.is_some())
+    }
+
+    pub fn choices(&self) -> &[Choice] {
+        self.form
+            .as_ref()
+            .and_then(|form| form.choices.as_ref())
+            .map_or(&[], |(_, choices)| choices)
+    }
+
+    fn submit(&mut self) {
+        if let Some(form) = self.form.as_mut().filter(|form| form.choices.is_none()) {
+            form.queued = true;
+            self.error = None;
+        }
+    }
+
+    // Closing the form drops the receiver, so a late reply can neither save nor connect.
+    fn poll(&mut self, id: u32, widget: &Installed, now: i64, network: bool) -> Option<Progress> {
+        let connection = widget.manifest.connection.as_ref()?;
+        let form = self.form.as_mut()?;
+        if std::mem::take(&mut form.queued) {
+            let server = Self::typed_server(form, connection);
+            let login = connection.login.as_ref()?;
+            // Scripted captures and demo runs never submit what was typed.
+            let (Some(server), true) = (server, network) else {
+                self.error = Some(if network {
+                    "connectionInvalid"
+                } else {
+                    "connectionUnavailable"
+                });
+                return Some(Progress::Failed);
+            };
+            let typed = login
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    (
+                        f.key.clone(),
+                        form.login.get(&i).cloned().unwrap_or_default(),
+                    )
+                })
+                .collect();
+            let connection = connection.clone();
+            let (send, receive) = mpsc::sync_channel(1);
+            form.pending = Some(receive);
+            let _ = std::thread::Builder::new()
+                .name("luma-sign-in".into())
+                .spawn(move || {
+                    let _ = send.send(connection.sign_in(&server, &typed, now));
+                });
+            return None;
+        }
+        let result = match form.pending.as_ref()?.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => Err(SignInError::Unavailable),
+        };
+        form.pending = None;
+        match result {
+            Ok((session, choices)) if choices.len() > 1 => {
+                form.choices = Some((session, choices));
+                Some(Progress::Choose)
+            }
+            Ok((session, choices)) => {
+                form.choices = Some((session, choices));
+                Some(if self.choose(id, widget, 0) {
+                    Progress::Connected
+                } else {
+                    Progress::Failed
+                })
+            }
+            Err(error) => {
+                self.error = Some(match error {
+                    SignInError::Invalid | SignInError::Rejected => "connectionRejected",
+                    SignInError::Empty => "connectionNoAccounts",
+                    SignInError::Unavailable => "connectionUnavailable",
+                });
+                Some(Progress::Failed)
+            }
+        }
+    }
+
+    fn choose(&mut self, id: u32, widget: &Installed, index: usize) -> bool {
+        let (Some(form), Some(connection)) = (&mut self.form, &widget.manifest.connection) else {
+            return false;
+        };
+        let Some(server) = Self::typed_server(form, connection) else {
+            return false;
+        };
+        let Some((mut session, choices)) = form.choices.take() else {
+            return false;
+        };
+        match choices.get(index) {
+            Some(choice) => session.choose(choice),
+            None if choices.is_empty() => {}
+            None => {
+                form.choices = Some((session, choices));
+                return false;
+            }
+        }
+        let script = digest(&widget.source.code);
+        let record = Record {
+            expires: session.expires,
+            values: session.values,
+            ..Record::new(connection, server, session.token, script)
+        };
+        self.save(id, widget, record)
+    }
+
     fn connect(&mut self, id: u32, widget: &Installed) -> bool {
         let (Some(form), Some(connection)) = (&self.form, &widget.manifest.connection) else {
             return false;
         };
-        let server = match &connection.server {
-            Server::Lan => origin(&form.server, true),
-            Server::Fixed(server) => Some(server.clone()),
-        };
-        let Some(server) = server.filter(|_| valid_token(&form.token)) else {
+        let Some(server) =
+            Self::typed_server(form, connection).filter(|_| valid_token(&form.token))
+        else {
             self.error = Some("connectionInvalid");
             return false;
         };
-        let record = Record {
-            server,
-            header: connection.header.clone(),
-            token: form.token.clone(),
-            script: digest(&widget.source.code),
-        };
+        let script = digest(&widget.source.code);
+        let record = Record::new(connection, server, form.token.clone(), script);
         self.save(id, widget, record)
     }
 
@@ -341,43 +543,111 @@ impl Connections {
 
     fn disconnect(&mut self, id: u32, widget: &Installed) {
         // Stop using the token now, even if its file cannot be removed yet.
-        self.error = (!self.erase(id)).then_some("solarStorage");
+        self.error = (!self.erase(id)).then_some("connectionStorage");
         self.set(id, widget, None);
     }
 }
 
 impl State {
-    pub fn sync_connections(&mut self) {
+    pub fn sync_connections(&mut self, now: i64, network: bool) {
         if !matches!(self.subpage, Some(Subpage::Connection(_))) {
             self.leave_connection();
         }
         self.connections.sync(&self.preferences.lua_widgets);
+        self.connections.expire_due(now);
+        let Some(Subpage::Connection(id)) = self.subpage else {
+            return;
+        };
+        let Some(widget) = self.preferences.lua_widgets.get(&id) else {
+            return;
+        };
+        match self.connections.poll(id, widget, now, network) {
+            None => return,
+            Some(Progress::Connected) => drop(self.back()),
+            Some(Progress::Choose) => {
+                self.focus = Target::ConnectionAccount(0);
+                self.pressed = None;
+                self.hover = None;
+                self.scroll = 0.;
+            }
+            Some(Progress::Failed) => self.focus = self.connection_focus(id),
+        }
+        self.dirty = true;
+    }
+
+    fn connection_of(&self, id: u32) -> Option<&Connection> {
+        self.preferences
+            .lua_widgets
+            .get(&id)?
+            .manifest
+            .connection
+            .as_ref()
     }
 
     pub fn connection_focus(&self, id: u32) -> Target {
         match self.connections.status(id) {
             Status::Ready => Target::ConnectionDisconnect,
             Status::Changed => Target::ConnectionAllow,
-            Status::Missing => Target::ConnectionField(self.connection_fields(id)[0]),
+            Status::Missing | Status::Expired => {
+                Target::ConnectionField(self.connection_fields(id)[0])
+            }
         }
     }
 
     /// The owner types an address only if the script asks for a server on their network.
-    pub fn connection_fields(&self, id: u32) -> &'static [Field] {
-        let widget = self.preferences.lua_widgets.get(&id);
-        if widget
-            .and_then(|w| w.manifest.connection.as_ref())
-            .is_some_and(Connection::lan)
-        {
-            &[Field::Server, Field::Token]
-        } else {
-            &[Field::Token]
+    pub fn connection_fields(&self, id: u32) -> Vec<Field> {
+        let connection = self.connection_of(id);
+        let mut fields = Vec::new();
+        if connection.is_some_and(Connection::lan) {
+            fields.push(Field::Server);
+        }
+        match connection.and_then(|c| c.login.as_ref()) {
+            Some(login) => fields.extend((0..login.fields.len()).map(Field::Login)),
+            None => fields.push(Field::Token),
+        }
+        fields
+    }
+
+    pub fn connection_label(&self, id: u32, field: Field) -> &str {
+        let language = self.preferences.language;
+        match field {
+            Field::Server => language.t("connectionServer"),
+            Field::Token => language.t("connectionToken"),
+            Field::Login(i) => self
+                .connection_of(id)
+                .and_then(|c| c.login.as_ref()?.fields.get(i))
+                .map_or("", |field| match (&field.label, field.kind) {
+                    (Some(label), _) => label,
+                    (None, LoginKind::Email) => language.t("connectionEmail"),
+                    (None, _) => language.t("guestWifiPassword"),
+                }),
+        }
+    }
+
+    pub fn connection_secret(&self, field: Field) -> bool {
+        match (field, &self.subpage) {
+            (Field::Server, _) => false,
+            (Field::Login(i), Some(Subpage::Connection(id))) => self
+                .connection_of(*id)
+                .and_then(|c| c.login.as_ref()?.fields.get(i))
+                .is_none_or(|field| field.kind == LoginKind::Password),
+            _ => true,
         }
     }
 
     pub fn open_connection(&mut self, id: u32) {
         self.connections.sync(&self.preferences.lua_widgets);
-        self.connections.form = Some(Form::default());
+        // Signing in again rarely means the server moved.
+        let server = self
+            .connection_of(id)
+            .filter(|c| c.lan())
+            .and_then(|_| self.connections.server(id))
+            .unwrap_or_default()
+            .to_owned();
+        self.connections.form = Some(Form {
+            server,
+            ..Default::default()
+        });
         self.connections.error = None;
         self.subpage = Some(Subpage::Connection(id));
         self.focus = self.connection_focus(id);
@@ -395,10 +665,12 @@ impl State {
 
     pub fn connection_editable(&self) -> bool {
         matches!(self.subpage, Some(Subpage::Connection(id))
-            if self.connections.status(id) == Status::Missing)
+            if matches!(self.connections.status(id), Status::Missing | Status::Expired)
+                && !self.connections.busy()
+                && self.connections.choices().is_empty())
     }
 
-    /// Connect, allow or disconnect. Each needs OK on the TV's own remote.
+    /// Connect, choose, allow or disconnect. Each needs OK on the TV's own remote.
     pub fn change_connection(&mut self) {
         let Some(Subpage::Connection(id)) = self.subpage else {
             return;
@@ -408,8 +680,15 @@ impl State {
         };
         let done = match self.focus {
             Target::ConnectionConnect if self.connection_editable() => {
-                self.connections.connect(id, widget)
+                let login = self.connection_of(id).is_some_and(|c| c.login.is_some());
+                if login {
+                    self.connections.submit();
+                    false
+                } else {
+                    self.connections.connect(id, widget)
+                }
             }
+            Target::ConnectionAccount(index) => self.connections.choose(id, widget, index),
             Target::ConnectionAllow => self.connections.allow(id, widget),
             Target::ConnectionDisconnect => {
                 self.connections.disconnect(id, widget);

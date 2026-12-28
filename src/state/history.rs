@@ -61,6 +61,17 @@ impl HistoryPage<'_> {
         (target != (year, month)).then_some(target)
     }
 
+    /// The period a script should load, unless it is the newest month it always shows.
+    pub fn browsed(&self) -> Option<(i32, u8, bool)> {
+        let newest = self.data.months.last()?;
+        let (year, month) = (self.anchor.year, self.anchor.month);
+        (self.yearly || (year, month) != (newest.year, newest.month)).then_some((
+            year,
+            month,
+            self.yearly,
+        ))
+    }
+
     pub fn can_step(&self, forward: bool) -> bool {
         self.shift(forward).is_some()
     }

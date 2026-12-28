@@ -621,15 +621,15 @@ test('SOLARMAN guidance and TV-only connection labels cover all TV languages', a
     for (const key of [
       'solarConnect',
       'solarDisconnect',
-      'solarEmail',
+      'connectionEmail',
       'solarPlant',
-      'solarSignIn',
-      'solarChecking',
+      'connectionSignIn',
+      'connectionChecking',
       'solarInvalid',
       'solarNoPlants',
       'solarUnavailable',
-      'solarStorage',
-      'solarExpired',
+      'connectionStorage',
+      'connectionExpired',
       'solarInfo',
     ]) {
       assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);

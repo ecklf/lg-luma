@@ -35,7 +35,7 @@ impl Field {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Email => "solarEmail",
+            Self::Email => "connectionEmail",
             Self::Password => "guestWifiPassword",
             Self::AppId => "App ID",
             Self::AppSecret => "App Secret",
@@ -398,7 +398,7 @@ impl State {
             Reply::Connected | Reply::Disconnected => {
                 account.connected = matches!(reply, Reply::Connected);
                 account.snapshot = if account.connected {
-                    Snapshot::Message("solarChecking")
+                    Snapshot::Message("connectionChecking")
                 } else {
                     Snapshot::Demo
                 };
@@ -416,7 +416,7 @@ impl State {
             Reply::Data(Err(error)) => {
                 let key = if error == Error::Auth {
                     account.connected = false;
-                    "solarExpired"
+                    "connectionExpired"
                 } else {
                     "solarUnavailable"
                 };
@@ -432,8 +432,8 @@ impl State {
                 self.notify(self.preferences.language.t("solarUnavailable"));
             }
             Reply::Storage => {
-                account.error = Some("solarStorage");
-                account.snapshot = Snapshot::Message("solarStorage");
+                account.error = Some("connectionStorage");
+                account.snapshot = Snapshot::Message("connectionStorage");
                 if form_open {
                     self.focus = account.open();
                 }
@@ -479,7 +479,7 @@ impl State {
         }
         if !account.initialized {
             account.initialized = true;
-            account.snapshot = Snapshot::Message("solarChecking");
+            account.snapshot = Snapshot::Message("connectionChecking");
             account.spawn(Job::Restore, path, now);
         } else if let Some(job) = account.queued.take() {
             account.spawn(job, path, now);
@@ -494,7 +494,7 @@ impl State {
                 .next
                 .is_some_and(|next| at.duration_since(next) >= REFRESH * 2)
             {
-                account.snapshot = Snapshot::Message("solarChecking");
+                account.snapshot = Snapshot::Message("connectionChecking");
             }
             account.next = Some(at + REFRESH);
             account.spawn(Job::Refresh, path, now);

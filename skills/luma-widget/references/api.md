@@ -61,8 +61,9 @@ Feed and image destinations are configured separately by the owner.
 
 ## Connections
 
-A script can fetch from one service that needs a token. The owner types the token, and a
-LAN address, on the TV. Never ask for either in Lua, settings or the editor.
+A script can use one service that needs a token or a sign-in. The owner types the token or
+sign-in details, and a LAN address, on the TV. Never ask for any of them in Lua, settings
+or the editor.
 
 ```lua
 return {
@@ -83,21 +84,71 @@ return {
   A Luma that knows about `sdk` rejects a higher number. Luma 3.28 and older ignore it.
 - `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
   `"https://api.example.org"` without a path.
-- `connection.token`: `"bearer"`, or `{header = "X-Api-Key"}` for one `X-` header.
-- `requests`: a table, or a function returning one. The function can read `ctx.settings`,
-  `ctx.time`, `ctx.size` and `ctx.state`, but no replies. Declare up to 3 JSON and 2 image
-  requests, each with a `path` and optional `query`, `refresh` (60–86400) and `image = true`.
-  Put query values in `query`, which encodes them. All requests are GET.
+- `connection.token`: `"bearer"`, `{header = "X-Api-Key"}` for one `X-` header, or
+  `{authorization = "Token"}` for another word before the token in `Authorization`.
+- `requests`: a table, or a function returning one. Declare up to 6 JSON and 6 image
+  requests, each with a `path` and optional `method` (`"GET"` or `"POST"`), `query`, `body`
+  (a table, POST only), `refresh` (60–2592000) and `image = true`. Put query values in
+  `query`, which encodes them. Only request data here: these run without the viewer.
+- The function can read `ctx.settings`, `ctx.time`, `ctx.size`, `ctx.state`, `ctx.history` and
+  the replies so far in `ctx.feeds`. New replies call it again, up to three times per
+  refresh, so a list can name the posters to fetch. See [plex.lua](../examples/plex.lua).
+- Luma keeps a reply until its `refresh` is over, even while the script asks for something
+  else, and forgets it when Luma restarts.
+- `actions`: a table or function like `requests`, without `refresh` or `image`, and POST by
+  default. Up to 12, sent only when the viewer presses OK on a `ui.item` with that `action`.
+  See [home-assistant-lights.lua](../examples/home-assistant-lights.lua). An action the owner
+  binds in the editor under the same name wins, and never gets the token.
 - Read JSON from `ctx.feeds[name]` and show images with `ui.image(name)`. Freshness is in
   `ctx.status`. Always handle a missing reply.
+- `ctx.history`: `{year, month, yearly}` while the viewer browses an older month or the yearly
+  view of a [calendar history](layout.md#calendar-history), otherwise absent. Load that
+  period and always include the newest month.
 - A connection excludes `provider`, feeds, images, inventory and LAN access from the
-  editor. Fixed [actions](networking.md#action-bindings) still work, without the token.
-- Until the owner connects, or after the server rejects the token, Luma shows its own card
-  instead of calling `render`. Preview with `{"feeds":{"sensor":{"state":"42"}}}`.
+  editor.
+- Until the owner connects, or once the token or session no longer works, Luma shows its own
+  card instead of calling `render`. With `demo = true` in `connection`, an installation that
+  was never connected calls `render` with `ctx.connected == false` instead. Label such data
+  clearly. Preview always has `ctx.connected == false`. Give it `{"feeds":{"sensor":{"state":"42"}}}`.
 - Any change to the script needs the owner's approval on the TV. Changing settings or size
   does not.
 
-## Read-only providers
+### Sign-in
+
+Use `login` when a service exchanges account details for a token. This one also asks which
+of several plants to show:
+
+```lua
+connection = {
+    server = "https://api.example.org", token = "bearer",
+    login = {
+        fields = {
+            {key="email", type="email"}, {key="password", type="password"},
+            {key="app_id", label="App ID"}
+        },
+        request = {path = "/token", query = {appId = "{app_id}"},
+            body = {email = "{email}", password = "{password:sha256}"}},
+        token = "access_token", expires = "expires_in", keep = {user = "uid"},
+        accounts = {request = {path = "/plants", query = {user = "{user}"}},
+            list = "data.plants", id = "id", name = "name"}
+    },
+    accept = {success = true}, expired = {code = {2101019}}
+}
+```
+
+- `fields`: 1–6 details with a `key`, a `type` (`text`, `email` or `password`) and a `label`.
+  Luma translates the labels of `email` and `password` if you leave them out.
+- `"{key}"` as a whole string stands for what was typed, and `"{key:sha256}"` for its lowercase
+  hex SHA-256. Only `login.request` can use them. Lua never sees the values.
+- `token`, `expires` (seconds from now) and `keep` name fields in the login reply. Use dots
+  for nested fields. Without `expires`, a session lasts until the server refuses it.
+- `accounts` lists up to 50 choices after signing in. One choice is taken without asking.
+- `requests` and `actions` can use `"{account}"` and the names in `keep`. A field whose value
+  is missing is left out.
+- `accept` lists reply fields every successful reply must have. `expired` lists values that
+  mean the session is over. Use them for services that answer errors with HTTP 200.
+
+## Read-only providers## Read-only providers
 
 Set `provider` alongside `name` and `size`. Leave the URL and preview sample
 empty to use native data. `instance=0` is the primary card. Set `instance=1`

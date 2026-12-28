@@ -365,17 +365,22 @@ or arbitrary headers. JSON replies are limited to 64 KiB with a five-second
 timeout. Failed refreshes keep the last successful reading and mark it stale.
 This cache is in memory, not saved history.
 
-### Connect a service with a token
+### Connect a service
 
-A script can name one server and its requests. You type the token on the TV, so there
-is no file to create and nothing secret in the script. Start with
-[home-assistant.lua](skills/luma-widget/examples/home-assistant.lua) or
-[sonarr.lua](skills/luma-widget/examples/sonarr.lua).
+A script can name one server and its requests. You type a token or sign in on the TV, so
+there is no file to create and nothing secret in the script. Start with one of these:
+
+- [home-assistant.lua](skills/luma-widget/examples/home-assistant.lua): one sensor.
+- [home-assistant-lights.lua](skills/luma-widget/examples/home-assistant-lights.lua): toggle
+  up to three lights or switches.
+- [plex.lua](skills/luma-widget/examples/plex.lua): posters of what to continue watching.
+- [sonarr.lua](skills/luma-widget/examples/sonarr.lua): upcoming downloads.
 
 1. On a paired device, import the script, preview it with its sample JSON and **Save**.
 2. On the TV, open **Settings → Widgets**, select the widget, then **Configure → Connection**.
 3. Enter the server address if asked, for example `192.168.1.10:8123`, and the access
-   token. Press **Connect**.
+   token or sign-in details. Press **Connect** or **Sign in**. If the account has several
+   entries to choose from, pick one.
 
 ```lua
 sdk = 2,
@@ -393,10 +398,14 @@ choose **Allow changed script** on the TV. A script that asks for another server
 header needs a new token. **Disconnect** erases the token and the widget's saved state,
 and deleting the widget erases both too.
 
-Use a token with the least access the service offers. Replies can appear on Home. Over
-`http://` the token crosses your network unencrypted. Self-signed HTTPS certificates are
-not accepted. Requests are read-only: password sign-in, authenticated actions and
-requests built from an earlier reply are not supported yet.
+A sign-in sends your details once and forgets them when you leave the screen. The TV
+saves the session it gets back, its expiry and identifiers the script needs, such as the
+chosen account. When the session ends, the card asks you to sign in again.
+
+Use a token with the least access the service offers. An approved script can send it with
+any request to that server, including ones that change something. Replies can appear on
+Home. Over `http://` the token and sign-in details cross your network unencrypted.
+Self-signed HTTPS certificates are not accepted.
 
 ### Authenticated feeds
 

@@ -332,22 +332,33 @@ maintainer ownership and hardware verification.
 
 ### Widget connections
 
-`widget-runtime/src/connection.rs` parses `sdk`, `connection` and `requests`. Raise its `SDK`
-constant with every manifest field that scripts may depend on. A request holds only a path and
-encoded query. `Access` prepends the approved origin and checks the result again before each GET,
-using the same resolver, redirect, timeout, size and reflected-token rules as other feeds.
+`widget-runtime/src/connection.rs` parses `sdk`, `connection`, `requests` and `actions`. Raise its
+`SDK` constant with every manifest field that scripts may depend on. A request holds a path, query
+and body in which `"{name}"` stands for a value only the host knows. `Request::send` prepends the
+approved origin, fills in the values and checks the URL again, then `feed::Call` applies the same
+resolver, redirect, timeout, size and reflected-token rules as other feeds.
 
-`src/connections.rs` stores the server, header, token and the script's SHA-256 in
-`preferences.connection-<slot>.json` (0600). `Connections::ready` returns them only for the exact
-script the owner allowed. A changed script waits for approval, and one that names another server
-or header loses the token. Deleting the widget erases the file before its slot is reused.
+`widget-runtime/src/login.rs` runs a sign-in from the script's description. Typed details exist only
+in the open form and in that one exchange. Only `login.request` may name them, so no later request
+can send a password or its hash. Lua sees neither the login reply nor the list of accounts.
+
+`src/connections.rs` stores the server, header, token, expiry, kept identifiers and the script's
+SHA-256 in `preferences.connection-<slot>.json` (0600). `Connections::ready` returns them only for
+the exact script the owner allowed. A changed script waits for approval, and one that names another
+server or header loses the token. Deleting the widget erases the file before its slot is reused.
 Any change to a connection starts a new scheduler job, so cached and in-flight replies are dropped.
-Disconnecting also clears `ctx.state`. HTTP 401 replaces the card only once no request has a current
-reply.
+Disconnecting also clears `ctx.state`. A session ends at its expiry or when the server refuses it.
+Its token is erased, but the file stays so the card keeps asking for a new sign-in after a restart.
 
-The Connection screen is a TV-only exception to the paired settings rule, like SOLARMAN sign-in:
-it is hidden from live previews and refuses paired remote input. Scripted captures and demo runs
-keep connections in memory and never read or write these files.
+`src/widgets/scheduler/replies.rs` keeps up to 48 replies or 1 MiB per widget by what was requested,
+not by name, in memory only. A pass plans, fetches and plans again while new JSON arrives, up to
+three times. It stops at the first unreachable request and after 15 seconds, so one server cannot
+hold the four shared workers. The token counts as refused if a request that worked before gets HTTP
+401 (or a reply listed in `expired`), or if nothing on the card is current.
+
+The Connection screen is a TV-only exception to the paired settings rule: it is hidden from live
+previews and refuses paired remote input. Scripted captures and demo runs keep connections in
+memory, never submit a sign-in and never read or write these files.
 
 ### Calendar history and SOLARMAN Smart
 

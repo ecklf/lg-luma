@@ -1936,8 +1936,11 @@ fn edit_lua(
                 crate::widgets::Snapshot::defaults(&context.shared.lock().unwrap().settings)
             };
             // Report a mistake in the script's requests here. Preview never sends them.
-            if connected && let Err(error) = input.requests(&source, now, &serde_json::Value::Null)
-            {
+            let sample_feeds = crate::widgets::Live {
+                feeds: data.get("feeds").unwrap_or(&serde_json::Value::Null),
+                ..Default::default()
+            };
+            if connected && let Err(error) = input.plan(&source, now, &sample_feeds) {
                 return invalid(stream, &error);
             }
             let named = connected || !source.feeds.is_empty();

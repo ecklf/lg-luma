@@ -45,10 +45,9 @@ impl State {
                 return None;
             }
             let actionable = card.action_ready()
-                && item
-                    .action
-                    .as_ref()
-                    .is_some_and(|key| installed.source.actions.contains_key(key));
+                && item.action.as_ref().is_some_and(|key| {
+                    installed.source.actions.contains_key(key) || card.actions.contains_key(key)
+                });
             Some(Box::new(LuaSelection {
                 item: item.clone(),
                 actionable,

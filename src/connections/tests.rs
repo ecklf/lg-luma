@@ -3,11 +3,13 @@ use crate::{
     model::Preferences,
     widgets::{Edit, Scheduler, edit},
 };
-use luma_widget_runtime::Source;
+use luma_widget_runtime::{Item, Line, Source};
+use serde_json::json;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
 const TOKEN: &str = "Test-only.token_1";
+const NOW: i64 = 1_800_000_000;
 const SONARR: &str = include_str!("../../skills/luma-widget/examples/sonarr.lua");
 
 struct Fixture {
@@ -160,7 +162,7 @@ fn a_token_is_owner_only_survives_restart_and_never_reaches_the_editor() {
 
     let mut restarted = fixture.state();
     restarted.preferences = state.preferences.clone();
-    restarted.sync_connections();
+    restarted.sync_connections(NOW, false);
     let record = restarted.connections.ready(0).unwrap();
     assert_eq!(record.token, TOKEN);
     assert_eq!(record.server, "http://192.168.1.10:8989");
@@ -168,13 +170,13 @@ fn a_token_is_owner_only_survives_restart_and_never_reaches_the_editor() {
 
     // Without private storage, as in captures, nothing is read from the TV.
     let mut capture = State::new(state.preferences.clone());
-    capture.sync_connections();
+    capture.sync_connections(NOW, false);
     assert_eq!(capture.connections.status(0), Status::Missing);
 
     fs::set_permissions(fixture.secret(), fs::Permissions::from_mode(0o644)).unwrap();
     let mut exposed = fixture.state();
     exposed.preferences = state.preferences.clone();
-    exposed.sync_connections();
+    exposed.sync_connections(NOW, false);
     assert_eq!(exposed.connections.status(0), Status::Missing);
 }
 
@@ -304,4 +306,216 @@ fn cards_ask_for_a_connection_and_drop_readings_when_it_changes() {
     state.activate();
     state.return_home();
     assert!(card(&mut state).contains(&setup));
+}
+
+const PLANT: &str = r#"return {
+    sdk=2, name="Plant", size={1,1},
+    connection={
+        server="https://api.example.org", token="bearer", demo=true,
+        login={
+            fields={{key="email",type="email"},{key="pass",type="password"},{key="app",label="App ID"}},
+            request={path="/token", body={e="{email}",p="{pass}",a="{app}"}},
+            token="token", expires="expires",
+            accounts={request={path="/plants"}, list="plants", id="id", name="name"}
+        }
+    },
+    requests={now={path="/now", query={plant="{account}"}}},
+    actions={switch={path="/switch", body={plant="{account}"}}},
+    render=function(ctx)
+        if not ctx.connected then return ui.card{ui.text("Demo")} end
+        return ui.card{ui.item("Switch", {id="switch", action="switch"})}
+    end
+}"#;
+
+fn session(expires: Option<i64>) -> Session {
+    Session {
+        token: TOKEN.into(),
+        expires,
+        values: serde_json::from_value(json!({"user":42})).unwrap(),
+    }
+}
+
+fn plants(count: u32) -> Vec<Choice> {
+    (1..=count)
+        .map(|id| Choice {
+            id: id.into(),
+            name: format!("Plant {id}"),
+        })
+        .collect()
+}
+
+fn fill_in(state: &mut State) {
+    for (i, text) in ["owner@example.org", " My pass! ", "app-1"]
+        .iter()
+        .enumerate()
+    {
+        type_into(state, Field::Login(i), text);
+    }
+    state.focus = Target::ConnectionConnect;
+    state.activate();
+}
+
+/// Stand in for the worker, whose exchange is tested in the widget runtime.
+fn answer(state: &mut State, result: SignedIn) {
+    let form = state.connections.form.as_mut().unwrap();
+    assert!(std::mem::take(&mut form.queued));
+    let (send, receive) = mpsc::sync_channel(1);
+    form.pending = Some(receive);
+    assert!(!state.connection_editable());
+    send.send(result).unwrap();
+    state.sync_connections(NOW, true);
+}
+
+#[test]
+fn signing_in_offers_accounts_and_saves_only_the_session() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, PLANT, None);
+    open(&mut state);
+    assert!(state.web_private());
+    let fields = [Field::Login(0), Field::Login(1), Field::Login(2)];
+    assert_eq!(state.connection_fields(0), fields);
+    let labels = fields.map(|f| state.connection_label(0, f));
+    assert_eq!(labels, ["Email", "Password", "App ID"]);
+    assert_eq!(
+        fields.map(|f| state.connection_secret(f)),
+        [false, true, false]
+    );
+
+    fill_in(&mut state);
+    assert_eq!(state.connections.field(Field::Login(1)), " My pass! ");
+    // A failed attempt keeps what was typed, so only the mistake needs fixing.
+    answer(&mut state, Err(SignInError::Rejected));
+    assert_eq!(state.connections.error, Some("connectionRejected"));
+    assert_eq!(state.focus, Target::ConnectionField(Field::Login(0)));
+    assert_eq!(state.connections.field(Field::Login(2)), "app-1");
+    assert!(!fixture.secret().exists());
+
+    state.focus = Target::ConnectionConnect;
+    state.activate();
+    answer(&mut state, Ok((session(Some(NOW + 86400)), plants(2))));
+    assert_eq!(state.focus, Target::ConnectionAccount(0));
+    assert!(!fixture.secret().exists());
+    state.focus = Target::ConnectionAccount(9);
+    state.activate();
+    assert_eq!(state.connections.choices().len(), 2);
+    state.focus = Target::ConnectionAccount(1);
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::Lua(0)));
+    assert_eq!(state.connections.status(0), Status::Ready);
+    let saved = fs::read_to_string(fixture.secret()).unwrap();
+    for typed in ["owner@example.org", "My pass!", "app-1", "Plant 2"] {
+        assert!(!saved.contains(typed), "{typed}");
+    }
+    let record = state.connections.ready(0).unwrap();
+    assert_eq!(json!(record.values), json!({"account":2,"user":42}));
+}
+
+#[test]
+fn leaving_the_screen_or_a_capture_never_signs_in() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, PLANT, None);
+    open(&mut state);
+    fill_in(&mut state);
+    // Scripted captures have no network and must not send what was typed.
+    state.sync_connections(NOW, false);
+    assert_eq!(state.connections.error, Some("connectionUnavailable"));
+    assert!(!state.connections.busy());
+    state.focus = Target::ConnectionConnect;
+    state.activate();
+    let form = state.connections.form.as_mut().unwrap();
+    form.queued = false;
+    let (send, receive) = mpsc::sync_channel(1);
+    form.pending = Some(receive);
+    state.back();
+    assert!(send.send(Ok((session(None), plants(1)))).is_err());
+    state.sync_connections(NOW, true);
+    assert_eq!(state.connections.status(0), Status::Missing);
+    open(&mut state);
+    assert_eq!(state.connections.field(Field::Login(1)), "");
+}
+
+fn sign_in(state: &mut State, expires: Option<i64>) {
+    open(state);
+    fill_in(state);
+    answer(state, Ok((session(expires), plants(1))));
+    assert_eq!(state.connections.status(0), Status::Ready);
+}
+
+#[test]
+fn an_ended_session_is_forgotten_and_never_falls_back_to_the_demo() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, PLANT, None);
+    sign_in(&mut state, Some(NOW + 3600));
+    state.return_home();
+    state.sync_connections(NOW + 3000, true);
+    assert_eq!(state.connections.status(0), Status::Ready);
+    state.sync_connections(NOW + 3540, true);
+    assert_eq!(state.connections.status(0), Status::Expired);
+    assert!(state.connections.ready(0).is_none());
+    assert!(
+        !fs::read_to_string(fixture.secret())
+            .unwrap()
+            .contains(TOKEN)
+    );
+
+    let mut restarted = fixture.state();
+    restarted.preferences = state.preferences.clone();
+    restarted.sync_connections(NOW, true);
+    assert_eq!(restarted.connections.status(0), Status::Expired);
+    open(&mut restarted);
+    assert_eq!(restarted.focus, Target::ConnectionField(Field::Login(0)));
+    restarted.back();
+    sign_in(&mut restarted, None);
+    // Without a stated end, only the server can end it.
+    restarted.sync_connections(i64::MAX - 60, true);
+    assert_eq!(restarted.connections.status(0), Status::Ready);
+    restarted.connections.expire(0);
+    assert_eq!(restarted.connections.status(0), Status::Expired);
+}
+
+#[test]
+fn a_demo_renders_until_connected_and_actions_need_the_connection() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, PLANT, None);
+    state.open(0);
+    let mut scheduler = Scheduler::new(&fixture.path);
+    let now = OffsetDateTime::from_unix_timestamp(NOW).unwrap();
+    let mut card = |state: &mut State| {
+        let start = Instant::now();
+        loop {
+            scheduler.tick(state, now, true, false);
+            if state.lua_cards.get(&0).is_some_and(|c| !c.refreshing) {
+                return state.lua_cards[&0].rows.clone();
+            }
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    assert_eq!(card(&mut state), [Line::Text("Demo".into())]);
+    assert!(state.lua_cards[&0].actions.is_empty());
+    sign_in(&mut state, None);
+    state.return_home();
+    let rows = card(&mut state);
+    assert!(matches!(&rows[0], Line::Item(Item { id, .. }) if id == "switch"));
+    let actions = &state.lua_cards[&0].actions;
+    assert!(actions["switch"].identity().contains("{account}"));
+    // The reading failed offline, so the row must not act on it.
+    assert!(!state.lua_selection(0, None).unwrap().actionable);
+    let card_state = state.lua_cards.get_mut(&0).unwrap();
+    card_state.failed = false;
+    assert!(state.lua_selection(0, None).unwrap().actionable);
+    assert!(widgets::action(&mut state, 0, "switch").is_empty());
+    let card_state = &state.lua_cards[&0];
+    assert!(card_state.pending);
+    assert!(matches!(
+        card_state.request,
+        Some(widgets::Invocation::Connected(_))
+    ));
+    state.connections.expire(0);
+    let expired = state.preferences.language.t("connectionExpired").to_owned();
+    assert_eq!(card(&mut state)[1], Line::Text(expired));
 }

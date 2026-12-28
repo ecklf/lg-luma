@@ -268,7 +268,10 @@ fn pointer_hover_and_hold_are_inert_and_a_request_never_moves_or_repeats() {
     state.pressed = None;
     assert!(state.lua_cards[&0].pending);
     let card = state.lua_cards.get_mut(&0).unwrap();
-    assert!(matches!(card.request.take(), Some(Action::Endpoint { .. })));
+    assert!(matches!(
+        card.request.take(),
+        Some(crate::widgets::Invocation::Owner(Action::Endpoint { .. }))
+    ));
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_none());
     let rect = row(&state, "light").rect;

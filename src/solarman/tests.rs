@@ -266,7 +266,7 @@ fn provider_delivers_only_live_rows_and_invalidates_them_on_session_changes() {
                 .contains("Demo")
         );
     }
-    assert_eq!(state.solar.error, Some("solarExpired"));
+    assert_eq!(state.solar.error, Some("connectionExpired"));
     assert!(!state.solar.connected);
 }
 

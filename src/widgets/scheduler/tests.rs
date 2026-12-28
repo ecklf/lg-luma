@@ -260,47 +260,92 @@ fn opted_in_inventory_widgets_refresh_when_inputs_or_apps_arrive() {
     let _ = std::fs::remove_file(path);
 }
 
+fn plan(fields: &str) -> BTreeMap<String, Request> {
+    let code = format!(
+        "return {{sdk=2,name='A',size={{1,1}},connection={{server='lan',token='bearer'}},
+        requests={{{fields}}},render=function() end}}"
+    );
+    let source = Source {
+        code,
+        ..Default::default()
+    };
+    source.plan(&Value::Null, &Value::Null).unwrap().requests
+}
+
+fn reply(value: i64) -> Result<Response, &'static str> {
+    Ok(Response::Json(json!(value)))
+}
+
 #[test]
-fn connected_requests_report_a_refused_token_only_when_nothing_is_current() {
+fn connected_requests_tell_a_lost_token_from_a_forbidden_or_missing_reply() {
+    use luma_widget_runtime::{DENIED, OFFLINE};
     let start = Instant::now();
     let at = |s| start + Duration::from_secs(s);
-    let build = |fields: &str| {
-        let code = format!(
-            "return {{sdk=2,name='A',size={{1,1}},connection={{server='lan',token='bearer'}},
-            requests={{{fields}}},render=function() end}}"
-        );
-        let source = Source {
-            code,
-            ..Default::default()
-        };
-        source.requests(&Value::Null, &Value::Null).unwrap()
-    };
-    let ok = |_: &Request| Ok(Response::Json(json!(1)));
-    let denied = |_: &Request| Err(DENIED);
-    let both = build("list={path='/list'},poster={path='/poster',image=true}");
+    let both = plan("list={path='/list'},poster={path='/poster',image=true}");
     let mut cache = FeedCache::default();
-    cache.refresh_connected(&both, 300, start, 10, |request| {
-        if request.image {
-            denied(request)
-        } else {
-            ok(request)
-        }
+    let fresh = cache.refresh_connected(&both, 300, start, 10, |request| {
+        if request.image { Err(DENIED) } else { reply(1) }
     });
-    assert!(!cache.denied && cache.stale());
+    assert!(fresh && !cache.denied && cache.stale());
     assert_eq!(cache.named["list"], 1);
-    cache.refresh_connected(&both, 300, at(300), 310, denied);
-    assert!(cache.denied);
-    // A later outage says nothing about the token, so keep the explanation.
-    cache.refresh_connected(&both, 300, at(600), 610, |_| Err("Feed unavailable"));
-    assert!(cache.denied);
-    // Not due yet: no request, and no change.
-    cache.refresh_connected(&both, 300, at(601), 611, |_| panic!("not due"));
-    cache.refresh_connected(&both, 300, at(900), 910, ok);
+    // The list worked before, so its refusal counts even while other replies are kept.
+    let kept = plan("list={path='/list'},year={path='/year',refresh=86400}");
+    cache.refresh_connected(&kept, 300, at(1), 11, |_| reply(2));
+    let fresh = cache.refresh_connected(&kept, 300, at(301), 311, |_| Err(DENIED));
+    assert!(!fresh && cache.denied);
+    cache.refresh_connected(&kept, 300, at(601), 611, |_| reply(3));
     assert!(!cache.denied);
 
-    // A request the script no longer names is neither due nor visible.
-    let other = build("other={path='/other',refresh=600}");
-    cache.refresh_connected(&other, 300, at(1200), 1210, ok);
-    assert_eq!(cache.named, json!({"other":1}));
-    assert_eq!(cache.next(at(9000)), at(1800));
+    // One wait for an unreachable server, not one per request.
+    let mut calls = 0;
+    let mut offline = FeedCache::default();
+    offline.refresh_connected(&both, 300, start, 10, |_| {
+        calls += 1;
+        Err(OFFLINE)
+    });
+    assert_eq!(calls, 1);
+    assert!(offline.stale() && !offline.denied);
+}
+
+#[test]
+fn connected_replies_follow_the_request_not_its_name() {
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    let month = |m: u8| {
+        plan(&format!(
+            "month={{path='/m',query={{m={m}}},refresh=2592000}}"
+        ))
+    };
+    let mut cache = FeedCache::default();
+    cache.refresh_connected(&month(12), 300, start, 10, |_| reply(12));
+    // The same name for another month never shows the old month's reading.
+    cache.refresh_connected(&month(11), 300, at(1), 11, |_| Err("Feed unavailable"));
+    assert_eq!(cache.named, json!({}));
+    assert_eq!(cache.next(at(9000)), at(301));
+    cache.refresh_connected(&month(11), 300, at(301), 311, |_| reply(11));
+    assert_eq!(cache.named, json!({"month":11}));
+    // Coming back needs no request, and only what is on screen decides the next one.
+    let fresh = cache.refresh_connected(&month(12), 300, at(400), 410, |_| panic!("refetched"));
+    assert!(!fresh);
+    assert_eq!(cache.named, json!({"month":12}));
+    assert_eq!(cache.next(at(9_000_000)), at(2_592_000));
+    // An activated row makes only the visible readings due.
+    for reading in cache.readings.values_mut() {
+        reading.next = at(500);
+    }
+    cache.refresh_connected(&month(12), 300, at(500), 510, |_| reply(13));
+    assert_eq!(cache.named, json!({"month":13}));
+    cache.refresh_connected(&month(11), 300, at(501), 511, |_| panic!("refetched"));
+
+    // Old months are dropped before memory grows without bound.
+    for year in 0..60 {
+        let year = plan(&format!("y={{path='/y',query={{y={year}}}}}"));
+        cache.refresh_connected(&year, 300, at(600 + 1), 610, |_| reply(1));
+    }
+    let mut refetched = false;
+    cache.refresh_connected(&month(11), 300, at(700), 710, |_| {
+        refetched = true;
+        reply(11)
+    });
+    assert!(refetched);
 }

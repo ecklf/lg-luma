@@ -1,13 +1,15 @@
 //! One outstanding operation per installation. Only workers fetch, decode,
 //! run Lua or read/write widget state. Deadlines use monotonic time.
+mod replies;
 #[cfg(test)]
 mod tests;
 use super::{
-    Card, Images, Installed, Line, MAX_REFRESHES, Snapshot, Source, State, memory,
+    Card, Images, Installed, Invocation, Line, Live, MAX_REFRESHES, Snapshot, Source, State, View,
+    memory,
     requests::{Batch, Response, connected},
 };
 use crate::connections::{Record, Status};
-use luma_widget_runtime::{DENIED, Feed, Provider, Request};
+use luma_widget_runtime::{Access, Feed, Provider, Request};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -38,8 +40,11 @@ pub(super) struct FeedCache {
     readings: BTreeMap<Slot, Reading>,
     saved: Option<Value>,
     provider_unavailable: bool,
-    // The server refused the owner's token and no request has a current reply.
+    // The server refused the owner's token.
     denied: bool,
+    replies: replies::Replies,
+    // What the rows on screen may trigger at the connected server.
+    actions: BTreeMap<String, Request>,
 }
 
 impl FeedCache {
@@ -100,44 +105,6 @@ impl FeedCache {
             let image = matches!(slot, Slot::Image(_));
             self.update(slot, seconds, source.mirror, at, now, || fetch(feed, image));
         }
-    }
-
-    /// The script may name different requests as its settings or the time change.
-    fn refresh_connected(
-        &mut self,
-        requests: &BTreeMap<String, Request>,
-        interval: u32,
-        at: Instant,
-        now: i64,
-        mut fetch: impl FnMut(&Request) -> Result<Response, &'static str>,
-    ) {
-        let current = |name: &str, image| requests.get(name).is_some_and(|r| r.image == image);
-        // A dropped request must not stay due forever or leave old data behind.
-        self.readings.retain(|slot, _| match slot {
-            Slot::Primary => false,
-            Slot::Named(name) => current(name, false),
-            Slot::Image(name) => current(name, true),
-        });
-        self.images.retain(|name, _| current(name, true));
-        if let Some(named) = self.named.as_object_mut() {
-            named.retain(|name, _| current(name, false));
-        }
-        let mut refused = self.denied;
-        for (name, request) in requests {
-            let slot = if request.image {
-                Slot::Image(name.clone())
-            } else {
-                Slot::Named(name.clone())
-            };
-            let seconds = request.refresh.unwrap_or(interval);
-            self.update(slot, seconds, false, at, now, || {
-                fetch(request)
-                    .inspect_err(|error| refused |= *error == DENIED)
-                    .ok()
-            });
-        }
-        // One forbidden image must not hide readings the token can still fetch.
-        self.denied = refused && self.readings.values().all(|r| r.stale);
     }
 
     fn update(
@@ -229,6 +196,9 @@ struct Work {
     input: Snapshot,
     inventory: Option<Value>,
     connection: Option<Arc<Record>>,
+    // Shown instead of the script while it has no connection to use.
+    setup: Option<&'static str>,
+    history: Option<View>,
     path: PathBuf,
     at: Instant,
     now: OffsetDateTime,
@@ -254,18 +224,13 @@ impl Work {
         };
         let now = self.now.unix_timestamp();
         if let Some(connection) = &manifest.connection {
-            let Some(record) = &self.connection else {
-                return Some(self.input.notice(manifest, "configureInSettings"));
-            };
-            let saved = cache.saved.as_ref().unwrap_or(&Value::Null);
-            let requests = self.input.requests(source, self.now, saved).ok()?;
-            let access = record.access(connection);
-            cache.refresh_connected(&requests, manifest.refresh, self.at, now, |request| {
-                if self.batch.is_none() {
-                    return Err("Offline");
-                }
-                connected(&access, request)
-            });
+            if let Some(key) = self.setup {
+                return Some(self.input.notice(manifest, key));
+            }
+            // Without a record this is the script's own demo, which never sends anything.
+            if let Some(record) = &self.connection {
+                self.exchange(cache, &record.access(connection))?;
+            }
             if cache.denied {
                 return Some(self.input.notice(manifest, "connectionDenied"));
             }
@@ -283,9 +248,10 @@ impl Work {
                 source,
                 self.now,
                 cache.primary.as_ref().or(self.inventory.as_ref()),
-                &cache.named,
-                &cache.status(),
-                cache.saved.as_ref().unwrap_or(&Value::Null),
+                &Live {
+                    status: &cache.status(),
+                    ..self.live(cache)
+                },
             )
             .ok()?;
         if frame.manifest != *manifest {
@@ -303,10 +269,44 @@ impl Work {
         }
         Some(frame.rows)
     }
+
+    fn live<'a>(&self, cache: &'a FeedCache) -> Live<'a> {
+        Live {
+            feeds: cache.feeds(),
+            saved: cache.saved.as_ref().unwrap_or(&Value::Null),
+            connected: self.connection.is_some(),
+            history: self.history,
+            ..Default::default()
+        }
+    }
+
+    // A reply can name what to fetch next, such as the poster of an item in a list.
+    fn exchange(&self, cache: &mut FeedCache, access: &Access) -> Option<()> {
+        for _ in 0..3 {
+            let plan = self
+                .input
+                .plan(&self.script.source, self.now, &self.live(cache))
+                .ok()?;
+            cache.actions = plan.actions;
+            let interval = self.script.manifest.refresh;
+            let now = self.now.unix_timestamp();
+            let fresh =
+                cache.refresh_connected(&plan.requests, interval, self.at, now, |request| {
+                    if self.batch.is_none() {
+                        return Err("Offline");
+                    }
+                    connected(access, request)
+                });
+            if !fresh {
+                break;
+            }
+        }
+        Some(())
+    }
 }
 
 enum Outcome {
-    Render(FeedCache, Option<Vec<Line>>),
+    Render(Box<FeedCache>, Option<Vec<Line>>),
     Action(bool),
 }
 
@@ -316,6 +316,10 @@ struct Job {
     inventory: Option<Value>,
     revision: String,
     connection: u64,
+    // The month last rendered, and the one on screen since `moved`.
+    shown: Option<View>,
+    view: Option<View>,
+    moved: Instant,
     next: Instant,
     cache: FeedCache,
     result: Option<mpsc::Receiver<Outcome>>,
@@ -329,6 +333,9 @@ impl Job {
             inventory: None,
             revision: revision.into(),
             connection: 0,
+            shown: None,
+            view: None,
+            moved: at,
             next: at,
             cache: FeedCache::default(),
             result: None,
@@ -361,10 +368,11 @@ impl Job {
                             lines.iter().any(|line| matches!(line, Line::Item(_)))
                         }));
                 card.images.clone_from(&cache.images);
+                card.actions.clone_from(&cache.actions);
                 if let Some(rows) = rows {
                     card.rows = rows;
                 }
-                self.cache = cache;
+                self.cache = *cache;
             }
         }
     }
@@ -405,7 +413,7 @@ impl Scheduler {
         network: bool,
     ) -> bool {
         let at = Instant::now();
-        state.sync_connections();
+        state.sync_connections(now.unix_timestamp(), network);
         let prefs = &state.preferences;
         let visible = visible && state.page == crate::state::Page::Home;
         let mut batch = None;
@@ -429,6 +437,7 @@ impl Scheduler {
             let source = &widget.source;
             let manifest = &widget.manifest;
             let mut snapshot = None;
+            let connected = manifest.connection.as_ref();
             // Connecting, allowing or disconnecting discards cached and in-flight readings.
             let connection = state.connections.generation(id);
             if job.connection != connection {
@@ -481,13 +490,25 @@ impl Scheduler {
                     Err(mpsc::TryRecvError::Disconnected) if card.pending && !card.refreshing => {
                         Outcome::Action(false)
                     }
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        Outcome::Render(FeedCache::default(), None)
-                    }
+                    Err(mpsc::TryRecvError::Disconnected) => Outcome::Render(Box::default(), None),
                 };
                 job.finish(result, card, at);
                 dirty = true;
+                if job.cache.denied && connected.is_some_and(|c| c.login.is_some()) {
+                    // The session is over, however long it was meant to last.
+                    state.connections.expire(id);
+                    continue;
+                }
             }
+            // Follow the month on screen once paging pauses, not every month passed.
+            let view = connected
+                .and_then(|_| state.history_page(id))
+                .and_then(|page| page.browsed());
+            if job.view != view {
+                (job.view, job.moved) = (view, at);
+            }
+            let browsed =
+                job.view != job.shown && at.duration_since(job.moved) >= Duration::from_millis(250);
             let available = Arc::strong_count(&self.workers) <= MAX_REFRESHES;
             if let Some(card) = state.lua_cards.get_mut(&id)
                 && let Some(request) = card.request.take()
@@ -499,8 +520,15 @@ impl Scheduler {
                     && card.revision == widget.revision
                     && card.expires.is_none_or(|until| until > at)
                 {
+                    let record = state.connections.ready(id);
+                    let connection = manifest.connection.clone();
                     job.spawn(self.workers.clone(), move || {
-                        Outcome::Action(request.invoke())
+                        Outcome::Action(match request {
+                            Invocation::Owner(action) => action.invoke(),
+                            Invocation::Connected(request) => record
+                                .zip(connection)
+                                .is_some_and(|(r, c)| r.access(&c).act(&request)),
+                        })
                     });
                 } else {
                     job.finish(Outcome::Action(false), card, at);
@@ -511,7 +539,7 @@ impl Scheduler {
             if !visible || !available {
                 continue;
             }
-            let due = at >= job.cache.next(job.next);
+            let due = browsed || at >= job.cache.next(job.next);
             let current_inventory = inventory(state, widget);
             let inventory_changed =
                 current_inventory.is_some() && job.inventory.as_ref() != current_inventory.as_ref();
@@ -549,6 +577,8 @@ impl Scheduler {
             }
             job.input = Some(input.clone());
             job.inventory = current_inventory.clone();
+            job.shown = job.view;
+            let demo = connected.is_some_and(|c| c.demo);
             let work = Work {
                 id,
                 generation: job.generation,
@@ -556,6 +586,13 @@ impl Scheduler {
                 script: widget.clone(),
                 inventory: current_inventory,
                 connection: state.connections.ready(id),
+                setup: match state.connections.status(id) {
+                    Status::Missing if !demo => Some("configureInSettings"),
+                    Status::Changed => Some("configureInSettings"),
+                    Status::Expired => Some("connectionExpired"),
+                    _ => None,
+                },
+                history: job.view,
                 path: self.path.clone(),
                 at,
                 now,
@@ -567,11 +604,11 @@ impl Scheduler {
             };
             let card = state.lua_cards.entry(id).or_default();
             card.refreshing = true;
-            dirty |= !source.actions.is_empty();
+            dirty |= !source.actions.is_empty() || !card.actions.is_empty();
             let mut cache = std::mem::take(&mut job.cache);
             job.spawn(self.workers.clone(), move || {
                 let rows = work.render(&mut cache);
-                Outcome::Render(cache, rows)
+                Outcome::Render(Box::new(cache), rows)
             });
         }
         if dirty {

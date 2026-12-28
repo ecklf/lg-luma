@@ -10,7 +10,6 @@ use crate::{
 use luma_widget_runtime::Provider;
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
     fmt::Write,
     sync::{Arc, OnceLock},
 };
@@ -84,6 +83,30 @@ pub struct Snapshot {
     date_format: DateFormat,
     fahrenheit: bool,
     data: Data,
+}
+
+/// The month on screen and whether it is shown as a yearly total.
+pub type View = (i32, u8, bool);
+
+/// What the host knows about an installation besides its provider's data.
+pub struct Live<'a> {
+    pub feeds: &'a Value,
+    pub status: &'a Value,
+    pub saved: &'a Value,
+    pub connected: bool,
+    pub history: Option<View>,
+}
+
+impl Default for Live<'_> {
+    fn default() -> Self {
+        Self {
+            feeds: &Value::Null,
+            status: &Value::Null,
+            saved: &Value::Null,
+            connected: false,
+            history: None,
+        }
+    }
 }
 
 fn binding(manifest: &Manifest) -> Option<HomeWidget> {
@@ -310,7 +333,11 @@ impl Snapshot {
         feed: Option<&Value>,
         feeds: &Value,
     ) -> Result<(Manifest, Vec<Line>), String> {
-        self.render_frame(source, now, feed, feeds, &Value::Null, &Value::Null)
+        let live = Live {
+            feeds,
+            ..Default::default()
+        };
+        self.render_frame(source, now, feed, &live)
             .map(|frame| (frame.manifest, frame.rows))
     }
 
@@ -319,9 +346,7 @@ impl Snapshot {
         source: &Source,
         now: OffsetDateTime,
         feed: Option<&Value>,
-        feeds: &Value,
-        status: &Value,
-        saved: &Value,
+        live: &Live,
     ) -> Result<luma_widget_runtime::Frame, String> {
         let l = self.language;
         let mut data = match &self.data {
@@ -416,18 +441,17 @@ impl Snapshot {
                 data = raw.clone();
             }
         }
-        source.render_frame(&clock(now), &data, &self.context(now, feeds, status, saved))
+        source.render_frame(&clock(now), &data, &self.context(now, live))
     }
 
-    /// The connection's requests, built from the same settings and time as the card.
-    pub fn requests(
+    /// The connection's requests and actions, built from the same context as the card.
+    pub fn plan(
         &self,
         source: &Source,
         now: OffsetDateTime,
-        saved: &Value,
-    ) -> Result<BTreeMap<String, luma_widget_runtime::Request>, String> {
-        let context = self.context(now, &Value::Null, &Value::Null, saved);
-        source.requests(&clock(now), &context)
+        live: &Live,
+    ) -> Result<luma_widget_runtime::Plan, String> {
+        source.plan(&clock(now), &self.context(now, live))
     }
 
     /// Shown instead of the script's card while it cannot have any data.
@@ -438,7 +462,7 @@ impl Snapshot {
         ]
     }
 
-    fn context(&self, now: OffsetDateTime, feeds: &Value, status: &Value, saved: &Value) -> Value {
+    fn context(&self, now: OffsetDateTime, live: &Live) -> Value {
         let l = self.language;
         let mut labels = json!({});
         for key in [
@@ -460,7 +484,10 @@ impl Snapshot {
             labels[key] = json!(l.t(key));
         }
         let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
-            "language":l.code(),"feeds":feeds,"status":status,"state":saved});
+            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved,"connected":live.connected});
+        if let Some((year, month, yearly)) = live.history {
+            context["history"] = json!({"year":year,"month":month,"yearly":yearly});
+        }
         if matches!(
             self.data,
             Data::Solar(

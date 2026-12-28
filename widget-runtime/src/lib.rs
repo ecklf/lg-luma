@@ -4,13 +4,15 @@ mod connection;
 mod feed;
 mod history;
 mod layout;
+mod login;
 mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
-pub use connection::{Access, Connection, Request, SDK, Server, origin};
-pub use feed::{Action, DENIED, Method, Scheme, fetch, valid_token, validate_url};
+pub use connection::{Access, Connection, Plan, Request, SDK, Server, Values, origin};
+pub use feed::{Action, DENIED, Method, OFFLINE, Scheme, fetch, valid_token, validate_url};
 pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
 pub use layout::{Band, ICONS, Row, Span};
+pub use login::{Choice, Login, LoginField, LoginKind, Session, SignInError};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
 use mlua::{
@@ -141,6 +143,7 @@ struct Program {
     manifest: Manifest,
     render: Function,
     requests: mlua::Value,
+    actions: mlua::Value,
     settings: Value,
 }
 
@@ -291,18 +294,22 @@ impl Source {
         }
         let connection = Connection::parse(&widget)?;
         let requests: mlua::Value = widget.raw_get("requests")?;
-        if connection.is_some() {
+        let actions: mlua::Value = widget.raw_get("actions")?;
+        if let Some(connection) = &connection {
             if provider.is_some() || !self.connection_compatible() {
                 return Err(invalid(
                     "A connection supplies all data. Remove the provider, feeds, images and LAN access.",
                 ));
             }
             // A function needs the owner's settings and time, so it is checked when it runs.
-            match &requests {
-                mlua::Value::Function(_) => {}
-                mlua::Value::Table(table) => drop(connection::requests(table.clone())?),
-                _ => return Err(invalid("A connection needs requests")),
-            }
+            let ready = |value: &mlua::Value, required: bool| match value {
+                mlua::Value::Table(table) => Ok(Some(table.clone())),
+                mlua::Value::Function(_) => Ok(None),
+                mlua::Value::Nil if !required => Ok(None),
+                mlua::Value::Nil => Err(invalid("A connection needs requests")),
+                _ => Err(invalid("requests and actions are tables or functions")),
+            };
+            Plan::parse(connection, ready(&requests, true)?, ready(&actions, false)?)?;
         }
         let forecast = widget.raw_get::<bool>("forecast")?;
         if (forecast || self.mirror) && provider != Some(Provider::Weather) {
@@ -338,25 +345,26 @@ impl Source {
             },
             render: widget.raw_get("render")?,
             requests,
+            actions,
             settings,
         })
     }
 
-    /// The connection's requests for these settings and this time. The host sends them.
-    pub fn requests(
-        &self,
-        time: &Value,
-        context: &Value,
-    ) -> Result<BTreeMap<String, Request>, String> {
+    /// The connection's requests and actions for these settings, time and replies so far.
+    pub fn plan(&self, time: &Value, context: &Value) -> Result<Plan, String> {
         self.program()
             .and_then(|p| {
-                connection::requests(match &p.requests {
+                let Some(connection) = &p.manifest.connection else {
+                    return Ok(Plan::default());
+                };
+                let build = |value: &mlua::Value| match value {
                     mlua::Value::Function(build) => {
-                        build.call(p.context(time, &Value::Null, context)?)?
+                        build.call(p.context(time, &Value::Null, context)?)
                     }
-                    mlua::Value::Table(table) => table.clone(),
-                    _ => return Err(invalid("A connection needs requests")),
-                })
+                    mlua::Value::Table(table) => Ok(Some(table.clone())),
+                    _ => Ok(None),
+                };
+                Plan::parse(connection, build(&p.requests)?, build(&p.actions)?)
             })
             .map_err(diagnostic)
     }
