@@ -61,6 +61,7 @@ Use **Up**, **Down** or the wheel to move through inputs, [brightness](switcher-
 the other controls. Press **OK** or click to select an input. On an input, **Left** or **Right**
 exits Quick Settings like **Back**. On the brightness row, these keys adjust the level. For picture mode,
 sound mode or sleep timer, press **OK** to [see choices](switcher-picture.jpg), then **OK** to apply one.
+A running sleep timer shows the minutes left. Choose a preset to restart it or **Off** to cancel.
 **Screen off** turns off the display, not the TV. **Back** or an outside click closes one layer
 at a time. If you came from the shelf, you return to the same app card.
 
@@ -157,6 +158,8 @@ From each panel’s main list, press Back once and check that no other panel or 
    Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
    the picture mode, canceling the timer and waking after Screen off. Check that a denied read
    leaves that control disabled and Back still returns to the shelf.
+   Set the shortest sleep timer, close the switcher and reopen it. The minutes left should drop,
+   match LG Settings, and the TV should turn off at the end, including after Luma closes.
 
 9. From the first input, press Up then OK to open Advanced. Check that no standalone ellipsis
    appears while loading. Then try Down from Screen off. Advanced should open on Picture without

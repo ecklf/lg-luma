@@ -1,7 +1,7 @@
 //! Advanced Settings uses fixed hit boxes, including when its values arrive
 //! asynchronously. The RTL transform stays inside the left-hand pane.
 use super::{
-    paint::{button, centered, dim, display, panel},
+    paint::{button, centered, current, dim, display, panel},
     *,
 };
 use crate::switcher::{
@@ -280,6 +280,7 @@ impl Dock<'_> {
             Item::Source => status.source.clone(),
             Item::Model => status.model.clone(),
             Item::Software => status.software.clone(),
+            Item::Tv(c, _) => current(lang, &self.menu, c),
             _ => self.selected_value(item).map(|i| self.value_label(item, i)),
         }
     }

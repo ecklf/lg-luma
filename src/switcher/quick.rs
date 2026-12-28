@@ -45,6 +45,8 @@ pub(super) struct Menu {
     pending: Option<mpsc::Receiver<Result<Reply, String>>>,
     brightness: Option<usize>,
     reload: bool,
+    // The countdown last painted, so an open menu repaints as minutes pass.
+    sleep_left: Option<u64>,
 }
 
 impl Menu {
@@ -118,11 +120,13 @@ impl Menu {
     }
 
     pub fn poll(&mut self) -> bool {
+        let left = self.values.sleep_left();
+        let ticked = std::mem::replace(&mut self.sleep_left, left) != left;
         let Some(rx) = &self.pending else {
-            return false;
+            return ticked;
         };
         let result = match rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Empty) => return ticked,
             Err(mpsc::TryRecvError::Disconnected) => Err("TV controls disconnected".into()),
             Ok(result) => result,
         };
@@ -239,7 +243,9 @@ impl Menu {
             }
             return;
         }
-        if Some(value.as_str()) == self.values.value(c) {
+        // Choosing the same preset again restarts a sleep timer that is running.
+        let restart = c == Control::Sleep && self.values.sleep_left().is_some();
+        if !restart && Some(value.as_str()) == self.values.value(c) {
             return;
         }
         let mut changed = self.values.clone();
@@ -257,10 +263,11 @@ impl Menu {
         }
         self.start(move || {
             command.execute()?;
-            // Modes and toggles can change the other available settings.
+            // Modes and toggles can change the other available settings. Read a
+            // sleep timer back so the row only counts down if the TV started it.
             Ok(match section {
                 Some(page) if !c.is_slider() => page.read(),
-                None if c == Control::Picture => (Snapshot::read(), None),
+                None if matches!(c, Control::Picture | Control::Sleep) => (Snapshot::read(), None),
                 _ => (changed, None),
             })
         });
@@ -415,6 +422,59 @@ mod tests {
         tx.send(Err("denied".into())).unwrap();
         assert!(dock.menu.poll());
         assert!(has_notice(&dock, "quickFailed"));
+    }
+
+    #[test]
+    fn a_running_sleep_timer_repaints_and_can_restart_from_the_same_preset() {
+        let c = Control::Sleep;
+        let mut menu = Menu::default();
+        menu.open(false);
+        let preset = |menu: &Menu, value| {
+            let found = menu.values.choices(c).iter().position(|v| v == value);
+            found.unwrap()
+        };
+        let (off, thirty) = (preset(&menu, "off"), preset(&menu, "30"));
+        assert!(!menu.poll());
+        menu.apply(c, thirty);
+        assert_eq!(menu.values.sleep_left(), Some(30));
+        assert!(menu.poll(), "a new countdown repaints");
+        assert!(!menu.poll(), "the same minute does not");
+
+        // 22 minutes are left, which the 30-minute preset still covers.
+        menu.values.run_sleep_timer(22 * 60);
+        assert!(menu.poll());
+        assert_eq!(menu.index(c), Some(thirty));
+        menu.apply(c, thirty);
+        assert_eq!(menu.values.sleep_left(), Some(30));
+
+        menu.apply(c, off);
+        assert_eq!(menu.values.sleep_left(), None);
+        assert!(menu.poll());
+    }
+
+    #[test]
+    fn both_panels_show_the_minutes_left_instead_of_the_preset() {
+        use crate::{model::Preferences, renderer::Draw, switcher::test_assets};
+        let prefs = Preferences {
+            reduced_motion: true,
+            ..Default::default()
+        };
+        let assets = test_assets();
+        let mut dock = Dock::new(&prefs);
+        dock.reveal = 1.;
+        dock.open_quick();
+        for section in [None, Some(Section::Tv)] {
+            dock.menu.show(section);
+            dock.animate_picker();
+            dock.menu.values.run_sleep_timer(22 * 60);
+            let scene = dock.scene(&assets, "", "");
+            let shown = |label: &str| {
+                scene
+                    .iter()
+                    .any(|draw| matches!(draw, Draw::Text(text, ..) if text == label))
+            };
+            assert!(shown("22 min") && !shown("30 min"), "{section:?}");
+        }
     }
 
     #[test]

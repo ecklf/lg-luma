@@ -51,6 +51,17 @@ pub(super) fn centered(assets: &Assets, text: &str, r: Rect, size: f32, color: C
     Draw::Text(label, rect, style, color, true)
 }
 
+/// The value on a row. A running sleep timer counts down between its presets.
+pub(super) fn current(lang: Language, menu: &Menu, c: Control) -> Option<String> {
+    if c == Control::Sleep
+        && let Some(minutes) = menu.values.sleep_left()
+    {
+        return Some(display(lang, c, &minutes.to_string()));
+    }
+    let index = menu.index(c)?;
+    Some(display(lang, c, &menu.values.choices(c)[index]))
+}
+
 pub(super) fn display(lang: Language, c: Control, value: &str) -> String {
     if c == Control::Sleep {
         return match value {
@@ -341,9 +352,7 @@ impl Dock<'_> {
                     ));
                     end -= 24.;
                 }
-                let value = index
-                    .map(|i| display(lang, c, &values[i]))
-                    .unwrap_or_else(|| "—".into());
+                let value = current(lang, &self.menu, c).unwrap_or_else(|| "—".into());
                 let (label, style) = assets.fit_line(
                     &value,
                     TextStyle::new(22.).weight(500).tracking(-0.02).right(),

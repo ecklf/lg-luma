@@ -1,5 +1,6 @@
 //! One switcher session's TV capabilities. All Luna calls here are blocking, worker-only.
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 mod control;
 mod read;
 pub use control::Control;
@@ -25,6 +26,8 @@ struct Setting {
     choices: Vec<String>,
     selected: usize,
     wire: Wire,
+    // When a running sleep timer turns the TV off.
+    ends: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +35,7 @@ enum Wire {
     Text,
     Number,
     Boolean,
+    Minutes,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +71,12 @@ impl Command {
             Self::NetworkSettings => (
                 "luna://com.webos.applicationManager/launch",
                 json!({"id":"com.palm.app.settings","params":{"target":"network"}}),
+            ),
+            // webOS stores time.sleepTimer but never acts on it. LG's own menus
+            // start this countdown instead, and zero cancels it.
+            Self::Write(write) if write.target == Control::Sleep.setting() => (
+                "luna://com.webos.service.tvReservationAgent/timer/sleep/add",
+                json!({"sleepTimeMinute":write.value}),
             ),
             Self::Write(write) => {
                 let (category, key) = write.target;
@@ -127,6 +137,27 @@ impl Snapshot {
             .map_or(&[], |s| s.choices.as_slice())
     }
 
+    /// Whole minutes until the TV turns off, or `None` without a running timer.
+    pub fn sleep_left(&self) -> Option<u64> {
+        let ends = self
+            .settings
+            .iter()
+            .find(|s| s.control == Control::Sleep)?
+            .ends?;
+        let left = ends.saturating_duration_since(Instant::now());
+        Some((left.as_millis() as u64).div_ceil(60_000).max(1))
+    }
+
+    #[cfg(test)]
+    pub fn run_sleep_timer(&mut self, seconds: u64) {
+        let timer = self
+            .settings
+            .iter_mut()
+            .find(|s| s.control == Control::Sleep)
+            .unwrap();
+        timer.ends = ends(seconds);
+    }
+
     pub fn set(&mut self, control: Control, value: &str) -> Option<Command> {
         let setting = self.settings.iter_mut().find(|s| s.control == control)?;
         let selected = setting.choices.iter().position(|s| s == value)?;
@@ -134,6 +165,11 @@ impl Snapshot {
             Wire::Number => json!(value.parse::<i64>().ok()?),
             Wire::Boolean => json!(value.parse::<bool>().ok()?),
             Wire::Text => json!(value),
+            Wire::Minutes => {
+                let minutes = minutes(value)?;
+                setting.ends = ends(minutes * 60);
+                json!(minutes)
+            }
         };
         setting.selected = selected;
         Some(Command::Write(ValidatedWrite {
@@ -157,6 +193,19 @@ fn integer(value: &Value) -> Option<i64> {
         Some(s) if s.len() <= 5 => s.parse::<i64>().ok().filter(|n| s == n.to_string()),
         _ => value.as_i64(),
     }
+}
+
+// The TV's presets spell zero minutes as "off".
+fn minutes(value: &str) -> Option<u64> {
+    if value == "off" {
+        Some(0)
+    } else {
+        value.parse().ok()
+    }
+}
+
+fn ends(seconds: u64) -> Option<Instant> {
+    (seconds > 0).then(|| Instant::now() + Duration::from_secs(seconds))
 }
 
 fn slider(range: &Value, (low, high): (i64, i64)) -> Option<Vec<String>> {
@@ -192,8 +241,8 @@ fn option(control: Control, item: &Value, wire: Wire) -> Option<String> {
         item
     };
     if control == Control::Sleep {
-        // The usual timer is "off" or a string containing minutes, not seconds.
-        if wire == Wire::Text && value == "off" {
+        // The usual presets are "off" or a string containing minutes, not seconds.
+        if value == "off" {
             return Some("off".into());
         }
         let minutes = integer(value)?;
@@ -220,36 +269,67 @@ fn token(value: &Value) -> Option<&str> {
     .then_some(s)
 }
 
+fn presets(control: Control, values: &Value, wire: Wire) -> Option<Vec<String>> {
+    let options = values
+        .get("arrayExt")
+        .or_else(|| values.get("array"))?
+        .as_array()?;
+    if options.len() > 64 {
+        return None;
+    }
+    let mut choices = Vec::new();
+    for choice in options
+        .iter()
+        .filter_map(|item| option(control, item, wire))
+    {
+        if !choices.contains(&choice) {
+            choices.push(choice);
+        }
+    }
+    Some(choices)
+}
+
 impl Setting {
+    /// The TV's presets with the countdown that is actually running. The time left
+    /// rarely matches a preset, so select the shortest one that covers it.
+    fn sleep(seconds: u64, values: &Value) -> Option<Self> {
+        let control = Control::Sleep;
+        let choices = presets(control, values, Wire::Minutes)?;
+        let presets = || {
+            choices
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| Some((minutes(s)?, i)))
+        };
+        let (_, selected) = if seconds == 0 {
+            presets().find(|(minutes, _)| *minutes == 0)
+        } else {
+            presets()
+                .filter(|(minutes, _)| minutes * 60 >= seconds)
+                .min()
+                .or_else(|| presets().max())
+        }?;
+        Some(Self {
+            control,
+            target: control.setting(),
+            choices,
+            selected,
+            wire: Wire::Minutes,
+            ends: ends(seconds),
+        })
+    }
+
     fn parse(control: Control, target: Target, current: &Value, values: &Value) -> Option<Self> {
         let (wire, current) = match current {
             Value::String(s) if s.len() <= 64 => (Wire::Text, s.clone()),
-            Value::Number(n) if control.is_slider() || control == Control::Sleep => {
-                (Wire::Number, n.as_i64()?.to_string())
-            }
+            Value::Number(n) if control.is_slider() => (Wire::Number, n.as_i64()?.to_string()),
             Value::Bool(b) if control.accepts_boolean() => (Wire::Boolean, b.to_string()),
             _ => return None,
         };
         let choices = if let Some(bounds) = control.bounds() {
             slider(&values["range"], bounds)?
         } else {
-            let options = values
-                .get("arrayExt")
-                .or_else(|| values.get("array"))?
-                .as_array()?;
-            if options.len() > 64 {
-                return None;
-            }
-            let mut choices = Vec::new();
-            for choice in options
-                .iter()
-                .filter_map(|item| option(control, item, wire))
-            {
-                if !choices.contains(&choice) {
-                    choices.push(choice);
-                }
-            }
-            choices
+            presets(control, values, wire)?
         };
         let selected = choices.iter().position(|s| s == &current)?;
         Some(Self {
@@ -258,6 +338,7 @@ impl Setting {
             choices,
             selected,
             wire,
+            ends: None,
         })
     }
 }
@@ -417,22 +498,81 @@ mod tests {
         );
     }
 
+    const SLEEP_ADD: &str = "luna://com.webos.service.tvReservationAgent/timer/sleep/add";
+
+    fn timer(left: Option<Value>, values: Value) -> Snapshot {
+        read::load(&[Sleep], |uri, query| match uri {
+            "luna://com.webos.service.tvReservationAgent/timer/sleep/getRemainTime" => {
+                assert_eq!(*query, json!({}));
+                left.clone()
+            }
+            "luna://com.webos.settingsservice/getSystemSettingDesc" => {
+                assert_eq!(*query, json!({"category":"time","keys":["sleepTimer"]}));
+                Some(json!({"results":[{"key":"sleepTimer","values":values}]}))
+            }
+            // The stored setting does not reflect a running timer.
+            _ => panic!("unexpected request: {uri}"),
+        })
+    }
+
     #[test]
     fn timer_uses_firmware_options_not_demo_presets() {
-        let mut timer = fixture(
-            Sleep,
-            json!("off"),
-            json!({}),
+        let off = || Some(json!({"returnValue":true,"sleepTimeSecond":0}));
+        let mut firmware = timer(
+            off(),
             json!({"array":["off", "45", "45 min", "-1", "99999", null]}),
         );
-        assert_eq!(timer.choices(Sleep), ["off", "45"]);
-        assert!(timer.set(Sleep, "30").is_none());
-        let (_, payload) = timer.set(Sleep, "45").unwrap().request();
-        assert_eq!(payload["settings"]["sleepTimer"], "45");
+        assert_eq!(firmware.choices(Sleep), ["off", "45"]);
+        assert_eq!(firmware.value(Sleep), Some("off"));
+        assert_eq!(firmware.sleep_left(), None);
+        assert!(firmware.set(Sleep, "30").is_none());
+        assert_eq!(
+            firmware.set(Sleep, "45").unwrap().request(),
+            (SLEEP_ADD, json!({"sleepTimeMinute":45}))
+        );
+        assert_eq!(firmware.sleep_left(), Some(45));
 
-        let mut numeric = fixture(Sleep, json!(0), json!({}), json!({"array":[0, 20]}));
-        let (_, payload) = numeric.set(Sleep, "20").unwrap().request();
-        assert_eq!(payload["settings"]["sleepTimer"], 20);
+        let mut numeric = timer(off(), json!({"array":[0, 20]}));
+        assert_eq!(numeric.value(Sleep), Some("0"));
+        assert_eq!(
+            numeric.set(Sleep, "20").unwrap().request(),
+            (SLEEP_ADD, json!({"sleepTimeMinute":20}))
+        );
+    }
+
+    #[test]
+    fn a_running_timer_shows_the_time_left_and_can_be_canceled() {
+        let values = json!({"array":["off", "10", "30", "60"]});
+        for (reply, left, covering) in [
+            (json!({"sleepTimeMinute":9,"sleepTimeSecond":58}), 10, "10"),
+            (
+                json!({"sleepTimeMinute":"21","sleepTimeSecond":"5"}),
+                22,
+                "30",
+            ),
+            (json!({"sleepTimeMinute":30,"sleepTimeSecond":0}), 30, "30"),
+            (json!({"sleepTimeSecond":12}), 1, "10"),
+            // Set for longer from LG's own menu.
+            (json!({"sleepTimeMinute":95}), 95, "60"),
+        ] {
+            let mut running = timer(Some(reply), values.clone());
+            assert_eq!(running.sleep_left(), Some(left));
+            assert_eq!(running.value(Sleep), Some(covering));
+            assert_eq!(
+                running.set(Sleep, "off").unwrap().request(),
+                (SLEEP_ADD, json!({"sleepTimeMinute":0}))
+            );
+            assert_eq!(running.sleep_left(), None);
+        }
+        for unusable in [
+            None, // No timer service, as on webOS 4.
+            Some(json!({"returnValue":true})),
+            Some(json!({"sleepTimeMinute":-1,"sleepTimeSecond":0})),
+            Some(json!({"sleepTimeMinute":i64::MAX,"sleepTimeSecond":0})),
+            Some(json!({"sleepTimeSecond":"soon"})),
+        ] {
+            assert!(timer(unusable, values.clone()).empty());
+        }
     }
 
     #[test]
@@ -442,16 +582,6 @@ mod tests {
         assert_eq!(s.value(Sleep), Some("off"));
         assert!(s.set(Sleep, "45").is_none());
         for (control, value, payload) in [
-            (
-                Sleep,
-                "30",
-                json!({"category":"time","settings":{"sleepTimer":"30"}}),
-            ),
-            (
-                Sleep,
-                "off",
-                json!({"category":"time","settings":{"sleepTimer":"off"}}),
-            ),
             (
                 Picture,
                 "filmMaker",
@@ -469,6 +599,12 @@ mod tests {
                     "luna://com.webos.settingsservice/setSystemSettings",
                     payload
                 )
+            );
+        }
+        for (value, minutes) in [("30", 30), ("off", 0)] {
+            assert_eq!(
+                s.set(Sleep, value).unwrap().request(),
+                (SLEEP_ADD, json!({"sleepTimeMinute":minutes}))
             );
         }
         assert_eq!(
