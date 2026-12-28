@@ -1,11 +1,12 @@
 //! One values/description pair per category and scope, not per row.
-use super::{Control, Setting, Snapshot, enabled, invoke};
+use super::{Control, Setting, Snapshot, control::Target, enabled, integer, invoke};
 use crate::platform::hbchannel_exec_luna;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const GET: &str = "luna://com.webos.settingsservice/getSystemSettings";
 const DESCRIBE: &str = "luna://com.webos.settingsservice/getSystemSettingDesc";
+const SLEEP: &str = "luna://com.webos.service.tvReservationAgent/timer/sleep/getRemainTime";
 const FOREGROUND: &str = "luna://com.webos.applicationManager/getForegroundAppInfo";
 
 pub(super) fn page(controls: &[Control]) -> Snapshot {
@@ -47,6 +48,44 @@ fn settings_reply(envelope: &Value) -> Option<Value> {
     reply["returnValue"].is_boolean().then_some(reply)
 }
 
+/// The single active description of a key.
+fn description(reply: &Value, (category, key): Target) -> Option<&Value> {
+    let mut matches = reply["results"]
+        .as_array()
+        .filter(|v| v.len() <= 128)?
+        .iter()
+        .filter(|desc| desc["key"] == key);
+    let desc = matches.next()?;
+    (matches.next().is_none()
+        && desc.get("category").is_none_or(|v| v == category)
+        && desc.get("returnValue").is_none_or(|v| v == true)
+        && desc.get("ui").is_none_or(enabled))
+    .then_some(desc)
+}
+
+/// A running timer reports 9 and 58 for 9:58. Without one only zero seconds remain.
+fn sleep_seconds(reply: &Value) -> Option<u64> {
+    let part = |key: &str| reply.get(key).map(integer);
+    let (minutes, seconds) = (part("sleepTimeMinute"), part("sleepTimeSecond"));
+    if minutes.is_none() && seconds.is_none() {
+        return None;
+    }
+    let total = minutes
+        .unwrap_or(Some(0))?
+        .checked_mul(60)?
+        .checked_add(seconds.unwrap_or(Some(0))?)?;
+    u64::try_from(total).ok().filter(|s| *s <= 24 * 60 * 60)
+}
+
+/// The stored time.sleepTimer value says nothing about a running timer. Only its
+/// presets come from settingsservice. TVs without the timer service get no control.
+fn sleep(read: &mut impl FnMut(&'static str, &Value) -> Option<Value>) -> Option<Setting> {
+    let seconds = sleep_seconds(&read(SLEEP, &json!({}))?)?;
+    let target = Control::Sleep.setting();
+    let reply = read(DESCRIBE, &json!({"category":target.0, "keys":[target.1]}))?;
+    Setting::sleep(seconds, &description(&reply, target)?["values"])
+}
+
 pub(super) fn load(
     controls: &[Control],
     mut read: impl FnMut(&'static str, &Value) -> Option<Value>,
@@ -64,7 +103,7 @@ pub(super) fn load(
         ("picture", true),
     ] {
         let mut batch = Vec::new();
-        for &control in controls {
+        for &control in controls.iter().filter(|c| **c != Control::Sleep) {
             let target = match (game, control.game_setting()) {
                 (Some(true), Some(target)) => target,
                 _ => control.setting(),
@@ -126,24 +165,19 @@ pub(super) fn load(
         let Some(reply) = read(DESCRIBE, &query) else {
             continue;
         };
-        let Some(results) = reply["results"].as_array().filter(|v| v.len() <= 128) else {
-            continue;
-        };
         for (control, target) in batch {
-            let key = target.1;
-            let mut matches = results.iter().filter(|desc| desc["key"] == key);
-            let Some(desc) = matches.next() else { continue };
-            if matches.next().is_some()
-                || desc.get("category").is_some_and(|v| v != category)
-                || desc.get("returnValue").is_some_and(|v| v != true)
-                || desc.get("ui").is_some_and(|ui| !enabled(ui))
+            if let Some(desc) = description(&reply, target)
+                && let Some(setting) =
+                    Setting::parse(control, target, &current[target.1], &desc["values"])
             {
-                continue;
-            }
-            if let Some(setting) = Setting::parse(control, target, &current[key], &desc["values"]) {
                 snapshot.settings.push(setting);
             }
         }
+    }
+    if controls.contains(&Control::Sleep)
+        && let Some(setting) = sleep(&mut read)
+    {
+        snapshot.settings.push(setting);
     }
     snapshot
 }

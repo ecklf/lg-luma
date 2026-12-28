@@ -941,9 +941,16 @@ still temporary.
 Other adjustments are commands for the current TV source, not Luma preferences. The native switcher
 keeps privileged settings-service access off the paired HTTP API. The paired Remote retains
 its own screen control and session-owned sleep timer. Quick Settings uses the TV's independent
-`time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
-and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
-`sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
+sleep timer, which does not depend on Luma staying open. A worker reads current values
+and descriptions for `picture.backlight` (not black level), `picture.pictureMode` and
+`sound.soundMode`. Missing, hidden or inactive choices are not writable.
+
+webOS stores `time.sleepTimer` but never acts on it, so only its description is read, for the
+presets. The countdown belongs to `com.webos.service.tvReservationAgent`. `timer/sleep/add`
+takes `{"sleepTimeMinute":N}`, with `0` to cancel, and `timer/sleep/getRemainTime` returns the
+minutes and seconds left. The row shows the minutes left and reads them back after a change.
+TVs without that service leave the control unavailable.
+
 Only **Information** requests `videooutput/getStatus`. Its Video signal row shows resolution,
 refresh rate and format for the connected MAIN video output. Quick Settings and the other
 sections make no signal request. The Dolby Atmos mark labels the Sound control only. No TV
@@ -1696,7 +1703,8 @@ an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/for
 have separate workers and generation IDs, avoiding stale responses overwriting current state.
 Fresh Celsius readings are reused for 15 minutes. If a refresh fails, the weather widget shows a
 crossed-out Wi-Fi icon beside the saved reading and retries after five minutes. Saved readings
-expire after six hours. Without a reading, retries happen
+expire after six hours. Without a reading, or when a forecast widget has a saved reading but no
+details yet, retries happen
 after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or
 a location change resets this bounded startup backoff. Unit changes convert unrounded cached Celsius immediately.
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
