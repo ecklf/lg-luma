@@ -141,5 +141,10 @@
   "TV speakers": "Reproduktory televizoru",
   "Optical": "Optický výstup",
   "External speaker": "Externí reproduktor",
-  "Wired headphones": "Kabelová sluchátka"
+  "Wired headphones": "Kabelová sluchátka",
+  "Set sound output": "Nastavit zvukový výstup",
+  "Switch TV audio output to speakers, optical, HDMI ARC, or headphones.": "Přepne zvukový výstup televizoru na reproduktory, optický výstup, HDMI ARC nebo sluchátka.",
+  "Sound output": "Zvukový výstup",
+  "Disable notifications": "Vypnout oznámení",
+  "Enable notifications": "Zapnout oznámení"
 }

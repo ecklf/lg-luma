@@ -141,5 +141,10 @@
   "TV speakers": "Ηχεία της TV",
   "Optical": "Οπτική έξοδος",
   "External speaker": "Εξωτερικό ηχείο",
-  "Wired headphones": "Ενσύρματα ακουστικά"
+  "Wired headphones": "Ενσύρματα ακουστικά",
+  "Set sound output": "Ρύθμιση εξόδου ήχου",
+  "Switch TV audio output to speakers, optical, HDMI ARC, or headphones.": "Αλλάζει την έξοδο ήχου της TV σε ηχεία, οπτική έξοδο, HDMI ARC ή ακουστικά.",
+  "Sound output": "Έξοδος ήχου",
+  "Disable notifications": "Απενεργοποίηση ειδοποιήσεων",
+  "Enable notifications": "Ενεργοποίηση ειδοποιήσεων"
 }
