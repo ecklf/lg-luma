@@ -346,8 +346,11 @@ not a device serial or the single-inverter bridge. `src/solarman.rs` keeps sign-
 plant choice TV-only. Only an explicit submission starts [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
 and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
 One worker operation at a time serializes polling, atomic writes and disconnect. The
-`preferences.solarman.json` sibling (0600, 128 KiB limit) holds the bearer token,
-expiry, numeric IDs and station-scoped daily and monthly caches, never the login form. Tokens
+`preferences.solarman.json` sibling holds the bearer token, expiry and numeric IDs, never
+the login form. Only sign-in, expiry and disconnect write it. Station-scoped daily and monthly
+readings are kept in `preferences.solarman.cache.json`, without the token. A missing or
+damaged cache is refetched without a new sign-in. Expiry, disconnect and a new sign-in erase
+it. Both files are 0600 with a 128 KiB limit. Tokens
 are not hardware protected. All installed solar scripts share the selected plant.
 No session, station identifiers or raw responses go to Lua or the paired API.
 Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.

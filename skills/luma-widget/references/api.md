@@ -87,7 +87,8 @@ the original settings and service, including when the original is hidden.
     Resolution depends on regional forecast availability.
 - `stocks` or `crypto`: `kind`, `symbol`, `configured`, `failed`. A quote adds
   `price`, `currency`, `formatted`, `age` and optionally `change` (percent).
-- `solarman`: TV-only sign-in, one shared plant, `instance=0`. No URL, LAN, feeds,
+- `solarman` (experimental, may change or be replaced in a later release):
+  TV-only sign-in, one shared plant, `instance=0`. No URL, LAN, feeds,
   images, inventory or actions. With `ctx.status.solarman`, expect `ctx.data.message`
   during loading or failure, otherwise `asOf` (TV year/month/day), `realTime` with
   optional `generationPower` (W), a `monthly` array of `{year, month, generationValue}`

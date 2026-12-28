@@ -113,9 +113,9 @@ fn plant_choice_saves_a_private_session_and_disconnect_removes_it() {
     );
     let link = dir.join("link");
     symlink(&path, &link).unwrap();
-    assert!(Saved::load(&link).is_err());
+    assert!(load::<Saved>(&link).is_err());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(Saved::load(&path).is_err());
+    assert!(load::<Saved>(&path).is_err());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(matches!(Job::Restore.run(&path, now), Ok(Reply::Connected)));
     assert!(matches!(
@@ -134,6 +134,76 @@ fn plant_choice_saves_a_private_session_and_disconnect_removes_it() {
     state.solar_reply(reply);
     assert!(!path.exists() && !state.solar.connected);
     assert!(matches!(state.solar.snapshot, Snapshot::Demo));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn readings_are_stored_apart_from_the_session_and_are_disposable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!(
+        "luma-solar-{}",
+        crate::companion::random_token().unwrap()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("preferences.solarman.json");
+    let readings = dir.join("preferences.solarman.cache.json");
+    let now = OffsetDateTime::now_utc();
+    // Test clients have no server, so each poll fails after preparing the cache.
+    let poll = || {
+        let reply = Job::Refresh.run(&path, now);
+        assert!(matches!(reply, Ok(Reply::Data(Err(Error::Network)))));
+    };
+    let sign_in = || {
+        let reply = Job::Save(api::test_session(now)).run(&path, now);
+        assert!(matches!(reply, Ok(Reply::Connected)));
+        assert!(!readings.exists());
+    };
+
+    sign_in();
+    let session = fs::read(&path).unwrap();
+    poll();
+    assert_eq!(fs::read(&path).unwrap(), session);
+    let cached = fs::read_to_string(&readings).unwrap();
+    assert!(cached.contains("\"station\":10") && !cached.contains("sample-token"));
+    let mode = fs::metadata(&readings).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    // Damaged readings are replaced without asking the owner to sign in again.
+    fs::write(&readings, "{").unwrap();
+    poll();
+    assert_eq!(fs::read_to_string(&readings).unwrap(), cached);
+    assert_eq!(fs::read(&path).unwrap(), session);
+
+    // A new sign-in, an expired session and disconnecting each erase them.
+    sign_in();
+    poll();
+    let later = now + time::Duration::days(1);
+    assert!(matches!(
+        Job::Refresh.run(&path, later),
+        Ok(Reply::Data(Err(Error::Auth)))
+    ));
+    assert!(path.exists() && !readings.exists());
+    sign_in();
+    poll();
+    assert!(matches!(
+        Job::Forget.run(&path, now),
+        Ok(Reply::Disconnected)
+    ));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+
+    // A readings file that cannot be removed must not keep the token.
+    sign_in();
+    fs::create_dir(&readings).unwrap();
+    assert!(Job::Forget.run(&path, now).is_err());
+    assert!(!path.exists());
+    fs::remove_dir(&readings).unwrap();
+
+    // Test builds kept both in one file. Keep the sign-in, refetch the readings.
+    let mut combined: Value = serde_json::from_slice(&session).unwrap();
+    combined["cache"] = serde_json::from_str(&cached).unwrap();
+    storage::write_atomic(&path, combined.to_string().as_bytes()).unwrap();
+    assert!(matches!(Job::Restore.run(&path, now), Ok(Reply::Connected)));
     fs::remove_dir_all(dir).unwrap();
 }
 
