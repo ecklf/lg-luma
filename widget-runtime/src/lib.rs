@@ -1,12 +1,14 @@
 //! Luma's declarative widget runtime. The host owns all I/O and activation.
 mod config;
+mod connection;
 mod feed;
 mod history;
 mod layout;
 mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
-pub use feed::{Action, Method, Scheme, fetch, validate_url};
+pub use connection::{Access, Connection, Request, SDK, Server, origin};
+pub use feed::{Action, DENIED, Method, Scheme, fetch, valid_token, validate_url};
 pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
 pub use layout::{Band, ICONS, Row, Span};
 pub use memory::valid_state;
@@ -71,6 +73,8 @@ pub struct Manifest {
     pub settings: Vec<Field>,
     #[serde(default)]
     pub forecast: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<Connection>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +140,7 @@ struct Program {
     lua: Lua,
     manifest: Manifest,
     render: Function,
+    requests: mlua::Value,
     settings: Value,
 }
 
@@ -205,10 +210,14 @@ fn valid_key(key: &str) -> bool {
 impl Source {
     /// Solar receives only native station readings, never owner-provided network bindings.
     pub fn solar_compatible(&self) -> bool {
+        self.connection_compatible() && self.actions.is_empty()
+    }
+
+    /// A connection is the only source of its widget's data. Fixed actions stay available.
+    pub fn connection_compatible(&self) -> bool {
         self.url.is_empty()
             && self.feeds.is_empty()
             && self.images.is_empty()
-            && self.actions.is_empty()
             && !self.mirror
             && !self.inventory
             && !self.lan
@@ -280,6 +289,21 @@ impl Source {
                 "SOLARMAN uses the TV connection only. Remove feeds, images, actions and LAN access.",
             ));
         }
+        let connection = Connection::parse(&widget)?;
+        let requests: mlua::Value = widget.raw_get("requests")?;
+        if connection.is_some() {
+            if provider.is_some() || !self.connection_compatible() {
+                return Err(invalid(
+                    "A connection supplies all data. Remove the provider, feeds, images and LAN access.",
+                ));
+            }
+            // A function needs the owner's settings and time, so it is checked when it runs.
+            match &requests {
+                mlua::Value::Function(_) => {}
+                mlua::Value::Table(table) => drop(connection::requests(table.clone())?),
+                _ => return Err(invalid("A connection needs requests")),
+            }
+        }
         let forecast = widget.raw_get::<bool>("forecast")?;
         if (forecast || self.mirror) && provider != Some(Provider::Weather) {
             return Err(invalid("forecast and mirror require the weather provider"));
@@ -310,10 +334,31 @@ impl Source {
                 sizes,
                 settings: fields,
                 forecast,
+                connection,
             },
             render: widget.raw_get("render")?,
+            requests,
             settings,
         })
+    }
+
+    /// The connection's requests for these settings and this time. The host sends them.
+    pub fn requests(
+        &self,
+        time: &Value,
+        context: &Value,
+    ) -> Result<BTreeMap<String, Request>, String> {
+        self.program()
+            .and_then(|p| {
+                connection::requests(match &p.requests {
+                    mlua::Value::Function(build) => {
+                        build.call(p.context(time, &Value::Null, context)?)?
+                    }
+                    mlua::Value::Table(table) => table.clone(),
+                    _ => return Err(invalid("A connection needs requests")),
+                })
+            })
+            .map_err(diagnostic)
     }
 
     pub fn inspect(&self) -> Result<Manifest, String> {
@@ -351,7 +396,7 @@ fn diagnostic(error: mlua::Error) -> String {
 }
 
 impl Program {
-    fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {
+    fn context(&self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Table> {
         let ctx = self.lua.create_table()?;
         self.lua
             .load(include_str!("context.lua"))
@@ -363,7 +408,11 @@ impl Program {
         ctx.set("size", size)?;
         ctx.set("settings", self.lua.to_value(&self.settings)?)?;
         ctx.set("data", self.lua.to_value(data)?)?;
-        let card: Table = self.render.call(ctx)?;
+        Ok(ctx)
+    }
+
+    fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {
+        let card: Table = self.render.call(self.context(time, data, context)?)?;
         let state = memory::parse(&card)?;
         let lines = parse_lines(card, 0, &mut 32, 6)?;
         if matches!(lines.as_slice(), [Line::History(_)])

@@ -10,6 +10,7 @@ use crate::{
 use luma_widget_runtime::Provider;
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     fmt::Write,
     sync::{Arc, OnceLock},
 };
@@ -415,6 +416,30 @@ impl Snapshot {
                 data = raw.clone();
             }
         }
+        source.render_frame(&clock(now), &data, &self.context(now, feeds, status, saved))
+    }
+
+    /// The connection's requests, built from the same settings and time as the card.
+    pub fn requests(
+        &self,
+        source: &Source,
+        now: OffsetDateTime,
+        saved: &Value,
+    ) -> Result<BTreeMap<String, luma_widget_runtime::Request>, String> {
+        let context = self.context(now, &Value::Null, &Value::Null, saved);
+        source.requests(&clock(now), &context)
+    }
+
+    /// Shown instead of the script's card while it cannot have any data.
+    pub(super) fn notice(&self, manifest: &Manifest, key: &str) -> Vec<Line> {
+        vec![
+            Line::Text(manifest.name.clone()),
+            Line::Text(self.language.t(key).into()),
+        ]
+    }
+
+    fn context(&self, now: OffsetDateTime, feeds: &Value, status: &Value, saved: &Value) -> Value {
+        let l = self.language;
         let mut labels = json!({});
         for key in [
             "stocks",
@@ -444,7 +469,7 @@ impl Snapshot {
         ) {
             context["status"]["solarman"] = json!(true);
         }
-        source.render_frame(&clock(now), &data, &context)
+        context
     }
 }
 

@@ -891,6 +891,50 @@ test('Pasting a SOLARMAN provider cannot submit stale preview data while inspect
   assert.equal(fields.find((row) => row.textContent === 'actions · JSON').hidden, false);
 });
 
+test('A widget connection keeps its server and token on the TV and drops other bindings', async () => {
+  const { context, editor } = luaHarness();
+  const catalog = JSON.parse(
+    await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
+  );
+  for (const key of ['settings', 'widgets', 'configure', 'luaConnectionHint'])
+    context.state.labels[key] = catalog[key].en;
+  context.state.labels.luaConnection = catalog.advConnection.en;
+  const code = 'return {sdk=2, connection={server="lan", token="bearer"}}';
+  const manifest = { name: 'Sonarr', connection: { server: 'lan' } };
+  const requests = [];
+  context.call = async (_, body) => {
+    if (body.action === 'examples') return { clock: 'return {}' };
+    if (body.action === 'inspect') return body.code === code ? manifest : {};
+    requests.push(structuredClone(body));
+    return body.action === 'save' ? { widgets: [] } : { manifest, rows: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const hidden = (label) => fields.find((row) => row.textContent === label).hidden;
+  luaField(fields, 'JSON · GET', 'https://example.org/data');
+  luaField(fields, 'ctx.feeds · JSON · GET', '{"old":{"url":"https://example.org/old"}}');
+  luaField(fields, 'actions · JSON', '{"open":{"app":"com.example.app"}}');
+  luaField(fields, 'Sample JSON for preview', '{"feeds":{"queue":{}}}');
+  await luaField(fields, 'Lua 5.4', code).listeners.change();
+  assert.match(fields[0].textContent, /only on your TV: .* → Sonarr → .* → Connection\./);
+  for (const label of ['JSON · GET', 'ctx.feeds · JSON · GET', 'ui.image · JSON · GET'])
+    assert.equal(hidden(label), true, label);
+  assert.equal(luaOption(fields, 'lan').hidden, true);
+  for (const label of ['actions · JSON', 'Sample JSON for preview'])
+    assert.equal(hidden(label), false, label);
+  await fields.at(-1).children[0].listeners.click();
+  const source = {
+    code,
+    settings: '{}',
+    url: '',
+    lan: false,
+    actions: { open: { app: 'com.example.app' } },
+  };
+  assert.deepEqual(requests, [{ action: 'preview', source, sample: '{"feeds":{"queue":{}}}' }]);
+  await fields.at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1), { action: 'save', source, previous: null });
+});
+
 test('Lua history totals distinguish no readings from zero and respect calendar bounds', () => {
   const { context } = luaHarness();
   const preview = (year, month, days, price) => {

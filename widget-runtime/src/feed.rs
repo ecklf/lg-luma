@@ -58,7 +58,7 @@ pub fn validate_url(url: &str, lan: bool) -> bool {
 }
 
 #[derive(Debug)]
-struct CheckedResolver(bool);
+pub(super) struct CheckedResolver(pub(super) bool);
 
 impl Resolver for CheckedResolver {
     fn resolve(
@@ -152,13 +152,7 @@ impl super::Feed {
         if self.url.is_empty() || !validate_url(&self.url, self.lan) {
             return Err("Invalid image URL");
         }
-        download(
-            &self.url,
-            CheckedResolver(self.lan),
-            "image/png,image/jpeg,image/webp",
-            512 * 1024,
-            None,
-        )
+        image(&self.url, CheckedResolver(self.lan), None)
     }
 
     pub fn fetch(&self) -> Result<Value, &'static str> {
@@ -190,12 +184,20 @@ impl super::Feed {
             && !approved.is_empty()
             && validate_url(approved, lan)
             && scheme.valid()
-            && (1..=2048).contains(&token.len())
-            && token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+            && valid_token(token)
     }
 }
+
+/// Characters a bearer token may use, so a token can never add another header.
+pub fn valid_token(token: &str) -> bool {
+    (1..=2048).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+}
+
+/// The server refused the token (HTTP 401), unlike a server that is merely unavailable.
+pub const DENIED: &str = "Access denied";
 
 /// How an owner-provisioned token is sent. Never selected by Lua or the paired editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,7 +209,7 @@ pub enum Scheme<'a> {
 }
 
 impl Scheme<'_> {
-    fn valid(self) -> bool {
+    pub(super) fn valid(self) -> bool {
         match self {
             Self::Bearer => true,
             // Only extension headers: never Host, Cookie, Authorization or framing headers.
@@ -221,7 +223,16 @@ impl Scheme<'_> {
     }
 }
 
-fn authorized(
+pub(super) fn image(
+    url: &str,
+    resolver: impl Resolver,
+    credential: Option<(Scheme, &str)>,
+) -> Result<Vec<u8>, &'static str> {
+    let types = "image/png,image/jpeg,image/webp";
+    download(url, resolver, types, 512 * 1024, credential)
+}
+
+pub(super) fn authorized(
     url: &str,
     resolver: impl Resolver,
     scheme: Scheme,
@@ -278,7 +289,10 @@ fn download(
         header.set_sensitive(true);
         request = request.header(name, header);
     }
-    let mut reply = request.call().map_err(|_| "Feed unavailable")?;
+    let mut reply = request.call().map_err(|error| match error {
+        ureq::Error::StatusCode(401) if credential.is_some() => DENIED,
+        _ => "Feed unavailable",
+    })?;
     if !reply.status().is_success() {
         return Err("Feed unavailable");
     }
@@ -384,6 +398,38 @@ mod tests {
         let result = authorized(&url, DefaultResolver::default(), scheme, "test-only");
         server.join().unwrap();
         result
+    }
+
+    #[test]
+    fn images_carry_the_token_and_only_a_refused_one_reports_denied() {
+        for (status, credential, expected) in [
+            ("200 OK", true, Ok(b"png".to_vec())),
+            ("401 Unauthorized", true, Err(DENIED)),
+            ("403 Forbidden", true, Err("Feed unavailable")),
+            ("401 Unauthorized", false, Err("Feed unavailable")),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/poster", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut client, _) = listener.accept().unwrap();
+                client
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut bytes = vec![];
+                let mut one = [0];
+                while !bytes.ends_with(b"\r\n\r\n") {
+                    client.read_exact(&mut one).unwrap();
+                    bytes.push(one[0]);
+                }
+                let headers = String::from_utf8(bytes).unwrap().to_lowercase();
+                assert_eq!(headers.contains("x-plex-token: test-only\r\n"), credential);
+                write!(client, "HTTP/1.1 {status}\r\nContent-Length: 3\r\n\r\npng").unwrap();
+            });
+            let credential = credential.then_some((Scheme::Header("X-Plex-Token"), "test-only"));
+            let result = image(&url, DefaultResolver::default(), credential);
+            server.join().unwrap();
+            assert_eq!(result, expected, "{status}");
+        }
     }
 
     #[test]

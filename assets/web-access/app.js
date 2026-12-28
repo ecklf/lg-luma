@@ -3114,7 +3114,10 @@ function luaEditor() {
   const draft = luaDraft;
   const { source, examples, revision } = draft;
   const isSolar = () => draft.manifest?.provider === 'solarman';
+  // The script names its own requests. The TV holds their server and token.
+  const isConnected = () => !!draft.manifest?.connection;
   const externalFields = [];
+  const connectionFields = ['actions', 'sample'];
   const field = (label, owner, key, rows, onInput) => {
     const wrap = create('label', 'lua-field', label);
     const input = create(rows ? 'textarea' : 'input', 'text-field');
@@ -3128,7 +3131,8 @@ function luaEditor() {
       onInput?.();
     });
     wrap.append(input);
-    if (key !== 'code' && key !== 'settings') externalFields.push(wrap);
+    if (key !== 'code' && key !== 'settings')
+      externalFields.push([wrap, connectionFields.includes(key)]);
     box.append(wrap);
     return input;
   };
@@ -3196,6 +3200,7 @@ function luaEditor() {
       ['lights', 'lights.lua', JSON.stringify(examples.lightsSample)],
       ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
       ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
+      ['homeAssistant', 'home-assistant.lua', JSON.stringify(examples.homeAssistantSample)],
       ['solarHistory', 'solar-history.lua', ''],
     ]) {
       if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
@@ -3274,12 +3279,23 @@ function luaEditor() {
   const syncEndpoint = () => {
     const provider = draft.manifest?.provider;
     const solar = isSolar();
-    const path = [l.settings, l.widgets, 'Solar', l.configure, l.solarConnect];
-    hint.textContent = solar
-      ? l.luaSolarHint.replace('{path}', path.join(strings.lang === 'he' ? ' ← ' : ' → '))
-      : l.luaHint;
-    for (const row of externalFields) row.hidden = solar;
-    mirror.row.hidden = solar || (provider !== 'weather' && !source.mirror);
+    const connected = isConnected();
+    const onTv = (text, ...steps) =>
+      text.replace(
+        '{path}',
+        [l.settings, l.widgets, ...steps].join(strings.lang === 'he' ? ' ← ' : ' → '),
+      );
+    if (solar) hint.textContent = onTv(l.luaSolarHint, 'Solar', l.configure, l.solarConnect);
+    else if (connected)
+      hint.textContent = onTv(
+        l.luaConnectionHint,
+        draft.manifest.name,
+        l.configure,
+        l.luaConnection,
+      );
+    else hint.textContent = l.luaHint;
+    for (const [row, keep] of externalFields) row.hidden = solar || (connected && !keep);
+    mirror.row.hidden = solar || connected || (provider !== 'weather' && !source.mirror);
     inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
     if (!inventory.row.hidden) inventory.caption.textContent = `${l[provider]} · inventory`;
     url.disabled = !!source.inventory;
@@ -3302,7 +3318,7 @@ function luaEditor() {
   const refreshHint = 'ctx.feeds / ui.image · refresh: 60–86400 s';
   const refresh = create('small', 'hint', refreshHint);
   box.append(refresh);
-  externalFields.push(lan.row, refresh);
+  externalFields.push([lan.row, false], [refresh, false]);
   for (const [label, key, placeholder] of maps) {
     draft[key] ??= source[key] ? JSON.stringify(source[key], null, 2) : '';
     field(label, draft, key, key === 'actions' ? 4 : 2).placeholder = placeholder;
@@ -3310,7 +3326,8 @@ function luaEditor() {
   const sample = field(l.luaSample, draft, 'sample', 3);
   sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
   showSettings();
-  if (!draft.manifest && /sizes|settings|provider/.test(source.code)) inspection = inspect();
+  if (!draft.manifest && /sizes|settings|provider|connection/.test(source.code))
+    inspection = inspect();
 
   const configuredSource = async () => {
     // A click can blur the code field and start provider inspection immediately before submit.
@@ -3322,10 +3339,17 @@ function luaEditor() {
       const { settings, size } = source;
       return { code, settings, ...(size && { size }), url: '', lan: false };
     }
+    const connected = isConnected();
     const configured = { ...source };
-    if (source.mirror && !/^https:\/\/[^?#\s]+$/i.test(source.url))
+    // As with Solar, never forward bindings left in the draft by another template.
+    if (connected) {
+      for (const key of ['mirror', 'inventory', 'feeds', 'images']) delete configured[key];
+      Object.assign(configured, { url: '', lan: false });
+    }
+    if (configured.mirror && !/^https:\/\/[^?#\s]+$/i.test(source.url))
       throw new Error(l.luaMirrorHint);
     for (const [, key] of maps) {
+      if (connected && !connectionFields.includes(key)) continue;
       if (!draft[key].trim()) {
         delete configured[key];
         continue;

@@ -365,7 +365,42 @@ or arbitrary headers. JSON replies are limited to 64 KiB with a five-second
 timeout. Failed refreshes keep the last successful reading and mark it stale.
 This cache is in memory, not saved history.
 
+### Connect a service with a token
+
+A script can name one server and its requests. You type the token on the TV, so there
+is no file to create and nothing secret in the script. Start with
+[home-assistant.lua](skills/luma-widget/examples/home-assistant.lua) or
+[sonarr.lua](skills/luma-widget/examples/sonarr.lua).
+
+1. On a paired device, import the script, preview it with its sample JSON and **Save**.
+2. On the TV, open **Settings → Widgets**, select the widget, then **Configure → Connection**.
+3. Enter the server address if asked, for example `192.168.1.10:8123`, and the access
+   token. Press **Connect**.
+
+```lua
+sdk = 2,
+connection = {server = "lan", token = {header = "X-Api-Key"}},
+requests = {queue = {path = "/api/v3/queue", query = {pageSize = 2}}},
+```
+
+Read the reply from `ctx.feeds.queue`. The
+[API reference](skills/luma-widget/references/api.md#connections) lists every option.
+
+Luma sends the token only to that server and only for this widget. It is saved in an
+owner-only file on the TV, not encrypted against root access. Lua, exports, previews
+and paired devices never receive it. If the script changes, requests stop until you
+choose **Allow changed script** on the TV. A script that asks for another server or
+header needs a new token. **Disconnect** erases the token and the widget's saved state,
+and deleting the widget erases both too.
+
+Use a token with the least access the service offers. Replies can appear on Home. Over
+`http://` the token crosses your network unencrypted. Self-signed HTTPS certificates are
+not accepted. Requests are read-only: password sign-in, authenticated actions and
+requests built from an earlier reply are not supported yet.
+
 ### Authenticated feeds
+
+This is the manual alternative for a feed you configure in the editor.
 
 For a read-only **named JSON feed**, an owner with local filesystem access can
 provision a grant. Prefer a bridge if you cannot securely manage a private file.

@@ -14,7 +14,8 @@ for offline widgets. A feed is a read-only GET; actions are separate.
   separately by the owner for that exact URL (not images). A LAN feed needs a
   grant that also allows LAN. The owner's grant chooses `Authorization: Bearer`
   or one `X-` header such as `X-Plex-Token`. The alias is not a token. Preview
-  never resolves it.
+  never resolves it. For a script to share, prefer a
+  [connection](api.md#connections): the owner types its token on the TV.
 - Preview uses sample JSON only. A failed refresh marks the previous good
   card stale for the current launcher session. Save validates the manifest;
   preview the render function separately.

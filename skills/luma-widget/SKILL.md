@@ -33,6 +33,10 @@ below; resolve links relative to this file.
    [networking](references/networking.md). Use a supplied JSON sample or a
    documented response schema. If neither exists, ask for a redacted sample or
    explicitly label the proposed schema. Never invent a working endpoint.
+   If the service needs a token, declare a
+   [connection](references/api.md#connections) and start from
+   [home-assistant.lua](examples/home-assistant.lua) or [sonarr.lua](examples/sonarr.lua).
+   The owner types the token on the TV. Never ask for it.
 4. Write the file. Guard optional fields, empty arrays and division by zero.
    For unusable feed data, fail with `assert` so Luma can keep the last good
    result. Use an explicit empty-state card for valid empty results.

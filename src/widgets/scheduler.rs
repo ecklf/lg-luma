@@ -4,9 +4,10 @@
 mod tests;
 use super::{
     Card, Images, Installed, Line, MAX_REFRESHES, Snapshot, Source, State, memory,
-    requests::{Batch, Response},
+    requests::{Batch, Response, connected},
 };
-use luma_widget_runtime::{Feed, Provider};
+use crate::connections::{Record, Status};
+use luma_widget_runtime::{DENIED, Feed, Provider, Request};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -37,6 +38,8 @@ pub(super) struct FeedCache {
     readings: BTreeMap<Slot, Reading>,
     saved: Option<Value>,
     provider_unavailable: bool,
+    // The server refused the owner's token and no request has a current reply.
+    denied: bool,
 }
 
 impl FeedCache {
@@ -72,50 +75,106 @@ impl FeedCache {
         now: i64,
         mut fetch: impl FnMut(&Feed, bool) -> Option<Response>,
     ) {
-        let mut update = |slot: Slot, feed: &Feed| {
-            let reading = self.readings.entry(slot.clone()).or_insert(Reading {
-                next: at,
-                updated: None,
-                stale: false,
+        let primary = (!source.url.is_empty()).then(|| Feed {
+            url: source.url.clone(),
+            lan: source.lan,
+            ..Default::default()
+        });
+        let slots = primary
+            .iter()
+            .map(|feed| (Slot::Primary, feed))
+            .chain(
+                source
+                    .feeds
+                    .iter()
+                    .map(|(name, feed)| (Slot::Named(name.clone()), feed)),
+            )
+            .chain(
+                source
+                    .images
+                    .iter()
+                    .map(|(name, feed)| (Slot::Image(name.clone()), feed)),
+            );
+        for (slot, feed) in slots {
+            let seconds = feed.refresh.unwrap_or(interval);
+            let image = matches!(slot, Slot::Image(_));
+            self.update(slot, seconds, source.mirror, at, now, || fetch(feed, image));
+        }
+    }
+
+    /// The script may name different requests as its settings or the time change.
+    fn refresh_connected(
+        &mut self,
+        requests: &BTreeMap<String, Request>,
+        interval: u32,
+        at: Instant,
+        now: i64,
+        mut fetch: impl FnMut(&Request) -> Result<Response, &'static str>,
+    ) {
+        let current = |name: &str, image| requests.get(name).is_some_and(|r| r.image == image);
+        // A dropped request must not stay due forever or leave old data behind.
+        self.readings.retain(|slot, _| match slot {
+            Slot::Primary => false,
+            Slot::Named(name) => current(name, false),
+            Slot::Image(name) => current(name, true),
+        });
+        self.images.retain(|name, _| current(name, true));
+        if let Some(named) = self.named.as_object_mut() {
+            named.retain(|name, _| current(name, false));
+        }
+        let mut refused = self.denied;
+        for (name, request) in requests {
+            let slot = if request.image {
+                Slot::Image(name.clone())
+            } else {
+                Slot::Named(name.clone())
+            };
+            let seconds = request.refresh.unwrap_or(interval);
+            self.update(slot, seconds, false, at, now, || {
+                fetch(request)
+                    .inspect_err(|error| refused |= *error == DENIED)
+                    .ok()
             });
-            if reading.next > at {
+        }
+        // One forbidden image must not hide readings the token can still fetch.
+        self.denied = refused && self.readings.values().all(|r| r.stale);
+    }
+
+    fn update(
+        &mut self,
+        slot: Slot,
+        seconds: u32,
+        mirror: bool,
+        at: Instant,
+        now: i64,
+        fetch: impl FnOnce() -> Option<Response>,
+    ) {
+        let reading = self.readings.entry(slot.clone()).or_insert(Reading {
+            next: at,
+            updated: None,
+            stale: false,
+        });
+        if reading.next > at {
+            return;
+        }
+        reading.next = at + Duration::from_secs(seconds.into());
+        match (&slot, fetch()) {
+            (Slot::Primary, Some(Response::Json(data)))
+                if !mirror || crate::weather::parse_reading(&data).is_ok() =>
+            {
+                self.primary = Some(data)
+            }
+            (Slot::Named(name), Some(Response::Json(data))) => self.named[name] = data,
+            (Slot::Image(name), Some(Response::Image(image))) => {
+                self.images.insert(name.clone(), image);
+            }
+            _ => {
+                reading.stale = true;
                 return;
             }
-            reading.next = at + Duration::from_secs(feed.refresh.unwrap_or(interval).into());
-            match (&slot, fetch(feed, matches!(slot, Slot::Image(_)))) {
-                (Slot::Primary, Some(Response::Json(data)))
-                    if !source.mirror || crate::weather::parse_reading(&data).is_ok() =>
-                {
-                    self.primary = Some(data)
-                }
-                (Slot::Named(name), Some(Response::Json(data))) => self.named[name] = data,
-                (Slot::Image(name), Some(Response::Image(image))) => {
-                    self.images.insert(name.clone(), image);
-                }
-                _ => {
-                    reading.stale = true;
-                    return;
-                }
-            }
-            reading.stale = false;
-            reading.updated = Some(now);
-        };
-        if !source.url.is_empty() {
-            update(
-                Slot::Primary,
-                &Feed {
-                    url: source.url.clone(),
-                    lan: source.lan,
-                    ..Default::default()
-                },
-            );
         }
-        for (name, feed) in &source.feeds {
-            update(Slot::Named(name.clone()), feed);
-        }
-        for (name, feed) in &source.images {
-            update(Slot::Image(name.clone()), feed);
-        }
+        reading.stale = false;
+        reading.updated = Some(now);
     }
 
     #[cfg(test)]
@@ -169,6 +228,7 @@ struct Work {
     script: Installed,
     input: Snapshot,
     inventory: Option<Value>,
+    connection: Option<Arc<Record>>,
     path: PathBuf,
     at: Instant,
     now: OffsetDateTime,
@@ -192,13 +252,28 @@ impl Work {
         } else {
             source
         };
-        cache.refresh(
-            requests,
-            manifest.refresh,
-            self.at,
-            self.now.unix_timestamp(),
-            |feed, image| self.batch.as_ref()?.fetch(&self.path, feed, image),
-        );
+        let now = self.now.unix_timestamp();
+        if let Some(connection) = &manifest.connection {
+            let Some(record) = &self.connection else {
+                return Some(self.input.notice(manifest, "configureInSettings"));
+            };
+            let saved = cache.saved.as_ref().unwrap_or(&Value::Null);
+            let requests = self.input.requests(source, self.now, saved).ok()?;
+            let access = record.access(connection);
+            cache.refresh_connected(&requests, manifest.refresh, self.at, now, |request| {
+                if self.batch.is_none() {
+                    return Err("Offline");
+                }
+                connected(&access, request)
+            });
+            if cache.denied {
+                return Some(self.input.notice(manifest, "connectionDenied"));
+            }
+        } else {
+            cache.refresh(requests, manifest.refresh, self.at, now, |feed, image| {
+                self.batch.as_ref()?.fetch(&self.path, feed, image)
+            });
+        }
         if !requests.url.is_empty() && cache.primary.is_none() {
             return None;
         }
@@ -240,6 +315,7 @@ struct Job {
     input: Option<Snapshot>,
     inventory: Option<Value>,
     revision: String,
+    connection: u64,
     next: Instant,
     cache: FeedCache,
     result: Option<mpsc::Receiver<Outcome>>,
@@ -252,6 +328,7 @@ impl Job {
             input: None,
             inventory: None,
             revision: revision.into(),
+            connection: 0,
             next: at,
             cache: FeedCache::default(),
             result: None,
@@ -328,6 +405,7 @@ impl Scheduler {
         network: bool,
     ) -> bool {
         let at = Instant::now();
+        state.sync_connections();
         let prefs = &state.preferences;
         let visible = visible && state.page == crate::state::Page::Home;
         let mut batch = None;
@@ -351,6 +429,18 @@ impl Scheduler {
             let source = &widget.source;
             let manifest = &widget.manifest;
             let mut snapshot = None;
+            // Connecting, allowing or disconnecting discards cached and in-flight readings.
+            let connection = state.connections.generation(id);
+            if job.connection != connection {
+                // A capture never sees the real connection, so it must not erase real state.
+                if network && state.connections.status(id) == Status::Missing {
+                    memory::clear(&self.path, id);
+                }
+                *job = Job::new(&self.path, id, &widget.revision, at);
+                job.connection = connection;
+                state.lua_cards.remove(&id);
+                dirty = true;
+            }
             // Never accept an in-flight demo/old plant render after signing in or out.
             // A regular plant refresh keeps the cursor and remote focus intact.
             if widget.solar()
@@ -446,13 +536,15 @@ impl Scheduler {
             }
             if at >= job.next {
                 let seconds = i64::from(manifest.refresh);
-                let delay =
-                    if source.url.is_empty() && source.feeds.is_empty() && source.images.is_empty()
-                    {
-                        seconds - now.unix_timestamp().rem_euclid(seconds)
-                    } else {
-                        seconds
-                    };
+                let delay = if source.url.is_empty()
+                    && source.feeds.is_empty()
+                    && source.images.is_empty()
+                    && manifest.connection.is_none()
+                {
+                    seconds - now.unix_timestamp().rem_euclid(seconds)
+                } else {
+                    seconds
+                };
                 job.next = at + Duration::from_secs(delay as u64);
             }
             job.input = Some(input.clone());
@@ -463,6 +555,7 @@ impl Scheduler {
                 input,
                 script: widget.clone(),
                 inventory: current_inventory,
+                connection: state.connections.ready(id),
                 path: self.path.clone(),
                 at,
                 now,

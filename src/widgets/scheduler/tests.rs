@@ -259,3 +259,48 @@ fn opted_in_inventory_widgets_refresh_when_inputs_or_apps_arrive() {
     memory::deactivate(&path, 1);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn connected_requests_report_a_refused_token_only_when_nothing_is_current() {
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    let build = |fields: &str| {
+        let code = format!(
+            "return {{sdk=2,name='A',size={{1,1}},connection={{server='lan',token='bearer'}},
+            requests={{{fields}}},render=function() end}}"
+        );
+        let source = Source {
+            code,
+            ..Default::default()
+        };
+        source.requests(&Value::Null, &Value::Null).unwrap()
+    };
+    let ok = |_: &Request| Ok(Response::Json(json!(1)));
+    let denied = |_: &Request| Err(DENIED);
+    let both = build("list={path='/list'},poster={path='/poster',image=true}");
+    let mut cache = FeedCache::default();
+    cache.refresh_connected(&both, 300, start, 10, |request| {
+        if request.image {
+            denied(request)
+        } else {
+            ok(request)
+        }
+    });
+    assert!(!cache.denied && cache.stale());
+    assert_eq!(cache.named["list"], 1);
+    cache.refresh_connected(&both, 300, at(300), 310, denied);
+    assert!(cache.denied);
+    // A later outage says nothing about the token, so keep the explanation.
+    cache.refresh_connected(&both, 300, at(600), 610, |_| Err("Feed unavailable"));
+    assert!(cache.denied);
+    // Not due yet: no request, and no change.
+    cache.refresh_connected(&both, 300, at(601), 611, |_| panic!("not due"));
+    cache.refresh_connected(&both, 300, at(900), 910, ok);
+    assert!(!cache.denied);
+
+    // A request the script no longer names is neither due nor visible.
+    let other = build("other={path='/other',refresh=600}");
+    cache.refresh_connected(&other, 300, at(1200), 1210, ok);
+    assert_eq!(cache.named, json!({"other":1}));
+    assert_eq!(cache.next(at(9000)), at(1800));
+}

@@ -593,6 +593,8 @@ const LABELS: &[(&str, &str)] = &[
     ("luaSolarHint", "luaSolarHint"),
     ("historyNow", "historyNow"),
     ("solarConnect", "solarConnect"),
+    ("luaConnection", "advConnection"),
+    ("luaConnectionHint", "luaConnectionHint"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),
     ("system", "system"),

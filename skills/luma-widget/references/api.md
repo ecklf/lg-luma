@@ -59,6 +59,44 @@ Read the current typed values from `ctx.settings`. Unset values use defaults.
 Keep private details out of defaults. URL settings never initiate requests.
 Feed and image destinations are configured separately by the owner.
 
+## Connections
+
+A script can fetch from one service that needs a token. The owner types the token, and a
+LAN address, on the TV. Never ask for either in Lua, settings or the editor.
+
+```lua
+return {
+    sdk = 2, name = "Sensor", size = {1, 1}, refresh = 300,
+    connection = {server = "lan", token = "bearer"},
+    settings = {{key="entity", type="text", label="Entity ID", default="sensor.power"}},
+    requests = function(ctx)
+        return {sensor = {path = "/api/states/" .. ctx.settings.entity}}
+    end,
+    render = function(ctx)
+        local sensor = ctx.feeds.sensor
+        return ui.card {ui.text(type(sensor) == "table" and sensor.state or "No reading yet")}
+    end
+}
+```
+
+- `sdk`: the newest SDK version the script needs, default 1. Connections need `sdk = 2`.
+  A Luma that knows about `sdk` rejects a higher number. Luma 3.28 and older ignore it.
+- `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
+  `"https://api.example.org"` without a path.
+- `connection.token`: `"bearer"`, or `{header = "X-Api-Key"}` for one `X-` header.
+- `requests`: a table, or a function returning one. The function can read `ctx.settings`,
+  `ctx.time`, `ctx.size` and `ctx.state`, but no replies. Declare up to 3 JSON and 2 image
+  requests, each with a `path` and optional `query`, `refresh` (60–86400) and `image = true`.
+  Put query values in `query`, which encodes them. All requests are GET.
+- Read JSON from `ctx.feeds[name]` and show images with `ui.image(name)`. Freshness is in
+  `ctx.status`. Always handle a missing reply.
+- A connection excludes `provider`, feeds, images, inventory and LAN access from the
+  editor. Fixed [actions](networking.md#action-bindings) still work, without the token.
+- Until the owner connects, or after the server rejects the token, Luma shows its own card
+  instead of calling `render`. Preview with `{"feeds":{"sensor":{"state":"42"}}}`.
+- Any change to the script needs the owner's approval on the TV. Changing settings or size
+  does not.
+
 ## Read-only providers
 
 Set `provider` alongside `name` and `size`. Leave the URL and preview sample

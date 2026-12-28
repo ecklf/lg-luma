@@ -357,6 +357,19 @@ fn pairs_once_and_then_changes_settings() {
             assert!(!reply.contains("example.invalid"));
             assert!(reply.contains(expected));
         }
+        let connection = |code: &str| {
+            let sample = examples["homeAssistantSample"].to_string();
+            let source = serde_json::json!({"code":code});
+            let request = serde_json::json!({"action":"preview","source":source,"sample":sample});
+            post("/api/lua", &cookie, &request.to_string())
+        };
+        let code = examples["homeAssistant"].as_str().unwrap();
+        let (status, _, reply) = connection(code);
+        assert_eq!(status, 200, "{reply}");
+        assert!(reply.contains("14.2 °C") && reply.contains(r#""connection":{"server":"lan"}"#));
+        let (status, _, reply) = connection(&code.replace("\"/api/states/\"", "\"api/states/\""));
+        assert_eq!(status, 422);
+        assert!(reply.contains("path must start with /"));
         let solar = serde_json::json!({
             "action":"preview", "source":{
                 "code":examples["solarHistory"],
