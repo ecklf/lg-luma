@@ -40,11 +40,12 @@ fn weather_timeline_uses_local_weekdays_in_both_sizes() {
     let mut source = widget(include_str!(
         "../../skills/luma-widget/examples/weather-timeline.lua"
     ));
-    for (language, names) in [
+    for (lang, names) in [
         ("tr", ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]),
         ("el", ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"]),
+        ("ko", ["월", "화", "수", "목", "금", "토", "일"]),
     ] {
-        let ctx = json!({"language": language});
+        let ctx = json!({"language": lang});
         for (width, count) in [(2, 3), (4, 6)] {
             source.size = Some([width, 2]);
             for start in [0, 3, 6] {

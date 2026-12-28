@@ -24,6 +24,7 @@ const places = {
   pt: { name: 'Viena', region: 'Viena', country: 'Áustria' },
   tr: { name: 'İzmir', region: 'İzmir', country: 'Türkiye' },
   vi: { name: 'Viên', region: 'Viên', country: 'Áo' },
+  ko: { name: '빈', region: '빈', country: '오스트리아' },
 };
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
@@ -606,8 +607,52 @@ try {
     'uk',
   );
 
+  await fs.writeFile(
+    preferences,
+    JSON.stringify({
+      language: 'en',
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
+  );
+  const koreanPicker = `${picker},${Array(19).fill('down').join(',')}`;
+  const koreanFocused = await scenario('ko-picker', koreanPicker);
+  assert.deepEqual(koreanFocused.focus, { Choice: 21 });
+  assert.ok(koreanFocused.scroll > 0, 'Korean must scroll fully into view');
+  assert.ok(koreanFocused.ui_text.includes('한국어'));
+  const korean = await scenario('ko-home', `${koreanPicker},enter,home`);
+  assert.equal(korean.preferences.language, 'ko');
+  contains(korean, 'setWeatherLocation', 'ko');
+  assert.ok(korean.ui_text.includes('10월 21일 수요일'));
+  assert.ok(!korean.ui_text.includes('Netflix'), 'Home remains artwork-only');
+  const koreanSettings = await scenario('ko-settings', 'settings');
+  assert.equal(koreanSettings.preferences.language, 'ko', 'Korean survives a restart');
+  assert.ok(koreanSettings.ui_text.includes('한국어'));
+  for (const key of ['language', 'clock']) contains(koreanSettings, key, 'ko');
+  const koreanDelete = await scenario('ko-delete-confirm', deleteConfirmation);
+  assert.equal(koreanDelete.focus, 'CancelDelete');
+  contains(koreanDelete, 'cancel', 'ko');
+  assert.ok(
+    koreanDelete.ui_text.includes(messages.deleteAppWarning.ko.replace('{app}', 'Netflix')),
+    'The deletion warning must be Korean and preserve the installed app name',
+  );
+  const koreanKeyboard = await scenario('ko-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
+    contains(koreanKeyboard, key, 'ko');
+  const koreanWeather = await scenario(
+    'ko-weather',
+    `${location},type:비엔나,back,enter,await-search,down,enter,home,await-weather`,
+  );
+  const koreanSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
+  assert.equal(koreanSearch.query.language, 'ko', 'Geocoding must use the Korean locale');
+  assert.equal(koreanSearch.query.name, '비엔나', 'Hangul queries must round-trip unchanged');
+  assert.equal(koreanWeather.preferences.weather_location.name, '빈');
+  assert.equal(koreanWeather.preferences.weather_location.country, '오스트리아');
+  containsWeatherCondition(koreanWeather, 'ko');
+
   console.log(
-    'Native translation checks passed: saved language selection, shared labels, locale formatting, accented, Greek and Cyrillic glyphs, deletion dialogs, localized geocoding/weather, unchanged app names and Chinese glyphs.',
+    'Native translation checks passed: saved language selection, shared labels, locale formatting, accented, Greek, Cyrillic, Chinese and Korean glyphs, deletion dialogs, localized geocoding/weather and unchanged app names.',
   );
 } finally {
   server.closeAllConnections();
