@@ -326,7 +326,7 @@ impl Snapshot {
         let mut data = match &self.data {
             Data::None | Data::Solar(crate::solarman::Snapshot::Demo) => Value::Null,
             Data::Solar(crate::solarman::Snapshot::Message(key)) => json!({"message":l.t(key)}),
-            Data::Solar(crate::solarman::Snapshot::Plant(readings)) => (**readings).clone(),
+            Data::Solar(crate::solarman::Snapshot::Plant(plant)) => plant.widget_data(),
             Data::Greeting { name, show_date } => {
                 json!({"greeting":l.greeting(now.hour(),name),"show_date":show_date})
             }

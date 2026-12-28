@@ -165,17 +165,19 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
    selected automatically. Return to Home to fetch its totals. Luma uses the TV's
    calendar, so set it to the plant's time zone. Check W, kWh and dates against the
-   Smart app on first use; this integration was tested with mock responses only.
+   Smart app on first use. Desktop checks do not verify a physical TV.
 
-A visible Home with Solar enabled refreshes the plant about every five minutes.
-The first refresh gets up to 90 days; previous days back to January two years ago
-fill in over subsequent refreshes. A dash means current power is unavailable or
+The first refresh requests monthly totals for the current year and daily readings
+for this month. Select an older year or open a month to fetch its missing details,
+back to January two years ago. Luma caches the results. A monthly total can appear
+before the daily chart fills in. A visible Home with Solar enabled refreshes current
+production about every five minutes. A dash means current power is unavailable or
 was older than 15 minutes when fetched. A failed poll is not replaced by demo data.
 Requests count against your SOLARMAN API allowance.
 
 **Privacy:** Only enter credentials in the native TV connection screen, never in
 Lua, chat or the paired editor. Luma saves the session token, expiry, numeric IDs
-and daily cache in an owner-only file on the TV, not the password, password hash,
+and cached readings in an owner-only file on the TV, not the password, password hash,
 email or App Secret. The file is not encrypted against root access. Solar widgets
 on this installation share one connection and receive readings, not credentials.
 The paired editor preview is always simulated; a paired remote can see the chart

@@ -347,17 +347,23 @@ plant choice TV-only. Only an explicit submission starts [authentication](https:
 and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
 One worker operation at a time serializes polling, atomic writes and disconnect. The
 `preferences.solarman.json` sibling (0600, 128 KiB limit) holds the bearer token,
-expiry, numeric IDs and station-scoped daily cache, never the login form. Tokens
+expiry, numeric IDs and station-scoped daily and monthly caches, never the login form. Tokens
 are not hardware protected. All installed solar scripts share the selected plant.
 No session, station identifiers or raw responses go to Lua or the paired API.
 Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.
 
-Polling runs on visible Home every five minutes when subscribed. Each poll requests
-[plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data)
-and the latest 30 days of [history](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
-(`timeType=2`), plus at most two older pages until backfill completes. The worker
-projects these into `asOf`, `realTime` and `history`, not a single API response.
-Both yearly chart styles aggregate the same daily series. The client has a fixed HTTPS host,
+With Solar enabled on visible Home, the first poll requests [monthly generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
+for the current calendar year (`timeType=3`), this month's days (`timeType=2`, at most
+30 days per request) and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
+The five-minute poll updates today's production and current power. Luma refreshes
+the year summary once per local day. A change in today's reading can update the
+current month between summaries if the daily data is complete. Explicit changes to
+a Solar card's period fetch missing years or daily detail on the same worker without
+resetting the poll timer. Only the current and two previous calendar years are retained.
+The provider exposes `asOf`, `realTime`, `monthly` and daily `history` to Lua.
+Both chart styles use an explicit month `total` instead of summing incomplete days
+when available. Unmodified copies of the original Solar template upgrade on load.
+The client has a fixed HTTPS host,
 no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
 builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
 calendar boundaries, partial days and TV keyboard behavior still need verification

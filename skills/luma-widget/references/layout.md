@@ -94,12 +94,16 @@ last month can end early. Omitted trailing days are blank. A real zero is a shor
 bar or a point on the baseline. A missing day is a dot and incomplete sums are
 lower bounds (`≥`).
 
+A month may also supply `total` (0–1 billion, same unit as `days`). This replaces
+its daily sum for the header, yearly chart and price estimate, even when the total
+is zero or daily detail is missing. It never fills in daily bars or points.
+
 Home starts at the latest month. Press OK on the date to toggle to yearly totals.
-The host groups daily values by calendar month. Arrows page within the supplied
-history. Move Up to inspect a reading and press OK on a month to drill down. Back/Down
-returns to the date. Browsing changes only in-memory UI state; it cannot dispatch
-an action, run Lua, write `ctx.state` or request another URL. The paired editor
-previews the latest month only. See [solar-history.lua](../examples/solar-history.lua).
+Arrows page within the supplied history. Move Up to inspect a reading and press OK
+on a month to drill down. Back/Down returns to the date. Browsing cannot trigger
+script actions or feed URLs. Only the native `solarman` provider can fetch missing
+calendar periods from its fixed endpoint. The paired editor previews the latest
+month only. See [solar-history.lua](../examples/solar-history.lua).
 
 ## Lists and details
 

@@ -1,5 +1,5 @@
-//! Browsing a history card is local to one installation. Focus and pointer
-//! changes never run Lua, schedule a refresh, or activate an owner binding.
+//! Browsing is local to one installation. Explicit changes to the displayed
+//! period can request native Solar detail, never a script action or feed URL.
 use super::{Control, Direction, Page, State, Target};
 use luma_widget_runtime::{History, HistoryMonth, Line};
 use std::ops::RangeInclusive;
@@ -124,6 +124,9 @@ impl State {
             Bar(_) => return,
         }
         self.lua_cards.get_mut(&id).unwrap().history = cursor;
+        if self.preferences.lua_widgets[&id].solar() {
+            self.solar.browse(id);
+        }
     }
 
     // Logical directions here; the scene and input adapter mirror together.

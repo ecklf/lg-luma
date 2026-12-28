@@ -6,6 +6,7 @@ use crate::{
     widgets::{Card, Installed},
 };
 use luma_widget_runtime::Source;
+use serde_json::Value;
 
 fn demo(width: u8, month: u8, day: u8) -> State {
     let mut state = ready();
@@ -507,6 +508,42 @@ fn monthly_and_annual_totals_exclude_gaps_but_keep_reported_zeroes() {
     assert!(shows(&state, "Nov   — kWh"));
     state.navigate(Direction::Down);
     assert_eq!(state.focus, target(Period));
+}
+
+#[test]
+fn solar_history_uses_each_month_once_and_keeps_daily_gaps() {
+    for style in ["Bars", "Curve"] {
+        let mut state = demo(3, 12, 6);
+        let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
+        widget.source.settings = json!({"chartStyle":style,"pricePerKwh":0.25}).to_string();
+        let mut sample = json!({
+            "asOf":{"year":2026,"month":12,"day":6},
+            "monthly":(1..=12).map(|m| json!({"year":2026,"month":m,"generationValue":m})).collect::<Vec<_>>(),
+            "history":[{"success":true,"stationDataItems":[
+                {"year":2026,"month":12,"day":2,"generationValue":1}
+            ]}]
+        });
+        let render = |state: &mut State, sample: &Value| {
+            let (_, rows) = state.preferences.lua_widgets[&0]
+                .source
+                .run_with(&Value::Null, sample, &json!({"status":{"solarman":true}}))
+                .unwrap();
+            state.lua_cards.get_mut(&0).unwrap().rows = rows;
+        };
+        render(&mut state, &sample);
+        assert!(shows(&state, "12.00 kWh") && shows(&state, "€3.00"));
+        tap(&mut state, Period);
+        assert!(shows(&state, "78.00 kWh") && shows(&state, "€19.50"));
+        assert!(!shows(&state, "≥"));
+        tap(&mut state, Bar(1));
+        assert!(shows(&state, "January 2026") && shows(&state, "1.00 kWh"));
+        tap(&mut state, Bar(1));
+        assert!(shows(&state, "Jan 1   — kWh"));
+        tap(&mut state, Period);
+        sample["monthly"].as_array_mut().unwrap().pop();
+        render(&mut state, &sample);
+        assert!(shows(&state, "≥ 67.00 kWh") && shows(&state, "≥ €16.75"));
+    }
 }
 
 #[test]
