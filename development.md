@@ -263,9 +263,11 @@ widget interval; provider-only changes reuse cached responses. `src/widgets/sche
 tracks monotonic deadlines and per-source last successful timestamps. Workers started
 in one tick share identical unauthenticated requests by exact URL, LAN grant and media
 kind. Authenticated requests, actions and later batches are never coalesced.
-`src/widgets/requests.rs` reads optional private, exact-URL bearer grants for named
-HTTPS feeds only. The [owner setup](WIDGETS.md#authenticated-feeds) is deliberately
-outside the paired HTTP UI. A Weather mirror uses the selected instance's coordinates,
+`src/widgets/requests.rs` reads optional private, exact-URL grants for named feeds. A
+grant sends either a bearer token or one owner-named `X-` header, and reaches a literal
+private IPv4 address only when both the grant and the feed allow LAN. The
+[owner setup](WIDGETS.md#authenticated-feeds) is deliberately
+outside the paired HTTP UI. [Connections](#widget-connections) let a script declare its own requests. A Weather mirror uses the selected instance's coordinates,
 the host's fixed query and the same bounded forecast parser. Apps/Inputs snapshots
 are separately opt-in and exclude hidden apps, placeholders, storage and artwork.
 
@@ -327,6 +329,25 @@ For manual hardware verification, use a test installation and synthetic data:
 These widgets reuse launcher inventory, not new TV services. Tuner access,
 programme guides and firmware-specific deep links need separate device support,
 maintainer ownership and hardware verification.
+
+### Widget connections
+
+`widget-runtime/src/connection.rs` parses `sdk`, `connection` and `requests`. Raise its `SDK`
+constant with every manifest field that scripts may depend on. A request holds only a path and
+encoded query. `Access` prepends the approved origin and checks the result again before each GET,
+using the same resolver, redirect, timeout, size and reflected-token rules as other feeds.
+
+`src/connections.rs` stores the server, header, token and the script's SHA-256 in
+`preferences.connection-<slot>.json` (0600). `Connections::ready` returns them only for the exact
+script the owner allowed. A changed script waits for approval, and one that names another server
+or header loses the token. Deleting the widget erases the file before its slot is reused.
+Any change to a connection starts a new scheduler job, so cached and in-flight replies are dropped.
+Disconnecting also clears `ctx.state`. HTTP 401 replaces the card only once no request has a current
+reply.
+
+The Connection screen is a TV-only exception to the paired settings rule, like SOLARMAN sign-in:
+it is hidden from live previews and refuses paired remote input. Scripted captures and demo runs
+keep connections in memory and never read or write these files.
 
 ### Calendar history and SOLARMAN Smart
 

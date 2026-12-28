@@ -81,7 +81,10 @@ impl Installed {
     }
 
     pub fn configurable(&self) -> bool {
-        self.solar() || self.manifest.sizes.len() > 1 || !self.manifest.settings.is_empty()
+        self.solar()
+            || self.manifest.connection.is_some()
+            || self.manifest.sizes.len() > 1
+            || !self.manifest.settings.is_empty()
     }
 
     pub fn values(&self) -> Value {
@@ -130,6 +133,8 @@ impl Installed {
         let m = &self.manifest;
         self.source.bounded()
             && (!self.solar() || (m.instance == 0 && self.source.solar_compatible()))
+            && (m.connection.is_none()
+                || (m.provider.is_none() && self.source.connection_compatible()))
             && (!self.source.mirror || m.provider == Some(luma_widget_runtime::Provider::Weather))
             && (!self.source.inventory
                 || (self.source.url.is_empty()
@@ -270,7 +275,12 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     }
     if matches!(
         state.subpage,
-        Some(Subpage::WidgetPosition(_) | Subpage::Lua(_) | Subpage::Solarman(_))
+        Some(
+            Subpage::WidgetPosition(_)
+                | Subpage::Lua(_)
+                | Subpage::Solarman(_)
+                | Subpage::Connection(_)
+        )
     ) || matches!(
         state.overlay,
         Some(Overlay::WidgetOptions { .. } | Overlay::WidgetCatalog { .. })
@@ -332,6 +342,8 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     crate::storage::save(path, &next).map_err(|_| "Could not save settings.")?;
     *prefs = next;
     memory::clear(path, index);
+    // Erase a deleted widget's token now, before another script can take its place.
+    state.connections.sync(&state.preferences.lua_widgets);
     state.lua_cards.remove(&index);
     state.reconcile_lua_focus();
     state.dirty = true;

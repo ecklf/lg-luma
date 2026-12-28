@@ -6,21 +6,20 @@ mod api;
 mod tests;
 
 use crate::{
+    connections::{Layers, load, remove, store},
     state::{Page, State, Subpage, Target},
-    storage, widgets,
+    widgets,
 };
 use api::{Cache, Client, Credentials, Error, Session};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 use time::OffsetDateTime;
 
-const LIMIT: usize = 128 * 1024;
 const REFRESH: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,42 +59,6 @@ struct Saved {
 /// Readings live beside the session, without its token. Losing them only costs a refetch.
 fn readings_path(session: &Path) -> PathBuf {
     session.with_extension("cache.json")
-}
-
-fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, ()> {
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(()),
-        Ok(_) => {}
-    }
-    #[cfg(unix)]
-    let owner = {
-        use std::os::unix::fs::MetadataExt;
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        fs::symlink_metadata(dir).map_err(|_| ())?.uid()
-    };
-    #[cfg(not(unix))]
-    let owner = 0; // read_private fails closed without file permission checks.
-    let bytes = widgets::read_private(path, LIMIT, Some(owner)).ok_or(())?;
-    serde_json::from_slice(&bytes).map(Some).map_err(|_| ())
-}
-
-fn store(path: &Path, value: &impl Serialize) -> Result<(), ()> {
-    let bytes = serde_json::to_vec(value).map_err(|_| ())?;
-    if bytes.len() > LIMIT {
-        return Err(());
-    }
-    storage::write_atomic(path, &bytes).map_err(|_| ())
-}
-
-fn remove(path: &Path) -> Result<(), ()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(()),
-        _ => Ok(()),
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,7 +192,7 @@ struct Form {
     fields: [String; 4],
     selection: Option<(Session, Vec<String>)>,
     submitted: bool,
-    keyboard: usize,
+    keyboard: Layers,
 }
 
 #[derive(Default)]
@@ -302,24 +265,15 @@ impl Account {
         }
     }
 
-    // Fallback panel: use the existing 40 fixed key targets, with a case/symbol
-    // switch in place of Clear. Preserve mixed-case passwords and punctuation.
     pub fn key(&self, index: usize) -> &'static str {
-        let layer = self.form.as_ref().map_or(0, |form| form.keyboard);
-        if index == 38 {
-            return ["ABC", "#+=", "abc"][layer];
-        }
-        let keys = match layer {
-            0 => "abcdefghijklmnopqrstuvwxyz0123456789",
-            1 => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-            _ => r##"@._-+!#$%&*()[]{}<>?/\:;,=^~`'"|0123"##,
-        };
-        keys.get(index..=index).unwrap_or(crate::state::KEYS[index])
+        self.form
+            .as_ref()
+            .map_or_else(|| Layers::default().key(index), |f| f.keyboard.key(index))
     }
 
     pub fn switch_keys(&mut self) {
         if let Some(form) = self.form.as_mut() {
-            form.keyboard = (form.keyboard + 1) % 3;
+            form.keyboard.switch();
         }
     }
 

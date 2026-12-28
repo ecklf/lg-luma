@@ -1,5 +1,6 @@
 //! Remote-first Liquid Glass surfaces in a logical 1920×1080 layout.
 use crate::{
+    connections::Status,
     i18n::Language,
     model::{
         App, BACKGROUNDS, HOME_GRID_CELLS, HOME_GRID_COLUMNS, HOME_GRID_ROWS, HomeWidget, Input,
@@ -2043,7 +2044,10 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = if matches!(self.target, Target::SolarField(_)) {
+        let compact_value_width = if matches!(
+            self.target,
+            Target::SolarField(_) | Target::ConnectionField(_)
+        ) {
             Some(400.)
         } else if self.target == Target::WallpaperCycle {
             Some(rotation_value_width(assets, state.preferences.language))
@@ -2631,6 +2635,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 _ => None,
             };
             let sub = match &state.subpage {
+                Some(Subpage::Connection(_)) => language.t("advConnection"),
                 Some(Subpage::Solarman(_)) => {
                     if !state.solar.plants().is_empty() {
                         language.t("solarPlant")
@@ -3050,6 +3055,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::Greeting
                 | Subpage::Lua(_)
                 | Subpage::Solarman(_)
+                | Subpage::Connection(_)
                 | Subpage::Clock
                 | Subpage::WebAccess
                 | Subpage::GuestWifi
@@ -3068,6 +3074,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Lua(id) => lua_settings(out, state, assets, *id),
                 Subpage::Solarman(_) => solar_settings(out, state, assets),
+                Subpage::Connection(id) => connection_settings(out, state, assets, *id),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
@@ -3266,6 +3273,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::Greeting
             | Subpage::Lua(_)
             | Subpage::Solarman(_)
+            | Subpage::Connection(_)
             | Subpage::Clock
             | Subpage::WebAccess
             | Subpage::GuestWifi
@@ -4171,6 +4179,90 @@ fn lua_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32) {
             .chevron(true)
             .draw(out, state, assets);
     }
+    if w.manifest.connection.is_some() {
+        let ready = state.connections.status(id) == Status::Ready;
+        Row::setting(Target::Connection(id), y, l.t("advConnection"))
+            .value(Some(l.t(if ready {
+                "connected"
+            } else {
+                "webNotConnected"
+            })))
+            .chevron(true)
+            .draw(out, state, assets);
+    }
+}
+
+fn connection_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32) {
+    use crate::connections::Field;
+    use luma_widget_runtime::Server;
+    let Some(connection) = state
+        .preferences
+        .lua_widgets
+        .get(&id)
+        .and_then(|w| w.manifest.connection.as_ref())
+    else {
+        return;
+    };
+    let language = state.preferences.language;
+    let account = &state.connections;
+    let status = account.status(id);
+    let mut y = 164.8 - state.scroll;
+    let mut row = |target, label: &str, value: Option<&str>| {
+        Row::setting(target, y, label)
+            .value(value)
+            .chevron(value.is_some())
+            .draw(out, state, assets);
+        y += 84.;
+    };
+    if status == Status::Missing {
+        for &field in state.connection_fields(id) {
+            let editing =
+                state.text_input_active() && state.keyboard_field == TextField::Connection(field);
+            let value = if editing {
+                state.editing_display()
+            } else if field == Field::Token && !account.field(field).is_empty() {
+                "••••••••".into()
+            } else {
+                account.field(field).to_owned()
+            };
+            let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 320., 16.);
+            row(
+                Target::ConnectionField(field),
+                language.t(field.label()),
+                Some(&value),
+            );
+        }
+        row(
+            Target::ConnectionConnect,
+            language.t("connectionConnect"),
+            None,
+        );
+    } else {
+        if status == Status::Changed {
+            row(Target::ConnectionAllow, language.t("connectionAllow"), None);
+        }
+        row(
+            Target::ConnectionDisconnect,
+            language.t("connectionDisconnect"),
+            None,
+        );
+    }
+    let note = account.error.unwrap_or(match (status, &connection.server) {
+        (Status::Changed, _) => "connectionChanged",
+        (Status::Missing, Server::Lan) => "connectionLanInfo",
+        _ => "connectionInfo",
+    });
+    let server = account.server(id).unwrap_or(match &connection.server {
+        Server::Fixed(server) => server,
+        Server::Lan => "",
+    });
+    out.text(
+        language.t(note).replace("{server}", server),
+        Rect::new(SETTINGS_X + 24., y + 24., 1040., 180.),
+        text(21., 450, -0.02).leading(1.5),
+        c(0xffffff, 0.73),
+        false,
+    );
 }
 
 fn solar_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -5257,6 +5349,7 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
             TextField::Solar(field) => language.t(field.label()),
+            TextField::Connection(field) => language.t(field.label()),
             TextField::Market(_) => language.t("marketSymbol"),
             TextField::StockSearch => language.t("stockSearch"),
             TextField::MapperSearch => language.t("mapperSearch"),

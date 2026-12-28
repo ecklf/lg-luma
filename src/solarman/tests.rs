@@ -1,6 +1,7 @@
 use super::*;
-use crate::{model::Preferences, widgets::Scheduler};
+use crate::{model::Preferences, storage, widgets::Scheduler};
 use serde_json::json;
+use std::fs;
 
 fn setup() -> State {
     let mut state = State::new(Preferences::default());

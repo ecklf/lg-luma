@@ -1,0 +1,9 @@
+{
+  "feeds": {
+    "sensor": {
+      "entity_id": "sensor.outdoor_temperature",
+      "state": "14.2",
+      "attributes": { "friendly_name": "Outdoor temperature", "unit_of_measurement": "°C" }
+    }
+  }
+}

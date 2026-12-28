@@ -1881,6 +1881,8 @@ fn edit_lua(
                     "lightsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/lights.json")).unwrap(),
                     "visitors": include_str!("../skills/luma-widget/examples/visitors.lua"),
                     "visitorsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/visitors.json")).unwrap(),
+                    "homeAssistant": include_str!("../skills/luma-widget/examples/home-assistant.lua"),
+                    "homeAssistantSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/home-assistant.json")).unwrap(),
                     "solarHistory": crate::widgets::SOLAR_SCRIPT,
                     "sdk": include_str!("../examples/widgets/prompt.txt"),
                 }),
@@ -1914,6 +1916,7 @@ fn edit_lua(
                 Ok(m) => m,
                 Err(e) => return invalid(stream, &e),
             };
+            let connected = manifest.connection.is_some();
             let input = if manifest.provider.is_some()
                 && !matches!(
                     manifest.provider,
@@ -1932,7 +1935,13 @@ fn edit_lua(
             } else {
                 crate::widgets::Snapshot::defaults(&context.shared.lock().unwrap().settings)
             };
-            let (primary, feeds) = if source.feeds.is_empty() || sample.is_empty() {
+            // Report a mistake in the script's requests here. Preview never sends them.
+            if connected && let Err(error) = input.requests(&source, now, &serde_json::Value::Null)
+            {
+                return invalid(stream, &error);
+            }
+            let named = connected || !source.feeds.is_empty();
+            let (primary, feeds) = if !named || sample.is_empty() {
                 (
                     (!sample.is_empty()).then_some(&data),
                     &serde_json::Value::Null,

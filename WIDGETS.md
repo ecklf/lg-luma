@@ -365,11 +365,46 @@ or arbitrary headers. JSON replies are limited to 64 KiB with a five-second
 timeout. Failed refreshes keep the last successful reading and mark it stale.
 This cache is in memory, not saved history.
 
+### Connect a service with a token
+
+A script can name one server and its requests. You type the token on the TV, so there
+is no file to create and nothing secret in the script. Start with
+[home-assistant.lua](skills/luma-widget/examples/home-assistant.lua) or
+[sonarr.lua](skills/luma-widget/examples/sonarr.lua).
+
+1. On a paired device, import the script, preview it with its sample JSON and **Save**.
+2. On the TV, open **Settings → Widgets**, select the widget, then **Configure → Connection**.
+3. Enter the server address if asked, for example `192.168.1.10:8123`, and the access
+   token. Press **Connect**.
+
+```lua
+sdk = 2,
+connection = {server = "lan", token = {header = "X-Api-Key"}},
+requests = {queue = {path = "/api/v3/queue", query = {pageSize = 2}}},
+```
+
+Read the reply from `ctx.feeds.queue`. The
+[API reference](skills/luma-widget/references/api.md#connections) lists every option.
+
+Luma sends the token only to that server and only for this widget. It is saved in an
+owner-only file on the TV, not encrypted against root access. Lua, exports, previews
+and paired devices never receive it. If the script changes, requests stop until you
+choose **Allow changed script** on the TV. A script that asks for another server or
+header needs a new token. **Disconnect** erases the token and the widget's saved state,
+and deleting the widget erases both too.
+
+Use a token with the least access the service offers. Replies can appear on Home. Over
+`http://` the token crosses your network unencrypted. Self-signed HTTPS certificates are
+not accepted. Requests are read-only: password sign-in, authenticated actions and
+requests built from an earlier reply are not supported yet.
+
 ### Authenticated feeds
 
-For a read-only **named JSON feed** on public HTTPS, an owner with local
-filesystem access can provision a bearer grant. Prefer a bridge if you cannot
-securely manage a private file. Do not enter a token on the paired HTTP page.
+This is the manual alternative for a feed you configure in the editor.
+
+For a read-only **named JSON feed**, an owner with local filesystem access can
+provision a grant. Prefer a bridge if you cannot securely manage a private file.
+Do not enter a token on the paired HTTP page.
 
 1. Beside `preferences.json`, create `preferences.widget-auth.json` as the
    same owner, mode `0600` (Unix, max 16 KiB). Example shape only:
@@ -378,7 +413,30 @@ securely manage a private file. Do not enter a token on the paired HTTP page.
    `{"site":{"url":"https://example.org/daily","auth":"analytics"}}`.
 3. Use `ctx.feeds.site` for the returned data. Preview with synthetic data.
 
-The URL including the query must match exactly. No credentials for LAN, images,
+`bearer` sends `Authorization: Bearer`. For a service that expects its own
+header, use `header` and `token` instead, for example `"header":"X-Api-Key"`.
+The name must start with `X-` and contain only ASCII letters, digits and hyphens.
+
+For a service on your network, add `"lan":true` to both the grant and the feed.
+The URL must use a literal private IPv4 address. Over plain `http://` the token
+crosses your network unencrypted, so use it only on a network you trust. For
+example, a Plex Media Server grant:
+
+```json
+{
+  "plex": {
+    "url": "http://192.168.1.10:32400/hubs/continueWatching?X-Plex-Container-Size=6&excludeFields=summary&excludeElements=Genre,Role,Director,Writer,Country,Media,Guid,Image",
+    "header": "X-Plex-Token",
+    "token": "REPLACE-LOCALLY",
+    "lan": true
+  }
+}
+```
+
+The feed then names the same URL with `"lan":true,"auth":"plex"`. The query drops
+summaries and cast lists to stay within the 64 KiB reply limit.
+
+The URL including the query must match exactly. No credentials for images,
 mirrors or actions. Authenticated requests are never shared. Remove the grant
 to stop future access. Use a narrowly scoped token and a trusted server: paired
 editors can bind that alias to that URL, and the response can appear on Home

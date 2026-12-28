@@ -9,6 +9,7 @@ mod app_subscription;
 mod branding;
 mod bundle;
 mod companion;
+mod connections;
 mod damage;
 mod diagnostics;
 mod egl_damage;
@@ -1621,6 +1622,10 @@ fn run() -> Result<(), String> {
         &assets,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
+    // Scripted captures and demo runs never read or write a real connection.
+    if widget_network {
+        state.connections.open(&preferences_path);
+    }
     let mut lua_widgets = widgets::Scheduler::new(&preferences_path);
     while running {
         let frame_started = Instant::now();
