@@ -526,9 +526,9 @@ dependencies = [
 
 [[package]]
 name = "magic-mapper-core"
-version = "1.2.0"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a1b97790fb9ae18bee956141e9e7077cdbfd25324214f02ef8d25572b66cacf"
+checksum = "5d504bfb0be6754fb394d7458db1c5ee26edfebca068deea4579682a77e0877e"
 dependencies = [
  "serde",
  "serde_json",
@@ -536,9 +536,9 @@ dependencies = [
 
 [[package]]
 name = "magic-mapper-runtime"
-version = "1.5.1"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddad4fca0a6df1bfe92319906241dfce4b4d9be9770cb7a81732f3002af6a978"
+checksum = "52d05a5cec2c9d9bc99d816e33bb3586fbff9711aeec0ddf2d1efc97998d07d6"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -551,9 +551,9 @@ dependencies = [
 
 [[package]]
 name = "magic-mapper-webos"
-version = "1.2.2"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80b0f940d2e7830286774f3e0739ec82486094d980df15afa8aa5214c16a549f"
+checksum = "4352425a36f1a2477dc461ca311ba08be005164e99840a962d25862e635cfaf8"
 dependencies = [
  "libc",
  "magic-mapper-core",
