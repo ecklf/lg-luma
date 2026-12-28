@@ -260,7 +260,7 @@ fn opted_in_inventory_widgets_refresh_when_inputs_or_apps_arrive() {
     let _ = std::fs::remove_file(path);
 }
 
-fn plan(fields: &str) -> BTreeMap<String, Request> {
+fn plan(fields: &str) -> BTreeMap<String, luma_widget_runtime::Request> {
     let code = format!(
         "return {{sdk=2,name='A',size={{1,1}},connection={{server='lan',token='bearer'}},
         requests={{{fields}}},render=function() end}}"
@@ -364,4 +364,30 @@ fn connected_replies_follow_the_request_not_its_name() {
         reply(11)
     });
     assert!(refetched);
+}
+
+#[test]
+fn a_live_failure_explains_an_empty_card_but_not_one_with_readings() {
+    let start = Instant::now();
+    let requests = plan("a={path='/a'}");
+    let fail = |failure: Failure| {
+        let mut cache = FeedCache::default();
+        cache.live.failure = Some(failure);
+        cache
+    };
+    let none = BTreeMap::new();
+    let mut cache = fail(Failure::Offline);
+    cache.refresh_connected(&none, 300, start, 10, |_| panic!("nothing to fetch"));
+    assert_eq!(cache.failure, Some(Failure::Offline));
+    assert!(cache.stale() && !cache.denied);
+    assert_eq!(cache.status()["live"], json!({"stale":true}));
+    // Its own schedule decides about the next attempt.
+    assert!(cache.next(start + Duration::from_secs(300)) == start + Duration::from_secs(300));
+    let mut cache = fail(Failure::Denied);
+    cache.refresh_connected(&none, 300, start, 10, |_| panic!("nothing to fetch"));
+    assert!(cache.denied);
+    // The same token still works for requests, so the card has something to show.
+    let mut cache = fail(Failure::Denied);
+    cache.refresh_connected(&requests, 300, start, 10, |_| reply(1));
+    assert!(!cache.denied && cache.failure.is_none() && cache.stale());
 }

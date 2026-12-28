@@ -9,8 +9,7 @@ use crate::{
     widgets::{self, Installed},
 };
 use luma_widget_runtime::{
-    Access, Choice, Connection, LoginKind, Server, Session, SignInError, Values, origin,
-    valid_token,
+    Access, Choice, Connection, LoginKind, Session, SignInError, Values, valid_token,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -85,6 +84,8 @@ impl Layers {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Field {
     Server,
+    /// Only for an MQTT broker, whose password is the token.
+    Username,
     Token,
     /// One of the details the script's login asks for.
     Login(usize),
@@ -102,6 +103,9 @@ pub struct Record {
     // Empty once a session is over. The rest survives a restart, so the card keeps
     // saying so instead of looking like it was never connected.
     token: String,
+    // MQTT has no session to keep instead. Both are empty for a broker without a login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    username: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     login: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,6 +123,7 @@ impl Record {
             header: connection.header.clone(),
             scheme: connection.scheme.clone(),
             token,
+            username: connection.mqtt().then(String::new),
             login: connection.login.is_some(),
             expires: None,
             values: Values::new(),
@@ -132,6 +137,7 @@ impl Record {
             && self.header == connection.header
             && self.scheme == connection.scheme
             && self.login == connection.login.is_some()
+            && self.username.is_some() == connection.mqtt()
     }
 
     pub fn access<'a>(&'a self, connection: &'a Connection) -> Access<'a> {
@@ -139,6 +145,7 @@ impl Record {
             connection,
             server: &self.server,
             token: &self.token,
+            username: self.username.as_deref(),
             values: &self.values,
         }
     }
@@ -165,6 +172,7 @@ struct Entry {
 #[derive(Default)]
 struct Form {
     server: String,
+    username: String,
     token: String,
     login: BTreeMap<usize, String>,
     keyboard: Layers,
@@ -261,7 +269,7 @@ impl Connections {
         self.generation += 1;
         let status = match &record {
             None => Status::Missing,
-            Some(r) if r.token.is_empty() => Status::Expired,
+            Some(r) if r.token.is_empty() && r.username.is_none() => Status::Expired,
             Some(r) if r.script == digest(&widget.source.code) => Status::Ready,
             Some(_) => Status::Changed,
         };
@@ -365,6 +373,7 @@ impl Connections {
     pub fn field(&self, field: Field) -> &str {
         self.form.as_ref().map_or("", |form| match field {
             Field::Server => &form.server,
+            Field::Username => &form.username,
             Field::Token => &form.token,
             Field::Login(i) => form.login.get(&i).map_or("", String::as_str),
         })
@@ -374,8 +383,9 @@ impl Connections {
         if let Some(form) = &mut self.form {
             match field {
                 Field::Server => form.server = value.trim().to_owned(),
-                Field::Token => form.token = value.trim().to_owned(),
-                // Spaces can be part of a password. The login trims what it may.
+                Field::Username => form.username = value.to_owned(),
+                // Spaces can be part of a password. What must not have them trims them later.
+                Field::Token => form.token = value.to_owned(),
                 Field::Login(i) => drop(form.login.insert(i, value.to_owned())),
             }
             self.error = None;
@@ -391,13 +401,6 @@ impl Connections {
     pub fn switch_keys(&mut self) {
         if let Some(form) = &mut self.form {
             form.keyboard.switch();
-        }
-    }
-
-    fn typed_server(form: &Form, connection: &Connection) -> Option<String> {
-        match &connection.server {
-            Server::Lan => origin(&form.server, true),
-            Server::Fixed(server) => Some(server.clone()),
         }
     }
 
@@ -427,7 +430,7 @@ impl Connections {
         let connection = widget.manifest.connection.as_ref()?;
         let form = self.form.as_mut()?;
         if std::mem::take(&mut form.queued) {
-            let server = Self::typed_server(form, connection);
+            let server = connection.address(&form.server);
             let login = connection.login.as_ref()?;
             // Scripted captures and demo runs never submit what was typed.
             let (Some(server), true) = (server, network) else {
@@ -496,7 +499,7 @@ impl Connections {
         let (Some(form), Some(connection)) = (&mut self.form, &widget.manifest.connection) else {
             return false;
         };
-        let Some(server) = Self::typed_server(form, connection) else {
+        let Some(server) = connection.address(&form.server) else {
             return false;
         };
         let Some((mut session, choices)) = form.choices.take() else {
@@ -523,14 +526,28 @@ impl Connections {
         let (Some(form), Some(connection)) = (&self.form, &widget.manifest.connection) else {
             return false;
         };
-        let Some(server) =
-            Self::typed_server(form, connection).filter(|_| valid_token(&form.token))
-        else {
-            self.error = Some("connectionInvalid");
+        let plain = |text: &str| text.len() <= 256 && !text.contains(char::is_control);
+        let (token, valid) = if connection.mqtt() {
+            // Some brokers need no login, but none takes a password without a name.
+            let named = !form.username.is_empty() || form.token.is_empty();
+            let valid = named && plain(&form.username) && plain(&form.token);
+            (form.token.as_str(), valid)
+        } else {
+            (form.token.trim(), valid_token(form.token.trim()))
+        };
+        let Some(server) = connection.address(&form.server).filter(|_| valid) else {
+            self.error = Some(if connection.mqtt() {
+                "connectionRejected"
+            } else {
+                "connectionInvalid"
+            });
             return false;
         };
         let script = digest(&widget.source.code);
-        let record = Record::new(connection, server, form.token.clone(), script);
+        let record = Record {
+            username: connection.mqtt().then(|| form.username.clone()),
+            ..Record::new(connection, server, token.to_owned(), script)
+        };
         self.save(id, widget, record)
     }
 
@@ -613,6 +630,9 @@ impl State {
         }
         match connection.and_then(|c| c.login.as_ref()) {
             Some(login) => fields.extend((0..login.fields.len()).map(Field::Login)),
+            None if connection.is_some_and(Connection::mqtt) => {
+                fields.extend([Field::Username, Field::Token]);
+            }
             None => fields.push(Field::Token),
         }
         fields
@@ -622,6 +642,10 @@ impl State {
         let language = self.preferences.language;
         match field {
             Field::Server => language.t("connectionServer"),
+            Field::Username => language.t("connectionUsername"),
+            Field::Token if self.connection_of(id).is_some_and(Connection::mqtt) => {
+                language.t("guestWifiPassword")
+            }
             Field::Token => language.t("connectionToken"),
             Field::Login(i) => self
                 .connection_of(id)
@@ -636,7 +660,7 @@ impl State {
 
     pub fn connection_secret(&self, field: Field) -> bool {
         match (field, &self.subpage) {
-            (Field::Server, _) => false,
+            (Field::Server | Field::Username, _) => false,
             (Field::Login(i), Some(Subpage::Connection(id))) => self
                 .connection_of(*id)
                 .and_then(|c| c.login.as_ref()?.fields.get(i))

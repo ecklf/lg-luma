@@ -204,6 +204,34 @@ pub(super) fn preview(
     }
 }
 
+fn paint_tile(
+    out: &mut Scene,
+    assets: &Assets,
+    rect: Rect,
+    item: &luma_widget_runtime::Item,
+    tile: luma_widget_runtime::TileState,
+    ready: bool,
+) {
+    use luma_widget_runtime::TileState;
+    let (icon, background, ink) = match tile {
+        TileState::On => ("weather-sun", c(0xffd58a, 1.), 0x3d2810),
+        TileState::Off => ("weather-moon", c(0x16202c, 0.9), 0xe1ecfa),
+        TileState::Unknown => ("circle-minus", c(0x151515, 0.55), 0xa8a8a8),
+    };
+    let ink = c(ink, if ready { 1. } else { 0.55 });
+    out.shape(rect, 22., background);
+    if item.action.is_none() && item.detail.is_none() && tile != TileState::Unknown {
+        // A state without a switch.
+        let corner = Rect::new(rect.x + rect.w - 30., rect.y + 12., 18., 18.);
+        out.icon(assets, "eye", corner, ink);
+    }
+    let (x, y) = rect.center();
+    out.icon(assets, icon, Rect::new(x - 19., y - 36., 38., 38.), ink);
+    let (label, style) = assets.fit_line(&item.label, text(19., 600, 0.), rect.w - 20., 14.);
+    let line = Rect::new(rect.x, y + 9., rect.w, 28.);
+    out.text(label, line, style, ink, true);
+}
+
 fn item_row(
     out: &mut Scene,
     state: &State,
@@ -219,6 +247,27 @@ fn item_row(
     let target = Target::LuaItem(widget, selection);
     let focused = state.focus == target && state.overlay.is_none();
     let pressed = state.pressed.as_ref() == Some(&target);
+    if let Some(tile) = item.tile {
+        let size = slot.w.min(slot.h);
+        let square = Rect::new(
+            slot.x + (slot.w - size) / 2.,
+            slot.y + (slot.h - size) / 2.,
+            size,
+            size,
+        );
+        // Dimmed while a press is on its way or the state may be old.
+        let ready = enabled || item.action.is_none();
+        paint_tile(out, assets, square, item, tile, ready);
+        if pressed && enabled {
+            out.shape(square, 22., c(0xffffff, 0.22));
+        }
+        if focused {
+            out.border(square.inset(3.), 19., 4., c(0x0c1118, 0.94));
+            out.border(square, 22., 4., WHITE);
+        }
+        out.control(target, square, true);
+        return;
+    }
     let rect = Rect::new(slot.x, slot.y + 2., slot.w, slot.h - 4.);
     let radius = 14_f32.min(rect.h / 2.);
     out.shape(rect, radius, c(0x151515, if focused { 0.72 } else { 0.44 }));
@@ -613,11 +662,33 @@ fn paint_row(
 fn paint_lines(
     out: &mut Scene,
     assets: &Assets,
-    cell: Rect,
-    rows: &[Line],
+    mut cell: Rect,
+    mut rows: &[Line],
     images: Option<&crate::widgets::Images>,
     interactive: Option<(&State, u32)>,
 ) {
+    let mut spacing = 0.;
+    if let [Line::Side { width, items }, rest @ ..] = rows {
+        const GAP: f32 = 16.;
+        let count = rest.len() as f32;
+        let tiles = rest
+            .iter()
+            .all(|line| matches!(line, Line::Item(item) if item.tile.is_some()));
+        // Tiles are square, so what is beside them gets all they leave.
+        let share = if tiles {
+            spacing = 12.;
+            cell.w - GAP - ((cell.h + spacing) / count - spacing).min(140.)
+        } else {
+            (cell.w - GAP) * width
+        };
+        let side = Rect { w: share, ..cell };
+        out.draw.push(Draw::Clip(Some(side)));
+        paint_lines(out, assets, side, items, images, None);
+        out.draw.push(Draw::Clip(Some(cell)));
+        cell.x += side.w + GAP;
+        cell.w -= side.w + GAP;
+        rows = rest;
+    }
     if rows.is_empty() {
         return;
     }
@@ -629,9 +700,9 @@ fn paint_lines(
         })
         .sum::<f32>();
     let mut centered = cell.y + ((cell.h - total) * 0.5).max(0.);
-    let height = cell.h / rows.len() as f32;
+    let height = (cell.h + spacing) / rows.len() as f32 - spacing;
     for (n, line) in rows.iter().enumerate() {
-        let y = cell.y + n as f32 * height;
+        let y = cell.y + n as f32 * (height + spacing);
         let slot = Rect::new(cell.x, y, cell.w, height);
         if interactive.is_some() {
             // Neither text nor images in other rows may cover a control.
@@ -650,6 +721,7 @@ fn paint_lines(
                     item_row(out, state, assets, slot, widget, item);
                 }
             }
+            Line::Side { .. } => {}
             Line::Divider(color) => out.shape(
                 Rect::new(cell.x, y + height / 2., cell.w, 1.),
                 0.,

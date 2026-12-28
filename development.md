@@ -358,6 +358,29 @@ hold the four shared workers. The token counts as refused if a request that work
 reply, Luma shows its own card with the reason: no connection, the HTTP status or the text the script
 names in `message`. That text is cut to 80 plain characters and never repeats a typed password.
 
+#### Live connections
+
+`widget-runtime/src/live.rs` parses `live` and runs one `luma-live` thread per card on visible Home.
+`live/stream.rs` connects with the address rules of `CheckedResolver` and the same certificate roots,
+`live/websocket.rs` and `live/mqtt.rs` hold the two protocols as incremental decoders without I/O.
+The thread wakes every 100 ms to look for something to send or a reason to stop, pings every 30
+seconds and gives up after 75 seconds of silence. A greeting has 10 seconds. At most 64 messages or
+256 KiB wait for the card. Beyond that the thread stops reading, so the server has to wait.
+
+`src/widgets/scheduler/live.rs` opens the connection from a worker once the script's plan asks for it,
+closes it when Home is hidden, and retries after 5 seconds, doubling to 5 minutes. A refused login
+waits 5 minutes at once. New messages make the card due at most every 400 ms. One worker pass folds them
+into `ctx.live`, plans requests and renders. Such a pass does not lock the card's rows, so it
+cannot swallow a press.
+
+An MQTT password has to be kept, unlike a sign-in's. `connections.rs` stores it as the token next to
+`username`, and a broker that refuses it does not erase it: Home Assistant's broker also refuses
+logins while Home Assistant restarts. Subscriptions use QoS 0, actions QoS 1. There is no TLS for
+MQTT, because brokers on a private address cannot have a publicly trusted certificate.
+
+The protocols were checked by hand against Home Assistant 2026.12.4 and Mosquitto 2.1.4. Tests use
+loopback servers and never contact either.
+
 The Connection screen is a TV-only exception to the paired settings rule: it is hidden from live
 previews and refuses paired remote input. Scripted captures and desktop demo runs keep connections in
 memory, never submit a sign-in and never read or write these files.

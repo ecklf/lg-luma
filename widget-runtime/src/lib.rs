@@ -4,14 +4,16 @@ mod connection;
 mod feed;
 mod history;
 mod layout;
+mod live;
 mod login;
 mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
-pub use connection::{Access, Connection, Plan, Request, SDK, Server, Values, origin};
+pub use connection::{Access, Command, Connection, Plan, Request, SDK, Server, Values};
 pub use feed::{Action, Failure, Method, Scheme, fetch, valid_token, validate_url};
 pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
 pub use layout::{Band, ICONS, Row, Span};
+pub use live::{Link, Live, Message, Sender, base64, frame};
 pub use login::{Choice, Login, LoginField, LoginKind, Session, SignInError};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
@@ -98,8 +100,19 @@ pub enum Provider {
     Inputs,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TileState {
+    On,
+    Off,
+    Unknown,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
+    /// Drawn as a square button with an icon for its state instead of a full row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tile: Option<TileState>,
     pub id: String,
     pub label: String,
     pub detail: Option<String>,
@@ -124,6 +137,11 @@ pub enum Line {
         kind: String,
         columns: usize,
         gap: f32,
+        items: Vec<Line>,
+    },
+    /// Only as the first line: the rest of the card is to the right of it.
+    Side {
+        width: f32,
         items: Vec<Line>,
     },
     Divider(String),
@@ -151,6 +169,8 @@ struct Program {
     render: Function,
     requests: mlua::Value,
     actions: mlua::Value,
+    live: mlua::Value,
+    update: Option<Function>,
     settings: Value,
 }
 
@@ -292,6 +312,7 @@ impl Source {
         let connection = Connection::parse(&widget)?;
         let requests: mlua::Value = widget.raw_get("requests")?;
         let actions: mlua::Value = widget.raw_get("actions")?;
+        let live: mlua::Value = widget.raw_get("live")?;
         if let Some(connection) = &connection {
             if provider.is_some() || !self.connection_compatible() {
                 return Err(invalid(
@@ -303,10 +324,21 @@ impl Source {
                 mlua::Value::Table(table) => Ok(Some(table.clone())),
                 mlua::Value::Function(_) => Ok(None),
                 mlua::Value::Nil if !required => Ok(None),
-                mlua::Value::Nil => Err(invalid("A connection needs requests")),
-                _ => Err(invalid("requests and actions are tables or functions")),
+                mlua::Value::Nil if connection.mqtt() => {
+                    Err(invalid("An MQTT connection needs live topics"))
+                }
+                mlua::Value::Nil => Err(invalid("A connection needs requests or live")),
+                _ => Err(invalid(
+                    "requests, actions and live are tables or functions",
+                )),
             };
-            Plan::parse(connection, ready(&requests, true)?, ready(&actions, false)?)?;
+            let live = ready(&live, connection.mqtt() || requests.is_nil())?;
+            Plan::parse(
+                connection,
+                ready(&requests, false)?,
+                ready(&actions, false)?,
+                live,
+            )?;
         }
         let forecast = widget.raw_get::<bool>("forecast")?;
         if (forecast || self.mirror) && provider != Some(Provider::Weather) {
@@ -343,26 +375,17 @@ impl Source {
             render: widget.raw_get("render")?,
             requests,
             actions,
+            live,
+            update: widget.raw_get("update")?,
             settings,
         })
     }
 
-    /// The connection's requests and actions for these settings, time and replies so far.
+    /// Apply the context's new `messages` to its `live` state, then ask for the connection's
+    /// requests, actions and live source with these settings, time and replies so far.
     pub fn plan(&self, time: &Value, context: &Value) -> Result<Plan, String> {
         self.program()
-            .and_then(|p| {
-                let Some(connection) = &p.manifest.connection else {
-                    return Ok(Plan::default());
-                };
-                let build = |value: &mlua::Value| match value {
-                    mlua::Value::Function(build) => {
-                        build.call(p.context(time, &Value::Null, context)?)
-                    }
-                    mlua::Value::Table(table) => Ok(Some(table.clone())),
-                    _ => Ok(None),
-                };
-                Plan::parse(connection, build(&p.requests)?, build(&p.actions)?)
-            })
+            .and_then(|p| p.plan(time, context.clone()))
             .map_err(diagnostic)
     }
 
@@ -416,14 +439,99 @@ impl Program {
         Ok(ctx)
     }
 
+    fn plan(&self, time: &Value, mut context: Value) -> mlua::Result<Plan> {
+        let Some(connection) = &self.manifest.connection else {
+            return Ok(Plan::default());
+        };
+        let messages = context.get_mut("messages").map(Value::take);
+        let (state, refused) = match messages.as_ref().and_then(Value::as_array) {
+            Some(messages) => self.receive(connection.mqtt(), time, &context, messages)?,
+            None => (context["live"].clone(), None),
+        };
+        context["live"] = state.clone();
+        let build = |value: &mlua::Value| match value {
+            mlua::Value::Function(build) => {
+                build.call(self.context(time, &Value::Null, &context)?)
+            }
+            mlua::Value::Table(table) => Ok(Some(table.clone())),
+            _ => Ok(None),
+        };
+        let [requests, actions, live] = [&self.requests, &self.actions, &self.live].map(build);
+        Ok(Plan {
+            state,
+            refused,
+            ..Plan::parse(connection, requests?, actions?, live?)?
+        })
+    }
+
+    /// `ctx.live` after these messages. Without `update`, a WebSocket keeps its latest
+    /// message and MQTT the latest payload of each topic.
+    fn receive(
+        &self,
+        mqtt: bool,
+        time: &Value,
+        context: &Value,
+        messages: &[Value],
+    ) -> mlua::Result<(Value, Option<String>)> {
+        let before = &context["live"];
+        if messages.is_empty() {
+            return Ok((before.clone(), None));
+        }
+        let ctx = self.context(time, &Value::Null, context)?;
+        for message in messages {
+            let value = self.lua.to_value(message)?;
+            let next = if let Some(update) = &self.update {
+                match update.call::<(Option<Table>, Option<String>)>((ctx.clone(), value))? {
+                    (Some(next), _) => next,
+                    (None, None) => continue,
+                    (None, Some(reason)) => {
+                        let reason = connection::one_line(&reason);
+                        return Ok((before.clone(), Some(reason.unwrap_or_default())));
+                    }
+                }
+            } else if mqtt {
+                let live = ctx.raw_get::<Table>("live")?;
+                let name = message["name"].as_str().unwrap_or_default();
+                live.raw_set(name, self.lua.to_value(&message["payload"])?)?;
+                live
+            } else if let mlua::Value::Table(next) = value {
+                next
+            } else {
+                continue;
+            };
+            ctx.raw_set("live", next)?;
+        }
+        let state = connection::json(ctx.raw_get("live")?, 8, &mut 4096)?;
+        if state.to_string().len() > live::MESSAGE {
+            return Err(invalid("ctx.live allows at most 64 KiB"));
+        }
+        Ok((state, None))
+    }
+
     fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {
         let card: Table = self.render.call(self.context(time, data, context)?)?;
         let state = memory::parse(&card)?;
-        let lines = parse_lines(card, 0, &mut 32, 6)?;
+        // What stands beside the rows does not take one of them.
+        let side = card
+            .raw_get::<Table>(1)
+            .and_then(|first| first.raw_get::<String>(1))
+            .is_ok_and(|kind| kind == "side");
+        let side = usize::from(side);
+        let lines = parse_lines(card, 0, &mut 32, 6 + side)?;
         if matches!(lines.as_slice(), [Line::History(_)])
             && (!(2..=4).contains(&self.manifest.width) || self.manifest.height != 2)
         {
             return Err(invalid("History requires size {2..4, 2}"));
+        }
+        let tile = |line: &Line| matches!(line, Line::Item(item) if item.tile.is_some());
+        if lines.iter().any(tile)
+            && (side == 0
+                || !lines[1..].iter().all(tile)
+                || lines.len() - 1 > usize::from(self.manifest.height))
+        {
+            return Err(invalid(
+                "Tiles stand beside a side, one per grid row and without other rows",
+            ));
         }
         if lines.iter().any(|line| matches!(line, Line::Item(_)))
             && lines
@@ -432,8 +540,8 @@ impl Program {
         {
             return Err(invalid("Interactive cards require equal-height rows"));
         }
-        if lines.len() > usize::from(self.manifest.height) * 3
-            && !lines
+        if lines.len() - side > usize::from(self.manifest.height) * 3
+            && !lines[side..]
                 .iter()
                 .all(|line| matches!(line,Line::Row(row) if row.top.is_some()))
         {
@@ -469,7 +577,7 @@ fn parse_lines(
             }
         };
         lines.push(match row.raw_get::<String>(1)?.as_str() {
-            "item" if depth == 0 => {
+            kind @ ("item" | "tile") if depth == 0 => {
                 let options = row.raw_get::<Table>(3)?;
                 let id = options.raw_get::<String>("id")?;
                 let action = options.raw_get::<Option<String>>("action")?;
@@ -481,7 +589,20 @@ fn parse_lines(
                 {
                     return Err(invalid("Use unique item IDs and valid named actions"));
                 }
+                let tile = if kind == "tile" {
+                    Some(match options.raw_get::<String>("state")?.as_str() {
+                        "on" => TileState::On,
+                        "off" => TileState::Off,
+                        "unknown" if action.is_none() => TileState::Unknown,
+                        _ => {
+                            return Err(invalid("A tile is on, off, or unknown without an action"));
+                        }
+                    })
+                } else {
+                    None
+                };
                 Line::Item(Item {
+                    tile,
                     id,
                     action,
                     label: label(row.raw_get(2)?, 96)?,
@@ -490,6 +611,14 @@ fn parse_lines(
                         .map(|s| label(s, 96))
                         .transpose()?,
                 })
+            }
+            "side" if depth == 0 && i == 1 && len > 1 => {
+                let width = row.raw_get::<Option<f32>>("width")?.unwrap_or(0.5);
+                if !(0.2..=0.8).contains(&width) {
+                    return Err(invalid("side takes a width from 0.2 to 0.8 of the card"));
+                }
+                let items = parse_lines(row.raw_get(2)?, depth + 1, budget, 6)?;
+                Line::Side { width, items }
             }
             "headline" => Line::Headline(label(row.raw_get(2)?, 96)?),
             "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),

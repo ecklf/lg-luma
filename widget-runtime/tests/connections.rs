@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Line, Manifest, SDK, Server, Source};
+use luma_widget_runtime::{Command, Line, Manifest, Request, SDK, Server, Source};
 use serde_json::{Value, json};
 
 const HOME_ASSISTANT: &str = include_str!("../../skills/luma-widget/examples/home-assistant.lua");
@@ -15,6 +15,30 @@ fn script(fields: &str) -> Source {
     source(&format!(
         "return {{name='Test',size={{1,1}},render=function() return ui.card{{ui.text('x')}} end,{fields}}}"
     ))
+}
+
+fn request(command: &Command) -> &Request {
+    match command {
+        Command::Request(request) => request,
+        Command::Message(message) => panic!("{message:?}"),
+    }
+}
+
+/// The rows after these messages, as a card shows them.
+fn rows(widget: &Source, sample: &Value) -> Vec<(String, Option<String>)> {
+    let plan = widget.plan(&Value::Null, sample).unwrap();
+    assert_eq!(plan.refused, None);
+    let context = json!({"live":plan.state});
+    let (_, rows) = widget
+        .run_with(&Value::Null, &Value::Null, &context)
+        .unwrap();
+    rows.into_iter()
+        .map(|row| match row {
+            Line::Item(item) => (item.label, item.action),
+            Line::Text(text) => (text, None),
+            other => panic!("{other:?}"),
+        })
+        .collect()
 }
 
 const LAN: &str = "sdk=2,connection={server='lan',token='bearer'}";
@@ -260,11 +284,8 @@ fn follow_ups_actions_and_the_visible_month_come_from_context() {
     ));
     let names = |context: Value| {
         let plan = widget.plan(&Value::Null, &context).unwrap();
-        assert!(
-            plan.actions["toggle"]
-                .identity()
-                .starts_with(r#"["POST","/toggle""#)
-        );
+        let toggle = request(&plan.actions["toggle"]).identity();
+        assert!(toggle.starts_with(r#"["POST","/toggle""#));
         plan.requests.into_keys().collect::<Vec<_>>()
     };
     assert_eq!(names(json!({})), ["list"]);
@@ -281,47 +302,271 @@ fn follow_ups_actions_and_the_visible_month_come_from_context() {
 }
 
 #[test]
-fn light_rows_toggle_only_known_entities() {
+fn home_assistant_lights_follow_what_changes() {
     let mut widget = source(include_str!(
         "../../skills/luma-widget/examples/home-assistant-lights.lua"
     ));
-    let mut context: Value = serde_json::from_str(include_str!(
+    let mut sample: Value = serde_json::from_str(include_str!(
         "../../skills/luma-widget/examples/home-assistant-lights.json"
     ))
     .unwrap();
-    context["feeds"]["second"]["state"] = json!("unavailable");
-    let plan = widget.plan(&Value::Null, &context).unwrap();
-    assert_eq!(plan.requests.len(), 2);
+    let plan = widget.plan(&Value::Null, &sample).unwrap();
+    assert!(plan.requests.is_empty() && plan.live.is_some());
     assert_eq!(
-        plan.actions["first"].identity(),
+        request(&plan.actions["first"]).identity(),
         r#"["POST","/api/services/homeassistant/toggle",{},{"entity_id":"light.living_room"},false]"#
     );
-    let (_, rows) = widget
-        .run_with(&Value::Null, &Value::Null, &context)
-        .unwrap();
-    let actions: Vec<_> = rows
-        .iter()
-        .map(|row| match row {
-            Line::Item(item) => (item.label.as_str(), item.action.as_deref()),
-            _ => panic!(),
-        })
-        .collect();
+    let row = |text: &str, action: Option<&str>| (text.to_owned(), action.map(str::to_owned));
+    let shown = [
+        row("Living room · on", Some("first")),
+        row("Kitchen · off", Some("second")),
+    ];
+    assert_eq!(rows(&widget, &sample), shown);
+    // Messages that arrive one by one lead to the same card.
+    let mut live = Value::Null;
+    for message in sample["messages"].as_array().unwrap() {
+        let context = json!({"live":live,"messages":[message]});
+        live = widget.plan(&Value::Null, &context).unwrap().state;
+    }
+    assert_eq!(live, plan.state);
+    let messages = sample["messages"].as_array_mut().unwrap();
+    messages.push(json!({"type":"event","event":{
+        "c":{"light.living_room":{"+":{"s":"unavailable"}},"light.unknown":{"+":{"s":"on"}}},
+        "r":["light.kitchen"]}}));
     assert_eq!(
-        actions,
-        [("Living room · on", Some("first")), ("Kitchen · ?", None)]
+        rows(&widget, &sample),
+        [row("Living room · ?", None), row("light.kitchen · ?", None)]
     );
+    let refusal = json!({"messages":[{"type":"result","success":false,
+        "error":{"code":"unauthorized","message":"Not\n allowed"}}]});
+    let refused = widget.plan(&Value::Null, &refusal).unwrap().refused;
+    assert_eq!(refused.as_deref(), Some("Not allowed"));
     widget.settings = json!({"first":"","second":""}).to_string();
+    let empty = widget.plan(&Value::Null, &json!({})).unwrap();
+    assert!(empty.live.is_none() && empty.actions.is_empty());
+    assert_eq!(rows(&widget, &json!({}))[1], row("No entities", None));
+}
+
+#[test]
+fn a_picture_follows_the_lights_it_shows() {
+    let widget = source(include_str!(
+        "../../skills/luma-widget/examples/home-assistant-plan.lua"
+    ));
+    let mut sample: Value = serde_json::from_str(include_str!(
+        "../../skills/luma-widget/examples/home-assistant-plan.json"
+    ))
+    .unwrap();
+    let picture = |sample: &Value| {
+        let plan = widget.plan(&Value::Null, sample).unwrap();
+        let context = json!({"live":plan.state});
+        let (_, rows) = widget
+            .run_with(&Value::Null, &Value::Null, &context)
+            .unwrap();
+        assert!(matches!(
+            rows.as_slice(),
+            [Line::Side { .. }, Line::Item(_), Line::Item(_)]
+        ));
+        plan.requests.get("plan").map(|request| {
+            assert!(request.image);
+            request.identity()
+        })
+    };
     assert!(
-        widget
-            .plan(&Value::Null, &json!({}))
+        picture(&sample)
             .unwrap()
-            .requests
-            .is_empty()
+            .contains("/local/luma/plan-10.png")
     );
+    let change =
+        |state: &str| json!({"type":"event","event":{"c":{"light.kitchen":{"+":{"s":state}}}}});
+    let messages = sample["messages"].as_array_mut().unwrap();
+    messages.push(change("on"));
     assert!(
-        widget
-            .run_with(&Value::Null, &Value::Null, &json!({}))
-            .is_ok()
+        picture(&sample)
+            .unwrap()
+            .contains("/local/luma/plan-11.png")
+    );
+    // No picture is better than a wrong one.
+    let messages = sample["messages"].as_array_mut().unwrap();
+    messages.push(change("unavailable"));
+    assert_eq!(picture(&sample), None);
+    assert_eq!(picture(&json!({})), None);
+}
+
+#[test]
+fn zigbee_lights_ask_for_their_state_and_toggle_over_mqtt() {
+    let mut widget = source(include_str!(
+        "../../skills/luma-widget/examples/zigbee2mqtt-lights.lua"
+    ));
+    let connection = widget.inspect().unwrap().connection.unwrap();
+    assert!(connection.mqtt() && connection.lan());
+    let sample: Value = serde_json::from_str(include_str!(
+        "../../skills/luma-widget/examples/zigbee2mqtt-lights.json"
+    ))
+    .unwrap();
+    let plan = widget.plan(&Value::Null, &sample).unwrap();
+    let live = format!("{:?}", plan.live.unwrap());
+    assert!(live.contains("zigbee2mqtt/living_room/get") && !live.contains("third"));
+    assert!(format!("{:?}", plan.actions["second"]).contains("zigbee2mqtt/kitchen/set"));
+    let row = |text: &str, action: Option<&str>| (text.to_owned(), action.map(str::to_owned));
+    assert_eq!(
+        rows(&widget, &sample),
+        [
+            row("living_room · on", Some("first")),
+            row("kitchen · off", Some("second"))
+        ]
+    );
+    assert_eq!(rows(&widget, &json!({}))[0], row("living_room · ?", None));
+    // A device name cannot widen what the widget follows.
+    widget.settings = json!({"first":"#"}).to_string();
+    assert!(widget.plan(&Value::Null, &json!({})).is_err());
+    widget.settings = json!({"first":"","second":""}).to_string();
+    assert_eq!(rows(&widget, &json!({}))[1], row("No devices", None));
+}
+
+#[test]
+fn live_state_is_bounded_and_keeps_json_values() {
+    const LIVE: &str = "sdk=3,connection={server='lan',token='bearer'},live={path='/ws'}";
+    let state = |fields: &str, messages: Value| {
+        script(&format!("{LIVE},{fields}"))
+            .plan(&Value::Null, &json!({"messages":messages}))
+            .map(|plan| plan.state)
+    };
+    // Without `update`, the latest message counts. Text alone has no fields to read.
+    let latest = state("", json!([{"a":1}, {"b":null,"c":[1,"x",true]}, "text"])).unwrap();
+    assert_eq!(latest, json!({"b":null,"c":[1,"x",true]}));
+    let count = "update=function(ctx) ctx.live.n = (ctx.live.n or 0) + 1 return ctx.live end";
+    assert_eq!(state(count, json!([1, 2, 3])).unwrap(), json!({"n":3}));
+    assert_eq!(
+        state("update=function() return nil end", json!([1])).unwrap(),
+        json!({})
+    );
+    for wrong in [
+        "update=function(ctx) while true do end end",
+        "update=function(ctx) ctx.live.me = ctx.live return ctx.live end",
+        "update=function(ctx) return {f=function() end} end",
+        "update=function(ctx) return {'x', t='y'} end",
+    ] {
+        assert!(state(wrong, json!([1])).is_err(), "{wrong}");
+    }
+    let long = "x".repeat(40_000);
+    let both = "update=function(ctx, m) table.insert(ctx.live, m) return ctx.live end";
+    assert!(state(both, json!([long])).is_ok());
+    assert!(state(both, json!([long, long])).is_err());
+}
+
+#[test]
+fn live_connections_say_what_is_wrong_with_them() {
+    const MQTT: &str = "sdk=3,connection={server='lan',protocol='mqtt'}";
+    const SOCKET: &str = "sdk=3,connection={server='lan',token='bearer'}";
+    for (connection, good) in [
+        (
+            MQTT,
+            "live={topics={a='x/+/y'},send={{topic='x/get',message='1'}}}",
+        ),
+        (
+            MQTT,
+            "live={topics={a='x'}},actions={b={topic='x/set',message=true}}",
+        ),
+        (
+            SOCKET,
+            "live={path='/ws',query={v=1}},requests={a={path='/a'}}",
+        ),
+        (SOCKET, "live=function() end"),
+    ] {
+        script(&format!("{connection},{good}")).inspect().unwrap();
+    }
+    for (connection, wrong, expected) in [
+        (
+            "sdk=2,connection={server='lan',protocol='mqtt'}",
+            "live={topics={a='x'}}",
+            "sdk = 3",
+        ),
+        (LAN, "live={path='/ws'}", "sdk = 3"),
+        ("sdk=3", "live={path='/ws'}", "need a connection"),
+        ("sdk=3", "update=function() end", "need a connection"),
+        (
+            "sdk=3,connection={server='https://example.org',protocol='mqtt'}",
+            "live={}",
+            "MQTT broker",
+        ),
+        (
+            "sdk=3,connection={server='lan',protocol='amqp'}",
+            "live={}",
+            "MQTT broker",
+        ),
+        (
+            "sdk=3,connection={server='lan',protocol='mqtt',token='bearer'}",
+            "live={}",
+            "Expected only",
+        ),
+        (MQTT, "actions={}", "needs live topics"),
+        (SOCKET, "actions={}", "needs requests or live"),
+        (MQTT, "live={topics={}}", "at least one topic"),
+        (MQTT, "live={topics={a='x/#/y'}}", "Invalid MQTT topic"),
+        (MQTT, "live={topics={a='x'}},requests={}", "not requests"),
+        (
+            MQTT,
+            "live={topics={a='x'},send={{topic='x/#',message=1}}}",
+            "without wildcards",
+        ),
+        (
+            MQTT,
+            "live={topics={a='x'},send={{topic='x',message='{token}'}}}",
+            "Unknown placeholder",
+        ),
+        (
+            MQTT,
+            "live={topics={a='x'}},actions={a={path='/x'}}",
+            "Expected only",
+        ),
+        (SOCKET, "live={path='ws'}", "path must start"),
+        (SOCKET, "live={path='/ws',topics={a='x'}}", "Expected only"),
+        (
+            SOCKET,
+            "live={path='/ws',send={{topic='x',message=1}}}",
+            "Only an MQTT",
+        ),
+        // Only what follows the connection may carry the token.
+        (
+            SOCKET,
+            "live={path='/ws'},actions={a={message={t='{token}'}}}",
+            "Unknown placeholder",
+        ),
+        (
+            SOCKET,
+            "live={path='/ws',query={t='{token}'}}",
+            "Unknown placeholder",
+        ),
+    ] {
+        let error = script(&format!("{connection},{wrong}"))
+            .inspect()
+            .unwrap_err();
+        assert!(error.contains(expected), "{wrong}\n{error}");
+    }
+}
+
+#[test]
+fn brokers_are_private_addresses_with_a_default_port() {
+    let widget = script("sdk=3,connection={server='lan',protocol='mqtt'},live={topics={a='x'}}");
+    let broker = widget.inspect().unwrap().connection.unwrap();
+    for (typed, saved) in [
+        ("192.168.1.10", Some("mqtt://192.168.1.10:1883")),
+        (" mqtt://10.0.0.2:1884 ", Some("mqtt://10.0.0.2:1884")),
+        ("8.8.8.8", None),
+        ("127.0.0.1", None),
+        ("192.168.1.10:0", None),
+        ("192.168.1.10/x", None),
+        ("http://192.168.1.10", None),
+        ("broker.local", None),
+        ("", None),
+    ] {
+        assert_eq!(broker.address(typed).as_deref(), saved, "{typed}");
+    }
+    assert!(broker.accepts("mqtt://192.168.1.10:1883"));
+    assert!(!broker.accepts("http://192.168.1.10:1883") && !broker.accepts("192.168.1.10"));
+    assert_eq!(
+        serde_json::to_value(&broker).unwrap(),
+        json!({"server":"lan","protocol":"mqtt"})
     );
 }
 

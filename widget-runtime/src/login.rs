@@ -134,8 +134,13 @@ impl Login {
         let mut keep = BTreeMap::new();
         if let Some(names) = table.raw_get::<Option<Table>>("keep")? {
             names.for_each::<String, String>(|name, _| {
-                if !valid_key(&name) || name == "account" || keep.len() == 4 {
-                    return Err(invalid("keep names up to 4 values, but not account"));
+                if !valid_key(&name)
+                    || matches!(name.as_str(), "account" | "token")
+                    || keep.len() == 4
+                {
+                    return Err(invalid(
+                        "keep names up to 4 values, but not account or token",
+                    ));
                 }
                 keep.insert(name.clone(), reply_path(&names, &name)?);
                 Ok(())

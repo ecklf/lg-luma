@@ -91,6 +91,7 @@ fn a_request_never_leaves_the_approved_server() {
         connection: &lan,
         server,
         token,
+        username: None,
         values: &none,
     };
     for (server, token) in [

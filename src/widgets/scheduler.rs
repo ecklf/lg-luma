@@ -1,5 +1,6 @@
 //! One outstanding operation per installation. Only workers fetch, decode,
 //! run Lua or read/write widget state. Deadlines use monotonic time.
+mod live;
 mod replies;
 #[cfg(test)]
 mod tests;
@@ -9,7 +10,7 @@ use super::{
     requests::{Batch, Response, connected},
 };
 use crate::connections::{Record, Status};
-use luma_widget_runtime::{Access, Failure, Feed, Provider, Request};
+use luma_widget_runtime::{Access, Command, Failure, Feed, Provider};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -24,6 +25,7 @@ enum Slot {
     Primary,
     Named(String),
     Image(String),
+    Live,
 }
 
 struct Reading {
@@ -45,8 +47,9 @@ pub(super) struct FeedCache {
     // Why there is nothing at all to show.
     failure: Option<Failure>,
     replies: replies::Replies,
+    live: live::Stream,
     // What the rows on screen may trigger at the connected server.
-    actions: BTreeMap<String, Request>,
+    actions: BTreeMap<String, Command>,
 }
 
 impl FeedCache {
@@ -69,6 +72,7 @@ impl FeedCache {
                 Slot::Primary => status["data"] = info,
                 Slot::Named(name) => status["feeds"][name] = info,
                 Slot::Image(name) => status["images"][name] = info,
+                Slot::Live => status["live"] = info,
             }
         }
         status
@@ -231,7 +235,13 @@ impl Work {
             };
             self.exchange(cache, &record.access(connection))?;
             if cache.denied {
-                return Some(self.input.notice(manifest, "connectionDenied", None));
+                // MQTT has a login instead of a token.
+                let key = if connection.mqtt() {
+                    "connectionRejected"
+                } else {
+                    "connectionDenied"
+                };
+                return Some(self.input.notice(manifest, key, None));
             }
             if let Some(failure) = &cache.failure {
                 let (key, reason) = match failure {
@@ -239,6 +249,9 @@ impl Work {
                     _ => ("connectionUnavailable", None),
                 };
                 return Some(self.input.notice(manifest, key, reason));
+            }
+            if cache.live.connecting() && !cache.has_replies() {
+                return Some(self.input.notice(manifest, "connectionChecking", None));
             }
         } else {
             cache.refresh(requests, manifest.refresh, self.at, now, |feed, image| {
@@ -280,6 +293,7 @@ impl Work {
         Live {
             feeds: cache.feeds(),
             saved: cache.saved.as_ref().unwrap_or(&Value::Null),
+            live: &cache.live.state,
             history: self.history,
             ..Default::default()
         }
@@ -287,14 +301,21 @@ impl Work {
 
     // A reply can name what to fetch next, such as the poster of an item in a list.
     fn exchange(&self, cache: &mut FeedCache, access: &Access) -> Option<()> {
+        let mut messages = cache.live.take(self.at);
+        let now = self.now.unix_timestamp();
         for _ in 0..3 {
-            let plan = self
-                .input
-                .plan(&self.script.source, self.now, &self.live(cache))
-                .ok()?;
+            let live = Live {
+                messages: &messages,
+                ..self.live(cache)
+            };
+            let mut plan = self.input.plan(&self.script.source, self.now, &live).ok()?;
+            let received = !messages.is_empty();
+            messages.clear();
+            cache.live.apply(&mut plan, received, self.at, now);
+            let online = self.batch.is_some().then_some(access);
+            cache.live.follow(plan.live.as_ref(), online, self.at);
             cache.actions = plan.actions;
             let interval = self.script.manifest.refresh;
-            let now = self.now.unix_timestamp();
             let fresh =
                 cache.refresh_connected(&plan.requests, interval, self.at, now, |request| {
                     if self.batch.is_none() {
@@ -362,7 +383,8 @@ impl Job {
                 }
             }
             Outcome::Render(cache, rows) => {
-                card.pending = false;
+                // A row activated meanwhile is still waiting for its turn.
+                card.pending = card.request.is_some();
                 card.refreshing = false;
                 card.revision.clone_from(&self.revision);
                 card.expires = Some(cache.next(self.next));
@@ -515,12 +537,16 @@ impl Scheduler {
                 {
                     let record = state.connections.ready(id);
                     let connection = manifest.connection.clone();
+                    let sender = job.cache.live.sender();
                     job.spawn(self.workers.clone(), move || {
                         Outcome::Action(match request {
                             Invocation::Owner(action) => action.invoke(),
-                            Invocation::Connected(request) => record
+                            Invocation::Connected(Command::Request(request)) => record
                                 .zip(connection)
                                 .is_some_and(|(r, c)| r.access(&c).act(&request)),
+                            Invocation::Connected(Command::Message(message)) => {
+                                sender.is_some_and(|sender| sender.send(&message))
+                            }
                         })
                     });
                 } else {
@@ -529,10 +555,14 @@ impl Scheduler {
                 dirty = true;
                 continue;
             }
+            if !visible {
+                job.cache.live.pause();
+            }
             if !visible || !available {
                 continue;
             }
-            let due = browsed || at >= job.cache.next(job.next);
+            let refresh = browsed || at >= job.cache.next(job.next);
+            let due = refresh || job.cache.live.due(at);
             let current_inventory = inventory(state, widget);
             let inventory_changed =
                 current_inventory.is_some() && job.inventory.as_ref() != current_inventory.as_ref();
@@ -593,7 +623,8 @@ impl Scheduler {
                 card.revision.clone_from(&widget.revision);
                 dirty = true;
             }
-            card.refreshing = true;
+            // New messages only redraw the card, which must not swallow a press.
+            card.refreshing = refresh || inventory_changed || card.rows.is_empty();
             dirty |= !source.actions.is_empty() || !card.actions.is_empty();
             let mut cache = std::mem::take(&mut job.cache);
             job.spawn(self.workers.clone(), move || {

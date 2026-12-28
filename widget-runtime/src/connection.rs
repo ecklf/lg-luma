@@ -1,7 +1,7 @@
 //! One server and the requests a script makes to it. The owner approves the server and
 //! signs in on the TV. Lua never sees a token or typed secret, or picks another host.
 use super::{
-    Method, Scheme,
+    Live, Message, Method, Scheme,
     feed::{self, CheckedResolver, Failure},
     invalid, label,
     login::{Login, at, same},
@@ -10,11 +10,11 @@ use super::{
 use mlua::{Result, Table, Value as LuaValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, fmt::Write, ops::RangeInclusive};
+use std::{collections::BTreeMap, fmt::Write, net::SocketAddrV4, ops::RangeInclusive};
 use ureq::http::Uri;
 
 /// The newest manifest this runtime understands. Raise it with each field scripts rely on.
-pub const SDK: u32 = 2;
+pub const SDK: u32 = 3;
 const JSON: usize = 8;
 const IMAGES: usize = 6;
 const ACTIONS: usize = 12;
@@ -34,9 +34,19 @@ pub enum Server {
     Fixed(String),
 }
 
+/// How to talk to the server, if not over HTTP and WebSockets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Protocol {
+    Mqtt,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Connection {
     pub server: Server,
+    /// An MQTT broker needs a username and password each time, so the TV keeps both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    protocol: Option<Protocol>,
     /// An `X-` header carrying the bare token instead of `Authorization`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<String>,
@@ -84,11 +94,13 @@ pub fn origin(text: &str, lan: bool) -> Option<String> {
 }
 
 // Bounded in depth and size, so a script cannot exhaust the host's stack or memory.
-fn json(value: LuaValue, depth: usize, left: &mut usize) -> Result<Value> {
+pub(super) fn json(value: LuaValue, depth: usize, left: &mut usize) -> Result<Value> {
     *left = left
         .checked_sub(1)
-        .ok_or_else(|| invalid("Request values allow at most 256 entries"))?;
+        .ok_or_else(|| invalid("Too many values for a request, message or ctx.live"))?;
     Ok(match value {
+        // JSON's null stays what it is on the way through a script.
+        LuaValue::LightUserData(null) if null.0.is_null() => Value::Null,
         LuaValue::Boolean(b) => b.into(),
         LuaValue::Integer(i) => i.into(),
         LuaValue::Number(n) if n.is_finite() => n.into(),
@@ -99,7 +111,7 @@ fn json(value: LuaValue, depth: usize, left: &mut usize) -> Result<Value> {
                 let mut map = serde_json::Map::new();
                 table.for_each::<LuaValue, LuaValue>(|key, value| {
                     let LuaValue::String(key) = key else {
-                        return Err(invalid("Request tables are lists or have text keys"));
+                        return Err(invalid("Tables are lists or have text keys"));
                     };
                     map.insert(key.to_str()?.to_owned(), json(value, depth - 1, left)?);
                     Ok(())
@@ -114,17 +126,17 @@ fn json(value: LuaValue, depth: usize, left: &mut usize) -> Result<Value> {
         }
         _ => {
             return Err(invalid(
-                "Request values are text, numbers, booleans or shallow tables",
+                "Values are text, numbers, booleans or shallow tables",
             ));
         }
     })
 }
 
-fn scalar(value: LuaValue) -> Result<Value> {
+pub(super) fn scalar(value: LuaValue) -> Result<Value> {
     json(value, 0, &mut 1)
 }
 
-fn path(text: &str) -> bool {
+pub(super) fn path(text: &str) -> bool {
     text.len() <= 128 && text.split('.').all(|part| !part.is_empty()) && !text.contains(' ')
 }
 
@@ -136,6 +148,19 @@ pub(super) fn reply_path(table: &Table, key: &str) -> Result<String> {
     Ok(text)
 }
 
+/// A reason from outside, as one short line of plain text for the card.
+pub(super) fn one_line(text: &str) -> Option<String> {
+    let text: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+        .take(80)
+        .collect();
+    (!text.is_empty()).then_some(text)
+}
+
 impl Connection {
     pub(super) fn parse(widget: &Table) -> Result<Option<Self>> {
         let sdk = widget.raw_get::<Option<u32>>("sdk")?.unwrap_or(1);
@@ -145,7 +170,7 @@ impl Connection {
             )));
         }
         let Some(table) = widget.raw_get::<Option<Table>>("connection")? else {
-            for key in ["requests", "actions"] {
+            for key in ["requests", "actions", "live", "update"] {
                 if !widget.raw_get::<LuaValue>(key)?.is_nil() {
                     return Err(invalid(&format!("{key} need a connection")));
                 }
@@ -153,8 +178,16 @@ impl Connection {
             return Ok(None);
         };
         // Older versions ignore unknown fields, so make every such script say what it needs.
+        let protocol = table.raw_get::<Option<String>>("protocol")?;
+        let live = !widget.raw_get::<LuaValue>("live")?.is_nil();
         if sdk < 2 {
             return Err(invalid("A connection needs sdk = 2"));
+        }
+        if sdk < 3 && (live || protocol.is_some()) {
+            return Err(invalid("live and MQTT need sdk = 3"));
+        }
+        if let Some(protocol) = protocol {
+            return Self::broker(&table, &protocol).map(Some);
         }
         only(
             &table,
@@ -214,6 +247,7 @@ impl Connection {
         }
         let connection = Self {
             server,
+            protocol: None,
             header,
             scheme,
             login: table
@@ -235,6 +269,29 @@ impl Connection {
         Ok(Some(connection))
     }
 
+    fn broker(table: &Table, protocol: &str) -> Result<Self> {
+        only(table, &["server", "protocol"])?;
+        if protocol != "mqtt" || table.raw_get::<String>("server")? != "lan" {
+            return Err(invalid(
+                "Use {server = \"lan\", protocol = \"mqtt\"} for an MQTT broker",
+            ));
+        }
+        Ok(Self {
+            server: Server::Lan,
+            protocol: Some(Protocol::Mqtt),
+            header: None,
+            scheme: None,
+            login: None,
+            accept: BTreeMap::new(),
+            expired: BTreeMap::new(),
+            message: None,
+        })
+    }
+
+    pub fn mqtt(&self) -> bool {
+        self.protocol == Some(Protocol::Mqtt)
+    }
+
     pub fn lan(&self) -> bool {
         self.server == Server::Lan
     }
@@ -247,20 +304,37 @@ impl Connection {
         }
     }
 
+    /// The server as it is saved, from what the owner typed if the script leaves it to them.
+    pub fn address(&self, typed: &str) -> Option<String> {
+        match &self.server {
+            Server::Fixed(server) => Some(server.clone()),
+            Server::Lan if self.mqtt() => {
+                let typed = typed.trim().trim_start_matches("mqtt://");
+                let broker = typed
+                    .parse::<SocketAddrV4>()
+                    .or_else(|_| typed.parse().map(|ip| SocketAddrV4::new(ip, 1883)))
+                    .ok()?;
+                (broker.ip().is_private() && broker.port() != 0).then(|| format!("mqtt://{broker}"))
+            }
+            Server::Lan => origin(typed, true),
+        }
+    }
+
     /// Whether a server approved earlier is still the one this script asks for.
     pub fn accepts(&self, server: &str) -> bool {
-        match &self.server {
-            Server::Lan => origin(server, true).as_deref() == Some(server),
-            Server::Fixed(fixed) => fixed == server,
-        }
+        self.address(server).as_deref() == Some(server)
+    }
+
+    /// Whether this reply or message says that the session is over.
+    pub(super) fn over(&self, reply: &Value) -> bool {
+        self.expired.iter().any(|(path, values)| {
+            at(reply, path).is_some_and(|found| values.iter().any(|value| same(found, value)))
+        })
     }
 
     /// Apply the script's rules for failures inside a successful reply.
     pub(super) fn check(&self, reply: &Value) -> std::result::Result<(), Failure> {
-        let expired = self.expired.iter().any(|(path, values)| {
-            at(reply, path).is_some_and(|found| values.iter().any(|value| same(found, value)))
-        });
-        if expired {
+        if self.over(reply) {
             return Err(Failure::Denied);
         }
         let accepted = self
@@ -277,18 +351,9 @@ impl Connection {
         }
     }
 
-    /// The service's own words, as one short line of plain text.
+    /// The service's own words.
     pub(super) fn explanation(&self, reply: &Value) -> Option<String> {
-        let text: String = at(reply, self.message.as_ref()?)?
-            .as_str()?
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
-            .take(80)
-            .collect();
-        (!text.is_empty()).then_some(text)
+        one_line(at(reply, self.message.as_ref()?)?.as_str()?)
     }
 
     // Values a data request may name. Typed sign-in details are never among them.
@@ -323,7 +388,7 @@ fn placeholder(value: &Value) -> Option<(&str, bool)> {
     valid_key(name).then_some((name, hash))
 }
 
-fn names(value: &Value, known: &[&str], hashes: bool) -> bool {
+pub(super) fn names(value: &Value, known: &[&str], hashes: bool) -> bool {
     if let Some((name, hash)) = placeholder(value) {
         return known.contains(&name) && (hashes || !hash);
     }
@@ -335,7 +400,7 @@ fn names(value: &Value, known: &[&str], hashes: bool) -> bool {
 }
 
 // An absent value removes its field, e.g. an optional user ID the service did not return.
-fn fill(value: &Value, values: &Values) -> Option<Value> {
+pub(super) fn fill(value: &Value, values: &Values) -> Option<Value> {
     if let Some((name, hash)) = placeholder(value) {
         let found = values.get(name).filter(|v| !v.is_null())?;
         return Some(if hash {
@@ -441,7 +506,7 @@ impl Request {
         serde_json::json!([self.method, self.path, self.query, self.body, self.image]).to_string()
     }
 
-    fn url(&self, server: &str, lan: bool, values: &Values) -> Option<String> {
+    pub(super) fn url(&self, server: &str, lan: bool, values: &Values) -> Option<String> {
         // Without the leading slash, a path could extend the host name.
         if !self.path.starts_with('/') || origin(server, lan).as_deref() != Some(server) {
             return None;
@@ -489,14 +554,28 @@ impl Request {
     }
 }
 
-/// What a connected script wants now: named requests, and actions its rows may trigger.
+/// What a row may trigger once the viewer presses OK on it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    Request(Request),
+    /// Sent over the open connection.
+    Message(Message),
+}
+
+/// What a connected script wants now: named requests, a live connection, and actions its
+/// rows may trigger.
 #[derive(Default)]
 pub struct Plan {
     pub requests: BTreeMap<String, Request>,
-    pub actions: BTreeMap<String, Request>,
+    pub actions: BTreeMap<String, Command>,
+    pub live: Option<Live>,
+    /// `ctx.live` with the new messages applied.
+    pub state: Value,
+    /// Why the script gave up on the connection, such as an unknown device.
+    pub refused: Option<String>,
 }
 
-fn named(name: &str) -> Result<()> {
+pub(super) fn named(name: &str) -> Result<()> {
     if valid_key(name) {
         Ok(())
     } else {
@@ -511,8 +590,13 @@ impl Plan {
         connection: &Connection,
         requests: Option<Table>,
         actions: Option<Table>,
+        live: Option<Table>,
     ) -> Result<Self> {
         let known = connection.known();
+        let mqtt = connection.mqtt();
+        if mqtt && requests.is_some() {
+            return Err(invalid("An MQTT connection has live topics, not requests"));
+        }
         let mut plan = Self::default();
         let mut images = 0;
         if let Some(table) = requests {
@@ -539,8 +623,13 @@ impl Plan {
         if let Some(table) = actions {
             table.for_each::<String, Table>(|name, entry| {
                 named(&name)?;
-                only(&entry, &["path", "method", "query", "body"])?;
-                let action = Request::parse(&entry, Method::Post, &known, false)?;
+                let action = if mqtt || !entry.raw_get::<LuaValue>("message")?.is_nil() {
+                    only(&entry, &["topic", "message"])?;
+                    Command::Message(Message::parse(&entry, mqtt, &known)?)
+                } else {
+                    only(&entry, &["path", "method", "query", "body"])?;
+                    Command::Request(Request::parse(&entry, Method::Post, &known, false)?)
+                };
                 plan.actions.insert(name, action);
                 if plan.actions.len() > ACTIONS {
                     return Err(invalid("Declare at most 12 actions"));
@@ -548,6 +637,9 @@ impl Plan {
                 Ok(())
             })?;
         }
+        plan.live = live
+            .map(|table| Live::parse(connection, &table, &known))
+            .transpose()?;
         Ok(plan)
     }
 }
@@ -557,6 +649,8 @@ pub struct Access<'a> {
     pub connection: &'a Connection,
     pub server: &'a str,
     pub token: &'a str,
+    /// Only for MQTT, whose password is the token.
+    pub username: Option<&'a str>,
     pub values: &'a Values,
 }
 

@@ -142,6 +142,11 @@ impl FeedCache {
                 None => {}
             }
         }
+        if let Some(reading) = self.live.reading(at) {
+            granted |= self.live.ready();
+            refused |= self.live.failure == Some(Failure::Denied);
+            self.readings.insert(Slot::Live, reading);
+        }
         // Without a single reading, the card says why instead of looking empty.
         self.failure = self
             .replies
@@ -149,13 +154,22 @@ impl FeedCache {
             .iter()
             .filter(|(name, _)| !requests[*name].image)
             .find_map(|(_, id)| self.replies.entries[id].failure.clone())
-            .filter(|_| named.as_object().is_some_and(|feeds| feeds.is_empty()));
+            .or_else(|| self.live.failure.clone());
         self.named = named;
+        if self.has_replies() || self.live.received() {
+            self.failure = None;
+        }
         // A request that worked before and is now refused means the token is gone. One the
         // token never covered must not hide what the others can still fetch.
         let nothing = self.readings.values().all(|r| r.stale);
         self.denied = !granted && (revoked || (nothing && (refused || self.denied)));
         fresh
+    }
+
+    pub(super) fn has_replies(&self) -> bool {
+        self.named
+            .as_object()
+            .is_some_and(|feeds| !feeds.is_empty())
     }
 
     pub(super) fn feeds(&self) -> &Value {

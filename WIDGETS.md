@@ -367,8 +367,12 @@ A script can name one server and its requests. You type a token or sign in on th
 there is no file to create and nothing secret in the script. Start with one of these:
 
 - [home-assistant.lua](skills/luma-widget/examples/home-assistant.lua): one sensor.
-- [home-assistant-lights.lua](skills/luma-widget/examples/home-assistant-lights.lua): toggle
-  up to three lights or switches.
+- [home-assistant-lights.lua](skills/luma-widget/examples/home-assistant-lights.lua): follow
+  and toggle up to three lights or switches.
+- [home-assistant-plan.lua](skills/luma-widget/examples/home-assistant-plan.lua): your own
+  picture of two rooms for each combination of their lights, beside a button for each.
+- [zigbee2mqtt-lights.lua](skills/luma-widget/examples/zigbee2mqtt-lights.lua): lights on an
+  MQTT broker, without Home Assistant.
 - [plex.lua](skills/luma-widget/examples/plex.lua): posters of what to continue watching.
 - [sonarr.lua](skills/luma-widget/examples/sonarr.lua): upcoming downloads.
 
@@ -393,6 +397,16 @@ and paired devices never receive it. If the script changes, requests stop until 
 choose **Allow changed script** on the TV. A script that asks for another server or
 header needs a new token. **Disconnect** erases the token and the widget's saved state,
 and deleting the widget erases both too.
+
+Some widgets keep a connection open and change as soon as something happens. Luma opens it
+while Home is on screen and closes it when you leave. If it drops, the card keeps the last
+state, marks it as such and tries again after 5 seconds, then less often, up to every
+5 minutes.
+
+An MQTT broker asks for a username and password every time, so the TV saves both in the
+same kind of file as a token. They are sent only to that broker, without encryption. Create a
+separate login for the TV and limit it to the topics it needs. Leave both fields empty for a
+broker without a login. Luma does not support encrypted MQTT.
 
 A sign-in sends your details once and forgets them when you leave the screen. The TV
 saves the session it gets back, its expiry and identifiers the script needs, such as the
