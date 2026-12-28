@@ -186,6 +186,9 @@ SOLARMAN → Disconnect SOLARMAN** to erase the local session and cache. Removin
 widget from the grid just disables it. Sign in again after token expiry or to
 choose a different plant after disconnecting.
 
+The `solarman` provider is experimental. Your own scripts that set
+`provider = "solarman"` may need changes in a later release.
+
 #### Chart controls and paired editor
 
 Alternatively, on a paired device choose **Widgets → Lua widgets → Add widget →
