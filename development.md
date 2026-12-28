@@ -1696,7 +1696,8 @@ an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/for
 have separate workers and generation IDs, avoiding stale responses overwriting current state.
 Fresh Celsius readings are reused for 15 minutes. If a refresh fails, the weather widget shows a
 crossed-out Wi-Fi icon beside the saved reading and retries after five minutes. Saved readings
-expire after six hours. Without a reading, retries happen
+expire after six hours. Without a reading, or when a forecast widget has a saved reading but no
+details yet, retries happen
 after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or
 a location change resets this bounded startup backoff. Unit changes convert unrounded cached Celsius immediately.
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.

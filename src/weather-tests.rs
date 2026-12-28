@@ -221,6 +221,48 @@ fn cold_boot_retries_without_leaving_home_and_recovers_when_network_is_ready() {
 }
 
 #[test]
+fn a_saved_temperature_without_forecast_details_uses_the_startup_retries() {
+    let mut preferences = preferences();
+    preferences.show_weather_forecast = true;
+    let mut weather = Weather {
+        cache: Some(cache(1000)),
+        ..Weather::default()
+    };
+    let mut now = 1100;
+    for delay in [10, 20] {
+        let Some(Command::Extended { id, location }) = weather.sync(&preferences, true, now).0
+        else {
+            panic!("Expected a forecast request at {now}");
+        };
+        weather.accept_response(id, &location.key(), Err("network not ready".into()), now);
+        assert!(weather.reading(&place()).is_some());
+        assert!(weather.details.is_none());
+        assert!(
+            weather
+                .sync(&preferences, true, now + delay - 1)
+                .0
+                .is_none()
+        );
+        now += delay;
+    }
+    let Some(Command::Extended { id, location }) = weather.sync(&preferences, true, now).0 else {
+        panic!("Expected a forecast request at {now}");
+    };
+    let forecast = || Ok((reading(), json!({"daily":[]})));
+    weather.accept_response(id, &location.key(), forecast(), now);
+    assert!(weather.details.is_some());
+
+    // Once the details are on screen, a failed refresh keeps the slower retry.
+    now += REFRESH_SECONDS;
+    let Some(Command::Extended { id, location }) = weather.sync(&preferences, true, now).0 else {
+        panic!("Expected a refresh at {now}");
+    };
+    weather.accept_response(id, &location.key(), Err("offline".into()), now);
+    assert!(weather.details.is_some());
+    assert_eq!(weather.next_fetch, now + RETRY_SECONDS);
+}
+
+#[test]
 fn initial_retry_backoff_is_bounded_and_resets_for_a_new_location() {
     let mut preferences = preferences();
     let mut weather = Weather::default();
