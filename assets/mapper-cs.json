@@ -135,6 +135,8 @@
   "Toggle Bluetooth audio device": "Přepnout zvukové zařízení Bluetooth",
   "Connect or disconnect a paired Bluetooth audio device by address and restore TV speakers on disconnect.": "Připojí nebo odpojí spárované zvukové zařízení Bluetooth podle adresy a po odpojení obnoví reproduktory televizoru.",
   "Device address": "Adresa zařízení",
+  "Enter Device address.": "Zadejte adresu zařízení.",
+  "Enter a Bluetooth address like aa:bb:cc:dd:ee:ff": "Zadejte adresu Bluetooth ve formátu aa:bb:cc:dd:ee:ff",
   "Output after disconnect": "Výstup po odpojení",
   "TV speakers": "Reproduktory televizoru",
   "Optical": "Optický výstup",
