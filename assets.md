@@ -22,7 +22,12 @@
   and `info.svg` in `assets/ui-icons/` are original Luma artwork, MIT.
   Third-party artwork and trademarks belong to their respective owners.
   `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
-- Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.
+- Inter variable font 4.001 (`git-66647c0bb`): Rasmus Andersson, SIL Open Font License 1.1,
+  `assets/fonts/ofl.txt`. [Google Fonts source](https://raw.githubusercontent.com/google/fonts/a85815a42757630ce188fdad368c2dfc444d4773/ofl/inter/Inter%5Bopsz,wght%5D.ttf),
+  SHA-256 `29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031`.
+  `assets/fonts/inter-latin.woff2` retains Latin, Latin Extended-A, Vietnamese and Cyrillic
+  and adds Inter’s U+0370–03FF Greek coverage. Subset with fontTools, keeping all layout
+  features and name IDs, then pin `opsz` at 14 and retain `wght` 100–900.
 - Noto Sans SC: copyright 2014–2021 Adobe, SIL OFL 1.1. Source/license in `assets/fonts/`;
   `tools/font-assets.mjs` pins the Google Fonts revision and checksums. Generated regular/medium
   subsets are renamed Luma CJK and retain copyright/license tables.

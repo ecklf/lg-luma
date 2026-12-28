@@ -255,7 +255,11 @@ impl Control {
                 EyeComfort | AutoVolume | FreeSync => ("off", &["off", "on"]),
                 _ => ("on", &["off", "on"]),
             };
-            (json!(value), json!({"array":choices}))
+            let values = json!({"array":choices});
+            if self == Sleep {
+                return Setting::sleep(0, &values);
+            }
+            (json!(value), values)
         };
         Setting::parse(self, self.setting(), &current, &values)
     }

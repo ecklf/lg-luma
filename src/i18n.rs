@@ -36,12 +36,14 @@ pub enum Language {
     Cs,
     Ca,
     Hu,
+    El,
     Bg,
     Uk,
     He,
+    Ko,
 }
 impl Language {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 22] = [
         Self::Ca,
         Self::De,
         Self::En,
@@ -56,12 +58,14 @@ impl Language {
         Self::Vi,
         Self::Tr,
         Self::Cs,
+        Self::El,
         Self::Bg,
         Self::Ru,
         Self::Uk,
         Self::He,
         Self::Zh,
         Self::ZhTw,
+        Self::Ko,
     ];
     pub fn code(self) -> &'static str {
         match self {
@@ -82,9 +86,11 @@ impl Language {
             Self::Cs => "cs",
             Self::Ca => "ca",
             Self::Hu => "hu",
+            Self::El => "el",
             Self::Bg => "bg",
             Self::Uk => "uk",
             Self::He => "he",
+            Self::Ko => "ko",
         }
     }
     pub fn name(self) -> &'static str {
@@ -106,9 +112,11 @@ impl Language {
             Self::Cs => "Čeština",
             Self::Ca => "Català",
             Self::Hu => "Magyar",
+            Self::El => "Ελληνικά",
             Self::Bg => "Български",
             Self::Uk => "Українська",
             Self::He => "עברית",
+            Self::Ko => "한국어",
         }
     }
     /// Languages whose interface is laid out right to left.
@@ -155,6 +163,35 @@ impl Language {
             self.t(key).to_owned()
         } else {
             self.format(&format!("{key}Named"), &[("name", name)])
+        }
+    }
+    /// All-caps Greek drops the tonos but retains dialytika, including ΐ and ΰ.
+    /// Meant for dates and short labels: it keeps no accent on the word «ή» and adds no
+    /// dialytika where a dropped tonos separated two vowels (ρολόι).
+    pub fn uppercase(self, text: &str) -> String {
+        match self {
+            Self::Tr => text.replace('i', "İ").to_uppercase(),
+            Self::El => text
+                .chars()
+                .filter_map(|c| {
+                    Some(match c {
+                        'ά' | 'Ά' => 'Α',
+                        'έ' | 'Έ' => 'Ε',
+                        'ή' | 'Ή' => 'Η',
+                        'ί' | 'Ί' => 'Ι',
+                        'ό' | 'Ό' => 'Ο',
+                        'ύ' | 'Ύ' => 'Υ',
+                        'ώ' | 'Ώ' => 'Ω',
+                        'ΐ' => 'Ϊ',
+                        'ΰ' => 'Ϋ',
+                        '\u{301}' | '\u{341}' => return None,
+                        '\u{344}' => '\u{308}',
+                        c => c,
+                    })
+                })
+                .flat_map(char::to_uppercase)
+                .collect(),
+            _ => text.to_uppercase(),
         }
     }
     pub fn date(self, now: OffsetDateTime) -> String {
@@ -251,6 +288,20 @@ impl Language {
                 now.month() as u8,
                 now.day(),
                 CHINESE_WEEKDAYS[weekday]
+            ),
+            Self::Ko => format!(
+                "{}월 {}일 {}",
+                now.month() as u8,
+                now.day(),
+                [
+                    "월요일",
+                    "화요일",
+                    "수요일",
+                    "목요일",
+                    "금요일",
+                    "토요일",
+                    "일요일"
+                ][weekday]
             ),
             Self::Es => format!(
                 "{}, {} de {}",
@@ -616,6 +667,33 @@ impl Language {
                 ][month]
             )
             .to_uppercase(),
+            Self::El => self.uppercase(&format!(
+                "{} {} {}",
+                [
+                    "Δευτέρα",
+                    "Τρίτη",
+                    "Τετάρτη",
+                    "Πέμπτη",
+                    "Παρασκευή",
+                    "Σάββατο",
+                    "Κυριακή"
+                ][weekday],
+                now.day(),
+                [
+                    "Ιανουαρίου",
+                    "Φεβρουαρίου",
+                    "Μαρτίου",
+                    "Απριλίου",
+                    "Μαΐου",
+                    "Ιουνίου",
+                    "Ιουλίου",
+                    "Αυγούστου",
+                    "Σεπτεμβρίου",
+                    "Οκτωβρίου",
+                    "Νοεμβρίου",
+                    "Δεκεμβρίου"
+                ][month]
+            )),
             Self::Bg => format!(
                 "{}, {} {}",
                 [
@@ -670,6 +748,7 @@ impl Language {
             Self::Cs => ["po", "út", "st", "čt", "pá", "so", "ne"],
             Self::Ca => ["dl.", "dt.", "dc.", "dj.", "dv.", "ds.", "dg."],
             Self::Hu => ["H", "K", "Sze", "Cs", "P", "Szo", "V"],
+            Self::El => ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"],
             Self::Bg | Self::Uk => ["пн", "вт", "ср", "чт", "пт", "сб", "нд"],
             Self::He => [
                 "יום ב׳",
@@ -680,8 +759,35 @@ impl Language {
                 "שבת",
                 "יום א׳",
             ],
+            Self::Ko => ["월", "화", "수", "목", "금", "토", "일"],
         }[weekday];
-        let month = match self {
+        match self {
+            Self::Zh => return format!("{month}月{day}日周{weekday}"),
+            Self::ZhTw => return format!("{month}月{day}日週{weekday}"),
+            Self::Ko => return format!("{month}월 {day}일 ({weekday})"),
+            Self::Vi => return format!("{weekday}, {day} thg {month}"),
+            Self::Cs => return format!("{weekday} {day}. {month}."),
+            Self::Bg => return format!("{weekday}, {day}.{month:02}"),
+            _ => {}
+        }
+        let month = self.short_month(now.month());
+        match self {
+            Self::En => format!("{weekday}, {month} {day}"),
+            Self::De => format!("{weekday}, {day}. {month}"),
+            Self::Pt => format!("{weekday}, {day} de {month}"),
+            Self::Fr if day == 1 => format!("{weekday} 1er {month}"),
+            Self::El | Self::Fr | Self::It | Self::Nl | Self::Sv => {
+                format!("{weekday} {day} {month}")
+            }
+            Self::Hu => format!("{month} {day}., {weekday}"),
+            Self::Tr => format!("{day} {month} {weekday}"),
+            Self::He => format!("{weekday}, {day} ב{month}"),
+            _ => format!("{weekday}, {day} {month}"),
+        }
+    }
+
+    pub fn short_month(self, month: time::Month) -> &'static str {
+        let names = match self {
             Self::En => [
                 "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
             ],
@@ -689,8 +795,14 @@ impl Language {
                 "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.",
                 "Nov.", "Dez.",
             ],
-            Self::Zh => return format!("{month}月{day}日周{weekday}"),
-            Self::ZhTw => return format!("{month}月{day}日週{weekday}"),
+            Self::Zh | Self::ZhTw => [
+                "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月",
+                "12月",
+            ],
+            Self::Ko => [
+                "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월",
+                "12월",
+            ],
             Self::Es => [
                 "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
             ],
@@ -722,7 +834,10 @@ impl Language {
                 "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
                 "nov.", "déc.",
             ],
-            Self::Vi => return format!("{weekday}, {day} thg {month}"),
+            Self::Vi => [
+                "Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11",
+                "Th12",
+            ],
             Self::Nl => [
                 "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
             ],
@@ -733,7 +848,9 @@ impl Language {
             Self::Tr => [
                 "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
             ],
-            Self::Cs => return format!("{weekday} {day}. {month}."),
+            Self::Cs | Self::Bg => [
+                "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
+            ],
             Self::Ca => [
                 "de gen.", "de febr.", "de març", "d’abr.", "de maig", "de juny", "de jul.",
                 "d’ag.", "de set.", "d’oct.", "de nov.", "de des.",
@@ -742,7 +859,10 @@ impl Language {
                 "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.",
                 "nov.", "dec.",
             ],
-            Self::Bg => return format!("{weekday}, {day}.{month:02}"),
+            Self::El => [
+                "Ιαν", "Φεβ", "Μαρ", "Απρ", "Μαΐ", "Ιουν", "Ιουλ", "Αυγ", "Σεπ", "Οκτ", "Νοε",
+                "Δεκ",
+            ],
             Self::Uk => [
                 "січ.",
                 "лют.",
@@ -761,18 +881,8 @@ impl Language {
                 "ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳",
                 "נוב׳", "דצמ׳",
             ],
-        }[usize::from(month) - 1];
-        match self {
-            Self::En => format!("{weekday}, {month} {day}"),
-            Self::De => format!("{weekday}, {day}. {month}"),
-            Self::Pt => format!("{weekday}, {day} de {month}"),
-            Self::Fr if day == 1 => format!("{weekday} 1er {month}"),
-            Self::Fr | Self::It | Self::Nl | Self::Sv => format!("{weekday} {day} {month}"),
-            Self::Hu => format!("{month} {day}., {weekday}"),
-            Self::Tr => format!("{day} {month} {weekday}"),
-            Self::He => format!("{weekday}, {day} ב{month}"),
-            _ => format!("{weekday}, {day} {month}"),
-        }
+        };
+        names[month as usize - 1]
     }
     pub fn clock(self, now: OffsetDateTime, hour24: bool, seconds: bool) -> String {
         let base = self.clock_base(now, hour24);
@@ -781,8 +891,8 @@ impl Language {
         }
         let tail = format!(":{:02}", now.second());
         match base.find(' ') {
-            // Turkish puts the period before the time.
-            Some(space) if self != Self::Tr => {
+            // Turkish and Korean put the period before the time.
+            Some(space) if !matches!(self, Self::Tr | Self::Ko) => {
                 format!("{}{tail}{}", &base[..space], &base[space..])
             }
             _ => format!("{base}{tail}"),
@@ -803,6 +913,9 @@ impl Language {
         if self == Self::Tr {
             let period = if now.hour() >= 12 { "ÖS" } else { "ÖÖ" };
             format!("{period} {hour}:{:02}", now.minute())
+        } else if self == Self::Ko {
+            let period = if now.hour() >= 12 { "오후" } else { "오전" };
+            format!("{period} {hour}:{:02}", now.minute())
         } else if matches!(self, Self::Zh | Self::ZhTw) {
             format!(
                 "{}{hour}:{:02}",
@@ -815,6 +928,8 @@ impl Language {
                 (Self::Ca, true) => "p. m.",
                 (Self::Hu, false) => "de.",
                 (Self::Hu, true) => "du.",
+                (Self::El, false) => "π.μ.",
+                (Self::El, true) => "μ.μ.",
                 (Self::Bg, false) => "пр.об.",
                 (Self::Bg, true) => "сл.об.",
                 (Self::Uk, false) => "дп",
@@ -894,7 +1009,10 @@ mod tests {
 
     #[test]
     fn homebrew_description_lists_every_supported_language() {
-        let description = include_str!("../assets/homebrew-description.html");
+        let description = include_str!("../assets/homebrew-description.html")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         for language in super::Language::ALL {
             let name = match language {
                 super::Language::En => "English",
@@ -913,9 +1031,11 @@ mod tests {
                 super::Language::Cs => "Czech",
                 super::Language::Ca => "Catalan",
                 super::Language::Hu => "Hungarian",
+                super::Language::El => "Greek",
                 super::Language::Bg => "Bulgarian",
                 super::Language::Uk => "Ukrainian",
                 super::Language::He => "Hebrew",
+                super::Language::Ko => "Korean",
             };
             assert!(
                 description.contains(name),
@@ -1031,6 +1151,13 @@ mod tests {
         assert_eq!(Language::He.greeting(2, "Ana"), "טוב שחזרת, Ana.");
         assert_eq!(Language::He.greeting(9, ""), "בוקר טוב.");
         assert_eq!(Language::He.t("apps"), "אפליקציות");
+        assert_eq!(
+            Language::Ko.format("favoriteAdded", &[("app", "Netflix")]),
+            "Netflix 앱을 즐겨찾기에 추가했습니다."
+        );
+        assert_eq!(Language::Ko.greeting(2, "Ana"), "Ana님, 다시 오셨군요.");
+        assert_eq!(Language::Ko.greeting(9, ""), "좋은 아침입니다.");
+        assert_eq!(Language::Ko.t("apps"), "앱");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
         assert_eq!(
@@ -1100,6 +1227,10 @@ mod tests {
         assert_eq!(Language::He.date(now), "יום רביעי, 21 באוקטובר");
         assert_eq!(Language::He.clock(now, true, false), "20:41");
         assert_eq!(Language::He.clock(now, false, true), "8:41:00 אחה״צ");
+        assert_eq!(Language::Ko.date(now), "10월 21일 수요일");
+        assert_eq!(Language::Ko.clock(now, true, false), "20:41");
+        assert_eq!(Language::Ko.clock(now, false, false), "오후 8:41");
+        assert_eq!(Language::Ko.clock(now, false, true), "오후 8:41:00");
     }
     #[test]
     fn short_dates_follow_local_order_and_use_the_supplied_offset() {
@@ -1127,9 +1258,11 @@ mod tests {
                 Language::Cs => "čt 22. 10.",
                 Language::Ca => "dj., 22 d’oct.",
                 Language::Hu => "okt. 22., Cs",
+                Language::El => "Πέμ 22 Οκτ",
                 Language::Bg => "чт, 22.10",
                 Language::Uk => "чт, 22 жовт.",
                 Language::He => "יום ה׳, 22 באוק׳",
+                Language::Ko => "10월 22일 (목)",
             };
             assert_eq!(language.short_date(now), expected, "{language:?}");
         }
@@ -1235,6 +1368,144 @@ mod tests {
         .unwrap();
         assert_eq!(Language::Ca.clock(now, true, false), "20:41");
         assert_eq!(Language::Ca.clock(now, false, true), "8:41:00 p. m.");
+    }
+
+    #[test]
+    fn greek_dates_use_genitive_months_and_local_abbreviations() {
+        for (day, long, short) in [
+            ("2026-01-21", "ΤΕΤΑΡΤΗ 21 ΙΑΝΟΥΑΡΙΟΥ", "Τετ 21 Ιαν"),
+            ("2024-02-29", "ΠΕΜΠΤΗ 29 ΦΕΒΡΟΥΑΡΙΟΥ", "Πέμ 29 Φεβ"),
+            ("2026-03-21", "ΣΑΒΒΑΤΟ 21 ΜΑΡΤΙΟΥ", "Σάβ 21 Μαρ"),
+            ("2026-04-21", "ΤΡΙΤΗ 21 ΑΠΡΙΛΙΟΥ", "Τρί 21 Απρ"),
+            ("2026-05-21", "ΠΕΜΠΤΗ 21 ΜΑΪΟΥ", "Πέμ 21 Μαΐ"),
+            ("2026-06-21", "ΚΥΡΙΑΚΗ 21 ΙΟΥΝΙΟΥ", "Κυρ 21 Ιουν"),
+            ("2026-07-21", "ΤΡΙΤΗ 21 ΙΟΥΛΙΟΥ", "Τρί 21 Ιουλ"),
+            ("2026-08-21", "ΠΑΡΑΣΚΕΥΗ 21 ΑΥΓΟΥΣΤΟΥ", "Παρ 21 Αυγ"),
+            ("2026-09-21", "ΔΕΥΤΕΡΑ 21 ΣΕΠΤΕΜΒΡΙΟΥ", "Δευ 21 Σεπ"),
+            ("2026-10-21", "ΤΕΤΑΡΤΗ 21 ΟΚΤΩΒΡΙΟΥ", "Τετ 21 Οκτ"),
+            ("2026-11-21", "ΣΑΒΒΑΤΟ 21 ΝΟΕΜΒΡΙΟΥ", "Σάβ 21 Νοε"),
+            ("2026-12-21", "ΔΕΥΤΕΡΑ 21 ΔΕΚΕΜΒΡΙΟΥ", "Δευ 21 Δεκ"),
+        ] {
+            let now = OffsetDateTime::parse(
+                &format!("{day}T08:05:04+02:00"),
+                &time::format_description::well_known::Rfc3339,
+            )
+            .unwrap();
+            assert_eq!(Language::El.date(now), long);
+            assert_eq!(Language::El.short_date(now), short);
+        }
+    }
+
+    #[test]
+    fn greek_capitals_keep_dialytika_without_tonos() {
+        let el = Language::El;
+        assert_eq!(el.uppercase("Τετάρτη Μαΐου"), "ΤΕΤΑΡΤΗ ΜΑΪΟΥ");
+        assert_eq!(el.uppercase("άέήίόύώ ΆΈΉΊΌΎΏ"), "ΑΕΗΙΟΥΩ ΑΕΗΙΟΥΩ");
+        assert_eq!(el.uppercase("ϊϋΐΰ ςσ"), "ΪΫΪΫ ΣΣ");
+        assert_eq!(el.uppercase("ε\u{301} ι\u{308}\u{301}"), "Ε Ι\u{308}");
+    }
+
+    #[test]
+    fn greek_clock_and_saved_language_use_the_greek_locale() {
+        let preferences: crate::model::Preferences =
+            serde_json::from_value(serde_json::json!({"language": "el"})).unwrap();
+        let el = preferences.language;
+        assert_eq!(el, Language::El);
+        assert_eq!(el.name(), "Ελληνικά");
+        assert_eq!(el.geocoding_code(), "el");
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["language"],
+            "el"
+        );
+        let midnight = OffsetDateTime::UNIX_EPOCH
+            .replace_minute(5)
+            .unwrap()
+            .replace_second(4)
+            .unwrap();
+        assert_eq!(el.clock(midnight, false, false), "12:05 π.μ.");
+        assert_eq!(el.clock(midnight, false, true), "12:05:04 π.μ.");
+        assert_eq!(
+            el.clock(midnight.replace_hour(12).unwrap(), false, true),
+            "12:05:04 μ.μ."
+        );
+        let evening = midnight.replace_hour(20).unwrap();
+        assert_eq!(el.clock(evening, false, false), "8:05 μ.μ.");
+        assert_eq!(el.clock(evening, true, true), "20:05:04");
+        assert_eq!(el.clock(evening, true, false), "20:05");
+    }
+
+    #[test]
+    fn inter_covers_greek_messages_dates_and_clock() {
+        // Unit tests run before pnpm assets in CI. Decode the actual web font,
+        // which also supplies every native Inter weight.
+        let dir = std::env::temp_dir().join(format!("luma-inter-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("inter.woff2");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/assets/fonts/inter-latin.woff2"
+            ),
+            &source,
+        )
+        .unwrap();
+        let status = std::process::Command::new("woff2_decompress")
+            .arg(source)
+            .status();
+        let decoded = std::fs::read(dir.join("inter.ttf"));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(status.expect("woff2_decompress is required").success());
+        let inter = crate::font::Font::from_bytes(decoded.unwrap()).unwrap();
+        let fallback = crate::font::Font::from_bytes(
+            std::fs::read(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/assets/fonts/noto-sans-sc.ttf"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let el = Language::El;
+        let mut text: String = ('΄'..='ώ')
+            .filter(|c| !matches!(c, '\u{38b}' | '\u{38d}' | '\u{3a2}'))
+            .collect();
+        text.push_str(el.name());
+        let start = OffsetDateTime::parse(
+            "2024-01-01T00:05:04+02:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        for day in 0..366 {
+            let now = start + time::Duration::days(day);
+            text.push_str(&el.date(now));
+            text.push_str(&el.short_date(now));
+        }
+        for hour in 0..24 {
+            for hour24 in [false, true] {
+                for seconds in [false, true] {
+                    text.push_str(&el.clock(start.replace_hour(hour).unwrap(), hour24, seconds));
+                }
+            }
+        }
+        let mapper: BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../assets/mapper-el.json")).unwrap();
+        for value in messages()
+            .keys()
+            .map(|key| el.t(key))
+            .chain(mapper.values().map(String::as_str))
+        {
+            text.push_str(value);
+            text.push_str(&el.uppercase(value));
+        }
+        for c in text.chars().filter(|c| !c.is_control()) {
+            if inter.lookup_glyph_index(c) == 0 {
+                // Some messages include non-Greek symbols or Chinese names.
+                assert!(
+                    !('\u{370}'..='\u{3ff}').contains(&c) && fallback.lookup_glyph_index(c) != 0,
+                    "Missing glyph {c} (U+{:04X})",
+                    c as u32
+                );
+            }
+        }
     }
 
     #[test]
@@ -1354,5 +1625,86 @@ mod tests {
             serde_json::to_value(&preferences).unwrap()["language"],
             "he"
         );
+    }
+
+    #[test]
+    fn korean_dates_clock_and_preferences_use_local_conventions() {
+        for (date, expected) in [
+            ("2024-02-29T00:05:00+09:00", "2월 29일 목요일"),
+            ("2026-05-01T12:00:00+09:00", "5월 1일 금요일"),
+            ("2026-09-19T09:00:00+09:00", "9월 19일 토요일"),
+            ("2026-12-27T20:41:00+09:00", "12월 27일 일요일"),
+        ] {
+            let now = OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339)
+                .unwrap();
+            assert_eq!(Language::Ko.date(now), expected);
+        }
+        let morning = OffsetDateTime::parse(
+            "2026-03-03T09:05:04+09:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        assert_eq!(Language::Ko.short_date(morning), "3월 3일 (화)");
+        assert_eq!(Language::Ko.short_month(time::Month::January), "1월");
+        assert_eq!(Language::Ko.short_month(time::Month::December), "12월");
+        assert_eq!(Language::Ko.clock(morning, true, false), "9:05");
+        assert_eq!(Language::Ko.clock(morning, true, true), "9:05:04");
+        assert_eq!(Language::Ko.clock(morning, false, false), "오전 9:05");
+        assert_eq!(Language::Ko.clock(morning, false, true), "오전 9:05:04");
+        assert_eq!(Language::Ko.code(), "ko");
+        assert_eq!(Language::Ko.name(), "한국어");
+        assert_eq!(Language::Ko.geocoding_code(), "ko");
+        assert!(!Language::Ko.is_rtl());
+        let preferences: crate::model::Preferences =
+            serde_json::from_value(serde_json::json!({"language": "ko"})).unwrap();
+        assert_eq!(preferences.language, Language::Ko);
+        assert_eq!(
+            serde_json::to_value(&preferences).unwrap()["language"],
+            "ko"
+        );
+    }
+
+    #[test]
+    fn bundled_kr_font_covers_every_korean_message_and_date() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/fonts/noto-sans-kr.ttf"
+        ))
+        .unwrap();
+        let font = crate::font::Font::from_bytes(bytes).unwrap();
+        let start = OffsetDateTime::parse(
+            "2026-01-01T09:05:00+09:00",
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap();
+        let mut text: String = messages()
+            .values()
+            .map(|entry| entry["ko"].as_str())
+            .collect();
+        for day in 0..365 {
+            let dt = start + time::Duration::days(day);
+            text.push_str(&Language::Ko.date(dt));
+            text.push_str(&Language::Ko.short_date(dt));
+        }
+        for hour in [9, 21] {
+            text.push_str(&Language::Ko.clock(start.replace_hour(hour).unwrap(), false, true));
+        }
+        text.push_str(Language::Ko.name());
+        for character in text.chars() {
+            if matches!(
+                character,
+                '\u{1100}'..='\u{11FF}'
+                    | '\u{3130}'..='\u{318F}'
+                    | '\u{A960}'..='\u{A97F}'
+                    | '\u{AC00}'..='\u{D7A3}'
+                    | '\u{D7B0}'..='\u{D7FF}'
+            ) {
+                assert_ne!(
+                    font.lookup_glyph_index(character),
+                    0,
+                    "Missing Korean glyph {character}"
+                );
+            }
+        }
     }
 }

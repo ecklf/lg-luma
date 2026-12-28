@@ -238,6 +238,7 @@ enum Outcome {
 struct Job {
     generation: u64,
     input: Option<Snapshot>,
+    inventory: Option<Value>,
     revision: String,
     next: Instant,
     cache: FeedCache,
@@ -249,6 +250,7 @@ impl Job {
         Self {
             generation: memory::activate(path, id, revision),
             input: None,
+            inventory: None,
             revision: revision.into(),
             next: at,
             cache: FeedCache::default(),
@@ -348,9 +350,24 @@ impl Scheduler {
                 .or_insert_with(|| Job::new(&self.path, id, &widget.revision, at));
             let source = &widget.source;
             let manifest = &widget.manifest;
+            let mut snapshot = None;
+            // Never accept an in-flight demo/old plant render after signing in or out.
+            // A regular plant refresh keeps the cursor and remote focus intact.
+            if widget.solar()
+                && let Some(previous) = &job.input
+            {
+                snapshot = Snapshot::for_script(state, manifest);
+                if snapshot.as_ref() != Some(previous)
+                    && !(previous.solar_plant()
+                        && snapshot.as_ref().is_some_and(Snapshot::solar_plant))
+                {
+                    *job = Job::new(&self.path, id, &widget.revision, at);
+                    state.lua_cards.remove(&id);
+                    dirty = true;
+                }
+            }
             // A location change invalidates both cached and in-flight readings,
             // even while Home is hidden. Never relabel data from the old city.
-            let mut snapshot = None;
             if source.mirror
                 && let Some(previous) = &job.input
             {
@@ -405,17 +422,26 @@ impl Scheduler {
                 continue;
             }
             let due = at >= job.cache.next(job.next);
+            let current_inventory = inventory(state, widget);
+            let inventory_changed =
+                current_inventory.is_some() && job.inventory.as_ref() != current_inventory.as_ref();
             let native = matches!(
                 manifest.provider,
-                Some(Provider::Weather | Provider::Greeting | Provider::Crypto | Provider::Stocks)
+                Some(
+                    Provider::Weather
+                        | Provider::Greeting
+                        | Provider::Crypto
+                        | Provider::Stocks
+                        | Provider::Solarman
+                )
             ) && (source.url.is_empty() || source.mirror);
-            if !due && !native {
+            if !due && !native && !inventory_changed {
                 continue;
             }
             let Some(input) = snapshot.or_else(|| Snapshot::for_script(state, manifest)) else {
                 continue;
             };
-            if !due && job.input.as_ref() == Some(&input) {
+            if !due && !inventory_changed && job.input.as_ref() == Some(&input) {
                 continue;
             }
             if at >= job.next {
@@ -430,12 +456,13 @@ impl Scheduler {
                 job.next = at + Duration::from_secs(delay as u64);
             }
             job.input = Some(input.clone());
+            job.inventory = current_inventory.clone();
             let work = Work {
                 id,
                 generation: job.generation,
                 input,
                 script: widget.clone(),
-                inventory: inventory(state, widget),
+                inventory: current_inventory,
                 path: self.path.clone(),
                 at,
                 now,

@@ -8,6 +8,7 @@ use crate::{
     state::{Overlay, State, Subpage},
 };
 use luma_widget_runtime::{Line, Manifest, Source};
+pub(crate) use memory::read_private;
 pub use providers::{Builtins, Snapshot, export_source, extended, subscribed};
 pub use scheduler::Scheduler;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,39 @@ use time::OffsetDateTime;
 
 const LIBRARY_BYTES: usize = 1024 * 1024;
 const MAX_REFRESHES: usize = 4;
+pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solar-history.lua");
+
+// Like other catalog entries, an unplaced widget stays disabled until the
+// viewer picks a free cell. Inspect the packaged script on a worker, not SDL.
+pub fn solar_template() -> Option<Installed> {
+    let source = Source {
+        code: SOLAR_SCRIPT.into(),
+        ..Default::default()
+    };
+    Some(Installed {
+        revision: crate::companion::random_token().ok()?,
+        manifest: source.inspect().ok()?,
+        source,
+        position: Default::default(),
+        enabled: false,
+    })
+}
+
+pub fn prepare_solar(
+    prefs: &mut crate::model::Preferences,
+    widget: Installed,
+) -> Option<HomeWidget> {
+    if prefs.lua_widgets.values().any(Installed::solar) {
+        return None;
+    }
+    let index = (0..=u32::MAX).find(|i| !prefs.lua_widgets.contains_key(i))?;
+    prefs.lua_widgets.insert(index, widget);
+    if !serde_json::to_vec(&prefs.lua_widgets).is_ok_and(|bytes| bytes.len() <= LIBRARY_BYTES) {
+        prefs.lua_widgets.remove(&index);
+        return None;
+    }
+    Some(HomeWidget::Lua(index))
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Installed {
@@ -28,8 +62,26 @@ pub struct Installed {
 }
 
 impl Installed {
+    pub fn solar(&self) -> bool {
+        self.manifest.provider == Some(luma_widget_runtime::Provider::Solarman)
+    }
+
+    // Installed widgets contain their own Lua source. Only update the unmodified
+    // daily-only Solar template, whose manifest and settings are unchanged.
+    pub fn upgrade_solar(&mut self) {
+        use ring::digest::{SHA256, digest};
+        const DAILY_ONLY: [u8; 32] = [
+            0x54, 0x7f, 0x32, 0x5b, 0xf2, 0xef, 0x22, 0x1f, 0xd5, 0xdc, 0xa7, 0x43, 0x47, 0x27,
+            0x62, 0x19, 0x5f, 0x9d, 0xc1, 0x96, 0xc9, 0xd8, 0x4b, 0xf0, 0xf8, 0x10, 0x6e, 0xda,
+            0x26, 0x6c, 0x18, 0xcb,
+        ];
+        if self.solar() && digest(&SHA256, self.source.code.as_bytes()).as_ref() == DAILY_ONLY {
+            self.source.code = SOLAR_SCRIPT.into();
+        }
+    }
+
     pub fn configurable(&self) -> bool {
-        self.manifest.sizes.len() > 1 || !self.manifest.settings.is_empty()
+        self.solar() || self.manifest.sizes.len() > 1 || !self.manifest.settings.is_empty()
     }
 
     pub fn values(&self) -> Value {
@@ -58,7 +110,12 @@ impl Installed {
                 let i = field.options.iter().position(|v| old == v)?;
                 json!(field.options[(i + 1) % field.options.len()])
             }
-            Kind::Number => serde_json::from_str(input?.trim()).ok()?,
+            Kind::Number => serde_json::from_str(&input?.trim().replace(',', ".")).ok()?,
+            Kind::Color => {
+                // The fallback TV keyboard has hex digits but no # key.
+                let hex = input?.trim();
+                json!(format!("#{}", hex.strip_prefix('#').unwrap_or(hex)))
+            }
             _ => json!(input?),
         };
         if !field.accepts(&value) || !settings.is_object() {
@@ -72,6 +129,7 @@ impl Installed {
     pub fn valid(&self) -> bool {
         let m = &self.manifest;
         self.source.bounded()
+            && (!self.solar() || (m.instance == 0 && self.source.solar_compatible()))
             && (!self.source.mirror || m.provider == Some(luma_widget_runtime::Provider::Weather))
             && (!self.source.inventory
                 || (self.source.url.is_empty()
@@ -212,7 +270,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     }
     if matches!(
         state.subpage,
-        Some(Subpage::WidgetPosition(_) | Subpage::Lua(_))
+        Some(Subpage::WidgetPosition(_) | Subpage::Lua(_) | Subpage::Solarman(_))
     ) || matches!(
         state.overlay,
         Some(Overlay::WidgetOptions { .. } | Overlay::WidgetCatalog { .. })
@@ -288,6 +346,7 @@ pub fn clock(now: OffsetDateTime) -> Value {
 #[derive(Default)]
 pub struct Card {
     pub rows: Vec<Line>,
+    pub history: crate::state::HistoryCursor,
     pub failed: bool,
     pub images: Images,
     pub revision: String,
@@ -402,6 +461,30 @@ mod tests {
             .write_to(&mut large, image::ImageFormat::Png)
             .unwrap();
         assert!(decode_image(large.get_ref()).is_none());
+    }
+
+    #[test]
+    fn solar_template_upgrade_preserves_installation_and_leaves_edits_alone() {
+        let mut widget = solar_template().unwrap();
+        // Reconstruct the original bundled template before monthly totals.
+        let start = SOLAR_SCRIPT.find("        -- Monthly generation").unwrap();
+        let end = SOLAR_SCRIPT
+            .find("        for _, page in ipairs(data.history)")
+            .unwrap();
+        widget.source.code.replace_range(start..end, "");
+        widget.source.settings = r#"{"pricePerKwh":0.42,"chartStyle":"Curve"}"#.into();
+        let mut custom = widget.clone();
+        custom.source.code.push_str("-- user edit\n");
+        let mut prefs = Preferences::default();
+        prefs.lua_widgets.insert(0, widget.clone());
+        prefs.lua_widgets.insert(1, custom.clone());
+        prefs.sanitize();
+        let upgraded = &prefs.lua_widgets[&0];
+        assert_eq!(upgraded.source.code, SOLAR_SCRIPT);
+        assert_eq!(upgraded.source.settings, widget.source.settings);
+        assert_eq!(upgraded.revision, widget.revision);
+        assert_eq!(upgraded.manifest, widget.source.inspect().unwrap());
+        assert_eq!(prefs.lua_widgets[&1].source.code, custom.source.code);
     }
 
     #[test]

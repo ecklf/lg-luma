@@ -56,6 +56,7 @@ pub(super) enum Item {
     Signal,
     Source,
     OpenLg,
+    OpenNetwork,
 }
 
 impl Item {
@@ -75,6 +76,7 @@ impl Item {
             Self::Signal => "advSignal",
             Self::Source => "advSource",
             Self::OpenLg => "advOpenLg",
+            Self::OpenNetwork => "advOpenNetwork",
         }
     }
 
@@ -85,7 +87,7 @@ impl Item {
     pub fn editable(self, values: &Snapshot) -> bool {
         match self {
             Self::Tv(c, _) => values.choices(c).len() > 1,
-            Self::Animation | Self::Clock | Self::Motion | Self::OpenLg => true,
+            Self::Animation | Self::Clock | Self::Motion | Self::OpenLg | Self::OpenNetwork => true,
             _ => false,
         }
     }
@@ -162,6 +164,7 @@ impl Section {
                 Tv(AvSync, "advAvSync"),
             ],
             Self::Network => &[
+                Item::OpenNetwork,
                 Item::Connection,
                 Item::NetworkName,
                 Item::Internet,
@@ -391,8 +394,10 @@ impl Dock<'_> {
                 .position(|item| item.editable(&self.menu.values));
             return None;
         };
-        if item == Item::OpenLg {
-            return Some(Action::Tv(Command::Settings));
+        match item {
+            Item::OpenLg => return Some(Action::Tv(Command::Settings)),
+            Item::OpenNetwork => return Some(Action::Tv(Command::NetworkSettings)),
+            _ => {}
         }
         let index = if let Some(index) = p.draft.take() {
             index
@@ -447,7 +452,8 @@ impl Dock<'_> {
                         self.back();
                     } else if panel.draft.is_none()
                         && panel.item().is_none_or(|item| {
-                            item != Item::OpenLg && self.switch_state(item).is_none()
+                            !matches!(item, Item::OpenLg | Item::OpenNetwork)
+                                && self.switch_state(item).is_none()
                         })
                     {
                         return self.advanced_activate();

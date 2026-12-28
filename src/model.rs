@@ -1221,6 +1221,7 @@ impl Preferences {
         self.extra_weather.truncate(HOME_GRID_CELLS);
         self.lua_widgets.retain(|_, s| s.valid());
         for widget in self.lua_widgets.values_mut() {
+            widget.upgrade_solar();
             let m = &mut widget.manifest;
             if m.sizes.is_empty() {
                 m.sizes.push([m.width, m.height]);

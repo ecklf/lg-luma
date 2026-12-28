@@ -642,7 +642,7 @@ pub fn run(
             let tx = sent.clone();
             pending = true;
             let closing = matches!(action, Action::Close(_));
-            dock.launch_status = (!closing).then(|| lang.t("opening"));
+            dock.launch_status = matches!(action, Action::Recent(_)).then(|| lang.t("opening"));
             thread::spawn(move || {
                 let launched = match &action {
                     Action::Recent(id) if TV => Some(id.clone()),

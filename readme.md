@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/14fb7450-6e4e-47b5-85c6-0abd6897498d
     to use it as a TV remote with a live preview.
   - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
 
-Luma is available in **20 languages**. Find the **in-app updater** under **Settings → System**.
+Luma is available in **22 languages**. Find the **in-app updater** under **Settings → System**.
 Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
 Replay the latest feature guide under **Settings → System → What’s new** on the TV or a paired
@@ -423,6 +423,8 @@ If you navigate there from the App Switcher, **Back** retraces your steps.
   **Up** to remove it from history or **Back** to close the switcher.
 - **Switch inputs or adjust the TV:** Press **Down** for [Quick Settings](docs/switcher-inputs.jpg).
   From **Screen off**, press **Down** to open [Advanced](docs/integrated-switcher.md#advanced-settings).
+  To change Wi-Fi or Ethernet settings, choose **Network → Open LG Network Settings**.
+  If LG opens the main settings page, select **Network** there.
 - **Customize the switcher:** In **Settings → General → App Switcher**, choose an animation
   or turn on **Show time and date**.
 
@@ -461,8 +463,14 @@ To create your own, open **Widgets → Lua widgets** on a paired device. Start w
 [copy of a built-in widget](WIDGETS.md#customize-a-built-in-widget) or follow the
 [Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or
 **media.lua** to browse a queue. Use **visitors.lua** for a daily history.
-[Bind actions](WIDGETS.md#lists-details-and-actions)
-separately from the script. Preview never sends a request.
+[Bind actions](WIDGETS.md#lists-details-and-actions) separately from the script. Preview never
+sends a request.
+
+Add **Solar** on the TV to explore [daily and monthly production](WIDGETS.md#solar-production-with-solarman-smart).
+Choose bars or a smooth curve and set the chart color, price per kWh and currency.
+The demo needs no account. For plant
+readings, use **Solar → Configure → Connect SOLARMAN** on the TV with your Smart login and
+international OpenAPI keys. This integration has been tested with simulated responses.
 
 #### Invoke Endpoint widgets
 

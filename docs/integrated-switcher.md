@@ -61,6 +61,7 @@ Use **Up**, **Down** or the wheel to move through inputs, [brightness](switcher-
 the other controls. Press **OK** or click to select an input. On an input, **Left** or **Right**
 exits Quick Settings like **Back**. On the brightness row, these keys adjust the level. For picture mode,
 sound mode or sleep timer, press **OK** to [see choices](switcher-picture.jpg), then **OK** to apply one.
+A running sleep timer shows the minutes left. Choose a preset to restart it or **Off** to cancel.
 **Screen off** turns off the display, not the TV. **Back** or an outside click closes one layer
 at a time. If you came from the shelf, you return to the same app card.
 
@@ -84,7 +85,10 @@ unavailable for the current source.
 
 - **Picture**, **Tone & color** and **Motion** include HDR tone mapping, gamma and TruMotion.
 - **[Sound](switcher-sound.jpg)** offers TV speakers, HDMI ARC and optical output where supported, plus Dolby Atmos
-  and other audio controls. **Network** shows the active connection and Wake on LAN.
+  and other audio controls.
+- **[Network](switcher-network.jpg)** shows the active connection and Wake on LAN.
+  Select **Open LG Network Settings** to manage Wi-Fi and Ethernet in LG’s app.
+  If your firmware opens the main settings page, choose Network there.
 - **[Gaming](switcher-gaming.jpg)** includes VRR, low latency, game genre, stabilizers and
   the TV’s own FPS counter position.
 - **[Calibration](switcher-calibration.jpg)** exposes white point and two-point RGB gains and
@@ -154,6 +158,8 @@ From each panel’s main list, press Back once and check that no other panel or 
    Try a reversible adjustment, confirm it in LG Settings, then restore the original. Test changing
    the picture mode, canceling the timer and waking after Screen off. Check that a denied read
    leaves that control disabled and Back still returns to the shelf.
+   Set the shortest sleep timer, close the switcher and reopen it. The minutes left should drop,
+   match LG Settings, and the TV should turn off at the end, including after Luma closes.
 
 9. From the first input, press Up then OK to open Advanced. Check that no standalone ellipsis
    appears while loading. Then try Down from Screen off. Advanced should open on Picture without
@@ -165,7 +171,9 @@ From each panel’s main list, press Back once and check that no other panel or 
    extra dialog or hint below the panel. Cancel a slider edit and verify that it did not change the TV.
    Switch categories quickly and check that late results cannot populate a different page. Check that
    Menu changes survive a cold launch and are visible in General on a paired device. Verify
-   Information → Open LG Settings, then reopen the overlay to check focus restoration.
+   Information → Open LG Settings and Network → Open LG Network Settings. Check which page LG
+   displays. Verify that neither shortcut nor [Screen off](switcher-screen-off.jpg) shows “Opening”.
+   Reopen the overlay to check focus restoration.
 
 10. With the dock open, launch `com.ecklf.luma` without parameters. Confirm
     the launcher opens and still renders and accepts input. Check an ordinary

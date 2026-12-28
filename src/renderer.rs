@@ -17,6 +17,8 @@ use std::{
     time::Instant,
 };
 
+mod curve;
+
 pub type Color = [f32; 4];
 pub const WHITE: Color = [0.96, 0.96, 0.96, 1.];
 #[cfg(test)]
@@ -79,6 +81,7 @@ pub fn fingerprint(commands: &[Draw]) -> u64 {
             Draw::RoundedGradient(rect, radius, top, bottom) => {
                 format!("r{rect:?}{radius}{top:?}{bottom:?}")
             }
+            Draw::Curve(rect, samples, color) => format!("u{rect:?}{samples:?}{color:?}"),
             Draw::Shadow(rect, radius, blur, color) => format!("h{rect:?}{radius}{blur}{color:?}"),
             Draw::Text(text, rect, style, color, centered) => {
                 format!("t{text}{rect:?}{style:?}{color:?}{centered}")
@@ -105,6 +108,8 @@ pub enum Draw {
     Glass(Rect, f32, Color),
     Shape(Rect, f32, f32, Color),
     RoundedGradient(Rect, f32, Color, Color),
+    /// One contiguous run of equidistant, normalized readings, from the first x to the last.
+    Curve(Rect, Vec<f32>, Color),
     Shadow(Rect, f32, f32, Color),
     Text(String, Rect, TextStyle, Color, bool),
     Image(String, Rect, f32, bool),
@@ -438,7 +443,7 @@ fn profile_skip(command: &Draw) -> bool {
         }
         Draw::Image(..) | Draw::TintedImage(..) => "image",
         Draw::AppImage(..) => "app",
-        Draw::Shape(..) => "shape",
+        Draw::Shape(..) | Draw::Curve(..) => "shape",
         Draw::Glass(..) => "glass",
         Draw::RoundedGradient(..) => "gradient",
         Draw::Shadow(..) => "shadow",
@@ -2264,6 +2269,7 @@ impl Renderer {
                         self.translucent_interior(*rect, *radius)
                     },
                 ),
+                Draw::Curve(rect, samples, color) => self.curve(*rect, samples, *color),
                 Draw::RoundedGradient(rect, radius, top, bottom) => self.gradient_quad(
                     *rect,
                     [0., 0., 1., 1.],

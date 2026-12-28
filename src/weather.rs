@@ -495,7 +495,10 @@ impl Weather {
                 {
                     self.cache = None;
                 }
-                let usable_cache = self.cache.as_ref().is_some_and(|cache| cache.key == key);
+                // Details are never saved, so a restored temperature alone still needs
+                // the quick startup retries when a forecast is on screen.
+                let usable_cache = (!self.extended || self.details.is_some())
+                    && self.cache.as_ref().is_some_and(|cache| cache.key == key);
                 let delay = if usable_cache {
                     RETRY_SECONDS
                 } else {

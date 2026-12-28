@@ -328,6 +328,55 @@ These widgets reuse launcher inventory, not new TV services. Tuner access,
 programme guides and firmware-specific deep links need separate device support,
 maintainer ownership and hardware verification.
 
+### Calendar history and SOLARMAN Smart
+
+Run `pnpm dev:solar` after `pnpm assets` for an interactive native preview with
+isolated preferences. `--width=2`, `--width=3` (default) and `--width=4` select the
+footprint. `pnpm dev:solar --capture` uses a fixed date and saves the month, year
+and inspection views in `.build/solar-*.png`. Add `--curve` to preview the smooth
+curve instead of bars and save to `.build/solar-curve-*.png`. These are not hardware captures.
+The preview reads the script's manifest through the widget runtime's `inspect` example,
+so its price, currency, style and color controls match a paired install.
+The optional unit price is applied once to each unrounded period total, not to individual
+bars. It does not affect wattage or the chart scale.
+
+The [Solar widget](WIDGETS.md#solar-production-with-solarman-smart) is the same script in
+both catalogs. The native `solarman` provider uses the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
+not a device serial or the single-inverter bridge. `src/solarman.rs` keeps sign-in and
+plant choice TV-only. Only an explicit submission starts [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
+and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
+One worker operation at a time serializes polling, atomic writes and disconnect. The
+`preferences.solarman.json` sibling (0600, 128 KiB limit) holds the bearer token,
+expiry, numeric IDs and station-scoped daily and monthly caches, never the login form. Tokens
+are not hardware protected. All installed solar scripts share the selected plant.
+No session, station identifiers or raw responses go to Lua or the paired API.
+Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.
+
+With Solar enabled on visible Home, the first poll requests [monthly generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
+for the current calendar year (`timeType=3`), this month's days (`timeType=2`, at most
+30 days per request) and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
+The five-minute poll updates today's production and current power. Luma refreshes
+the year summary once per local day. A change in today's reading can update the
+current month between summaries if the daily data is complete. Explicit changes to
+a Solar card's period fetch missing years or daily detail on the same worker without
+resetting the poll timer. Only the current and two previous calendar years are retained.
+The provider exposes `asOf`, `realTime`, `monthly` and daily `history` to Lua.
+Both chart styles use an explicit month `total` instead of summing incomplete days
+when available. Unmodified copies of the original Solar template upgrade on load.
+The client has a fixed HTTPS host,
+no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
+builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
+calendar boundaries, partial days and TV keyboard behavior still need verification
+with a real authorized plant.
+
+`widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
+keeps a calendar cursor per installed card, separate from the Lua VM and persisted
+preferences. `src/view/widget_layout/history.rs` shares the same scale and fixed hit
+regions between bars and curves. Missing dates split the plot into separate runs.
+`src/renderer/curve.rs` draws each run and standalone `ui.curveChart` series as
+bounded cubic segments with a shaded fill. The companion shows a static preview. On hardware, verify focus and hit positions for
+both remote and pointer, including Up/Back and opening a month in year view.
+
 ### Market price widgets
 
 `crypto` and `stocks` preferences hold `enabled`, `symbol`, `currency`, and `position`.
@@ -871,7 +920,10 @@ closes one layer at a time. When returning to the shelf, the same app stays focu
 
 From the first input, press **Up** to focus **Advanced**, then **OK** to open it. Clicking
 **Advanced** or moving down from **Screen off** opens it directly. Key repeats stop at Picture.
-Only **Information → Open LG Settings** launches LG’s app.
+**Information → Open LG Settings** launches LG’s app without parameters.
+**Network → Open LG Network Settings** requests `com.palm.app.settings` with
+`params.target` set to `network`. LG handles network selection and credentials.
+Only recent app launches show “Opening”. Failed actions still show an error.
 
 `src/switcher/advanced.rs` defines the ten sections and their focus and edit states.
 Rows have stable bounds, including when data arrives or a control is unavailable. The wheel
@@ -889,9 +941,16 @@ still temporary.
 Other adjustments are commands for the current TV source, not Luma preferences. The native switcher
 keeps privileged settings-service access off the paired HTTP API. The paired Remote retains
 its own screen control and session-owned sleep timer. Quick Settings uses the TV's independent
-`time.sleepTimer`, which does not depend on Luma staying open. A worker reads current values
-and descriptions for `picture.backlight` (not black level), `picture.pictureMode`,
-`sound.soundMode` and `time.sleepTimer`. Missing, hidden or inactive choices are not writable.
+sleep timer, which does not depend on Luma staying open. A worker reads current values
+and descriptions for `picture.backlight` (not black level), `picture.pictureMode` and
+`sound.soundMode`. Missing, hidden or inactive choices are not writable.
+
+webOS stores `time.sleepTimer` but never acts on it, so only its description is read, for the
+presets. The countdown belongs to `com.webos.service.tvReservationAgent`. `timer/sleep/add`
+takes `{"sleepTimeMinute":N}`, with `0` to cancel, and `timer/sleep/getRemainTime` returns the
+minutes and seconds left. The row shows the minutes left and reads them back after a change.
+TVs without that service leave the control unavailable.
+
 Only **Information** requests `videooutput/getStatus`. Its Video signal row shows resolution,
 refresh rate and format for the connected MAIN video output. Quick Settings and the other
 sections make no signal request. The Dolby Atmos mark labels the Sound control only. No TV
@@ -902,7 +961,7 @@ loads. Rapid category changes coalesce behind one pending job. Partial results a
 only on reads with valid per-key values and descriptions. The TV’s range, step, active options
 and wire type constrain each write. Game Optimizer uses its own picture keys. Two-point gains
 and offsets are enabled only when the TV reports that method. Mode changes refresh the page.
-Network shows connection details and Wake on LAN, not a password editor or Wi-Fi setup flow.
+Network keeps the LG shortcut available even when connection details or Wake on LAN are unavailable.
 Network and device details stay in the native session and are not added to the companion API.
 
 After webOS confirms removal, the card shrinks in place behind its neighbors in all three styles.
@@ -1644,15 +1703,17 @@ an eight-second timeout, no redirects/proxy and 256 KiB reply limits. Search/for
 have separate workers and generation IDs, avoiding stale responses overwriting current state.
 Fresh Celsius readings are reused for 15 minutes. If a refresh fails, the weather widget shows a
 crossed-out Wi-Fi icon beside the saved reading and retries after five minutes. Saved readings
-expire after six hours. Without a reading, retries happen
+expire after six hours. Without a reading, or when a forecast widget has a saved reading but no
+details yet, retries happen
 after 10, 20, 30, 60 and 120 seconds, then every five minutes while Home is visible. Success or
 a location change resets this bounded startup backoff. Unit changes convert unrounded cached Celsius immediately.
 Removing a city clears its cache. The `.weather.json` sidecar uses Unix-seconds timestamps.
 Mock servers accept only literal loopback HTTP origins and are refused in TV builds.
 
-`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German, Hebrew,
-Hungarian, Italian, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish, Swedish,
-Traditional Chinese, Turkish, Ukrainian and Vietnamese, including locale formatting and weather labels. App/device
+`assets/messages.json` supplies Bulgarian, Catalan, Czech, Dutch, English, French, German, Greek, Hebrew,
+Hungarian, Italian, Korean, Polish, Portuguese (Brazil), Russian, Simplified Chinese, Spanish,
+Swedish, Traditional Chinese, Turkish, Ukrainian and Vietnamese, including locale formatting and
+weather labels. App/device
 names and saved city names remain real data. No geolocation,
 runtime font/translation services or telemetry are used. Weather attribution: Open-Meteo,
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

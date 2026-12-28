@@ -47,7 +47,7 @@ fn open(prefs: &Preferences) -> Dock<'_> {
 }
 
 #[test]
-fn advanced_row_opens_inside_luma_and_only_information_launches_lg_settings() {
+fn advanced_rows_launch_lg_settings_only_from_network_and_information() {
     let prefs = Preferences::default();
     let mut d = open(&prefs);
     for section in Section::ALL {
@@ -66,6 +66,12 @@ fn advanced_row_opens_inside_luma_and_only_information_launches_lg_settings() {
             if item == Item::OpenLg {
                 assert_eq!(section, Section::Info);
                 assert!(matches!(request, Some(Action::Tv(Command::Settings))));
+            } else if item == Item::OpenNetwork {
+                assert_eq!(section, Section::Network);
+                assert!(matches!(
+                    request,
+                    Some(Action::Tv(Command::NetworkSettings))
+                ));
             } else if let Some(on) = before {
                 assert!(request.is_none());
                 assert_eq!(d.switch_state(item), Some(!on));
@@ -179,9 +185,29 @@ fn only_boolean_tv_choices_toggle_without_a_draft() {
     assert_eq!(d.menu.values.value(Control::InputDelay), Some("auto"));
     d.menu.switch_page(Section::Network);
     d.key(K::Return, false);
+    d.key(K::Down, false);
     d.key(K::KpEnter, false);
     assert_eq!(d.menu.values.value(Control::WakeOnLan), Some("false"));
     assert!(d.menu.panel.as_ref().unwrap().draft.is_none());
+}
+
+#[test]
+fn network_settings_are_reachable_without_tv_capabilities_and_require_ok() {
+    let prefs = Preferences::default();
+    let mut d = open(&prefs);
+    d.menu.switch_page(Section::Network);
+    d.menu.values = Snapshot::default();
+    assert!(d.key(K::Right, false).is_none());
+    assert_eq!(
+        d.menu.panel.as_ref().unwrap().item(),
+        Some(Item::OpenNetwork)
+    );
+    assert!(d.key(K::Right, false).is_none());
+    assert!(d.key(K::Return, true).is_none());
+    assert!(matches!(
+        d.key(K::Return, false),
+        Some(Action::Tv(Command::NetworkSettings))
+    ));
 }
 
 #[test]

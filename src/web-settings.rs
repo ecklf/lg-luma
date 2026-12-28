@@ -167,6 +167,8 @@ pub struct Catalog {
     pub backgrounds: Vec<Background>,
     pub library: Library,
     pub inputs: Vec<WebInput>,
+    /// Whether the initial TV input/USB inventory read has completed and been merged.
+    pub inputs_ready: bool,
     pub weather_location: Option<crate::weather::Location>,
     pub tiles: Vec<crate::model::CustomTile>,
     pub system: SystemStatus,
@@ -588,6 +590,9 @@ const LABELS: &[(&str, &str)] = &[
     ("luaCopy", "luaCopy"),
     ("luaHint", "luaHint"),
     ("luaMirrorHint", "luaMirrorHint"),
+    ("luaSolarHint", "luaSolarHint"),
+    ("historyNow", "historyNow"),
+    ("solarConnect", "solarConnect"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),
     ("system", "system"),
@@ -763,6 +768,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
         "backgrounds": catalog.backgrounds,
         "library": catalog.library,
         "inputs": catalog.inputs,
+        "inputsReady": catalog.inputs_ready,
         "weatherLocation": catalog.weather_location,
         "tiles": catalog.tiles.iter().map(|tile| serde_json::json!({
             "id": tile.id, "title": tile.title, "method": tile.method, "icon": tile.icon,
@@ -784,6 +790,32 @@ pub fn listing(settings: &Settings, catalog: &Catalog) -> serde_json::Value {
 }
 
 #[test]
+fn listing_reports_initial_input_readiness() {
+    let settings = Settings::default();
+    let pending = listing(&settings, &Catalog::default());
+    assert_eq!(pending["inputsReady"], false);
+    assert_eq!(pending["inputs"], serde_json::json!([]));
+
+    let ready = listing(
+        &settings,
+        &Catalog {
+            inputs_ready: true,
+            inputs: vec![WebInput {
+                id: "com.webos.app.hdmi1".into(),
+                port: "HDMI 1".into(),
+                name: String::new(),
+                mode: InputMode::Auto,
+                icon: String::new(),
+                auto_icon: "hdmi".into(),
+            }],
+            ..Catalog::default()
+        },
+    );
+    assert_eq!(ready["inputsReady"], true);
+    assert_eq!(ready["inputs"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn paired_rotation_lists_off_and_the_tv_intervals() {
     let settings = Settings::of(&Preferences::default());
     let listing = listing(&settings, &Catalog::default());
@@ -796,6 +828,27 @@ fn paired_rotation_lists_off_and_the_tv_intervals() {
     for (item, minutes) in choices[1..].iter().zip([1, 5, 15, 30, 60, 180, 360, 1440]) {
         assert_eq!(item["value"], minutes);
         assert!(!item["label"].as_str().unwrap().contains("{n}"));
+    }
+}
+
+#[test]
+fn paired_language_picker_and_tile_editor_follow_the_tv_locale() {
+    for language in Language::ALL {
+        let listing = listing(
+            &Settings {
+                language,
+                ..Settings::default()
+            },
+            &Catalog::default(),
+        );
+        assert_eq!(listing["strings"]["lang"], language.code());
+        assert_eq!(
+            listing["choices"]["language"][language.index()],
+            choice(language, language.name())
+        );
+        for (index, (_, key)) in crate::model::TILE_ICONS.iter().enumerate() {
+            assert_eq!(listing["tileIcons"][index]["name"], language.t(key));
+        }
     }
 }
 
