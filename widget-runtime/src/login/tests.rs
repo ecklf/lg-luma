@@ -151,3 +151,65 @@ fn failures_are_told_apart_and_never_retried() {
         assert_eq!(result.err(), Some(expected));
     }
 }
+
+#[test]
+fn solar_sends_the_exchange_solarman_expects() {
+    let source = Source {
+        code: include_str!("../../../skills/luma-widget/examples/solar-history.lua").into(),
+        ..Default::default()
+    };
+    let solar = source.inspect().unwrap().connection.unwrap();
+    let typed = [
+        ("email", "owner@example.org"),
+        ("password", "abc"),
+        ("app_id", "app-1"),
+        ("app_secret", "example-secret"),
+    ]
+    .map(|(key, value)| (key.to_owned(), value.to_owned()))
+    .into();
+    let mut sent = Vec::new();
+    let mut run = |uid: Value| {
+        sent.clear();
+        let result = solar.sign_in_with(&typed, NOW, |request, values, token| {
+            let (url, body) = request.filled("https://globalapi.solarmanpv.com", values);
+            sent.push((
+                url,
+                body,
+                token.map(|(scheme, _)| scheme == Scheme::Authorization("bearer")),
+            ));
+            Ok(match token {
+                None => json!({"success":true,"access_token":"t","expires_in":"5183999","uid":uid}),
+                Some(_) => json!({"success":true,"stationList":[{"id":10,"name":"Home"}]}),
+            })
+        });
+        let (session, choices) = result.unwrap();
+        assert_eq!((session.expires, choices.len()), (Some(NOW + 5_183_999), 1));
+        sent.clone()
+    };
+    let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let calls = run(json!(42));
+    assert_eq!(
+        calls[0],
+        (
+            "https://globalapi.solarmanpv.com/account/v1.0/token?appId=app-1&language=en".into(),
+            json!({"email":"owner@example.org","password":hash,"appSecret":"example-secret"}),
+            None
+        )
+    );
+    assert_eq!(
+        calls[1],
+        (
+            "https://globalapi.solarmanpv.com/station/v1.0/list?language=en".into(),
+            json!({"page":1,"size":50,"userId":42}),
+            Some(true)
+        )
+    );
+    // SOLARMAN does not always return a user ID. It is then left out, not sent as null.
+    assert_eq!(run(Value::Null)[1].1, json!({"page":1,"size":50}));
+    for code in [json!(2101019), json!("2101025")] {
+        let reply = json!({"success":false,"code":code});
+        assert_eq!(solar.check(&reply), Err(feed::DENIED));
+    }
+    let limited = json!({"success":false,"code":2101002});
+    assert_eq!(solar.check(&limited), Err("Request refused"));
+}

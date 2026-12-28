@@ -380,7 +380,7 @@ fn pairs_once_and_then_changes_settings() {
         assert_eq!(status, 200, "{reply}");
         let preview: serde_json::Value = serde_json::from_str(&reply).unwrap();
         assert!(preview["rows"][0]["history"]["months"].is_array());
-        assert_eq!(preview["manifest"]["provider"], "solarman");
+        assert!(preview["manifest"]["connection"]["login"].is_object());
         assert_eq!(preview["rows"][0]["history"]["title"], "Solar · Demo");
         assert_eq!(preview["manifest"]["settings"][0]["default"], 0.28);
         assert_eq!(preview["manifest"]["settings"][1]["default"], "EUR");

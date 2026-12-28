@@ -413,6 +413,7 @@ impl Scheduler {
         network: bool,
     ) -> bool {
         let at = Instant::now();
+        state.poll_solar_template();
         state.sync_connections(now.unix_timestamp(), network);
         let prefs = &state.preferences;
         let visible = visible && state.page == crate::state::Page::Home;
@@ -449,21 +450,6 @@ impl Scheduler {
                 job.connection = connection;
                 state.lua_cards.remove(&id);
                 dirty = true;
-            }
-            // Never accept an in-flight demo/old plant render after signing in or out.
-            // A regular plant refresh keeps the cursor and remote focus intact.
-            if widget.solar()
-                && let Some(previous) = &job.input
-            {
-                snapshot = Snapshot::for_script(state, manifest);
-                if snapshot.as_ref() != Some(previous)
-                    && !(previous.solar_plant()
-                        && snapshot.as_ref().is_some_and(Snapshot::solar_plant))
-                {
-                    *job = Job::new(&self.path, id, &widget.revision, at);
-                    state.lua_cards.remove(&id);
-                    dirty = true;
-                }
             }
             // A location change invalidates both cached and in-flight readings,
             // even while Home is hidden. Never relabel data from the old city.
@@ -545,13 +531,7 @@ impl Scheduler {
                 current_inventory.is_some() && job.inventory.as_ref() != current_inventory.as_ref();
             let native = matches!(
                 manifest.provider,
-                Some(
-                    Provider::Weather
-                        | Provider::Greeting
-                        | Provider::Crypto
-                        | Provider::Stocks
-                        | Provider::Solarman
-                )
+                Some(Provider::Weather | Provider::Greeting | Provider::Crypto | Provider::Stocks)
             ) && (source.url.is_empty() || source.mirror);
             if !due && !native && !inventory_changed {
                 continue;

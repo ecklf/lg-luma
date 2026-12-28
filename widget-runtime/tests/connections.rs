@@ -121,7 +121,7 @@ fn unsafe_or_unclear_connections_are_rejected() {
             .inspect()
             .is_ok()
     };
-    assert!(many(6, false) && !many(7, false) && many(6, true) && !many(7, true));
+    assert!(many(8, false) && !many(9, false) && many(6, true) && !many(7, true));
 }
 
 #[test]

@@ -613,28 +613,26 @@ test('Customize a copy of Weather Forecast previews aligned bands with no live f
   assert.equal(rain.children.length, 2);
 });
 
-test('SOLARMAN guidance and TV-only connection labels cover all TV languages', async () => {
+test('Sign-in guidance and TV-only connection labels cover all TV languages', async () => {
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
   );
   for (const language of Object.keys(catalog.settings)) {
     for (const key of [
-      'solarConnect',
-      'solarDisconnect',
       'connectionEmail',
-      'solarPlant',
       'connectionSignIn',
       'connectionChecking',
-      'solarInvalid',
-      'solarNoPlants',
-      'solarUnavailable',
+      'connectionAccount',
+      'connectionNoAccounts',
+      'connectionRejected',
+      'connectionUnavailable',
       'connectionStorage',
       'connectionExpired',
-      'solarInfo',
+      'connectionLoginInfo',
     ]) {
       assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);
     }
-    assert.match(catalog.luaSolarHint[language], /\{path\}/);
+    assert.match(catalog.luaSignInHint[language], /\{path\}/);
   }
 });
 
@@ -644,19 +642,13 @@ test('Lua solar history template previews only the latest month, without feeds o
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
   );
-  for (const key of [
-    'settings',
-    'widgets',
-    'configure',
-    'solarConnect',
-    'luaSolarHint',
-    'historyNow',
-  ]) {
+  for (const key of ['settings', 'widgets', 'configure', 'luaSignInHint', 'historyNow']) {
     context.state.labels[key] = catalog[key].en;
   }
+  context.state.labels.luaConnection = catalog.advConnection.en;
   const manifest = {
     name: 'Solar',
-    provider: 'solarman',
+    connection: { server: { fixed: 'https://api.example.org' }, login: {}, demo: true },
     width: 3,
     height: 2,
     sizes: [
@@ -738,18 +730,12 @@ test('Lua solar history template previews only the latest month, without feeds o
   await new Promise(setImmediate); // Wait for the manifest before editing its controls.
   assert.equal(
     fields[0].textContent,
-    catalog.luaSolarHint.en.replace(
+    catalog.luaSignInHint.en.replace(
       '{path}',
-      'Settings → Widgets → Solar → Configure → Connect SOLARMAN',
+      'Settings → Widgets → Solar → Configure → Connection',
     ),
   );
-  for (const label of [
-    'JSON · GET',
-    'ctx.feeds · JSON · GET',
-    'ui.image · JSON · GET',
-    'actions · JSON',
-    'Sample JSON for preview',
-  ]) {
+  for (const label of ['JSON · GET', 'ctx.feeds · JSON · GET', 'ui.image · JSON · GET']) {
     assert.equal(fields.find((row) => row.textContent === label).hidden, true);
   }
   for (const key of ['lan', 'mirror', 'inventory'])
@@ -853,11 +839,12 @@ test('Lua solar history template previews only the latest month, without feeds o
   assert.deepEqual(requests.at(-1), { action: 'save', source: curveSource, previous: null });
 });
 
-test('Pasting a SOLARMAN provider cannot submit stale preview data while inspection is pending', async () => {
+test('Pasting a connected script cannot submit stale preview data while inspection is pending', async () => {
   const { context, editor } = luaHarness();
-  const solar = 'return {provider="solarman"}';
+  const solar = 'return {connection={login={}}}';
+  const manifest = { name: 'Solar', connection: { login: {} } };
   context.state.labels.luaHint = 'Use trusted URLs';
-  context.state.labels.luaSolarHint = 'Simulated data. TV only: {path}';
+  context.state.labels.luaSignInHint = 'Simulated data. TV only: {path}';
   const requests = [];
   let finish;
   context.call = async (_, body) => {
@@ -869,17 +856,17 @@ test('Pasting a SOLARMAN provider cannot submit stale preview data while inspect
       });
     }
     requests.push(structuredClone(body));
-    return { manifest: { provider: 'solarman' }, rows: [] };
+    return { manifest, rows: [] };
   };
   await editor()[0].children[0].listeners.click();
   const fields = editor();
-  luaField(fields, 'Sample JSON for preview', '{"old":1}');
-  luaField(fields, 'actions · JSON', '{"old":{"app":"demo"}}');
+  luaField(fields, 'JSON · GET', 'https://example.org/old');
+  luaField(fields, 'ctx.feeds · JSON · GET', '{"old":{"url":"https://example.org/old"}}');
   const inspection = luaField(fields, 'Lua 5.4', solar).listeners.change();
   const preview = fields.at(-1).children[0].listeners.click();
   await new Promise(setImmediate);
   assert.deepEqual(requests, []);
-  finish({ provider: 'solarman' });
+  finish(manifest);
   await Promise.all([inspection, preview]);
   assert.deepEqual(requests, [
     { action: 'preview', source: { code: solar, settings: '{}', url: '', lan: false }, sample: '' },

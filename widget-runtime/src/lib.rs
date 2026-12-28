@@ -65,7 +65,8 @@ pub struct Manifest {
     pub width: u8,
     pub height: u8,
     pub refresh: u32,
-    #[serde(default)]
+    // One removed or newer provider must not make all saved preferences unreadable.
+    #[serde(default, deserialize_with = "known_provider")]
     pub provider: Option<Provider>,
     #[serde(default)]
     pub instance: u8,
@@ -79,6 +80,13 @@ pub struct Manifest {
     pub connection: Option<Connection>,
 }
 
+fn known_provider<'de, D: serde::Deserializer<'de>>(
+    source: D,
+) -> Result<Option<Provider>, D::Error> {
+    let name = Option::<Value>::deserialize(source)?;
+    Ok(name.and_then(|name| serde_json::from_value(name).ok()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -86,7 +94,6 @@ pub enum Provider {
     Weather,
     Crypto,
     Stocks,
-    Solarman,
     Apps,
     Inputs,
 }
@@ -211,11 +218,6 @@ fn valid_key(key: &str) -> bool {
 }
 
 impl Source {
-    /// Solar receives only native station readings, never owner-provided network bindings.
-    pub fn solar_compatible(&self) -> bool {
-        self.connection_compatible() && self.actions.is_empty()
-    }
-
     /// A connection is the only source of its widget's data. Fixed actions stay available.
     pub fn connection_compatible(&self) -> bool {
         self.url.is_empty()
@@ -287,11 +289,6 @@ impl Source {
         let instance = widget
             .raw_get::<Option<u8>>("instance")?
             .unwrap_or_default();
-        if provider == Some(Provider::Solarman) && (instance != 0 || !self.solar_compatible()) {
-            return Err(invalid(
-                "SOLARMAN uses the TV connection only. Remove feeds, images, actions and LAN access.",
-            ));
-        }
         let connection = Connection::parse(&widget)?;
         let requests: mlua::Value = widget.raw_get("requests")?;
         let actions: mlua::Value = widget.raw_get("actions")?;

@@ -159,7 +159,7 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
    a fixed 482 W. If you already have the old offline-only script, add **Solar**
    from the TV catalog or replace the old script in the paired editor.
 2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
-   select the placed **Solar → Configure → Connect SOLARMAN**. Enter your SOLARMAN
+   select the placed **Solar → Configure → Connection**. Enter your SOLARMAN
    Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
    Press **Sign in**. No serial number, computer, phone or bridge is required.
 3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
@@ -169,25 +169,22 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 
 The first refresh requests monthly totals for the current year and daily readings
 for this month. Select an older year or open a month to fetch its missing details,
-back to January two years ago. Luma caches the results. A monthly total can appear
-before the daily chart fills in. A visible Home with Solar enabled refreshes current
+back to January two years ago. Luma keeps the results until it restarts. A monthly total
+can appear before the daily chart fills in. A visible Home with Solar enabled refreshes current
 production about every five minutes. A dash means current power is unavailable or
 was older than 15 minutes when fetched. A failed poll is not replaced by demo data.
 Requests count against your SOLARMAN API allowance.
 
 **Privacy:** Only enter credentials in the native TV connection screen, never in
-Lua, chat or the paired editor. Luma saves the session token, expiry and numeric IDs
-in one owner-only file on the TV and cached readings in another, not the password,
-password hash, email or App Secret. Neither is encrypted against root access. Solar widgets
-on this installation share one connection and receive readings, not credentials.
-The paired editor preview is always simulated; a paired remote can see the chart
-on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
-SOLARMAN → Disconnect SOLARMAN** to erase the local session and cache. Removing a
-widget from the grid just disables it. Sign in again after token expiry or to
-choose a different plant after disconnecting.
-
-The `solarman` provider is experimental. Your own scripts that set
-`provider = "solarman"` may need changes in a later release.
+Lua, chat or the paired editor. Solar is an ordinary [connected widget](#connect-a-service).
+Luma saves the session token, its expiry and the plant and user IDs in an owner-only file
+on the TV, not the password, password hash, email or App Secret. The file is not encrypted
+against root access. The script receives readings, not credentials. Each Solar widget has
+its own sign-in. The paired editor preview is always simulated. A paired remote can see the
+chart on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
+Connection → Disconnect** to erase the session. Removing a widget from the grid just
+disables it. Sign in again after the session ends or to choose a different plant after
+disconnecting.
 
 #### Chart controls and paired editor
 

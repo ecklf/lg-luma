@@ -203,6 +203,10 @@ fn digest(script: &str) -> String {
 
 impl Connections {
     pub fn open(&mut self, preferences: &Path) {
+        // Test builds kept a SOLARMAN session here. Nothing reads it any more.
+        for name in ["solarman.json", "solarman.cache.json"] {
+            let _ = remove(&preferences.with_extension(name));
+        }
         self.path = Some(preferences.into());
     }
 

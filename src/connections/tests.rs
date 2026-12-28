@@ -98,6 +98,19 @@ fn connect(state: &mut State) {
 }
 
 #[test]
+fn a_session_left_by_a_test_build_is_erased() {
+    let fixture = Fixture::new();
+    let old = ["solarman.json", "solarman.cache.json"].map(|n| fixture.path.with_extension(n));
+    for path in &old {
+        fs::write(path, "{}").unwrap();
+    }
+    State::new(Preferences::default());
+    assert!(old.iter().all(|path| path.exists()));
+    fixture.state();
+    assert!(old.iter().all(|path| !path.exists()) && fixture.path.exists());
+}
+
+#[test]
 fn the_tv_form_is_private_and_validates_before_saving() {
     let fixture = Fixture::new();
     let mut state = fixture.state();

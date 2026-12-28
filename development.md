@@ -373,36 +373,26 @@ The optional unit price is applied once to each unrounded period total, not to i
 bars. It does not affect wattage or the chart scale.
 
 The [Solar widget](WIDGETS.md#solar-production-with-solarman-smart) is the same script in
-both catalogs. The native `solarman` provider uses the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
-not a device serial or the single-inverter bridge. `src/solarman.rs` keeps sign-in and
-plant choice TV-only. Only an explicit submission starts [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
-and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
-One worker operation at a time serializes polling, atomic writes and disconnect. The
-`preferences.solarman.json` sibling holds the bearer token, expiry and numeric IDs, never
-the login form. Only sign-in, expiry and disconnect write it. Station-scoped daily and monthly
-readings are kept in `preferences.solarman.cache.json`, without the token. A missing or
-damaged cache is refetched without a new sign-in. Expiry, disconnect and a new sign-in erase
-it. Both files are 0600 with a 128 KiB limit. Tokens
-are not hardware protected. All installed solar scripts share the selected plant.
-No session, station identifiers or raw responses go to Lua or the paired API.
-Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.
+both catalogs, and an ordinary [connection](#widget-connections) without native code of its own.
+It describes the sign-in, plant list and requests of the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
+not a device serial or the single-inverter bridge: [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token),
+[station list](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account),
+[generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
+and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
+Scripted captures and `pnpm dev:solar` show the demo and never contact SOLARMAN.
 
-With Solar enabled on visible Home, the first poll requests [monthly generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
-for the current calendar year (`timeType=3`), this month's days (`timeType=2`, at most
-30 days per request) and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
-The five-minute poll updates today's production and current power. Luma refreshes
-the year summary once per local day. A change in today's reading can update the
-current month between summaries if the daily data is complete. Explicit changes to
-a Solar card's period fetch missing years or daily detail on the same worker without
-resetting the poll timer. Only the current and two previous calendar years are retained.
-The provider exposes `asOf`, `realTime`, `monthly` and daily `history` to Lua.
-Both chart styles use an explicit month `total` instead of summing incomplete days
-when available. Unmodified copies of the original Solar template upgrade on load.
-The client has a fixed HTTPS host,
-no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
-builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
-calendar boundaries, partial days and TV keyboard behavior still need verification
-with a real authorized plant.
+With Solar enabled on visible Home, the first pass requests this year's months (`timeType=3`), this
+month's days (`timeType=2`, at most 30 days per request) and plant power. The five-minute poll repeats
+power and the page with today. The current year is read again once a day, and complete daily readings
+overtake its total for this month sooner. Browsing to another period requests its year and days. Only
+the current and two previous calendar years are shown. The token is sent as lowercase `bearer`, as the
+API documents. `widget-runtime/tests/solar_history.rs` checks the requests and chart, and the login
+tests check the exchange, both without a network. W/kWh, TV-local calendar boundaries, partial days
+and TV keyboard behavior still need verification with a real authorized plant.
+
+Test builds of 3.29 had a native `solarman` provider. Unmodified Solar widgets from those builds are
+converted on load and need a new sign-in. Edited copies keep their code and report an unknown provider.
+An unknown provider name never prevents other preferences from loading.
 
 `widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
 keeps a calendar cursor per installed card, separate from the Lua VM and persisted

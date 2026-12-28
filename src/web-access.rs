@@ -1921,9 +1921,7 @@ fn edit_lua(
                 && !matches!(
                     manifest.provider,
                     Some(
-                        luma_widget_runtime::Provider::Apps
-                            | luma_widget_runtime::Provider::Inputs
-                            | luma_widget_runtime::Provider::Solarman
+                        luma_widget_runtime::Provider::Apps | luma_widget_runtime::Provider::Inputs
                     )
                 ) {
                 let (send, recv) = mpsc::channel();

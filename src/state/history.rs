@@ -1,5 +1,5 @@
-//! Browsing is local to one installation. Explicit changes to the displayed
-//! period can request native Solar detail, never a script action or feed URL.
+//! Browsing is local to one installation. A connected script can load the period on
+//! screen. Browsing never triggers one of its actions.
 use super::{Control, Direction, Page, State, Target};
 use luma_widget_runtime::{History, HistoryMonth, Line};
 use std::ops::RangeInclusive;
@@ -135,9 +135,6 @@ impl State {
             Bar(_) => return,
         }
         self.lua_cards.get_mut(&id).unwrap().history = cursor;
-        if self.preferences.lua_widgets[&id].solar() {
-            self.solar.browse(id);
-        }
     }
 
     // Logical directions here; the scene and input adapter mirror together.

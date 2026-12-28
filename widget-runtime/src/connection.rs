@@ -15,7 +15,7 @@ use ureq::http::Uri;
 
 /// The newest manifest this runtime understands. Raise it with each field scripts rely on.
 pub const SDK: u32 = 2;
-const JSON: usize = 6;
+const JSON: usize = 8;
 const IMAGES: usize = 6;
 const ACTIONS: usize = 12;
 const QUERY: usize = 16;
@@ -437,6 +437,13 @@ impl Request {
         validate_url(&url, lan).then_some(url)
     }
 
+    #[cfg(test)]
+    pub(super) fn filled(&self, server: &str, values: &Values) -> (String, Value) {
+        let body = self.body.as_ref().and_then(|body| fill(body, values));
+        let url = self.url(server, false, values).unwrap();
+        (url, body.unwrap_or_default())
+    }
+
     pub(super) fn send(
         &self,
         server: &str,
@@ -500,7 +507,7 @@ impl Plan {
                 images += usize::from(request.image);
                 plan.requests.insert(name, request);
                 if images > IMAGES || plan.requests.len() - images > JSON {
-                    return Err(invalid("Declare at most 6 JSON and 6 image requests"));
+                    return Err(invalid("Declare at most 8 JSON and 6 image requests"));
                 }
                 Ok(())
             })?;

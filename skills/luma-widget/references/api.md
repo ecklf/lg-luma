@@ -86,7 +86,7 @@ return {
   `"https://api.example.org"` without a path.
 - `connection.token`: `"bearer"`, `{header = "X-Api-Key"}` for one `X-` header, or
   `{authorization = "Token"}` for another word before the token in `Authorization`.
-- `requests`: a table, or a function returning one. Declare up to 6 JSON and 6 image
+- `requests`: a table, or a function returning one. Declare up to 8 JSON and 6 image
   requests, each with a `path` and optional `method` (`"GET"` or `"POST"`), `query`, `body`
   (a table, POST only), `refresh` (60–2592000) and `image = true`. Put query values in
   `query`, which encodes them. Only request data here: these run without the viewer.
@@ -176,16 +176,6 @@ the original settings and service, including when the original is hidden.
     Resolution depends on regional forecast availability.
 - `stocks` or `crypto`: `kind`, `symbol`, `configured`, `failed`. A quote adds
   `price`, `currency`, `formatted`, `age` and optionally `change` (percent).
-- `solarman` (experimental, may change or be replaced in a later release):
-  TV-only sign-in, one shared plant, `instance=0`. No URL, LAN, feeds,
-  images, inventory or actions. With `ctx.status.solarman`, expect `ctx.data.message`
-  during loading or failure, otherwise `asOf` (TV year/month/day), `realTime` with
-  optional `generationPower` (W), a `monthly` array of `{year, month, generationValue}`
-  in kWh, and `history` pages of `stationDataItems` with year/month/day and
-  `generationValue` (kWh). Monthly totals may arrive before daily detail. Pass them
-  as `month.total`, not as extra days. See [Solar](../examples/solar-history.lua).
-  Label simulated data clearly: previews and disconnected cards lack this flag.
-  Never ask for credentials in a script or settings.
 
 Two additional providers require explicit **inventory** consent in the paired
 editor and an empty main URL. They are read-only snapshots, not live device

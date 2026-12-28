@@ -2044,10 +2044,7 @@ impl<'a> Row<'a> {
             } else {
                 (self.rect.h - 29.12) / 2.
             };
-        let compact_value_width = if matches!(
-            self.target,
-            Target::SolarField(_) | Target::ConnectionField(_)
-        ) {
+        let compact_value_width = if matches!(self.target, Target::ConnectionField(_)) {
             Some(400.)
         } else if self.target == Target::WallpaperCycle {
             Some(rotation_value_width(assets, state.preferences.language))
@@ -2639,15 +2636,6 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                     language.t("connectionAccount")
                 }
                 Some(Subpage::Connection(_)) => language.t("advConnection"),
-                Some(Subpage::Solarman(_)) => {
-                    if !state.solar.plants().is_empty() {
-                        language.t("solarPlant")
-                    } else if state.solar.connected {
-                        "SOLARMAN"
-                    } else {
-                        language.t("solarConnect")
-                    }
-                }
                 Some(Subpage::Lua(id)) => state
                     .preferences
                     .lua_widgets
@@ -3057,7 +3045,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::ShortcutEdit { .. }
                 | Subpage::Greeting
                 | Subpage::Lua(_)
-                | Subpage::Solarman(_)
                 | Subpage::Connection(_)
                 | Subpage::Clock
                 | Subpage::WebAccess
@@ -3076,7 +3063,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::ShortcutEdit { draft, .. } => endpoint_settings(out, state, assets, draft),
                 Subpage::Greeting => greeting_settings(out, state, assets),
                 Subpage::Lua(id) => lua_settings(out, state, assets, *id),
-                Subpage::Solarman(_) => solar_settings(out, state, assets),
                 Subpage::Connection(id) => connection_settings(out, state, assets, *id),
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
@@ -3275,7 +3261,6 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::ShortcutEdit { .. }
             | Subpage::Greeting
             | Subpage::Lua(_)
-            | Subpage::Solarman(_)
             | Subpage::Connection(_)
             | Subpage::Clock
             | Subpage::WebAccess
@@ -4171,17 +4156,6 @@ fn lua_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32) {
             .draw(out, state, assets);
         y += 84.;
     }
-    if w.solar() {
-        let label = if state.solar.connected {
-            "SOLARMAN"
-        } else {
-            l.t("solarConnect")
-        };
-        Row::setting(Target::SolarAccount(id), y, label)
-            .value(state.solar.connected.then(|| l.t("connected")))
-            .chevron(true)
-            .draw(out, state, assets);
-    }
     if w.manifest.connection.is_some() {
         let ready = state.connections.status(id) == Status::Ready;
         Row::setting(Target::Connection(id), y, l.t("advConnection"))
@@ -4271,54 +4245,6 @@ fn connection_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32)
     out.text(
         language.t(note).replace("{server}", server),
         Rect::new(SETTINGS_X + 24., y + 24., 1040., 180.),
-        text(21., 450, -0.02).leading(1.5),
-        c(0xffffff, 0.73),
-        false,
-    );
-}
-
-fn solar_settings(out: &mut Scene, state: &State, assets: &Assets) {
-    use crate::solarman::Field;
-    let language = state.preferences.language;
-    let account = &state.solar;
-    let mut y = 164.8 - state.scroll;
-    if !account.plants().is_empty() {
-        for (index, name) in account.plants().iter().enumerate() {
-            Row::setting(Target::SolarPlant(index), y, name).draw(out, state, assets);
-            y += 84.;
-        }
-        return;
-    }
-    if account.connected {
-        Row::setting(Target::SolarDisconnect, y, language.t("solarDisconnect"))
-            .draw(out, state, assets);
-    } else {
-        for field in Field::ALL {
-            let value =
-                if state.text_input_active() && state.keyboard_field == TextField::Solar(field) {
-                    state.editing_display()
-                } else if field.secret() && !account.field(field).is_empty() {
-                    "••••••••".into()
-                } else {
-                    account.field(field).to_owned()
-                };
-            let (value, _) = assets.fit_line(&value, text(18.4, 450, 0.), 320., 16.);
-            Row::setting(Target::SolarField(field), y, language.t(field.label()))
-                .value(Some(&value))
-                .chevron(true)
-                .draw(out, state, assets);
-            y += 84.;
-        }
-        let label = if account.busy() {
-            "connectionChecking"
-        } else {
-            "connectionSignIn"
-        };
-        Row::setting(Target::SolarSignIn, y, language.t(label)).draw(out, state, assets);
-    }
-    out.text(
-        language.t(account.error.unwrap_or("solarInfo")),
-        Rect::new(SETTINGS_X + 24., y + 108., 1040., 180.),
         text(21., 450, -0.02).leading(1.5),
         c(0xffffff, 0.73),
         false,
@@ -5360,7 +5286,6 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
             TextField::ShortcutUrl => language.t("tileUrl"),
             TextField::GuestWifiSsid => language.t("guestWifiSsid"),
             TextField::GuestWifiPassword => language.t("guestWifiPassword"),
-            TextField::Solar(field) => language.t(field.label()),
             TextField::Connection(field) => match state.subpage {
                 Some(Subpage::Connection(id)) => state.connection_label(id, field),
                 _ => "",
