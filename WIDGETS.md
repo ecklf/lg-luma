@@ -370,7 +370,7 @@ there is no file to create and nothing secret in the script. Start with one of t
 - [home-assistant-lights.lua](skills/luma-widget/examples/home-assistant-lights.lua): follow
   and toggle up to three lights or switches.
 - [home-assistant-plan.lua](skills/luma-widget/examples/home-assistant-plan.lua): your own
-  picture of two rooms for each combination of their lights.
+  picture of two rooms for each combination of their lights, beside a button for each.
 - [zigbee2mqtt-lights.lua](skills/luma-widget/examples/zigbee2mqtt-lights.lua): lights on an
   MQTT broker, without Home Assistant.
 - [plex.lua](skills/luma-widget/examples/plex.lua): posters of what to continue watching.

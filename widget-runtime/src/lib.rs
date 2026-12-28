@@ -128,6 +128,11 @@ pub enum Line {
         gap: f32,
         items: Vec<Line>,
     },
+    /// Only as the first line: the rest of the card is to the right of it.
+    Side {
+        width: f32,
+        items: Vec<Line>,
+    },
     Divider(String),
     History(Box<History>),
     #[serde(untagged)]
@@ -495,7 +500,13 @@ impl Program {
     fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {
         let card: Table = self.render.call(self.context(time, data, context)?)?;
         let state = memory::parse(&card)?;
-        let lines = parse_lines(card, 0, &mut 32, 6)?;
+        // What stands beside the rows does not take one of them.
+        let side = card
+            .raw_get::<Table>(1)
+            .and_then(|first| first.raw_get::<String>(1))
+            .is_ok_and(|kind| kind == "side");
+        let side = usize::from(side);
+        let lines = parse_lines(card, 0, &mut 32, 6 + side)?;
         if matches!(lines.as_slice(), [Line::History(_)])
             && (!(2..=4).contains(&self.manifest.width) || self.manifest.height != 2)
         {
@@ -508,8 +519,8 @@ impl Program {
         {
             return Err(invalid("Interactive cards require equal-height rows"));
         }
-        if lines.len() > usize::from(self.manifest.height) * 3
-            && !lines
+        if lines.len() - side > usize::from(self.manifest.height) * 3
+            && !lines[side..]
                 .iter()
                 .all(|line| matches!(line,Line::Row(row) if row.top.is_some()))
         {
@@ -566,6 +577,14 @@ fn parse_lines(
                         .map(|s| label(s, 96))
                         .transpose()?,
                 })
+            }
+            "side" if depth == 0 && i == 1 && len > 1 => {
+                let width = row.raw_get::<Option<f32>>("width")?.unwrap_or(0.5);
+                if !(0.2..=0.8).contains(&width) {
+                    return Err(invalid("side takes a width from 0.2 to 0.8 of the card"));
+                }
+                let items = parse_lines(row.raw_get(2)?, depth + 1, budget, 6)?;
+                Line::Side { width, items }
             }
             "headline" => Line::Headline(label(row.raw_get(2)?, 96)?),
             "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),

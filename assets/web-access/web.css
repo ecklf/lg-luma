@@ -2188,6 +2188,11 @@ select {
   min-width: 0;
   overflow: hidden;
 }
+.lua-split {
+  display: grid;
+  gap: 12px;
+  align-items: center;
+}
 .lua-stack > * {
   grid-area: 1 / 1;
 }

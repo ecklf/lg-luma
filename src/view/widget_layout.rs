@@ -613,11 +613,24 @@ fn paint_row(
 fn paint_lines(
     out: &mut Scene,
     assets: &Assets,
-    cell: Rect,
-    rows: &[Line],
+    mut cell: Rect,
+    mut rows: &[Line],
     images: Option<&crate::widgets::Images>,
     interactive: Option<(&State, u32)>,
 ) {
+    if let [Line::Side { width, items }, rest @ ..] = rows {
+        const GAP: f32 = 16.;
+        let side = Rect {
+            w: (cell.w - GAP) * width,
+            ..cell
+        };
+        out.draw.push(Draw::Clip(Some(side)));
+        paint_lines(out, assets, side, items, images, None);
+        out.draw.push(Draw::Clip(Some(cell)));
+        cell.x += side.w + GAP;
+        cell.w -= side.w + GAP;
+        rows = rest;
+    }
     if rows.is_empty() {
         return;
     }
@@ -650,6 +663,7 @@ fn paint_lines(
                     item_row(out, state, assets, slot, widget, item);
                 }
             }
+            Line::Side { .. } => {}
             Line::Divider(color) => out.shape(
                 Rect::new(cell.x, y + height / 2., cell.w, 1.),
                 0.,

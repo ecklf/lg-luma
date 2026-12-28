@@ -17,8 +17,24 @@ local function column(rows, grid)
     end
     return result
 end
+-- Lines beside the others, such as a large picture. They are centered unless they say where
+-- they go.
+local function side(options)
+    if type(options[1]) == "string" then options = {options} end
+    local lines = column(options)
+    for _, line in ipairs(lines) do
+        local place = line[1] == "row" and line[2]
+        if place and place.center == nil and place.top == nil then place.center = true end
+    end
+    return {"side", lines, width=options.width}
+end
+local function card(rows)
+    local result = column(rows)
+    if rows.side then table.insert(result, 1, side(rows.side)) end
+    return result
+end
 return {
-    card = column, column = column, row = row,
+    card = card, column = column, row = row,
     item = function(label, options) return {"item", tostring(label), options} end,
     grid = function(items) return {"grid", column(items, true), columns=items.columns, gap=items.gap} end,
     stack = function(items) return {"stack", column(items)} end,

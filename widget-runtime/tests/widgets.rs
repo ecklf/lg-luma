@@ -436,3 +436,42 @@ fn network_is_explicit_and_local_is_separate() {
     assert!(!validate_url("https://192.168.1.9", false));
     assert!(!validate_url("https://mirror.example.org", true));
 }
+
+#[test]
+fn a_picture_can_stand_beside_the_rows() {
+    let card = |body: &str| {
+        Source {
+            code: format!(
+                "return {{name='House',size={{2,1}},render=function() return ui.card{{{body}}} end}}"
+            ),
+            ..Default::default()
+        }
+        .run(&Value::Null, &Value::Null)
+        .map(|(_, rows)| rows)
+    };
+    const ITEMS: &str = "ui.item('A',{id='a'}),ui.item('B',{id='b'}),ui.item('C',{id='c'})";
+    // It takes none of the rows, and is centered without asking.
+    let rows = card(&format!("side=ui.image('plan',{{width=320}}),{ITEMS}")).unwrap();
+    assert_eq!(rows.len(), 4);
+    let Line::Side { width, items } = &rows[0] else {
+        panic!("{rows:?}");
+    };
+    assert_eq!(*width, 0.5);
+    assert!(matches!(items.as_slice(), [Line::Row(row)] if row.center));
+    let rows = card("side={width=0.7,ui.text('Night'),ui.image('plan')},ui.text('On')").unwrap();
+    assert!(matches!(&rows[0], Line::Side { width, items } if *width == 0.7 && items.len() == 2));
+    let json = serde_json::to_value(&rows[0]).unwrap();
+    assert!(json["side"]["items"][1]["row"].is_object());
+    for wrong in [
+        // Nothing to stand beside.
+        "side=ui.image('plan')".to_owned(),
+        "side={},ui.text('x')".to_owned(),
+        "side={width=0.1,ui.image('plan')},ui.text('x')".to_owned(),
+        "side={width=1,ui.image('plan')},ui.text('x')".to_owned(),
+        // Buttons stay where the remote can reach them in order.
+        "side=ui.item('A',{id='a'}),ui.text('x')".to_owned(),
+        format!("side=ui.image('plan'),{ITEMS},ui.text('fourth')"),
+    ] {
+        assert!(card(&wrong).is_err(), "{wrong}");
+    }
+}

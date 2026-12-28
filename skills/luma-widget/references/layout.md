@@ -129,6 +129,21 @@ items in row-major order. Columns default to the number of items. Use
 layers in order in the same space. Children are clipped to their cells.
 Limit nesting to three levels and 32 layout nodes in total.
 
+Set `side` to place something large beside the rows, such as a picture next to buttons:
+
+```lua
+ui.card {
+    side = {width = 0.58, ui.image("plan", {width = 320, height = 192})},
+    ui.item("Living room · on", {id = "living", action = "living"}),
+    ui.item("Kitchen · off", {id = "kitchen", action = "kitchen"})
+}
+```
+
+It stands on the left and takes `width` of the card, 0.2–0.8 and half by default. It uses none
+of the card's rows and is centered. It can hold up to six lines but no `ui.item`. Luma scales
+images down to 320×280, so a larger one gets blurry. See
+[home-assistant-plan.lua](../examples/home-assistant-plan.lua).
+
 `ui.badge("LIVE",{color="danger"})` draws a tinted pill. `ui.divider()`
 draws a thin horizontal line centered in its row. `ui.lineChart(values,options)`
 uses sparkline fractions. `ui.image("poster",{width=80,height=120})` fits

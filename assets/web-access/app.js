@@ -2926,7 +2926,21 @@ function luaPreview(result) {
       );
     }
   };
-  for (const row of result.rows) appendRow(card, row);
+  let { rows } = result;
+  let body = card;
+  const beside = rows[0]?.side;
+  if (beside) {
+    const split = create('div', 'lua-split');
+    const { width, items } = beside;
+    split.style.gridTemplateColumns = `minmax(0,${width}fr) minmax(0,${1 - width}fr)`;
+    const side = create('div');
+    for (const item of items) appendRow(side, item);
+    body = create('div');
+    split.append(side, body);
+    card.append(split);
+    rows = rows.slice(1);
+  }
+  for (const row of rows) appendRow(body, row);
   return card;
 }
 

@@ -1,6 +1,6 @@
--- A picture of two rooms that follows their Home Assistant lights. OK on a row toggles it.
--- Save one picture per combination in Home Assistant as config/www/luma/plan-00.png to
--- plan-11.png. The first digit is light 1, the second light 2, and 1 means on. Everyone on
+-- A picture of two rooms that follows their Home Assistant lights, with a button for each.
+-- Save one 320×192 picture per combination in Home Assistant as config/www/luma/plan-00.png
+-- to plan-11.png. The first digit is light 1, the second light 2, and 1 means on. Everyone on
 -- your network can open files in www. Enter the server address and a long-lived access token
 -- on the TV, never here. Preview with home-assistant-plan.json.
 local keys = {"first", "second"}
@@ -55,7 +55,7 @@ return {
         return result
     end,
     render = function(ctx)
-        local rows = {ui.row {ui.image("plan", {width = 144, height = 86})}}
+        local rows = {side = {width = 0.58, ui.image("plan", {width = 320, height = 192})}}
         for _, key in ipairs(keys) do
             local light, now = ctx.live[ctx.settings[key]] or {}, state(ctx, key)
             local name = light.name

@@ -629,6 +629,9 @@ test('Sign-in guidance and TV-only connection labels cover all TV languages', as
       'connectionStorage',
       'connectionExpired',
       'connectionLoginInfo',
+      'connectionUsername',
+      'connectionMqttInfo',
+      'connectionLoginChanged',
     ]) {
       assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);
     }
@@ -1059,6 +1062,22 @@ test('Lua curve charts use independent tinted gradients and smooth monotone tang
   const [, dot] = singleton.children[0].children;
   assert.equal(dot.attributes.cx, '50%');
   assert.equal(dot.attributes.cy, '100%');
+});
+
+test('Lua preview puts a picture beside the rows it belongs to', () => {
+  const { context } = luaHarness();
+  const image = { kind: 'image', value: 'plan', size: 64, weight: 400, opacity: 1 };
+  const items = [{ row: { items: [image] } }];
+  const rows = [{ side: { width: 0.58, items } }, { item: { id: 'a', label: 'Kitchen · on' } }];
+  const manifest = { name: 'House', width: 2, height: 2 };
+  const [, split] = context.luaPreview({ manifest, rows }).children;
+  assert.equal(split.className, 'lua-split');
+  assert.match(split.style.gridTemplateColumns, /^minmax\(0,0\.58fr\) minmax\(0,0\.42/);
+  const [side, body] = split.children;
+  assert.equal(side.children[0].children[0].className, 'lua-item-image');
+  assert.equal(body.children[0].children[0].textContent, 'Kitchen · on');
+  assert.equal(body.children.length, 1);
+  assert.equal(rows.length, 2);
 });
 
 test('Lua preview shows inert item text and action names without saving the sample', async () => {

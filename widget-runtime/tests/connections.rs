@@ -359,11 +359,13 @@ fn a_picture_follows_the_lights_it_shows() {
     let picture = |sample: &Value| {
         let plan = widget.plan(&Value::Null, sample).unwrap();
         let context = json!({"live":plan.state});
-        assert!(
-            widget
-                .run_with(&Value::Null, &Value::Null, &context)
-                .is_ok()
-        );
+        let (_, rows) = widget
+            .run_with(&Value::Null, &Value::Null, &context)
+            .unwrap();
+        assert!(matches!(
+            rows.as_slice(),
+            [Line::Side { .. }, Line::Item(_), Line::Item(_)]
+        ));
         plan.requests.get("plan").map(|request| {
             assert!(request.image);
             request.identity()
