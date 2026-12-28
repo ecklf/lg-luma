@@ -1,7 +1,7 @@
 //! A refresh batch is shared only by workers dispatched together. No global
 //! responses, no action coalescing and no reusing pre-action readings.
 use super::{Value, decode_image};
-use luma_widget_runtime::{Access, Feed, Request, Scheme};
+use luma_widget_runtime::{Access, Failure, Feed, Request, Scheme};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -62,11 +62,11 @@ impl Batch {
 }
 
 /// One request to the server the owner connected on this TV. Never shared between widgets.
-pub(super) fn connected(access: &Access, request: &Request) -> Result<Response, &'static str> {
+pub(super) fn connected(access: &Access, request: &Request) -> Result<Response, Failure> {
     if request.image {
         decode_image(&access.image(request)?)
             .map(Response::Image)
-            .ok_or("Invalid image")
+            .ok_or_else(|| "Invalid image".into())
     } else {
         access.json(request).map(Response::Json)
     }

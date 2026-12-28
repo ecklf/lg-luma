@@ -101,8 +101,8 @@ is zero or daily detail is missing. It never fills in daily bars or points.
 Home starts at the latest month. Press OK on the date to toggle to yearly totals.
 Arrows page within the supplied history. Move Up to inspect a reading and press OK
 on a month to drill down. Back/Down returns to the date. Browsing cannot trigger
-script actions or feed URLs. Only the native `solarman` provider can fetch missing
-calendar periods from its fixed endpoint. The paired editor previews the latest
+script actions. A script with a [connection](api.md#connections) can load the visible
+period from `ctx.history`, and Luma keeps earlier replies. The paired editor previews the latest
 month only. See [solar-history.lua](../examples/solar-history.lua).
 
 ## Lists and details

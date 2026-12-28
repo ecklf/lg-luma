@@ -155,11 +155,9 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 #### Connect a plant directly on the TV
 
 1. Open **Settings → Widgets → Add widget → Solar**. Choose a free 3×2 space and
-   press OK. With no connection, **Solar · Demo** shows simulated production and
-   a fixed 482 W. If you already have the old offline-only script, add **Solar**
-   from the TV catalog or replace the old script in the paired editor.
+   press OK. The card asks for setup until you sign in. It never shows made-up readings.
 2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
-   select the placed **Solar → Configure → Connect SOLARMAN**. Enter your SOLARMAN
+   select the placed **Solar → Configure → Connection**. Enter your SOLARMAN
    Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
    Press **Sign in**. No serial number, computer, phone or bridge is required.
 3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
@@ -169,25 +167,23 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 
 The first refresh requests monthly totals for the current year and daily readings
 for this month. Select an older year or open a month to fetch its missing details,
-back to January two years ago. Luma caches the results. A monthly total can appear
-before the daily chart fills in. A visible Home with Solar enabled refreshes current
+back to January two years ago. Luma keeps the results until it restarts. A monthly total
+can appear before the daily chart fills in. A visible Home with Solar enabled refreshes current
 production about every five minutes. A dash means current power is unavailable or
-was older than 15 minutes when fetched. A failed poll is not replaced by demo data.
+was older than 15 minutes when fetched. If nothing can be loaded, the card says why, with
+SOLARMAN's own message if it sent one. A failed sign-in does the same on the TV.
 Requests count against your SOLARMAN API allowance.
 
 **Privacy:** Only enter credentials in the native TV connection screen, never in
-Lua, chat or the paired editor. Luma saves the session token, expiry and numeric IDs
-in one owner-only file on the TV and cached readings in another, not the password,
-password hash, email or App Secret. Neither is encrypted against root access. Solar widgets
-on this installation share one connection and receive readings, not credentials.
-The paired editor preview is always simulated; a paired remote can see the chart
-on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
-SOLARMAN → Disconnect SOLARMAN** to erase the local session and cache. Removing a
-widget from the grid just disables it. Sign in again after token expiry or to
-choose a different plant after disconnecting.
-
-The `solarman` provider is experimental. Your own scripts that set
-`provider = "solarman"` may need changes in a later release.
+Lua, chat or the paired editor. Solar is an ordinary [connected widget](#connect-a-service).
+Luma saves the session token, its expiry and the plant and user IDs in an owner-only file
+on the TV, not the password, password hash, email or App Secret. The file is not encrypted
+against root access. The script receives readings, not credentials. Each Solar widget has
+its own sign-in. The paired editor preview uses the sample readings shown there. A paired remote can see the
+chart on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
+Connection → Disconnect** to erase the session. Removing a widget from the grid just
+disables it. Sign in again after the session ends or to choose a different plant after
+disconnecting.
 
 #### Chart controls and paired editor
 
@@ -365,17 +361,22 @@ or arbitrary headers. JSON replies are limited to 64 KiB with a five-second
 timeout. Failed refreshes keep the last successful reading and mark it stale.
 This cache is in memory, not saved history.
 
-### Connect a service with a token
+### Connect a service
 
-A script can name one server and its requests. You type the token on the TV, so there
-is no file to create and nothing secret in the script. Start with
-[home-assistant.lua](skills/luma-widget/examples/home-assistant.lua) or
-[sonarr.lua](skills/luma-widget/examples/sonarr.lua).
+A script can name one server and its requests. You type a token or sign in on the TV, so
+there is no file to create and nothing secret in the script. Start with one of these:
+
+- [home-assistant.lua](skills/luma-widget/examples/home-assistant.lua): one sensor.
+- [home-assistant-lights.lua](skills/luma-widget/examples/home-assistant-lights.lua): toggle
+  up to three lights or switches.
+- [plex.lua](skills/luma-widget/examples/plex.lua): posters of what to continue watching.
+- [sonarr.lua](skills/luma-widget/examples/sonarr.lua): upcoming downloads.
 
 1. On a paired device, import the script, preview it with its sample JSON and **Save**.
 2. On the TV, open **Settings → Widgets**, select the widget, then **Configure → Connection**.
 3. Enter the server address if asked, for example `192.168.1.10:8123`, and the access
-   token. Press **Connect**.
+   token or sign-in details. Press **Connect** or **Sign in**. If the account has several
+   entries to choose from, pick one.
 
 ```lua
 sdk = 2,
@@ -393,10 +394,14 @@ choose **Allow changed script** on the TV. A script that asks for another server
 header needs a new token. **Disconnect** erases the token and the widget's saved state,
 and deleting the widget erases both too.
 
-Use a token with the least access the service offers. Replies can appear on Home. Over
-`http://` the token crosses your network unencrypted. Self-signed HTTPS certificates are
-not accepted. Requests are read-only: password sign-in, authenticated actions and
-requests built from an earlier reply are not supported yet.
+A sign-in sends your details once and forgets them when you leave the screen. The TV
+saves the session it gets back, its expiry and identifiers the script needs, such as the
+chosen account. When the session ends, the card asks you to sign in again.
+
+Use a token with the least access the service offers. An approved script can send it with
+any request to that server, including ones that change something. Replies can appear on
+Home. Over `http://` the token and sign-in details cross your network unencrypted.
+Self-signed HTTPS certificates are not accepted.
 
 ### Authenticated feeds
 

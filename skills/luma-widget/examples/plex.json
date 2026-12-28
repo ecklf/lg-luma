@@ -1,0 +1,12 @@
+{
+  "feeds": {
+    "list": {
+      "MediaContainer": {
+        "Metadata": [
+          { "title": "Pilot", "grandparentThumb": "/library/metadata/10/thumb/1" },
+          { "title": "Example Film", "thumb": "/library/metadata/20/thumb/1" }
+        ]
+      }
+    }
+  }
+}

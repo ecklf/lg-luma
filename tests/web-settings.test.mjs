@@ -613,28 +613,26 @@ test('Customize a copy of Weather Forecast previews aligned bands with no live f
   assert.equal(rain.children.length, 2);
 });
 
-test('SOLARMAN guidance and TV-only connection labels cover all TV languages', async () => {
+test('Sign-in guidance and TV-only connection labels cover all TV languages', async () => {
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
   );
   for (const language of Object.keys(catalog.settings)) {
     for (const key of [
-      'solarConnect',
-      'solarDisconnect',
-      'solarEmail',
-      'solarPlant',
-      'solarSignIn',
-      'solarChecking',
-      'solarInvalid',
-      'solarNoPlants',
-      'solarUnavailable',
-      'solarStorage',
-      'solarExpired',
-      'solarInfo',
+      'connectionEmail',
+      'connectionSignIn',
+      'connectionChecking',
+      'connectionAccount',
+      'connectionNoAccounts',
+      'connectionRejected',
+      'connectionUnavailable',
+      'connectionStorage',
+      'connectionExpired',
+      'connectionLoginInfo',
     ]) {
       assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);
     }
-    assert.match(catalog.luaSolarHint[language], /\{path\}/);
+    assert.match(catalog.luaSignInHint[language], /\{path\}/);
   }
 });
 
@@ -644,19 +642,13 @@ test('Lua solar history template previews only the latest month, without feeds o
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
   );
-  for (const key of [
-    'settings',
-    'widgets',
-    'configure',
-    'solarConnect',
-    'luaSolarHint',
-    'historyNow',
-  ]) {
+  for (const key of ['settings', 'widgets', 'configure', 'luaSignInHint', 'historyNow']) {
     context.state.labels[key] = catalog[key].en;
   }
+  context.state.labels.luaConnection = catalog.advConnection.en;
   const manifest = {
     name: 'Solar',
-    provider: 'solarman',
+    connection: { server: { fixed: 'https://api.example.org' }, login: {} },
     width: 3,
     height: 2,
     sizes: [
@@ -707,7 +699,7 @@ test('Lua solar history template previews only the latest month, without feeds o
         {
           history: {
             price: { rate: pricePerKwh, currency },
-            title: 'Solar · Demo',
+            title: 'Solar',
             current: '482 W',
             unit: 'kWh',
             color: barColor,
@@ -734,22 +726,22 @@ test('Lua solar history template previews only the latest month, without feeds o
   await template.listeners.click();
   const fields = editor();
   assert.equal(luaField(fields, 'Lua 5.4').value, code);
-  assert.equal(luaField(fields, 'Sample JSON for preview').value, '');
+  // The sample is in plain sight, and its dates are the ones the card can show.
+  const sample = luaField(fields, 'Sample JSON for preview').value;
+  const { power, days } = JSON.parse(sample).feeds;
+  const today = new Date();
+  assert.equal(power.generationPower, 482);
+  assert.equal(days.stationDataItems.length, today.getDate());
+  assert.equal(days.stationDataItems[0].month, today.getMonth() + 1);
   await new Promise(setImmediate); // Wait for the manifest before editing its controls.
   assert.equal(
     fields[0].textContent,
-    catalog.luaSolarHint.en.replace(
+    catalog.luaSignInHint.en.replace(
       '{path}',
-      'Settings → Widgets → Solar → Configure → Connect SOLARMAN',
+      'Settings → Widgets → Solar → Configure → Connection',
     ),
   );
-  for (const label of [
-    'JSON · GET',
-    'ctx.feeds · JSON · GET',
-    'ui.image · JSON · GET',
-    'actions · JSON',
-    'Sample JSON for preview',
-  ]) {
+  for (const label of ['JSON · GET', 'ctx.feeds · JSON · GET', 'ui.image · JSON · GET']) {
     assert.equal(fields.find((row) => row.textContent === label).hidden, true);
   }
   for (const key of ['lan', 'mirror', 'inventory'])
@@ -791,14 +783,14 @@ test('Lua solar history template previews only the latest month, without feeds o
         lan: false,
         url: '',
       },
-      sample: '',
+      sample,
     },
   ]);
   const [, history] = fields.at(-2).children[0].children;
   const [header, plot, footer] = history.children;
   const [chart, scale, dates] = plot.children;
   const [current, month] = footer.children;
-  assert.equal(header.children[0].textContent, 'Solar · Demo');
+  assert.equal(header.children[0].textContent, 'Solar');
   assert.deepEqual(
     header.children[1].children.map((node) => node.textContent),
     ['≥ 3.75 kWh', '≥ $1.20'],
@@ -838,7 +830,7 @@ test('Lua solar history template previews only the latest month, without feeds o
     ...requests[2].source,
     settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa","chartStyle":"Curve"}',
   };
-  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample: '' });
+  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample });
   assert.equal(controls.children[4].querySelector('select').children[1].selected, true);
   assert.equal(luaOption(fields, 'lan').hidden, true);
   const curveHistory = fields.at(-2).children[0].children[1];
@@ -853,11 +845,12 @@ test('Lua solar history template previews only the latest month, without feeds o
   assert.deepEqual(requests.at(-1), { action: 'save', source: curveSource, previous: null });
 });
 
-test('Pasting a SOLARMAN provider cannot submit stale preview data while inspection is pending', async () => {
+test('Pasting a connected script cannot submit stale preview data while inspection is pending', async () => {
   const { context, editor } = luaHarness();
-  const solar = 'return {provider="solarman"}';
+  const solar = 'return {connection={login={}}}';
+  const manifest = { name: 'Solar', connection: { login: {} } };
   context.state.labels.luaHint = 'Use trusted URLs';
-  context.state.labels.luaSolarHint = 'Simulated data. TV only: {path}';
+  context.state.labels.luaSignInHint = 'Simulated data. TV only: {path}';
   const requests = [];
   let finish;
   context.call = async (_, body) => {
@@ -869,17 +862,17 @@ test('Pasting a SOLARMAN provider cannot submit stale preview data while inspect
       });
     }
     requests.push(structuredClone(body));
-    return { manifest: { provider: 'solarman' }, rows: [] };
+    return { manifest, rows: [] };
   };
   await editor()[0].children[0].listeners.click();
   const fields = editor();
-  luaField(fields, 'Sample JSON for preview', '{"old":1}');
-  luaField(fields, 'actions · JSON', '{"old":{"app":"demo"}}');
+  luaField(fields, 'JSON · GET', 'https://example.org/old');
+  luaField(fields, 'ctx.feeds · JSON · GET', '{"old":{"url":"https://example.org/old"}}');
   const inspection = luaField(fields, 'Lua 5.4', solar).listeners.change();
   const preview = fields.at(-1).children[0].listeners.click();
   await new Promise(setImmediate);
   assert.deepEqual(requests, []);
-  finish({ provider: 'solarman' });
+  finish(manifest);
   await Promise.all([inspection, preview]);
   assert.deepEqual(requests, [
     { action: 'preview', source: { code: solar, settings: '{}', url: '', lan: false }, sample: '' },

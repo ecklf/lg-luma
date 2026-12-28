@@ -485,6 +485,7 @@ name = "luma-widget-runtime"
 version = "0.1.0"
 dependencies = [
  "mlua",
+ "ring",
  "serde",
  "serde_json",
  "time",

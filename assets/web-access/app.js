@@ -3001,6 +3001,20 @@ function luaBindings(key, text) {
   return entries;
 }
 
+// Readings for this month so far. The chart has nothing to draw for any other date.
+function solarSample() {
+  const now = new Date();
+  const [year, month] = [now.getFullYear(), now.getMonth() + 1];
+  const stationDataItems = Array.from({ length: now.getDate() }, (_, i) => ({
+    year,
+    month,
+    day: i + 1,
+    generationValue: [1.4, 3.2, 0.6, 2.7, 2.1][i % 5],
+  }));
+  const power = { generationPower: 482, lastUpdateTime: 0 };
+  return JSON.stringify({ feeds: { power, days: { stationDataItems } } });
+}
+
 function luaEditor() {
   const l = state.labels;
   const box = create('div', 'row stacked lua-editor');
@@ -3113,7 +3127,6 @@ function luaEditor() {
   }
   const draft = luaDraft;
   const { source, examples, revision } = draft;
-  const isSolar = () => draft.manifest?.provider === 'solarman';
   // The script names its own requests. The TV holds their server and token.
   const isConnected = () => !!draft.manifest?.connection;
   const externalFields = [];
@@ -3201,7 +3214,7 @@ function luaEditor() {
       ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
       ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
       ['homeAssistant', 'home-assistant.lua', JSON.stringify(examples.homeAssistantSample)],
-      ['solarHistory', 'solar-history.lua', ''],
+      ['solarHistory', 'solar-history.lua', solarSample()],
     ]) {
       if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
     }
@@ -3278,24 +3291,22 @@ function luaEditor() {
   const inventory = option('inventory');
   const syncEndpoint = () => {
     const provider = draft.manifest?.provider;
-    const solar = isSolar();
     const connected = isConnected();
     const onTv = (text, ...steps) =>
       text.replace(
         '{path}',
         [l.settings, l.widgets, ...steps].join(strings.lang === 'he' ? ' ← ' : ' → '),
       );
-    if (solar) hint.textContent = onTv(l.luaSolarHint, 'Solar', l.configure, l.solarConnect);
-    else if (connected)
+    if (connected)
       hint.textContent = onTv(
-        l.luaConnectionHint,
+        draft.manifest.connection.login ? l.luaSignInHint : l.luaConnectionHint,
         draft.manifest.name,
         l.configure,
         l.luaConnection,
       );
     else hint.textContent = l.luaHint;
-    for (const [row, keep] of externalFields) row.hidden = solar || (connected && !keep);
-    mirror.row.hidden = solar || connected || (provider !== 'weather' && !source.mirror);
+    for (const [row, keep] of externalFields) row.hidden = connected && !keep;
+    mirror.row.hidden = connected || (provider !== 'weather' && !source.mirror);
     inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
     if (!inventory.row.hidden) inventory.caption.textContent = `${l[provider]} · inventory`;
     url.disabled = !!source.inventory;
@@ -3334,14 +3345,9 @@ function luaEditor() {
     const code = source.code;
     if (inspection) await inspection;
     if (luaDraft !== draft || source.code !== code) return;
-    if (isSolar()) {
-      // Never forward bindings left in the draft by another template.
-      const { settings, size } = source;
-      return { code, settings, ...(size && { size }), url: '', lan: false };
-    }
     const connected = isConnected();
     const configured = { ...source };
-    // As with Solar, never forward bindings left in the draft by another template.
+    // Never forward bindings left in the draft by another template.
     if (connected) {
       for (const key of ['mirror', 'inventory', 'feeds', 'images']) delete configured[key];
       Object.assign(configured, { url: '', lan: false });
@@ -3396,7 +3402,7 @@ function luaEditor() {
         const reply = await call('api/lua', {
           action: 'preview',
           source: configured,
-          sample: isSolar() ? '' : draft.sample,
+          sample: draft.sample,
         });
         if (luaDraft !== draft || source.code !== configured.code) return;
         draft.manifest = reply.manifest;

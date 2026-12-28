@@ -152,7 +152,7 @@ impl super::Feed {
         if self.url.is_empty() || !validate_url(&self.url, self.lan) {
             return Err("Invalid image URL");
         }
-        image(&self.url, CheckedResolver(self.lan), None)
+        image(&self.url, CheckedResolver(self.lan))
     }
 
     pub fn fetch(&self) -> Result<Value, &'static str> {
@@ -190,20 +190,46 @@ impl super::Feed {
 
 /// Characters a bearer token may use, so a token can never add another header.
 pub fn valid_token(token: &str) -> bool {
-    (1..=2048).contains(&token.len())
+    (1..=8192).contains(&token.len())
         && token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
 }
 
-/// The server refused the token (HTTP 401), unlike a server that is merely unavailable.
-pub const DENIED: &str = "Access denied";
+/// Why a connected request gave nothing to use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The server refused the token or sign-in.
+    Denied,
+    /// No reply at all, so other requests to the same server would only wait as well.
+    Offline,
+    /// The server answered, but not with data. Short enough to show on the TV.
+    Failed(String),
+}
+
+impl From<&str> for Failure {
+    fn from(reason: &str) -> Self {
+        Self::Failed(reason.into())
+    }
+}
+
+const TOO_LARGE: &str = "Feed too large or incomplete";
+
+// Feeds configured in the editor only report whether they worked.
+fn plain(failure: Failure) -> &'static str {
+    match failure {
+        Failure::Failed(reason) if reason == TOO_LARGE => TOO_LARGE,
+        _ => "Feed unavailable",
+    }
+}
 
 /// How an owner-provisioned token is sent. Never selected by Lua or the paired editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme<'a> {
     /// `Authorization: Bearer <token>`.
     Bearer,
+    /// `Authorization: <word> <token>`, for services that expect another word or case.
+    Authorization(&'a str),
     /// A service-specific `X-` header carrying the bare token, such as `X-Plex-Token`.
     Header(&'a str),
 }
@@ -212,6 +238,10 @@ impl Scheme<'_> {
     pub(super) fn valid(self) -> bool {
         match self {
             Self::Bearer => true,
+            Self::Authorization(word) => {
+                (1..=32).contains(&word.len())
+                    && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            }
             // Only extension headers: never Host, Cookie, Authorization or framing headers.
             Self::Header(name) => {
                 (3..=64).contains(&name.len())
@@ -223,29 +253,53 @@ impl Scheme<'_> {
     }
 }
 
-pub(super) fn image(
-    url: &str,
-    resolver: impl Resolver,
-    credential: Option<(Scheme, &str)>,
-) -> Result<Vec<u8>, &'static str> {
-    let types = "image/png,image/jpeg,image/webp";
-    download(url, resolver, types, 512 * 1024, credential)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Json,
+    Image,
+    /// Host-only. Account lists can be longer than a reply meant for Lua.
+    Login,
+    /// An activated row, whose reply is not shown.
+    Any,
 }
 
-pub(super) fn authorized(
+/// One bounded exchange without redirects, a proxy or shared connections.
+pub(super) struct Call<'a> {
+    pub url: &'a str,
+    pub method: Method,
+    pub body: Option<String>,
+    pub token: Option<(Scheme<'a>, &'a str)>,
+    pub kind: Kind,
+}
+
+fn get<'a>(url: &'a str, token: Option<(Scheme<'a>, &'a str)>, kind: Kind) -> Call<'a> {
+    Call {
+        url,
+        method: Method::Get,
+        body: None,
+        token,
+        kind,
+    }
+}
+
+fn image(url: &str, resolver: impl Resolver) -> Result<Vec<u8>, &'static str> {
+    get(url, None, Kind::Image).send(resolver).map_err(plain)
+}
+
+fn authorized(
     url: &str,
     resolver: impl Resolver,
     scheme: Scheme,
     token: &str,
 ) -> Result<Value, &'static str> {
-    let bytes = download(
-        url,
-        resolver,
-        "application/json",
-        64 * 1024,
-        Some((scheme, token)),
-    )?;
-    let response: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")?;
+    let bytes = get(url, Some((scheme, token)), Kind::Json)
+        .send(resolver)
+        .map_err(plain)?;
+    parse(&bytes, token)
+}
+
+pub(super) fn parse(bytes: &[u8], token: &str) -> Result<Value, &'static str> {
+    let response: Value = serde_json::from_slice(bytes).map_err(|_| "Invalid JSON")?;
     // Don't forward a reflected credential header to the VM, even if
     // the server escaped characters in the JSON string.
     if response.to_string().contains(token) {
@@ -255,7 +309,7 @@ pub(super) fn authorized(
 }
 
 fn request(url: &str, resolver: impl Resolver) -> Result<Value, &'static str> {
-    let bytes = download(url, resolver, "application/json", 64 * 1024, None)?;
+    let bytes = get(url, None, Kind::Json).send(resolver).map_err(plain)?;
     serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON")
 }
 
@@ -269,39 +323,61 @@ fn client(resolver: impl Resolver) -> ureq::Agent {
     ureq::Agent::with_parts(config, DefaultConnector::default(), resolver)
 }
 
-fn download(
-    url: &str,
-    resolver: impl Resolver,
-    accept: &str,
-    limit: u64,
-    credential: Option<(Scheme, &str)>,
-) -> Result<Vec<u8>, &'static str> {
-    let agent = client(resolver);
-    let mut request = agent.get(url).header("Accept", accept);
-    if let Some((scheme, token)) = credential {
-        let (name, value) = match scheme {
-            Scheme::Bearer => ("Authorization", format!("Bearer {token}")),
-            Scheme::Header(name) => (name, token.to_owned()),
+impl Call<'_> {
+    pub(super) fn send(self, resolver: impl Resolver) -> Result<Vec<u8>, Failure> {
+        let (accept, limit) = match self.kind {
+            Kind::Json => ("application/json", 64 * 1024),
+            Kind::Image => ("image/png,image/jpeg,image/webp", 512 * 1024),
+            Kind::Login => ("application/json", 128 * 1024),
+            Kind::Any => ("*/*", 64 * 1024),
         };
-        let Ok(mut header) = ureq::http::HeaderValue::from_str(&value) else {
-            return Err("Invalid credential");
+        let mut request = ureq::http::Request::builder()
+            .method(match self.method {
+                Method::Get => "GET",
+                Method::Post => "POST",
+            })
+            .uri(self.url)
+            .header("Accept", accept)
+            .header("User-Agent", "LumaNative");
+        if let Some((scheme, token)) = self.token {
+            let (name, value) = match scheme {
+                Scheme::Bearer => ("Authorization", format!("Bearer {token}")),
+                Scheme::Authorization(word) => ("Authorization", format!("{word} {token}")),
+                Scheme::Header(name) => (name, token.to_owned()),
+            };
+            let Ok(mut header) = ureq::http::HeaderValue::from_str(&value) else {
+                return Err("Invalid credential".into());
+            };
+            header.set_sensitive(true);
+            request = request.header(name, header);
+        }
+        let agent = client(resolver);
+        let reply = match (self.method, self.body) {
+            (Method::Get, _) => agent.run(request.body(()).map_err(|_| "Invalid request")?),
+            (Method::Post, body) => {
+                if body.is_some() {
+                    request = request.header("Content-Type", "application/json");
+                }
+                let body = body.unwrap_or_default();
+                agent.run(request.body(body).map_err(|_| "Invalid request")?)
+            }
         };
-        header.set_sensitive(true);
-        request = request.header(name, header);
+        let mut reply = reply.map_err(|error| match error {
+            ureq::Error::StatusCode(401) if self.token.is_some() => Failure::Denied,
+            ureq::Error::StatusCode(400 | 401 | 403) if self.kind == Kind::Login => Failure::Denied,
+            ureq::Error::StatusCode(code) => Failure::Failed(format!("HTTP {code}")),
+            _ => Failure::Offline,
+        })?;
+        if !reply.status().is_success() {
+            return Err(Failure::Failed(format!("HTTP {}", reply.status().as_u16())));
+        }
+        reply
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|_| TOO_LARGE.into())
     }
-    let mut reply = request.call().map_err(|error| match error {
-        ureq::Error::StatusCode(401) if credential.is_some() => DENIED,
-        _ => "Feed unavailable",
-    })?;
-    if !reply.status().is_success() {
-        return Err("Feed unavailable");
-    }
-    reply
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|_| "Feed too large or incomplete")
 }
 
 #[cfg(test)]
@@ -404,9 +480,9 @@ mod tests {
     fn images_carry_the_token_and_only_a_refused_one_reports_denied() {
         for (status, credential, expected) in [
             ("200 OK", true, Ok(b"png".to_vec())),
-            ("401 Unauthorized", true, Err(DENIED)),
-            ("403 Forbidden", true, Err("Feed unavailable")),
-            ("401 Unauthorized", false, Err("Feed unavailable")),
+            ("401 Unauthorized", true, Err(Failure::Denied)),
+            ("403 Forbidden", true, Err("HTTP 403".into())),
+            ("401 Unauthorized", false, Err("HTTP 401".into())),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/poster", listener.local_addr().unwrap());
@@ -426,10 +502,62 @@ mod tests {
                 write!(client, "HTTP/1.1 {status}\r\nContent-Length: 3\r\n\r\npng").unwrap();
             });
             let credential = credential.then_some((Scheme::Header("X-Plex-Token"), "test-only"));
-            let result = image(&url, DefaultResolver::default(), credential);
+            let result = get(&url, credential, Kind::Image).send(DefaultResolver::default());
             server.join().unwrap();
             assert_eq!(result, expected, "{status}");
         }
+    }
+
+    #[test]
+    fn a_post_carries_its_json_body_and_tells_refusals_from_outages() {
+        for (status, kind, expected) in [
+            ("200 OK", Kind::Json, Ok(b"{}".to_vec())),
+            ("401 Unauthorized", Kind::Json, Err(Failure::Denied)),
+            ("403 Forbidden", Kind::Json, Err("HTTP 403".into())),
+            ("403 Forbidden", Kind::Login, Err(Failure::Denied)),
+            ("500 Error", Kind::Login, Err("HTTP 500".into())),
+            ("307 Moved", Kind::Json, Err("HTTP 307".into())),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/token?app=1", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut client, _) = listener.accept().unwrap();
+                client
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut text = String::new();
+                let mut one = [0];
+                while !text.ends_with("{\"a\":1}") {
+                    client.read_exact(&mut one).unwrap();
+                    text.push(one[0] as char);
+                }
+                let lower = text.to_lowercase();
+                assert!(lower.starts_with("post /token?app=1 http/1.1\r\n"));
+                assert!(lower.contains("content-type: application/json\r\n"));
+                assert!(lower.contains("content-length: 7\r\n"));
+                assert!(text.contains(": bearer test-only\r\n"));
+                write!(
+                    client,
+                    "HTTP/1.1 {status}\r\nLocation: /other\r\nContent-Length: 2\r\n\r\n{{}}"
+                )
+                .unwrap();
+            });
+            let call = Call {
+                url: &url,
+                method: Method::Post,
+                body: Some("{\"a\":1}".into()),
+                token: Some((Scheme::Authorization("bearer"), "test-only")),
+                kind,
+            };
+            let result = call.send(DefaultResolver::default());
+            server.join().unwrap();
+            assert_eq!(result, expected, "{status}");
+        }
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", closed.local_addr().unwrap());
+        drop(closed);
+        let result = get(&url, None, Kind::Json).send(DefaultResolver::default());
+        assert_eq!(result, Err(Failure::Offline));
     }
 
     #[test]

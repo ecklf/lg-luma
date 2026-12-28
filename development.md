@@ -332,22 +332,35 @@ maintainer ownership and hardware verification.
 
 ### Widget connections
 
-`widget-runtime/src/connection.rs` parses `sdk`, `connection` and `requests`. Raise its `SDK`
-constant with every manifest field that scripts may depend on. A request holds only a path and
-encoded query. `Access` prepends the approved origin and checks the result again before each GET,
-using the same resolver, redirect, timeout, size and reflected-token rules as other feeds.
+`widget-runtime/src/connection.rs` parses `sdk`, `connection`, `requests` and `actions`. Raise its
+`SDK` constant with every manifest field that scripts may depend on. A request holds a path, query
+and body in which `"{name}"` stands for a value only the host knows. `Request::send` prepends the
+approved origin, fills in the values and checks the URL again, then `feed::Call` applies the same
+resolver, redirect, timeout, size and reflected-token rules as other feeds.
 
-`src/connections.rs` stores the server, header, token and the script's SHA-256 in
-`preferences.connection-<slot>.json` (0600). `Connections::ready` returns them only for the exact
-script the owner allowed. A changed script waits for approval, and one that names another server
-or header loses the token. Deleting the widget erases the file before its slot is reused.
+`widget-runtime/src/login.rs` runs a sign-in from the script's description. Typed details exist only
+in the open form and in that one exchange. Only `login.request` may name them, so no later request
+can send a password or its hash. Lua sees neither the login reply nor the list of accounts.
+
+`src/connections.rs` stores the server, header, token, expiry, kept identifiers and the script's
+SHA-256 in `preferences.connection-<slot>.json` (0600). `Connections::ready` returns them only for
+the exact script the owner allowed. A changed script waits for approval, and one that names another
+server or header loses the token. Deleting the widget erases the file before its slot is reused.
 Any change to a connection starts a new scheduler job, so cached and in-flight replies are dropped.
-Disconnecting also clears `ctx.state`. HTTP 401 replaces the card only once no request has a current
-reply.
+Disconnecting also clears `ctx.state`. A session ends at its expiry or when the server refuses it.
+Its token is erased, but the file stays so the card keeps asking for a new sign-in after a restart.
 
-The Connection screen is a TV-only exception to the paired settings rule, like SOLARMAN sign-in:
-it is hidden from live previews and refuses paired remote input. Scripted captures and demo runs
-keep connections in memory and never read or write these files.
+`src/widgets/scheduler/replies.rs` keeps up to 48 replies or 1 MiB per widget by what was requested,
+not by name, in memory only. A pass plans, fetches and plans again while new JSON arrives, up to
+three times. It stops at the first unreachable request and after 15 seconds, so one server cannot
+hold the four shared workers. The token counts as refused if a request that worked before gets HTTP
+401 (or a reply listed in `expired`), or if nothing on the card is current. Without a single JSON
+reply, Luma shows its own card with the reason: no connection, the HTTP status or the text the script
+names in `message`. That text is cut to 80 plain characters and never repeats a typed password.
+
+The Connection screen is a TV-only exception to the paired settings rule: it is hidden from live
+previews and refuses paired remote input. Scripted captures and desktop demo runs keep connections in
+memory, never submit a sign-in and never read or write these files.
 
 ### Calendar history and SOLARMAN Smart
 
@@ -362,36 +375,27 @@ The optional unit price is applied once to each unrounded period total, not to i
 bars. It does not affect wattage or the chart scale.
 
 The [Solar widget](WIDGETS.md#solar-production-with-solarman-smart) is the same script in
-both catalogs. The native `solarman` provider uses the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
-not a device serial or the single-inverter bridge. `src/solarman.rs` keeps sign-in and
-plant choice TV-only. Only an explicit submission starts [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token)
-and [station discovery](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account).
-One worker operation at a time serializes polling, atomic writes and disconnect. The
-`preferences.solarman.json` sibling holds the bearer token, expiry and numeric IDs, never
-the login form. Only sign-in, expiry and disconnect write it. Station-scoped daily and monthly
-readings are kept in `preferences.solarman.cache.json`, without the token. A missing or
-damaged cache is refetched without a new sign-in. Expiry, disconnect and a new sign-in erase
-it. Both files are 0600 with a 128 KiB limit. Tokens
-are not hardware protected. All installed solar scripts share the selected plant.
-No session, station identifiers or raw responses go to Lua or the paired API.
-Scripted captures and `pnpm dev:solar` do not read the session or contact SOLARMAN.
+both catalogs, and an ordinary [connection](#widget-connections) without native code of its own.
+It describes the sign-in, plant list and requests of the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
+not a device serial or the single-inverter bridge: [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token),
+[station list](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.4Obtain%20Power%20Station%20List%20Under%20Account),
+[generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
+and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
+The script has no made-up readings. `pnpm dev:solar`, its captures and the chart tests wrap it in
+`tools/solar-sample.lua`, which Luma never bundles, and never contact SOLARMAN.
 
-With Solar enabled on visible Home, the first poll requests [monthly generation](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.3Obtain%20Power%20Station%20Historical%20Data)
-for the current calendar year (`timeType=3`), this month's days (`timeType=2`, at most
-30 days per request) and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5Obtain%20Power%20Station%20Real-Time%20Data).
-The five-minute poll updates today's production and current power. Luma refreshes
-the year summary once per local day. A change in today's reading can update the
-current month between summaries if the daily data is complete. Explicit changes to
-a Solar card's period fetch missing years or daily detail on the same worker without
-resetting the poll timer. Only the current and two previous calendar years are retained.
-The provider exposes `asOf`, `realTime`, `monthly` and daily `history` to Lua.
-Both chart styles use an explicit month `total` instead of summing incomplete days
-when available. Unmodified copies of the original Solar template upgrade on load.
-The client has a fixed HTTPS host,
-no proxy/redirects, five-second request deadlines and 128 KiB reply limits. Test
-builds only use loopback mocks (`cargo test -p luma solarman`). W/kWh, TV-local
-calendar boundaries, partial days and TV keyboard behavior still need verification
-with a real authorized plant.
+With Solar enabled on visible Home, the first pass requests this year's months (`timeType=3`), this
+month's days (`timeType=2`, at most 30 days per request) and plant power. The five-minute poll repeats
+power and the page with today. The current year is read again once a day, and complete daily readings
+overtake its total for this month sooner. Browsing to another period requests its year and days. Only
+the current and two previous calendar years are shown. The token is sent as lowercase `bearer`, as the
+API documents. `widget-runtime/tests/solar_history.rs` checks the requests and chart, and the login
+tests check the exchange, both without a network. W/kWh, TV-local calendar boundaries, partial days
+and TV keyboard behavior still need verification with a real authorized plant.
+
+Test builds of 3.29 had a native `solarman` provider. Unmodified Solar widgets from those builds are
+converted on load and need a new sign-in. Edited copies keep their code and report an unknown provider.
+An unknown provider name never prevents other preferences from loading.
 
 `widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
 keeps a calendar cursor per installed card, separate from the Lua VM and persisted

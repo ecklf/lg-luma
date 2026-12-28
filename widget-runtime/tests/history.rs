@@ -11,7 +11,7 @@ return {
             return values
         end
         local month = {year=2026, month=12, days={1.2, false, 0, 3.1}}
-        local options = {title="Solar · Demo", current="482 W", unit="kWh", color="#FFBD49", months={month}}
+        local options = {title="Solar", current="482 W", unit="kWh", color="#FFBD49", months={month}}
         SCRIPT
     end
 }
@@ -37,7 +37,7 @@ fn render(change: &str) -> Result<Vec<Line>, String> {
 #[test]
 fn history_is_a_single_typed_line_with_explicit_missing_days() {
     let expected = Line::History(Box::new(History {
-        title: "Solar · Demo".into(),
+        title: "Solar".into(),
         current: "482 W".into(),
         unit: "kWh".into(),
         color: "#FFBD49".into(),
@@ -56,7 +56,7 @@ fn history_is_a_single_typed_line_with_explicit_missing_days() {
         assert_eq!(
             serde_json::to_value(&lines[0]).unwrap(),
             json!({"history":{
-                "title":"Solar · Demo", "current":"482 W", "unit":"kWh", "color":"#FFBD49",
+                "title":"Solar", "current":"482 W", "unit":"kWh", "color":"#FFBD49",
                 "months":[{"year":2026,"month":12,"days":[1.2,null,0.0,3.1]}]
             }})
         );

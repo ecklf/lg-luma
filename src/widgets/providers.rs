@@ -7,10 +7,9 @@ use crate::{
     model::{DateFormat, HomeWidget, WeatherStyle, WeatherWidgetSettings},
     weather, weather_service,
 };
-use luma_widget_runtime::Provider;
+use luma_widget_runtime::{Provider, Row, Span};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
     fmt::Write,
     sync::{Arc, OnceLock},
 };
@@ -56,7 +55,6 @@ pub fn export_source(entry: &crate::web_settings::WebWidget) -> String {
 #[derive(Clone, PartialEq)]
 enum Data {
     None,
-    Solar(crate::solarman::Snapshot),
     Greeting {
         name: String,
         show_date: bool,
@@ -86,10 +84,32 @@ pub struct Snapshot {
     data: Data,
 }
 
+/// The month on screen and whether it is shown as a yearly total.
+pub type View = (i32, u8, bool);
+
+/// What the host knows about an installation besides its provider's data.
+pub struct Live<'a> {
+    pub feeds: &'a Value,
+    pub status: &'a Value,
+    pub saved: &'a Value,
+    pub history: Option<View>,
+}
+
+impl Default for Live<'_> {
+    fn default() -> Self {
+        Self {
+            feeds: &Value::Null,
+            status: &Value::Null,
+            saved: &Value::Null,
+            history: None,
+        }
+    }
+}
+
 fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     let n = manifest.instance;
     Some(match manifest.provider {
-        None | Some(Provider::Apps | Provider::Inputs | Provider::Solarman) => return None,
+        None | Some(Provider::Apps | Provider::Inputs) => return None,
         Some(Provider::Greeting) => HomeWidget::Greeting,
         Some(Provider::Weather) => {
             if n == 0 {
@@ -162,15 +182,12 @@ impl Snapshot {
         if !valid_binding(&state.preferences, manifest) {
             return None;
         }
-        let mut input = Self::capture(state, binding(manifest), None, manifest.forecast);
-        if manifest.provider == Some(Provider::Solarman) {
-            input.data = Data::Solar(state.solar.snapshot.clone());
-        }
-        Some(input)
-    }
-
-    pub(super) fn solar_plant(&self) -> bool {
-        matches!(self.data, Data::Solar(crate::solarman::Snapshot::Plant(_)))
+        Some(Self::capture(
+            state,
+            binding(manifest),
+            None,
+            manifest.forecast,
+        ))
     }
 
     pub(super) fn unavailable(&self, source: &Source) -> bool {
@@ -310,7 +327,11 @@ impl Snapshot {
         feed: Option<&Value>,
         feeds: &Value,
     ) -> Result<(Manifest, Vec<Line>), String> {
-        self.render_frame(source, now, feed, feeds, &Value::Null, &Value::Null)
+        let live = Live {
+            feeds,
+            ..Default::default()
+        };
+        self.render_frame(source, now, feed, &live)
             .map(|frame| (frame.manifest, frame.rows))
     }
 
@@ -319,15 +340,11 @@ impl Snapshot {
         source: &Source,
         now: OffsetDateTime,
         feed: Option<&Value>,
-        feeds: &Value,
-        status: &Value,
-        saved: &Value,
+        live: &Live,
     ) -> Result<luma_widget_runtime::Frame, String> {
         let l = self.language;
         let mut data = match &self.data {
-            Data::None | Data::Solar(crate::solarman::Snapshot::Demo) => Value::Null,
-            Data::Solar(crate::solarman::Snapshot::Message(key)) => json!({"message":l.t(key)}),
-            Data::Solar(crate::solarman::Snapshot::Plant(plant)) => plant.widget_data(),
+            Data::None => Value::Null,
             Data::Greeting { name, show_date } => {
                 json!({"greeting":l.greeting(now.hour(),name),"show_date":show_date})
             }
@@ -416,29 +433,57 @@ impl Snapshot {
                 data = raw.clone();
             }
         }
-        source.render_frame(&clock(now), &data, &self.context(now, feeds, status, saved))
+        source.render_frame(&clock(now), &data, &self.context(now, live))
     }
 
-    /// The connection's requests, built from the same settings and time as the card.
-    pub fn requests(
+    /// The connection's requests and actions, built from the same context as the card.
+    pub fn plan(
         &self,
         source: &Source,
         now: OffsetDateTime,
-        saved: &Value,
-    ) -> Result<BTreeMap<String, luma_widget_runtime::Request>, String> {
-        let context = self.context(now, &Value::Null, &Value::Null, saved);
-        source.requests(&clock(now), &context)
+        live: &Live,
+    ) -> Result<luma_widget_runtime::Plan, String> {
+        source.plan(&clock(now), &self.context(now, live))
     }
 
-    /// Shown instead of the script's card while it cannot have any data.
-    pub(super) fn notice(&self, manifest: &Manifest, key: &str) -> Vec<Line> {
-        vec![
-            Line::Text(manifest.name.clone()),
-            Line::Text(self.language.t(key).into()),
-        ]
+    /// Shown instead of the script's card while it has nothing to work with.
+    pub(super) fn notice(&self, manifest: &Manifest, key: &str, reason: Option<&str>) -> Vec<Line> {
+        let line = |value: &str, size, weight, opacity| {
+            Line::Row(Row {
+                top: None,
+                left: 0.,
+                right: 0.,
+                gap: 0.,
+                fit: false,
+                center: true,
+                equal: false,
+                items: vec![Span {
+                    band: None,
+                    kind: "text".into(),
+                    value: value.into(),
+                    size,
+                    weight,
+                    tracking: 0.,
+                    leading: 1.5,
+                    color: "#FFFFFF".into(),
+                    opacity,
+                    min: 14.,
+                    width: None,
+                    height: None,
+                    offset: 0.,
+                    wrap: false,
+                    icons: String::new(),
+                }],
+            })
+        };
+        let message = line(self.language.t(key), 22., 400, 0.85);
+        [line(&manifest.name, 24., 600, 1.), message]
+            .into_iter()
+            .chain(reason.map(|reason| line(reason, 18., 400, 0.65)))
+            .collect()
     }
 
-    fn context(&self, now: OffsetDateTime, feeds: &Value, status: &Value, saved: &Value) -> Value {
+    fn context(&self, now: OffsetDateTime, live: &Live) -> Value {
         let l = self.language;
         let mut labels = json!({});
         for key in [
@@ -460,14 +505,9 @@ impl Snapshot {
             labels[key] = json!(l.t(key));
         }
         let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
-            "language":l.code(),"feeds":feeds,"status":status,"state":saved});
-        if matches!(
-            self.data,
-            Data::Solar(
-                crate::solarman::Snapshot::Message(_) | crate::solarman::Snapshot::Plant(_)
-            )
-        ) {
-            context["status"]["solarman"] = json!(true);
+            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved});
+        if let Some((year, month, yearly)) = live.history {
+            context["history"] = json!({"year":year,"month":month,"yearly":yearly});
         }
         context
     }

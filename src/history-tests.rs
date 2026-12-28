@@ -8,12 +8,30 @@ use crate::{
 use luma_widget_runtime::Source;
 use serde_json::Value;
 
+/// Solar over three years of made-up readings, which only development builds have.
+fn sampled() -> String {
+    include_str!("../tools/solar-sample.lua")
+        .replace("--[[solar-history.lua]]", crate::widgets::SOLAR_SCRIPT)
+}
+
+/// The installed script over these replies instead.
+fn solar_rows(state: &State, context: &Value) -> Vec<luma_widget_runtime::Line> {
+    let source = Source {
+        code: crate::widgets::SOLAR_SCRIPT.into(),
+        ..state.preferences.lua_widgets[&0].source.clone()
+    };
+    source
+        .run_with(&december(), &Value::Null, context)
+        .unwrap()
+        .1
+}
+
 fn demo(width: u8, month: u8, day: u8) -> State {
     let mut state = ready();
     state.preferences.show_weather = false;
     state.preferences.reduced_motion = true;
     let source = Source {
-        code: include_str!("../skills/luma-widget/examples/solar-history.lua").into(),
+        code: sampled(),
         size: Some([width, 2]),
         ..Default::default()
     };
@@ -43,6 +61,10 @@ fn demo(width: u8, month: u8, day: u8) -> State {
     );
     state.open(0);
     state
+}
+
+fn december() -> Value {
+    json!({"year":2026,"month":12,"day":6})
 }
 
 fn target(control: HistoryControl) -> Target {
@@ -231,10 +253,7 @@ fn solar_curve_preserves_controls_totals_and_missing_dates() {
         "../skills/luma-widget/examples/solar-history.json"
     ))
     .unwrap();
-    let (_, rows) = state.preferences.lua_widgets[&0]
-        .source
-        .run(&serde_json::Value::Null, &data)
-        .unwrap();
+    let rows = solar_rows(&state, &data);
     let card = state.lua_cards.get_mut(&0).unwrap();
     card.rows = rows;
     card.history = Default::default();
@@ -322,9 +341,12 @@ fn history_price_is_aligned_to_the_energy_with_a_compact_gap() {
 
 #[test]
 fn solar_sign_in_stays_on_the_tv_and_drops_unsubmitted_drafts() {
-    use crate::solarman::Field;
+    use crate::connections::Field;
     use crate::state::{Subpage, WIDGETS_SECTION};
     let mut state = demo(3, 8, 23);
+    let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
+    widget.source.code = crate::widgets::SOLAR_SCRIPT.into();
+    widget.manifest = widget.source.inspect().unwrap();
     state.open(2);
     state.section = WIDGETS_SECTION;
     state.focus = Target::WidgetCell(6);
@@ -333,25 +355,31 @@ fn solar_sign_in_stays_on_the_tv_and_drops_unsubmitted_drafts() {
     for _ in 0..5 {
         state.navigate(Direction::Down);
     }
-    assert_eq!(state.focus, Target::SolarAccount(0));
-    assert!(shows(&state, "Connect SOLARMAN"));
+    assert_eq!(state.focus, Target::Connection(0));
+    assert!(shows(&state, "Connection") && shows(&state, "Not connected"));
     state.web_key("ok", &controls(&state));
     assert_eq!(state.subpage, Some(Subpage::Lua(0)));
     state.activate();
-    assert_eq!(state.subpage, Some(Subpage::Solarman(0)));
+    assert_eq!(state.subpage, Some(Subpage::Connection(0)));
     assert!(state.web_private());
     assert!(shows(&state, "App Secret") && shows(&state, "Sign in"));
+    assert!(shows(&state, "globalapi.solarmanpv.com"));
     let prefs = serde_json::to_value(&state.preferences).unwrap();
-    for (field, value) in Field::ALL.into_iter().zip([
+    for (i, value) in [
         "plant@example.org",
         "Mock password!",
         "app-id",
         "mock-app-secret",
-    ]) {
-        assert_eq!(state.focus, Target::SolarField(field));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let field = Field::Login(i);
+        let secret = matches!(i, 1 | 3);
+        assert_eq!(state.focus, Target::ConnectionField(field));
         state.activate();
         assert!(state.web_private());
-        if field == Field::Email {
+        if i == 0 {
             assert_eq!(state.keyboard_key(0), "a");
             for expected in ["A", "@", "a"] {
                 state.focus = Target::Key(38);
@@ -360,38 +388,37 @@ fn solar_sign_in_stays_on_the_tv_and_drops_unsubmitted_drafts() {
             }
         }
         state.text(value);
-        if field.secret() {
-            assert!(!shows(&state, value));
-            assert!(state.editing_display().starts_with('•'));
-        }
+        assert_eq!(state.editing_display().starts_with('•'), secret);
+        assert_eq!(shows(&state, value), !secret);
         assert!(state.finish_text_input().is_empty());
-        assert_eq!(state.solar.field(field), value);
-        if field.secret() {
-            assert!(!shows(&state, value));
-        }
+        assert_eq!(state.connections.field(field), value);
+        assert_eq!(shows(&state, value), !secret);
         state.navigate(Direction::Down);
     }
-    assert_eq!(state.focus, Target::SolarSignIn);
+    assert_eq!(state.focus, Target::ConnectionConnect);
     state.web_key("ok", &controls(&state));
-    assert!(!state.solar.busy());
+    assert!(!state.connections.busy());
     assert_eq!(serde_json::to_value(&state.preferences).unwrap(), prefs);
     state.preferences.tv_remote = true;
     state.preferences.web_access = true;
     state.tv_remote = crate::tv_remote::Status::Ready;
     assert!(!state.web_key_to_tv("ok", true));
     assert!(!state.web_key_to_tv("ok", false));
+    state.activate();
+    assert!(state.connections.busy() && shows(&state, "Connecting…"));
     state.back();
     assert!(!state.web_private());
-    assert_eq!(state.focus, Target::SolarAccount(0));
-    assert!(Field::ALL.iter().all(|&f| state.solar.field(f).is_empty()));
+    assert_eq!(state.focus, Target::Connection(0));
+    let empty = |state: &State| (0..4).all(|i| state.connections.field(Field::Login(i)).is_empty());
+    assert!(empty(&state));
     state.activate();
     state.hardware_keyboard_connected = true;
-    state.focus = Target::SolarField(Field::Password);
+    state.focus = Target::ConnectionField(Field::Login(1));
     state.activate();
     state.text("hardware-test");
     assert!(state.hardware_editing() && !shows(&state, "hardware-test"));
     state.return_home();
-    assert!(state.input_name.is_empty() && state.solar.field(Field::Password).is_empty());
+    assert!(state.input_name.is_empty() && empty(&state));
 }
 
 #[test]
@@ -407,13 +434,8 @@ fn solar_tv_catalog_prepares_the_same_template_without_a_paired_device() {
     state.focus = Target::NewSolar;
     state.activate();
     let start = Instant::now();
-    while state.solar.busy() {
-        state.tick_solar(
-            std::path::Path::new("unused"),
-            time::OffsetDateTime::now_utc(),
-            true,
-            false,
-        );
+    while state.subpage.is_none() {
+        state.poll_solar_template();
         assert!(start.elapsed() < Duration::from_secs(3));
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -489,10 +511,7 @@ fn monthly_and_annual_totals_exclude_gaps_but_keep_reported_zeroes() {
         "../skills/luma-widget/examples/solar-history.json"
     ))
     .unwrap();
-    let (_, rows) = state.preferences.lua_widgets[&0]
-        .source
-        .run(&serde_json::Value::Null, &sample)
-        .unwrap();
+    let rows = solar_rows(&state, &sample);
     state.lua_cards.get_mut(&0).unwrap().rows = rows;
     assert!(shows(&state, "≥ 2.83 kWh") && shows(&state, "≥ €0.79"));
     tap(&mut state, Bar(2));
@@ -517,17 +536,17 @@ fn solar_history_uses_each_month_once_and_keeps_daily_gaps() {
         let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
         widget.source.settings = json!({"chartStyle":style,"pricePerKwh":0.25}).to_string();
         let mut sample = json!({
-            "asOf":{"year":2026,"month":12,"day":6},
-            "monthly":(1..=12).map(|m| json!({"year":2026,"month":m,"generationValue":m})).collect::<Vec<_>>(),
-            "history":[{"success":true,"stationDataItems":[
-                {"year":2026,"month":12,"day":2,"generationValue":1}
-            ]}]
+            "feeds":{
+                "y2026":{"stationDataItems":(1..=12)
+                    .map(|m| json!({"year":2026,"month":m,"generationValue":m}))
+                    .collect::<Vec<_>>()},
+                "d202612_1":{"stationDataItems":[
+                    {"year":2026,"month":12,"day":2,"generationValue":1}
+                ]}
+            }
         });
         let render = |state: &mut State, sample: &Value| {
-            let (_, rows) = state.preferences.lua_widgets[&0]
-                .source
-                .run_with(&Value::Null, sample, &json!({"status":{"solarman":true}}))
-                .unwrap();
+            let rows = solar_rows(state, sample);
             state.lua_cards.get_mut(&0).unwrap().rows = rows;
         };
         render(&mut state, &sample);
@@ -540,7 +559,10 @@ fn solar_history_uses_each_month_once_and_keeps_daily_gaps() {
         tap(&mut state, Bar(1));
         assert!(shows(&state, "Jan 1   — kWh"));
         tap(&mut state, Period);
-        sample["monthly"].as_array_mut().unwrap().pop();
+        sample["feeds"]["y2026"]["stationDataItems"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
         render(&mut state, &sample);
         assert!(shows(&state, "≥ 67.00 kWh") && shows(&state, "≥ €16.75"));
     }

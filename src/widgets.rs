@@ -9,7 +9,7 @@ use crate::{
 };
 use luma_widget_runtime::{Line, Manifest, Source};
 pub(crate) use memory::read_private;
-pub use providers::{Builtins, Snapshot, export_source, extended, subscribed};
+pub use providers::{Builtins, Live, Snapshot, View, export_source, extended, subscribed};
 pub use scheduler::Scheduler;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -36,10 +36,58 @@ pub fn solar_template() -> Option<Installed> {
     })
 }
 
-pub fn prepare_solar(
-    prefs: &mut crate::model::Preferences,
-    widget: Installed,
-) -> Option<HomeWidget> {
+/// The catalog's Solar entry, prepared on a worker and placed once it is ready.
+#[derive(Default)]
+pub struct Template(Option<mpsc::Receiver<Option<Box<Installed>>>>);
+
+impl Template {
+    pub fn prepare(&mut self) {
+        if self.0.is_none() {
+            let (send, receive) = mpsc::sync_channel(1);
+            self.0 = Some(receive);
+            let _ = std::thread::Builder::new()
+                .name("luma-template".into())
+                .spawn(move || {
+                    let _ = send.send(solar_template().map(Box::new));
+                });
+        }
+    }
+}
+
+impl State {
+    pub fn poll_solar_template(&mut self) {
+        let Some(receiver) = &self.solar_template.0 else {
+            return;
+        };
+        let template = match receiver.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return,
+            Ok(template) => template,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        self.solar_template.0 = None;
+        // The viewer may have closed the catalog or moved on meanwhile.
+        if self.focus != crate::state::Target::NewSolar
+            || !matches!(
+                self.overlay,
+                Some(Overlay::WidgetCatalog {
+                    shortcuts: false,
+                    ..
+                })
+            )
+        {
+            return;
+        }
+        if let Some(widget) = template.and_then(|w| prepare_solar(&mut self.preferences, *w)) {
+            self.focus = crate::state::Target::AddWidget(widget);
+            self.activate();
+        } else {
+            self.notify(self.preferences.language.t("luaSettingError"));
+        }
+        self.dirty = true;
+    }
+}
+
+fn prepare_solar(prefs: &mut crate::model::Preferences, widget: Installed) -> Option<HomeWidget> {
     if prefs.lua_widgets.values().any(Installed::solar) {
         return None;
     }
@@ -63,26 +111,46 @@ pub struct Installed {
 
 impl Installed {
     pub fn solar(&self) -> bool {
-        self.manifest.provider == Some(luma_widget_runtime::Provider::Solarman)
+        self.source.code == SOLAR_SCRIPT
     }
 
-    // Installed widgets contain their own Lua source. Only update the unmodified
-    // daily-only Solar template, whose manifest and settings are unchanged.
+    // Installed widgets contain their own Lua source. Only update the unmodified Solar
+    // templates of test builds, whose native provider no longer exists.
     pub fn upgrade_solar(&mut self) {
         use ring::digest::{SHA256, digest};
-        const DAILY_ONLY: [u8; 32] = [
-            0x54, 0x7f, 0x32, 0x5b, 0xf2, 0xef, 0x22, 0x1f, 0xd5, 0xdc, 0xa7, 0x43, 0x47, 0x27,
-            0x62, 0x19, 0x5f, 0x9d, 0xc1, 0x96, 0xc9, 0xd8, 0x4b, 0xf0, 0xf8, 0x10, 0x6e, 0xda,
-            0x26, 0x6c, 0x18, 0xcb,
+        const NATIVE: [[u8; 32]; 2] = [
+            [
+                0x54, 0x7f, 0x32, 0x5b, 0xf2, 0xef, 0x22, 0x1f, 0xd5, 0xdc, 0xa7, 0x43, 0x47, 0x27,
+                0x62, 0x19, 0x5f, 0x9d, 0xc1, 0x96, 0xc9, 0xd8, 0x4b, 0xf0, 0xf8, 0x10, 0x6e, 0xda,
+                0x26, 0x6c, 0x18, 0xcb,
+            ],
+            [
+                0x98, 0xd3, 0xbf, 0x45, 0xb3, 0x82, 0x6b, 0xd5, 0x0e, 0x3c, 0x16, 0x76, 0x1a, 0xce,
+                0x62, 0x44, 0x38, 0x51, 0xd2, 0x4c, 0x1a, 0xa9, 0x6a, 0x26, 0x39, 0x7b, 0x53, 0xbc,
+                0x6e, 0x17, 0x45, 0x47,
+            ],
         ];
-        if self.solar() && digest(&SHA256, self.source.code.as_bytes()).as_ref() == DAILY_ONLY {
-            self.source.code = SOLAR_SCRIPT.into();
+        let current = digest(&SHA256, self.source.code.as_bytes());
+        if NATIVE.iter().any(|old| current.as_ref() == old) {
+            self.become_solar();
         }
     }
 
+    fn become_solar(&mut self) -> bool {
+        let source = Source {
+            code: SOLAR_SCRIPT.into(),
+            ..self.source.clone()
+        };
+        let Ok(manifest) = source.inspect() else {
+            return false;
+        };
+        self.source = source;
+        self.manifest = manifest;
+        true
+    }
+
     pub fn configurable(&self) -> bool {
-        self.solar()
-            || self.manifest.connection.is_some()
+        self.manifest.connection.is_some()
             || self.manifest.sizes.len() > 1
             || !self.manifest.settings.is_empty()
     }
@@ -132,7 +200,6 @@ impl Installed {
     pub fn valid(&self) -> bool {
         let m = &self.manifest;
         self.source.bounded()
-            && (!self.solar() || (m.instance == 0 && self.source.solar_compatible()))
             && (m.connection.is_none()
                 || (m.provider.is_none() && self.source.connection_compatible()))
             && (!self.source.mirror || m.provider == Some(luma_widget_runtime::Provider::Weather))
@@ -275,12 +342,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
     }
     if matches!(
         state.subpage,
-        Some(
-            Subpage::WidgetPosition(_)
-                | Subpage::Lua(_)
-                | Subpage::Solarman(_)
-                | Subpage::Connection(_)
-        )
+        Some(Subpage::WidgetPosition(_) | Subpage::Lua(_) | Subpage::Connection(_))
     ) || matches!(
         state.overlay,
         Some(Overlay::WidgetOptions { .. } | Overlay::WidgetCatalog { .. })
@@ -366,8 +428,18 @@ pub struct Card {
     pub refreshing: bool,
     pub action_failed: bool,
     pub expires: Option<Instant>,
-    pub request: Option<luma_widget_runtime::Action>,
+    /// Requests this card's rows may trigger at its connected server.
+    pub actions: BTreeMap<String, luma_widget_runtime::Request>,
+    pub request: Option<Invocation>,
 }
+
+#[derive(Debug)]
+pub enum Invocation {
+    /// A fixed endpoint the owner bound in the paired editor.
+    Owner(luma_widget_runtime::Action),
+    Connected(luma_widget_runtime::Request),
+}
+
 impl Card {
     pub fn action_ready(&self) -> bool {
         !self.failed
@@ -396,10 +468,19 @@ pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effec
     if card.revision != widget.revision || !card.action_ready() {
         return vec![];
     }
-    let Some(binding) = card.rows.iter().find_map(|line| match line {
-        Line::Item(row) if row.id == item => widget.source.actions.get(row.action.as_ref()?),
+    let Some(name) = card.rows.iter().find_map(|line| match line {
+        Line::Item(row) if row.id == item => row.action.as_ref(),
         _ => None,
     }) else {
+        return vec![];
+    };
+    // The owner's own binding wins over one the script brings along.
+    let Some(binding) = widget.source.actions.get(name) else {
+        if let Some(request) = card.actions.get(name).cloned() {
+            card.action_failed = false;
+            card.pending = true;
+            card.request = Some(Invocation::Connected(request));
+        }
         return vec![];
     };
     card.action_failed = false;
@@ -415,7 +496,7 @@ pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effec
         }
         Action::Endpoint { .. } => {
             card.pending = true;
-            card.request = Some(binding.clone());
+            card.request = Some(Invocation::Owner(binding.clone()));
         }
     }
     vec![]
@@ -476,27 +557,47 @@ mod tests {
     }
 
     #[test]
-    fn solar_template_upgrade_preserves_installation_and_leaves_edits_alone() {
-        let mut widget = solar_template().unwrap();
-        // Reconstruct the original bundled template before monthly totals.
-        let start = SOLAR_SCRIPT.find("        -- Monthly generation").unwrap();
-        let end = SOLAR_SCRIPT
-            .find("        for _, page in ipairs(data.history)")
-            .unwrap();
-        widget.source.code.replace_range(start..end, "");
-        widget.source.settings = r#"{"pricePerKwh":0.42,"chartStyle":"Curve"}"#.into();
-        let mut custom = widget.clone();
-        custom.source.code.push_str("-- user edit\n");
-        let mut prefs = Preferences::default();
-        prefs.lua_widgets.insert(0, widget.clone());
-        prefs.lua_widgets.insert(1, custom.clone());
-        prefs.sanitize();
-        let upgraded = &prefs.lua_widgets[&0];
-        assert_eq!(upgraded.source.code, SOLAR_SCRIPT);
-        assert_eq!(upgraded.source.settings, widget.source.settings);
-        assert_eq!(upgraded.revision, widget.revision);
-        assert_eq!(upgraded.manifest, widget.source.inspect().unwrap());
-        assert_eq!(prefs.lua_widgets[&1].source.code, custom.source.code);
+    fn a_removed_provider_keeps_every_other_setting_and_widget() {
+        // What a test build saved for Solar, with the owner's settings and an edited copy.
+        let code = "return {name='Solar',provider='solarman',size={3,2},render=function() end}";
+        let old = |code: &str, id: &str| {
+            json!({"revision":id,"enabled":true,"position":{"column":0,"row":1},
+                "manifest":{"name":"Solar","width":3,"height":2,"refresh":300,
+                    "provider":"solarman","sizes":[[3,2]],"settings":[]},
+                "source":{"code":code,"url":"","lan":false,
+                    "settings":r#"{"pricePerKwh":0.42,"chartStyle":"Curve"}"#}})
+        };
+        let folder = std::env::temp_dir().join(format!(
+            "luma-provider-{}",
+            crate::companion::random_token().unwrap()
+        ));
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("preferences.json");
+        let saved = json!({"greeting_name":"Ada","lua_widgets":{"0":old(code, "solarold")}});
+        std::fs::write(&path, saved.to_string()).unwrap();
+        let mut prefs = crate::storage::load(&path).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(prefs.greeting_name, "Ada");
+        let widget = prefs.lua_widgets.get_mut(&0).unwrap();
+        assert_eq!(widget.source.code, code);
+        assert_eq!(widget.manifest.provider, None);
+        assert!(
+            widget
+                .source
+                .inspect()
+                .unwrap_err()
+                .contains("Unknown provider")
+        );
+
+        assert!(widget.become_solar());
+        assert_eq!(widget.source.code, SOLAR_SCRIPT);
+        assert_eq!(widget.revision, "solarold");
+        assert_eq!(
+            widget.values(),
+            json!({"pricePerKwh":0.42,"chartStyle":"Curve"})
+        );
+        assert_eq!(widget.manifest, widget.source.inspect().unwrap());
+        assert!(widget.valid() && widget.enabled);
     }
 
     #[test]

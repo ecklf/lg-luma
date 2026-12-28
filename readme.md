@@ -468,8 +468,7 @@ sends a request.
 
 Add **Solar** on the TV to explore [daily and monthly production](WIDGETS.md#solar-production-with-solarman-smart).
 Choose bars or a smooth curve and set the chart color, price per kWh and currency.
-The demo needs no account. For plant
-readings, use **Solar → Configure → Connect SOLARMAN** on the TV with your Smart login and
+To see your plant, use **Solar → Configure → Connection** on the TV with your Smart login and
 international OpenAPI keys. This integration has been tested with simulated responses.
 
 #### Invoke Endpoint widgets

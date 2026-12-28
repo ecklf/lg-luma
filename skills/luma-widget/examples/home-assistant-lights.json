@@ -1,0 +1,6 @@
+{
+  "feeds": {
+    "first": { "state": "on", "attributes": { "friendly_name": "Living room" } },
+    "second": { "state": "off", "attributes": { "friendly_name": "Kitchen" } }
+  }
+}

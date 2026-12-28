@@ -1,14 +1,17 @@
-// Run the actual Home renderer with one isolated, offline Lua installation.
+// Run the actual Home renderer with one isolated, offline Lua installation. Solar itself has
+// no made-up data, so this wraps it in tools/solar-sample.lua, which only exists here.
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const scratch = path.join(root, '.build');
-const code = await readFile(
+const solar = await readFile(
   path.join(root, 'skills/luma-widget/examples/solar-history.lua'),
   'utf8',
 );
+const sample = await readFile(path.join(root, 'tools/solar-sample.lua'), 'utf8');
+const code = sample.replace('--[[solar-history.lua]]', () => solar);
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const width = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8) ?? 3);
 if (![2, 3, 4].includes(width)) throw new Error('Use --width=2, --width=3 or --width=4.');
@@ -25,11 +28,11 @@ const manifest = JSON.parse(
 );
 
 await mkdir(scratch, { recursive: true });
-const directory = await mkdtemp(path.join(scratch, 'solar-demo-'));
+const directory = await mkdtemp(path.join(scratch, 'solar-sample-'));
 try {
   const preferences = path.join(directory, 'preferences.json');
-  const demo = {
-    revision: 'solardem',
+  const widget = {
+    revision: 'solarsam',
     enabled: true,
     position: { column: 0, row: 1 },
     manifest,
@@ -42,7 +45,7 @@ try {
       background: 'midnight',
       reduced_motion: true,
       show_weather: false,
-      lua_widgets: { 0: demo },
+      lua_widgets: { 0: widget },
     }),
   );
   const run = (...args) =>

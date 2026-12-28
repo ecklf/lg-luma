@@ -160,14 +160,10 @@ pub enum Target {
     ConfigureWidget(HomeWidget),
     LuaSize(u32),
     LuaField(u32, usize),
-    SolarAccount(u32),
-    SolarField(crate::solarman::Field),
-    SolarSignIn,
-    SolarPlant(usize),
-    SolarDisconnect,
     Connection(u32),
     ConnectionField(crate::connections::Field),
     ConnectionConnect,
+    ConnectionAccount(usize),
     ConnectionAllow,
     ConnectionDisconnect,
     RemoveWidget(HomeWidget),
@@ -319,7 +315,6 @@ pub enum Subpage {
     Market(HomeWidget),
     WidgetPosition(HomeWidget),
     Lua(u32),
-    Solarman(u32),
     Connection(u32),
     Greeting,
     DateFormat,
@@ -357,7 +352,6 @@ pub enum Subpage {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum TextField {
     Lua(u32, usize),
-    Solar(crate::solarman::Field),
     Connection(crate::connections::Field),
     ShortcutName,
     ShortcutUrl,
@@ -375,7 +369,6 @@ impl TextField {
     pub fn target(self) -> Target {
         match self {
             TextField::Lua(id, index) => Target::LuaField(id, index),
-            TextField::Solar(field) => Target::SolarField(field),
             TextField::Connection(field) => Target::ConnectionField(field),
             TextField::ShortcutName => Target::ShortcutName,
             TextField::ShortcutUrl => Target::ShortcutUrl,
@@ -449,7 +442,7 @@ pub struct State {
     pub stock_search: crate::markets::StockSearch,
     pub markets: crate::markets::Markets,
     pub lua_cards: crate::widgets::Cards,
-    pub solar: crate::solarman::Account,
+    pub solar_template: crate::widgets::Template,
     pub connections: crate::connections::Connections,
     pub builtin_cards: crate::widgets::Builtins,
     pub page: Page,
@@ -581,7 +574,7 @@ impl State {
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
             lua_cards: Default::default(),
-            solar: Default::default(),
+            solar_template: Default::default(),
             connections: Default::default(),
             builtin_cards: Default::default(),
             stock_search: Default::default(),
@@ -1682,12 +1675,7 @@ impl State {
             || (self.remote_page() && (self.overlay.is_some() || self.buttons.private_editor()))
             || matches!(
                 self.subpage,
-                Some(
-                    Subpage::GuestWifi
-                        | Subpage::Solarman(_)
-                        | Subpage::Connection(_)
-                        | Subpage::ShortcutEdit { .. }
-                )
+                Some(Subpage::GuestWifi | Subpage::Connection(_) | Subpage::ShortcutEdit { .. })
             )
             || matches!(
                 self.overlay,
@@ -1710,10 +1698,7 @@ impl State {
     pub fn web_key_to_tv(&self, key: &str, foreground: bool) -> bool {
         // A key sent through webOS comes back as physical input, bypassing the
         // read-only overview below. Keep navigation local, not volume or playback.
-        if matches!(
-            self.subpage,
-            Some(Subpage::Solarman(_) | Subpage::Connection(_))
-        ) {
+        if matches!(self.subpage, Some(Subpage::Connection(_))) {
             return false;
         }
         if !foreground || !self.remote_page() {
@@ -1745,7 +1730,6 @@ impl State {
         !matches!(
             target,
             Target::Setting(WEB_ACCESS_SETTING)
-                | Target::SolarAccount(_)
                 | Target::Connection(_)
                 | Target::GuestWifiSettings
                 | Target::GuestWifiShortcut
@@ -2040,7 +2024,6 @@ impl State {
 
     /// Typed secrets never outlive the screen they were typed on.
     fn leave_sign_in(&mut self) {
-        self.leave_solar();
         self.leave_connection();
     }
 
@@ -2053,10 +2036,6 @@ impl State {
         self.panel_started = None;
         self.pointer = false;
         self.focus = match self.subpage.take() {
-            Some(Subpage::Solarman(id)) => {
-                self.subpage = Some(Subpage::Lua(id));
-                Target::SolarAccount(id)
-            }
             Some(Subpage::Connection(id)) => {
                 self.subpage = Some(Subpage::Lua(id));
                 Target::Connection(id)
@@ -2618,12 +2597,7 @@ impl State {
                     Direction::Down
                         if matches!(
                             self.subpage,
-                            Some(
-                                Subpage::Lua(_)
-                                    | Subpage::Solarman(_)
-                                    | Subpage::Connection(_)
-                                    | Subpage::AppSwitcher
-                            )
+                            Some(Subpage::Lua(_) | Subpage::Connection(_) | Subpage::AppSwitcher)
                         ) =>
                     {
                         if let Some(first) = controls.iter().find(|row| row.scrollable) {
@@ -2723,12 +2697,7 @@ impl State {
             let pairing_rows;
             let stock_rows;
             let setting_rows: Option<&[Target]> = match self.subpage {
-                Some(
-                    Subpage::WebAccess
-                    | Subpage::Lua(_)
-                    | Subpage::Solarman(_)
-                    | Subpage::Connection(_),
-                ) => {
+                Some(Subpage::WebAccess | Subpage::Lua(_) | Subpage::Connection(_)) => {
                     // Follow the rendered device list, including rows scrolled above the header.
                     pairing_rows = controls
                         .iter()
@@ -2807,7 +2776,6 @@ impl State {
                             Target::ClockFormat
                                 | Target::SwitcherStyle
                                 | Target::LuaField(..)
-                                | Target::SolarField(_)
                                 | Target::ConnectionField(_)
                                 | Target::LuaSize(_)
                                 | Target::ClockTimeFormat
@@ -3738,7 +3706,7 @@ impl State {
         if self.hardware_editing() {
             let mut draft = self.editing_text().to_owned();
             let limit = match self.keyboard_field {
-                TextField::Lua(..) | TextField::Solar(_) | TextField::Connection(_) => 2048,
+                TextField::Lua(..) | TextField::Connection(_) => 2048,
                 TextField::Location => 120,
                 TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
                 _ => INPUT_NAME_LIMIT,
@@ -3761,9 +3729,7 @@ impl State {
                 self.input_name.extend(
                     text.chars().filter(|c| !c.is_control()).take(
                         (match self.keyboard_field {
-                            TextField::Lua(..) | TextField::Solar(_) | TextField::Connection(_) => {
-                                2048
-                            }
+                            TextField::Lua(..) | TextField::Connection(_) => 2048,
                             TextField::GuestWifiPassword => 63usize,
                             TextField::ShortcutUrl => crate::model::TILE_URL_LIMIT,
                             _ => INPUT_NAME_LIMIT,
@@ -3824,7 +3790,6 @@ impl State {
             {
                 Some(TextField::Lua(id, i))
             }
-            Target::SolarField(field) if self.solar_editable() => Some(TextField::Solar(field)),
             Target::ConnectionField(field) if self.connection_editable() => {
                 Some(TextField::Connection(field))
             }
@@ -3853,7 +3818,6 @@ impl State {
             self.keyboard_field = field;
             self.input_name = match field {
                 TextField::Lua(id, i) => self.preferences.lua_widgets[&id].value_text(i),
-                TextField::Solar(field) => self.solar.field(field).to_owned(),
                 TextField::Connection(field) => self.connections.field(field).to_owned(),
                 TextField::ShortcutName | TextField::ShortcutUrl => {
                     let Some(Subpage::ShortcutEdit { draft, .. }) = &self.subpage else {
@@ -3925,10 +3889,8 @@ impl State {
     }
 
     pub fn editing_display(&self) -> String {
-        if matches!(
-            self.keyboard_field,
-            TextField::GuestWifiPassword | TextField::Connection(crate::connections::Field::Token)
-        ) || matches!(self.keyboard_field, TextField::Solar(field) if field.secret())
+        if self.keyboard_field == TextField::GuestWifiPassword
+            || matches!(self.keyboard_field, TextField::Connection(field) if self.connection_secret(field))
         {
             return format!("{}|", "•".repeat(self.editing_text().chars().count()));
         }
@@ -3978,10 +3940,6 @@ impl State {
     }
 
     fn commit_text_input(&mut self) -> Vec<Effect> {
-        if let TextField::Solar(field) = self.keyboard_field {
-            self.solar.set(field, std::mem::take(&mut self.input_name));
-            return vec![];
-        }
         if let TextField::Connection(field) = self.keyboard_field {
             let value = std::mem::take(&mut self.input_name);
             self.connections.set_field(field, &value);
@@ -4583,9 +4541,6 @@ impl State {
     // Numeric widget settings need a decimal point on the fallback keyboard.
     // Reuse Space so all key targets and navigation stay in place.
     pub fn keyboard_key(&self, index: usize) -> &'static str {
-        if matches!(self.keyboard_field, TextField::Solar(_)) {
-            return self.solar.key(index);
-        }
         if matches!(self.keyboard_field, TextField::Connection(_)) {
             return self.connections.key(index);
         }
@@ -5033,7 +4988,7 @@ impl State {
                     })
                 ) =>
             {
-                self.solar.install()
+                self.solar_template.prepare();
             }
             Target::NewShortcut => {
                 if let Some(Overlay::WidgetCatalog {
@@ -5090,25 +5045,6 @@ impl State {
                     return vec![Effect::Save];
                 }
             }
-            Target::SolarAccount(id)
-                if self.subpage == Some(Subpage::Lua(id))
-                    && self
-                        .preferences
-                        .lua_widgets
-                        .get(&id)
-                        .is_some_and(crate::widgets::Installed::solar) =>
-            {
-                self.subpage = Some(Subpage::Solarman(id));
-                self.focus = self.solar.open();
-                self.scroll = 0.;
-                self.animate_panel();
-            }
-            Target::SolarField(field) if self.solar_editable() => {
-                self.open_keyboard(TextField::Solar(field))
-            }
-            Target::SolarSignIn if self.solar_editable() => self.solar.sign_in(),
-            Target::SolarPlant(index) => self.solar.select(index),
-            Target::SolarDisconnect => self.solar.disconnect(),
             Target::Connection(id) if self.subpage == Some(Subpage::Lua(id)) => {
                 self.open_connection(id);
                 self.animate_panel();
@@ -5116,9 +5052,10 @@ impl State {
             Target::ConnectionField(field) if self.connection_editable() => {
                 self.open_keyboard(TextField::Connection(field))
             }
-            Target::ConnectionConnect | Target::ConnectionAllow | Target::ConnectionDisconnect => {
-                self.change_connection()
-            }
+            Target::ConnectionConnect
+            | Target::ConnectionAccount(_)
+            | Target::ConnectionAllow
+            | Target::ConnectionDisconnect => self.change_connection(),
             Target::LuaSize(id) => return self.change_lua(id, None, None),
             Target::LuaField(id, i) => {
                 if let Some(field) = self
@@ -5154,11 +5091,7 @@ impl State {
                         .settings
                         .is_empty()
                     {
-                        if self.preferences.lua_widgets[&id].solar() {
-                            Target::SolarAccount(id)
-                        } else {
-                            Target::Connection(id)
-                        }
+                        Target::Connection(id)
                     } else {
                         Target::LuaField(id, 0)
                     };
@@ -5670,7 +5603,6 @@ impl State {
                     Some(
                         Subpage::WeatherLocation
                         | Subpage::Lua(_)
-                        | Subpage::Solarman(_)
                         | Subpage::Connection(_)
                         | Subpage::Market(_)
                         | Subpage::Greeting
@@ -5826,13 +5758,7 @@ impl State {
                 }
             }
             Target::Key(index) => match self.keyboard_key(index) {
-                "ABC" | "#+=" | "abc" => {
-                    if matches!(self.keyboard_field, TextField::Connection(_)) {
-                        self.connections.switch_keys();
-                    } else {
-                        self.solar.switch_keys();
-                    }
-                }
+                "ABC" | "#+=" | "abc" => self.connections.switch_keys(),
                 "Space" => self.text(" "),
                 "Delete" => self.delete(),
                 "Clear" => self.set_editing_text(String::new()),
