@@ -1,0 +1,14 @@
+{
+  "messages": [
+    {
+      "id": 1,
+      "type": "event",
+      "event": {
+        "a": {
+          "light.living_room": { "s": "on", "a": { "friendly_name": "Living room" } },
+          "light.kitchen": { "s": "off", "a": { "friendly_name": "Kitchen" } }
+        }
+      }
+    }
+  ]
+}

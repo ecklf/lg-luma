@@ -1933,27 +1933,43 @@ fn edit_lua(
             } else {
                 crate::widgets::Snapshot::defaults(&context.shared.lock().unwrap().settings)
             };
-            // Report a mistake in the script's requests here. Preview never sends them.
-            let sample_feeds = crate::widgets::Live {
-                feeds: data.get("feeds").unwrap_or(&serde_json::Value::Null),
+            let feeds = data.get("feeds").filter(|feeds| feeds.is_object());
+            let messages = data.get("messages").and_then(serde_json::Value::as_array);
+            let mut live = crate::widgets::Live {
+                feeds: feeds.unwrap_or(&serde_json::Value::Null),
+                messages: messages.map_or(&[], Vec::as_slice),
                 ..Default::default()
             };
-            if connected && let Err(error) = input.plan(&source, now, &sample_feeds) {
-                return invalid(stream, &error);
-            }
             let named = connected || !source.feeds.is_empty();
-            let (primary, feeds) = if !named || sample.is_empty() {
-                (
-                    (!sample.is_empty()).then_some(&data),
-                    &serde_json::Value::Null,
-                )
+            if named && !sample.is_empty() && feeds.is_none() && (!connected || messages.is_none())
+            {
+                return invalid(
+                    stream,
+                    if connected {
+                        r#"Expected {"feeds":{...}} or {"messages":[...]}"#
+                    } else {
+                        r#"Expected {"feeds":{...},"data":...}"#
+                    },
+                );
+            }
+            // Report a mistake in the script's requests here. Preview never sends them, and
+            // the sample messages take the way real ones would.
+            let mut state = serde_json::Value::Null;
+            if connected {
+                match input.plan(&source, now, &live) {
+                    Ok(plan) if plan.refused.is_none() => state = plan.state,
+                    Ok(plan) => return invalid(stream, &plan.refused.unwrap_or_default()),
+                    Err(error) => return invalid(stream, &error),
+                }
+            }
+            live.messages = &[];
+            live.live = &state;
+            let primary = if named {
+                data.get("data")
             } else {
-                let Some(feeds) = data.get("feeds").filter(|feeds| feeds.is_object()) else {
-                    return invalid(stream, r#"Expected {"feeds":{...},"data":...}"#);
-                };
-                (data.get("data"), feeds)
+                (!sample.is_empty()).then_some(&data)
             };
-            return match input.render_with_feeds(&source, now, primary, feeds) {
+            return match input.render_with(&source, now, primary, &live) {
                 Ok((manifest, rows)) => json(
                     stream,
                     "200 OK",

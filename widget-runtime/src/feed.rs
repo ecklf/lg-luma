@@ -14,7 +14,7 @@ use ureq::{
     },
 };
 
-fn public(ip: Ipv4Addr) -> bool {
+pub(super) fn public(ip: Ipv4Addr) -> bool {
     let [a, b, ..] = ip.octets();
     !(ip.is_private()
         || ip.is_loopback()
@@ -235,6 +235,14 @@ pub enum Scheme<'a> {
 }
 
 impl Scheme<'_> {
+    pub(super) fn header(&self, token: &str) -> (&str, String) {
+        match self {
+            Self::Bearer => ("Authorization", format!("Bearer {token}")),
+            Self::Authorization(word) => ("Authorization", format!("{word} {token}")),
+            Self::Header(name) => (name, token.to_owned()),
+        }
+    }
+
     pub(super) fn valid(self) -> bool {
         match self {
             Self::Bearer => true,
@@ -340,11 +348,7 @@ impl Call<'_> {
             .header("Accept", accept)
             .header("User-Agent", "LumaNative");
         if let Some((scheme, token)) = self.token {
-            let (name, value) = match scheme {
-                Scheme::Bearer => ("Authorization", format!("Bearer {token}")),
-                Scheme::Authorization(word) => ("Authorization", format!("{word} {token}")),
-                Scheme::Header(name) => (name, token.to_owned()),
-            };
+            let (name, value) = scheme.header(token);
             let Ok(mut header) = ureq::http::HeaderValue::from_str(&value) else {
                 return Err("Invalid credential".into());
             };

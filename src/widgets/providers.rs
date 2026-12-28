@@ -92,6 +92,9 @@ pub struct Live<'a> {
     pub feeds: &'a Value,
     pub status: &'a Value,
     pub saved: &'a Value,
+    /// What the messages of an open connection added up to so far, and new ones.
+    pub live: &'a Value,
+    pub messages: &'a [Value],
     pub history: Option<View>,
 }
 
@@ -101,6 +104,8 @@ impl Default for Live<'_> {
             feeds: &Value::Null,
             status: &Value::Null,
             saved: &Value::Null,
+            live: &Value::Null,
+            messages: &[],
             history: None,
         }
     }
@@ -317,21 +322,17 @@ impl Snapshot {
         now: OffsetDateTime,
         feed: Option<&Value>,
     ) -> Result<(Manifest, Vec<Line>), String> {
-        self.render_with_feeds(source, now, feed, &json!({}))
+        self.render_with(source, now, feed, &Live::default())
     }
 
-    pub fn render_with_feeds(
+    pub fn render_with(
         &self,
         source: &Source,
         now: OffsetDateTime,
         feed: Option<&Value>,
-        feeds: &Value,
+        live: &Live,
     ) -> Result<(Manifest, Vec<Line>), String> {
-        let live = Live {
-            feeds,
-            ..Default::default()
-        };
-        self.render_frame(source, now, feed, &live)
+        self.render_frame(source, now, feed, live)
             .map(|frame| (frame.manifest, frame.rows))
     }
 
@@ -505,7 +506,10 @@ impl Snapshot {
             labels[key] = json!(l.t(key));
         }
         let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
-            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved});
+            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved,"live":live.live});
+        if !live.messages.is_empty() {
+            context["messages"] = json!(live.messages);
+        }
         if let Some((year, month, yearly)) = live.history {
             context["history"] = json!({"year":year,"month":month,"yearly":yearly});
         }

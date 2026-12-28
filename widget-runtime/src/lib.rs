@@ -4,14 +4,16 @@ mod connection;
 mod feed;
 mod history;
 mod layout;
+mod live;
 mod login;
 mod memory;
 mod mirror;
 pub use config::{Field, Kind, Size};
-pub use connection::{Access, Connection, Plan, Request, SDK, Server, Values, origin};
+pub use connection::{Access, Command, Connection, Plan, Request, SDK, Server, Values};
 pub use feed::{Action, Failure, Method, Scheme, fetch, valid_token, validate_url};
 pub use history::{History, HistoryMonth, HistoryPrice, HistoryStyle};
 pub use layout::{Band, ICONS, Row, Span};
+pub use live::{Link, Live, Message, Sender, base64, frame};
 pub use login::{Choice, Login, LoginField, LoginKind, Session, SignInError};
 pub use memory::valid_state;
 pub use mirror::validate_mirror;
@@ -151,6 +153,8 @@ struct Program {
     render: Function,
     requests: mlua::Value,
     actions: mlua::Value,
+    live: mlua::Value,
+    update: Option<Function>,
     settings: Value,
 }
 
@@ -292,6 +296,7 @@ impl Source {
         let connection = Connection::parse(&widget)?;
         let requests: mlua::Value = widget.raw_get("requests")?;
         let actions: mlua::Value = widget.raw_get("actions")?;
+        let live: mlua::Value = widget.raw_get("live")?;
         if let Some(connection) = &connection {
             if provider.is_some() || !self.connection_compatible() {
                 return Err(invalid(
@@ -303,10 +308,21 @@ impl Source {
                 mlua::Value::Table(table) => Ok(Some(table.clone())),
                 mlua::Value::Function(_) => Ok(None),
                 mlua::Value::Nil if !required => Ok(None),
-                mlua::Value::Nil => Err(invalid("A connection needs requests")),
-                _ => Err(invalid("requests and actions are tables or functions")),
+                mlua::Value::Nil if connection.mqtt() => {
+                    Err(invalid("An MQTT connection needs live topics"))
+                }
+                mlua::Value::Nil => Err(invalid("A connection needs requests or live")),
+                _ => Err(invalid(
+                    "requests, actions and live are tables or functions",
+                )),
             };
-            Plan::parse(connection, ready(&requests, true)?, ready(&actions, false)?)?;
+            let live = ready(&live, connection.mqtt() || requests.is_nil())?;
+            Plan::parse(
+                connection,
+                ready(&requests, false)?,
+                ready(&actions, false)?,
+                live,
+            )?;
         }
         let forecast = widget.raw_get::<bool>("forecast")?;
         if (forecast || self.mirror) && provider != Some(Provider::Weather) {
@@ -343,26 +359,17 @@ impl Source {
             render: widget.raw_get("render")?,
             requests,
             actions,
+            live,
+            update: widget.raw_get("update")?,
             settings,
         })
     }
 
-    /// The connection's requests and actions for these settings, time and replies so far.
+    /// Apply the context's new `messages` to its `live` state, then ask for the connection's
+    /// requests, actions and live source with these settings, time and replies so far.
     pub fn plan(&self, time: &Value, context: &Value) -> Result<Plan, String> {
         self.program()
-            .and_then(|p| {
-                let Some(connection) = &p.manifest.connection else {
-                    return Ok(Plan::default());
-                };
-                let build = |value: &mlua::Value| match value {
-                    mlua::Value::Function(build) => {
-                        build.call(p.context(time, &Value::Null, context)?)
-                    }
-                    mlua::Value::Table(table) => Ok(Some(table.clone())),
-                    _ => Ok(None),
-                };
-                Plan::parse(connection, build(&p.requests)?, build(&p.actions)?)
-            })
+            .and_then(|p| p.plan(time, context.clone()))
             .map_err(diagnostic)
     }
 
@@ -414,6 +421,75 @@ impl Program {
         ctx.set("settings", self.lua.to_value(&self.settings)?)?;
         ctx.set("data", self.lua.to_value(data)?)?;
         Ok(ctx)
+    }
+
+    fn plan(&self, time: &Value, mut context: Value) -> mlua::Result<Plan> {
+        let Some(connection) = &self.manifest.connection else {
+            return Ok(Plan::default());
+        };
+        let messages = context.get_mut("messages").map(Value::take);
+        let (state, refused) = match messages.as_ref().and_then(Value::as_array) {
+            Some(messages) => self.receive(connection.mqtt(), time, &context, messages)?,
+            None => (context["live"].clone(), None),
+        };
+        context["live"] = state.clone();
+        let build = |value: &mlua::Value| match value {
+            mlua::Value::Function(build) => {
+                build.call(self.context(time, &Value::Null, &context)?)
+            }
+            mlua::Value::Table(table) => Ok(Some(table.clone())),
+            _ => Ok(None),
+        };
+        let [requests, actions, live] = [&self.requests, &self.actions, &self.live].map(build);
+        Ok(Plan {
+            state,
+            refused,
+            ..Plan::parse(connection, requests?, actions?, live?)?
+        })
+    }
+
+    /// `ctx.live` after these messages. Without `update`, a WebSocket keeps its latest
+    /// message and MQTT the latest payload of each topic.
+    fn receive(
+        &self,
+        mqtt: bool,
+        time: &Value,
+        context: &Value,
+        messages: &[Value],
+    ) -> mlua::Result<(Value, Option<String>)> {
+        let before = &context["live"];
+        if messages.is_empty() {
+            return Ok((before.clone(), None));
+        }
+        let ctx = self.context(time, &Value::Null, context)?;
+        for message in messages {
+            let value = self.lua.to_value(message)?;
+            let next = if let Some(update) = &self.update {
+                match update.call::<(Option<Table>, Option<String>)>((ctx.clone(), value))? {
+                    (Some(next), _) => next,
+                    (None, None) => continue,
+                    (None, Some(reason)) => {
+                        let reason = connection::one_line(&reason);
+                        return Ok((before.clone(), Some(reason.unwrap_or_default())));
+                    }
+                }
+            } else if mqtt {
+                let live = ctx.raw_get::<Table>("live")?;
+                let name = message["name"].as_str().unwrap_or_default();
+                live.raw_set(name, self.lua.to_value(&message["payload"])?)?;
+                live
+            } else if let mlua::Value::Table(next) = value {
+                next
+            } else {
+                continue;
+            };
+            ctx.raw_set("live", next)?;
+        }
+        let state = connection::json(ctx.raw_get("live")?, 8, &mut 4096)?;
+        if state.to_string().len() > live::MESSAGE {
+            return Err(invalid("ctx.live allows at most 64 KiB"));
+        }
+        Ok((state, None))
     }
 
     fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {

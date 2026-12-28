@@ -3299,7 +3299,9 @@ function luaEditor() {
       );
     if (connected)
       hint.textContent = onTv(
-        draft.manifest.connection.login ? l.luaSignInHint : l.luaConnectionHint,
+        draft.manifest.connection.login || draft.manifest.connection.protocol
+          ? l.luaSignInHint
+          : l.luaConnectionHint,
         draft.manifest.name,
         l.configure,
         l.luaConnection,

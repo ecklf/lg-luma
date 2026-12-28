@@ -429,7 +429,7 @@ pub struct Card {
     pub action_failed: bool,
     pub expires: Option<Instant>,
     /// Requests this card's rows may trigger at its connected server.
-    pub actions: BTreeMap<String, luma_widget_runtime::Request>,
+    pub actions: BTreeMap<String, luma_widget_runtime::Command>,
     pub request: Option<Invocation>,
 }
 
@@ -437,7 +437,7 @@ pub struct Card {
 pub enum Invocation {
     /// A fixed endpoint the owner bound in the paired editor.
     Owner(luma_widget_runtime::Action),
-    Connected(luma_widget_runtime::Request),
+    Connected(luma_widget_runtime::Command),
 }
 
 impl Card {
@@ -476,10 +476,10 @@ pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effec
     };
     // The owner's own binding wins over one the script brings along.
     let Some(binding) = widget.source.actions.get(name) else {
-        if let Some(request) = card.actions.get(name).cloned() {
+        if let Some(command) = card.actions.get(name).cloned() {
             card.action_failed = false;
             card.pending = true;
-            card.request = Some(Invocation::Connected(request));
+            card.request = Some(Invocation::Connected(command));
         }
         return vec![];
     };

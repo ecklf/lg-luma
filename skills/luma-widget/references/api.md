@@ -80,7 +80,8 @@ return {
 }
 ```
 
-- `sdk`: the newest SDK version the script needs, default 1. Connections need `sdk = 2`.
+- `sdk`: the newest SDK version the script needs, default 1. Connections need `sdk = 2`,
+  [live ones](#live-connections) `sdk = 3`.
   A Luma that knows about `sdk` rejects a higher number. Luma 3.28 and older ignore it.
 - `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
   `"https://api.example.org"` without a path.
@@ -90,8 +91,8 @@ return {
   requests, each with a `path` and optional `method` (`"GET"` or `"POST"`), `query`, `body`
   (a table, POST only), `refresh` (60–2592000) and `image = true`. Put query values in
   `query`, which encodes them. Only request data here: these run without the viewer.
-- The function can read `ctx.settings`, `ctx.time`, `ctx.size`, `ctx.state`, `ctx.history` and
-  the replies so far in `ctx.feeds`. New replies call it again, up to three times per
+- The function can read `ctx.settings`, `ctx.time`, `ctx.size`, `ctx.state`, `ctx.history`,
+  `ctx.live` and the replies so far in `ctx.feeds`. New replies call it again, up to three times per
   refresh, so a list can name the posters to fetch. See [plex.lua](../examples/plex.lua).
 - Luma keeps a reply until its `refresh` is over, even while the script asks for something
   else, and forgets it when Luma restarts.
@@ -107,11 +108,72 @@ return {
 - A connection excludes `provider`, feeds, images, inventory and LAN access from the
   editor.
 - Luma shows its own card instead of calling `render` until the owner connects, once the
-  token or session no longer works, and while no JSON request has ever succeeded. It then
+  token or session no longer works, and while nothing has ever arrived. It then
   gives the reason, such as `HTTP 404`. Never replace missing readings with made-up ones.
   Preview with `{"feeds":{"sensor":{"state":"42"}}}`.
 - Any change to the script needs the owner's approval on the TV. Changing settings or size
   does not.
+
+### Live connections
+
+`live` keeps a connection open while Home is on screen, so the card changes as soon as
+something happens. Use it for a WebSocket on the connected server:
+
+```lua
+sdk = 3,
+connection = {server = "lan", token = "bearer", expired = {type = {"auth_invalid"}}},
+live = {path = "/api/websocket", send = {
+    {after = {type = "auth_required"}, message = {type = "auth", access_token = "{token}"}},
+    {after = {type = "auth_ok"}, message = {id = 1, type = "subscribe_trigger",
+        trigger = {trigger = "state", entity_id = "binary_sensor.door"}}}
+}},
+update = function(ctx, message)
+    if message.success == false then return nil, message.error.message end
+    if message.type ~= "event" then return nil end
+    return {door = message.event.variables.trigger.to_state.state}
+end,
+render = function(ctx) return ui.card {ui.text(ctx.live.door or "No change yet")} end
+```
+
+Or for topics on an MQTT broker, which needs neither `token` nor `requests`:
+
+```lua
+sdk = 3,
+connection = {server = "lan", protocol = "mqtt"},
+live = {
+    topics = {lamp = "zigbee2mqtt/lamp"},
+    send = {{topic = "zigbee2mqtt/lamp/get", message = {state = ""}}}
+},
+actions = {toggle = {topic = "zigbee2mqtt/lamp/set", message = {state = "TOGGLE"}}},
+render = function(ctx)
+    local lamp = ctx.live.lamp
+    return ui.card {ui.item("Lamp · " .. (type(lamp) == "table" and lamp.state or "?"),
+        {id = "lamp", action = "toggle"})}
+end
+```
+
+- `live`: a table, or a function returning one or `nil`. The function can read what `requests`
+  can. A different result opens a new connection, so never put `ctx.time` in it.
+- `path` and `query` work as in `requests`. Luma uses `wss://` for an `https://` server and sends
+  the token in the same header as for requests.
+- `topics`: 1–16 names with an MQTT topic each. `+` and `#` work as wildcards.
+- `send`: up to 8 messages after connecting. `after` waits for a message with these fields,
+  which `update` then does not see. `"{token}"` as a whole string stands for the token, only
+  here. A table is sent as JSON, text as it is, and an empty table as `{}`.
+- `update(ctx, message)`: optional. Return the new `ctx.live`, which is always a table and at
+  most 64 KiB, or `nil` to ignore a message. Return `nil` and a reason to give up, for
+  example on an unknown device. Luma shows the reason and tries again later. An MQTT message is
+  `{name, topic, payload}`, with the payload decoded if it is JSON.
+- Without `update`, `ctx.live` is the latest JSON object, or for MQTT the latest payload of
+  every topic by name.
+- `requests` run again after new messages, so a state can choose a picture. See
+  [home-assistant-plan.lua](../examples/home-assistant-plan.lua).
+- An action with a `message`, and a `topic` for MQTT, goes over the open connection. It fails
+  if the connection is down or an MQTT broker does not confirm it within 5 seconds.
+- `ctx.live` stays while the connection is down. `ctx.status.live` has `stale` and `updated`.
+- A message can hold 64 KiB. A larger one ends a WebSocket and is passed over on MQTT, as are
+  binary payloads. Cards redraw at most about twice a second.
+- Preview the way messages arrive: `{"messages":[{"name":"lamp","payload":{"state":"ON"}}]}`.
 
 ### Sign-in
 

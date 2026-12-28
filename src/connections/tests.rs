@@ -546,7 +546,7 @@ fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
     shown.rows = vec![Line::Item(item)];
     shown.failed = true;
     let actions = &state.lua_cards[&0].actions;
-    assert!(actions["switch"].identity().contains("{account}"));
+    assert!(format!("{:?}", actions["switch"]).contains("{account}"));
     // The last request failed, so the row must not act on what it showed.
     assert!(!state.lua_selection(0, None).unwrap().actionable);
     let card_state = state.lua_cards.get_mut(&0).unwrap();
@@ -562,4 +562,107 @@ fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
     state.connections.expire(0);
     let expired = state.preferences.language.t("connectionExpired").to_owned();
     assert_eq!(card(&mut state)[1], expired);
+}
+
+const BROKER: &str = r#"return {
+    sdk=3, name="Lamp", size={1,1}, connection={server="lan", protocol="mqtt"},
+    live={topics={lamp="home/lamp"}},
+    render=function(ctx) return ui.card{ui.text(tostring(ctx.live.lamp))} end
+}"#;
+
+fn press_connect(state: &mut State) {
+    state.focus = Target::ConnectionConnect;
+    state.activate();
+}
+
+#[test]
+fn a_broker_login_is_asked_for_saved_and_erased_on_the_tv() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, BROKER, None);
+    open(&mut state);
+    let fields = [Field::Server, Field::Username, Field::Token];
+    assert_eq!(state.connection_fields(0), fields);
+    let t = |state: &State, key: &str| state.preferences.language.t(key).to_owned();
+    assert_eq!(
+        state.connection_label(0, Field::Token),
+        t(&state, "guestWifiPassword")
+    );
+    assert!(state.connection_secret(Field::Token) && !state.connection_secret(Field::Username));
+    for (server, username, password) in [
+        ("", "tv", "secret"),
+        ("8.8.8.8", "tv", "secret"),
+        // MQTT has no password without a name.
+        ("192.168.1.10", "", "secret"),
+        ("192.168.1.10", "tv", "a\nb"),
+    ] {
+        state.connections.set_field(Field::Server, server);
+        state.connections.set_field(Field::Username, username);
+        state.connections.set_field(Field::Token, password);
+        press_connect(&mut state);
+        assert_eq!(state.connections.error, Some("connectionRejected"));
+        assert!(!fixture.secret().exists());
+    }
+    state.connections.set_field(Field::Username, "");
+    type_into(&mut state, Field::Username, "tv");
+    // Spaces belong to a password.
+    state.connections.set_field(Field::Token, " my secret ");
+    press_connect(&mut state);
+    assert_eq!(state.connections.status(0), Status::Ready);
+    assert_eq!(
+        state.connections.server(0),
+        Some("mqtt://192.168.1.10:1883")
+    );
+    let mut restarted = fixture.state();
+    restarted.preferences.lua_widgets = state.preferences.lua_widgets.clone();
+    restarted
+        .connections
+        .sync(&restarted.preferences.lua_widgets);
+    let record = restarted.connections.ready(0).unwrap();
+    let widget = &restarted.preferences.lua_widgets[&0];
+    let access = record.access(widget.manifest.connection.as_ref().unwrap());
+    assert_eq!((access.username, access.token), (Some("tv"), " my secret "));
+    // Neither the preferences nor the paired editor ever see it.
+    let shown = serde_json::to_string(&restarted.preferences).unwrap();
+    assert!(!shown.contains("my secret") && !shown.contains("192.168.1.10"));
+    // A refused login may be accepted again once the broker is back, so it is kept.
+    restarted.connections.expire(0);
+    assert_eq!(restarted.connections.status(0), Status::Ready);
+    // The same script asking for a token instead starts over.
+    let revision = revision(&restarted);
+    save(&mut restarted, &fixture.path, SONARR, Some(revision));
+    restarted
+        .connections
+        .sync(&restarted.preferences.lua_widgets);
+    assert_eq!(restarted.connections.status(0), Status::Missing);
+    assert!(!fixture.secret().exists());
+}
+
+#[test]
+fn a_broker_without_a_login_is_connected_and_a_capture_never_opens_it() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, BROKER, None);
+    open(&mut state);
+    state
+        .connections
+        .set_field(Field::Server, "192.168.1.10:1884");
+    press_connect(&mut state);
+    // An empty password is not an ended session.
+    assert_eq!(state.connections.status(0), Status::Ready);
+    state.return_home();
+    let mut scheduler = Scheduler::new(&fixture.path);
+    let now = OffsetDateTime::from_unix_timestamp(NOW).unwrap();
+    let start = Instant::now();
+    loop {
+        scheduler.tick(&mut state, now, true, false);
+        let done = |card: &widgets::Card| !card.refreshing && card.expires.is_some();
+        if state.lua_cards.get(&0).is_some_and(done) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let unavailable = state.preferences.language.t("connectionUnavailable");
+    assert_eq!(words(&state.lua_cards[&0].rows), ["Lamp", unavailable]);
 }

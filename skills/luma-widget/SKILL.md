@@ -38,7 +38,11 @@ below; resolve links relative to this file.
    [home-assistant.lua](examples/home-assistant.lua),
    [home-assistant-lights.lua](examples/home-assistant-lights.lua) for actions or
    [plex.lua](examples/plex.lua) for images named by a list. For a service with an
-   account, declare a [sign-in](references/api.md#sign-in).
+   account, declare a [sign-in](references/api.md#sign-in). To react to changes at once,
+   follow a WebSocket or MQTT topics with [`live`](references/api.md#live-connections) and
+   start from [home-assistant-lights.lua](examples/home-assistant-lights.lua),
+   [home-assistant-plan.lua](examples/home-assistant-plan.lua) for pictures that follow a
+   state, or [zigbee2mqtt-lights.lua](examples/zigbee2mqtt-lights.lua).
    The owner types the token or details on the TV. Never ask for them.
 4. Write the file. Guard optional fields, empty arrays and division by zero.
    For unusable feed data, fail with `assert` so Luma can keep the last good

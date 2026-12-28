@@ -370,6 +370,21 @@ fn pairs_once_and_then_changes_settings() {
         let (status, _, reply) = connection(&code.replace("\"/api/states/\"", "\"api/states/\""));
         assert_eq!(status, 422);
         assert!(reply.contains("path must start with /"));
+        // Sample messages take the way real ones would, and nothing is ever connected to.
+        let live = |sample: &str| {
+            let code = include_str!("../skills/luma-widget/examples/zigbee2mqtt-lights.lua");
+            let source = serde_json::json!({"code":code});
+            let request = serde_json::json!({"action":"preview","source":source,"sample":sample});
+            post("/api/lua", &cookie, &request.to_string())
+        };
+        let sample = include_str!("../skills/luma-widget/examples/zigbee2mqtt-lights.json");
+        let (status, _, reply) = live(sample);
+        assert_eq!(status, 200, "{reply}");
+        assert!(reply.contains("living_room · on") && reply.contains(r#""protocol":"mqtt""#));
+        assert!(live("").2.contains("living_room · ?"));
+        let (status, _, reply) = live(r#"{"living_room":"ON"}"#);
+        assert_eq!(status, 422);
+        assert!(reply.contains("messages"));
         let solar = serde_json::json!({
             "action":"preview", "source":{
                 "code":examples["solarHistory"],

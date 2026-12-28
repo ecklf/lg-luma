@@ -486,10 +486,12 @@ version = "0.1.0"
 dependencies = [
  "mlua",
  "ring",
+ "rustls",
  "serde",
  "serde_json",
  "time",
  "ureq",
+ "webpki-roots",
 ]
 
 [[package]]

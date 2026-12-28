@@ -1,0 +1,14 @@
+{
+  "messages": [
+    {
+      "name": "first",
+      "topic": "zigbee2mqtt/living_room",
+      "payload": { "state": "ON", "brightness": 180, "linkquality": 120 }
+    },
+    {
+      "name": "second",
+      "topic": "zigbee2mqtt/kitchen",
+      "payload": { "state": "OFF", "brightness": 254, "linkquality": 96 }
+    }
+  ]
+}

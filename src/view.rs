@@ -4232,8 +4232,12 @@ fn connection_settings(out: &mut Scene, state: &State, assets: &Assets, id: u32)
         );
     }
     let note = account.error.unwrap_or(match (status, &connection.server) {
+        (Status::Changed, _) if connection.mqtt() || connection.login.is_some() => {
+            "connectionLoginChanged"
+        }
         (Status::Changed, _) => "connectionChanged",
         (Status::Expired, _) => "connectionExpired",
+        (Status::Missing, _) if connection.mqtt() => "connectionMqttInfo",
         (Status::Missing, Server::Lan) => "connectionLanInfo",
         (Status::Missing, _) if connection.login.is_some() => "connectionLoginInfo",
         _ => "connectionInfo",
