@@ -189,6 +189,9 @@ pub struct WebWidget {
     /// 1 for the first widget of a kind, 2 for the next. Only the order, never shown.
     pub number: u8,
     pub present: bool,
+    /// Off Home, but a script still shows its data, so its settings matter.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub used: bool,
     pub column: u8,
     pub row: u8,
     pub width: u8,
@@ -284,6 +287,7 @@ impl WebWidget {
             widget,
             number,
             present: exists && preferences.has_widget(widget),
+            used: exists && crate::widgets::subscribed(preferences, widget),
             column: position.column,
             row: position.row,
             width,
@@ -593,10 +597,14 @@ const LABELS: &[(&str, &str)] = &[
     ("luaCopy", "luaCopy"),
     ("luaHint", "luaHint"),
     ("luaMirrorHint", "luaMirrorHint"),
-    ("luaSignInHint", "luaSignInHint"),
     ("historyNow", "historyNow"),
     ("luaConnection", "advConnection"),
     ("luaConnectionHint", "luaConnectionHint"),
+    ("luaCopyPrompt", "luaCopyPrompt"),
+    ("luaEditScript", "luaEditScript"),
+    ("jsonInvalid", "jsonInvalid"),
+    ("connected", "connected"),
+    ("disconnect", "connectionDisconnect"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),
     ("system", "system"),

@@ -1,7 +1,10 @@
-//! Widget connections: one server and token per installed script, entered on this TV.
-//! Neither appears in preferences, exports, the paired editor, previews or logs.
+//! Widget connections: one server and token per installed script, entered on this TV or a
+//! paired page. No token appears in preferences, exports, replies to a page, previews or logs.
 #[cfg(test)]
 mod tests;
+mod web;
+
+pub use web::WebConnection;
 
 use crate::{
     state::{State, Subpage, Target},
@@ -17,9 +20,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
+    time::{Duration, Instant},
 };
 
 const LIMIT: usize = 128 * 1024;
+/// A page that went away must not leave a session waiting for its account forever.
+const WEB_FORM: Duration = Duration::from_secs(5 * 60);
 
 /// Read an owner-only file beside the preferences. `None` if there is none.
 pub(crate) fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, ()> {
@@ -171,6 +177,11 @@ struct Entry {
 
 #[derive(Default)]
 struct Form {
+    id: u32,
+    // The script it was opened for. Nothing typed may end up with another one.
+    revision: String,
+    // When a paired page last asked about it. The TV's own form has none.
+    web: Option<Instant>,
     server: String,
     username: String,
     token: String,
@@ -417,6 +428,14 @@ impl Connections {
             .map_or(&[], |(_, choices)| choices)
     }
 
+    fn forget_typed(&mut self) {
+        if let Some(form) = &mut self.form {
+            form.username.clear();
+            form.token.clear();
+            form.login.clear();
+        }
+    }
+
     fn submit(&mut self) {
         if let Some(form) = self.form.as_mut().filter(|form| form.choices.is_none()) {
             form.queued = true;
@@ -582,14 +601,25 @@ impl State {
         }
         self.connections.sync(&self.preferences.lua_widgets);
         self.connections.expire_due(now);
-        let Some(Subpage::Connection(id)) = self.subpage else {
+        let Some(form) = &self.connections.form else {
             return;
         };
-        let Some(widget) = self.preferences.lua_widgets.get(&id) else {
+        let (id, web) = (form.id, form.web);
+        let Some(widget) = self
+            .preferences
+            .lua_widgets
+            .get(&id)
+            .filter(|w| w.revision == form.revision)
+            .filter(|_| web.is_none_or(|asked| asked.elapsed() < WEB_FORM))
+        else {
+            self.connections.form = None;
             return;
         };
         match self.connections.poll(id, widget, now, network) {
             None => return,
+            // The page asks for the outcome. The TV may be showing anything meanwhile.
+            Some(Progress::Connected) if web.is_some() => self.connections.form = None,
+            Some(_) if web.is_some() => self.connections.forget_typed(),
             Some(Progress::Connected) => drop(self.back()),
             Some(Progress::Choose) => {
                 self.focus = Target::ConnectionAccount(0);
@@ -678,7 +708,15 @@ impl State {
             .and_then(|_| self.connections.server(id))
             .unwrap_or_default()
             .to_owned();
+        let revision = self
+            .preferences
+            .lua_widgets
+            .get(&id)
+            .map(|w| w.revision.clone())
+            .unwrap_or_default();
         self.connections.form = Some(Form {
+            id,
+            revision,
             server,
             ..Default::default()
         });
@@ -690,7 +728,8 @@ impl State {
     }
 
     pub fn leave_connection(&mut self) {
-        if self.connections.form.take().is_some() {
+        let form = &mut self.connections.form;
+        if form.take_if(|form| form.web.is_none()).is_some() {
             self.connections.error = None;
             if matches!(self.keyboard_field, crate::state::TextField::Connection(_)) {
                 self.input_name = String::new();
@@ -705,7 +744,7 @@ impl State {
                 && self.connections.choices().is_empty())
     }
 
-    /// Connect, choose, allow or disconnect. Each needs OK on the TV's own remote.
+    /// Connect, choose, allow or disconnect with the TV's own remote.
     pub fn change_connection(&mut self) {
         let Some(Subpage::Connection(id)) = self.subpage else {
             return;

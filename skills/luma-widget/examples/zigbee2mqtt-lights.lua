@@ -1,5 +1,5 @@
 -- Up to three Zigbee2MQTT lights or switches, without Home Assistant. OK on a button toggles it.
--- Enter the address and login of your MQTT broker on the TV, never here.
+-- Enter the address and login of your MQTT broker under Configure, never here.
 -- Preview with zigbee2mqtt-lights.json.
 local keys = {"first", "second", "third"}
 local function topic(ctx, key)

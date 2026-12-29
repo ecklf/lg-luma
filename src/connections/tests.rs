@@ -663,3 +663,175 @@ fn a_broker_without_a_login_is_connected_and_a_capture_never_opens_it() {
     let unavailable = state.preferences.language.t("connectionUnavailable");
     assert_eq!(words(&state.lua_cards[&0].rows), ["Lamp", unavailable]);
 }
+
+fn web(state: &mut State, command: serde_json::Value) -> Result<serde_json::Value, &'static str> {
+    let mut command = command;
+    if command.get("revision").is_none() {
+        command["revision"] = revision(state).into();
+    }
+    state.web_connection(serde_json::from_value(command).unwrap())
+}
+
+#[test]
+fn a_paired_page_connects_and_never_gets_the_token_back() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, SONARR, None);
+    let first = web(&mut state, json!({"action":"read"})).unwrap();
+    assert_eq!(first["status"], "missing");
+    let keys: Vec<_> = first["fields"].as_array().unwrap().iter().collect();
+    assert_eq!(
+        (&keys[0]["key"], &keys[0]["type"]),
+        (&json!("server"), &json!("text"))
+    );
+    assert_eq!(
+        (&keys[1]["key"], &keys[1]["type"]),
+        (&json!("token"), &json!("password"))
+    );
+    // The page says that the way to the TV is not encrypted.
+    let warning = state.preferences.language.t("connectionWebInfo").to_owned();
+    assert!(first["note"].as_str().unwrap().ends_with(&warning));
+    for (server, token) in [
+        ("8.8.8.8", TOKEN),
+        ("192.168.1.10", "two words"),
+        ("", TOKEN),
+    ] {
+        let fields = json!({"server":server,"token":token});
+        let reply = web(&mut state, json!({"action":"connect","fields":fields})).unwrap();
+        assert_eq!(reply["status"], "missing");
+        assert!(reply["error"].is_string() && !reply.to_string().contains(token));
+        assert!(!fixture.secret().exists());
+    }
+    for fields in [json!({"password":"x"}), json!({"token":"x".repeat(2049)})] {
+        assert!(web(&mut state, json!({"action":"connect","fields":fields})).is_err());
+    }
+    let fields = json!({"server":"192.168.1.10:8989","token":TOKEN});
+    let reply = web(&mut state, json!({"action":"connect","fields":fields})).unwrap();
+    assert_eq!(reply["status"], "ready");
+    assert_eq!(reply["server"], "http://192.168.1.10:8989");
+    assert!(state.connections.ready(0).is_some() && fixture.secret().exists());
+    assert!(!reply.to_string().contains(TOKEN));
+    let read = web(&mut state, json!({"action":"read"})).unwrap();
+    assert!(!read.to_string().contains(TOKEN) && read["error"].is_null());
+    // Connected means connected: nobody replaces the token without disconnecting first.
+    assert!(web(&mut state, json!({"action":"connect","fields":fields})).is_err());
+    assert!(web(&mut state, json!({"action":"read","revision":"unknown"})).is_err());
+    let gone = web(&mut state, json!({"action":"disconnect"})).unwrap();
+    assert_eq!(gone["status"], "missing");
+    assert!(!fixture.secret().exists() && state.connections.ready(0).is_none());
+}
+
+#[test]
+fn a_paired_page_cannot_lend_a_saved_token_to_another_script() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, SONARR, None);
+    let fields = json!({"server":"192.168.1.10:8989","token":TOKEN});
+    web(&mut state, json!({"action":"connect","fields":fields})).unwrap();
+    let old = revision(&state);
+    let changed = SONARR.replace("refresh = ", "refresh = 1 * ");
+    assert_ne!(changed, SONARR);
+    save(&mut state, &fixture.path, &changed, Some(old.clone()));
+    let reply = web(&mut state, json!({"action":"read"})).unwrap();
+    assert_eq!(reply["status"], "changed");
+    let note = reply["note"].as_str().unwrap();
+    assert!(note.contains("Settings → Widgets → ") && !note.contains("{path}"));
+    assert!(state.connections.ready(0).is_none());
+    // There is no such action, and what was opened for the old script is refused.
+    let allow = json!({"action":"allow","revision":revision(&state)});
+    assert!(serde_json::from_value::<WebConnection>(allow).is_err());
+    let stale = json!({"action":"connect","fields":fields,"revision":old});
+    assert!(web(&mut state, stale).is_err());
+    // Whoever knows the token can enter it again. The saved address stays.
+    let fields = json!({"token":TOKEN});
+    let reply = web(&mut state, json!({"action":"connect","fields":fields})).unwrap();
+    assert_eq!(reply["status"], "ready");
+    assert_eq!(reply["server"], "http://192.168.1.10:8989");
+}
+
+/// Stand in for the worker that asks the service.
+fn web_answer(state: &mut State, result: SignedIn) -> serde_json::Value {
+    let form = state.connections.form.as_mut().unwrap();
+    let (send, receive) = mpsc::sync_channel(1);
+    form.queued = false;
+    form.pending = Some(receive);
+    send.send(result).ok().unwrap();
+    assert_eq!(web(state, json!({"action":"read"})).unwrap()["busy"], true);
+    state.sync_connections(NOW, true);
+    web(state, json!({"action":"read"})).unwrap()
+}
+
+#[test]
+fn a_paired_page_signs_in_and_picks_an_account() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, PLANT, None);
+    let details = json!({"0":"me@example.org","1":"secret pass","2":"app"});
+    let sign_in = json!({"action":"connect","fields":details});
+    let reply = web(&mut state, sign_in.clone()).unwrap();
+    let types: Vec<_> = reply["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(types, ["email", "password", "text"]);
+    assert!(reply["busy"] == true && !reply.to_string().contains("secret pass"));
+    assert_eq!(web(&mut state, sign_in.clone()), Err("Busy"));
+    let reason = SignInError::Rejected(Some("Wrong password".into()));
+    let reply = web_answer(&mut state, Err(reason));
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("(Wrong password)")
+    );
+    // What was typed is gone from memory after a failure too.
+    let form = state.connections.form.as_ref().unwrap();
+    assert!(form.login.is_empty() && form.token.is_empty());
+    web(&mut state, sign_in.clone()).unwrap();
+    let reply = web_answer(&mut state, Ok((session(None), plants(2))));
+    assert_eq!(reply["choices"].as_array().unwrap().len(), 2);
+    assert!(!reply.to_string().contains(TOKEN) && !fixture.secret().exists());
+    assert!(web(&mut state, json!({"action":"choose","index":9})).is_ok());
+    assert!(!fixture.secret().exists());
+    let reply = web(&mut state, json!({"action":"choose","index":1})).unwrap();
+    assert_eq!(reply["status"], "ready");
+    let saved = fs::read_to_string(fixture.secret()).unwrap();
+    assert!(saved.contains(TOKEN) && !saved.contains("secret pass"));
+}
+
+#[test]
+fn a_page_that_left_or_a_new_script_ends_its_sign_in() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    save(&mut state, &fixture.path, PLANT, None);
+    let details = json!({"0":"me@example.org","1":"secret pass","2":"app"});
+    let sign_in = json!({"action":"connect","fields":details});
+    web(&mut state, sign_in.clone()).unwrap();
+    web_answer(&mut state, Ok((session(None), plants(2))));
+    let form = state.connections.form.as_mut().unwrap();
+    form.web = Instant::now().checked_sub(WEB_FORM);
+    assert!(form.web.is_some());
+    state.sync_connections(NOW, true);
+    assert!(state.connections.form.is_none());
+    assert!(web(&mut state, json!({"action":"choose","index":0})).is_err());
+    // A session must never end up with a script that arrived in the meantime.
+    web(&mut state, sign_in.clone()).unwrap();
+    let previous = Some(revision(&state));
+    save(
+        &mut state,
+        &fixture.path,
+        &PLANT.replace("Plant", "Other"),
+        previous,
+    );
+    state.sync_connections(NOW, true);
+    assert!(state.connections.form.is_none() && !fixture.secret().exists());
+    // The TV's own form goes first, and a page cannot look at it.
+    open(&mut state);
+    assert_eq!(web(&mut state, json!({"action":"read"})), Err("Busy"));
+    assert_eq!(web(&mut state, sign_in), Err("Busy"));
+    state.return_home();
+    state.sync_connections(NOW, true);
+    assert!(web(&mut state, json!({"action":"read"})).is_ok());
+}

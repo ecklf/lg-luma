@@ -668,10 +668,16 @@ test('Sign-in guidance and TV-only connection labels cover all TV languages', as
       'connectionUsername',
       'connectionMqttInfo',
       'connectionLoginChanged',
+      'connectionWebInfo',
+      'luaEditScript',
+      'luaCopyPrompt',
+      'jsonInvalid',
     ]) {
       assert.ok(catalog[key][language]?.trim(), `${key} / ${language}`);
     }
-    assert.match(catalog.luaSignInHint[language], /\{path\}/);
+    // What not to do stands on its own line, and the TV fills in its own path.
+    assert.match(catalog.luaConnectionHint[language], /^[^\n]+\n[^\n]+$/);
+    assert.match(catalog.connectionWebChanged[language], /\{path\}/);
   }
 });
 
@@ -681,7 +687,7 @@ test('Lua solar history template previews only the latest month, without feeds o
   const catalog = JSON.parse(
     await fs.readFile(new URL('../assets/messages.json', import.meta.url), 'utf8'),
   );
-  for (const key of ['settings', 'widgets', 'configure', 'luaSignInHint', 'historyNow']) {
+  for (const key of ['settings', 'widgets', 'configure', 'luaConnectionHint', 'historyNow']) {
     context.state.labels[key] = catalog[key].en;
   }
   context.state.labels.luaConnection = catalog.advConnection.en;
@@ -773,13 +779,7 @@ test('Lua solar history template previews only the latest month, without feeds o
   assert.equal(days.stationDataItems.length, today.getDate());
   assert.equal(days.stationDataItems[0].month, today.getMonth() + 1);
   await new Promise(setImmediate); // Wait for the manifest before editing its controls.
-  assert.equal(
-    fields[0].textContent,
-    catalog.luaSignInHint.en.replace(
-      '{path}',
-      'Settings → Widgets → Solar → Configure → Connection',
-    ),
-  );
+  assert.equal(fields[0].textContent, catalog.luaConnectionHint.en);
   for (const label of ['JSON · GET', 'ctx.feeds · JSON · GET', 'ui.image · JSON · GET']) {
     assert.equal(fields.find((row) => row.textContent === label).hidden, true);
   }
@@ -793,22 +793,32 @@ test('Lua solar history template previews only the latest month, without feeds o
     ['Bars', 'Curve'],
   );
   assert.equal(style.children[0].selected, true);
-  assert.equal(colorField.textContent, 'Chart color');
+  // Every setting is a card with its name on the left.
+  for (const [row, label] of [
+    [rateField, 'Price'],
+    [colorField, 'Chart color'],
+  ]) {
+    assert.match(row.className, /^row (picker|inline)$/);
+    assert.match(row.children[0].textContent, new RegExp(label));
+  }
+  // The script declares everything, so its JSON would only repeat the fields.
+  assert.equal(fields.find((row) => row.textContent === 'Settings · JSON').hidden, true);
   const size = sizeField.querySelector('select');
   size.value = '1';
   size.listeners.change();
-  const rate = rateField.children[0];
+  const rate = rateField.children[1];
   assert.equal(rate.step, 'any');
   rate.valueAsNumber = 0.32;
   rate.listeners.input();
   const currency = currencyField.querySelector('select');
   currency.value = '"USD"';
   currency.listeners.change();
-  const color = colorField.children[0];
+  const [hex, color] = colorField.children.at(-1).children;
   assert.equal(color.type, 'color');
   assert.equal(color.value, '#FFFFFF');
   color.value = '#60a5fa';
   color.listeners.input();
+  assert.equal(hex.textContent, '#60A5FA');
   await fields.at(-1).children[0].listeners.click();
   assert.deepEqual(requests, [
     { action: 'examples' },
@@ -822,7 +832,8 @@ test('Lua solar history template previews only the latest month, without feeds o
         lan: false,
         url: '',
       },
-      sample,
+      // Laid out on the page, but sent compactly.
+      sample: JSON.stringify(JSON.parse(sample)),
     },
   ]);
   const [, history] = fields.at(-2).children[0].children;
@@ -869,7 +880,7 @@ test('Lua solar history template previews only the latest month, without feeds o
     ...requests[2].source,
     settings: '{"pricePerKwh":0.32,"currency":"USD","barColor":"#60a5fa","chartStyle":"Curve"}',
   };
-  assert.deepEqual(requests.at(-1), { action: 'preview', source: curveSource, sample });
+  assert.deepEqual(requests.at(-1), { ...requests[2], source: curveSource });
   assert.equal(controls.children[4].querySelector('select').children[1].selected, true);
   assert.equal(luaOption(fields, 'lan').hidden, true);
   const curveHistory = fields.at(-2).children[0].children[1];
@@ -889,7 +900,7 @@ test('Pasting a connected script cannot submit stale preview data while inspecti
   const solar = 'return {connection={login={}}}';
   const manifest = { name: 'Solar', connection: { login: {} } };
   context.state.labels.luaHint = 'Use trusted URLs';
-  context.state.labels.luaSignInHint = 'Simulated data. TV only: {path}';
+  context.state.labels.luaConnectionHint = 'Simulated data. Connect it under Configure.';
   const requests = [];
   let finish;
   context.call = async (_, body) => {
@@ -948,7 +959,7 @@ test('A widget connection keeps its server and token on the TV and drops other b
   luaField(fields, 'actions · JSON', '{"open":{"app":"com.example.app"}}');
   luaField(fields, 'Sample JSON for preview', '{"feeds":{"queue":{}}}');
   await luaField(fields, 'Lua 5.4', code).listeners.change();
-  assert.match(fields[0].textContent, /only on your TV: .* → Sonarr → .* → Connection\./);
+  assert.equal(fields[0].textContent, catalog.luaConnectionHint.en);
   for (const label of ['JSON · GET', 'ctx.feeds · JSON · GET', 'ui.image · JSON · GET'])
     assert.equal(hidden(label), true, label);
   assert.equal(luaOption(fields, 'lan').hidden, true);
@@ -1282,8 +1293,8 @@ test('Lua settings edit the selected footprint and typed values without dropping
   const toggle = rain.children[1].children[0];
   toggle.checked = false;
   toggle.listeners.change();
-  days.children[0].valueAsNumber = 2;
-  days.children[0].listeners.input();
+  days.children[1].valueAsNumber = 2;
+  days.children[1].listeners.input();
   const choice = mode.children[1].children[0];
   choice.value = '"B"';
   choice.listeners.change();
@@ -1293,6 +1304,175 @@ test('Lua settings edit the selected footprint and typed values without dropping
     mode: 'B',
     other: 42,
   });
+});
+
+test('JSON is laid out when its field is left, saved compactly, and explained when it is wrong', async () => {
+  const { context, editor } = luaHarness();
+  Object.assign(context.state.labels, { settings: 'Settings', jsonInvalid: 'No JSON' });
+  const requests = [];
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'examples') return { clock: 'return {}' };
+    return { manifest: { name: 'Test' }, rows: [] };
+  };
+  await editor()[0].children[0].listeners.click();
+  const fields = editor();
+  const settings = luaField(fields, 'Settings · JSON', '{"title":"Hi","list":[1,2]}');
+  const [, error] = fields.find((row) => row.textContent === 'Settings · JSON').children;
+  settings.listeners.change();
+  assert.equal(settings.value, '{\n  "title": "Hi",\n  "list": [\n    1,\n    2\n  ]\n}');
+  assert.equal(settings.rows, 7);
+  assert.equal(error.hidden, true);
+  await fields.at(-1).children[0].listeners.click();
+  assert.equal(requests.at(-1).source.settings, '{"title":"Hi","list":[1,2]}');
+  // Unfinished JSON is always wrong, so nothing complains before the field is left.
+  luaField(fields, 'Settings · JSON', '{"title":');
+  assert.equal(error.hidden, true);
+  settings.listeners.change();
+  assert.equal(error.hidden, false);
+  assert.equal(settings.attributes['aria-invalid'], 'true');
+  assert.equal(settings.value, '{"title":');
+  luaField(fields, 'Settings · JSON', '{}');
+  assert.equal(error.hidden, true);
+});
+
+/** The page after choosing Configure on an installed widget, with the TV's replies. */
+async function configured(manifest, answer) {
+  const { context, grid } = widgetHarness();
+  context.PairingNeeded = class extends Error {};
+  vm.runInContext(
+    between('function switchControl(', "// The TV's gradient row") +
+      between('let luaDraft;', '// Below the grid: the forecast') +
+      between('function group(', '// Build only the current tab.'),
+    context,
+  );
+  Object.assign(context.state.labels, {
+    configure: 'Configure',
+    connected: 'Connected',
+    disconnect: 'Disconnect',
+    done: 'Done',
+    luaConnection: 'Connection',
+    luaEditScript: 'Edit script',
+  });
+  const requests = [];
+  const timers = [];
+  context.setTimeout = (run) => timers.push(run);
+  context.element = () => null;
+  const entry = { present: true, column: 0, row: 0, width: 1, height: 1, widget: { lua: 0 } };
+  context.state.widgets = [{ ...entry, lua: { name: 'Plant', revision: 'first' } }];
+  context.call = async (route, body) => {
+    requests.push([route, structuredClone(body)]);
+    if (route === 'api/connection') return answer(body);
+    if (body.action === 'save')
+      return { widgets: [{ ...entry, lua: { name: 'Plant', revision: 'second' } }] };
+    return { source: { code: 'return {}', settings: '{}', url: '', lan: false }, manifest };
+  };
+  context.selectedWidget = { lua: 0 };
+  const actions = grid().at(2);
+  await actions.children.find((node) => node.textContent === 'Configure').listeners.click();
+  await new Promise(setImmediate);
+  const groups = () => vm.runInContext('widgetSettings()', context);
+  return { context, requests, timers, groups };
+}
+
+const walk = (node, found = []) => {
+  found.push(node);
+  for (const child of node.children ?? []) if (child?.children) walk(child, found);
+  return found;
+};
+
+test('Configure shows a widget by its settings and connection, without its script', async () => {
+  const missing = {
+    status: 'missing',
+    server: 'https://api.example.org',
+    busy: false,
+    choices: [],
+    submit: 'Sign in',
+    note: 'Not encrypted',
+    error: null,
+    fields: [
+      { key: '0', label: 'Email', type: 'email' },
+      { key: '1', label: 'Password', type: 'password' },
+    ],
+  };
+  const replies = [
+    missing,
+    { ...missing, busy: true, note: 'Connecting…' },
+    { ...missing, choices: ['Roof', 'Garage'], note: 'Choose an account' },
+    { ...missing, status: 'ready', note: '' },
+  ];
+  const manifest = {
+    name: 'Plant',
+    connection: { login: {} },
+    settings: [{ type: 'boolean', label: 'Rain', key: 'rain', default: true }],
+  };
+  const { requests, timers, groups } = await configured(manifest, () => replies.shift());
+  const [connection, settings] = groups();
+  assert.equal(connection.id, 'widget-settings');
+  assert.ok(!walk(settings).some((node) => node.textContent?.includes('return {}')));
+  const inputs = () => walk(groups()[0]).filter((node) => node.name);
+  assert.deepEqual(
+    inputs().map(({ type, autocomplete }) => [type, autocomplete]),
+    [
+      ['email', 'off'],
+      ['password', 'off'],
+    ],
+  );
+  const words = () => walk(groups()[0]).map((node) => node.textContent);
+  assert.ok(words().includes('Not encrypted'));
+  const [email, password] = inputs();
+  email.value = 'me@example.org';
+  email.listeners.input();
+  password.value = 'secret';
+  password.listeners.input();
+  const form = walk(groups()[0]).find((node) => node.listeners?.submit);
+  await form.listeners.submit({ preventDefault() {} });
+  assert.deepEqual(requests.at(-1), [
+    'api/connection',
+    { action: 'connect', revision: 'first', fields: { 0: 'me@example.org', 1: 'secret' } },
+  ]);
+  // The TV signs in on its own, so the page keeps asking.
+  assert.ok(words().includes('Connecting…'));
+  await timers.shift()();
+  assert.deepEqual(requests.at(-1)[1], { action: 'read', revision: 'first' });
+  const garage = walk(groups()[0]).find((node) => node.textContent === 'Garage');
+  await garage.listeners.click();
+  assert.deepEqual(requests.at(-1)[1], { action: 'choose', index: 1, revision: 'first' });
+  assert.ok(words().includes('https://api.example.org') && words().includes('Disconnect'));
+  // Nothing typed is left once it is connected.
+  assert.equal(inputs().length, 0);
+  assert.equal(connection.children[0].textContent, 'Plant · Connection');
+  const save = walk(groups()[1]).find((node) => node.textContent === 'Save');
+  await save.listeners.click();
+  const disconnect = walk(groups()[0]).find((node) => node.textContent === 'Disconnect');
+  replies.push(missing);
+  await disconnect.listeners.click();
+  assert.deepEqual(requests.at(-1)[1], { action: 'disconnect', revision: 'second' });
+});
+
+test('Only widgets on Home, or used by a script, show their own settings', () => {
+  const { context } = widgetHarness();
+  vm.runInContext(
+    between('function settingsGroup(', '/** Every request names') +
+      between('function widgetCards()', 'function changeWidgets('),
+    context,
+  );
+  context.group = (heading) => ({ heading });
+  context.weatherRows = () => [];
+  context.marketRows = () => [];
+  const weather = { location: null };
+  context.state.widgets = [
+    { widget: 'weather', number: 1, present: true, weather },
+    { widget: { extra_weather: 0 }, number: 2, present: false, weather },
+    { widget: { extra_weather: 1 }, number: 3, present: true, weather },
+    { widget: { extra_weather: 2 }, number: 4, present: false, used: true, weather },
+    { widget: 'crypto', number: 1, present: false, market: { symbol: 'BTC' } },
+  ];
+  const cards = vm.runInContext('widgetCards()', context);
+  assert.deepEqual(
+    cards.map((card) => card.id),
+    ['settings-{"extra_weather":1}', 'settings-{"extra_weather":2}'],
+  );
 });
 
 test('Customize saves a separate Weather copy with optional mirror and feed intervals', async () => {

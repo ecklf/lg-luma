@@ -331,6 +331,11 @@ fn pairs_once_and_then_changes_settings() {
         "sample":r#"{"daily":{"time":["Mon","Tue","Wed"],"temperature_2m_min":[1,2,3],"temperature_2m_max":[7,8,9]}}"#
     }).to_string();
     assert_eq!(post("/api/lua", "", &preview).0, 401);
+    let connection = r#"{"action":"read","revision":"first"}"#;
+    assert_eq!(post("/api/connection", "", connection).0, 401);
+    // Nothing here approves a changed script. Only the TV can.
+    let allow = r#"{"action":"allow","revision":"first"}"#;
+    assert_eq!(post("/api/connection", &cookie, allow).0, 422);
     let (code, _, card) = post("/api/lua", &cookie, &preview);
     assert_eq!(code, 200);
     assert!(card.contains("1° – 7°"));

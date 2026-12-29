@@ -1,6 +1,6 @@
 -- Posters of what to continue watching on a Plex Media Server. Each poster's address comes
 -- from the list, so it is requested once the list has arrived. Enter the server address and
--- your X-Plex-Token on the TV, never here. Preview with plex.json, without posters.
+-- your X-Plex-Token under Configure, never here. Preview with plex.json, without posters.
 local function items(ctx)
     local list = type(ctx.feeds.list) == "table" and ctx.feeds.list.MediaContainer
     if type(list) ~= "table" then return nil end

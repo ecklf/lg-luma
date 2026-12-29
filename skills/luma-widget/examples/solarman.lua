@@ -1,4 +1,4 @@
--- Solar production from SOLARMAN Smart. Sign in on the TV under Connection, never here.
+-- Solar production from SOLARMAN Smart. Sign in under Configure, never here.
 -- The card shows real readings or says why there are none.
 -- Price is in major currency units per kWh (0.28 EUR = 28 cents). Set 0 to hide.
 -- Preview with solarman.json, whose readings are from December 2026.

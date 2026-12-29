@@ -1868,6 +1868,11 @@ select {
   grid-column: 1 / -1;
   justify-self: end;
 }
+/* Beside Configure it completes the first of two rows. */
+.widget-actions .strong + .danger {
+  grid-column: auto;
+  justify-self: stretch;
+}
 .widget-actions .select-control select {
   field-sizing: content;
   text-align: center;
@@ -1945,6 +1950,12 @@ select {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+.tile-actions.wrap {
+  flex-wrap: wrap;
+}
+.tile-actions.wrap .pill-button {
+  white-space: nowrap;
 }
 .pill-button.danger {
   color: var(--danger);
@@ -2151,14 +2162,116 @@ select {
   display: grid;
   gap: 8px;
   width: 100%;
+  color: var(--ink-soft);
+  font-size: 14px;
 }
 .lua-field .text-field {
-  font: 14px/1.5 monospace;
   width: 100%;
-  height: auto;
-  text-align: left;
   max-width: none;
+  border-radius: 12px;
+  color: var(--ink);
+  font:
+    14px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  text-align: left;
+}
+.lua-field textarea.text-field {
+  height: auto;
+  min-height: 46px;
+  padding: 12px 14px;
   resize: vertical;
+}
+.text-field[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.field-error {
+  margin: 0 6px;
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.lua-editor > .hint {
+  margin: 0;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+/* Typed values sit where a select would, in the same size. */
+.picker > .text-field {
+  min-width: 0;
+  height: 44px;
+  border-radius: 10px;
+  background: #101214;
+}
+/* Addresses, names and tokens are longer than the choices beside other settings. */
+@media (min-width: 521px) {
+  .connection-form .picker {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+}
+#widget-settings,
+#widget-script,
+[id^='settings-'].group {
+  scroll-margin-top: 24px;
+}
+.color-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-height: 44px;
+}
+.color-control code {
+  color: var(--ink-soft);
+  font:
+    14px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.swatch {
+  width: 64px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+.swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.swatch::-webkit-color-swatch,
+.swatch::-moz-color-swatch {
+  border: 0;
+}
+.swatch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.connection-note {
+  margin: 2px 6px 4px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+.connection-state {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.connection-state small {
+  color: var(--ink-faint);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.connection-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .lua-option {
   display: grid;
@@ -2170,6 +2283,17 @@ select {
   grid-column: 2;
   margin: 0;
   line-height: 1.5;
+}
+.lua-editor summary {
+  cursor: pointer;
+}
+.lua-editor details > .pill-button,
+.lua-editor details details {
+  margin-top: 12px;
+}
+.lua-editor details details {
+  color: var(--ink-soft);
+  font-size: 14px;
 }
 .lua-editor details p {
   user-select: text;
@@ -2236,15 +2360,10 @@ select {
 }
 .lua-settings {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 .lua-settings:empty {
   display: none;
-}
-.lua-settings input[type='color'] {
-  height: 44px;
-  padding: 4px;
-  cursor: pointer;
 }
 .lua-preview {
   display: grid;

@@ -61,9 +61,9 @@ Feed and image destinations are configured separately by the owner.
 
 ## Connections
 
-A script can use one service that needs a token or a sign-in. The owner types the token or
-sign-in details, and a LAN address, on the TV. Never ask for any of them in Lua, settings
-or the editor.
+A script can use one service that needs a token or a sign-in. The owner enters the token or
+sign-in details, and a LAN address, under **Configure → Connection** on the TV or a paired
+device. Never ask for any of them in Lua, `settings` or a chat.
 
 ```lua
 return {
@@ -83,7 +83,7 @@ return {
 - `sdk`: the newest SDK version the script needs. Leave it out for version 1, which is all
   there is so far. Luma rejects a script that needs a newer one. Connections, `ui.button` and
   `widths` need Luma 3.29 or later, and 3.28 cannot say so.
-- `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
+- `connection.server`: `"lan"` for a private IPv4 address the owner enters, or a fixed
   `"https://api.example.org"` without a path.
 - `connection.token`: `"bearer"`, `{header = "X-Api-Key"}` for one `X-` header, or
   `{authorization = "Token"}` for another word before the token in `Authorization`.
