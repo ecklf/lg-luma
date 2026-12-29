@@ -1,8 +1,8 @@
 //! Exchange details typed on the TV for a session, as the script describes it. Only the
 //! host sees the details and replies. The details are dropped as soon as this returns.
 use super::{
-    Connection, Failure, Method, Request, Scheme,
-    connection::{Values, only, reply_path, short},
+    Connection, Failure, Request, Scheme,
+    connection::{Purpose, Values, only, reply_path, short},
     feed, invalid, valid_key,
 };
 use mlua::{Result, Table};
@@ -126,7 +126,7 @@ impl Login {
         let typed: Vec<_> = fields.iter().map(|f| f.key.as_str()).collect();
         let exchange = table.raw_get::<Table>("request")?;
         only(&exchange, &["path", "method", "query", "body"])?;
-        let request = Request::parse(&exchange, Method::Post, &typed, true)?;
+        let request = Request::parse(&exchange, Purpose::Login, &typed)?;
         let expires = match table.raw_get::<mlua::Value>("expires")? {
             mlua::Value::Nil => None,
             _ => Some(reply_path(&table, "expires")?),
@@ -154,7 +154,7 @@ impl Login {
                 only(&entry, &["path", "method", "query", "body"])?;
                 let known: Vec<_> = keep.keys().map(String::as_str).collect();
                 Ok::<_, mlua::Error>(Accounts {
-                    request: Request::parse(&entry, Method::Get, &known, false)?,
+                    request: Request::parse(&entry, Purpose::Load, &known)?,
                     list: reply_path(&table, "list")?,
                     id: reply_path(&table, "id")?,
                     name: reply_path(&table, "name")?,

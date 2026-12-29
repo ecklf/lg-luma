@@ -170,7 +170,8 @@ fn feeds_permissions_and_action_payloads_are_explicit_and_bounded() {
     for entry in [
         json!({"app":""}),
         json!({"app":"example.app","url":"https://example.org","method":"GET"}),
-        json!({"url":"https://example.org","method":"DELETE"}),
+        json!({"url":"https://example.org","method":"QUERY"}),
+        json!({"url":"https://example.org","method":"OPTIONS"}),
         json!({"url":"http://192.168.1.1","method":"GET"}),
         json!({"url":"https://example.org","method":"POST","body":"deny"}),
         json!({"url":"","method":"GET"}),

@@ -53,8 +53,8 @@ For `ui.button {label="Kitchen", action="switchOn"}`, supply an
 { "switchOn": { "url": "http://192.168.1.10/on", "lan": true, "method": "POST" } }
 ```
 
-Replace the sample URL. Bind up to 12 names to a fixed GET or empty POST
-with the usual public/LAN policy, or `{"app":"com.example.app"}` for an
+Replace the sample URL. Bind up to 12 names to a fixed GET, HEAD, POST,
+PUT, PATCH or DELETE without a body, with the usual public/LAN policy, or `{"app":"com.example.app"}` for an
 installed, visible app. No custom body, headers, tokens or deep links. Only
 explicit activation can send a request; never simulate one in Preview. Luma
 forces a refresh on success and keeps the last reading on failure. Unknown

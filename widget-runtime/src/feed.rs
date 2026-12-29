@@ -87,7 +87,41 @@ impl Resolver for CheckedResolver {
 #[serde(rename_all = "UPPERCASE")]
 pub enum Method {
     Get,
+    Head,
     Post,
+    Put,
+    Patch,
+    Delete,
+    /// Reads like GET, but asks with a body (RFC 10008).
+    Query,
+}
+
+impl Method {
+    const ALL: [Self; 7] = [
+        Self::Get,
+        Self::Head,
+        Self::Post,
+        Self::Put,
+        Self::Patch,
+        Self::Delete,
+        Self::Query,
+    ];
+
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|method| method.name() == name)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Head => "HEAD",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+            Self::Query => "QUERY",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,7 +147,10 @@ impl Action {
                         !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())
                     })
             }
-            Self::Endpoint { url, lan, .. } => !url.is_empty() && validate_url(url, *lan),
+            // A binding has no body, which is all a QUERY consists of.
+            Self::Endpoint { url, lan, method } => {
+                *method != Method::Query && !url.is_empty() && validate_url(url, *lan)
+            }
         }
     }
 
@@ -129,12 +166,8 @@ impl Action {
 }
 
 fn invoke(url: &str, method: Method, resolver: impl Resolver) -> bool {
-    let agent = client(resolver);
-    match method {
-        Method::Get => agent.get(url).call(),
-        Method::Post => agent.post(url).send_empty(),
-    }
-    .is_ok_and(|reply| reply.status().is_success())
+    let request = ureq::http::Request::builder().uri(url);
+    run(resolver, request, method, None).is_ok_and(|reply| reply.status().is_success())
 }
 
 pub fn fetch(source: &super::Source) -> Result<Value, &'static str> {
@@ -327,8 +360,31 @@ fn client(resolver: impl Resolver) -> ureq::Agent {
         .ip_family(ureq::config::IpFamily::Ipv4Only)
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(5)))
+        // The library does not know QUERY yet.
+        .allow_non_standard_methods(true)
         .build();
     ureq::Agent::with_parts(config, DefaultConnector::default(), resolver)
+}
+
+fn run(
+    resolver: impl Resolver,
+    request: ureq::http::request::Builder,
+    method: Method,
+    body: Option<String>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let agent = client(resolver);
+    let request = request.method(method.name());
+    match (method, body) {
+        (_, Some(body)) => {
+            let request = request.header("Content-Type", "application/json");
+            agent.run(request.body(body)?)
+        }
+        // Says that nothing follows. Without a length, a server would wait for more.
+        (Method::Post | Method::Put | Method::Patch, None) => {
+            agent.run(request.body(String::new())?)
+        }
+        _ => agent.run(request.body(())?),
+    }
 }
 
 impl Call<'_> {
@@ -340,10 +396,6 @@ impl Call<'_> {
             Kind::Any => ("*/*", 64 * 1024),
         };
         let mut request = ureq::http::Request::builder()
-            .method(match self.method {
-                Method::Get => "GET",
-                Method::Post => "POST",
-            })
             .uri(self.url)
             .header("Accept", accept)
             .header("User-Agent", "LumaNative");
@@ -355,17 +407,7 @@ impl Call<'_> {
             header.set_sensitive(true);
             request = request.header(name, header);
         }
-        let agent = client(resolver);
-        let reply = match (self.method, self.body) {
-            (Method::Get, _) => agent.run(request.body(()).map_err(|_| "Invalid request")?),
-            (Method::Post, body) => {
-                if body.is_some() {
-                    request = request.header("Content-Type", "application/json");
-                }
-                let body = body.unwrap_or_default();
-                agent.run(request.body(body).map_err(|_| "Invalid request")?)
-            }
-        };
+        let reply = run(resolver, request, self.method, self.body);
         let mut reply = reply.map_err(|error| match error {
             ureq::Error::StatusCode(401) if self.token.is_some() => Failure::Denied,
             ureq::Error::StatusCode(400 | 401 | 403) if self.kind == Kind::Login => Failure::Denied,
@@ -562,6 +604,78 @@ mod tests {
         drop(closed);
         let result = get(&url, None, Kind::Json).send(DefaultResolver::default());
         assert_eq!(result, Err(Failure::Offline));
+    }
+
+    #[test]
+    fn every_method_goes_out_as_written_with_or_without_a_body() {
+        let sent = |send: &dyn Fn(&str)| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/lamp", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut client, _) = listener.accept().unwrap();
+                client
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut head = String::new();
+                let mut one = [0];
+                while !head.ends_with("\r\n\r\n") {
+                    client.read_exact(&mut one).unwrap();
+                    head.push(one[0] as char);
+                }
+                let head = head.to_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: ")?.parse().ok());
+                let mut body = vec![0; length.unwrap_or(0)];
+                client.read_exact(&mut body).unwrap();
+                write!(client, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+                (head, String::from_utf8(body).unwrap())
+            });
+            send(&url);
+            server.join().unwrap()
+        };
+        for method in Method::ALL {
+            let name = method.name();
+            assert_eq!(Method::parse(name), Some(method));
+            assert_eq!(serde_json::to_value(method).unwrap(), name);
+            let line = format!("{} /lamp http/1.1\r\n", name.to_lowercase());
+            for body in [None, Some("{\"on\":true}")] {
+                if body.is_some() && matches!(method, Method::Get | Method::Head) {
+                    continue;
+                }
+                let (head, received) = sent(&|url| {
+                    let call = Call {
+                        url,
+                        method,
+                        body: body.map(str::to_owned),
+                        token: None,
+                        kind: Kind::Any,
+                    };
+                    assert_eq!(call.send(DefaultResolver::default()), Ok(vec![]), "{name}");
+                });
+                assert!(head.starts_with(&line), "{head}");
+                assert_eq!(received, body.unwrap_or_default(), "{name}");
+                assert_eq!(
+                    head.contains("content-type: application/json"),
+                    body.is_some()
+                );
+                // Some servers wait forever for a body nobody announced the end of.
+                assert!(!head.contains("transfer-encoding"), "{head}");
+                let announced = matches!(method, Method::Post | Method::Put | Method::Patch);
+                assert_eq!(
+                    head.contains("content-length: "),
+                    announced || body.is_some()
+                );
+            }
+            let (head, _) = sent(&|url| assert!(invoke(url, method, DefaultResolver::default())));
+            assert!(
+                head.starts_with(&line) && !head.contains("transfer-encoding"),
+                "{head}"
+            );
+        }
+        for wrong in ["get", "OPTIONS", "CONNECT", "GET / HTTP/1.1\r\nX: y"] {
+            assert_eq!(Method::parse(wrong), None);
+        }
     }
 
     #[test]

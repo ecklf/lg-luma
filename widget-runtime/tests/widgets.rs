@@ -557,6 +557,26 @@ fn a_button_carries_what_it_sends() {
     // The name of a binding in the paired editor can never look like this.
     assert!(on.starts_with(':'));
     assert!(press("{message={type='toggle'}}").is_ok());
+    let method = |name: &str, body: &str| press(&format!("{{method='{name}',path='/lamp'{body}}}"));
+    let mut keys = std::collections::BTreeSet::new();
+    for name in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] {
+        assert!(keys.insert(method(name, "").unwrap()), "{name}");
+    }
+    for name in ["POST", "PUT", "PATCH", "DELETE", "QUERY"] {
+        assert!(
+            keys.insert(method(name, ",body={on=true}").unwrap()),
+            "{name}"
+        );
+    }
+    for (name, body) in [
+        ("GET", ",body={on=true}"),
+        ("HEAD", ",body={on=true}"),
+        ("QUERY", ""),
+        ("put", ""),
+        ("OPTIONS", ""),
+    ] {
+        assert!(method(name, body).is_err(), "{name}");
+    }
     for wrong in [
         "{}",
         "{path='https://evil.example/'}",

@@ -88,8 +88,8 @@ return {
 - `connection.token`: `"bearer"`, `{header = "X-Api-Key"}` for one `X-` header, or
   `{authorization = "Token"}` for another word before the token in `Authorization`.
 - `requests`: a table, or a function returning one. Declare up to 8 JSON and 6 image
-  requests, each with a `path` and optional `method` (`"GET"` or `"POST"`), `query`, `body`
-  (a table, POST only), `refresh` (60–2592000) and `image = true`. Put query values in
+  requests, each with a `path` and optional `method` (`"GET"`, `"POST"` or `"QUERY"`), `query`, `body`
+  (a table, not with GET), `refresh` (60–2592000) and `image = true`. Put query values in
   `query`, which encodes them. Only request data here: these run without the viewer.
 - The function can read `ctx.settings`, `ctx.time`, `ctx.size`, `ctx.state`, `ctx.history`,
   `ctx.live` and the replies so far in `ctx.feeds`. New replies call it again, up to three times per
@@ -97,8 +97,10 @@ return {
 - Luma keeps a reply until its `refresh` is over, even while the script asks for something
   else, and forgets it when Luma restarts.
 - A [button](layout.md#buttons) carries what it sends: `action = {path = "/toggle", body = {id = 1}}`
-  takes the fields of a request without `refresh` or `image`, and is a POST by default. Luma
-  sends it only when the viewer presses OK. See
+  takes the fields of a request without `refresh` or `image`. `method` is `"POST"` by default
+  and can also be `"GET"`, `"HEAD"`, `"PUT"`, `"PATCH"`, `"DELETE"` or `"QUERY"`. Luma sends it
+  only when the viewer presses OK, which is why requests that load data cannot use all of them.
+  GET and HEAD have no `body`, and QUERY needs one. See
   [home-assistant-lights.lua](../examples/home-assistant-lights.lua). An action that is only a
   name is a binding of the owner, which never gets the token.
 - Read JSON from `ctx.feeds[name]` and show images with `ui.image(name)`. Freshness is in

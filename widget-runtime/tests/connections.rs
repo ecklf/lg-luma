@@ -171,6 +171,20 @@ fn a_connection_is_the_only_source_of_data() {
 }
 
 #[test]
+fn what_runs_by_itself_only_reads() {
+    let load = |method: &str| {
+        script(&format!(
+            "{LAN},requests={{a={{method='{method}',path='/a',body={{q='x'}}}}}}"
+        ))
+        .inspect()
+    };
+    assert!(load("POST").is_ok() && load("QUERY").is_ok());
+    for method in ["PUT", "PATCH", "DELETE", "HEAD"] {
+        assert!(load(method).unwrap_err().contains("need a button"));
+    }
+}
+
+#[test]
 fn a_function_builds_requests_from_settings_and_values_are_encoded() {
     let build = |settings: Value, fields: &str| {
         let mut widget = script(&format!("{LAN},{fields}"));

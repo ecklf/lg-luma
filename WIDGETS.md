@@ -310,8 +310,8 @@ an app. [The example](skills/luma-widget/examples/media.lua) opens the player,
 not a particular title. It doesn't implement a service-specific sign-in or deep link.
 
 An installation can bind up to 12 names. Only visible installed apps or fixed
-GET/empty POST endpoints are supported. Endpoint addresses follow the feed
-rules. A successful request forces a fresh reading; failure keeps the last
+endpoints are supported, with GET, HEAD, POST, PUT, PATCH or DELETE and no body.
+Endpoint addresses follow the feed rules. A successful request forces a fresh reading; failure keeps the last
 card visible with an error. Missing bindings, stale readings and requests in
 progress disable activation. No command response, URL or credential goes to
 Lua. Review bindings before saving; **Export .lua** omits them.
