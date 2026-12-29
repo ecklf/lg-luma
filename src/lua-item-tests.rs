@@ -585,3 +585,36 @@ fn rows_a_script_placed_itself_are_never_cut_off() {
     }
     assert_eq!(seen, 2);
 }
+
+#[test]
+fn icons_stay_in_the_middle_of_their_circles_at_every_size() {
+    let button = "ui.button {label='A', icon='lock', state='on'}";
+    let others = "ui.text('x'), ui.text('y'), ui.text('z')";
+    let more = "ui.button {label='B'}, ui.button {label='C'}, ui.button {label='D'}";
+    let mut sizes = std::collections::BTreeSet::new();
+    for body in [
+        button.to_owned(),
+        format!("ui.grid {{widths={{2.7,1}}, ui.image('plan'), ui.column {{{button}, {more}}}}}"),
+        format!("ui.text('Room'), ui.grid {{columns=2, {button}, {others}}}"),
+        format!("ui.text('Room'), {button}, {more}"),
+        format!("ui.grid {{columns=3, {button}, {others}}}"),
+    ] {
+        let mut state = list();
+        show(&mut state, &body);
+        let draw = scene(&state).draw;
+        let lock =
+            |d: &Draw| matches!(d, Draw::TintedImage(path, ..) if path.ends_with("/lock.lvec"));
+        let at = draw.iter().position(lock).unwrap();
+        let (Draw::TintedImage(_, icon, ..), Draw::Shape(circle, ..)) = (&draw[at], &draw[at - 1])
+        else {
+            panic!("{body}");
+        };
+        assert_eq!(icon.center(), circle.center());
+        // Drawing rounds positions, so half a pixel here would move the icon off center.
+        for value in [circle.x, circle.y, circle.w, icon.x, icon.y, icon.w] {
+            assert_eq!(value.fract(), 0., "{body}");
+        }
+        sizes.insert(circle.w as u32);
+    }
+    assert!(sizes.len() > 1, "{sizes:?}");
+}

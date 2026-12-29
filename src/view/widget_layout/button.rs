@@ -14,6 +14,11 @@ enum Shape {
     Line,
 }
 
+/// The diameter nearest to `room` whose half and quarter are whole pixels.
+fn circle(room: f32) -> f32 {
+    (room / 4.).round().clamp(5., 12.) * 4.
+}
+
 pub(super) fn paint(
     out: &mut Scene,
     state: &State,
@@ -90,14 +95,17 @@ pub(super) fn paint(
             ButtonState::Unknown => language.t("advUnavailable"),
         }));
     // The icon's circle keeps showing the state while the focus covers the rest.
-    let icon = |out: &mut Scene, name: &str, circle: Rect| {
+    let icon = |out: &mut Scene, name: &str, x: f32, y: f32, size: f32| {
+        // The renderer moves both onto whole pixels. Only a distance in whole pixels keeps the
+        // icon in the middle, so the size is a multiple of four and the icon half of it.
+        let circle = Rect::new(x.round(), y.round(), size, size);
         let (fill, glyph) = if on {
             (accent(if dim { 0.5 } else { 1. }), c(0x17120a, 1.))
         } else {
             (ink(0.13), ink(1.))
         };
         out.shape(circle, circle.w / 2., fill);
-        out.icon(assets, name, circle.inset(circle.w * 0.24), glyph);
+        out.icon(assets, name, circle.inset(size / 4.), glyph);
     };
     let line = |out: &mut Scene, value: &str, rect: Rect, style: TextStyle, ink: Color| {
         let (value, style) = assets.fit_line(value, style, rect.w, 13.);
@@ -109,9 +117,9 @@ pub(super) fn paint(
     match shape {
         Shape::Tile => {
             let pad = (rect.h * 0.12).clamp(11., 16.);
-            let size = (rect.h * 0.36).clamp(32., 48.);
+            let size = circle(rect.h * 0.36);
             if let Some(name) = &button.icon {
-                icon(out, name, Rect::new(rect.x + pad, rect.y + pad, size, size));
+                icon(out, name, rect.x + pad, rect.y + pad, size);
             }
             if chevron {
                 let corner = Rect::new(rect.x + rect.w - pad - 16., rect.y + pad, 16., 16.);
@@ -145,13 +153,9 @@ pub(super) fn paint(
                     (rect.h * 0.45).min(20.)
                 };
             if let Some(name) = &button.icon {
-                let size = (rect.h - 2. * pad).clamp(18., 48.);
+                let size = circle(rect.h - 2. * pad);
                 let x = rect.x + pad;
-                icon(
-                    out,
-                    name,
-                    Rect::new(x, rect.y + (rect.h - size) / 2., size, size),
-                );
+                icon(out, name, x, rect.y + (rect.h - size) / 2., size);
                 left = x + size + if stacked { 14. } else { 11. };
             }
             if chevron {
