@@ -46,7 +46,7 @@ proof of a new reading. Preview has empty status maps and no saved state.
 
 ## Action bindings
 
-For `ui.item("Kitchen", {id="kitchen", action="switchOn"})`, supply an
+For `ui.button {label="Kitchen", action="switchOn"}`, supply an
 **actions · JSON** object separately, for example:
 
 ```json

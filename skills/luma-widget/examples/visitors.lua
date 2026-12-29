@@ -22,8 +22,11 @@ return {
         for _, n in ipairs(values) do table.insert(bars, n / peak) end
         return ui.card {
             state={day=today, values=values},
-            ui.item("Visitors", {id="period", detail="Up to 30 days · today may be incomplete"}),
-            ui.number(total), ui.bars(bars)
+            ui.button {
+                label = "Visitors", value = tostring(total),
+                detail = "Up to 30 days · today may be incomplete"
+            },
+            ui.bars(bars)
         }
     end
 }

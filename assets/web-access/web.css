@@ -2188,32 +2188,37 @@ select {
   min-width: 0;
   overflow: hidden;
 }
-.lua-split {
-  display: grid;
-  gap: 12px;
+/* The glass of a widget button on the TV, in the shape of its row. */
+.lua-button {
+  --on: #ffbd49;
+  display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 8px 14px;
+  border: 1px solid #ffffff29;
+  border-radius: 18px;
+  background: linear-gradient(#ffffff20, #ffffff13);
 }
-.lua-tile {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 10px;
-  border-radius: 16px;
-  background: #16202c;
-  color: #e1ecfa;
+.lua-button-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ffffff21;
 }
-.lua-tile + .lua-tile {
-  margin-top: 8px;
+.lua-button-on {
+  border-color: color-mix(in srgb, var(--on) 42%, transparent);
+  background: linear-gradient(
+    color-mix(in srgb, var(--on) 30%, transparent),
+    color-mix(in srgb, var(--on) 15%, transparent)
+  );
 }
-.lua-tile > :first-child {
-  font-size: 1.6rem;
+.lua-button-on .lua-button-icon {
+  background: var(--on);
 }
-.lua-tile-on {
-  background: #ffd58a;
-  color: #3d2810;
-}
-.lua-tile-unknown {
-  color: #a8a8a8;
+.lua-button-unknown {
+  opacity: 0.55;
 }
 .lua-stack > * {
   grid-area: 1 / 1;

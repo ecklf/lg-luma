@@ -2829,14 +2829,21 @@ function luaPreview(result) {
     storm: '⛈️',
     fog: '🌫️',
   };
+  const namedColors = {
+    white: '#f5f5f5',
+    secondary: '#f5f5f5',
+    success: '#32d583',
+    danger: '#f97066',
+  };
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
   card.append(create('small', 'hint', `${name} · ${width} × ${height}`));
   const appendRow = (parent, row) => {
     if (row.layout) {
-      const { kind, columns, gap, items } = row.layout;
+      const { kind, columns, widths, gap, items } = row.layout;
       const group = create('div', `lua-layout lua-${kind}`);
-      group.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`;
+      const shares = widths ?? Array(columns).fill(1);
+      group.style.gridTemplateColumns = shares.map((w) => `minmax(0,${w}fr)`).join(' ');
       group.style.gap = `${gap}px`;
       for (const item of items) appendRow(group, item);
       parent.append(group);
@@ -2850,20 +2857,27 @@ function luaPreview(result) {
       tint(progress, row.color);
       progress.style.accentColor = 'currentColor';
       parent.append(progress);
-    } else if (row.item) {
+    } else if (row.button) {
       // A preview describes the TV action; it never invokes the owner's binding.
-      const { label, detail, action, tile } = row.item;
-      const line = create('div', tile ? `lua-tile lua-tile-${tile}` : 'lua-line');
-      if (tile) {
-        const icon = create('span', '', { on: '☀', off: '☾', unknown: '−' }[tile]);
-        icon.setAttribute('role', 'img');
-        icon.setAttribute('aria-label', tile);
-        line.append(icon);
+      const { label, icon, state: now, value, color, detail, action } = row.button;
+      const line = create('div', now ? `lua-button lua-button-${now}` : 'lua-button');
+      if (color) line.style.setProperty('--on', namedColors[color] ?? color);
+      if (icon) {
+        const circle = create('span', 'lua-button-icon');
+        circle.setAttribute('role', 'img');
+        circle.setAttribute('aria-label', icon);
+        line.append(circle);
       }
-      line.append(create('span', '', label));
+      line.append(create('strong', '', label));
+      const states = { on: 'stateOn', off: 'stateOff', unknown: 'stateUnknown' };
+      const shown = value ?? state.labels[states[now]];
+      if (shown) line.append(create('span', '', shown));
       if (detail) line.append(create('span', 'hint', detail));
-      if (action) line.append(create('code', 'lua-item-badge', action));
+      // The name of a binding, or that the script itself says what to send.
+      if (action) line.append(create('code', '', action.startsWith(':') ? 'OK' : action));
       parent.append(line);
+    } else if (row.image) {
+      parent.append(create('div', 'lua-item-image', row.image));
     } else if (row.row) {
       const line = create('div', row.row.equal ? 'lua-columns' : 'lua-line');
       const { left, right, gap } = row.row;
@@ -2934,23 +2948,7 @@ function luaPreview(result) {
       );
     }
   };
-  let { rows } = result;
-  let body = card;
-  const beside = rows[0]?.side;
-  if (beside) {
-    const split = create('div', 'lua-split');
-    const { width, items } = beside;
-    split.style.gridTemplateColumns = rows[1]?.item?.tile
-      ? 'minmax(0,1fr) minmax(6rem,30%)'
-      : `minmax(0,${width}fr) minmax(0,${1 - width}fr)`;
-    const side = create('div');
-    for (const item of items) appendRow(side, item);
-    body = create('div');
-    split.append(side, body);
-    card.append(split);
-    rows = rows.slice(1);
-  }
-  for (const row of rows) appendRow(body, row);
+  for (const row of result.rows) appendRow(card, row);
   return card;
 }
 

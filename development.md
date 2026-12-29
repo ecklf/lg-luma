@@ -281,9 +281,12 @@ Scripted and capture runs disable custom
 feed and endpoint requests and do not load or write saved script state. Run
 `cargo test -p luma-widget-runtime` for the offline SDK fixtures.
 
-`ui.item` is a top-level row, not an event handler. `src/state/lua_items.rs` tracks
-focus by installation, stable ID, row geometry and rendered binding. Only an explicit
-activation of a current, fresh row can resolve an owner binding. Apps must still be
+`ui.button` describes a control and is no event handler. `src/view/widget_layout/button.rs` picks
+its shape from the room it gets and draws the state, focus and waiting. Cards with buttons or
+charts share the glass of a history card. `src/state/lua_items.rs` tracks focus by installation,
+ID, position among the card's buttons and rendered action. The runtime keys an action the script
+wrote on a button by what it sends, so a press never runs what a later render put there. Only an
+explicit activation of a current, fresh button can send it or resolve an owner binding. Apps must still be
 visible in inventory. Endpoint requests run once on a worker; success invalidates
 feed deadlines, failure leaves the last reading visible. No action response goes
 to Lua. Private `preferences.widget-<slot>.json` files hold up to 4 KiB of validated
@@ -332,7 +335,7 @@ maintainer ownership and hardware verification.
 
 ### Widget connections
 
-`widget-runtime/src/connection.rs` parses `sdk`, `connection`, `requests` and `actions`. Raise its
+`widget-runtime/src/connection.rs` parses `sdk`, `connection`, `requests` and what buttons send. Raise its
 `SDK` constant with a manifest field that scripts may depend on, once per release. 3.29 is the
 first release that checks the number and calls everything so far 1, the default. A request holds a path, query
 and body in which `"{name}"` stands for a value only the host knows. `Request::send` prepends the

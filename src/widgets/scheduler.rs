@@ -216,6 +216,7 @@ impl Work {
         let source = &self.script.source;
         let manifest = &self.script.manifest;
         let revision = &self.script.revision;
+        cache.actions.clear();
         if self.batch.is_some() && cache.saved.is_none() {
             cache.saved = Some(memory::load(&self.path, self.id, revision));
         }
@@ -276,6 +277,7 @@ impl Work {
         if frame.manifest != *manifest {
             return None;
         }
+        cache.actions = frame.actions;
         cache.provider_unavailable = self.input.unavailable(source);
         if !cache.stale()
             && !cache.provider_unavailable
@@ -314,7 +316,6 @@ impl Work {
             cache.live.apply(&mut plan, received, self.at, now);
             let online = self.batch.is_some().then_some(access);
             cache.live.follow(plan.live.as_ref(), online, self.at);
-            cache.actions = plan.actions;
             let interval = self.script.manifest.refresh;
             let fresh =
                 cache.refresh_connected(&plan.requests, interval, self.at, now, |request| {
@@ -393,9 +394,9 @@ impl Job {
                 card.failed = rows.is_none()
                     || (cache.stale() && !explained)
                     || (cache.provider_unavailable
-                        && rows.as_ref().is_some_and(|lines| {
-                            lines.iter().any(|line| matches!(line, Line::Item(_)))
-                        }));
+                        && rows
+                            .as_ref()
+                            .is_some_and(|lines| !luma_widget_runtime::buttons(lines).is_empty()));
                 card.images.clone_from(&cache.images);
                 card.actions.clone_from(&cache.actions);
                 if let Some(rows) = rows {

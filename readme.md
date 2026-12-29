@@ -464,7 +464,7 @@ To create your own, open **Widgets → Lua widgets** on a paired device. Start w
 [Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or
 **media.lua** to browse a queue. Use **visitors.lua** for a daily history or
 **solarman.lua** for the [production of your solar plant](WIDGETS.md#solar-production-with-solarman-smart).
-[Bind actions](WIDGETS.md#lists-details-and-actions) separately from the script. Preview never
+[Bind actions](WIDGETS.md#buttons-details-and-actions) separately from the script. Preview never
 sends a request.
 
 #### Invoke Endpoint widgets

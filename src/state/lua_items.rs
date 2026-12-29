@@ -1,11 +1,11 @@
 use super::{Direction, Effect, Overlay, Page, State, Target, WidgetPosition};
-use luma_widget_runtime::{Item, Line};
+use luma_widget_runtime::{Button, buttons};
 
 /// Part of the press target, not just its presentation. A refresh can preserve
 /// focus by ID without transferring an in-flight OK to a new action or row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LuaSelection {
-    pub item: Item,
+    pub item: Button,
     pub actionable: bool,
     revision: String,
     position: WidgetPosition,
@@ -21,15 +21,12 @@ impl LuaSelection {
 }
 
 impl State {
-    pub fn lua_details(&self, widget: u32) -> Vec<&Item> {
+    pub fn lua_details(&self, widget: u32) -> Vec<&Button> {
         self.lua_cards
             .get(&widget)
             .into_iter()
-            .flat_map(|card| &card.rows)
-            .filter_map(|line| match line {
-                Line::Item(item) if item.detail.is_some() => Some(item),
-                _ => None,
-            })
+            .flat_map(|card| buttons(&card.rows))
+            .filter(|button| button.detail.is_some())
             .collect()
     }
 
@@ -39,8 +36,9 @@ impl State {
         if !installed.enabled || card.revision != installed.revision {
             return None;
         }
-        card.rows.iter().enumerate().find_map(|(row, line)| {
-            let Line::Item(item) = line else { return None };
+        let all = buttons(&card.rows);
+        let rows = all.len();
+        all.into_iter().enumerate().find_map(|(row, item)| {
             if id.is_some_and(|id| id != item.id) {
                 return None;
             }
@@ -54,7 +52,7 @@ impl State {
                 revision: installed.revision.clone(),
                 position: installed.position,
                 row,
-                rows: card.rows.len(),
+                rows,
             }))
         })
     }

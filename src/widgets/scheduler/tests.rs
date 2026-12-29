@@ -126,7 +126,7 @@ fn no_automatic_or_deferred_actions_and_reset_invalidates_old_results() {
     let path = std::env::temp_dir().join(format!("luma-schedule-{}.json", std::process::id()));
     let mut state = State::new(Preferences::default());
     let mut widget = script(
-        "return {name='Lamp',size={1,1},render=function(ctx) return ui.card{ui.item('Light',{id='light',action='on'})} end}",
+        "return {name='Lamp',size={1,1},render=function(ctx) return ui.card{ui.button{label='Light',id='light',action='on'}} end}",
     );
     widget.source.actions =
         serde_json::from_value(json!({"on":{"method":"POST","url":"https://example.invalid/on"}}))

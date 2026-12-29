@@ -346,15 +346,7 @@ pub(super) fn paint(
         page.data.title.clone()
     };
 
-    out.glass(cell, 31.);
-    out.shape(cell.inset(1.), 30., c(0x0c2040, 0.19));
-    out.draw.push(Draw::RoundedGradient(
-        cell.inset(1.),
-        30.,
-        c(0xecf7ff, 0.066),
-        c(0x0a1432, 0.13),
-    ));
-    out.border(cell, 31., 1., c(0xffffff, 0.145));
+    panel(out, cell);
     header(out, assets, cell, &title, total, page.data);
     let plot = Rect::new(cell.x + 24., cell.y + 72., cell.w - 77., cell.h - 174.);
     let bottom = plot.y + plot.h;

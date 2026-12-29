@@ -105,61 +105,73 @@ script actions. A script with a [connection](api.md#connections) can load the vi
 period from `ctx.history`, and Luma keeps earlier replies. The paired editor previews the latest
 month only. See [solarman.lua](../examples/solarman.lua).
 
-## Lists and details
+## Buttons
 
-Use `ui.item("Kitchen · off", {id="kitchen", action="kitchen_on"})` as a
-**top-level** card line. `id` is required and unique per card. Keep it stable
-when reordering. IDs and optional action keys use ASCII identifiers like feed
-names. `detail="..."` adds a native detail view. Label and detail each take
-1–96 single-line characters. An item with both detail and action needs a
-second explicit confirmation. With multiple details, Up/Down browses them;
-Back restores the current item. No action means read-only. Bindings live in the
-[paired editor](networking.md), not in Lua. Never derive an arbitrary binding
-from untrusted feed text; use a small allowlist as in [lights.lua](../examples/lights.lua).
+A button says what it is. Luma chooses how it looks, handles focus and Back, and shows what is
+being sent, has failed or is out of date.
 
-Keep the usual 3/6-line budget. Interactive cards reserve 20 pixels for
-status. Do not use `top` or `center` on their rows, or put items inside a
-layout. Luma manages focus, Back, pointer input and stale/action feedback.
+```lua
+ui.button {
+    label = "Kitchen", icon = "lightbulb", state = "on", value = "80%",
+    action = {path = "/api/services/light/toggle", body = {entity_id = "light.kitchen"}}
+}
+```
+
+| Option   | Meaning                                                                                                                                        |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`  | Required, 1–96 characters. Keep the state out of it.                                                                                           |
+| `icon`   | Any [UI icon](#native-card-layout), such as `lightbulb`, `lock`, `plug`, `fan`, `blinds`, `play` or `house`                                    |
+| `state`  | `"on"`, `"off"` or `"unknown"`. Luma tints an "on" button. It ignores the action of an unknown one.                                            |
+| `value`  | Up to 48 characters shown instead of the state, which otherwise appears as On, Off or Unavailable in the TV's language                         |
+| `color`  | What "on" looks like instead of amber, for example `"success"` for a locked door                                                               |
+| `action` | What OK does: a request or message to the widget's [connection](api.md#connections), or the name of a [binding](networking.md#action-bindings) |
+| `detail` | Up to 96 characters. OK then opens a detail view first, and an action needs a second press there.                                              |
+| `id`     | Only needed for buttons with the same label, or a label that changes. Focus stays on the same `id`.                                            |
+
+The shape follows the room: icon above the text in a place about as wide as it is high, beside
+it in a wide one, and a single line in a low one. Size, font and corners are not adjustable.
+
+Put up to 12 buttons in a card, a `ui.grid` or a `ui.column`, but not in a `ui.stack`. Do not
+use `top` or `center` on rows of the same card. Without an action or detail, a button only shows
+its state. Never derive the name of a binding from untrusted data. Use a small allowlist as in
+[lights.lua](../examples/lights.lua). With several details, Up/Down browses them.
+
+`ui.grid(buttons)` puts them side by side. For a picture with buttons next to it, give the
+columns different widths:
+
+```lua
+ui.card {
+    ui.grid {widths = {3, 1},
+        ui.image("plan"),
+        ui.column {
+            ui.button {label = "Living room", icon = "lightbulb", state = "on", action = "living"},
+            ui.button {label = "Kitchen", icon = "lightbulb", state = "off", action = "kitchen"}
+        }
+    }
+}
+```
+
+See [home-assistant-plan.lua](../examples/home-assistant-plan.lua). Buttons need Luma 3.29.
+
+## Glass
+
+A card with a button or a chart sits on the same glass as a history card. Text alone stays on
+the wallpaper. On glass, text takes only the height it needs, and buttons, charts and pictures
+share the rest. The glass takes 13 pixels at the top and bottom and up to 24 at the sides. A card
+whose rows use `top` is not changed.
 
 ## Composing layouts
 
-Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to seven
-items in row-major order. Columns default to the number of items. Use
-`ui.column {...}` in a cell for equal-height rows. `ui.stack {...}` draws
-layers in order in the same space. Children are clipped to their cells.
-Limit nesting to three levels and 32 layout nodes in total.
-
-Set `side` to place something large beside the rows, such as a picture next to buttons:
-
-```lua
-ui.card {
-    side = {width = 0.58, ui.image("plan", {width = 320, height = 192})},
-    ui.item("Living room · on", {id = "living", action = "living"}),
-    ui.item("Kitchen · off", {id = "kitchen", action = "kitchen"})
-}
-```
-
-It stands on the left and takes `width` of the card, 0.2–0.8 and half by default. It uses none
-of the card's rows and is centered. It can hold up to six lines but no `ui.item`. Luma scales
-images down to 320×280, so a larger one gets softer.
-
-For lights and switches, use square tiles instead of items. The picture then gets all the
-space they leave, so omit `width`:
-
-```lua
-ui.card {
-    side = ui.image("plan", {width = 412, height = 248}),
-    ui.tile("Living room", {id = "living", state = "on", action = "living"}),
-    ui.tile("Kitchen", {id = "kitchen", state = "unknown"})
-}
-```
-
-`state` is `"on"` for a warm sun, `"off"` for a dark moon or `"unknown"`, which takes no action.
-Everything else works as for `ui.item`. Tiles need a `side`, one per grid row of the card and no
-other rows. They need Luma 3.29. Keep labels short, as a tile is about 124 pixels wide. See
-[home-assistant-plan.lua](../examples/home-assistant-plan.lua).
+Inside `ui.card`, `ui.grid {columns=2, gap=8, ...}` arranges up to seven items in row-major
+order. Columns default to the number of items. `widths={3,1}` sets relative column widths from
+0.1 to 10 instead. Use `ui.column {...}` in a cell for several rows. `ui.stack {...}` draws
+layers in order in the same space. Children are clipped to their cells. `gap` allows 0–48
+pixels, and defaults to 10 around buttons. Limit nesting to three levels and 32 layout nodes in
+total.
 
 `ui.badge("LIVE",{color="danger"})` draws a tinted pill. `ui.divider()`
 draws a thin horizontal line centered in its row. `ui.lineChart(values,options)`
-uses sparkline fractions. `ui.image("poster",{width=80,height=120})` fits
-a [configured image](networking.md) inside the rectangle.
+uses sparkline fractions. `ui.image("poster")` shows a
+[configured image](networking.md) as large as its place allows, and
+`ui.image("poster",{width=80,height=120})` fits it inside that rectangle. Luma scales images down
+to 320×280, so a larger one gets softer.

@@ -1,4 +1,6 @@
-use luma_widget_runtime::{Command, Line, Manifest, Request, SDK, Server, Source};
+use luma_widget_runtime::{
+    Button, ButtonState, Command, Frame, Line, Manifest, Request, SDK, Server, Source, buttons,
+};
 use serde_json::{Value, json};
 
 const HOME_ASSISTANT: &str = include_str!("../../skills/luma-widget/examples/home-assistant.lua");
@@ -24,21 +26,26 @@ fn request(command: &Command) -> &Request {
     }
 }
 
-/// The rows after these messages, as a card shows them.
-fn rows(widget: &Source, sample: &Value) -> Vec<(String, Option<String>)> {
+/// The card after these messages.
+fn frame(widget: &Source, sample: &Value) -> Frame {
     let plan = widget.plan(&Value::Null, sample).unwrap();
     assert_eq!(plan.refused, None);
     let context = json!({"live":plan.state});
-    let (_, rows) = widget
-        .run_with(&Value::Null, &Value::Null, &context)
-        .unwrap();
-    rows.into_iter()
-        .map(|row| match row {
-            Line::Item(item) => (item.label, item.action),
-            Line::Text(text) => (text, None),
-            other => panic!("{other:?}"),
-        })
+    widget
+        .render_frame(&Value::Null, &Value::Null, &context)
+        .unwrap()
+}
+
+fn shown(frame: &Frame) -> Vec<(&str, ButtonState)> {
+    buttons(&frame.rows)
+        .into_iter()
+        .map(|button| (button.label.as_str(), button.state.unwrap()))
         .collect()
+}
+
+/// What pressing this button sends.
+fn sent<'a>(frame: &'a Frame, button: &Button) -> &'a Command {
+    &frame.actions[button.action.as_ref().unwrap()]
 }
 
 const LAN: &str = "connection={server='lan',token='bearer'}";
@@ -271,20 +278,17 @@ fn logins_name_their_details_and_only_the_login_may_use_them() {
 }
 
 #[test]
-fn follow_ups_actions_and_the_visible_month_come_from_context() {
+fn follow_ups_and_the_visible_month_come_from_context() {
     let widget = script(&format!(
         "{LAN},requests=function(ctx)
             local r = {{list={{path='/list'}}}}
             if ctx.feeds.list then r.poster = {{path=ctx.feeds.list.poster, image=true}} end
             if ctx.history then r.month = {{path='/m', query={{m=ctx.history.month}}}} end
             return r
-        end,
-        actions=function(ctx) return {{toggle={{path='/toggle', body={{on=ctx.history ~= nil}}}}}} end"
+        end"
     ));
     let names = |context: Value| {
         let plan = widget.plan(&Value::Null, &context).unwrap();
-        let toggle = request(&plan.actions["toggle"]).identity();
-        assert!(toggle.starts_with(r#"["POST","/toggle""#));
         plan.requests.into_keys().collect::<Vec<_>>()
     };
     assert_eq!(names(json!({})), ["list"]);
@@ -311,16 +315,18 @@ fn home_assistant_lights_follow_what_changes() {
     .unwrap();
     let plan = widget.plan(&Value::Null, &sample).unwrap();
     assert!(plan.requests.is_empty() && plan.live.is_some());
+    let card = frame(&widget, &sample);
     assert_eq!(
-        request(&plan.actions["first"]).identity(),
+        shown(&card),
+        [
+            ("Living room", ButtonState::On),
+            ("Kitchen", ButtonState::Off)
+        ]
+    );
+    assert_eq!(
+        request(sent(&card, buttons(&card.rows)[0])).identity(),
         r#"["POST","/api/services/homeassistant/toggle",{},{"entity_id":"light.living_room"},false]"#
     );
-    let row = |text: &str, action: Option<&str>| (text.to_owned(), action.map(str::to_owned));
-    let shown = [
-        row("Living room · on", Some("first")),
-        row("Kitchen · off", Some("second")),
-    ];
-    assert_eq!(rows(&widget, &sample), shown);
     // Messages that arrive one by one lead to the same card.
     let mut live = Value::Null;
     for message in sample["messages"].as_array().unwrap() {
@@ -332,18 +338,25 @@ fn home_assistant_lights_follow_what_changes() {
     messages.push(json!({"type":"event","event":{
         "c":{"light.living_room":{"+":{"s":"unavailable"}},"light.unknown":{"+":{"s":"on"}}},
         "r":["light.kitchen"]}}));
+    let card = frame(&widget, &sample);
     assert_eq!(
-        rows(&widget, &sample),
-        [row("Living room · ?", None), row("light.kitchen · ?", None)]
+        shown(&card),
+        [
+            ("Living room", ButtonState::Unknown),
+            ("light.kitchen", ButtonState::Unknown)
+        ]
     );
+    assert!(buttons(&card.rows).iter().all(|b| b.action.is_none()));
     let refusal = json!({"messages":[{"type":"result","success":false,
         "error":{"code":"unauthorized","message":"Not\n allowed"}}]});
     let refused = widget.plan(&Value::Null, &refusal).unwrap().refused;
     assert_eq!(refused.as_deref(), Some("Not allowed"));
     widget.settings = json!({"first":"","second":""}).to_string();
     let empty = widget.plan(&Value::Null, &json!({})).unwrap();
-    assert!(empty.live.is_none() && empty.actions.is_empty());
-    assert_eq!(rows(&widget, &json!({}))[1], row("No entities", None));
+    assert!(empty.live.is_none());
+    let card = frame(&widget, &json!({}));
+    assert_eq!(card.rows[1], Line::Text("No entities".into()));
+    assert!(card.actions.is_empty());
 }
 
 #[test]
@@ -357,14 +370,12 @@ fn a_picture_follows_the_lights_it_shows() {
     .unwrap();
     let picture = |sample: &Value| {
         let plan = widget.plan(&Value::Null, sample).unwrap();
-        let context = json!({"live":plan.state});
-        let (_, rows) = widget
-            .run_with(&Value::Null, &Value::Null, &context)
-            .unwrap();
-        assert!(matches!(
-            rows.as_slice(),
-            [Line::Side { .. }, Line::Item(_), Line::Item(_)]
-        ));
+        let card = frame(&widget, sample);
+        assert_eq!(buttons(&card.rows).len(), 2);
+        let [Line::Layout { items, .. }] = card.rows.as_slice() else {
+            panic!("{:?}", card.rows);
+        };
+        assert_eq!(items[0], Line::Image("plan".into()));
         plan.requests.get("plan").map(|request| {
             assert!(request.image);
             request.identity()
@@ -405,21 +416,24 @@ fn zigbee_lights_ask_for_their_state_and_toggle_over_mqtt() {
     let plan = widget.plan(&Value::Null, &sample).unwrap();
     let live = format!("{:?}", plan.live.unwrap());
     assert!(live.contains("zigbee2mqtt/living_room/get") && !live.contains("third"));
-    assert!(format!("{:?}", plan.actions["second"]).contains("zigbee2mqtt/kitchen/set"));
-    let row = |text: &str, action: Option<&str>| (text.to_owned(), action.map(str::to_owned));
+    let card = frame(&widget, &sample);
     assert_eq!(
-        rows(&widget, &sample),
+        shown(&card),
         [
-            row("living_room · on", Some("first")),
-            row("kitchen · off", Some("second"))
+            ("living_room", ButtonState::On),
+            ("kitchen", ButtonState::Off)
         ]
     );
-    assert_eq!(rows(&widget, &json!({}))[0], row("living_room · ?", None));
+    let kitchen = sent(&card, buttons(&card.rows)[1]);
+    assert!(format!("{kitchen:?}").contains("zigbee2mqtt/kitchen/set"));
+    let silent = frame(&widget, &json!({}));
+    assert_eq!(shown(&silent)[0], ("living_room", ButtonState::Unknown));
     // A device name cannot widen what the widget follows.
     widget.settings = json!({"first":"#"}).to_string();
     assert!(widget.plan(&Value::Null, &json!({})).is_err());
     widget.settings = json!({"first":"","second":""}).to_string();
-    assert_eq!(rows(&widget, &json!({}))[1], row("No devices", None));
+    let card = frame(&widget, &json!({}));
+    assert_eq!(card.rows[1], Line::Text("No devices".into()));
 }
 
 #[test]
@@ -462,10 +476,7 @@ fn live_connections_say_what_is_wrong_with_them() {
             MQTT,
             "live={topics={a='x/+/y'},send={{topic='x/get',message='1'}}}",
         ),
-        (
-            MQTT,
-            "live={topics={a='x'}},actions={b={topic='x/set',message=true}}",
-        ),
+        (MQTT, "live=function() return {topics={a='x'}} end"),
         (
             SOCKET,
             "live={path='/ws',query={v=1}},requests={a={path='/a'}}",
@@ -492,8 +503,8 @@ fn live_connections_say_what_is_wrong_with_them() {
             "live={}",
             "Expected only",
         ),
-        (MQTT, "actions={}", "needs live topics"),
-        (SOCKET, "actions={}", "needs requests or live"),
+        (MQTT, "refresh=60", "needs live topics"),
+        (SOCKET, "refresh=60", "needs requests or live"),
         (MQTT, "live={topics={}}", "at least one topic"),
         (MQTT, "live={topics={a='x/#/y'}}", "Invalid MQTT topic"),
         (MQTT, "live={topics={a='x'}},requests={}", "not requests"),
@@ -507,11 +518,6 @@ fn live_connections_say_what_is_wrong_with_them() {
             "live={topics={a='x'},send={{topic='x',message='{token}'}}}",
             "Unknown placeholder",
         ),
-        (
-            MQTT,
-            "live={topics={a='x'}},actions={a={path='/x'}}",
-            "Expected only",
-        ),
         (SOCKET, "live={path='ws'}", "path must start"),
         (SOCKET, "live={path='/ws',topics={a='x'}}", "Expected only"),
         (
@@ -520,11 +526,6 @@ fn live_connections_say_what_is_wrong_with_them() {
             "Only an MQTT",
         ),
         // Only what follows the connection may carry the token.
-        (
-            SOCKET,
-            "live={path='/ws'},actions={a={message={t='{token}'}}}",
-            "Unknown placeholder",
-        ),
         (
             SOCKET,
             "live={path='/ws',query={t='{token}'}}",

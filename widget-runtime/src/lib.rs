@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     cell::Cell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
@@ -100,22 +100,31 @@ pub enum Provider {
     Inputs,
 }
 
+const BUTTONS: usize = 12;
+/// Room for the focus of a button next to another one.
+pub const BUTTON_GAP: f32 = 10.;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum TileState {
+pub enum ButtonState {
     On,
     Off,
+    /// Not reported yet, so there is nothing sensible to press.
     Unknown,
 }
 
+/// A script says what a button is. Its shape, focus and status belong to the host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Item {
-    /// Drawn as a square button with an icon for its state instead of a full row.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tile: Option<TileState>,
+pub struct Button {
     pub id: String,
     pub label: String,
+    pub icon: Option<String>,
+    pub state: Option<ButtonState>,
+    pub value: Option<String>,
+    /// What "on" looks like, if not the usual amber.
+    pub color: Option<String>,
     pub detail: Option<String>,
+    /// A binding of the owner, or a key of `Frame::actions`.
     pub action: Option<String>,
 }
 
@@ -123,12 +132,14 @@ pub struct Frame {
     pub manifest: Manifest,
     pub rows: Vec<Line>,
     pub state: Option<Value>,
+    /// What the buttons send to the widget's own connection.
+    pub actions: BTreeMap<String, Command>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Line {
-    Item(Item),
+    Button(Button),
     Text(String),
     Headline(String),
     Caption(String),
@@ -136,14 +147,14 @@ pub enum Line {
     Layout {
         kind: String,
         columns: usize,
+        /// Relative column widths. Empty means equal ones.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        widths: Vec<f32>,
         gap: f32,
         items: Vec<Line>,
     },
-    /// Only as the first line: the rest of the card is to the right of it.
-    Side {
-        width: f32,
-        items: Vec<Line>,
-    },
+    /// A picture as large as its place allows.
+    Image(String),
     Divider(String),
     History(Box<History>),
     #[serde(untagged)]
@@ -163,12 +174,23 @@ pub enum Series {
     Curve(Vec<f32>),
 }
 
+/// Every button of a card, in reading order.
+pub fn buttons(lines: &[Line]) -> Vec<&Button> {
+    lines
+        .iter()
+        .flat_map(|line| match line {
+            Line::Button(button) => vec![button],
+            Line::Layout { items, .. } => buttons(items),
+            _ => vec![],
+        })
+        .collect()
+}
+
 struct Program {
     lua: Lua,
     manifest: Manifest,
     render: Function,
     requests: mlua::Value,
-    actions: mlua::Value,
     live: mlua::Value,
     update: Option<Function>,
     settings: Value,
@@ -311,7 +333,6 @@ impl Source {
             .unwrap_or_default();
         let connection = Connection::parse(&widget)?;
         let requests: mlua::Value = widget.raw_get("requests")?;
-        let actions: mlua::Value = widget.raw_get("actions")?;
         let live: mlua::Value = widget.raw_get("live")?;
         if let Some(connection) = &connection {
             if provider.is_some() || !self.connection_compatible() {
@@ -328,17 +349,10 @@ impl Source {
                     Err(invalid("An MQTT connection needs live topics"))
                 }
                 mlua::Value::Nil => Err(invalid("A connection needs requests or live")),
-                _ => Err(invalid(
-                    "requests, actions and live are tables or functions",
-                )),
+                _ => Err(invalid("requests and live are tables or functions")),
             };
             let live = ready(&live, connection.mqtt() || requests.is_nil())?;
-            Plan::parse(
-                connection,
-                ready(&requests, false)?,
-                ready(&actions, false)?,
-                live,
-            )?;
+            Plan::parse(connection, ready(&requests, false)?, live)?;
         }
         let forecast = widget.raw_get::<bool>("forecast")?;
         if (forecast || self.mirror) && provider != Some(Provider::Weather) {
@@ -374,7 +388,6 @@ impl Source {
             },
             render: widget.raw_get("render")?,
             requests,
-            actions,
             live,
             update: widget.raw_get("update")?,
             settings,
@@ -382,7 +395,7 @@ impl Source {
     }
 
     /// Apply the context's new `messages` to its `live` state, then ask for the connection's
-    /// requests, actions and live source with these settings, time and replies so far.
+    /// requests and live source with these settings, time and replies so far.
     pub fn plan(&self, time: &Value, context: &Value) -> Result<Plan, String> {
         self.program()
             .and_then(|p| p.plan(time, context.clone()))
@@ -456,11 +469,11 @@ impl Program {
             mlua::Value::Table(table) => Ok(Some(table.clone())),
             _ => Ok(None),
         };
-        let [requests, actions, live] = [&self.requests, &self.actions, &self.live].map(build);
+        let [requests, live] = [&self.requests, &self.live].map(build);
         Ok(Plan {
             state,
             refused,
-            ..Plan::parse(connection, requests?, actions?, live?)?
+            ..Plan::parse(connection, requests?, live?)?
         })
     }
 
@@ -511,176 +524,219 @@ impl Program {
     fn run(self, time: &Value, data: &Value, context: &Value) -> mlua::Result<Frame> {
         let card: Table = self.render.call(self.context(time, data, context)?)?;
         let state = memory::parse(&card)?;
-        // What stands beside the rows does not take one of them.
-        let side = card
-            .raw_get::<Table>(1)
-            .and_then(|first| first.raw_get::<String>(1))
-            .is_ok_and(|kind| kind == "side");
-        let side = usize::from(side);
-        let lines = parse_lines(card, 0, &mut 32, 6 + side)?;
+        let mut parser = Parser {
+            connection: self.manifest.connection.as_ref(),
+            budget: 32,
+            ids: BTreeSet::new(),
+            actions: BTreeMap::new(),
+        };
+        let lines = parser.lines(card, 0, 6)?;
+        let placed = |line: &Line| matches!(line, Line::Row(row) if row.top.is_some());
         if matches!(lines.as_slice(), [Line::History(_)])
             && (!(2..=4).contains(&self.manifest.width) || self.manifest.height != 2)
         {
             return Err(invalid("History requires size {2..4, 2}"));
         }
-        let tile = |line: &Line| matches!(line, Line::Item(item) if item.tile.is_some());
-        if lines.iter().any(tile)
-            && (side == 0
-                || !lines[1..].iter().all(tile)
-                || lines.len() - 1 > usize::from(self.manifest.height))
-        {
-            return Err(invalid(
-                "Tiles stand beside a side, one per grid row and without other rows",
-            ));
-        }
-        if lines.iter().any(|line| matches!(line, Line::Item(_)))
+        if !parser.ids.is_empty()
             && lines
                 .iter()
-                .any(|line| matches!(line, Line::Row(row) if row.top.is_some() || row.center))
+                .any(|line| placed(line) || matches!(line, Line::Row(row) if row.center))
         {
-            return Err(invalid("Interactive cards require equal-height rows"));
+            return Err(invalid(
+                "Luma places the rows of a card with buttons. Remove top and center",
+            ));
         }
-        if lines.len() - side > usize::from(self.manifest.height) * 3
-            && !lines[side..]
-                .iter()
-                .all(|line| matches!(line,Line::Row(row) if row.top.is_some()))
-        {
+        if lines.len() > usize::from(self.manifest.height) * 3 && !lines.iter().all(placed) {
             return Err(invalid("Use one to three rows per grid row"));
         }
+        let actions = parser.actions;
         Ok(Frame {
             manifest: self.manifest,
             rows: lines,
             state,
+            actions,
         })
     }
 }
 
-fn parse_lines(
-    card: Table,
-    depth: usize,
-    budget: &mut usize,
-    limit: usize,
-) -> mlua::Result<Vec<Line>> {
-    let len = card.raw_len();
-    if !(1..=limit).contains(&len) || depth > 3 || len > *budget {
-        return Err(invalid("Layout exceeds depth, item or line budget"));
-    }
-    *budget -= len;
-    let mut lines = Vec::with_capacity(len);
-    for i in 1..=len {
-        let row = card.raw_get::<Table>(i)?;
-        let fraction = |value: f32| {
-            if (0.0..=1.0).contains(&value) {
-                Ok(value)
-            } else {
-                Err(invalid("Expected a fraction from 0 to 1"))
-            }
+/// Collects what the lines of one card share, however deep they are.
+struct Parser<'a> {
+    connection: Option<&'a Connection>,
+    budget: usize,
+    ids: BTreeSet<String>,
+    actions: BTreeMap<String, Command>,
+}
+
+impl Parser<'_> {
+    fn button(&mut self, options: &Table) -> mlua::Result<Button> {
+        connection::only(
+            options,
+            &[
+                "label", "icon", "state", "value", "color", "detail", "action", "id",
+            ],
+        )?;
+        let text = |key: &str, limit| {
+            options
+                .raw_get::<Option<String>>(key)?
+                .map(|value| label(value, limit))
+                .transpose()
         };
-        lines.push(match row.raw_get::<String>(1)?.as_str() {
-            kind @ ("item" | "tile") if depth == 0 => {
-                let options = row.raw_get::<Table>(3)?;
-                let id = options.raw_get::<String>("id")?;
-                let action = options.raw_get::<Option<String>>("action")?;
-                if !valid_key(&id)
-                    || action.as_deref().is_some_and(|key| !valid_key(key))
-                    || lines
-                        .iter()
-                        .any(|l| matches!(l, Line::Item(other) if other.id == id))
-                {
-                    return Err(invalid("Use unique item IDs and valid named actions"));
+        let name = text("label", 96)?.ok_or_else(|| invalid("A button needs a label"))?;
+        let id = text("id", 96)?.unwrap_or_else(|| name.clone());
+        if self.ids.len() == BUTTONS {
+            return Err(invalid("A card has at most 12 buttons"));
+        }
+        if !self.ids.insert(id.clone()) {
+            return Err(invalid("Give buttons with the same label different ids"));
+        }
+        let icon = options.raw_get::<Option<String>>("icon")?;
+        if icon
+            .as_deref()
+            .is_some_and(|icon| ICONS.binary_search(&icon).is_err())
+        {
+            return Err(invalid("Unknown button icon"));
+        }
+        let state = match options.raw_get::<Option<String>>("state")?.as_deref() {
+            None => None,
+            Some("on") => Some(ButtonState::On),
+            Some("off") => Some(ButtonState::Off),
+            Some("unknown") => Some(ButtonState::Unknown),
+            _ => return Err(invalid("state is \"on\", \"off\" or \"unknown\"")),
+        };
+        let color = options
+            .raw_get::<Option<String>>("color")?
+            .map(|_| layout::color(options))
+            .transpose()?;
+        let action = match options.raw_get::<mlua::Value>("action")? {
+            mlua::Value::Nil => None,
+            mlua::Value::String(name) => {
+                let name = name.to_str()?.to_owned();
+                if !valid_key(&name) {
+                    return Err(invalid("Name an action like living_room"));
                 }
-                let tile = if kind == "tile" {
-                    Some(match options.raw_get::<String>("state")?.as_str() {
-                        "on" => TileState::On,
-                        "off" => TileState::Off,
-                        "unknown" if action.is_none() => TileState::Unknown,
-                        _ => {
-                            return Err(invalid("A tile is on, off, or unknown without an action"));
-                        }
-                    })
-                } else {
-                    None
-                };
-                Line::Item(Item {
-                    tile,
-                    id,
-                    action,
-                    label: label(row.raw_get(2)?, 96)?,
-                    detail: options
-                        .raw_get::<Option<String>>("detail")?
-                        .map(|s| label(s, 96))
-                        .transpose()?,
-                })
+                Some(name)
             }
-            "side" if depth == 0 && i == 1 && len > 1 => {
-                let width = row.raw_get::<Option<f32>>("width")?.unwrap_or(0.5);
-                if !(0.2..=0.8).contains(&width) {
-                    return Err(invalid("side takes a width from 0.2 to 0.8 of the card"));
-                }
-                let items = parse_lines(row.raw_get(2)?, depth + 1, budget, 6)?;
-                Line::Side { width, items }
+            mlua::Value::Table(entry) => {
+                let connection = self.connection.ok_or_else(|| {
+                    invalid("An action needs a connection, or the name of a binding")
+                })?;
+                let command = Command::parse(connection, &entry)?;
+                // Part of the button's identity: a press never sends what a later render
+                // put in its place. No binding of the owner can have such a name.
+                let key = command.key();
+                self.actions.insert(key.clone(), command);
+                Some(key)
             }
-            "headline" => Line::Headline(label(row.raw_get(2)?, 96)?),
-            "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),
-            "text" => Line::Text(label(row.raw_get(2)?, 96)?),
-            "row" => Line::Row(Row::parse(row.raw_get(2)?)?),
-            "divider" => Line::Divider(layout::color(&row.raw_get(2)?)?),
-            "history" => {
-                if depth != 0 || len != 1 {
-                    return Err(invalid("History must be the only line in a card"));
-                }
-                Line::History(Box::new(History::parse(&card, &row)?))
-            }
-            kind @ ("grid" | "stack" | "column") => {
-                // A week fits in one grid. Cards, stacks and columns retain the six-line limit.
-                let limit = if kind == "grid" { 7 } else { 6 };
-                let items = parse_lines(row.raw_get(2)?, depth + 1, budget, limit)?;
-                let columns = if kind == "grid" {
-                    row.raw_get::<Option<usize>>("columns")?
-                        .unwrap_or(items.len())
-                } else {
-                    1
-                };
-                let gap = row
-                    .raw_get::<Option<f32>>("gap")?
-                    .unwrap_or(if kind == "grid" { 8. } else { 0. });
-                if !(1..=limit).contains(&columns) || !(0.0..=48.).contains(&gap) {
-                    return Err(invalid("Invalid columns or gap"));
-                }
-                Line::Layout {
-                    kind: kind.into(),
-                    columns,
-                    gap,
-                    items,
-                }
-            }
-            kind @ ("progress" | "bars" | "sparkline" | "curve") => {
-                let color = match row.raw_get::<Option<Table>>(3)? {
-                    Some(options) => layout::color(&options)?,
-                    None => "white".into(),
-                };
-                let series = if kind == "progress" {
-                    Series::Progress(fraction(row.raw_get(2)?)?)
-                } else if kind == "curve" {
-                    Series::Curve(layout::curve(row.raw_get(2)?)?)
-                } else {
-                    let values: Table = row.raw_get(2)?;
-                    if !(1..=32).contains(&values.raw_len()) {
-                        return Err(invalid("Expected 1..32 bars"));
-                    }
-                    let samples = (1..=values.raw_len())
-                        .map(|i| fraction(values.raw_get(i)?))
-                        .collect::<mlua::Result<_>>()?;
-                    if kind == "bars" {
-                        Series::Bars(samples)
-                    } else {
-                        Series::Sparkline(samples)
-                    }
-                };
-                Line::Chart { series, color }
-            }
-            _ => return Err(invalid("Unknown row type")),
-        });
+            _ => return Err(invalid("action is a request, a message or a name")),
+        };
+        Ok(Button {
+            id,
+            label: name,
+            icon,
+            state,
+            value: text("value", 48)?,
+            color,
+            detail: text("detail", 96)?,
+            action: action.filter(|_| state != Some(ButtonState::Unknown)),
+        })
     }
-    Ok(lines)
+
+    fn lines(&mut self, card: Table, depth: usize, limit: usize) -> mlua::Result<Vec<Line>> {
+        let len = card.raw_len();
+        if !(1..=limit).contains(&len) || depth > 3 || len > self.budget {
+            return Err(invalid("Layout exceeds depth, item or line budget"));
+        }
+        self.budget -= len;
+        let mut lines = Vec::with_capacity(len);
+        for i in 1..=len {
+            let row = card.raw_get::<Table>(i)?;
+            let fraction = |value: f32| {
+                if (0.0..=1.0).contains(&value) {
+                    Ok(value)
+                } else {
+                    Err(invalid("Expected a fraction from 0 to 1"))
+                }
+            };
+            lines.push(match row.raw_get::<String>(1)?.as_str() {
+                "button" => Line::Button(self.button(&row.raw_get(2)?)?),
+                "image" => Line::Image(label(row.raw_get(2)?, 32)?),
+                "headline" => Line::Headline(label(row.raw_get(2)?, 96)?),
+                "caption" => Line::Caption(label(row.raw_get(2)?, 96)?),
+                "text" => Line::Text(label(row.raw_get(2)?, 96)?),
+                "row" => Line::Row(Row::parse(row.raw_get(2)?)?),
+                "divider" => Line::Divider(layout::color(&row.raw_get(2)?)?),
+                "history" => {
+                    if depth != 0 || len != 1 {
+                        return Err(invalid("History must be the only line in a card"));
+                    }
+                    Line::History(Box::new(History::parse(&card, &row)?))
+                }
+                kind @ ("grid" | "stack" | "column") => {
+                    // A week fits in one grid. Cards, stacks and columns retain the six-line limit.
+                    let limit = if kind == "grid" { 7 } else { 6 };
+                    let before = self.ids.len();
+                    let items = self.lines(row.raw_get(2)?, depth + 1, limit)?;
+                    let pressable = self.ids.len() > before;
+                    if kind == "stack" && pressable {
+                        return Err(invalid("Buttons cannot overlap in a stack"));
+                    }
+                    let widths = match row.raw_get::<Option<Table>>("widths")? {
+                        Some(list) if kind == "grid" => layout::widths(&list, limit)?,
+                        _ => vec![],
+                    };
+                    let columns = row.raw_get::<Option<usize>>("columns")?;
+                    let columns = match (kind, widths.len()) {
+                        ("grid", 0) => columns.unwrap_or(items.len()),
+                        ("grid", count) if columns.is_none_or(|n| n == count) => count,
+                        ("grid", _) => return Err(invalid("columns must match widths")),
+                        _ => 1,
+                    };
+                    let gap =
+                        row.raw_get::<Option<f32>>("gap")?
+                            .unwrap_or(match (kind, pressable) {
+                                (_, true) => BUTTON_GAP,
+                                ("grid", _) => 8.,
+                                _ => 0.,
+                            });
+                    if !(1..=limit).contains(&columns) || !(0.0..=48.).contains(&gap) {
+                        return Err(invalid("Invalid columns or gap"));
+                    }
+                    Line::Layout {
+                        kind: kind.into(),
+                        columns,
+                        widths,
+                        gap,
+                        items,
+                    }
+                }
+                kind @ ("progress" | "bars" | "sparkline" | "curve") => {
+                    let color = match row.raw_get::<Option<Table>>(3)? {
+                        Some(options) => layout::color(&options)?,
+                        None => "white".into(),
+                    };
+                    let series = if kind == "progress" {
+                        Series::Progress(fraction(row.raw_get(2)?)?)
+                    } else if kind == "curve" {
+                        Series::Curve(layout::curve(row.raw_get(2)?)?)
+                    } else {
+                        let values: Table = row.raw_get(2)?;
+                        if !(1..=32).contains(&values.raw_len()) {
+                            return Err(invalid("Expected 1..32 bars"));
+                        }
+                        let samples = (1..=values.raw_len())
+                            .map(|i| fraction(values.raw_get(i)?))
+                            .collect::<mlua::Result<_>>()?;
+                        if kind == "bars" {
+                            Series::Bars(samples)
+                        } else {
+                            Series::Sparkline(samples)
+                        }
+                    };
+                    Line::Chart { series, color }
+                }
+                _ => return Err(invalid("Unknown row type")),
+            });
+        }
+        Ok(lines)
+    }
 }

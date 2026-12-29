@@ -10,7 +10,13 @@ use super::{
 use mlua::{Result, Table, Value as LuaValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, fmt::Write, net::SocketAddrV4, ops::RangeInclusive};
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    hash::{DefaultHasher, Hash, Hasher},
+    net::SocketAddrV4,
+    ops::RangeInclusive,
+};
 use ureq::http::Uri;
 
 /// The newest manifest this runtime understands. Raise it at most once per release, with the
@@ -18,7 +24,6 @@ use ureq::http::Uri;
 pub const SDK: u32 = 1;
 const JSON: usize = 8;
 const IMAGES: usize = 6;
-const ACTIONS: usize = 12;
 const QUERY: usize = 16;
 const BODY: usize = 8 * 1024;
 const REFRESH: RangeInclusive<u32> = 60..=30 * 86400;
@@ -171,7 +176,7 @@ impl Connection {
             )));
         }
         let Some(table) = widget.raw_get::<Option<Table>>("connection")? else {
-            for key in ["requests", "actions", "live", "update"] {
+            for key in ["requests", "live", "update"] {
                 if !widget.raw_get::<LuaValue>(key)?.is_nil() {
                     return Err(invalid(&format!("{key} need a connection")));
                 }
@@ -546,7 +551,7 @@ impl Request {
     }
 }
 
-/// What a row may trigger once the viewer presses OK on it.
+/// What a button sends once the viewer presses OK on it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Request(Request),
@@ -554,12 +559,31 @@ pub enum Command {
     Message(Message),
 }
 
-/// What a connected script wants now: named requests, a live connection, and actions its
-/// rows may trigger.
+impl Command {
+    pub(super) fn parse(connection: &Connection, entry: &Table) -> Result<Self> {
+        let known = connection.known();
+        let mqtt = connection.mqtt();
+        if mqtt || !entry.raw_get::<LuaValue>("message")?.is_nil() {
+            only(entry, &["topic", "message"])?;
+            Message::parse(entry, mqtt, &known).map(Self::Message)
+        } else {
+            only(entry, &["path", "method", "query", "body"])?;
+            Request::parse(entry, Method::Post, &known, false).map(Self::Request)
+        }
+    }
+
+    /// Tells two commands apart without showing what they send.
+    pub(super) fn key(&self) -> String {
+        let mut hash = DefaultHasher::new();
+        format!("{self:?}").hash(&mut hash);
+        format!(":{:016x}", hash.finish())
+    }
+}
+
+/// What a connected script wants now: named requests and a live connection.
 #[derive(Default)]
 pub struct Plan {
     pub requests: BTreeMap<String, Request>,
-    pub actions: BTreeMap<String, Command>,
     pub live: Option<Live>,
     /// `ctx.live` with the new messages applied.
     pub state: Value,
@@ -581,7 +605,6 @@ impl Plan {
     pub(super) fn parse(
         connection: &Connection,
         requests: Option<Table>,
-        actions: Option<Table>,
         live: Option<Table>,
     ) -> Result<Self> {
         let known = connection.known();
@@ -608,23 +631,6 @@ impl Plan {
                 plan.requests.insert(name, request);
                 if images > IMAGES || plan.requests.len() - images > JSON {
                     return Err(invalid("Declare at most 8 JSON and 6 image requests"));
-                }
-                Ok(())
-            })?;
-        }
-        if let Some(table) = actions {
-            table.for_each::<String, Table>(|name, entry| {
-                named(&name)?;
-                let action = if mqtt || !entry.raw_get::<LuaValue>("message")?.is_nil() {
-                    only(&entry, &["topic", "message"])?;
-                    Command::Message(Message::parse(&entry, mqtt, &known)?)
-                } else {
-                    only(&entry, &["path", "method", "query", "body"])?;
-                    Command::Request(Request::parse(&entry, Method::Post, &known, false)?)
-                };
-                plan.actions.insert(name, action);
-                if plan.actions.len() > ACTIONS {
-                    return Err(invalid("Declare at most 12 actions"));
                 }
                 Ok(())
             })?;
