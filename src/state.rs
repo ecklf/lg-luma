@@ -145,7 +145,6 @@ pub enum Target {
     WidgetPage(usize),
     ShortcutCatalog,
     NewShortcut,
-    NewSolar,
     ShortcutName,
     ShortcutUrl,
     ShortcutMethod,
@@ -442,7 +441,6 @@ pub struct State {
     pub stock_search: crate::markets::StockSearch,
     pub markets: crate::markets::Markets,
     pub lua_cards: crate::widgets::Cards,
-    pub solar_template: crate::widgets::Template,
     pub connections: crate::connections::Connections,
     pub builtin_cards: crate::widgets::Builtins,
     pub page: Page,
@@ -574,7 +572,6 @@ impl State {
             weather: weather::Weather::default(),
             markets: crate::markets::Markets::default(),
             lua_cards: Default::default(),
-            solar_template: Default::default(),
             connections: Default::default(),
             builtin_cards: Default::default(),
             stock_search: Default::default(),
@@ -1930,15 +1927,6 @@ impl State {
             if shortcuts == shortcut {
                 choices.push(Target::AddWidget(widget));
             }
-        }
-        if !shortcuts
-            && !self
-                .preferences
-                .lua_widgets
-                .values()
-                .any(crate::widgets::Installed::solar)
-        {
-            choices.push(Target::NewSolar);
         }
         if !shortcuts && show_shortcuts {
             choices.push(Target::ShortcutCatalog);
@@ -4978,17 +4966,6 @@ impl State {
                         self.focus = first;
                     }
                 }
-            }
-            Target::NewSolar
-                if matches!(
-                    self.overlay,
-                    Some(Overlay::WidgetCatalog {
-                        shortcuts: false,
-                        ..
-                    })
-                ) =>
-            {
-                self.solar_template.prepare();
             }
             Target::NewShortcut => {
                 if let Some(Overlay::WidgetCatalog {

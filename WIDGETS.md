@@ -152,14 +152,17 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 
 ### Solar production with SOLARMAN Smart
 
-#### Connect a plant directly on the TV
+Solar is an example you add yourself, not a built-in widget.
 
-1. Open **Settings → Widgets → Add widget → Solar**. Choose a free 3×2 space and
-   press OK. The card asks for setup until you sign in. It never shows made-up readings.
+#### Add it and connect a plant
+
+1. On a paired device, open **Widgets → Lua widgets → Add widget → solar-history.lua** and
+   press **Save**. It needs a free 3×2 space, or choose 2×2 or 4×2. The card asks for setup
+   until you sign in. It never shows made-up readings.
 2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
-   select the placed **Solar → Configure → Connection**. Enter your SOLARMAN
+   select **Solar → Configure → Connection** under **Settings → Widgets** on the TV. Enter your SOLARMAN
    Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
-   Press **Sign in**. No serial number, computer, phone or bridge is required.
+   Press **Sign in**. No serial number or bridge is required.
 3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
    selected automatically. Return to Home to fetch its totals. Luma uses the TV's
    calendar, so set it to the plant's time zone. Check W, kWh and dates against the
@@ -185,11 +188,7 @@ Connection → Disconnect** to erase the session. Removing a widget from the gri
 disables it. Sign in again after the session ends or to choose a different plant after
 disconnecting.
 
-#### Chart controls and paired editor
-
-Alternatively, on a paired device choose **Widgets → Lua widgets → Add widget →
-solar-history.lua** and **Save**. No feed is needed. Choose 3×2 (default), 2×2 or
-4×2. **Preview** shows a static month. Sign in separately on the TV as above.
+#### Chart controls
 
 - Set **Price per kWh** and **Currency** in the editor or on the TV under
   **Settings → Widgets → Solar → Configure**. Enter the price in the selected

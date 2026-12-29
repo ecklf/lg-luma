@@ -442,7 +442,6 @@ impl Scheduler {
         network: bool,
     ) -> bool {
         let at = Instant::now();
-        state.poll_solar_template();
         state.sync_connections(now.unix_timestamp(), network);
         let prefs = &state.preferences;
         let visible = visible && state.page == crate::state::Page::Home;

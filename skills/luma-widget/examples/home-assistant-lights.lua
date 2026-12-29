@@ -3,7 +3,7 @@
 -- never here. Preview with home-assistant-lights.json.
 local keys = {"first", "second", "third"}
 return {
-    sdk = 3, name = "Lights", size = {2, 1}, refresh = 300,
+    sdk = 2, name = "Lights", size = {2, 1}, refresh = 300,
     connection = {server = "lan", token = "bearer", expired = {type = {"auth_invalid"}}},
     settings = {
         {key="first", type="text", label="Entity 1", default="light.living_room"},

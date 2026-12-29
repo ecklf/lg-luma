@@ -425,7 +425,7 @@ fn zigbee_lights_ask_for_their_state_and_toggle_over_mqtt() {
 
 #[test]
 fn live_state_is_bounded_and_keeps_json_values() {
-    const LIVE: &str = "sdk=3,connection={server='lan',token='bearer'},live={path='/ws'}";
+    const LIVE: &str = "sdk=2,connection={server='lan',token='bearer'},live={path='/ws'}";
     let state = |fields: &str, messages: Value| {
         script(&format!("{LIVE},{fields}"))
             .plan(&Value::Null, &json!({"messages":messages}))
@@ -456,8 +456,8 @@ fn live_state_is_bounded_and_keeps_json_values() {
 
 #[test]
 fn live_connections_say_what_is_wrong_with_them() {
-    const MQTT: &str = "sdk=3,connection={server='lan',protocol='mqtt'}";
-    const SOCKET: &str = "sdk=3,connection={server='lan',token='bearer'}";
+    const MQTT: &str = "sdk=2,connection={server='lan',protocol='mqtt'}";
+    const SOCKET: &str = "sdk=2,connection={server='lan',token='bearer'}";
     for (connection, good) in [
         (
             MQTT,
@@ -477,25 +477,24 @@ fn live_connections_say_what_is_wrong_with_them() {
     }
     for (connection, wrong, expected) in [
         (
-            "sdk=2,connection={server='lan',protocol='mqtt'}",
+            "connection={server='lan',protocol='mqtt'}",
             "live={topics={a='x'}}",
-            "sdk = 3",
+            "sdk = 2",
         ),
-        (LAN, "live={path='/ws'}", "sdk = 3"),
-        ("sdk=3", "live={path='/ws'}", "need a connection"),
-        ("sdk=3", "update=function() end", "need a connection"),
+        ("sdk=2", "live={path='/ws'}", "need a connection"),
+        ("sdk=2", "update=function() end", "need a connection"),
         (
-            "sdk=3,connection={server='https://example.org',protocol='mqtt'}",
+            "sdk=2,connection={server='https://example.org',protocol='mqtt'}",
             "live={}",
             "MQTT broker",
         ),
         (
-            "sdk=3,connection={server='lan',protocol='amqp'}",
+            "sdk=2,connection={server='lan',protocol='amqp'}",
             "live={}",
             "MQTT broker",
         ),
         (
-            "sdk=3,connection={server='lan',protocol='mqtt',token='bearer'}",
+            "sdk=2,connection={server='lan',protocol='mqtt',token='bearer'}",
             "live={}",
             "Expected only",
         ),
@@ -547,7 +546,7 @@ fn live_connections_say_what_is_wrong_with_them() {
 
 #[test]
 fn brokers_are_private_addresses_with_a_default_port() {
-    let widget = script("sdk=3,connection={server='lan',protocol='mqtt'},live={topics={a='x'}}");
+    let widget = script("sdk=2,connection={server='lan',protocol='mqtt'},live={topics={a='x'}}");
     let broker = widget.inspect().unwrap().connection.unwrap();
     for (typed, saved) in [
         ("192.168.1.10", Some("mqtt://192.168.1.10:1883")),

@@ -80,8 +80,7 @@ return {
 }
 ```
 
-- `sdk`: the newest SDK version the script needs, default 1. Connections need `sdk = 2`,
-  [live ones](#live-connections) `sdk = 3`.
+- `sdk`: the newest SDK version the script needs, default 1. Connections need `sdk = 2`.
   A Luma that knows about `sdk` rejects a higher number. Luma 3.28 and older ignore it.
 - `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
   `"https://api.example.org"` without a path.
@@ -120,7 +119,7 @@ return {
 something happens. Use it for a WebSocket on the connected server:
 
 ```lua
-sdk = 3,
+sdk = 2,
 connection = {server = "lan", token = "bearer", expired = {type = {"auth_invalid"}}},
 live = {path = "/api/websocket", send = {
     {after = {type = "auth_required"}, message = {type = "auth", access_token = "{token}"}},
@@ -138,7 +137,7 @@ render = function(ctx) return ui.card {ui.text(ctx.live.door or "No change yet")
 Or for topics on an MQTT broker, which needs neither `token` nor `requests`:
 
 ```lua
-sdk = 3,
+sdk = 2,
 connection = {server = "lan", protocol = "mqtt"},
 live = {
     topics = {lamp = "zigbee2mqtt/lamp"},

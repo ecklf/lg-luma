@@ -8,7 +8,7 @@ use std::{
 };
 
 const HOME: &str = r#"
-    sdk=3, name="Lights",
+    sdk=2, name="Lights",
     connection={server="lan", token="bearer", expired={type={"auth_invalid"}}},
     live={path="/api/websocket", send={
         {after={type="auth_required"}, message={type="auth", access_token="{token}"}},
@@ -16,7 +16,7 @@ const HOME: &str = r#"
     }},
     actions={on={message={type="turn_on"}}},"#;
 const BROKER: &str = r#"
-    sdk=3, name="Lamp", connection={server="lan", protocol="mqtt"},
+    sdk=2, name="Lamp", connection={server="lan", protocol="mqtt"},
     live={topics={lamp="home/lamp"}, send={{topic="home/lamp/get", message={state=""}}}},
     actions={on={topic="home/lamp/set", message="ON"}},"#;
 

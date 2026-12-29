@@ -156,7 +156,7 @@ ui.card {
 
 `state` is `"on"` for a warm sun, `"off"` for a dark moon or `"unknown"`, which takes no action.
 Everything else works as for `ui.item`. Tiles need a `side`, one per grid row of the card and no
-other rows. They need `sdk = 3`. Keep labels short, as a tile is about 124 pixels wide. See
+other rows. They need Luma 3.29, so set `sdk = 2`. Keep labels short, as a tile is about 124 pixels wide. See
 [home-assistant-plan.lua](../examples/home-assistant-plan.lua).
 
 `ui.badge("LIVE",{color="danger"})` draws a tinted pill. `ui.divider()`

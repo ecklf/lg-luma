@@ -18,87 +18,8 @@ use time::OffsetDateTime;
 
 const LIBRARY_BYTES: usize = 1024 * 1024;
 const MAX_REFRESHES: usize = 4;
+/// An example for the paired editor. It is also what unmodified copies of test builds become.
 pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solar-history.lua");
-
-// Like other catalog entries, an unplaced widget stays disabled until the
-// viewer picks a free cell. Inspect the packaged script on a worker, not SDL.
-pub fn solar_template() -> Option<Installed> {
-    let source = Source {
-        code: SOLAR_SCRIPT.into(),
-        ..Default::default()
-    };
-    Some(Installed {
-        revision: crate::companion::random_token().ok()?,
-        manifest: source.inspect().ok()?,
-        source,
-        position: Default::default(),
-        enabled: false,
-    })
-}
-
-/// The catalog's Solar entry, prepared on a worker and placed once it is ready.
-#[derive(Default)]
-pub struct Template(Option<mpsc::Receiver<Option<Box<Installed>>>>);
-
-impl Template {
-    pub fn prepare(&mut self) {
-        if self.0.is_none() {
-            let (send, receive) = mpsc::sync_channel(1);
-            self.0 = Some(receive);
-            let _ = std::thread::Builder::new()
-                .name("luma-template".into())
-                .spawn(move || {
-                    let _ = send.send(solar_template().map(Box::new));
-                });
-        }
-    }
-}
-
-impl State {
-    pub fn poll_solar_template(&mut self) {
-        let Some(receiver) = &self.solar_template.0 else {
-            return;
-        };
-        let template = match receiver.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return,
-            Ok(template) => template,
-            Err(mpsc::TryRecvError::Disconnected) => None,
-        };
-        self.solar_template.0 = None;
-        // The viewer may have closed the catalog or moved on meanwhile.
-        if self.focus != crate::state::Target::NewSolar
-            || !matches!(
-                self.overlay,
-                Some(Overlay::WidgetCatalog {
-                    shortcuts: false,
-                    ..
-                })
-            )
-        {
-            return;
-        }
-        if let Some(widget) = template.and_then(|w| prepare_solar(&mut self.preferences, *w)) {
-            self.focus = crate::state::Target::AddWidget(widget);
-            self.activate();
-        } else {
-            self.notify(self.preferences.language.t("luaSettingError"));
-        }
-        self.dirty = true;
-    }
-}
-
-fn prepare_solar(prefs: &mut crate::model::Preferences, widget: Installed) -> Option<HomeWidget> {
-    if prefs.lua_widgets.values().any(Installed::solar) {
-        return None;
-    }
-    let index = (0..=u32::MAX).find(|i| !prefs.lua_widgets.contains_key(i))?;
-    prefs.lua_widgets.insert(index, widget);
-    if !serde_json::to_vec(&prefs.lua_widgets).is_ok_and(|bytes| bytes.len() <= LIBRARY_BYTES) {
-        prefs.lua_widgets.remove(&index);
-        return None;
-    }
-    Some(HomeWidget::Lua(index))
-}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Installed {
@@ -110,10 +31,6 @@ pub struct Installed {
 }
 
 impl Installed {
-    pub fn solar(&self) -> bool {
-        self.source.code == SOLAR_SCRIPT
-    }
-
     // Installed widgets contain their own Lua source. Only update the unmodified Solar
     // templates of test builds, whose native provider no longer exists.
     pub fn upgrade_solar(&mut self) {

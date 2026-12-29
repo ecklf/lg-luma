@@ -566,7 +566,7 @@ fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
 }
 
 const BROKER: &str = r#"return {
-    sdk=3, name="Lamp", size={1,1}, connection={server="lan", protocol="mqtt"},
+    sdk=2, name="Lamp", size={1,1}, connection={server="lan", protocol="mqtt"},
     live={topics={lamp="home/lamp"}},
     render=function(ctx) return ui.card{ui.text(tostring(ctx.live.lamp))} end
 }"#;
