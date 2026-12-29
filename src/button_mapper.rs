@@ -977,6 +977,24 @@ fn context_label(l: Language, part: &str) -> String {
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    // Magic Mapper joins these labels before handing saved actions to both editors.
+    // App rules can append a literal app ID, which must stay untouched.
+    if let Some((kind @ ("Sound output" | "Luna"), detail)) = s.split_once(" · ") {
+        let value = detail.split_once(" in ").map_or_else(
+            || detail.strip_suffix(" (fallback)").unwrap_or(detail),
+            |(v, _)| v,
+        );
+        if kind == "Sound output"
+            || matches!(value, "Disable notifications" | "Enable notifications")
+        {
+            return format!(
+                "{} · {}{}",
+                mapper_dictionary_text(l, kind),
+                mapper_dictionary_text(l, value),
+                &detail[value.len()..]
+            );
+        }
+    }
     if let Some(gesture) = s
         .strip_prefix("Remove this ")
         .and_then(|s| s.strip_suffix(" mapping"))
@@ -1057,11 +1075,17 @@ fn runtime_text(l: Language, s: &str) -> String {
         "Choose a group. Back returns one level." => "mapperChooseGroup",
         "On" => "stateOn",
         "Off" => "stateOff",
-        _ if l == Language::Tr => return turkish_runtime_text(s),
-        _ if l == Language::El => return greek_runtime_text(s),
-        _ => return czech_runtime_text(l, s),
+        _ => return mapper_dictionary_text(l, s),
     };
     l.t(key).to_owned()
+}
+
+fn mapper_dictionary_text(l: Language, s: &str) -> String {
+    match l {
+        Language::Tr => turkish_runtime_text(s),
+        Language::El => greek_runtime_text(s),
+        _ => czech_runtime_text(l, s),
+    }
 }
 
 fn turkish_runtime_text(s: &str) -> String {
@@ -1134,6 +1158,74 @@ fn bluetooth_audio_mapper_localizes_fields_choices_and_address_errors() {
         }
         check(&invalid);
         assert!(runtime_text(language, &invalid).contains("aa:bb:cc:dd:ee:ff"));
+    }
+}
+
+#[test]
+fn saved_sound_and_notification_summaries_translate_without_changing_app_ids() {
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let sound = json!({"function":"set_sound_output","inputs":{"output":"external_optical"}});
+        let expected = format!(
+            "{} · {}",
+            runtime_text(language, "Sound output"),
+            runtime_text(language, "Optical")
+        );
+        assert_eq!(runtime_text(language, &describe(&sound)), expected);
+        for (method, label) in [
+            ("disable", "Disable notifications"),
+            ("enable", "Enable notifications"),
+        ] {
+            let mut action = json!({"function":"luna_call","inputs":{
+                "endpoint":format!("luna://com.webos.notification/{method}"),"payload":{}
+            }});
+            let expected = format!("Luna · {}", runtime_text(language, label));
+            assert_eq!(runtime_text(language, &describe(&action)), expected);
+            action["appId"] = json!("com.example.Optical");
+            assert_eq!(
+                runtime_text(language, &describe(&action)),
+                format!("{expected} in com.example.Optical")
+            );
+        }
+    }
+}
+
+#[test]
+fn sound_output_and_notification_luna_calls_localize_for_all_dictionaries() {
+    let actions = magic_mapper_core::catalog()["actions"].as_array().unwrap();
+    let sound = actions
+        .iter()
+        .find(|a| a["id"] == "set_sound_output")
+        .unwrap();
+    let luna = actions.iter().find(|a| a["id"] == "luna_call").unwrap();
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let check = |text: &str| {
+            let translated = runtime_text(language, text);
+            assert!(!translated.is_empty());
+            assert_ne!(translated, text, "{language:?}: {text}");
+        };
+        check(sound["title"].as_str().unwrap());
+        check(sound["summary"].as_str().unwrap());
+        for field in sound["inputs"].as_array().unwrap() {
+            check(field["label"].as_str().unwrap());
+            if let Some(options) = field["options"].as_array() {
+                for option in options {
+                    if option["value"] != "external_arc" {
+                        check(option["label"].as_str().unwrap());
+                    }
+                }
+            }
+        }
+        for option in luna["inputs"][0]["options"].as_array().unwrap() {
+            if matches!(
+                option["value"].as_str(),
+                Some(
+                    "luna://com.webos.notification/disable"
+                        | "luna://com.webos.notification/enable"
+                )
+            ) {
+                check(option["label"].as_str().unwrap());
+            }
+        }
     }
 }
 

@@ -141,5 +141,10 @@
   "TV speakers": "TV hoparlörleri",
   "Optical": "Optik",
   "External speaker": "Harici hoparlör",
-  "Wired headphones": "Kablolu kulaklık"
+  "Wired headphones": "Kablolu kulaklık",
+  "Set sound output": "Ses çıkışını ayarla",
+  "Switch TV audio output to speakers, optical, HDMI ARC, or headphones.": "TV ses çıkışını hoparlörlere, optik çıkışa, HDMI ARC'ye veya kulaklığa geçirir.",
+  "Sound output": "Ses çıkışı",
+  "Disable notifications": "Bildirimleri kapat",
+  "Enable notifications": "Bildirimleri aç"
 }
