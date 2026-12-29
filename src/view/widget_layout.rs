@@ -254,11 +254,17 @@ fn inside(cell: Rect, rows: &[Line]) -> Rect {
     } else {
         13.
     };
+    // Three lines in one grid row need every pixel.
+    let top = if cell.h / (rows.len() as f32) < 50. {
+        9.
+    } else {
+        13.
+    };
     Rect::new(
         cell.x + side,
-        cell.y + 13.,
+        cell.y + top,
         cell.w - 2. * side,
-        cell.h - 26.,
+        cell.h - 2. * top,
     )
 }
 
@@ -736,10 +742,12 @@ fn paint_row(
 
 fn paint_lines(out: &mut Scene, assets: &Assets, cell: Rect, rows: &[Line], context: Context) {
     let pressable = |line| contains(line, |l| matches!(l, Line::Button(_)));
-    let gap = if rows.iter().any(pressable) {
-        BUTTON_GAP
-    } else {
+    let gap = if !rows.iter().any(pressable) {
         0.
+    } else if cell.h / (rows.len() as f32) < 44. {
+        BUTTON_GAP / 2.
+    } else {
+        BUTTON_GAP
     };
     paint_rows(out, assets, cell, rows, gap, context);
 }

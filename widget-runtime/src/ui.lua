@@ -25,6 +25,13 @@ return {
         return result
     end,
     button = function(options) return {"button", options} end,
+    -- Deprecated: what buttons were called up to 3.28. Installed widgets still use it.
+    item = function(label, options)
+        options = options or {}
+        return {"button", {
+            label = tostring(label), id = options.id, detail = options.detail, action = options.action
+        }}
+    end,
     grid = function(items)
         return {"grid", column(items, true), columns=items.columns, widths=items.widths, gap=items.gap}
     end,

@@ -153,11 +153,25 @@ ui.card {
 
 See [home-assistant-plan.lua](../examples/home-assistant-plan.lua). Buttons need Luma 3.29.
 
+### `ui.item` is deprecated
+
+`ui.item(label, {id, detail, action})` was the button of Luma 3.28 and earlier. It still works and
+draws a `ui.button`, but has no icon, state or value and gets no new options. Do not use it in new
+widgets. To update an old one, move the state out of the label:
+
+```lua
+-- Deprecated
+ui.item("Kitchen · on", {id = "kitchen", action = "kitchen_off"})
+-- Instead
+ui.button {label = "Kitchen", state = "on", action = "kitchen_off"}
+```
+
 ## Glass
 
 A card with a button or a chart sits on the same glass as a history card. Text alone stays on
 the wallpaper. On glass, text takes only the height it needs, and buttons, charts and pictures
-share the rest. The glass takes 13 pixels at the top and bottom and up to 24 at the sides. A card
+share the rest. The glass takes 13 pixels at the top and bottom, 9 with three lines in one grid row, and up to 24
+at the sides. A card
 whose rows use `top` is not changed.
 
 ## Composing layouts

@@ -538,6 +538,21 @@ fn buttons_can_stand_anywhere_except_on_top_of_each_other() {
 }
 
 #[test]
+fn widgets_from_before_buttons_keep_working() {
+    let rows = |body: &str| card("{2,1}", "", body).unwrap().rows;
+    assert_eq!(
+        rows(
+            "ui.text('Lights'), ui.item('Lamp · on', {id='lamp', action='lamp_off'}),
+            ui.item(42, {id='info', detail='About it', unknown=true})"
+        ),
+        rows(
+            "ui.text('Lights'), ui.button {label='Lamp · on', id='lamp', action='lamp_off'},
+            ui.button {label='42', id='info', detail='About it'}"
+        )
+    );
+}
+
+#[test]
 fn a_button_carries_what_it_sends() {
     const LAN: &str = "connection={server='lan',token='bearer'},requests={},";
     const MQTT: &str = "connection={server='lan',protocol='mqtt'},live={topics={a='a'}},";

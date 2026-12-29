@@ -27,6 +27,7 @@ below; resolve links relative to this file.
    For interactive day/month charts, see [solar history](examples/solarman.lua)
    and its [sample plant readings](examples/solarman.json).
    Give buttons a constant label and pass `state="unknown"` for unknown or stale values.
+   Use `ui.button`, never the deprecated `ui.item`.
    Describe bindings separately; never put real credentials or action URLs in scripts.
 3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
    read-only provider when it has the needed data. For external data, read

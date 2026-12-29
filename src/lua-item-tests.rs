@@ -83,7 +83,9 @@ fn native_rows_follow_list_order_and_keep_home_routes_in_both_directions() {
         let dock = state.focus.clone();
         let first = row(&state, "movie");
         let second = row(&state, "light");
-        assert_eq!(first.rect.y + first.rect.h + BUTTON_GAP, second.rect.y);
+        // Closer than usual, as three lines share one grid row.
+        assert_eq!(first.rect.y + first.rect.h + BUTTON_GAP / 2., second.rect.y);
+        assert!(first.rect.h >= 32., "{}", first.rect.h);
         assert_eq!(first.rect.h, second.rect.h);
         assert!(matches!(dock, Target::App(_)));
         for (dir, target) in [

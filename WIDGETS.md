@@ -300,8 +300,8 @@ and a second press there runs the action. If several buttons have details, use U
 the on-screen arrows to browse them. Back returns to the button you are viewing. Hover,
 rendering and Preview never fire actions. See [all options](skills/luma-widget/references/layout.md#buttons).
 
-Luma 3.29 replaced `ui.item` with `ui.button`. Change `ui.item("Lamp · on", {id="lamp", ...})`
-to `ui.button {label="Lamp", state="on", ...}` in your own scripts.
+`ui.item` is deprecated since Luma 3.29. Widgets that use it keep working, but new ones should use
+`ui.button`. See [how to update them](skills/luma-widget/references/layout.md#uiitem-is-deprecated).
 
 Try **media.lua** with its [sample queue](skills/luma-widget/examples/media.json)
 to browse descriptions at 2×1 or 2×2. For live use, provide a JSON feed
