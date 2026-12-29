@@ -18,87 +18,8 @@ use time::OffsetDateTime;
 
 const LIBRARY_BYTES: usize = 1024 * 1024;
 const MAX_REFRESHES: usize = 4;
-pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solar-history.lua");
-
-// Like other catalog entries, an unplaced widget stays disabled until the
-// viewer picks a free cell. Inspect the packaged script on a worker, not SDL.
-pub fn solar_template() -> Option<Installed> {
-    let source = Source {
-        code: SOLAR_SCRIPT.into(),
-        ..Default::default()
-    };
-    Some(Installed {
-        revision: crate::companion::random_token().ok()?,
-        manifest: source.inspect().ok()?,
-        source,
-        position: Default::default(),
-        enabled: false,
-    })
-}
-
-/// The catalog's Solar entry, prepared on a worker and placed once it is ready.
-#[derive(Default)]
-pub struct Template(Option<mpsc::Receiver<Option<Box<Installed>>>>);
-
-impl Template {
-    pub fn prepare(&mut self) {
-        if self.0.is_none() {
-            let (send, receive) = mpsc::sync_channel(1);
-            self.0 = Some(receive);
-            let _ = std::thread::Builder::new()
-                .name("luma-template".into())
-                .spawn(move || {
-                    let _ = send.send(solar_template().map(Box::new));
-                });
-        }
-    }
-}
-
-impl State {
-    pub fn poll_solar_template(&mut self) {
-        let Some(receiver) = &self.solar_template.0 else {
-            return;
-        };
-        let template = match receiver.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return,
-            Ok(template) => template,
-            Err(mpsc::TryRecvError::Disconnected) => None,
-        };
-        self.solar_template.0 = None;
-        // The viewer may have closed the catalog or moved on meanwhile.
-        if self.focus != crate::state::Target::NewSolar
-            || !matches!(
-                self.overlay,
-                Some(Overlay::WidgetCatalog {
-                    shortcuts: false,
-                    ..
-                })
-            )
-        {
-            return;
-        }
-        if let Some(widget) = template.and_then(|w| prepare_solar(&mut self.preferences, *w)) {
-            self.focus = crate::state::Target::AddWidget(widget);
-            self.activate();
-        } else {
-            self.notify(self.preferences.language.t("luaSettingError"));
-        }
-        self.dirty = true;
-    }
-}
-
-fn prepare_solar(prefs: &mut crate::model::Preferences, widget: Installed) -> Option<HomeWidget> {
-    if prefs.lua_widgets.values().any(Installed::solar) {
-        return None;
-    }
-    let index = (0..=u32::MAX).find(|i| !prefs.lua_widgets.contains_key(i))?;
-    prefs.lua_widgets.insert(index, widget);
-    if !serde_json::to_vec(&prefs.lua_widgets).is_ok_and(|bytes| bytes.len() <= LIBRARY_BYTES) {
-        prefs.lua_widgets.remove(&index);
-        return None;
-    }
-    Some(HomeWidget::Lua(index))
-}
+/// An example for the paired editor. It is also what unmodified copies of test builds become.
+pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solarman.lua");
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Installed {
@@ -110,28 +31,16 @@ pub struct Installed {
 }
 
 impl Installed {
-    pub fn solar(&self) -> bool {
-        self.source.code == SOLAR_SCRIPT
-    }
-
-    // Installed widgets contain their own Lua source. Only update the unmodified Solar
-    // templates of test builds, whose native provider no longer exists.
+    // Installed widgets contain their own Lua source. Only update unmodified Solar copies
+    // of test builds, which had a native provider, another SDK number or another name.
     pub fn upgrade_solar(&mut self) {
-        use ring::digest::{SHA256, digest};
-        const NATIVE: [[u8; 32]; 2] = [
-            [
-                0x54, 0x7f, 0x32, 0x5b, 0xf2, 0xef, 0x22, 0x1f, 0xd5, 0xdc, 0xa7, 0x43, 0x47, 0x27,
-                0x62, 0x19, 0x5f, 0x9d, 0xc1, 0x96, 0xc9, 0xd8, 0x4b, 0xf0, 0xf8, 0x10, 0x6e, 0xda,
-                0x26, 0x6c, 0x18, 0xcb,
-            ],
-            [
-                0x98, 0xd3, 0xbf, 0x45, 0xb3, 0x82, 0x6b, 0xd5, 0x0e, 0x3c, 0x16, 0x76, 0x1a, 0xce,
-                0x62, 0x44, 0x38, 0x51, 0xd2, 0x4c, 0x1a, 0xa9, 0x6a, 0x26, 0x39, 0x7b, 0x53, 0xbc,
-                0x6e, 0x17, 0x45, 0x47,
-            ],
+        const TEST_BUILDS: [&str; 4] = [
+            "547f325bf2ef221fd5dca743472762195f9dc196c9d84bf0f8106eda266c18cb",
+            "98d3bf45b3826bd50e3c16761ace62443851d24c1aa96a26397b53bc6e174547",
+            "6b72d8c6ffce99e7b3ce56db525797e661855820ed0f64ac64b7f0de0f65edbd",
+            "2a68ae3408b1554e408ca73c441b6f0eca050246da67f1775df81583af6f6077",
         ];
-        let current = digest(&SHA256, self.source.code.as_bytes());
-        if NATIVE.iter().any(|old| current.as_ref() == old) {
+        if TEST_BUILDS.contains(&crate::connections::digest(&self.source.code).as_str()) {
             self.become_solar();
         }
     }

@@ -67,7 +67,7 @@ or the editor.
 
 ```lua
 return {
-    sdk = 2, name = "Sensor", size = {1, 1}, refresh = 300,
+    name = "Sensor", size = {1, 1}, refresh = 300,
     connection = {server = "lan", token = "bearer"},
     settings = {{key="entity", type="text", label="Entity ID", default="sensor.power"}},
     requests = function(ctx)
@@ -80,9 +80,9 @@ return {
 }
 ```
 
-- `sdk`: the newest SDK version the script needs, default 1. Connections need `sdk = 2`,
-  [live ones](#live-connections) `sdk = 3`.
-  A Luma that knows about `sdk` rejects a higher number. Luma 3.28 and older ignore it.
+- `sdk`: the newest SDK version the script needs. Leave it out for version 1, which is all
+  there is so far. Luma rejects a script that needs a newer one. Connections, `side` and
+  `ui.tile` need Luma 3.29 or later, and 3.28 cannot say so.
 - `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
   `"https://api.example.org"` without a path.
 - `connection.token`: `"bearer"`, `{header = "X-Api-Key"}` for one `X-` header, or
@@ -120,7 +120,6 @@ return {
 something happens. Use it for a WebSocket on the connected server:
 
 ```lua
-sdk = 3,
 connection = {server = "lan", token = "bearer", expired = {type = {"auth_invalid"}}},
 live = {path = "/api/websocket", send = {
     {after = {type = "auth_required"}, message = {type = "auth", access_token = "{token}"}},
@@ -138,7 +137,6 @@ render = function(ctx) return ui.card {ui.text(ctx.live.door or "No change yet")
 Or for topics on an MQTT broker, which needs neither `token` nor `requests`:
 
 ```lua
-sdk = 3,
 connection = {server = "lan", protocol = "mqtt"},
 live = {
     topics = {lamp = "zigbee2mqtt/lamp"},

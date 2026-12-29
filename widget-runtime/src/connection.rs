@@ -13,8 +13,9 @@ use serde_json::Value;
 use std::{collections::BTreeMap, fmt::Write, net::SocketAddrV4, ops::RangeInclusive};
 use ureq::http::Uri;
 
-/// The newest manifest this runtime understands. Raise it with each field scripts rely on.
-pub const SDK: u32 = 3;
+/// The newest manifest this runtime understands. Raise it at most once per release, with the
+/// first field that scripts rely on.
+pub const SDK: u32 = 1;
 const JSON: usize = 8;
 const IMAGES: usize = 6;
 const ACTIONS: usize = 12;
@@ -177,16 +178,7 @@ impl Connection {
             }
             return Ok(None);
         };
-        // Older versions ignore unknown fields, so make every such script say what it needs.
-        let protocol = table.raw_get::<Option<String>>("protocol")?;
-        let live = !widget.raw_get::<LuaValue>("live")?.is_nil();
-        if sdk < 2 {
-            return Err(invalid("A connection needs sdk = 2"));
-        }
-        if sdk < 3 && (live || protocol.is_some()) {
-            return Err(invalid("live and MQTT need sdk = 3"));
-        }
-        if let Some(protocol) = protocol {
+        if let Some(protocol) = table.raw_get::<Option<String>>("protocol")? {
             return Self::broker(&table, &protocol).map(Some);
         }
         only(

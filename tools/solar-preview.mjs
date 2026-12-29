@@ -6,12 +6,9 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const scratch = path.join(root, '.build');
-const solar = await readFile(
-  path.join(root, 'skills/luma-widget/examples/solar-history.lua'),
-  'utf8',
-);
+const solar = await readFile(path.join(root, 'skills/luma-widget/examples/solarman.lua'), 'utf8');
 const sample = await readFile(path.join(root, 'tools/solar-sample.lua'), 'utf8');
-const code = sample.replace('--[[solar-history.lua]]', () => solar);
+const code = sample.replace('--[[solarman.lua]]', () => solar);
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const width = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8) ?? 3);
 if (![2, 3, 4].includes(width)) throw new Error('Use --width=2, --width=3 or --width=4.');

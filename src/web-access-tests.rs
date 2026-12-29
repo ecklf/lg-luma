@@ -387,16 +387,16 @@ fn pairs_once_and_then_changes_settings() {
         assert!(reply.contains("messages"));
         let solar = serde_json::json!({
             "action":"preview", "source":{
-                "code":examples["solarHistory"],
+                "code":examples["solarman"],
                 "settings":r##"{"pricePerKwh":0.35,"currency":"GBP","barColor":"#60a5fa","chartStyle":"Curve"}"##
-            }, "sample":include_str!("../skills/luma-widget/examples/solar-history.json")
+            }, "sample":include_str!("../skills/luma-widget/examples/solarman.json")
         });
         let (status, _, reply) = post("/api/lua", &cookie, &solar.to_string());
         assert_eq!(status, 200, "{reply}");
         let preview: serde_json::Value = serde_json::from_str(&reply).unwrap();
         assert!(preview["rows"][0]["history"]["months"].is_array());
         assert!(preview["manifest"]["connection"]["login"].is_object());
-        assert_eq!(preview["rows"][0]["history"]["title"], "Solar");
+        assert_eq!(preview["rows"][0]["history"]["title"], "Solarman");
         assert_eq!(preview["manifest"]["settings"][0]["default"], 0.28);
         assert_eq!(preview["manifest"]["settings"][1]["default"], "EUR");
         assert_eq!(preview["manifest"]["settings"][2]["type"], "color");

@@ -4748,7 +4748,6 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             let key = match target {
                 Target::AddWidget(widget) => widget.key(),
                 Target::NewShortcut => "newTile",
-                Target::NewSolar => "Solar",
                 _ => "invokeEndpoint",
             };
             actions.push((target.clone(), key, "grid"));

@@ -490,6 +490,38 @@ function luaField(fields, label, value) {
 
 const luaOption = (fields, key) => fields.find((row) => row.children[0]?.name === key);
 
+test('Widgets are named by what they show, as on the TV, and never numbered', () => {
+  const { context, grid } = widgetHarness();
+  Object.assign(context.state.labels, { weather: 'Weather', crypto: 'Crypto', stocks: 'Stocks' });
+  const spot = { present: true, row: 0, width: 1, height: 1 };
+  const prague = { location: { name: 'Prague' } };
+  context.state.grid = { columns: 4, rows: 1 };
+  context.state.widgets = [
+    { ...spot, widget: 'weather', number: 1, column: 0, weather: prague },
+    { ...spot, widget: 'crypto', number: 1, column: 1, market: { symbol: 'BTC' } },
+    { ...spot, widget: { extra_crypto: 0 }, number: 2, column: 2, market: { symbol: '' } },
+    // Taken off Home, and the next one that could be added.
+    { widget: { extra_weather: 0 }, number: 2, present: false, weather: prague },
+    { widget: { extra_crypto: 1 }, number: 3, present: false },
+  ];
+  const [board, , actions] = grid();
+  const blocks = board.children.filter((node) => node.className === 'grid-widget');
+  assert.deepEqual(
+    blocks.map((node) => node.textContent),
+    ['Prague', 'BTC', 'Crypto'],
+  );
+  const [picker] = actions.children[0].children;
+  assert.deepEqual(
+    picker.children.slice(1, 3).map((node) => node.textContent),
+    ['Weather · Prague', 'Crypto'],
+  );
+  assert.deepEqual(vm.runInContext('state.widgets.map(widgetTitle)', context).slice(0, 3), [
+    'Weather · Prague',
+    'Crypto · BTC',
+    'Crypto',
+  ]);
+});
+
 test('Weather Forecast is available in the widget grid and has its own size control', async () => {
   const { context, calls, grid } = widgetHarness();
   vm.runInContext(
@@ -685,14 +717,14 @@ test('Lua solar history template previews only the latest month, without feeds o
     ],
   };
   const code = await fs.readFile(
-    new URL('../skills/luma-widget/examples/solar-history.lua', import.meta.url),
+    new URL('../skills/luma-widget/examples/solarman.lua', import.meta.url),
     'utf8',
   );
   const requests = [];
   context.call = async (route, body) => {
     assert.equal(route, 'api/lua');
     requests.push(structuredClone(body));
-    if (body.action === 'examples') return { clock: 'return {}', solarHistory: code };
+    if (body.action === 'examples') return { clock: 'return {}', solarman: code };
     if (body.action === 'inspect') return manifest;
     if (body.action === 'save') return { widgets: [] };
     const { pricePerKwh, currency, barColor, chartStyle } = JSON.parse(body.source.settings);
@@ -725,7 +757,7 @@ test('Lua solar history template previews only the latest month, without feeds o
   const lan = luaOption(draft, 'lan').children[0];
   lan.checked = true;
   lan.listeners.change();
-  const template = draft[1].children.find((node) => node.textContent === 'solar-history.lua');
+  const template = draft[1].children.find((node) => node.textContent === 'solarman.lua');
   await template.listeners.click();
   const fields = editor();
   assert.equal(luaField(fields, 'Lua 5.4').value, code);
@@ -895,7 +927,7 @@ test('A widget connection keeps its server and token on the TV and drops other b
   for (const key of ['settings', 'widgets', 'configure', 'luaConnectionHint'])
     context.state.labels[key] = catalog[key].en;
   context.state.labels.luaConnection = catalog.advConnection.en;
-  const code = 'return {sdk=2, connection={server="lan", token="bearer"}}';
+  const code = 'return {connection={server="lan", token="bearer"}}';
   const manifest = { name: 'Sonarr', connection: { server: 'lan' } };
   const requests = [];
   context.call = async (_, body) => {
@@ -1518,7 +1550,7 @@ test('one Add picker lists missing widgets and commits the typed widget only on 
   assert.equal(select.attributes['aria-label'], 'Add widget');
   assert.deepEqual(
     select.children.map((option) => option.textContent),
-    ['Add', 'Weather 2', 'Stocks'],
+    ['Add', 'Weather', 'Stocks'],
   );
   select.value = select.children[1].value;
   select.listeners.change();
@@ -3361,7 +3393,7 @@ test('stock search cancels stale replies and only saves a selected listing to it
     searching: 'Looking',
   });
   vm.runInContext(
-    between('function widgetKind(', 'function widgetName(') +
+    between('function widgetKind(', '// What a city or symbol tells apart') +
       between('function stockSearch(', '// Below the grid:'),
     context,
   );

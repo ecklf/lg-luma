@@ -6,7 +6,7 @@ const NOW: i64 = 1_800_000_000;
 
 fn connection() -> Connection {
     let code = r#"return {
-        sdk=2, name="Plant", size={1,1}, render=function() end, requests={},
+        name="Plant", size={1,1}, render=function() end, requests={},
         connection={
             server="https://api.example.org", token={authorization="bearer"},
             accept={success=true}, expired={code={2101019}}, message="msg",
@@ -164,7 +164,7 @@ fn failures_are_told_apart_and_never_retried() {
 #[test]
 fn solar_sends_the_exchange_solarman_expects() {
     let source = Source {
-        code: include_str!("../../../skills/luma-widget/examples/solar-history.lua").into(),
+        code: include_str!("../../../skills/luma-widget/examples/solarman.lua").into(),
         ..Default::default()
     };
     let solar = source.inspect().unwrap().connection.unwrap();

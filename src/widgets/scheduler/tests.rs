@@ -262,7 +262,7 @@ fn opted_in_inventory_widgets_refresh_when_inputs_or_apps_arrive() {
 
 fn plan(fields: &str) -> BTreeMap<String, luma_widget_runtime::Request> {
     let code = format!(
-        "return {{sdk=2,name='A',size={{1,1}},connection={{server='lan',token='bearer'}},
+        "return {{name='A',size={{1,1}},connection={{server='lan',token='bearer'}},
         requests={{{fields}}},render=function() end}}"
     );
     let source = Source {

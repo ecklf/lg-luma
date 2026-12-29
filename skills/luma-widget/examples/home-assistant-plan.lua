@@ -16,7 +16,7 @@ local function picture(ctx)
     return "/local/luma/plan-" .. name .. ".png"
 end
 return {
-    sdk = 3, name = "House", size = {2, 2}, refresh = 300,
+    name = "House", size = {2, 2}, refresh = 300,
     connection = {server = "lan", token = "bearer", expired = {type = {"auth_invalid"}}},
     settings = {
         {key="first", type="text", label="Light 1", default="light.living_room"},

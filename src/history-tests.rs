@@ -11,7 +11,7 @@ use serde_json::Value;
 /// Solar over three years of made-up readings, which only development builds have.
 fn sampled() -> String {
     include_str!("../tools/solar-sample.lua")
-        .replace("--[[solar-history.lua]]", crate::widgets::SOLAR_SCRIPT)
+        .replace("--[[solarman.lua]]", crate::widgets::SOLAR_SCRIPT)
 }
 
 /// The installed script over these replies instead.
@@ -249,10 +249,8 @@ fn solar_curve_preserves_controls_totals_and_missing_dates() {
     );
     tap(&mut state, Bar(7));
     assert!(shows(&state, "July 2026"));
-    let data: serde_json::Value = serde_json::from_str(include_str!(
-        "../skills/luma-widget/examples/solar-history.json"
-    ))
-    .unwrap();
+    let data: serde_json::Value =
+        serde_json::from_str(include_str!("../skills/luma-widget/examples/solarman.json")).unwrap();
     let rows = solar_rows(&state, &data);
     let card = state.lua_cards.get_mut(&0).unwrap();
     card.rows = rows;
@@ -422,33 +420,23 @@ fn solar_sign_in_stays_on_the_tv_and_drops_unsubmitted_drafts() {
 }
 
 #[test]
-fn solar_tv_catalog_prepares_the_same_template_without_a_paired_device() {
-    use crate::state::{Subpage, WIDGETS_SECTION};
+fn solar_is_no_built_in_widget_but_an_installed_copy_can_return_to_home() {
     let mut state = ready();
-    state.preferences.show_weather = false;
-    state.open(2);
-    state.section = WIDGETS_SECTION;
-    state.focus = Target::WidgetCell(6);
-    state.activate();
-    assert!(state.has_control(&Target::NewSolar));
-    state.focus = Target::NewSolar;
-    state.activate();
-    let start = Instant::now();
-    while state.subpage.is_none() {
-        state.poll_solar_template();
-        assert!(start.elapsed() < Duration::from_secs(3));
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    assert!(matches!(
-        state.subpage,
-        Some(Subpage::WidgetPosition(crate::model::HomeWidget::Lua(0)))
-    ));
-    assert_eq!(state.focus, Target::Choice(6));
-    assert_eq!(state.activate(), vec![Effect::Save]);
-    let w = &state.preferences.lua_widgets[&0];
-    assert!(w.enabled && w.solar() && w.valid());
-    assert_eq!(w.source.code, crate::widgets::SOLAR_SCRIPT);
-    assert!(!state.widget_choices(false).contains(&Target::NewSolar));
+    let solar = |state: &State| {
+        let choices = state.widget_choices(false);
+        choices.contains(&Target::AddWidget(crate::model::HomeWidget::Lua(0)))
+    };
+    // The packaged script is only an example for the paired editor.
+    assert!(!solar(&state) && state.preferences.lua_widgets.is_empty());
+    let mut installed = demo(3, 8, 23).preferences.lua_widgets.remove(&0).unwrap();
+    installed.source.code = crate::widgets::SOLAR_SCRIPT.into();
+    installed.manifest = installed.source.inspect().unwrap();
+    assert!(installed.configurable());
+    state.preferences.lua_widgets.insert(0, installed);
+    assert!(!solar(&state));
+    // Taken off Home, it is offered like any other installed widget.
+    state.preferences.lua_widgets.get_mut(&0).unwrap().enabled = false;
+    assert!(solar(&state));
 }
 
 #[test]
@@ -507,10 +495,8 @@ fn solar_price_and_currency_can_be_edited_on_the_tv() {
 #[test]
 fn monthly_and_annual_totals_exclude_gaps_but_keep_reported_zeroes() {
     let mut state = demo(3, 12, 6);
-    let sample = serde_json::from_str(include_str!(
-        "../skills/luma-widget/examples/solar-history.json"
-    ))
-    .unwrap();
+    let sample =
+        serde_json::from_str(include_str!("../skills/luma-widget/examples/solarman.json")).unwrap();
     let rows = solar_rows(&state, &sample);
     state.lua_cards.get_mut(&0).unwrap().rows = rows;
     assert!(shows(&state, "≥ 2.83 kWh") && shows(&state, "≥ €0.79"));

@@ -41,7 +41,7 @@ fn rows(widget: &Source, sample: &Value) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-const LAN: &str = "sdk=2,connection={server='lan',token='bearer'}";
+const LAN: &str = "connection={server='lan',token='bearer'}";
 
 #[test]
 fn scripts_name_one_server_and_a_token_header() {
@@ -54,7 +54,7 @@ fn scripts_name_one_server_and_a_token_header() {
     assert!(lan.accepts("http://192.168.1.10:8123"));
     assert!(!lan.accepts("https://example.org") && !lan.accepts("192.168.1.10"));
     let fixed = connection(
-        "sdk=2,connection={server='https://api.example.org',token={header='X-Api-Key'}},requests={}",
+        "connection={server='https://api.example.org',token={header='X-Api-Key'}},requests={}",
     );
     assert_eq!(fixed.header.as_deref(), Some("X-Api-Key"));
     assert!(fixed.accepts("https://api.example.org"));
@@ -70,50 +70,49 @@ fn scripts_name_one_server_and_a_token_header() {
 
 #[test]
 fn unsafe_or_unclear_connections_are_rejected() {
+    // Version 1 needs no mention. Anything newer than this Luma does.
+    let current = format!("sdk={SDK},{LAN},requests={{}}");
+    assert_eq!(
+        script(&current).inspect(),
+        script(&format!("{LAN},requests={{}}")).inspect()
+    );
     let newer = format!("sdk={}", SDK + 1);
     for (fields, expected) in [
         (newer.as_str(), "supports up to"),
         ("sdk=0", "supports up to"),
-        (
-            "connection={server='lan',token='bearer'},requests={}",
-            "sdk = 2",
-        ),
-        ("sdk=2,requests={}", "need a connection"),
+        ("requests={}", "need a connection"),
         (LAN, "needs requests"),
         (
-            "sdk=2,connection={server='http://example.org',token='bearer'},requests={}",
+            "connection={server='http://example.org',token='bearer'},requests={}",
             "server",
         ),
         (
-            "sdk=2,connection={server='https://example.org/v1',token='bearer'},requests={}",
+            "connection={server='https://example.org/v1',token='bearer'},requests={}",
             "server",
         ),
         (
-            "sdk=2,connection={server='https://10.0.0.1',token='bearer'},requests={}",
+            "connection={server='https://10.0.0.1',token='bearer'},requests={}",
             "server",
         ),
         (
-            "sdk=2,connection={server='lan',token='abc123'},requests={}",
+            "connection={server='lan',token='abc123'},requests={}",
             "token must be",
         ),
+        ("connection={server='lan'},requests={}", "token must be"),
         (
-            "sdk=2,connection={server='lan'},requests={}",
-            "token must be",
-        ),
-        (
-            "sdk=2,connection={server='lan',token={header='Cookie'}},requests={}",
+            "connection={server='lan',token={header='Cookie'}},requests={}",
             "X- header",
         ),
         (
-            "sdk=2,connection={server='lan',token={header='X-A\\r\\nHost'}},requests={}",
+            "connection={server='lan',token={header='X-A\\r\\nHost'}},requests={}",
             "X- header",
         ),
         (
-            "sdk=2,connection={server='lan',token='bearer',lan=true},requests={}",
+            "connection={server='lan',token='bearer',lan=true},requests={}",
             "Expected only",
         ),
         (
-            "sdk=2,provider='weather',connection={server='lan',token='bearer'},requests={}",
+            "provider='weather',connection={server='lan',token='bearer'},requests={}",
             "supplies all",
         ),
     ] {
@@ -234,7 +233,7 @@ fn examples_render_samples_and_survive_missing_readings() {
 fn logins_name_their_details_and_only_the_login_may_use_them() {
     let login = |login: &str, request: &str| {
         script(&format!(
-            "sdk=2,connection={{server='lan',token='bearer',login={{{login}}}}},
+            "connection={{server='lan',token='bearer',login={{{login}}}}},
             requests={{one={{path='/a',method='POST',body={{x={request}}}}}}}"
         ))
         .inspect()
@@ -425,7 +424,7 @@ fn zigbee_lights_ask_for_their_state_and_toggle_over_mqtt() {
 
 #[test]
 fn live_state_is_bounded_and_keeps_json_values() {
-    const LIVE: &str = "sdk=3,connection={server='lan',token='bearer'},live={path='/ws'}";
+    const LIVE: &str = "connection={server='lan',token='bearer'},live={path='/ws'}";
     let state = |fields: &str, messages: Value| {
         script(&format!("{LIVE},{fields}"))
             .plan(&Value::Null, &json!({"messages":messages}))
@@ -456,8 +455,8 @@ fn live_state_is_bounded_and_keeps_json_values() {
 
 #[test]
 fn live_connections_say_what_is_wrong_with_them() {
-    const MQTT: &str = "sdk=3,connection={server='lan',protocol='mqtt'}";
-    const SOCKET: &str = "sdk=3,connection={server='lan',token='bearer'}";
+    const MQTT: &str = "connection={server='lan',protocol='mqtt'}";
+    const SOCKET: &str = "connection={server='lan',token='bearer'}";
     for (connection, good) in [
         (
             MQTT,
@@ -476,26 +475,20 @@ fn live_connections_say_what_is_wrong_with_them() {
         script(&format!("{connection},{good}")).inspect().unwrap();
     }
     for (connection, wrong, expected) in [
+        ("sdk=1", "live={path='/ws'}", "need a connection"),
+        ("sdk=1", "update=function() end", "need a connection"),
         (
-            "sdk=2,connection={server='lan',protocol='mqtt'}",
-            "live={topics={a='x'}}",
-            "sdk = 3",
-        ),
-        (LAN, "live={path='/ws'}", "sdk = 3"),
-        ("sdk=3", "live={path='/ws'}", "need a connection"),
-        ("sdk=3", "update=function() end", "need a connection"),
-        (
-            "sdk=3,connection={server='https://example.org',protocol='mqtt'}",
+            "connection={server='https://example.org',protocol='mqtt'}",
             "live={}",
             "MQTT broker",
         ),
         (
-            "sdk=3,connection={server='lan',protocol='amqp'}",
+            "connection={server='lan',protocol='amqp'}",
             "live={}",
             "MQTT broker",
         ),
         (
-            "sdk=3,connection={server='lan',protocol='mqtt',token='bearer'}",
+            "connection={server='lan',protocol='mqtt',token='bearer'}",
             "live={}",
             "Expected only",
         ),
@@ -547,7 +540,7 @@ fn live_connections_say_what_is_wrong_with_them() {
 
 #[test]
 fn brokers_are_private_addresses_with_a_default_port() {
-    let widget = script("sdk=3,connection={server='lan',protocol='mqtt'},live={topics={a='x'}}");
+    let widget = script("connection={server='lan',protocol='mqtt'},live={topics={a='x'}}");
     let broker = widget.inspect().unwrap().connection.unwrap();
     for (typed, saved) in [
         ("192.168.1.10", Some("mqtt://192.168.1.10:1883")),

@@ -202,7 +202,7 @@ pub struct Connections {
     pub reason: Option<String>,
 }
 
-fn digest(script: &str) -> String {
+pub(crate) fn digest(script: &str) -> String {
     use ring::digest::{SHA256, digest};
     digest(&SHA256, script.as_bytes())
         .as_ref()

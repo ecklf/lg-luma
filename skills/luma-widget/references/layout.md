@@ -103,7 +103,7 @@ Arrows page within the supplied history. Move Up to inspect a reading and press 
 on a month to drill down. Back/Down returns to the date. Browsing cannot trigger
 script actions. A script with a [connection](api.md#connections) can load the visible
 period from `ctx.history`, and Luma keeps earlier replies. The paired editor previews the latest
-month only. See [solar-history.lua](../examples/solar-history.lua).
+month only. See [solarman.lua](../examples/solarman.lua).
 
 ## Lists and details
 
@@ -156,7 +156,7 @@ ui.card {
 
 `state` is `"on"` for a warm sun, `"off"` for a dark moon or `"unknown"`, which takes no action.
 Everything else works as for `ui.item`. Tiles need a `side`, one per grid row of the card and no
-other rows. They need `sdk = 3`. Keep labels short, as a tile is about 124 pixels wide. See
+other rows. They need Luma 3.29. Keep labels short, as a tile is about 124 pixels wide. See
 [home-assistant-plan.lua](../examples/home-assistant-plan.lua).
 
 `ui.badge("LIVE",{color="danger"})` draws a tinted pill. `ui.divider()`
