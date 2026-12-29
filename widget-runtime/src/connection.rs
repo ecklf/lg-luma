@@ -15,7 +15,7 @@ use ureq::http::Uri;
 
 /// The newest manifest this runtime understands. Raise it at most once per release, with the
 /// first field that scripts rely on.
-pub const SDK: u32 = 2;
+pub const SDK: u32 = 1;
 const JSON: usize = 8;
 const IMAGES: usize = 6;
 const ACTIONS: usize = 12;
@@ -178,10 +178,6 @@ impl Connection {
             }
             return Ok(None);
         };
-        // Older versions ignore unknown fields, so make every such script say what it needs.
-        if sdk < 2 {
-            return Err(invalid("A connection needs sdk = 2"));
-        }
         if let Some(protocol) = table.raw_get::<Option<String>>("protocol")? {
             return Self::broker(&table, &protocol).map(Some);
         }

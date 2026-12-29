@@ -5,7 +5,7 @@ use serde_json::json;
 fn connection(fields: &str) -> Connection {
     let source = Source {
         code: format!(
-            "return {{sdk=2,name='A',size={{1,1}},render=function() end,requests={{}},
+            "return {{name='A',size={{1,1}},render=function() end,requests={{}},
             connection={{{fields}}}}}"
         ),
         ..Default::default()

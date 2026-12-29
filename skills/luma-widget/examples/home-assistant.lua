@@ -2,7 +2,7 @@
 -- profile, then enter the server address and token on the TV. Never put them here.
 -- Preview with home-assistant.json.
 return {
-    sdk = 2, name = "Home Assistant", sizes = {{1, 1}, {2, 1}}, refresh = 300,
+    name = "Home Assistant", sizes = {{1, 1}, {2, 1}}, refresh = 300,
     connection = {server = "lan", token = "bearer"},
     settings = {
         {key="entity", type="text", label="Entity ID", default="sensor.outdoor_temperature"}

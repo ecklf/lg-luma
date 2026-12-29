@@ -15,7 +15,7 @@ local function poster(item)
 end
 
 return {
-    sdk = 2, name = "Continue watching", size = {3, 2}, refresh = 600,
+    name = "Continue watching", size = {3, 2}, refresh = 600,
     connection = {server = "lan", token = {header = "X-Plex-Token"}},
     requests = function(ctx)
         -- Leaving out summaries and cast keeps the list within the 64 KiB limit.

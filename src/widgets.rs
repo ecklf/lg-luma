@@ -31,24 +31,15 @@ pub struct Installed {
 }
 
 impl Installed {
-    // Installed widgets contain their own Lua source. Only update the unmodified Solar
-    // templates of test builds, whose native provider no longer exists.
+    // Installed widgets contain their own Lua source. Only update unmodified Solar copies
+    // of test builds, which had a native provider or another SDK number.
     pub fn upgrade_solar(&mut self) {
-        use ring::digest::{SHA256, digest};
-        const NATIVE: [[u8; 32]; 2] = [
-            [
-                0x54, 0x7f, 0x32, 0x5b, 0xf2, 0xef, 0x22, 0x1f, 0xd5, 0xdc, 0xa7, 0x43, 0x47, 0x27,
-                0x62, 0x19, 0x5f, 0x9d, 0xc1, 0x96, 0xc9, 0xd8, 0x4b, 0xf0, 0xf8, 0x10, 0x6e, 0xda,
-                0x26, 0x6c, 0x18, 0xcb,
-            ],
-            [
-                0x98, 0xd3, 0xbf, 0x45, 0xb3, 0x82, 0x6b, 0xd5, 0x0e, 0x3c, 0x16, 0x76, 0x1a, 0xce,
-                0x62, 0x44, 0x38, 0x51, 0xd2, 0x4c, 0x1a, 0xa9, 0x6a, 0x26, 0x39, 0x7b, 0x53, 0xbc,
-                0x6e, 0x17, 0x45, 0x47,
-            ],
+        const TEST_BUILDS: [&str; 3] = [
+            "547f325bf2ef221fd5dca743472762195f9dc196c9d84bf0f8106eda266c18cb",
+            "98d3bf45b3826bd50e3c16761ace62443851d24c1aa96a26397b53bc6e174547",
+            "6b72d8c6ffce99e7b3ce56db525797e661855820ed0f64ac64b7f0de0f65edbd",
         ];
-        let current = digest(&SHA256, self.source.code.as_bytes());
-        if NATIVE.iter().any(|old| current.as_ref() == old) {
+        if TEST_BUILDS.contains(&crate::connections::digest(&self.source.code).as_str()) {
             self.become_solar();
         }
     }

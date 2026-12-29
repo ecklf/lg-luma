@@ -323,7 +323,7 @@ fn cards_ask_for_a_connection_and_drop_readings_when_it_changes() {
 }
 
 const PLANT: &str = r#"return {
-    sdk=2, name="Plant", size={1,1},
+    name="Plant", size={1,1},
     connection={
         server="https://api.example.org", token="bearer",
         login={
@@ -566,7 +566,7 @@ fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
 }
 
 const BROKER: &str = r#"return {
-    sdk=2, name="Lamp", size={1,1}, connection={server="lan", protocol="mqtt"},
+    name="Lamp", size={1,1}, connection={server="lan", protocol="mqtt"},
     live={topics={lamp="home/lamp"}},
     render=function(ctx) return ui.card{ui.text(tostring(ctx.live.lamp))} end
 }"#;

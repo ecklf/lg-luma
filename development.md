@@ -334,7 +334,7 @@ maintainer ownership and hardware verification.
 
 `widget-runtime/src/connection.rs` parses `sdk`, `connection`, `requests` and `actions`. Raise its
 `SDK` constant with a manifest field that scripts may depend on, once per release. 3.29 is the
-first release with a number and shares 2 for everything new. A request holds a path, query
+first release that checks the number and calls everything so far 1, the default. A request holds a path, query
 and body in which `"{name}"` stands for a value only the host knows. `Request::send` prepends the
 approved origin, fills in the values and checks the URL again, then `feed::Call` applies the same
 resolver, redirect, timeout, size and reflected-token rules as other feeds.

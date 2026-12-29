@@ -41,7 +41,7 @@ local function reading(value)
 end
 
 return {
-    sdk = 2, name = "Solar", sizes = {{3, 2}, {2, 2}, {4, 2}}, refresh = 300,
+    name = "Solar", sizes = {{3, 2}, {2, 2}, {4, 2}}, refresh = 300,
     connection = {
         server = "https://globalapi.solarmanpv.com", token = {authorization="bearer"},
         login = {

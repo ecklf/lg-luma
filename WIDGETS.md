@@ -382,7 +382,6 @@ there is no file to create and nothing secret in the script. Start with one of t
    entries to choose from, pick one.
 
 ```lua
-sdk = 2,
 connection = {server = "lan", token = {header = "X-Api-Key"}},
 requests = {queue = {path = "/api/v3/queue", query = {pageSize = 2}}},
 ```

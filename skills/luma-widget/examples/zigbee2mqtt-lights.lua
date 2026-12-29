@@ -7,7 +7,7 @@ local function topic(ctx, key)
     return device ~= "" and ctx.settings.base .. "/" .. device or nil
 end
 return {
-    sdk = 2, name = "Zigbee lights", size = {2, 1}, refresh = 300,
+    name = "Zigbee lights", size = {2, 1}, refresh = 300,
     connection = {server = "lan", protocol = "mqtt"},
     settings = {
         {key="first", type="text", label="Device 1", default="living_room"},

@@ -6,7 +6,7 @@ const NOW: i64 = 1_800_000_000;
 
 fn connection() -> Connection {
     let code = r#"return {
-        sdk=2, name="Plant", size={1,1}, render=function() end, requests={},
+        name="Plant", size={1,1}, render=function() end, requests={},
         connection={
             server="https://api.example.org", token={authorization="bearer"},
             accept={success=true}, expired={code={2101019}}, message="msg",

@@ -895,7 +895,7 @@ test('A widget connection keeps its server and token on the TV and drops other b
   for (const key of ['settings', 'widgets', 'configure', 'luaConnectionHint'])
     context.state.labels[key] = catalog[key].en;
   context.state.labels.luaConnection = catalog.advConnection.en;
-  const code = 'return {sdk=2, connection={server="lan", token="bearer"}}';
+  const code = 'return {connection={server="lan", token="bearer"}}';
   const manifest = { name: 'Sonarr', connection: { server: 'lan' } };
   const requests = [];
   context.call = async (_, body) => {
