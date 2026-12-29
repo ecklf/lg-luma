@@ -1,5 +1,34 @@
 # lg-luma
 
+## 3.29.0
+
+### Minor Changes
+
+- dfe00f0: Add a shortcut to LG’s network settings in Advanced Settings → Network. Remove the “Opening” message from Quick and Advanced Settings while keeping error messages visible.
+- aa39a1d: Update Lua widgets the moment something changes. A widget can keep a WebSocket or an MQTT connection open while Home is on screen, choose pictures by what arrives, and send a message when you press OK. Home Assistant lights now update live, and Zigbee2MQTT lights work without Home Assistant.
+- cc3e362: Add smooth curve charts and interactive monthly and yearly history to the Lua Widget SDK. The solarman.lua example connects a SOLARMAN Smart plant with international OpenAPI access and lets you set the price, currency and chart color.
+- 11bd1f4: Map a remote button to connect or disconnect a paired Bluetooth audio device, with sound switching to it without a confirmation prompt. Energy saving cycling now skips modes the TV refuses instead of stopping. Restarting the remote mapper no longer leaves Homebrew Channel unresponsive, which emptied Luma's lists.
+- 78a1611: Add a Set sound output remote action to switch TV audio output directly (TV speakers, optical, HDMI ARC, external speaker, or wired headphones), with webOS 4 fallback support. Allow disabling and enabling TV toast notifications through Call a Luna service.
+- 07dcba5: Configure widgets from a paired device. Tap one on the grid and choose Configure to change its settings, or to connect, sign in and disconnect a Lua widget without opening its script. Widget settings are easier to read, JSON is formatted and checked, and a removed weather widget no longer shows its settings twice.
+- f0331c9: Add `ui.button` to Lua widgets, with an icon, state, value and action, anywhere in a card. An action can use any of GET, HEAD, POST, PUT, PATCH, DELETE and QUERY. Buttons, bars and curves now share the glass look of the history chart, and an image without a size fills its place. `ui.item` is deprecated but keeps working.
+- cfbcda4: Connect Lua widgets to services that need an access token. A widget names its server and requests, you enter the token on the TV or a paired device, and Luma sends it only to that server. Home Assistant and Sonarr examples are included.
+- cfbcda4: Authenticated widget feeds can send a service's own `X-` header, such as `X-Plex-Token`, and can reach a literal private IPv4 address when both the owner's grant and the feed allow LAN.
+- 4bc75aa: Sign in to a service from a Lua widget. Widgets can ask for account details, let you choose an account, switch things on or off with your token, and load posters or older months when needed. Home Assistant lights and Plex examples are included.
+
+### Patch Changes
+
+- 1217155: Retry Weather Forecast after 10 seconds when the network isn't ready at startup, instead of showing only the saved temperature for five minutes.
+- e02e107: Add Greek (Ελληνικά) to the TV and paired device language picker, with Greek dates, clock markers, weather search and font support.
+- b84eb69: Show installed apps as soon as `listApps` returns on TV instead of waiting for external input and USB storage queries, then merge inputs and USB storage in a follow-up update.
+- bf3abdd: Translate the Analytic text rendering option into Korean.
+- 03a83a1: Add Korean (`ko`) UI translation, locale date/clock formatting, and Weather Forecast weekday labels.
+- 4f70499: Translate “Restore default action” and its confirmation in all supported languages on the TV and paired devices.
+- 003842e: Translate more remote button mapping summaries, app rules, and confirmation messages on the TV and paired devices.
+- 2658e2b: Reuse Luna connections across worker calls and paired display captures so Homebrew Channel's service no longer gains a socket with every Luma refresh.
+- 1217155: Fix the sleep timer in Quick Settings and Advanced Settings so it turns the TV off. The row now shows the minutes left, and choosing a preset again restarts the timer.
+- eb21974: Show SOLARMAN monthly production totals on the first refresh instead of waiting for daily history to fill the year. Load older daily readings when you open a month.
+- 9d9835b: Name widgets on paired devices as on the TV, by their city or symbol, instead of numbering them.
+
 ## 3.28.0
 
 ### Minor Changes
