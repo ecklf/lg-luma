@@ -286,39 +286,86 @@ pub fn warm(
 enum WindowAction {
     Defer,
     Dismiss,
+    Wait,
     Redraw,
     Ignore,
 }
 
-fn window_action(dock_id: u32, event_id: u32, event: WindowEvent) -> WindowAction {
-    // Opening a second window can itself take focus from the launcher.
-    if event_id != dock_id {
-        return WindowAction::Defer;
+struct DockWindow {
+    id: u32,
+    foreground: bool,
+    lost_at: Option<Instant>,
+}
+
+impl DockWindow {
+    fn event(&mut self, id: u32, event: WindowEvent, now: Instant) -> WindowAction {
+        // Opening a second window can itself take focus from the launcher.
+        if id != self.id {
+            return WindowAction::Defer;
+        }
+        match event {
+            WindowEvent::Close => WindowAction::Dismiss,
+            WindowEvent::Hidden | WindowEvent::Minimized | WindowEvent::FocusLost => {
+                if self.foreground {
+                    return WindowAction::Dismiss;
+                }
+                // LG Settings can still be closing as the new overlay takes focus.
+                self.lost_at.get_or_insert(now);
+                WindowAction::Wait
+            }
+            WindowEvent::FocusGained | WindowEvent::Shown | WindowEvent::Restored => {
+                self.lost_at = None;
+                WindowAction::Redraw
+            }
+            WindowEvent::Exposed => WindowAction::Redraw,
+            _ => WindowAction::Ignore,
+        }
     }
-    match event {
-        WindowEvent::Hidden
-        | WindowEvent::Minimized
-        | WindowEvent::FocusLost
-        | WindowEvent::Close => WindowAction::Dismiss,
-        WindowEvent::Exposed => WindowAction::Redraw,
-        _ => WindowAction::Ignore,
+
+    fn lost_focus(&self, now: Instant) -> bool {
+        self.lost_at
+            .is_some_and(|at| now.duration_since(at) >= Duration::from_millis(500))
     }
 }
 
 #[test]
-fn only_the_active_dock_window_losing_focus_or_visibility_dismisses_it() {
+fn overlay_survives_focus_handoff_but_dismisses_on_sustained_loss() {
+    let mut dock = DockWindow {
+        id: 2,
+        foreground: false,
+        lost_at: None,
+    };
+    let now = Instant::now();
+    let later = now + Duration::from_millis(600);
     for event in [
         WindowEvent::FocusLost,
         WindowEvent::Hidden,
         WindowEvent::Minimized,
-        WindowEvent::Close,
     ] {
-        assert_eq!(window_action(2, 1, event), WindowAction::Defer);
-        assert_eq!(window_action(2, 2, event), WindowAction::Dismiss);
+        assert_eq!(dock.event(1, event, now), WindowAction::Defer);
+        assert!(!dock.lost_focus(later));
+        assert_eq!(dock.event(2, event, now), WindowAction::Wait);
+        assert!(!dock.lost_focus(now + Duration::from_millis(250)));
+        assert_eq!(
+            dock.event(1, WindowEvent::FocusGained, now),
+            WindowAction::Defer
+        );
+        assert!(dock.lost_focus(later));
+        // Process a queued return before evaluating the timeout.
+        assert_eq!(
+            dock.event(2, WindowEvent::FocusGained, later),
+            WindowAction::Redraw
+        );
+        assert!(!dock.lost_focus(later));
     }
     assert_eq!(
-        window_action(2, 2, WindowEvent::Leave),
-        WindowAction::Ignore
+        dock.event(2, WindowEvent::Close, now),
+        WindowAction::Dismiss
+    );
+    dock.foreground = true;
+    assert_eq!(
+        dock.event(2, WindowEvent::FocusLost, now),
+        WindowAction::Dismiss
     );
 }
 
@@ -393,6 +440,11 @@ pub fn run(
     } = session;
     let lang = prefs.language;
     let foreground = backdrop.is_some();
+    let mut surface = DockWindow {
+        id: window.id(),
+        foreground,
+        lost_at: None,
+    };
     let mut draw = backdrop.unwrap_or_default();
     let base = draw.len();
     if foreground {
@@ -531,7 +583,7 @@ pub fn run(
             }
         }
         dirty |= assets.artwork.poll(|a| renderer.prepare_app_image(a));
-        if dirty {
+        if dirty && surface.lost_at.is_none() {
             frame_started = Instant::now();
             let (w, h) = window.drawable_size();
             let duration = if dock.dismissal.is_none() {
@@ -570,7 +622,7 @@ pub fn run(
         }
         // As in Luma's main loop, VSync paces the animation: waiting for events on top of
         // presenting made each frame render time + 8 ms and missed the refresh.
-        let timeout = if dirty {
+        let timeout = if dirty && surface.lost_at.is_none() {
             crate::animation_wait(vsync, frame_started.elapsed())
         } else {
             40
@@ -583,8 +635,18 @@ pub fn run(
             Some(std::ops::ControlFlow::Continue(Some(input))) => input,
             _ => {
                 let Some(event) = sdl_events::wait(pump, timeout, TV) else {
+                    // Drain queued focus returns before deciding the overlay was displaced.
+                    if surface.lost_focus(Instant::now()) {
+                        eprintln!("Luma switcher: dismiss after sustained focus loss");
+                        break;
+                    }
                     continue;
                 };
+                if matches!(event, Event::KeyDown { window_id, .. } if window_id == surface.id)
+                    && surface.lost_at.take().is_some()
+                {
+                    dirty = true;
+                }
                 DockInput::native(event, window, lifecycle)
             }
         };
@@ -607,8 +669,9 @@ pub fn run(
                     ..
                 },
             ) => {
-                match window_action(window.id(), window_id, win_event) {
+                match surface.event(window_id, win_event, Instant::now()) {
                     WindowAction::Defer => deferred.push_back((event, false)),
+                    WindowAction::Wait => eprintln!("Luma switcher: waiting after {win_event:?}"),
                     WindowAction::Dismiss => {
                         eprintln!("Luma switcher: dismiss on {win_event:?}");
                         // Only the foreground dock shares the launcher's window.

@@ -180,8 +180,9 @@ From each panel’s main list, press Back once and check that no other panel or 
     launch again after closing the dock. Reinstall the regular IPK to roll back.
 
 11. With Luma running, record its PID (`pidof luma`). Open LG Settings with the remote,
-    open the App Switcher without closing LG Settings, then press the LG Settings button
-    again. When LG Settings takes focus, check that the dock disappears, the PID stays
+    open the App Switcher without closing LG Settings and wait two seconds. Check that the
+    dock stays open and responds to navigation as LG Settings closes. Press the LG Settings
+    button again. When LG Settings keeps focus, check that the dock disappears, the PID stays
     the same and Home does not reopen. Repeat with Quick Settings and Advanced Settings,
     both over Luma and over a playing app. Check that the next shortcut opens normally.
 

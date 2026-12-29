@@ -2,4 +2,4 @@
 "lg-luma": patch
 ---
 
-Dismiss the App Switcher, Quick Settings and Advanced Settings when LG Settings takes focus from the overlay.
+Keep the App Switcher, Quick Settings and Advanced Settings open through brief focus changes while LG Settings closes. Dismiss the overlay when LG Settings keeps focus.
