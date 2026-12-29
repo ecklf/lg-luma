@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Line, Series, Source, TileState, validate_url};
+use luma_widget_runtime::{ButtonState, Line, Series, Source, buttons, validate_url};
 use serde_json::{Value, json};
 
 fn widget(code: &str) -> Source {
@@ -437,93 +437,178 @@ fn network_is_explicit_and_local_is_separate() {
     assert!(!validate_url("https://mirror.example.org", true));
 }
 
-#[test]
-fn a_picture_can_stand_beside_the_rows() {
-    let card = |body: &str| {
-        Source {
-            code: format!(
-                "return {{name='House',size={{2,1}},render=function() return ui.card{{{body}}} end}}"
-            ),
-            ..Default::default()
-        }
-        .run(&Value::Null, &Value::Null)
-        .map(|(_, rows)| rows)
-    };
-    const ITEMS: &str = "ui.item('A',{id='a'}),ui.item('B',{id='b'}),ui.item('C',{id='c'})";
-    // It takes none of the rows, and is centered without asking.
-    let rows = card(&format!("side=ui.image('plan',{{width=320}}),{ITEMS}")).unwrap();
-    assert_eq!(rows.len(), 4);
-    let Line::Side { width, items } = &rows[0] else {
-        panic!("{rows:?}");
-    };
-    assert_eq!(*width, 0.5);
-    assert!(matches!(items.as_slice(), [Line::Row(row)] if row.center));
-    let rows = card("side={width=0.7,ui.text('Night'),ui.image('plan')},ui.text('On')").unwrap();
-    assert!(matches!(&rows[0], Line::Side { width, items } if *width == 0.7 && items.len() == 2));
-    let json = serde_json::to_value(&rows[0]).unwrap();
-    assert!(json["side"]["items"][1]["row"].is_object());
-    for wrong in [
-        // Nothing to stand beside.
-        "side=ui.image('plan')".to_owned(),
-        "side={},ui.text('x')".to_owned(),
-        "side={width=0.1,ui.image('plan')},ui.text('x')".to_owned(),
-        "side={width=1,ui.image('plan')},ui.text('x')".to_owned(),
-        // Buttons stay where the remote can reach them in order.
-        "side=ui.item('A',{id='a'}),ui.text('x')".to_owned(),
-        format!("side=ui.image('plan'),{ITEMS},ui.text('fourth')"),
-    ] {
-        assert!(card(&wrong).is_err(), "{wrong}");
+/// A card of this size with these lines.
+fn card(size: &str, fields: &str, body: &str) -> Result<luma_widget_runtime::Frame, String> {
+    Source {
+        code: format!(
+            "return {{name='House',size={size},{fields}render=function() return ui.card{{{body}}} end}}"
+        ),
+        ..Default::default()
     }
+    .render_frame(&Value::Null, &Value::Null, &Value::Null)
 }
 
 #[test]
-fn tiles_stand_beside_a_picture_and_know_their_state() {
-    let card = |size: &str, body: &str| {
-        Source {
-            code: format!(
-                "return {{name='House',size={size},render=function() return ui.card{{{body}}} end}}"
-            ),
-            ..Default::default()
-        }
-        .run(&Value::Null, &Value::Null)
-        .map(|(_, rows)| rows)
-    };
-    const SIDE: &str = "side=ui.image('plan')";
-    const ON: &str = "ui.tile('Living',{id='living',state='on',action='toggle'})";
-    const UNKNOWN: &str = "ui.tile('Kitchen',{id='kitchen',state='unknown'})";
-    let rows = card("{2,2}", &format!("{SIDE},{ON},{UNKNOWN}")).unwrap();
-    let states: Vec<_> = rows[1..]
-        .iter()
-        .map(|line| match line {
-            Line::Item(item) => item.tile.unwrap(),
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(states, [TileState::On, TileState::Unknown]);
+fn buttons_can_stand_anywhere_except_on_top_of_each_other() {
+    let rows = card(
+        "{2,2}",
+        "",
+        "ui.text('Living room'),
+        ui.grid{widths={3,1},ui.image('plan'),ui.column{gap=4,
+            ui.button{label='Ceiling',icon='lightbulb',state='on',value='80%',action='ceiling'},
+            ui.button{label='Fan',state='off',color='#abc',detail='In the bedroom'}}},
+        ui.button{label='Window',state='unknown',action='window'}",
+    )
+    .unwrap()
+    .rows;
+    let all = buttons(&rows);
+    let labels: Vec<_> = all.iter().map(|b| (b.label.as_str(), b.state)).collect();
     assert_eq!(
-        serde_json::to_value(&rows[1]).unwrap()["item"]["tile"],
-        "on"
+        labels,
+        [
+            ("Ceiling", Some(ButtonState::On)),
+            ("Fan", Some(ButtonState::Off)),
+            ("Window", Some(ButtonState::Unknown)),
+        ]
     );
-    // Items say nothing about tiles, so older previews read them as before.
-    let plain = card("{1,1}", "ui.item('A',{id='a'})").unwrap();
-    let json = serde_json::to_value(&plain[0]).unwrap();
-    assert!(json["item"].get("tile").is_none());
-    assert!(card("{2,1}", &format!("{SIDE},{ON}")).is_ok());
-    for (size, body) in [
-        ("{2,2}", format!("{ON},{UNKNOWN}")),
-        ("{2,1}", format!("{SIDE},{ON},{UNKNOWN}")),
-        ("{2,2}", format!("{SIDE},{ON},ui.item('A',{{id='a'}})")),
-        (
-            "{2,2}",
-            format!("{SIDE},{ON},{}", ON.replace("Living", "Other")),
-        ),
-        (
-            "{2,2}",
-            format!("{SIDE},{}", ON.replace("'on'", "'unknown'")),
-        ),
-        ("{2,2}", format!("{SIDE},{}", ON.replace("'on'", "'dim'"))),
-        ("{2,2}", format!("{SIDE},ui.tile('A',{{id='a'}})")),
+    // The label identifies a button, so a script rarely needs an id.
+    assert_eq!(all[0].id, "Ceiling");
+    assert_eq!(all[0].action.as_deref(), Some("ceiling"));
+    assert_eq!(all[1].color.as_deref(), Some("#aabbcc"));
+    // Nobody can know what pressing it would do.
+    assert_eq!(all[2].action, None);
+    let Line::Layout {
+        columns,
+        widths,
+        gap,
+        items,
+        ..
+    } = &rows[1]
+    else {
+        panic!("{rows:?}");
+    };
+    assert_eq!((*columns, widths.as_slice()), (2, [3., 1.].as_slice()));
+    assert_eq!(*gap, luma_widget_runtime::BUTTON_GAP);
+    assert_eq!(items[0], Line::Image("plan".into()));
+    assert!(matches!(&items[1], Line::Layout { gap: 4., .. }));
+    let many = |count: usize| {
+        let cell = |n| format!("ui.button{{label='{n}'}}");
+        let rows = (0..count).map(cell).collect::<Vec<_>>();
+        let grids: Vec<_> = rows
+            .chunks(7)
+            .map(|cells| format!("ui.grid{{{}}}", cells.join(",")))
+            .collect();
+        card("{2,2}", "", &grids.join(",")).is_ok()
+    };
+    assert!(many(12) && !many(13));
+    for wrong in [
+        "ui.button{}",
+        "ui.button('A')",
+        "ui.button{label=''}",
+        "ui.button{label='a\\nb'}",
+        "ui.button{label='A',icon='missing'}",
+        "ui.button{label='A',state='dim'}",
+        "ui.button{label='A',color='amber'}",
+        "ui.button{label='A',size=20}",
+        "ui.button{label='A',action='bad name'}",
+        "ui.button{label='A',action=1}",
+        // Only a connection can send something.
+        "ui.button{label='A',action={path='/on'}}",
+        "ui.button{label='A'},ui.button{label='A'}",
+        "ui.button{label='A',id='x'},ui.grid{ui.button{label='B',id='x'}}",
+        "ui.stack{ui.button{label='A'},ui.text('x')}",
+        "ui.stack{ui.column{ui.button{label='A'}}}",
+        "ui.button{label='A'},ui.row{top=5,ui.text('x')}",
+        "ui.button{label='A'},ui.row{center=true,ui.text('x')}",
+        "ui.grid{widths={1,2},columns=3,ui.text('a'),ui.text('b'),ui.text('c')}",
+        "ui.grid{widths={},ui.text('a')}",
+        "ui.grid{widths={0,1},ui.text('a'),ui.text('b')}",
+        "ui.grid{widths={1,x=2},ui.text('a')}",
     ] {
-        assert!(card(size, &body).is_err(), "{size} {body}");
+        assert!(card("{2,2}", "", wrong).is_err(), "{wrong}");
     }
+    assert!(
+        card(
+            "{2,2}",
+            "",
+            "ui.button{label='A'},ui.button{label='A',id='b'}"
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn widgets_from_before_buttons_keep_working() {
+    let rows = |body: &str| card("{2,1}", "", body).unwrap().rows;
+    assert_eq!(
+        rows(
+            "ui.text('Lights'), ui.item('Lamp · on', {id='lamp', action='lamp_off'}),
+            ui.item(42, {id='info', detail='About it', unknown=true})"
+        ),
+        rows(
+            "ui.text('Lights'), ui.button {label='Lamp · on', id='lamp', action='lamp_off'},
+            ui.button {label='42', id='info', detail='About it'}"
+        )
+    );
+}
+
+#[test]
+fn a_button_carries_what_it_sends() {
+    const LAN: &str = "connection={server='lan',token='bearer'},requests={},";
+    const MQTT: &str = "connection={server='lan',protocol='mqtt'},live={topics={a='a'}},";
+    let send = |connection: &str, action: &str| {
+        let button = format!("ui.button{{label='A',action={action}}}");
+        card("{1,1}", connection, &button).map(|frame| {
+            let key = buttons(&frame.rows)[0].action.clone().unwrap();
+            assert_eq!(frame.actions.keys().collect::<Vec<_>>(), [&key]);
+            key
+        })
+    };
+    let press = |action: &str| send(LAN, action);
+    let on = press("{path='/lamp',body={on=true}}").unwrap();
+    assert_eq!(on, press("{path='/lamp',body={on=true}}").unwrap());
+    // A press belongs to what the button did when it was drawn, so the request is part of it.
+    assert_ne!(on, press("{path='/lamp',body={on=false}}").unwrap());
+    // The name of a binding in the paired editor can never look like this.
+    assert!(on.starts_with(':'));
+    assert!(press("{message={type='toggle'}}").is_ok());
+    let method = |name: &str, body: &str| press(&format!("{{method='{name}',path='/lamp'{body}}}"));
+    let mut keys = std::collections::BTreeSet::new();
+    for name in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] {
+        assert!(keys.insert(method(name, "").unwrap()), "{name}");
+    }
+    for name in ["POST", "PUT", "PATCH", "DELETE", "QUERY"] {
+        assert!(
+            keys.insert(method(name, ",body={on=true}").unwrap()),
+            "{name}"
+        );
+    }
+    for (name, body) in [
+        ("GET", ",body={on=true}"),
+        ("HEAD", ",body={on=true}"),
+        ("QUERY", ""),
+        ("put", ""),
+        ("OPTIONS", ""),
+    ] {
+        assert!(method(name, body).is_err(), "{name}");
+    }
+    for wrong in [
+        "{}",
+        "{path='https://evil.example/'}",
+        "{path='/a',refresh=60}",
+        "{path='/a',body={secret='{password}'}}",
+        "{topic='a/set',message='ON'}",
+        // Only what follows the connection may carry the token.
+        "{message={t='{token}'}}",
+    ] {
+        assert!(press(wrong).is_err(), "{wrong}");
+    }
+    assert!(send(MQTT, "{topic='a/set',message='ON'}").is_ok());
+    for wrong in ["{path='/a'}", "{topic='a/#',message='ON'}"] {
+        assert!(send(MQTT, wrong).is_err(), "{wrong}");
+    }
+    // A name stays what it is: the owner decides what it does.
+    let named = card("{1,1}", LAN, "ui.button{label='A',action='open'}").unwrap();
+    assert!(named.actions.is_empty());
+    assert_eq!(buttons(&named.rows)[0].action.as_deref(), Some("open"));
 }

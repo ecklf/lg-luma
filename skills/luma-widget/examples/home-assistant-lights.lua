@@ -1,5 +1,5 @@
 -- Up to three Home Assistant lights or switches that change on screen as they change at home.
--- OK on a row toggles it. Enter the server address and a long-lived access token on the TV,
+-- OK on a button toggles it. Enter the server address and a long-lived access token on the TV,
 -- never here. Preview with home-assistant-lights.json.
 local keys = {"first", "second", "third"}
 return {
@@ -37,18 +37,8 @@ return {
         for _, id in ipairs(message.event.r or {}) do lights[id] = nil end
         return lights
     end,
-    actions = function(ctx)
-        local result = {}
-        for _, key in ipairs(keys) do
-            local entity = ctx.settings[key]
-            if entity ~= "" then
-                result[key] = {path = "/api/services/homeassistant/toggle", body = {entity_id = entity}}
-            end
-        end
-        return result
-    end,
     render = function(ctx)
-        local rows = {}
+        local buttons = {}
         for _, key in ipairs(keys) do
             local entity = ctx.settings[key]
             if entity ~= "" then
@@ -56,12 +46,16 @@ return {
                 local name = light.name
                 if type(name) ~= "string" or name == "" or #name > 80 then name = entity end
                 local known = light.state == "on" or light.state == "off"
-                table.insert(rows, ui.item(name .. " · " .. (known and light.state or "?"), {
-                    id = key, action = known and key or nil
-                }))
+                table.insert(buttons, ui.button {
+                    id = key, label = name, icon = "lightbulb",
+                    state = known and light.state or "unknown",
+                    action = {
+                        path = "/api/services/homeassistant/toggle", body = {entity_id = entity}
+                    }
+                })
             end
         end
-        if #rows == 0 then rows = {ui.text("Lights"), ui.text("No entities")} end
-        return ui.card(rows)
+        if #buttons == 0 then return ui.card {ui.text("Lights"), ui.text("No entities")} end
+        return ui.card {ui.grid(buttons)}
     end
 }

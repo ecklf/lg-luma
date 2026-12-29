@@ -267,7 +267,7 @@ The card hides power after a failed refresh, an alarm, an offline report or a re
 older than 15 minutes. Missing energy totals show a dash, not zero. The TV and inverter
 should share a time zone so yesterday's production isn't shown as today's.
 
-## Lists, details and actions
+## Buttons, details and actions
 
 Try **lights.lua** in the paired editor. [The sample](skills/luma-widget/examples/lights.json)
 shows two lights. For live use, supply your bridge's status URL, turn on LAN
@@ -284,22 +284,24 @@ for a local address, then map names in **actions · JSON**. For example:
 Replace these examples with your own destinations. Add `kitchen_on` and
 `kitchen_off` for the second light. The [script](skills/luma-widget/examples/lights.lua)
 chooses a name from the known state. It expects a recent `updatedAtMs` Unix
-timestamp from the live bridge and leaves unknown or old observations read-only.
+timestamp from the live bridge and shows unknown or old observations as unavailable.
 
 ```lua
 return ui.card {
-    ui.item("Living room · on", {id="living_room", action="living_room_off"}),
-    ui.item("Film night", {id="movie", detail="Open the player", action="open"})
+    ui.button {label="Living room", icon="lightbulb", state="on", action="living_room_off"},
+    ui.button {label="Film night", icon="play", detail="Open the player", action="open"}
 }
 ```
 
-Use stable, unique IDs and optional `action` and `detail` fields. These are
-top-level lines, not buttons inside a grid or positioned row. Up/Down moves
-between entries. OK or a click opens a detail when present; confirm there to
-run its action, or press Back to return. If several entries have details,
-use Up/Down or the on-screen arrows to browse them. Back returns to the
-entry you are viewing. Without a detail, OK or a click
-runs the bound action directly. Hover, rendering and Preview never fire actions.
+A button says what it is, and Luma draws it like its own controls. Put buttons below each
+other, or inside `ui.grid` and `ui.column` next to text, charts and pictures. The remote
+moves between them. OK or a click runs the action. With a `detail`, it opens that first,
+and a second press there runs the action. If several buttons have details, use Up/Down or
+the on-screen arrows to browse them. Back returns to the button you are viewing. Hover,
+rendering and Preview never fire actions. See [all options](skills/luma-widget/references/layout.md#buttons).
+
+`ui.item` is deprecated since Luma 3.29. Widgets that use it keep working, but new ones should use
+`ui.button`. See [how to update them](skills/luma-widget/references/layout.md#uiitem-is-deprecated).
 
 Try **media.lua** with its [sample queue](skills/luma-widget/examples/media.json)
 to browse descriptions at 2×1 or 2×2. For live use, provide a JSON feed
@@ -308,8 +310,8 @@ an app. [The example](skills/luma-widget/examples/media.lua) opens the player,
 not a particular title. It doesn't implement a service-specific sign-in or deep link.
 
 An installation can bind up to 12 names. Only visible installed apps or fixed
-GET/empty POST endpoints are supported. Endpoint addresses follow the feed
-rules. A successful request forces a fresh reading; failure keeps the last
+endpoints are supported, with GET, HEAD, POST, PUT, PATCH or DELETE and no body.
+Endpoint addresses follow the feed rules. A successful request forces a fresh reading; failure keeps the last
 card visible with an error. Missing bindings, stale readings and requests in
 progress disable activation. No command response, URL or credential goes to
 Lua. Review bindings before saving; **Export .lua** omits them.
@@ -505,7 +507,10 @@ Return `ui.card { ... }` with one to three lines per grid row:
 - `ui.row {ui.icon("heart"), ui.text("Favorites", {size=22, weight=600})}`
 - `ui.row {equal=true, ui.band {upper=0.5, point=0.7}, ui.band {lower=0.3, point=0.4}}`
   for up to 12 aligned columns, as in [Weather Forecast](#weather-forecast)
-- `ui.grid {columns=2, ui.text("Left"), ui.badge("LIVE")}` for equal-width cells
+- `ui.button {label="Kitchen", icon="lightbulb", state="on", action="kitchen_off"}` for a
+  [button](#buttons-details-and-actions)
+- `ui.grid {columns=2, ui.text("Left"), ui.badge("LIVE")}` for equal-width cells, or
+  `ui.grid {widths={3,1}, ui.image("plan"), ui.column {...}}` for different ones
 - `ui.stack {ui.image("poster"), ui.badge("NEW")}` to layer content in order
 - `ui.divider({color="#FFFFFF40"})` and `ui.lineChart({0, 0.4, 1})`
 - `ui.curveChart({0, 0.8, 0.4, 1}, {color="#60A5FA"})` for a smooth, shaded

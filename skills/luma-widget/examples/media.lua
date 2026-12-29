@@ -5,16 +5,16 @@ return {
     render = function(ctx)
         local queue = ctx.data.queue
         assert(type(queue) == "table")
-        local rows = {ui.text("Watch next")}
-        local limit = ctx.size.height * 3 - 1
-        for i = 1, math.min(limit, #queue) do
+        local tall = ctx.size.height == 2
+        local rows = {tall and ui.text("Watch next") or nil}
+        for i = 1, math.min(tall and 4 or 2, #queue) do
             local entry = queue[i]
             assert(type(entry.title) == "string" and type(entry.summary) == "string")
-            table.insert(rows, ui.item(entry.title, {
-                id=entry.id, detail=entry.summary, action="player"
-            }))
+            table.insert(rows, ui.button {
+                id = entry.id, label = entry.title, detail = entry.summary, action = "player"
+            })
         end
-        if #queue == 0 then table.insert(rows, ui.text("Queue empty")) end
+        if #queue == 0 then rows = {ui.text("Watch next"), ui.text("Queue empty")} end
         return ui.card(rows)
     end
 }

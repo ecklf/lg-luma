@@ -81,25 +81,28 @@ return {
 ```
 
 - `sdk`: the newest SDK version the script needs. Leave it out for version 1, which is all
-  there is so far. Luma rejects a script that needs a newer one. Connections, `side` and
-  `ui.tile` need Luma 3.29 or later, and 3.28 cannot say so.
+  there is so far. Luma rejects a script that needs a newer one. Connections, `ui.button` and
+  `widths` need Luma 3.29 or later, and 3.28 cannot say so.
 - `connection.server`: `"lan"` for a private IPv4 address typed on the TV, or a fixed
   `"https://api.example.org"` without a path.
 - `connection.token`: `"bearer"`, `{header = "X-Api-Key"}` for one `X-` header, or
   `{authorization = "Token"}` for another word before the token in `Authorization`.
 - `requests`: a table, or a function returning one. Declare up to 8 JSON and 6 image
-  requests, each with a `path` and optional `method` (`"GET"` or `"POST"`), `query`, `body`
-  (a table, POST only), `refresh` (60–2592000) and `image = true`. Put query values in
+  requests, each with a `path` and optional `method` (`"GET"`, `"POST"` or `"QUERY"`), `query`, `body`
+  (a table, not with GET), `refresh` (60–2592000) and `image = true`. Put query values in
   `query`, which encodes them. Only request data here: these run without the viewer.
 - The function can read `ctx.settings`, `ctx.time`, `ctx.size`, `ctx.state`, `ctx.history`,
   `ctx.live` and the replies so far in `ctx.feeds`. New replies call it again, up to three times per
   refresh, so a list can name the posters to fetch. See [plex.lua](../examples/plex.lua).
 - Luma keeps a reply until its `refresh` is over, even while the script asks for something
   else, and forgets it when Luma restarts.
-- `actions`: a table or function like `requests`, without `refresh` or `image`, and POST by
-  default. Up to 12, sent only when the viewer presses OK on a `ui.item` with that `action`.
-  See [home-assistant-lights.lua](../examples/home-assistant-lights.lua). An action the owner
-  binds in the editor under the same name wins, and never gets the token.
+- A [button](layout.md#buttons) carries what it sends: `action = {path = "/toggle", body = {id = 1}}`
+  takes the fields of a request without `refresh` or `image`. `method` is `"POST"` by default
+  and can also be `"GET"`, `"HEAD"`, `"PUT"`, `"PATCH"`, `"DELETE"` or `"QUERY"`. Luma sends it
+  only when the viewer presses OK, which is why requests that load data cannot use all of them.
+  GET and HEAD have no `body`, and QUERY needs one. See
+  [home-assistant-lights.lua](../examples/home-assistant-lights.lua). An action that is only a
+  name is a binding of the owner, which never gets the token.
 - Read JSON from `ctx.feeds[name]` and show images with `ui.image(name)`. Freshness is in
   `ctx.status`. Always handle a missing reply.
 - `ctx.history`: `{year, month, yearly}` while the viewer browses an older month or the yearly
@@ -142,11 +145,13 @@ live = {
     topics = {lamp = "zigbee2mqtt/lamp"},
     send = {{topic = "zigbee2mqtt/lamp/get", message = {state = ""}}}
 },
-actions = {toggle = {topic = "zigbee2mqtt/lamp/set", message = {state = "TOGGLE"}}},
 render = function(ctx)
-    local lamp = ctx.live.lamp
-    return ui.card {ui.item("Lamp · " .. (type(lamp) == "table" and lamp.state or "?"),
-        {id = "lamp", action = "toggle"})}
+    local lamp = type(ctx.live.lamp) == "table" and ctx.live.lamp.state
+    return ui.card {ui.button {
+        label = "Lamp", icon = "lightbulb",
+        state = lamp == "ON" and "on" or lamp == "OFF" and "off" or "unknown",
+        action = {topic = "zigbee2mqtt/lamp/set", message = {state = "TOGGLE"}}
+    }}
 end
 ```
 
@@ -203,7 +208,7 @@ connection = {
 - `token`, `expires` (seconds from now) and `keep` name fields in the login reply. Use dots
   for nested fields. Without `expires`, a session lasts until the server refuses it.
 - `accounts` lists up to 50 choices after signing in. One choice is taken without asking.
-- `requests` and `actions` can use `"{account}"` and the names in `keep`. A field whose value
+- Requests and the actions of buttons can use `"{account}"` and the names in `keep`. A field whose value
   is missing is left out.
 - `accept` lists reply fields every successful reply must have. `expired` lists values that
   mean the session is over. `message` names the field that explains a refusal, which Luma

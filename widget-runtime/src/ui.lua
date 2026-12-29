@@ -2,9 +2,8 @@ local function row(items) return {"row", items} end
 local function normalize(line)
     local kind = line[1]
     if type(kind) == "table" then return {"column", line} end
-    if (line[3] and kind ~= "sparkline" and kind ~= "curve" and kind ~= "progress" and kind ~= "bars" and kind ~= "item" and kind ~= "tile")
-        or kind == "icon" or kind == "weather" or kind == "spacer"
-        or kind == "badge" or kind == "image" then return row {line} end
+    if (line[3] and kind ~= "sparkline" and kind ~= "curve" and kind ~= "progress" and kind ~= "bars")
+        or kind == "icon" or kind == "weather" or kind == "spacer" or kind == "badge" then return row {line} end
     return line
 end
 local function column(rows, grid)
@@ -17,27 +16,25 @@ local function column(rows, grid)
     end
     return result
 end
--- Lines beside the others, such as a large picture. They are centered unless they say where
--- they go.
-local function side(options)
-    if type(options[1]) == "string" then options = {options} end
-    local lines = column(options)
-    for _, line in ipairs(lines) do
-        local place = line[1] == "row" and line[2]
-        if place and place.center == nil and place.top == nil then place.center = true end
-    end
-    return {"side", lines, width=options.width}
-end
-local function card(rows)
-    local result = column(rows)
-    if rows.side then table.insert(result, 1, side(rows.side)) end
-    return result
-end
 return {
-    card = card, column = column, row = row,
-    item = function(label, options) return {"item", tostring(label), options} end,
-    tile = function(label, options) return {"tile", tostring(label), options} end,
-    grid = function(items) return {"grid", column(items, true), columns=items.columns, gap=items.gap} end,
+    -- A card inside a layout is a column, so both take the same options.
+    card = column, row = row,
+    column = function(rows)
+        local result = column(rows)
+        if rows.gap then return {"column", result, gap=rows.gap} end
+        return result
+    end,
+    button = function(options) return {"button", options} end,
+    -- Deprecated: what buttons were called up to 3.28. Installed widgets still use it.
+    item = function(label, options)
+        options = options or {}
+        return {"button", {
+            label = tostring(label), id = options.id, detail = options.detail, action = options.action
+        }}
+    end,
+    grid = function(items)
+        return {"grid", column(items, true), columns=items.columns, widths=items.widths, gap=items.gap}
+    end,
     stack = function(items) return {"stack", column(items)} end,
     divider = function(options) return {"divider", options or {}} end,
     badge = function(value, options) return {"badge", tostring(value), options} end,

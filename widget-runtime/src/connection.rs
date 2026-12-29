@@ -10,7 +10,13 @@ use super::{
 use mlua::{Result, Table, Value as LuaValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, fmt::Write, net::SocketAddrV4, ops::RangeInclusive};
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    hash::{DefaultHasher, Hash, Hasher},
+    net::SocketAddrV4,
+    ops::RangeInclusive,
+};
 use ureq::http::Uri;
 
 /// The newest manifest this runtime understands. Raise it at most once per release, with the
@@ -18,7 +24,6 @@ use ureq::http::Uri;
 pub const SDK: u32 = 1;
 const JSON: usize = 8;
 const IMAGES: usize = 6;
-const ACTIONS: usize = 12;
 const QUERY: usize = 16;
 const BODY: usize = 8 * 1024;
 const REFRESH: RangeInclusive<u32> = 60..=30 * 86400;
@@ -171,7 +176,7 @@ impl Connection {
             )));
         }
         let Some(table) = widget.raw_get::<Option<Table>>("connection")? else {
-            for key in ["requests", "actions", "live", "update"] {
+            for key in ["requests", "live", "update"] {
                 if !widget.raw_get::<LuaValue>(key)?.is_nil() {
                     return Err(invalid(&format!("{key} need a connection")));
                 }
@@ -371,6 +376,17 @@ pub struct Request {
     pub image: bool,
 }
 
+/// Where a script declares a request, which decides what it may do.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Purpose {
+    /// Sent without anyone asking, so it must not change or delete anything.
+    Load,
+    /// Like `Load`, with what the owner typed.
+    Login,
+    /// Sent when the viewer presses OK.
+    Press,
+}
+
 /// A whole string `"{name}"`, or `"{name:sha256}"` for its lowercase hex SHA-256.
 fn placeholder(value: &Value) -> Option<(&str, bool)> {
     let inner = value.as_str()?.strip_prefix('{')?.strip_suffix('}')?;
@@ -423,18 +439,20 @@ fn encode(text: &str, url: &mut String) {
 
 impl Request {
     /// `known` lists the placeholders this request may use. Only a login may hash one.
-    pub(super) fn parse(
-        table: &Table,
-        method: Method,
-        known: &[&str],
-        login: bool,
-    ) -> Result<Self> {
-        let method = match table.raw_get::<Option<String>>("method")?.as_deref() {
-            None => method,
-            Some("GET") => Method::Get,
-            Some("POST") => Method::Post,
-            _ => return Err(invalid("method must be GET or POST")),
+    pub(super) fn parse(table: &Table, purpose: Purpose, known: &[&str]) -> Result<Self> {
+        let method = match table.raw_get::<Option<String>>("method")? {
+            Some(name) => Method::parse(&name)
+                .ok_or_else(|| invalid("method is GET, HEAD, POST, PUT, PATCH, DELETE or QUERY"))?,
+            None if purpose == Purpose::Load => Method::Get,
+            None => Method::Post,
         };
+        if purpose != Purpose::Press
+            && !matches!(method, Method::Get | Method::Post | Method::Query)
+        {
+            return Err(invalid(
+                "Loading data takes GET, POST or QUERY. The other methods need a button",
+            ));
+        }
         let path = table.raw_get::<String>("path")?;
         if !path.starts_with('/') || path.contains('?') {
             return Err(invalid(
@@ -455,8 +473,11 @@ impl Request {
             .raw_get::<Option<Table>>("body")?
             .map(|body| json(LuaValue::Table(body), 6, &mut 256))
             .transpose()?;
-        if body.is_some() && method == Method::Get {
-            return Err(invalid("Only a POST request has a body"));
+        if body.is_some() && matches!(method, Method::Get | Method::Head) {
+            return Err(invalid("GET and HEAD have no body. Use query"));
+        }
+        if body.is_none() && method == Method::Query {
+            return Err(invalid("QUERY needs a body"));
         }
         if body.as_ref().is_some_and(|b| b.to_string().len() > BODY) {
             return Err(invalid("A request body allows at most 8 KiB"));
@@ -464,7 +485,7 @@ impl Request {
         if !query
             .values()
             .chain(body.as_ref())
-            .all(|v| names(v, known, login))
+            .all(|v| names(v, known, purpose == Purpose::Login))
         {
             return Err(invalid(&format!(
                 "Unknown placeholder. This request knows {}",
@@ -546,7 +567,7 @@ impl Request {
     }
 }
 
-/// What a row may trigger once the viewer presses OK on it.
+/// What a button sends once the viewer presses OK on it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Request(Request),
@@ -554,12 +575,31 @@ pub enum Command {
     Message(Message),
 }
 
-/// What a connected script wants now: named requests, a live connection, and actions its
-/// rows may trigger.
+impl Command {
+    pub(super) fn parse(connection: &Connection, entry: &Table) -> Result<Self> {
+        let known = connection.known();
+        let mqtt = connection.mqtt();
+        if mqtt || !entry.raw_get::<LuaValue>("message")?.is_nil() {
+            only(entry, &["topic", "message"])?;
+            Message::parse(entry, mqtt, &known).map(Self::Message)
+        } else {
+            only(entry, &["path", "method", "query", "body"])?;
+            Request::parse(entry, Purpose::Press, &known).map(Self::Request)
+        }
+    }
+
+    /// Tells two commands apart without showing what they send.
+    pub(super) fn key(&self) -> String {
+        let mut hash = DefaultHasher::new();
+        format!("{self:?}").hash(&mut hash);
+        format!(":{:016x}", hash.finish())
+    }
+}
+
+/// What a connected script wants now: named requests and a live connection.
 #[derive(Default)]
 pub struct Plan {
     pub requests: BTreeMap<String, Request>,
-    pub actions: BTreeMap<String, Command>,
     pub live: Option<Live>,
     /// `ctx.live` with the new messages applied.
     pub state: Value,
@@ -581,7 +621,6 @@ impl Plan {
     pub(super) fn parse(
         connection: &Connection,
         requests: Option<Table>,
-        actions: Option<Table>,
         live: Option<Table>,
     ) -> Result<Self> {
         let known = connection.known();
@@ -598,7 +637,7 @@ impl Plan {
                     &entry,
                     &["path", "method", "query", "body", "refresh", "image"],
                 )?;
-                let mut request = Request::parse(&entry, Method::Get, &known, false)?;
+                let mut request = Request::parse(&entry, Purpose::Load, &known)?;
                 request.refresh = entry.raw_get("refresh")?;
                 request.image = entry.raw_get::<Option<bool>>("image")?.unwrap_or(false);
                 if !request.refresh.is_none_or(|s| REFRESH.contains(&s)) {
@@ -608,23 +647,6 @@ impl Plan {
                 plan.requests.insert(name, request);
                 if images > IMAGES || plan.requests.len() - images > JSON {
                     return Err(invalid("Declare at most 8 JSON and 6 image requests"));
-                }
-                Ok(())
-            })?;
-        }
-        if let Some(table) = actions {
-            table.for_each::<String, Table>(|name, entry| {
-                named(&name)?;
-                let action = if mqtt || !entry.raw_get::<LuaValue>("message")?.is_nil() {
-                    only(&entry, &["topic", "message"])?;
-                    Command::Message(Message::parse(&entry, mqtt, &known)?)
-                } else {
-                    only(&entry, &["path", "method", "query", "body"])?;
-                    Command::Request(Request::parse(&entry, Method::Post, &known, false)?)
-                };
-                plan.actions.insert(name, action);
-                if plan.actions.len() > ACTIONS {
-                    return Err(invalid("Declare at most 12 actions"));
                 }
                 Ok(())
             })?;
@@ -669,7 +691,8 @@ impl Access<'_> {
     /// Only for a row the viewer activated. A reply is checked but never reaches Lua.
     pub fn act(&self, request: &Request) -> bool {
         self.send(request, feed::Kind::Any).is_ok_and(|bytes| {
-            self.connection.accept.is_empty() && self.connection.expired.is_empty()
+            request.method == Method::Head
+                || self.connection.accept.is_empty() && self.connection.expired.is_empty()
                 || serde_json::from_slice(&bytes)
                     .is_ok_and(|reply| self.connection.check(&reply).is_ok())
         })

@@ -1,6 +1,7 @@
 use super::*;
-use luma_widget_runtime::{Line, Row as LayoutRow, Series, Span};
+use luma_widget_runtime::{BUTTON_GAP, Line, Row as LayoutRow, Series, Span, buttons};
 
+mod button;
 mod history;
 
 fn widget_color(name: &str, opacity: f32) -> [f32; 4] {
@@ -74,40 +75,44 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
                                 .into(),
                         ),
                     ],
-                    None,
-                    None,
+                    Context::default(),
                 );
             } else {
-                let interactive = rows.iter().any(|line| matches!(line, Line::Item(_)));
                 let chart = matches!(rows, [Line::History(_)]);
-                if chart {
-                    out.shadow(cell, 31., 20., 6., 0.2);
-                }
+                let glass = chart || on_glass(rows);
                 // History replaces its current reading with the error status so the
                 // chart controls never move when the feed becomes unavailable.
                 let has_status =
                     !chart && card.is_some_and(|c| c.failed || c.action_failed || c.pending);
-                // Reserve status space even when idle. A request or error must
-                // never move the row under a pointer between down and up.
-                let content = Rect {
-                    h: cell.h - if interactive || has_status { 20. } else { 0. },
-                    ..cell
+                let content = if chart {
+                    out.shadow(cell, 31., 20., 6., 0.2);
+                    cell
+                } else if glass {
+                    out.shadow(cell, 31., 20., 6., 0.2);
+                    panel(out, cell);
+                    inside(cell, rows)
+                } else {
+                    Rect {
+                        h: cell.h - if has_status { 20. } else { 0. },
+                        ..cell
+                    }
                 };
                 out.draw.push(Draw::Clip(Some(content)));
-                paint_lines(
-                    out,
-                    assets,
-                    content,
-                    rows,
-                    card.map(|c| &c.images),
-                    (interactive || chart).then_some((state, i)),
-                );
-                if has_status {
+                let context = Context {
+                    images: card.map(|c| &c.images),
+                    host: glass.then_some((state, i)),
+                    glass: glass && !chart,
+                };
+                paint_lines(out, assets, content, rows, context);
+                if has_status && !glass {
                     let footer = Rect::new(cell.x, cell.y + cell.h - 19., cell.w, 19.);
                     out.draw.push(Draw::Clip(Some(footer)));
                     status(out, state, assets, i, footer);
                 }
                 out.draw.push(Draw::Clip(None));
+                if has_status && glass {
+                    notice(out, state, assets, i, cell);
+                }
             }
             continue;
         }
@@ -117,7 +122,7 @@ pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now:
         if forecast {
             out.draw.push(Draw::Clip(Some(cell)));
         }
-        paint_lines(out, assets, cell, &rows, None, None);
+        paint_lines(out, assets, cell, &rows, Context::default());
         if forecast {
             // Nested daily rows restore the card clip. Don't clip later Home content.
             out.draw.push(Draw::Clip(None));
@@ -183,8 +188,7 @@ pub(super) fn preview(
         assets,
         Rect::new(0., 0., 1000., 280.),
         &rows,
-        None,
-        None,
+        Context::default(),
     );
     for item in &mut out.draw[first..] {
         let r = match item {
@@ -204,102 +208,172 @@ pub(super) fn preview(
     }
 }
 
-fn paint_tile(
-    out: &mut Scene,
-    assets: &Assets,
-    rect: Rect,
-    item: &luma_widget_runtime::Item,
-    tile: luma_widget_runtime::TileState,
-    ready: bool,
-) {
-    use luma_widget_runtime::TileState;
-    let (icon, background, ink) = match tile {
-        TileState::On => ("weather-sun", c(0xffd58a, 1.), 0x3d2810),
-        TileState::Off => ("weather-moon", c(0x16202c, 0.9), 0xe1ecfa),
-        TileState::Unknown => ("circle-minus", c(0x151515, 0.55), 0xa8a8a8),
-    };
-    let ink = c(ink, if ready { 1. } else { 0.55 });
-    out.shape(rect, 22., background);
-    if item.action.is_none() && item.detail.is_none() && tile != TileState::Unknown {
-        // A state without a switch.
-        let corner = Rect::new(rect.x + rect.w - 30., rect.y + 12., 18., 18.);
-        out.icon(assets, "eye", corner, ink);
-    }
-    let (x, y) = rect.center();
-    out.icon(assets, icon, Rect::new(x - 19., y - 36., 38., 38.), ink);
-    let (label, style) = assets.fit_line(&item.label, text(19., 600, 0.), rect.w - 20., 14.);
-    let line = Rect::new(rect.x, y + 9., rect.w, 28.);
-    out.text(label, line, style, ink, true);
+#[derive(Clone, Copy, Default)]
+struct Context<'a> {
+    images: Option<&'a crate::widgets::Images>,
+    /// Whose buttons these are. Built-in cards have none.
+    host: Option<(&'a State, u32)>,
+    glass: bool,
 }
 
-fn item_row(
-    out: &mut Scene,
-    state: &State,
-    assets: &Assets,
-    slot: Rect,
-    widget: u32,
-    item: &luma_widget_runtime::Item,
-) {
-    let Some(selection) = state.lua_selection(widget, Some(&item.id)) else {
+fn contains(line: &Line, test: fn(&Line) -> bool) -> bool {
+    test(line)
+        || matches!(line, Line::Layout { items, .. } if items.iter().any(|l| contains(l, test)))
+}
+
+/// Buttons and charts sit on the glass of a history card. Text stays on the wallpaper, like
+/// the greeting. So does a card whose script placed every row itself.
+fn on_glass(rows: &[Line]) -> bool {
+    !rows
+        .iter()
+        .any(|line| matches!(line, Line::Row(row) if row.top.is_some()))
+        && rows
+            .iter()
+            .any(|line| contains(line, |l| matches!(l, Line::Button(_) | Line::Chart { .. })))
+}
+
+fn panel(out: &mut Scene, cell: Rect) {
+    out.glass(cell, 31.);
+    out.shape(cell.inset(1.), 30., c(0x0c2040, 0.19));
+    out.draw.push(Draw::RoundedGradient(
+        cell.inset(1.),
+        30.,
+        c(0xecf7ff, 0.066),
+        c(0x0a1432, 0.13),
+    ));
+    out.border(cell, 31., 1., c(0xffffff, 0.145));
+}
+
+/// The room for a card's rows on its glass.
+fn inside(cell: Rect, rows: &[Line]) -> Rect {
+    // Corners of buttons and pictures run parallel to the panel's. Text needs more distance.
+    let text =
+        |line: &Line| !matches!(line, Line::Button(_) | Line::Image(_) | Line::Layout { .. });
+    let side = if rows.iter().any(|line| contains(line, text)) {
+        24.
+    } else {
+        13.
+    };
+    // Three lines in one grid row need every pixel.
+    let top = if cell.h / (rows.len() as f32) < 50. {
+        9.
+    } else {
+        13.
+    };
+    Rect::new(
+        cell.x + side,
+        cell.y + top,
+        cell.w - 2. * side,
+        cell.h - 2. * top,
+    )
+}
+
+/// What went wrong, on the edge of the glass, where it covers and moves nothing.
+fn notice(out: &mut Scene, state: &State, assets: &Assets, widget: u32, cell: Rect) {
+    let card = &state.lua_cards[&widget];
+    let lang = state.preferences.language;
+    let (message, ink) = if card.action_failed {
+        let label = buttons(&card.rows)
+            .into_iter()
+            .find(|button| button.id == card.pressed)
+            .map_or_else(
+                || widget_label(state, HomeWidget::Lua(widget)),
+                |button| button.label.clone(),
+            );
+        (
+            lang.format("tileFailed", &[("tile", &label)]),
+            c(0xffc1b8, 1.),
+        )
+    } else if card.failed {
+        (lang.t("lastReading").to_owned(), c(0xffffff, 0.85))
+    } else {
+        // The pressed button already shows that it is waiting.
         return;
     };
-    let enabled = selection.actionable || item.detail.is_some();
-    let target = Target::LuaItem(widget, selection);
-    let focused = state.focus == target && state.overlay.is_none();
-    let pressed = state.pressed.as_ref() == Some(&target);
-    if let Some(tile) = item.tile {
-        let size = slot.w.min(slot.h);
-        let square = Rect::new(
-            slot.x + (slot.w - size) / 2.,
-            slot.y + (slot.h - size) / 2.,
-            size,
-            size,
-        );
-        // Dimmed while a press is on its way or the state may be old.
-        let ready = enabled || item.action.is_none();
-        paint_tile(out, assets, square, item, tile, ready);
-        if pressed && enabled {
-            out.shape(square, 22., c(0xffffff, 0.22));
-        }
-        if focused {
-            out.border(square.inset(3.), 19., 4., c(0x0c1118, 0.94));
-            out.border(square, 22., 4., WHITE);
-        }
-        out.control(target, square, true);
-        return;
-    }
-    let rect = Rect::new(slot.x, slot.y + 2., slot.w, slot.h - 4.);
-    let radius = 14_f32.min(rect.h / 2.);
-    out.shape(rect, radius, c(0x151515, if focused { 0.72 } else { 0.44 }));
-    if focused {
-        out.border(rect, radius, 2., WHITE);
-    }
-    if pressed {
-        out.shape(rect, radius, c(0xffffff, 0.18));
-    }
-    let width = rect.w - 32. - if enabled { 24. } else { 0. };
-    let (label, style) = assets.fit_line(&item.label, text(22., 600, -0.02), width, 16.);
-    let height = style.size * style.line_height;
-    out.text(
-        label,
-        Rect::new(rect.x + 16., rect.y + (rect.h - height) / 2., width, height),
-        style,
-        c(0xffffff, if enabled { 1. } else { 0.55 }),
-        false,
+    let (label, style) = assets.fit_line(&message, text(15., 550, 0.), cell.w - 90., 12.);
+    let width = assets.width(&label, style).ceil() + 2.;
+    let pill = Rect::new(
+        cell.x + (cell.w - width - 48.) / 2.,
+        cell.y + cell.h - 14.,
+        width + 48.,
+        28.,
     );
-    if enabled {
-        out.icon(
-            assets,
-            if item.detail.is_some() {
-                "right"
-            } else {
-                "arrow"
-            },
-            Rect::new(rect.x + rect.w - 32., rect.y + rect.h / 2. - 9., 18., 18.),
-            WHITE,
-        );
+    out.shadow(pill, 14., 10., 3., 0.3);
+    out.shape(pill, 14., c(0x2b3138, 0.98));
+    out.border(pill, 14., 1., c(0xffffff, 0.16));
+    let icon = Rect::new(pill.x + 13., pill.y + 6., 16., 16.);
+    out.icon(assets, "alert", icon, ink);
+    let place = Rect::new(pill.x + 35., pill.y + 14. - style.size * 0.6, width, 20.);
+    out.text(label, place, style, ink, false);
+}
+
+/// The largest place for the picture in `slot`, with its own proportions.
+fn picture(
+    out: &mut Scene,
+    assets: &Assets,
+    slot: Rect,
+    image: Option<&std::sync::Arc<crate::app_artwork::Artwork>>,
+) {
+    let Some(image) = image else {
+        out.shape(slot, 18., c(0xffffff, 0.07));
+        let (x, y) = slot.center();
+        let size = 40_f32.min(slot.h * 0.5);
+        let icon = Rect::new(x - size / 2., y - size / 2., size, size);
+        out.icon(assets, "picture", icon, c(0xffffff, 0.35));
+        return;
+    };
+    let (w, h) = image.pixels.dimensions();
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let scale = (slot.w / w).min(slot.h / h);
+    let (w, h) = (w * scale, h * scale);
+    let (x, y) = slot.center();
+    out.draw.push(Draw::AppImage(
+        image.clone(),
+        Rect::new(x - w / 2., y - h / 2., w, h),
+        18_f32.min(w * 0.12).min(h * 0.12),
+        WHITE,
+    ));
+}
+
+/// Rows share the height equally. On glass, text takes only what it needs and leaves the rest
+/// to buttons, charts and pictures.
+fn heights(assets: &Assets, rows: &[Line], cell: Rect, spacing: f32, glass: bool) -> Vec<f32> {
+    let gaps = spacing * (rows.len() - 1) as f32;
+    let equal = vec![(cell.h - gaps) / rows.len() as f32; rows.len()];
+    if !glass {
+        return equal;
     }
-    out.control(target, slot, true);
+    let natural: Vec<_> = rows
+        .iter()
+        .map(|line| match line {
+            Line::Text(_) => Some(30.),
+            Line::Caption(_) => Some(24.),
+            Line::Headline(_) => Some(50.),
+            Line::Divider(_) => Some(11.),
+            Line::Row(row) => Some(centered_height(assets, row, cell.w) + 4.),
+            Line::Chart {
+                series: Series::Progress(_),
+                ..
+            } => Some(20.),
+            _ => None,
+        })
+        .collect();
+    let open = natural.iter().filter(|height| height.is_none()).count();
+    let rest = cell.h - gaps - natural.iter().flatten().sum::<f32>();
+    if rest < 28. * open as f32 {
+        return equal;
+    }
+    // Without anything that grows, the lines spread out instead of leaving the end empty.
+    let extra = if open == 0 {
+        rest / rows.len() as f32
+    } else {
+        0.
+    };
+    let rest = rest / open.max(1) as f32;
+    natural
+        .into_iter()
+        .map(|height| height.map_or(rest, |height| height + extra))
+        .collect()
 }
 
 fn status(out: &mut Scene, state: &State, assets: &Assets, widget: u32, mut rect: Rect) {
@@ -500,6 +574,7 @@ fn paint_row(
     cell: Rect,
     row: &LayoutRow,
     y: f32,
+    middle: Option<f32>,
     images: Option<&crate::widgets::Images>,
 ) {
     let mut x = cell.x + row.left;
@@ -543,7 +618,13 @@ fn paint_row(
         } else {
             (s.size - shrink).max(s.min)
         };
-        let top = y + s.offset;
+        let own = match s.kind.as_str() {
+            "badge" => size * 1.35 + 6.,
+            "image" => s.height.unwrap_or(size),
+            "icon" | "weather" | "band" | "spacer" => size,
+            _ => s.height.unwrap_or(size * s.leading),
+        };
+        let top = y + s.offset + middle.map_or(0., |height| ((height - own) / 2.).max(0.));
         let space = if row.equal {
             column
         } else {
@@ -659,36 +740,31 @@ fn paint_row(
     }
 }
 
-fn paint_lines(
+fn paint_lines(out: &mut Scene, assets: &Assets, cell: Rect, rows: &[Line], context: Context) {
+    let pressable = |line| contains(line, |l| matches!(l, Line::Button(_)));
+    let gap = if !rows.iter().any(pressable) {
+        0.
+    } else if cell.h / (rows.len() as f32) < 44. {
+        BUTTON_GAP / 2.
+    } else {
+        BUTTON_GAP
+    };
+    paint_rows(out, assets, cell, rows, gap, context);
+}
+
+fn paint_rows(
     out: &mut Scene,
     assets: &Assets,
-    mut cell: Rect,
-    mut rows: &[Line],
-    images: Option<&crate::widgets::Images>,
-    interactive: Option<(&State, u32)>,
+    cell: Rect,
+    rows: &[Line],
+    spacing: f32,
+    context: Context,
 ) {
-    let mut spacing = 0.;
-    if let [Line::Side { width, items }, rest @ ..] = rows {
-        const GAP: f32 = 16.;
-        let count = rest.len() as f32;
-        let tiles = rest
-            .iter()
-            .all(|line| matches!(line, Line::Item(item) if item.tile.is_some()));
-        // Tiles are square, so what is beside them gets all they leave.
-        let share = if tiles {
-            spacing = 12.;
-            cell.w - GAP - ((cell.h + spacing) / count - spacing).min(140.)
-        } else {
-            (cell.w - GAP) * width
-        };
-        let side = Rect { w: share, ..cell };
-        out.draw.push(Draw::Clip(Some(side)));
-        paint_lines(out, assets, side, items, images, None);
-        out.draw.push(Draw::Clip(Some(cell)));
-        cell.x += side.w + GAP;
-        cell.w -= side.w + GAP;
-        rows = rest;
-    }
+    let Context {
+        images,
+        host,
+        glass,
+    } = context;
     if rows.is_empty() {
         return;
     }
@@ -700,28 +776,29 @@ fn paint_lines(
         })
         .sum::<f32>();
     let mut centered = cell.y + ((cell.h - total) * 0.5).max(0.);
-    let height = (cell.h + spacing) / rows.len() as f32 - spacing;
-    for (n, line) in rows.iter().enumerate() {
-        let y = cell.y + n as f32 * (height + spacing);
+    let mut next = cell.y;
+    for (line, height) in rows.iter().zip(heights(assets, rows, cell, spacing, glass)) {
+        let y = next;
+        next += height + spacing;
         let slot = Rect::new(cell.x, y, cell.w, height);
-        if interactive.is_some() {
+        if host.is_some() {
             // Neither text nor images in other rows may cover a control.
             out.draw.push(Draw::Clip(Some(slot)));
         }
         match line {
             Line::History(_) => {
-                if let Some((state, widget)) = interactive
+                if let Some((state, widget)) = host
                     && let Some(page) = state.history_page(widget)
                 {
                     history::paint(out, assets, state, widget, slot, page);
                 }
             }
-            Line::Item(item) => {
-                if let Some((state, widget)) = interactive {
-                    item_row(out, state, assets, slot, widget, item);
+            Line::Button(button) => {
+                if let Some((state, widget)) = host {
+                    button::paint(out, state, assets, slot, widget, button);
                 }
             }
-            Line::Side { .. } => {}
+            Line::Image(name) => picture(out, assets, slot, images.and_then(|m| m.get(name))),
             Line::Divider(color) => out.shape(
                 Rect::new(cell.x, y + height / 2., cell.w, 1.),
                 0.,
@@ -730,29 +807,44 @@ fn paint_lines(
             Line::Layout {
                 kind,
                 columns,
+                widths,
                 gap,
                 items,
             } => {
-                let count = if kind == "stack" {
+                let stack = kind == "stack";
+                if glass && kind == "column" {
+                    // Its lines share the height the way a card's do.
+                    paint_rows(out, assets, slot, items, *gap, context);
+                    out.draw.push(Draw::Clip(Some(cell)));
+                    continue;
+                }
+                let count = if stack {
                     1
                 } else {
                     items.len().div_ceil(*columns)
                 };
-                let width = (cell.w + gap) / *columns as f32 - gap;
+                let shares = widths.iter().sum::<f32>();
+                let room = cell.w - gap * (*columns - 1) as f32;
+                let width = |column: usize| match widths.get(column) {
+                    Some(share) => room * share / shares,
+                    None => room / *columns as f32,
+                };
                 let h = (height + gap) / count as f32 - gap;
-                if width < 4. || h < 4. {
-                    continue;
-                }
                 for (i, item) in items.iter().enumerate() {
-                    let index = if kind == "stack" { 0 } else { i };
+                    let index = if stack { 0 } else { i };
+                    let column = index % columns;
+                    let before = (0..column).map(|n| width(n) + gap).sum::<f32>();
                     let child = Rect::new(
-                        cell.x + (index % columns) as f32 * (width + gap),
+                        cell.x + before,
                         y + (index / columns) as f32 * (h + gap),
-                        width,
+                        width(column),
                         h,
                     );
+                    if child.w < 4. || child.h < 4. {
+                        continue;
+                    }
                     out.draw.push(Draw::Clip(Some(child)));
-                    paint_lines(out, assets, child, std::slice::from_ref(item), images, None);
+                    paint_lines(out, assets, child, std::slice::from_ref(item), context);
                     out.draw.push(Draw::Clip(Some(cell)));
                 }
             }
@@ -764,7 +856,9 @@ fn paint_lines(
                 } else {
                     row.top.map_or(y, |t| cell.y + t)
                 };
-                paint_row(out, assets, cell, row, top, images);
+                // Beside a button or chart, an icon stands in the middle of its text.
+                let middle = (glass && row.top.is_none()).then_some(height);
+                paint_row(out, assets, cell, row, top, middle, images);
             }
             Line::Chart { series, color } => {
                 let color = widget_color(color, 1.);
@@ -813,19 +907,26 @@ fn paint_lines(
                         }
                     }
                     Series::Bars(values) => {
-                        let step = cell.w / values.len() as f32;
+                        // The look of a history card, without its axis and days.
+                        let pitch = cell.w / values.len() as f32;
+                        let width = (pitch * 0.61).clamp(1., 48.);
+                        let bottom = y + height - 3.;
+                        out.shape(Rect::new(cell.x, bottom, cell.w, 1.), 0., c(0xffffff, 0.22));
+                        let mut base = color;
+                        base[3] *= 0.79;
                         for (i, value) in values.iter().enumerate() {
-                            let h = ((height - 8.) * value).max(1.);
-                            out.shape(
+                            let h = ((height - 7.) * value).max(2.);
+                            out.draw.push(Draw::RoundedGradient(
                                 Rect::new(
-                                    cell.x + i as f32 * step,
-                                    y + height - 4. - h,
-                                    (step - 4.).max(1.),
+                                    cell.x + (i as f32 + 0.5) * pitch - width / 2.,
+                                    bottom - h,
+                                    width,
                                     h,
                                 ),
-                                2.,
+                                (width * 0.25).min(8.).min(h * 0.5),
                                 color,
-                            );
+                                base,
+                            ));
                         }
                     }
                 }
@@ -834,6 +935,8 @@ fn paint_lines(
                 let (size, weight, alpha) = match line {
                     Line::Headline(_) => (48_f32.min(height * 0.78), 600, 1.),
                     Line::Caption(_) => (18., 400, 0.75),
+                    // The title of a history card.
+                    _ if glass => (22., 550, 1.),
                     _ => (24., 500, 1.),
                 };
                 let (label, style) = assets.fit_line(label, text(size, weight, -0.02), cell.w, 14.);

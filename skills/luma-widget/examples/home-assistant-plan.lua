@@ -50,26 +50,19 @@ return {
         local path = picture(ctx)
         return path and {plan = {path = path, image = true, refresh = 86400}} or {}
     end,
-    actions = function(ctx)
-        local result = {}
-        for _, key in ipairs(keys) do
-            result[key] = {
-                path = "/api/services/homeassistant/toggle", body = {entity_id = ctx.settings[key]}
-            }
-        end
-        return result
-    end,
     render = function(ctx)
-        local rows = {side = picture(ctx) and ui.image("plan", {width = 412, height = 248})
-            or ui.text("No picture")}
+        local buttons = {}
         for _, key in ipairs(keys) do
-            local light, now = ctx.live[ctx.settings[key]] or {}, state(ctx, key)
-            local name = light.name
-            if type(name) ~= "string" or name == "" or #name > 80 then name = ctx.settings[key] end
-            table.insert(rows, ui.tile(name, {
-                id = key, state = now or "unknown", action = now and key or nil
-            }))
+            local entity = ctx.settings[key]
+            local name = (ctx.live[entity] or {}).name
+            if type(name) ~= "string" or name == "" or #name > 80 then name = entity end
+            table.insert(buttons, ui.button {
+                id = key, label = name, icon = "lightbulb", state = state(ctx, key) or "unknown",
+                action = {path = "/api/services/homeassistant/toggle", body = {entity_id = entity}}
+            })
         end
-        return ui.card(rows)
+        return ui.card {
+            ui.grid {widths = {2.7, 1}, ui.image("plan"), ui.column(buttons)}
+        }
     end
 }

@@ -14,22 +14,27 @@ const HOME: &str = r#"
         {after={type="auth_required"}, message={type="auth", access_token="{token}"}},
         {after={type="auth_ok"}, message={id=1, type="subscribe_entities", entity_ids={"light.a"}}}
     }},
-    actions={on={message={type="turn_on"}}},"#;
+    render=function() return ui.card{ui.button{label="On", action={message={type="turn_on"}}}} end,"#;
 const BROKER: &str = r#"
     name="Lamp", connection={server="lan", protocol="mqtt"},
     live={topics={lamp="home/lamp"}, send={{topic="home/lamp/get", message={state=""}}}},
-    actions={on={topic="home/lamp/set", message="ON"}},"#;
+    render=function()
+        return ui.card{ui.button{label="On", action={topic="home/lamp/set", message="ON"}}}
+    end,"#;
 
-fn plan(fields: &str) -> (Manifest, Plan) {
+/// The widget, what it wants now, and what its button sends.
+fn plan(fields: &str) -> (Manifest, Plan, Command) {
     let source = Source {
-        code: format!(
-            "return {{size={{1,1}},{fields} render=function() return ui.card{{ui.text('x')}} end}}"
-        ),
+        code: format!("return {{size={{1,1}},{fields}}}"),
         ..Default::default()
     };
     let manifest = source.inspect().unwrap();
     let plan = source.plan(&json!({}), &json!({})).unwrap();
-    (manifest, plan)
+    let frame = source
+        .render_frame(&json!({}), &json!({}), &json!({}))
+        .unwrap();
+    let command = frame.actions.into_values().next().unwrap();
+    (manifest, plan, command)
 }
 
 /// One session against `serve` on a loopback socket, which no real connection may use.
@@ -38,7 +43,7 @@ fn session(
     serve: impl FnOnce(TcpStream) + Send + 'static,
     check: impl FnOnce(&Shared, &Sender, &Message),
 ) -> std::result::Result<(), Failure> {
-    let (manifest, plan) = plan(fields);
+    let (manifest, plan, command) = plan(fields);
     let connection = manifest.connection.unwrap();
     let values = Values::new();
     let access = Access {
@@ -52,7 +57,7 @@ fn session(
         username: connection.mqtt().then_some("tv"),
         values: &values,
     };
-    let Command::Message(message) = &plan.actions["on"] else {
+    let Command::Message(message) = &command else {
         panic!("a message, not a request");
     };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -293,7 +298,7 @@ fn a_flood_waits_at_the_server_instead_of_filling_memory() {
 
 #[test]
 fn a_link_only_opens_to_the_server_it_was_approved_for() {
-    let (manifest, plan) = plan(HOME);
+    let (manifest, plan, _) = plan(HOME);
     let connection = manifest.connection.unwrap();
     let live = plan.live.unwrap();
     for server in [

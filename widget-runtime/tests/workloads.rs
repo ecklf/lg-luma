@@ -1,4 +1,4 @@
-use luma_widget_runtime::{Action, Line, Source};
+use luma_widget_runtime::{Action, Line, Source, buttons};
 use serde_json::{Value, json};
 
 fn widget(code: &str) -> Source {
@@ -64,12 +64,14 @@ fn lights_only_emit_names_for_known_states_and_survive_missing_bindings() {
     ))
     .unwrap();
     let (_, rows) = source.run(&Value::Null, &data).unwrap();
-    assert!(
-        matches!(&rows[1],Line::Item(i) if i.id=="living_room" && i.action.as_deref()==Some("living_room_off"))
-    );
-    assert!(
-        matches!(&rows[2],Line::Item(i) if i.id=="kitchen" && i.action.as_deref()==Some("kitchen_on"))
-    );
+    let actions = |rows: &[Line]| {
+        buttons(rows)
+            .into_iter()
+            .map(|button| button.action.clone())
+            .collect::<Vec<_>>()
+    };
+    let bound = [Some("living_room_off".into()), Some("kitchen_on".into())];
+    assert_eq!(actions(&rows), bound);
     for (unix, stale, enabled) in [
         (1797696000, true, false),
         (1797697000, false, false),
@@ -82,11 +84,11 @@ fn lights_only_emit_names_for_known_states_and_survive_missing_bindings() {
                 &json!({"status":{"data":{"stale":stale}}}),
             )
             .unwrap();
-        assert!(matches!(&live[1], Line::Item(i) if i.action.is_some() == enabled));
+        assert_eq!(actions(&live)[0].is_some(), enabled);
     }
     data["lights"][0]["state"] = json!("unknown");
     let (_, rows) = source.run(&Value::Null, &data).unwrap();
-    assert!(matches!(&rows[1], Line::Item(i) if i.action.is_none()));
+    assert_eq!(actions(&rows), [None, bound[1].clone()]);
     let (_, empty) = source.run(&Value::Null, &json!({"lights":[]})).unwrap();
     assert_eq!(empty[1], Line::Text("No lights".into()));
 }
@@ -97,11 +99,17 @@ fn media_uses_fixed_player_binding_and_bounded_detail_pages() {
     let mut data: Value =
         serde_json::from_str(include_str!("../../skills/luma-widget/examples/media.json")).unwrap();
     data["queue"][0]["action"] = json!("not_owner_selected");
-    for (size, expected) in [([2, 1], 3), ([2, 2], 4)] {
+    for (size, expected) in [([2, 1], 2), ([2, 2], 4)] {
         source.size = Some(size);
         let (_, rows) = source.run(&Value::Null, &data).unwrap();
         assert_eq!(rows.len(), expected);
-        assert!(rows[1..].iter().all(|row| matches!(row, Line::Item(item) if item.detail.is_some() && item.action.as_deref()==Some("player"))));
+        let items = buttons(&rows);
+        assert_eq!(items.len(), [2, 3][usize::from(size[1]) - 1]);
+        assert!(
+            items
+                .iter()
+                .all(|b| b.detail.is_some() && b.action.as_deref() == Some("player"))
+        );
         let (_, empty) = source.run(&Value::Null, &json!({"queue":[]})).unwrap();
         assert_eq!(empty[1], Line::Text("Queue empty".into()));
     }
@@ -126,7 +134,7 @@ fn visitors_preserve_daily_history_and_replace_partial_days() {
             .unwrap()
     };
     let initial = render(1, &data, json!({}));
-    assert!(matches!(&initial.rows[0],Line::Item(i) if i.detail.is_some() && i.action.is_none()));
+    assert!(matches!(&initial.rows[0],Line::Button(b) if b.detail.is_some() && b.action.is_none()));
     let next = render(1, &json!({"visitors":100}), initial.state.unwrap());
     let mut saved = next.state.unwrap();
     assert_eq!(saved["values"], json!([9, 16, 15, 18, 21, 100]));
@@ -136,25 +144,6 @@ fn visitors_preserve_daily_history_and_replace_partial_days() {
     assert_eq!(saved["values"].as_array().unwrap().len(), 30);
     assert_eq!(saved["values"][0], 2);
     assert_eq!(saved["values"][29], 31);
-}
-
-#[test]
-fn item_identity_and_position_are_checked_outside_lua() {
-    for expr in [
-        "ui.item('a',{})",
-        "ui.item('a',{id='1'})",
-        "ui.item('a',{id='a',action='bad name'})",
-        "ui.item('a',{id='a',detail='a\\nb'})",
-        "ui.item('a',{id='a'}),ui.item('b',{id='a'})",
-        "ui.grid{ui.item('x',{id='x'})}",
-        "ui.item('a',{id='a'}),ui.row{top=5,ui.text('x')}",
-        "ui.item('a',{id='a'}),ui.row{center=true,ui.text('x')}",
-    ] {
-        let source = widget(&format!(
-            "return {{name='Test',size={{1,1}},render=function() return ui.card{{{expr}}} end}}"
-        ));
-        assert!(source.run(&Value::Null, &Value::Null).is_err(), "{expr}");
-    }
 }
 
 #[test]
@@ -181,7 +170,8 @@ fn feeds_permissions_and_action_payloads_are_explicit_and_bounded() {
     for entry in [
         json!({"app":""}),
         json!({"app":"example.app","url":"https://example.org","method":"GET"}),
-        json!({"url":"https://example.org","method":"DELETE"}),
+        json!({"url":"https://example.org","method":"QUERY"}),
+        json!({"url":"https://example.org","method":"OPTIONS"}),
         json!({"url":"http://192.168.1.1","method":"GET"}),
         json!({"url":"https://example.org","method":"POST","body":"deny"}),
         json!({"url":"","method":"GET"}),

@@ -498,6 +498,9 @@ pub fn strings(language: Language) -> serde_json::Value {
 
 /// Page labels and the message keys the TV uses for the same words.
 const LABELS: &[(&str, &str)] = &[
+    ("stateOn", "stateOn"),
+    ("stateOff", "stateOff"),
+    ("stateUnknown", "advUnavailable"),
     ("homeScreen", "webHomeScreen"),
     ("homeScreenIos", "webHomeScreenIos"),
     ("homeScreenAndroid", "webHomeScreenAndroid"),

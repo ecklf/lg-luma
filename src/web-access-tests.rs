@@ -380,8 +380,11 @@ fn pairs_once_and_then_changes_settings() {
         let sample = include_str!("../skills/luma-widget/examples/zigbee2mqtt-lights.json");
         let (status, _, reply) = live(sample);
         assert_eq!(status, 200, "{reply}");
-        assert!(reply.contains("living_room · on") && reply.contains(r#""protocol":"mqtt""#));
-        assert!(live("").2.contains("living_room · ?"));
+        assert!(
+            reply.contains(r#""label":"living_room""#) && reply.contains(r#""protocol":"mqtt""#)
+        );
+        assert!(reply.contains(r#""state":"on""#));
+        assert!(live("").2.contains(r#""state":"unknown""#));
         let (status, _, reply) = live(r#"{"living_room":"ON"}"#);
         assert_eq!(status, 422);
         assert!(reply.contains("messages"));

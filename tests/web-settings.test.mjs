@@ -205,7 +205,11 @@ function harness(confirm = () => true) {
     listeners: {},
     attributes: {},
     dataset: {},
-    style: {},
+    style: {
+      setProperty(name, value) {
+        this[name] = value;
+      },
+    },
     classList: { toggle() {} },
     append(...children) {
       this.children.push(...children);
@@ -1096,35 +1100,37 @@ test('Lua curve charts use independent tinted gradients and smooth monotone tang
   assert.equal(dot.attributes.cy, '100%');
 });
 
-test('Lua preview puts a picture beside the rows it belongs to', () => {
+test('Lua preview arranges a picture and buttons in the widths the script chose', () => {
   const { context } = luaHarness();
-  const image = { kind: 'image', value: 'plan', size: 64, weight: 400, opacity: 1 };
-  const items = [{ row: { items: [image] } }];
-  const rows = [{ side: { width: 0.58, items } }, { item: { id: 'a', label: 'Kitchen · on' } }];
+  Object.assign(context.state.labels, { stateOff: 'Off', stateUnknown: 'Unavailable' });
+  const button = (label, state, more) => ({ button: { id: label, label, state, ...more } });
+  const buttons = [
+    button('Living', 'on', { icon: 'lightbulb', value: '80%', action: ':1f', color: 'success' }),
+    button('Kitchen', 'off', { action: 'kitchen_on' }),
+    button('Hall', 'unknown'),
+  ];
+  const column = { layout: { kind: 'column', columns: 1, gap: 10, items: buttons } };
+  const items = [{ image: 'plan' }, column];
+  const rows = [{ layout: { kind: 'grid', columns: 2, widths: [3, 1], gap: 10, items } }];
   const manifest = { name: 'House', width: 2, height: 2 };
-  const [, split] = context.luaPreview({ manifest, rows }).children;
-  assert.equal(split.className, 'lua-split');
-  assert.match(split.style.gridTemplateColumns, /^minmax\(0,0\.58fr\) minmax\(0,0\.42/);
-  const [side, body] = split.children;
-  assert.equal(side.children[0].children[0].className, 'lua-item-image');
-  assert.equal(body.children[0].children[0].textContent, 'Kitchen · on');
-  assert.equal(body.children.length, 1);
-  assert.equal(rows.length, 2);
-  // Tiles say their state, and stay as inert as any other control in a preview.
-  const tile = (id, state) => ({ item: { id, label: id, tile: state, action: 'toggle' } });
-  const tiles = [rows[0], tile('Living', 'on'), tile('Kitchen', 'off')];
-  const [, card] = context.luaPreview({ manifest, rows: tiles }).children;
-  const [on, off] = card.children[1].children;
-  assert.equal(on.className, 'lua-tile lua-tile-on');
-  assert.deepEqual(
-    on.children.map((node) => node.textContent),
-    ['☀', 'Living', 'toggle'],
-  );
-  assert.equal(off.children[0].attributes['aria-label'], 'off');
+  const [, grid] = context.luaPreview({ manifest, rows }).children;
+  assert.equal(grid.style.gridTemplateColumns, 'minmax(0,3fr) minmax(0,1fr)');
+  const [picture, stack] = grid.children;
+  assert.equal(picture.className, 'lua-item-image');
+  assert.equal(stack.style.gridTemplateColumns, 'minmax(0,1fr)');
+  const [on, off, unknown] = stack.children;
+  assert.equal(on.className, 'lua-button lua-button-on');
+  assert.equal(on.children[0].attributes['aria-label'], 'lightbulb');
+  assert.equal(on.style['--on'], '#32d583');
+  const words = (node) => node.children.map((child) => child.textContent).filter(Boolean);
+  // What the script itself sends has no name to show.
+  assert.deepEqual(words(on), ['Living', '80%', 'OK']);
+  assert.deepEqual(words(off), ['Kitchen', 'Off', 'kitchen_on']);
+  assert.deepEqual(words(unknown), ['Hall', 'Unavailable']);
   assert.equal(on.listeners?.click, undefined);
 });
 
-test('Lua preview shows inert item text and action names without saving the sample', async () => {
+test('Lua preview shows inert button text and action names without saving the sample', async () => {
   const { context, editor } = luaHarness();
   const requests = [];
   context.call = async (route, body) => {
@@ -1136,8 +1142,8 @@ test('Lua preview shows inert item text and action names without saving the samp
         manifest: { name: 'Test', width: 1, height: 1 },
         rows: [
           { text: '<img>' },
-          { item: { id: '1', label: '<button>', detail: '<img>', action: 'turnOn' } },
-          { item: { id: '2', label: 'Hall' } },
+          { button: { id: '1', label: '<button>', detail: '<img>', action: 'turnOn' } },
+          { button: { id: '2', label: 'Hall' } },
         ],
       };
     }

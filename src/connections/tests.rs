@@ -3,7 +3,7 @@ use crate::{
     model::Preferences,
     widgets::{Edit, Scheduler, edit},
 };
-use luma_widget_runtime::{Item, Line, Source};
+use luma_widget_runtime::{Line, Source};
 use serde_json::json;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
@@ -334,9 +334,8 @@ const PLANT: &str = r#"return {
         }
     },
     requests={now={path="/now", query={plant="{account}"}}},
-    actions={switch={path="/switch", body={plant="{account}"}}},
     render=function(ctx)
-        return ui.card{ui.item("Switch", {id="switch", action="switch"})}
+        return ui.card{ui.button{label="Switch", action={path="/switch", body={plant="{account}"}}}}
     end
 }"#;
 
@@ -535,25 +534,22 @@ fn cards_say_why_they_have_no_readings_and_actions_need_the_connection() {
     // Nothing was read before, so this is no "last saved reading".
     assert!(!state.lua_cards[&0].failed);
     // Stand in for a card that had a reading.
-    let row = json!({"id":"switch","label":"Switch","action":"switch"});
-    let item = Item {
-        tile: None,
-        id: "switch".into(),
-        label: row["label"].as_str().unwrap().into(),
-        detail: None,
-        action: Some("switch".into()),
-    };
+    assert!(state.lua_cards[&0].actions.is_empty());
+    let frame = state.preferences.lua_widgets[&0]
+        .source
+        .render_frame(&json!({}), &json!({}), &json!({}))
+        .unwrap();
+    assert!(format!("{:?}", frame.actions).contains("{account}"));
     let shown = state.lua_cards.get_mut(&0).unwrap();
-    shown.rows = vec![Line::Item(item)];
+    shown.rows = frame.rows;
+    shown.actions = frame.actions;
     shown.failed = true;
-    let actions = &state.lua_cards[&0].actions;
-    assert!(format!("{:?}", actions["switch"]).contains("{account}"));
-    // The last request failed, so the row must not act on what it showed.
+    // The last request failed, so the button must not act on what it showed.
     assert!(!state.lua_selection(0, None).unwrap().actionable);
     let card_state = state.lua_cards.get_mut(&0).unwrap();
     card_state.failed = false;
     assert!(state.lua_selection(0, None).unwrap().actionable);
-    assert!(widgets::action(&mut state, 0, "switch").is_empty());
+    assert!(widgets::action(&mut state, 0, "Switch").is_empty());
     let card_state = &state.lua_cards[&0];
     assert!(card_state.pending);
     assert!(matches!(

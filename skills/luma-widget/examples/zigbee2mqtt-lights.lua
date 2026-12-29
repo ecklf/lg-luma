@@ -1,4 +1,4 @@
--- Up to three Zigbee2MQTT lights or switches, without Home Assistant. OK on a row toggles it.
+-- Up to three Zigbee2MQTT lights or switches, without Home Assistant. OK on a button toggles it.
 -- Enter the address and login of your MQTT broker on the TV, never here.
 -- Preview with zigbee2mqtt-lights.json.
 local keys = {"first", "second", "third"}
@@ -27,30 +27,21 @@ return {
         end
         return next(topics) and {topics = topics, send = send} or nil
     end,
-    actions = function(ctx)
-        local result = {}
+    render = function(ctx)
+        local buttons = {}
         for _, key in ipairs(keys) do
             local device = topic(ctx, key)
             if device then
-                result[key] = {topic = device .. "/set", message = {state = "TOGGLE"}}
-            end
-        end
-        return result
-    end,
-    render = function(ctx)
-        local rows = {}
-        for _, key in ipairs(keys) do
-            if topic(ctx, key) then
                 local light = ctx.live[key]
                 local state = type(light) == "table" and light.state or nil
-                local known = state == "ON" or state == "OFF"
-                local text = known and (state == "ON" and "on" or "off") or "?"
-                table.insert(rows, ui.item(ctx.settings[key] .. " · " .. text, {
-                    id = key, action = known and key or nil
-                }))
+                table.insert(buttons, ui.button {
+                    id = key, label = ctx.settings[key], icon = "lightbulb",
+                    state = state == "ON" and "on" or state == "OFF" and "off" or "unknown",
+                    action = {topic = device .. "/set", message = {state = "TOGGLE"}}
+                })
             end
         end
-        if #rows == 0 then rows = {ui.text("Zigbee lights"), ui.text("No devices")} end
-        return ui.card(rows)
+        if #buttons == 0 then return ui.card {ui.text("Zigbee lights"), ui.text("No devices")} end
+        return ui.card {ui.grid(buttons)}
     end
 }

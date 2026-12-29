@@ -26,8 +26,9 @@ below; resolve links relative to this file.
    For bounded local history, see [visitors](examples/visitors.lua) and its [sample](examples/visitors.json).
    For interactive day/month charts, see [solar history](examples/solarman.lua)
    and its [sample plant readings](examples/solarman.json).
-   Use stable `ui.item` IDs. Omit actions for unknown or stale values. Describe
-   bindings separately; never put real credentials or action URLs in scripts.
+   Give buttons a constant label and pass `state="unknown"` for unknown or stale values.
+   Use `ui.button`, never the deprecated `ui.item`.
+   Describe bindings separately; never put real credentials or action URLs in scripts.
 3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
    read-only provider when it has the needed data. For external data, read
    [networking](references/networking.md). Use a supplied JSON sample or a

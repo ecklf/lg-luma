@@ -5,7 +5,7 @@ use crate::{
     state::Control,
     widgets::{Card, Installed},
 };
-use luma_widget_runtime::{Action, Line, Method, Source};
+use luma_widget_runtime::{Action, BUTTON_GAP, Button, Line, Method, Source};
 
 fn list() -> State {
     let mut state = ready();
@@ -15,8 +15,8 @@ fn list() -> State {
         code: r#"return {name='Studio', size={1,1}, refresh=60, render=function()
             return ui.card {
                 ui.text('Studio'),
-                ui.item('Movie', {id='movie', detail='Watch the trailer', action='open'}),
-                ui.item('Light', {id='light', action='toggle'}),
+                ui.button {label='Movie', id='movie', detail='Watch the trailer', action='open'},
+                ui.button {label='Light', id='light', action='toggle'},
             }
         end}"#
             .into(),
@@ -68,8 +68,8 @@ fn row(state: &State, id: &str) -> Control {
         .unwrap()
 }
 
-fn item(state: &mut State, n: usize) -> &mut luma_widget_runtime::Item {
-    let Line::Item(item) = &mut state.lua_cards.get_mut(&0).unwrap().rows[n] else {
+fn item(state: &mut State, n: usize) -> &mut Button {
+    let Line::Button(item) = &mut state.lua_cards.get_mut(&0).unwrap().rows[n] else {
         panic!()
     };
     item
@@ -83,7 +83,9 @@ fn native_rows_follow_list_order_and_keep_home_routes_in_both_directions() {
         let dock = state.focus.clone();
         let first = row(&state, "movie");
         let second = row(&state, "light");
-        assert_eq!(first.rect.y + first.rect.h, second.rect.y);
+        // Closer than usual, as three lines share one grid row.
+        assert_eq!(first.rect.y + first.rect.h + BUTTON_GAP / 2., second.rect.y);
+        assert!(first.rect.h >= 32., "{}", first.rect.h);
         assert_eq!(first.rect.h, second.rect.h);
         assert!(matches!(dock, Target::App(_)));
         for (dir, target) in [
@@ -191,10 +193,13 @@ fn detail_requires_deliberate_confirmation_and_back_restores_the_item() {
 #[test]
 fn detail_paging_wraps_skips_plain_actions_and_preserves_pointer_positions() {
     let mut state = list();
-    state.lua_cards.get_mut(&0).unwrap().rows[0] = Line::Item(luma_widget_runtime::Item {
-        tile: None,
+    state.lua_cards.get_mut(&0).unwrap().rows[0] = Line::Button(Button {
         id: "note".into(),
         label: "Note".into(),
+        icon: None,
+        state: None,
+        value: None,
+        color: None,
         detail: Some("A fairly long note. ".repeat(4)),
         action: None,
     });
@@ -436,76 +441,47 @@ fn stale_controls_are_inert_away_from_home_and_after_replacement() {
     assert!(matches!(state.focus, Target::App(_)));
 }
 
-#[test]
-fn buttons_beside_a_picture_stack_on_the_right_and_keep_their_navigation() {
-    let mut state = list();
+/// The list's card with this script instead, two rows high.
+fn show(state: &mut State, body: &str) {
     let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
-    widget.source.code = r#"return {name='House', size={2,2}, render=function()
-        return ui.card {
-            side={width=0.6, ui.image('plan', {width=320,height=192})},
-            ui.item('Living room · on', {id='living', action='toggle'}),
-            ui.item('Kitchen · off', {id='kitchen', action='toggle'})
-        }
-    end}"#
-        .into();
+    widget.source.code = format!(
+        "return {{name='House', size={{2,2}}, render=function() return ui.card {{{body}}} end}}"
+    );
     widget.position = WidgetPosition { column: 0, row: 1 };
     let (manifest, rows) = widget.source.run(&json!({}), &json!({})).unwrap();
     widget.manifest = manifest;
     state.lua_cards.get_mut(&0).unwrap().rows = rows;
-    let (living, kitchen) = (row(&state, "living"), row(&state, "kitchen"));
+}
+
+const PLAN: &str = "ui.grid {widths={3,1}, ui.image('plan'), ui.column {
+    ui.button {label='Living', state='on', action='toggle'},
+    ui.button {label='Kitchen', state='unknown', action='toggle'}
+}}";
+
+#[test]
+fn buttons_beside_a_picture_send_only_what_the_viewer_presses() {
+    let mut state = list();
+    show(&mut state, PLAN);
+    let (living, kitchen) = (row(&state, "Living"), row(&state, "Kitchen"));
     assert_eq!(
         (living.rect.x, living.rect.w),
         (kitchen.rect.x, kitchen.rect.w)
     );
-    assert!(living.rect.y + living.rect.h <= kitchen.rect.y);
-    // The picture waits for its image as a placeholder, entirely left of the buttons.
+    assert_eq!(living.rect.y + living.rect.h + BUTTON_GAP, kitchen.rect.y);
+    // The picture gets three times their width, and is no control.
     let picture = scene(&state)
         .draw
         .into_iter()
         .find_map(|draw| match draw {
-            Draw::Shape(rect, 8., ..) if rect.h == 192. => Some(rect),
+            Draw::Shape(rect, 18., ..) if rect.h > 200. => Some(rect),
             _ => None,
         })
         .unwrap();
-    assert_eq!(picture.w, 320.);
-    assert!(picture.x + picture.w < living.rect.x);
-    let middle = |r: crate::state::Rect| r.y + r.h / 2.;
-    let buttons = (living.rect.y + kitchen.rect.y + kitchen.rect.h) / 2.;
-    assert!((middle(picture) - buttons).abs() < 1.);
-    state.focus = living.target;
-    assert!(state.navigate(Direction::Down).is_empty());
-    assert_eq!(state.focus, kitchen.target);
-    assert!(state.navigate(Direction::Up).is_empty());
-    assert_eq!(state.focus, row(&state, "living").target);
-}
-
-#[test]
-fn tiles_are_square_and_send_only_what_the_viewer_presses() {
-    let mut state = list();
-    let widget = state.preferences.lua_widgets.get_mut(&0).unwrap();
-    widget.source.code = r#"return {name='House', size={2,2}, render=function()
-        return ui.card {
-            side=ui.image('plan', {width=412,height=248}),
-            ui.tile('Living', {id='living', state='on', action='toggle'}),
-            ui.tile('Kitchen', {id='kitchen', state='unknown'})
-        }
-    end}"#
-        .into();
-    widget.position = WidgetPosition { column: 0, row: 1 };
-    let (manifest, rows) = widget.source.run(&json!({}), &json!({})).unwrap();
-    widget.manifest = manifest;
-    state.lua_cards.get_mut(&0).unwrap().rows = rows;
-    let (living, kitchen) = (row(&state, "living"), row(&state, "kitchen"));
-    assert_eq!(living.rect.w, living.rect.h);
-    assert_eq!(
-        (living.rect.x, living.rect.w),
-        (kitchen.rect.x, kitchen.rect.w)
-    );
-    assert!(living.rect.y + living.rect.h < kitchen.rect.y);
-    // The picture is no control.
-    let beside = (living.rect.x - 60., living.rect.y + 40.);
+    assert!((picture.w - 3. * living.rect.w).abs() < 0.1);
+    assert!((picture.x + picture.w + BUTTON_GAP - living.rect.x).abs() < 0.1);
+    let (x, y) = picture.center();
     assert!(!matches!(
-        state.hit_test(&controls(&state), beside.0, beside.1),
+        state.hit_test(&controls(&state), x, y),
         Some(Target::LuaItem(..))
     ));
     state.focus = living.target.clone();
@@ -518,8 +494,129 @@ fn tiles_are_square_and_send_only_what_the_viewer_presses() {
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_some());
     // Waiting for the answer moves nothing and sends nothing twice.
-    assert_eq!(row(&state, "living").rect.center(), living.rect.center());
+    assert_eq!(row(&state, "Living").rect.center(), living.rect.center());
     state.lua_cards.get_mut(&0).unwrap().request = None;
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_none());
+}
+
+#[test]
+fn the_remote_reaches_every_button_of_a_grid() {
+    for lang in [crate::i18n::Language::En, crate::i18n::Language::He] {
+        let mut state = list();
+        state.preferences.language = lang;
+        show(
+            &mut state,
+            "ui.text('Room'), ui.grid {columns=2,
+                ui.button {label='A', action='toggle'}, ui.button {label='B', action='toggle'},
+                ui.button {label='C', action='toggle'}, ui.button {label='D', action='toggle'}}",
+        );
+        let at = |state: &State| match &state.focus {
+            Target::LuaItem(_, selection) => selection.item.id.clone(),
+            other => format!("{other:?}"),
+        };
+        let (forth, back) = if lang.is_rtl() {
+            (Direction::Left, Direction::Right)
+        } else {
+            (Direction::Right, Direction::Left)
+        };
+        state.focus = row(&state, "A").target;
+        for (direction, expected) in [
+            (forth, "B"),
+            (Direction::Down, "D"),
+            (back, "C"),
+            (Direction::Up, "A"),
+        ] {
+            state.navigate(direction);
+            assert_eq!(at(&state), expected);
+        }
+    }
+}
+
+#[test]
+fn a_button_says_its_state_in_words_and_a_failed_press_what_happened() {
+    let mut state = list();
+    state.preferences.language = crate::i18n::Language::De;
+    show(&mut state, PLAN);
+    let words = |state: &State| {
+        scene(state)
+            .draw
+            .into_iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(text, ..) => Some(text),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let shown = words(&state);
+    let t = |key: &str| state.preferences.language.t(key).to_owned();
+    assert!(shown.contains(&t("stateOn")) && shown.contains(&t("advUnavailable")));
+    let failed = "Living konnte nicht gesendet werden.".to_owned();
+    assert!(!shown.contains(&failed));
+    let before = row(&state, "Living").rect.center();
+    let card = state.lua_cards.get_mut(&0).unwrap();
+    card.pressed = "Living".into();
+    card.action_failed = true;
+    assert!(words(&state).contains(&failed));
+    // The message covers and moves nothing.
+    assert_eq!(row(&state, "Living").rect.center(), before);
+}
+
+#[test]
+fn rows_a_script_placed_itself_are_never_cut_off() {
+    let mut state = list();
+    show(
+        &mut state,
+        "ui.row {top=150, ui.text('Low')}, ui.row {top=20, ui.text('High')}",
+    );
+    let mut clip = None;
+    let mut seen = 0;
+    for draw in scene(&state).draw {
+        match draw {
+            Draw::Clip(rect) => clip = rect,
+            Draw::Text(text, rect, ..) if text == "Low" || text == "High" => {
+                let clip = clip.unwrap();
+                assert!(
+                    clip.y <= rect.y && rect.y + rect.h <= clip.y + clip.h,
+                    "{text}"
+                );
+                seen += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(seen, 2);
+}
+
+#[test]
+fn icons_stay_in_the_middle_of_their_circles_at_every_size() {
+    let button = "ui.button {label='A', icon='lock', state='on'}";
+    let others = "ui.text('x'), ui.text('y'), ui.text('z')";
+    let more = "ui.button {label='B'}, ui.button {label='C'}, ui.button {label='D'}";
+    let mut sizes = std::collections::BTreeSet::new();
+    for body in [
+        button.to_owned(),
+        format!("ui.grid {{widths={{2.7,1}}, ui.image('plan'), ui.column {{{button}, {more}}}}}"),
+        format!("ui.text('Room'), ui.grid {{columns=2, {button}, {others}}}"),
+        format!("ui.text('Room'), {button}, {more}"),
+        format!("ui.grid {{columns=3, {button}, {others}}}"),
+    ] {
+        let mut state = list();
+        show(&mut state, &body);
+        let draw = scene(&state).draw;
+        let lock =
+            |d: &Draw| matches!(d, Draw::TintedImage(path, ..) if path.ends_with("/lock.lvec"));
+        let at = draw.iter().position(lock).unwrap();
+        let (Draw::TintedImage(_, icon, ..), Draw::Shape(circle, ..)) = (&draw[at], &draw[at - 1])
+        else {
+            panic!("{body}");
+        };
+        assert_eq!(icon.center(), circle.center());
+        // Drawing rounds positions, so half a pixel here would move the icon off center.
+        for value in [circle.x, circle.y, circle.w, icon.x, icon.y, icon.w] {
+            assert_eq!(value.fract(), 0., "{body}");
+        }
+        sizes.insert(circle.w as u32);
+    }
+    assert!(sizes.len() > 1, "{sizes:?}");
 }

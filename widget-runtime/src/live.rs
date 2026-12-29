@@ -5,7 +5,7 @@ mod stream;
 mod websocket;
 use super::{
     Access, Connection, Failure, Request,
-    connection::{Values, json, named, names, only, path, scalar},
+    connection::{Purpose, Values, json, named, names, only, path, scalar},
     feed, invalid,
     login::{at, same},
 };
@@ -115,7 +115,7 @@ impl Live {
             None
         } else {
             only(table, &["path", "query", "send"])?;
-            Some(Request::parse(table, super::Method::Get, known, false)?)
+            Some(Request::parse(table, Purpose::Load, known)?)
         };
         let list = table.raw_get::<Option<Table>>("send")?;
         let count = list.as_ref().map_or(0, Table::raw_len);

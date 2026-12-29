@@ -336,8 +336,10 @@ pub struct Card {
     pub pending: bool,
     pub refreshing: bool,
     pub action_failed: bool,
+    /// The label of the button pressed last, for its outcome.
+    pub pressed: String,
     pub expires: Option<Instant>,
-    /// Requests this card's rows may trigger at its connected server.
+    /// What this card's buttons may send to its connected server.
     pub actions: BTreeMap<String, luma_widget_runtime::Command>,
     pub request: Option<Invocation>,
 }
@@ -377,15 +379,16 @@ pub fn action(state: &mut State, id: u32, item: &str) -> Vec<crate::state::Effec
     if card.revision != widget.revision || !card.action_ready() {
         return vec![];
     }
-    let Some(name) = card.rows.iter().find_map(|line| match line {
-        Line::Item(row) if row.id == item => row.action.as_ref(),
-        _ => None,
-    }) else {
+    let pressed = luma_widget_runtime::buttons(&card.rows)
+        .into_iter()
+        .find(|button| button.id == item)
+        .and_then(|button| Some((button.action.clone()?, button.label.clone())));
+    let Some((name, label)) = pressed else {
         return vec![];
     };
-    // The owner's own binding wins over one the script brings along.
-    let Some(binding) = widget.source.actions.get(name) else {
-        if let Some(command) = card.actions.get(name).cloned() {
+    card.pressed = label;
+    let Some(binding) = widget.source.actions.get(&name) else {
+        if let Some(command) = card.actions.get(&name).cloned() {
             card.action_failed = false;
             card.pending = true;
             card.request = Some(Invocation::Connected(command));

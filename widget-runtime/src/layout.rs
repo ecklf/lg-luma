@@ -31,6 +31,18 @@ pub(super) fn curve(values: Table) -> Result<Vec<f32>> {
         .collect()
 }
 
+pub(super) fn widths(list: &Table, limit: usize) -> Result<Vec<f32>> {
+    let len = list.raw_len();
+    keys(list, len, &[])?;
+    let widths = (1..=len)
+        .map(|i| list.raw_get(i))
+        .collect::<Result<Vec<f32>>>()?;
+    if !(1..=limit).contains(&len) || !widths.iter().all(|w| (0.1..=10.).contains(w)) {
+        return Err(invalid("widths lists 1 to 7 numbers from 0.1 to 10"));
+    }
+    Ok(widths)
+}
+
 pub(super) fn color(options: &Table) -> Result<String> {
     let value = options
         .raw_get::<Option<String>>("color")?
