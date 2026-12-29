@@ -44,7 +44,7 @@ below; resolve links relative to this file.
    start from [home-assistant-lights.lua](examples/home-assistant-lights.lua),
    [home-assistant-plan.lua](examples/home-assistant-plan.lua) for pictures that follow a
    state, or [zigbee2mqtt-lights.lua](examples/zigbee2mqtt-lights.lua).
-   The owner types the token or details on the TV. Never ask for them.
+   The owner enters the token or details under **Configure → Connection**. Never ask for them.
 4. Write the file. Guard optional fields, empty arrays and division by zero.
    For unusable feed data, fail with `assert` so Luma can keep the last good
    result. Use an explicit empty-state card for valid empty results.

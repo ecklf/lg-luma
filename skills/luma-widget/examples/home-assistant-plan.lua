@@ -2,7 +2,7 @@
 -- Save one 320×192 picture per combination in Home Assistant as config/www/luma/plan-00.png
 -- to plan-11.png. The first digit is light 1, the second light 2, and 1 means on. Everyone on
 -- your network can open files in www. Enter the server address and a long-lived access token
--- on the TV, never here. Preview with home-assistant-plan.json.
+-- under Configure, never here. Preview with home-assistant-plan.json.
 local keys = {"first", "second"}
 local function state(ctx, key)
     local light = ctx.live[ctx.settings[key]]

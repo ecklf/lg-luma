@@ -1957,6 +1957,9 @@ fn run() -> Result<(), String> {
                     let result = widgets::edit(&mut state, edit, &preferences_path);
                     let _ = reply.send(result);
                 }
+                web_access::Event::Connection(change, reply) => {
+                    let _ = reply.send(state.web_connection(change));
+                }
                 web_access::Event::LuaSnapshot(manifest, reply) => {
                     let _ = reply.send(widgets::Snapshot::for_script(&state, &manifest));
                 }

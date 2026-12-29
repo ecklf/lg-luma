@@ -828,6 +828,14 @@ function choiceControl(label, name, choices, value, onChange) {
   return row;
 }
 
+/** The same card for a value that is typed: its name on the left, the field on the right. */
+function fieldControl(label, field) {
+  const row = create('label', 'row picker');
+  field.setAttribute('aria-label', label);
+  row.append(title(label), field);
+  return row;
+}
+
 function selectControl(label, name, choices, value, onChange) {
   const current = choices.find((choice) => choice.value === value);
   const select = create('select');
@@ -2629,6 +2637,31 @@ function downloadLua(name, code) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
+/** Copies text that is nowhere on the page. False if the browser does not allow it. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Local HTTP often lacks navigator.clipboard, but can copy a selection.
+    const field = create('textarea', 'sr-only');
+    field.value = text;
+    field.readOnly = true;
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand?.('copy') === true;
+    field.remove();
+    return copied;
+  }
+}
+
+function copiedMark(b, label) {
+  b.textContent = '✓';
+  setTimeout(() => {
+    b.textContent = state?.labels[label] ?? '';
+  }, 1800);
+}
+
 function luaSkill(button) {
   const box = create('div', 'lua-field');
   const command = create('input', 'text-field');
@@ -2647,10 +2680,7 @@ function luaSkill(button) {
       // for manual copying when the older browser command is unavailable.
       if (!document.execCommand?.('copy')) return;
     }
-    b.textContent = '✓';
-    setTimeout(() => {
-      b.textContent = state?.labels.luaCopy ?? '';
-    }, 1800);
+    copiedMark(b, 'luaCopy');
   });
   const actions = create('div', 'tile-actions');
   actions.append(command, copy);
@@ -2983,7 +3013,8 @@ function luaSettings(draft, holder, raw) {
     const value = Object.hasOwn(settings, key) ? settings[key] : field.default;
     const change = (next) => {
       settings[key] = next;
-      raw.value = source.settings = JSON.stringify(settings);
+      source.settings = JSON.stringify(settings);
+      raw.value = JSON.stringify(settings, null, 2);
     };
     if (type === 'boolean') holder.append(switchControl(label, value, change));
     else if (type === 'select')
@@ -2997,8 +3028,7 @@ function luaSettings(draft, holder, raw) {
         ),
       );
     else {
-      const wrap = create('label', 'lua-field', label);
-      const input = create('input', 'text-field');
+      const input = create('input', type === 'color' ? 'swatch' : 'text-field');
       input.type = type;
       if (type === 'number') {
         input.min = String(field.min);
@@ -3006,11 +3036,21 @@ function luaSettings(draft, holder, raw) {
         input.step = 'any';
       }
       input.value = value;
-      input.addEventListener('input', () =>
-        change(type === 'number' ? input.valueAsNumber : input.value),
-      );
-      wrap.append(input);
-      holder.append(wrap);
+      const row = fieldControl(label, input);
+      let shown;
+      if (type === 'color') {
+        // The code beside the swatch, so a color can be compared with another widget's.
+        const pair = create('span', 'color-control');
+        shown = create('code', '', value.toUpperCase());
+        pair.append(shown, input);
+        row.append(pair);
+        row.className = 'row inline'; // Narrow enough for one line on a phone.
+      }
+      input.addEventListener('input', () => {
+        if (shown) shown.textContent = input.value.toUpperCase();
+        change(type === 'number' ? input.valueAsNumber : input.value);
+      });
+      holder.append(row);
     }
   }
 }
@@ -3035,6 +3075,37 @@ function solarSample() {
   }));
   const power = { generationPower: 482, lastUpdateTime: 0 };
   return JSON.stringify({ feeds: { power, days: { stationDataItems } } });
+}
+
+/** Lays JSON out when the field is left and says so when it is none. Saves it compactly. */
+function jsonField(wrap, input, owner, key) {
+  const error = create('small', 'field-error', state.labels.jsonInvalid);
+  error.setAttribute('role', 'alert');
+  const fit = () => {
+    input.rows = Math.min(14, Math.max(2, input.value.split('\n').length));
+  };
+  const check = (format) => {
+    let valid = true;
+    try {
+      const value = input.value.trim() ? JSON.parse(input.value) : undefined;
+      if (format && value !== undefined) {
+        input.value = JSON.stringify(value, null, 2);
+        owner[key] = JSON.stringify(value);
+      }
+    } catch {
+      valid = false;
+    }
+    // While typing, only take a complaint back. Unfinished JSON is always wrong.
+    if (valid || format) {
+      error.hidden = valid;
+      input.setAttribute('aria-invalid', String(!valid));
+    }
+    fit();
+  };
+  input.addEventListener('change', () => check(true));
+  wrap.append(error);
+  check(true);
+  return check;
 }
 
 function luaEditor() {
@@ -3152,7 +3223,9 @@ function luaEditor() {
   // The script names its own requests. The TV holds their server and token.
   const isConnected = () => !!draft.manifest?.connection;
   const externalFields = [];
+  const externalRows = [];
   const connectionFields = ['actions', 'sample'];
+  const jsonFields = ['settings', 'feeds', 'images', 'actions', 'sample'];
   const field = (label, owner, key, rows, onInput) => {
     const wrap = create('label', 'lua-field', label);
     const input = create(rows ? 'textarea' : 'input', 'text-field');
@@ -3161,11 +3234,14 @@ function luaEditor() {
     input.dir = 'ltr';
     if (rows) input.rows = rows;
     input.value = owner[key];
+    wrap.append(input);
+    const check = jsonFields.includes(key) ? jsonField(wrap, input, owner, key) : null;
     input.addEventListener('input', () => {
       owner[key] = input.value;
+      check?.(false);
       onInput?.();
     });
-    wrap.append(input);
+    externalRows.push(wrap);
     if (key !== 'code' && key !== 'settings')
       externalFields.push([wrap, connectionFields.includes(key)]);
     box.append(wrap);
@@ -3242,12 +3318,20 @@ function luaEditor() {
     }
   }
   box.append(templates);
+  const icons = create('details');
+  icons.append(
+    create('summary', '', 'ui.icon'),
+    create('p', 'hint', examples.icons?.join(', ') ?? ''),
+  );
   const help = create('details');
   help.append(
     create('summary', '', 'Lua SDK · AI'),
     luaSkill(button),
-    create('p', 'hint', examples.sdk),
-    create('p', 'hint', `ui.icon · ${examples.icons?.join(', ') ?? ''}`),
+    button(l.luaCopyPrompt, async (b) => {
+      if (await copyText(examples.sdk)) copiedMark(b, 'luaCopyPrompt');
+      else message(strings.offline, true);
+    }),
+    icons,
   );
   box.append(help);
   const codeInput = field('Lua 5.4', source, 'code', 12, () => {
@@ -3261,8 +3345,18 @@ function luaEditor() {
   const controls = create('div', 'lua-settings');
   box.append(controls);
   const raw = field(`${l.settings} · JSON`, source, 'settings', 2, () => showSettings());
+  const rawRow = externalRows.at(-1);
   const showSettings = () => {
     luaSettings(draft, controls, raw);
+    // Fields cover everything the script declares. The JSON would only repeat them.
+    const declared = draft.manifest?.settings?.map((setting) => setting.key) ?? [];
+    let keys = [''];
+    try {
+      keys = Object.keys(JSON.parse(source.settings || '{}'));
+    } catch {
+      // Show it, so it can be corrected.
+    }
+    rawRow.hidden = declared.length > 0 && keys.every((key) => declared.includes(key));
     syncEndpoint();
   };
   const inspect = async () => {
@@ -3314,21 +3408,7 @@ function luaEditor() {
   const syncEndpoint = () => {
     const provider = draft.manifest?.provider;
     const connected = isConnected();
-    const onTv = (text, ...steps) =>
-      text.replace(
-        '{path}',
-        [l.settings, l.widgets, ...steps].join(strings.lang === 'he' ? ' ← ' : ' → '),
-      );
-    if (connected)
-      hint.textContent = onTv(
-        draft.manifest.connection.login || draft.manifest.connection.protocol
-          ? l.luaSignInHint
-          : l.luaConnectionHint,
-        draft.manifest.name,
-        l.configure,
-        l.luaConnection,
-      );
-    else hint.textContent = l.luaHint;
+    hint.textContent = connected ? l.luaConnectionHint : l.luaHint;
     for (const [row, keep] of externalFields) row.hidden = connected && !keep;
     mirror.row.hidden = connected || (provider !== 'weather' && !source.mirror);
     inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
@@ -3410,6 +3490,7 @@ function luaEditor() {
     render();
   };
   const update = async (command) => {
+    const known = new Set(state.widgets.map((entry) => entry.lua?.revision));
     const reply = await call('api/lua', command);
     if (!state || luaDraft !== draft) return;
     state.widgets = reply.widgets;
@@ -3417,6 +3498,10 @@ function luaEditor() {
     close();
     message(strings.saved);
     schedulePreview();
+    // A widget with a connection shows nothing before it has one.
+    const saved = reply.widgets.find((entry) => entry.lua && !known.has(entry.lua.revision));
+    if (command.action === 'save' && draft.manifest?.connection && saved)
+      await configureWidget(saved);
   };
   actions.append(
     button(strings.preview, async () => {
@@ -3472,6 +3557,191 @@ function luaEditor() {
   return box;
 }
 
+/* ---------- One installed widget: its size, settings and connection ---------- */
+
+let configuring;
+
+async function configureWidget(entry) {
+  const { revision } = entry.lua;
+  const saved = await call('api/lua', { action: 'read', revision });
+  if (!state) return;
+  configuring = { widget: entry.widget, revision, ...saved, typed: {}, link: null };
+  selectedWidget = null;
+  render();
+  if (saved.manifest.connection) changeConnection({ action: 'read' });
+  reveal('widget-settings');
+}
+
+/** Scrolls to a group of the page and starts at its first control. */
+function reveal(id) {
+  const target = element(id);
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  target?.querySelector('input,select,button')?.focus({ preventScroll: true });
+}
+
+/** Where a built-in widget has its settings further down the page. */
+function settingsGroup(entry) {
+  const kind = widgetKind(entry.widget);
+  if (kind === 'greeting') return 'settings-greeting';
+  if (entry.widget === 'weather' || kind === 'weather_forecast') return 'settings-weather';
+  return `settings-${widgetKey(entry.widget)}`;
+}
+
+/** Every request names the widget by revision. The reply never contains what was typed. */
+async function changeConnection(command) {
+  const view = configuring;
+  if (!view) return;
+  try {
+    const link = await call('api/connection', { ...command, revision: view.revision });
+    if (!state || configuring !== view) return;
+    const connected = link.status === 'ready' && view.link && view.link.status !== 'ready';
+    if (link.status === 'ready') view.typed = {};
+    view.link = link;
+    if (connected) message(state.labels.connected);
+    // The TV signs in on its own. Ask until it knows how that went.
+    if (link.busy)
+      setTimeout(() => configuring === view && changeConnection({ action: 'read' }), 1000);
+  } catch (error) {
+    if (error instanceof PairingNeeded) return startPairing(error.message);
+    if (configuring === view) message(error.message, true);
+  }
+  if (configuring === view) view.card?.replaceChildren(...connectionRows(view));
+}
+
+function connectionRows(view) {
+  const l = state.labels;
+  const { link } = view;
+  const press = (label, command, variant = '') => {
+    const b = create('button', `pill-button ${variant}`, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      await changeConnection(command);
+    });
+    return b;
+  };
+  const text = (value, className = 'connection-note') => create('p', className, value);
+  if (!link) return [text('…')];
+  if (link.status === 'ready') {
+    const row = create('div', 'row inline');
+    const name = create('span', 'connection-state');
+    name.append(title(l.connected), create('small', '', link.server));
+    row.append(name, press(l.disconnect, { action: 'disconnect' }, 'danger'));
+    return [row];
+  }
+  if (link.busy) return [text(link.note)];
+  if (link.choices.length) {
+    const list = create('div', 'connection-choices');
+    link.choices.forEach((choice, index) =>
+      list.append(press(choice, { action: 'choose', index })),
+    );
+    list.append(press(l.cancel, { action: 'cancel' }));
+    return [text(link.note), list];
+  }
+  const form = create('form', 'rows connection-form');
+  for (const { key, label, type } of link.fields) {
+    const input = create('input', 'text-field');
+    input.type = type;
+    input.name = key;
+    input.autocomplete = 'off';
+    input.autocapitalize = 'none';
+    input.spellcheck = false;
+    input.dir = 'ltr';
+    input.value = view.typed[key] ?? '';
+    // An address the TV already knows can stay as it is.
+    if (key === 'server') input.placeholder = link.server;
+    input.addEventListener('input', () => (view.typed[key] = input.value));
+    form.append(fieldControl(label, input));
+  }
+  if (link.error) {
+    const error = text(link.error, 'field-error');
+    error.setAttribute('role', 'alert');
+    form.append(error);
+  }
+  const actions = create('div', 'tile-actions');
+  const submit = create('button', 'pill-button strong', link.submit);
+  submit.type = 'submit';
+  actions.append(submit);
+  // A script that changed keeps its login until someone decides on the TV or here.
+  if (link.status === 'changed')
+    actions.append(press(l.disconnect, { action: 'disconnect' }, 'danger'));
+  form.append(actions);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    await changeConnection({ action: 'connect', fields: { ...view.typed } });
+  });
+  return [text(link.note), form];
+}
+
+function widgetSettings() {
+  const view = configuring;
+  const l = state.labels;
+  const { source, manifest } = view;
+  const holder = create('div', 'lua-settings');
+  luaSettings(view, holder, {});
+  const press = (label, run, variant = '') => {
+    const b = create('button', `pill-button ${variant}`, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await run();
+      } catch (error) {
+        if (error instanceof PairingNeeded) startPairing(error.message);
+        else message(error.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    });
+    return b;
+  };
+  const actions = create('div', 'tile-actions wrap');
+  if (holder.children.length)
+    actions.append(
+      press(
+        l.save,
+        async () => {
+          const command = { action: 'save', source, previous: view.revision };
+          const { widgets } = await call('api/lua', command);
+          if (!state || configuring !== view) return;
+          state.widgets = widgets;
+          // Saving gives the widget a new revision. Its connection stays.
+          const entry = widgets.find((item) => sameWidget(item.widget, view.widget));
+          if (entry?.lua) view.revision = entry.lua.revision;
+          message(strings.saved);
+          schedulePreview();
+        },
+        'strong',
+      ),
+    );
+  actions.append(
+    press(l.luaEditScript, async () => {
+      const examples = await call('api/lua', { action: 'examples' });
+      if (!state) return;
+      const { revision } = view;
+      luaDraft = { revision, examples, source, sample: '', copy: null, manifest };
+      configuring = undefined;
+      render();
+      reveal('widget-script');
+    }),
+    press(l.done, () => {
+      configuring = undefined;
+      render();
+    }),
+  );
+  if (!manifest.connection) return [named('widget-settings', manifest.name, holder, actions)];
+  // The connection comes first: without one the widget has nothing to show.
+  view.card = create('div', 'rows');
+  view.card.append(...connectionRows(view));
+  const heading = `${manifest.name} · ${l.luaConnection}`;
+  if (!holder.children.length) return [named('widget-settings', heading, view.card, actions)];
+  return [
+    named('widget-settings', heading, view.card),
+    group(`${manifest.name} · ${l.settings}`, holder, actions),
+  ];
+}
+
 // Below the grid: the forecast shares Weather's city, temperature unit and icons.
 function forecastSize() {
   const entry = state.widgets.find((item) => item.widget === 'weather_forecast');
@@ -3490,10 +3760,14 @@ function forecastSize() {
 
 function widgetCards() {
   return state.widgets
+    .filter((entry) => entry.present || entry.used)
     .filter((entry) => (entry.weather && entry.number > 1) || entry.market)
-    .map((entry) =>
-      group(widgetTitle(entry), ...(entry.weather ? weatherRows(entry) : marketRows(entry))),
-    );
+    .map((entry) => {
+      const rows = entry.weather ? weatherRows(entry) : marketRows(entry);
+      const card = group(widgetTitle(entry), ...rows);
+      card.id = settingsGroup(entry);
+      return card;
+    });
 }
 
 function changeWidgets(change) {
@@ -3562,14 +3836,23 @@ function widgetGrid() {
     board.append(block);
   }
   const actions = create('div', 'tile-actions widget-actions');
-  if (selected?.shortcut) {
-    const tile = state.tiles.find((item) => item.id === selected.shortcut);
-    if (tile) {
-      const configure = create('button', 'pill-button', l.configure);
-      configure.type = 'button';
-      configure.addEventListener('click', () => editEndpoint(tile));
-      actions.append(configure);
-    }
+  const tile = selected?.shortcut && state.tiles.find((item) => item.id === selected.shortcut);
+  if (selected?.present && (tile || !selected.shortcut)) {
+    const configure = create('button', 'pill-button strong', l.configure);
+    configure.type = 'button';
+    configure.addEventListener('click', async () => {
+      if (tile) return editEndpoint(tile);
+      if (!selected.lua) return reveal(settingsGroup(selected));
+      configure.disabled = true;
+      try {
+        await configureWidget(selected);
+      } catch (error) {
+        if (error instanceof PairingNeeded) return startPairing(error.message);
+        message(error.message, true);
+        configure.disabled = false;
+      }
+    });
+    actions.append(configure);
   }
   if (selected?.present) {
     const remove = create('button', 'pill-button danger', l.removeWidget);
@@ -3702,6 +3985,13 @@ function group(heading, ...rows) {
   return section;
 }
 
+/** A group other parts of the page can jump to. */
+function named(id, heading, ...rows) {
+  const section = group(heading, ...rows);
+  section.id = id;
+  return section;
+}
+
 // Build only the current tab. Fetching every app sheet and wallpaper up front
 // can crowd out the guide and other visible assets on the TV's bounded server.
 function sections() {
@@ -3733,14 +4023,17 @@ function sections() {
     widgets: () => [
       group(l.widgetPosition, widgetGrid()),
       ...(editingTile ? [group(l.invokeEndpoint, tileEditor())] : []),
-      group(l.luaWidgets, luaEditor()),
-      group(
+      ...(configuring ? widgetSettings() : []),
+      named('widget-script', l.luaWidgets, luaEditor()),
+      named(
+        'settings-greeting',
         l.greeting,
         textRow('greeting_name', l.greetingName),
         toggleRow('show_date', l.date),
         choiceRow('date_format', l.dateFormat),
       ),
-      group(
+      named(
+        'settings-weather',
         l.weather,
         ...locationRows(),
         choiceRow('temperature_unit', l.temperature),
@@ -3917,6 +4210,7 @@ function changeMany(values) {
 
 function startPairing(note = '') {
   luaDraft = undefined;
+  configuring = undefined;
   cancelStockSearch?.();
   const mapperField = element('mapper-field');
   if (mapperField) mapperField.value = '';

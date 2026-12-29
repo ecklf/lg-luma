@@ -1,5 +1,5 @@
 -- One Home Assistant sensor. Create a long-lived access token in your Home Assistant
--- profile, then enter the server address and token on the TV. Never put them here.
+-- profile, then enter the server address and token under Configure, never here.
 -- Preview with home-assistant.json.
 return {
     name = "Home Assistant", sizes = {{1, 1}, {2, 1}}, refresh = 300,

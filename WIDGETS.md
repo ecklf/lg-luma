@@ -160,8 +160,9 @@ Solarman is an example you add yourself, not a built-in widget.
    press **Save**. It needs a free 3×2 space, or choose 2×2 or 4×2. The card asks for setup
    until you sign in. It never shows made-up readings.
 2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
-   select **Solarman → Configure → Connection** under **Settings → Widgets** on the TV. Enter your SOLARMAN
-   Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
+   enter your SOLARMAN Smart **Email** and **Password** plus the approved **App ID** and
+   **App Secret**. The paired page asks for them right after **Save**. On the TV they are under
+   **Settings → Widgets → Solarman → Configure → Connection**.
    Press **Sign in**. No serial number or bridge is required.
 3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
    selected automatically. Return to Home to fetch its totals. Luma uses the TV's
@@ -174,11 +175,13 @@ back to January two years ago. Luma keeps the results until it restarts. A month
 can appear before the daily chart fills in. A visible Home with Solarman enabled refreshes current
 production about every five minutes. A dash means current power is unavailable or
 was older than 15 minutes when fetched. If nothing can be loaded, the card says why, with
-SOLARMAN's own message if it sent one. A failed sign-in does the same on the TV.
+SOLARMAN's own message if it sent one. A failed sign-in does the same.
 Requests count against your SOLARMAN API allowance.
 
-**Privacy:** Only enter credentials in the native TV connection screen, never in
-Lua, chat or the paired editor. Solarman is an ordinary [connected widget](#connect-a-service).
+**Privacy:** Only enter credentials under **Connection**, never in the script or a chat.
+Between a paired device and the TV they are [not encrypted](#connect-a-service), so type them on
+the TV if you do not trust your network. Solarman is an ordinary
+[connected widget](#connect-a-service).
 Luma saves the session token, its expiry and the plant and user IDs in an owner-only file
 on the TV, not the password, password hash, email or App Secret. The file is not encrypted
 against root access. The script receives readings, not credentials. Each Solarman widget has
@@ -364,8 +367,9 @@ This cache is in memory, not saved history.
 
 ### Connect a service
 
-A script can name one server and its requests. You type a token or sign in on the TV, so
-there is no file to create and nothing secret in the script. Start with one of these:
+A script can name one server and its requests. You type a token or sign in on the TV or a
+paired device, so there is no file to create and nothing secret in the script. Start with one
+of these:
 
 - [home-assistant.lua](skills/luma-widget/examples/home-assistant.lua): one sensor.
 - [home-assistant-lights.lua](skills/luma-widget/examples/home-assistant-lights.lua): follow
@@ -378,7 +382,9 @@ there is no file to create and nothing secret in the script. Start with one of t
 - [sonarr.lua](skills/luma-widget/examples/sonarr.lua): upcoming downloads.
 
 1. On a paired device, import the script, preview it with its sample JSON and **Save**.
-2. On the TV, open **Settings → Widgets**, select the widget, then **Configure → Connection**.
+   The page then asks for the connection.
+2. To connect or disconnect later, tap the widget on the page's grid and choose **Configure**.
+   On the TV, open **Settings → Widgets**, select the widget, then **Configure → Connection**.
 3. Enter the server address if asked, for example `192.168.1.10:8123`, and the access
    token or sign-in details. Press **Connect** or **Sign in**. If the account has several
    entries to choose from, pick one.
@@ -394,7 +400,8 @@ Read the reply from `ctx.feeds.queue`. The
 Luma sends the token only to that server and only for this widget. It is saved in an
 owner-only file on the TV, not encrypted against root access. Lua, exports, previews
 and paired devices never receive it. If the script changes, requests stop until you
-choose **Allow changed script** on the TV. A script that asks for another server or
+choose **Allow changed script**. Only the TV offers that, so a paired device cannot give a saved
+token to another script. It can enter the details again. A script that asks for another server or
 header needs a new token. **Disconnect** erases the token and the widget's saved state,
 and deleting the widget erases both too.
 
@@ -407,6 +414,10 @@ An MQTT broker asks for a username and password every time, so the TV saves both
 same kind of file as a token. They are sent only to that broker, without encryption. Create a
 separate login for the TV and limit it to the topics it needs. Leave both fields empty for a
 broker without a login. Luma does not support encrypted MQTT.
+
+The paired page reaches the TV over `http://`, so what you type there crosses your home network
+unencrypted. The TV accepts it but never shows it again. Type it on the TV instead if others
+use your network. An unfinished sign-in on a page ends after five minutes without it.
 
 A sign-in sends your details once and forgets them when you leave the screen. The TV
 saves the session it gets back, its expiry and identifiers the script needs, such as the
@@ -423,7 +434,7 @@ This is the manual alternative for a feed you configure in the editor.
 
 For a read-only **named JSON feed**, an owner with local filesystem access can
 provision a grant. Prefer a bridge if you cannot securely manage a private file.
-Do not enter a token on the paired HTTP page.
+Do not put the token into a field of the editor.
 
 1. Beside `preferences.json`, create `preferences.widget-auth.json` as the
    same owner, mode `0600` (Unix, max 16 KiB). Example shape only:

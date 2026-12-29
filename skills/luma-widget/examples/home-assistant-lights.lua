@@ -1,6 +1,6 @@
 -- Up to three Home Assistant lights or switches that change on screen as they change at home.
--- OK on a button toggles it. Enter the server address and a long-lived access token on the TV,
--- never here. Preview with home-assistant-lights.json.
+-- OK on a button toggles it. Enter the server address and a long-lived access token under
+-- Configure, never here. Preview with home-assistant-lights.json.
 local keys = {"first", "second", "third"}
 return {
     name = "Lights", size = {2, 1}, refresh = 300,

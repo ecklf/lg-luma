@@ -192,6 +192,11 @@ pub enum Event {
         crate::widgets::Edit,
         mpsc::Sender<Result<serde_json::Value, &'static str>>,
     ),
+    /// A widget's connection. Never logged: it can carry what the owner typed.
+    Connection(
+        crate::connections::WebConnection,
+        mpsc::Sender<Result<serde_json::Value, &'static str>>,
+    ),
     /// The complete shortcut tile list after a change from the page.
     Tiles(Vec<crate::model::CustomTile>),
     /// A place from the page's search, or `None` to remove the weather location.
@@ -799,6 +804,7 @@ fn worker(
                 if !local_peer(peer.ip()) {
                     continue;
                 }
+                crate::companion::blocking(&stream);
                 busy_until = Instant::now() + Duration::from_secs(5);
                 // A waiting live preview must not hold up saving, so each connection gets its
                 // own thread, a few at a time.
@@ -1320,7 +1326,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
     // A 4 KiB text edit may expand sixfold through JSON escaping.
     let limit = if route == "/api/lua" {
         128 * 1024
-    } else if route == "/api/action" {
+    } else if route == "/api/action" || route == "/api/connection" {
         6 * 4096 + 128
     } else {
         MAX_BODY
@@ -1353,6 +1359,7 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/action" => system_action(stream, context, &request, &body),
         "/api/widgets" => change_widgets(stream, context, &request, &body),
         "/api/lua" => edit_lua(stream, context, &request, &body),
+        "/api/connection" => change_connection(stream, context, &request, &body),
         "/api/key" | "/api/tap" | "/api/launch" => remote(stream, context, &request, &route, &body),
         "/api/text" => send_text(stream, context, &request, &body),
         "/api/tv" => tv_state(stream, context, &request, &body),
@@ -2000,6 +2007,32 @@ fn edit_lua(
     };
     let (send, recv) = mpsc::channel();
     context.send(Event::Lua(edit, send))?;
+    let result = recv
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap_or(Err("Busy"));
+    if device(request, &context.shared.lock().unwrap()).is_none() {
+        return unpaired(stream, context);
+    }
+    match result {
+        Ok(body) => json(stream, "200 OK", &body),
+        Err(error) => refuse(stream, context, "409 Conflict", error),
+    }
+}
+
+fn change_connection(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    if device(request, &context.shared.lock().unwrap()).is_none() {
+        return unpaired(stream, context);
+    }
+    let Ok(change) = serde_json::from_slice(body) else {
+        return reload_required(stream, context);
+    };
+    let (send, recv) = mpsc::channel();
+    context.send(Event::Connection(change, send))?;
     let result = recv
         .recv_timeout(Duration::from_secs(3))
         .unwrap_or(Err("Busy"));

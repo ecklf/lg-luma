@@ -385,8 +385,15 @@ MQTT, because brokers on a private address cannot have a publicly trusted certif
 The protocols were checked by hand against Home Assistant 2026.12.4 and Mosquitto 2.1.4. Tests use
 loopback servers and never contact either.
 
-The Connection screen is a TV-only exception to the paired settings rule: it is hidden from live
-previews and refuses paired remote input. Scripted captures and desktop demo runs keep connections in
+`src/connections/web.rs` offers the same steps to paired devices through `POST /api/connection`. Each
+request names the widget by revision, so an open page cannot act on a script that replaced it. A
+reply holds the state, the server, field labels and account names, never a typed or saved value.
+The page and the TV share one form. While the TV shows its own, a page gets `Busy`. A page's form is
+dropped after five minutes without a request or when the script changes. **Allow changed script** is
+the TV-only exception to the paired settings rule. With it, a paired device could hand a saved token
+to a script of its own. The page can only enter the details again.
+
+The TV's Connection screen is hidden from live previews and refuses paired remote input. Scripted captures and desktop demo runs keep connections in
 memory, never submit a sign-in and never read or write these files.
 
 ### Calendar history and SOLARMAN Smart

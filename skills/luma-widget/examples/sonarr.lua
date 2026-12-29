@@ -1,5 +1,5 @@
 -- Upcoming downloads in Sonarr. Copy the API key from Settings → General, then enter
--- the server address and key on the TV. Never put them here. Preview with sonarr.json.
+-- the server address and key under Configure, never here. Preview with sonarr.json.
 return {
     name = "Sonarr", size = {2, 1}, refresh = 300,
     connection = {server = "lan", token = {header = "X-Api-Key"}},
