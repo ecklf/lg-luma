@@ -186,7 +186,7 @@ pub struct WebWidget {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lua: Option<crate::widgets::Summary>,
     pub widget: HomeWidget,
-    /// 1 for the first widget of a kind, 2 for the next, as the TV numbers them.
+    /// 1 for the first widget of a kind, 2 for the next. Only the order, never shown.
     pub number: u8,
     pub present: bool,
     pub column: u8,

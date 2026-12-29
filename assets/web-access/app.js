@@ -2441,31 +2441,33 @@ function widgetKind(widget) {
   return typeof widget === 'string' ? widget : Object.keys(widget)[0].replace('extra_', '');
 }
 
-// "Weather", then "Weather 2", "Weather 3" for further ones, as the TV numbers them.
-function widgetName(entry) {
+// What a city or symbol tells apart, as on the TV. The next widget to add has neither.
+const widgetDetail = (entry) => entry.weather?.location?.name || entry.market?.symbol;
+
+function widgetType(entry) {
   if (entry.shortcut)
     return (
       state.tiles.find((tile) => tile.id === entry.shortcut)?.title ?? state.labels.invokeEndpoint
     );
   if (entry.lua) return entry.lua.name;
   const l = state.labels;
-  const kind = widgetKind(entry.widget);
-  const name =
+  return (
     {
       greeting: l.greeting,
       weather_forecast: l.weatherForecast,
       crypto: l.crypto,
       stocks: l.stocks,
-    }[kind] ?? l.weather;
-  // The next available widget (e.g. Weather 2 in the Add picker) does not count yet.
-  const more = state.widgets.some(
-    (other) =>
-      other !== entry &&
-      widgetKind(other.widget) === kind &&
-      other.number > 1 &&
-      (other.present || other.weather || other.market),
+    }[widgetKind(entry.widget)] ?? l.weather
   );
-  return entry.number > 1 || (more && entry.number === 1) ? `${name} ${entry.number}` : name;
+}
+
+/** The TV's name for a widget on its grid: "Prague" or "BTC", or "Crypto" before it is set. */
+const widgetName = (entry) => widgetDetail(entry) || widgetType(entry);
+
+/** For lists, where a city alone would not say what it belongs to: "Crypto · BTC". */
+function widgetTitle(entry) {
+  const detail = widgetDetail(entry);
+  return detail ? `${widgetType(entry)} · ${detail}` : widgetType(entry);
 }
 
 // A further weather widget: the same settings as the first one, kept per widget.
@@ -3116,7 +3118,7 @@ function luaEditor() {
       picker.setAttribute('aria-label', label);
       picker.append(create('option', '', label));
       for (const entry of entries)
-        picker.append(create('option', '', widgetName(entry) + (entry.lua ? ' · Lua' : '')));
+        picker.append(create('option', '', widgetTitle(entry) + (entry.lua ? ' · Lua' : '')));
       picker.addEventListener('change', async () => {
         const entry = entries[picker.selectedIndex - 1];
         if (!entry) return;
@@ -3125,7 +3127,7 @@ function luaEditor() {
           const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
           const { code } = await call('api/lua', { action: 'export', ...target });
           if (customize) await open(null, code, entry.widget);
-          else downloadLua(widgetName(entry), code);
+          else downloadLua(widgetType(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
           else message(error.message, true);
@@ -3492,7 +3494,7 @@ function widgetCards() {
   return state.widgets
     .filter((entry) => (entry.weather && entry.number > 1) || entry.market)
     .map((entry) =>
-      group(widgetName(entry), ...(entry.weather ? weatherRows(entry) : marketRows(entry))),
+      group(widgetTitle(entry), ...(entry.weather ? weatherRows(entry) : marketRows(entry))),
     );
 }
 
@@ -3587,7 +3589,7 @@ function widgetGrid() {
     const choices = [
       { label: adding ? l.cancel : l.add, value: null, disabled: !adding },
       ...available.map((entry) => ({
-        label: entry.shortcut ? `${l.invokeEndpoint} · ${widgetName(entry)}` : widgetName(entry),
+        label: entry.shortcut ? `${l.invokeEndpoint} · ${widgetType(entry)}` : widgetTitle(entry),
         value: entry.widget,
       })),
       ...(canCreateEndpoint ? [{ label: l.invokeEndpoint, value: 'new_endpoint' }] : []),
