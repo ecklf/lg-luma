@@ -257,19 +257,69 @@ pub fn warm(
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: warm launch");
     // Keep the launcher alive if this firmware rejects a second surface.
-    let result = (|| {
+    let overlay = (|| {
         let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
-        renderer.transparent = true;
-        run(&window, pump, renderer, assets, session, None)
+        Ok::<_, String>((_alpha, window))
     })();
+    let (_alpha, window) = match overlay {
+        Ok(overlay) => overlay,
+        Err(error) => {
+            launcher.gl_make_current(context)?;
+            eprintln!("Luma switcher: {error}");
+            return Ok(Exit::Dismiss);
+        }
+    };
+    renderer.transparent = true;
+    let result = run(&window, pump, renderer, assets, session, None);
     renderer.transparent = false;
+    // Move the shared context off the overlay before SDL destroys its EGL surface.
     launcher.gl_make_current(context)?;
     Ok(result.unwrap_or_else(|error| {
         eprintln!("Luma switcher: {error}");
         Exit::Dismiss
     }))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum WindowAction {
+    Defer,
+    Dismiss,
+    Redraw,
+    Ignore,
+}
+
+fn window_action(dock_id: u32, event_id: u32, event: WindowEvent) -> WindowAction {
+    // Opening a second window can itself take focus from the launcher.
+    if event_id != dock_id {
+        return WindowAction::Defer;
+    }
+    match event {
+        WindowEvent::Hidden
+        | WindowEvent::Minimized
+        | WindowEvent::FocusLost
+        | WindowEvent::Close => WindowAction::Dismiss,
+        WindowEvent::Exposed => WindowAction::Redraw,
+        _ => WindowAction::Ignore,
+    }
+}
+
+#[test]
+fn only_the_active_dock_window_losing_focus_or_visibility_dismisses_it() {
+    for event in [
+        WindowEvent::FocusLost,
+        WindowEvent::Hidden,
+        WindowEvent::Minimized,
+        WindowEvent::Close,
+    ] {
+        assert_eq!(window_action(2, 1, event), WindowAction::Defer);
+        assert_eq!(window_action(2, 2, event), WindowAction::Dismiss);
+    }
+    assert_eq!(
+        window_action(2, 2, WindowEvent::Leave),
+        WindowAction::Ignore
+    );
 }
 
 fn opening_exit(foreground: bool, key: Keycode, elapsed: Duration) -> bool {
@@ -550,10 +600,26 @@ pub fn run(
                     _ => break,
                 }
             }
-            DockInput::Native(event @ Event::Window { window_id, .. })
-                if window_id != window.id() =>
-            {
-                deferred.push_back((event, false));
+            DockInput::Native(
+                event @ Event::Window {
+                    window_id,
+                    win_event,
+                    ..
+                },
+            ) => {
+                match window_action(window.id(), window_id, win_event) {
+                    WindowAction::Defer => deferred.push_back((event, false)),
+                    WindowAction::Dismiss => {
+                        eprintln!("Luma switcher: dismiss on {win_event:?}");
+                        // Only the foreground dock shares the launcher's window.
+                        if foreground {
+                            deferred.push_back((event, false));
+                        }
+                        break;
+                    }
+                    WindowAction::Redraw => dirty = true,
+                    WindowAction::Ignore => {}
+                }
                 continue;
             }
             DockInput::Native(
@@ -562,35 +628,10 @@ pub fn run(
                 deferred.push_back((event, false));
                 continue;
             }
-            DockInput::Native(
-                event @ Event::Window {
-                    win_event:
-                        reason @ (WindowEvent::Hidden
-                        | WindowEvent::Minimized
-                        | WindowEvent::FocusLost
-                        | WindowEvent::Close),
-                    ..
-                },
-            ) if foreground => {
-                eprintln!("Luma switcher: launcher {reason:?}");
-                deferred.push_back((event, false));
-                break;
-            }
-            DockInput::Native(Event::Window {
-                win_event: WindowEvent::Close,
-                ..
-            }) => break,
             DockInput::Key(k, _)
                 if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE =>
             {
                 return Ok(Exit::Launcher);
-            }
-            DockInput::Native(Event::Window {
-                win_event: WindowEvent::Exposed,
-                ..
-            }) => {
-                dirty = true;
-                continue;
             }
             DockInput::Key(k, repeat)
                 if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE =>

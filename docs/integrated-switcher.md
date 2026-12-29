@@ -179,6 +179,12 @@ From each panel’s main list, press Back once and check that no other panel or 
     the launcher opens and still renders and accepts input. Check an ordinary
     launch again after closing the dock. Reinstall the regular IPK to roll back.
 
+11. With Luma running, record its PID (`pidof luma`). Open LG Settings with the remote,
+    open the App Switcher without closing LG Settings, then press the LG Settings button
+    again. When LG Settings takes focus, check that the dock disappears, the PID stays
+    the same and Home does not reopen. Repeat with Quick Settings and Advanced Settings,
+    both over Luma and over a playing app. Check that the next shortcut opens normally.
+
 This experiment targets ordinary Luma launches. Existing redirects to an
 active replacement Home still take precedence. The modal dock handles SDL events
 while regular launcher updates wait until dismissal. Firmware handling of the two
