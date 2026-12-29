@@ -1,7 +1,7 @@
 -- Development only. Made-up production for `pnpm dev:solar`, captures and chart tests, which
--- replace the marked line with solar-history.lua. Luma never bundles or installs this file.
+-- replace the marked line with solarman.lua. Luma never bundles or installs this file.
 local widget = (function()
---[[solar-history.lua]]
+--[[solarman.lua]]
 end)()
 
 local function days(year, month)

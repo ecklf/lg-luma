@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 const LIBRARY_BYTES: usize = 1024 * 1024;
 const MAX_REFRESHES: usize = 4;
 /// An example for the paired editor. It is also what unmodified copies of test builds become.
-pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solar-history.lua");
+pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solarman.lua");
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Installed {
@@ -32,12 +32,13 @@ pub struct Installed {
 
 impl Installed {
     // Installed widgets contain their own Lua source. Only update unmodified Solar copies
-    // of test builds, which had a native provider or another SDK number.
+    // of test builds, which had a native provider, another SDK number or another name.
     pub fn upgrade_solar(&mut self) {
-        const TEST_BUILDS: [&str; 3] = [
+        const TEST_BUILDS: [&str; 4] = [
             "547f325bf2ef221fd5dca743472762195f9dc196c9d84bf0f8106eda266c18cb",
             "98d3bf45b3826bd50e3c16761ace62443851d24c1aa96a26397b53bc6e174547",
             "6b72d8c6ffce99e7b3ce56db525797e661855820ed0f64ac64b7f0de0f65edbd",
+            "2a68ae3408b1554e408ca73c441b6f0eca050246da67f1775df81583af6f6077",
         ];
         if TEST_BUILDS.contains(&crate::connections::digest(&self.source.code).as_str()) {
             self.become_solar();

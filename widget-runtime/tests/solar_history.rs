@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 fn solar() -> Source {
     Source {
-        code: include_str!("../../skills/luma-widget/examples/solar-history.lua").into(),
+        code: include_str!("../../skills/luma-widget/examples/solarman.lua").into(),
         ..Default::default()
     }
 }
@@ -15,14 +15,14 @@ fn solar() -> Source {
 fn sampled() -> Source {
     Source {
         code: include_str!("../../tools/solar-sample.lua")
-            .replace("--[[solar-history.lua]]", &solar().code),
+            .replace("--[[solarman.lua]]", &solar().code),
         ..Default::default()
     }
 }
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
-        "../../skills/luma-widget/examples/solar-history.json"
+        "../../skills/luma-widget/examples/solarman.json"
     ))
     .unwrap()
 }
@@ -143,7 +143,7 @@ fn live_replies_fill_the_chart_and_keep_totals_apart_from_days() {
     let history = chart(&solar(), &today, &live(&plan(&today, Value::Null)));
     assert_eq!(
         (history.title.as_str(), history.current.as_str()),
-        ("Solar", "482 W")
+        ("Solarman", "482 W")
     );
     assert_eq!(history.months.len(), 36);
     assert_eq!(history.months[24].total, Some(10.));
@@ -220,7 +220,7 @@ fn readings_appear_in_each_size_and_absent_days_stay_empty() {
         let history = chart(&source, &day(2026, 12, 6), &fixture());
         assert_eq!(
             (history.title.as_str(), history.color.as_str()),
-            ("Solar", "#FFFFFF")
+            ("Solarman", "#FFFFFF")
         );
         assert_eq!(history.current, "482 W");
         assert_eq!(
@@ -231,7 +231,7 @@ fn readings_appear_in_each_size_and_absent_days_stay_empty() {
         let (_, rows) = source
             .run_with(&day(2026, 12, 6), &Value::Null, &nothing)
             .unwrap();
-        assert_eq!(rows[0], Line::Text("Solar".into()));
+        assert_eq!(rows[0], Line::Text("Solarman".into()));
         assert_eq!(rows[1], Line::Text("No readings yet".into()));
     }
 }

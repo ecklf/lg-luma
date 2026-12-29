@@ -164,7 +164,7 @@ fn failures_are_told_apart_and_never_retried() {
 #[test]
 fn solar_sends_the_exchange_solarman_expects() {
     let source = Source {
-        code: include_str!("../../../skills/luma-widget/examples/solar-history.lua").into(),
+        code: include_str!("../../../skills/luma-widget/examples/solarman.lua").into(),
         ..Default::default()
     };
     let solar = source.inspect().unwrap().connection.unwrap();

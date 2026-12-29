@@ -1883,7 +1883,7 @@ fn edit_lua(
                     "visitorsSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/visitors.json")).unwrap(),
                     "homeAssistant": include_str!("../skills/luma-widget/examples/home-assistant.lua"),
                     "homeAssistantSample": serde_json::from_str::<serde_json::Value>(include_str!("../skills/luma-widget/examples/home-assistant.json")).unwrap(),
-                    "solarHistory": crate::widgets::SOLAR_SCRIPT,
+                    "solarman": crate::widgets::SOLAR_SCRIPT,
                     "sdk": include_str!("../examples/widgets/prompt.txt"),
                 }),
             );

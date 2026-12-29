@@ -152,15 +152,15 @@ Paired devices can read the stored source, settings and URL. Avoid secrets.
 
 ### Solar production with SOLARMAN Smart
 
-Solar is an example you add yourself, not a built-in widget.
+Solarman is an example you add yourself, not a built-in widget.
 
 #### Add it and connect a plant
 
-1. On a paired device, open **Widgets → Lua widgets → Add widget → solar-history.lua** and
+1. On a paired device, open **Widgets → Lua widgets → Add widget → solarman.lua** and
    press **Save**. It needs a free 3×2 space, or choose 2×2 or 4×2. The card asks for setup
    until you sign in. It never shows made-up readings.
 2. With [international OpenAPI access](https://helpcenter.solarmanpv.com/portal/en/kb/articles/i-want-to-open-api-how-can-i-open-api),
-   select **Solar → Configure → Connection** under **Settings → Widgets** on the TV. Enter your SOLARMAN
+   select **Solarman → Configure → Connection** under **Settings → Widgets** on the TV. Enter your SOLARMAN
    Smart **Email** and **Password** plus the approved **App ID** and **App Secret**.
    Press **Sign in**. No serial number or bridge is required.
 3. If the account has multiple plants, pick one (up to 50 are listed). One plant is
@@ -171,19 +171,19 @@ Solar is an example you add yourself, not a built-in widget.
 The first refresh requests monthly totals for the current year and daily readings
 for this month. Select an older year or open a month to fetch its missing details,
 back to January two years ago. Luma keeps the results until it restarts. A monthly total
-can appear before the daily chart fills in. A visible Home with Solar enabled refreshes current
+can appear before the daily chart fills in. A visible Home with Solarman enabled refreshes current
 production about every five minutes. A dash means current power is unavailable or
 was older than 15 minutes when fetched. If nothing can be loaded, the card says why, with
 SOLARMAN's own message if it sent one. A failed sign-in does the same on the TV.
 Requests count against your SOLARMAN API allowance.
 
 **Privacy:** Only enter credentials in the native TV connection screen, never in
-Lua, chat or the paired editor. Solar is an ordinary [connected widget](#connect-a-service).
+Lua, chat or the paired editor. Solarman is an ordinary [connected widget](#connect-a-service).
 Luma saves the session token, its expiry and the plant and user IDs in an owner-only file
 on the TV, not the password, password hash, email or App Secret. The file is not encrypted
-against root access. The script receives readings, not credentials. Each Solar widget has
+against root access. The script receives readings, not credentials. Each Solarman widget has
 its own sign-in. The paired editor preview uses the sample readings shown there. A paired remote can see the
-chart on Home but not the sign-in or plant selection screen. Use **Solar → Configure →
+chart on Home but not the sign-in or plant selection screen. Use **Solarman → Configure →
 Connection → Disconnect** to erase the session. Removing a widget from the grid just
 disables it. Sign in again after the session ends or to choose a different plant after
 disconnecting.
@@ -191,7 +191,7 @@ disconnecting.
 #### Chart controls
 
 - Set **Price per kWh** and **Currency** in the editor or on the TV under
-  **Settings → Widgets → Solar → Configure**. Enter the price in the selected
+  **Settings → Widgets → Solarman → Configure**. Enter the price in the selected
   currency, not cents. The default `{"pricePerKwh":0.28,"currency":"EUR"}` means
   28 euro cents per kWh. Enter `0` to hide the monetary value. If you installed an older
   copy, open it in the paired editor, import the updated script and save it to get the controls.
@@ -210,14 +210,14 @@ disconnecting.
   A pointer can hover over dates and click months or controls directly.
 - A missing reading breaks the curve and shows a baseline dot in either style.
   A measured zero reaches the baseline or shows a short bar. Future days have
-  no target. `≥` marks a partial sum. See the [Lua example](skills/luma-widget/examples/solar-history.lua),
-  [test fixture](skills/luma-widget/examples/solar-history.json) and
+  no target. `≥` marks a partial sum. See the [Lua example](skills/luma-widget/examples/solarman.lua),
+  [test fixture](skills/luma-widget/examples/solarman.json) and
   [chart contract](skills/luma-widget/references/layout.md#calendar-history).
 
 #### Current readings · separate microinverter example
 
 This older, smaller card uses an external bridge for **one inverter**. It does not
-provide plant history and is not required for the Solar chart above.
+provide plant history and is not required for the Solarman chart above.
 
 On a paired device, open **Widgets → Lua widgets → Import .lua** and select
 [solar.lua](skills/luma-widget/examples/solar.lua). Leave **Settings · JSON** at `{}`.

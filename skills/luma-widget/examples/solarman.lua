@@ -1,7 +1,7 @@
 -- Solar production from SOLARMAN Smart. Sign in on the TV under Connection, never here.
 -- The card shows real readings or says why there are none.
 -- Price is in major currency units per kWh (0.28 EUR = 28 cents). Set 0 to hide.
--- Preview with solar-history.json, whose readings are from December 2026.
+-- Preview with solarman.json, whose readings are from December 2026.
 local function days(year, month)
     if month == 2 and year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) then return 29 end
     return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
@@ -41,7 +41,7 @@ local function reading(value)
 end
 
 return {
-    name = "Solar", sizes = {{3, 2}, {2, 2}, {4, 2}}, refresh = 300,
+    name = "Solarman", sizes = {{3, 2}, {2, 2}, {4, 2}}, refresh = 300,
     connection = {
         server = "https://globalapi.solarmanpv.com", token = {authorization="bearer"},
         login = {
@@ -126,10 +126,10 @@ return {
                 current, found = string.format("%.0f W", watts), true
             end
         end
-        if not found then return ui.card {ui.text("Solar"), ui.text("No readings yet")} end
+        if not found then return ui.card {ui.text("Solarman"), ui.text("No readings yet")} end
         local rate = ctx.settings.pricePerKwh
         return ui.card {ui.history {
-            title="Solar", current=current, unit="kWh", color=ctx.settings.barColor, months=months,
+            title="Solarman", current=current, unit="kWh", color=ctx.settings.barColor, months=months,
             style=string.lower(ctx.settings.chartStyle),
             price=rate > 0 and {rate=rate, currency=ctx.settings.currency} or nil
         }}

@@ -3238,7 +3238,7 @@ function luaEditor() {
       ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
       ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
       ['homeAssistant', 'home-assistant.lua', JSON.stringify(examples.homeAssistantSample)],
-      ['solarHistory', 'solar-history.lua', solarSample()],
+      ['solarman', 'solarman.lua', solarSample()],
     ]) {
       if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
     }

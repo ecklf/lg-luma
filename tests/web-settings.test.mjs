@@ -717,14 +717,14 @@ test('Lua solar history template previews only the latest month, without feeds o
     ],
   };
   const code = await fs.readFile(
-    new URL('../skills/luma-widget/examples/solar-history.lua', import.meta.url),
+    new URL('../skills/luma-widget/examples/solarman.lua', import.meta.url),
     'utf8',
   );
   const requests = [];
   context.call = async (route, body) => {
     assert.equal(route, 'api/lua');
     requests.push(structuredClone(body));
-    if (body.action === 'examples') return { clock: 'return {}', solarHistory: code };
+    if (body.action === 'examples') return { clock: 'return {}', solarman: code };
     if (body.action === 'inspect') return manifest;
     if (body.action === 'save') return { widgets: [] };
     const { pricePerKwh, currency, barColor, chartStyle } = JSON.parse(body.source.settings);
@@ -757,7 +757,7 @@ test('Lua solar history template previews only the latest month, without feeds o
   const lan = luaOption(draft, 'lan').children[0];
   lan.checked = true;
   lan.listeners.change();
-  const template = draft[1].children.find((node) => node.textContent === 'solar-history.lua');
+  const template = draft[1].children.find((node) => node.textContent === 'solarman.lua');
   await template.listeners.click();
   const fields = editor();
   assert.equal(luaField(fields, 'Lua 5.4').value, code);

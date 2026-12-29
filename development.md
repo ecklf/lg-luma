@@ -398,7 +398,7 @@ so its price, currency, style and color controls match a paired install.
 The optional unit price is applied once to each unrounded period total, not to individual
 bars. It does not affect wattage or the chart scale.
 
-The [Solar widget](WIDGETS.md#solar-production-with-solarman-smart) is an example in the paired
+The [Solarman widget](WIDGETS.md#solar-production-with-solarman-smart) is an example in the paired
 editor, not in the TV's catalog, and an ordinary [connection](#widget-connections) without native code.
 It describes the sign-in, plant list and requests of the [international Smart API](https://doc.solarmanpv.com/en/Documentation%20and%20Quick%20Guide),
 not a device serial or the single-inverter bridge: [authentication](https://doc.solarmanpv.com/en/Account%20Interface/2.1Obtain%20Token),
@@ -408,7 +408,7 @@ and [plant power](https://doc.solarmanpv.com/en/Power%20Station%20Interface/4.5O
 The script has no made-up readings. `pnpm dev:solar`, its captures and the chart tests wrap it in
 `tools/solar-sample.lua`, which Luma never bundles, and never contact SOLARMAN.
 
-With Solar enabled on visible Home, the first pass requests this year's months (`timeType=3`), this
+With Solarman enabled on visible Home, the first pass requests this year's months (`timeType=3`), this
 month's days (`timeType=2`, at most 30 days per request) and plant power. The five-minute poll repeats
 power and the page with today. The current year is read again once a day, and complete daily readings
 overtake its total for this month sooner. Browsing to another period requests its year and days. Only
@@ -418,7 +418,8 @@ tests check the exchange, both without a network. W/kWh, TV-local calendar bound
 and TV keyboard behavior still need verification with a real authorized plant.
 
 Test builds of 3.29 had a native `solarman` provider. Unmodified Solar widgets from those builds are
-converted on load and need a new sign-in. Edited copies keep their code and report an unknown provider.
+converted on load, become Solarman and need a new sign-in. Edited copies keep their code and report an
+unknown provider.
 An unknown provider name never prevents other preferences from loading.
 
 `widget-runtime/src/history.rs` validates `ui.history` on a worker. `src/state/history.rs`
