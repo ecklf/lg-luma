@@ -977,6 +977,24 @@ fn context_label(l: Language, part: &str) -> String {
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    // Magic Mapper joins these labels before handing saved actions to both editors.
+    // App rules can append a literal app ID, which must stay untouched.
+    if let Some((kind @ ("Sound output" | "Luna"), detail)) = s.split_once(" · ") {
+        let value = detail.split_once(" in ").map_or_else(
+            || detail.strip_suffix(" (fallback)").unwrap_or(detail),
+            |(v, _)| v,
+        );
+        if kind == "Sound output"
+            || matches!(value, "Disable notifications" | "Enable notifications")
+        {
+            return format!(
+                "{} · {}{}",
+                mapper_dictionary_text(l, kind),
+                mapper_dictionary_text(l, value),
+                &detail[value.len()..]
+            );
+        }
+    }
     if let Some(gesture) = s
         .strip_prefix("Remove this ")
         .and_then(|s| s.strip_suffix(" mapping"))
@@ -1057,11 +1075,17 @@ fn runtime_text(l: Language, s: &str) -> String {
         "Choose a group. Back returns one level." => "mapperChooseGroup",
         "On" => "stateOn",
         "Off" => "stateOff",
-        _ if l == Language::Tr => return turkish_runtime_text(s),
-        _ if l == Language::El => return greek_runtime_text(s),
-        _ => return czech_runtime_text(l, s),
+        _ => return mapper_dictionary_text(l, s),
     };
     l.t(key).to_owned()
+}
+
+fn mapper_dictionary_text(l: Language, s: &str) -> String {
+    match l {
+        Language::Tr => turkish_runtime_text(s),
+        Language::El => greek_runtime_text(s),
+        _ => czech_runtime_text(l, s),
+    }
 }
 
 fn turkish_runtime_text(s: &str) -> String {
@@ -1134,6 +1158,34 @@ fn bluetooth_audio_mapper_localizes_fields_choices_and_address_errors() {
         }
         check(&invalid);
         assert!(runtime_text(language, &invalid).contains("aa:bb:cc:dd:ee:ff"));
+    }
+}
+
+#[test]
+fn saved_sound_and_notification_summaries_translate_without_changing_app_ids() {
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let sound = json!({"function":"set_sound_output","inputs":{"output":"external_optical"}});
+        let expected = format!(
+            "{} · {}",
+            runtime_text(language, "Sound output"),
+            runtime_text(language, "Optical")
+        );
+        assert_eq!(runtime_text(language, &describe(&sound)), expected);
+        for (method, label) in [
+            ("disable", "Disable notifications"),
+            ("enable", "Enable notifications"),
+        ] {
+            let mut action = json!({"function":"luna_call","inputs":{
+                "endpoint":format!("luna://com.webos.notification/{method}"),"payload":{}
+            }});
+            let expected = format!("Luna · {}", runtime_text(language, label));
+            assert_eq!(runtime_text(language, &describe(&action)), expected);
+            action["appId"] = json!("com.example.Optical");
+            assert_eq!(
+                runtime_text(language, &describe(&action)),
+                format!("{expected} in com.example.Optical")
+            );
+        }
     }
 }
 
