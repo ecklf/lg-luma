@@ -307,16 +307,20 @@ fn gallery_capacity_is_checked_before_decoding_or_creating_another_upload() {
         write_new(&directory.join("wallpaper.jpg"), b"fixture").unwrap();
         write_new(&directory.join("thumbnail.jpg"), b"fixture").unwrap();
     }
-    assert_eq!(catalog(&fixture.wallpapers()).len(), 30);
+    assert_eq!(catalog(&fixture.wallpapers()).len(), MAX_WALLPAPERS);
     assert!(
         store(&fixture.wallpapers(), b"not decoded", || true)
             .unwrap_err()
-            .contains("full (30 images)")
+            .contains("full (100 images)")
     );
     assert_eq!(
         fs::read_dir(fixture.wallpapers()).unwrap().count(),
         MAX_WALLPAPERS
     );
+    for language in crate::i18n::Language::ALL {
+        let message = language.t("webGalleryFull");
+        assert!(message.contains(&MAX_WALLPAPERS.to_string()), "{message}");
+    }
 }
 
 #[test]
