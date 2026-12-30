@@ -1,5 +1,10 @@
 use super::*;
-use crate::{model::BACKGROUNDS, renderer::Draw, state::Subpage, wallpapers::Wallpaper};
+use crate::{
+    model::BACKGROUNDS,
+    renderer::{Draw, TextStyle},
+    state::Subpage,
+    wallpapers::Wallpaper,
+};
 
 fn custom(index: u32) -> Wallpaper {
     Wallpaper {
@@ -7,6 +12,8 @@ fn custom(index: u32) -> Wallpaper {
         directory: PathBuf::from(format!("/preview/wallpapers/custom-{index:032x}")),
         has_original: true,
         has_subtle: false,
+        credit: None,
+        credit_dark: false,
     }
 }
 
@@ -927,4 +934,113 @@ fn removed_popup_entry_closes_safely_and_preference_sanitizing_protects_the_sele
             .any(|id| id == "dunes" || id == "../bad")
     );
     assert!(state.preferences.deleted_backgrounds.len() <= 1);
+}
+
+fn credited(index: u32, credit: &str, credit_dark: bool) -> Wallpaper {
+    Wallpaper {
+        credit: Some(credit.into()),
+        credit_dark,
+        ..custom(index)
+    }
+}
+
+/// The photo credits drawn: text, rect, style and colour.
+fn credits(state: &State) -> Vec<(String, crate::state::Rect, TextStyle, [f32; 4])> {
+    scene(state)
+        .draw
+        .into_iter()
+        .filter_map(|draw| match draw {
+            Draw::Text(value, rect, style, color, _) if value.starts_with("Photo") => {
+                Some((value, rect, style, color))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn photo_credit_is_plain_home_text_above_the_dock_on_the_same_side_in_every_language() {
+    let mut state = ready();
+    state.set_wallpapers(vec![credited(1, "Photo A", true), custom(2)]);
+    assert!(credits(&state).is_empty());
+    state.preferences.background = custom(2).id;
+    let controls_without = controls(&state).len();
+    assert!(credits(&state).is_empty());
+    state.preferences.background = custom(1).id;
+    assert_eq!(controls(&state).len(), controls_without);
+    for language in [crate::i18n::Language::En, crate::i18n::Language::He] {
+        state.preferences.language = language;
+        let drawn = credits(&state);
+        assert_eq!(drawn.len(), 1);
+        let (_, rect, style, color) = &drawn[0];
+        assert!((rect.x + rect.w - 1836.).abs() < 0.01 && rect.w <= 900.);
+        assert!((rect.y + rect.h / 2. - 798.).abs() < 0.01);
+        assert!(style.align_right);
+        assert_eq!((style.size, style.weight), (17., 550));
+        // The classic gradient is dark there, whatever the photo is.
+        assert!(color[0] > 0.9 && color[3] == 1.);
+    }
+    state.preferences.wallpaper_gradient = false;
+    assert!(credits(&state)[0].3[0] < 0.1);
+    state.set_wallpapers(vec![credited(1, &"Photo ".repeat(40), false)]);
+    let drawn = credits(&state);
+    assert!(drawn[0].0.ends_with('…') && drawn[0].2.size == 17.);
+    assert!(drawn[0].3[0] > 0.9);
+}
+
+#[test]
+fn photo_credit_fades_with_the_drawer_and_is_absent_outside_home() {
+    let mut state = ready();
+    state.set_wallpapers(vec![credited(1, "Photo A", false)]);
+    state.preferences.background = custom(1).id;
+    for page in [1, 0] {
+        state.open(page);
+        state.drawer_visibility = 0.5;
+        assert!((credits(&state)[0].3[3] - 0.5).abs() < 0.001);
+    }
+    state.open(1);
+    state.drawer_visibility = 1.;
+    assert!(credits(&state).is_empty());
+    state.return_home();
+    assert_eq!(credits(&state)[0].3[3], 1.);
+    state.open(2);
+    assert!(credits(&state).is_empty());
+}
+
+#[test]
+fn photo_credits_crossfade_with_their_pictures() {
+    let mut state = ready();
+    state.set_wallpapers(vec![
+        credited(1, "Photo A", false),
+        credited(2, "Photo B", false),
+    ]);
+    state.preferences.background = custom(2).id;
+    state.previous_background = Some((custom(1).id, Instant::now()));
+    state.background_fade = 1000.;
+    let drawn = credits(&state);
+    assert_eq!(
+        (drawn[0].0.as_str(), drawn[1].0.as_str()),
+        ("Photo A", "Photo B")
+    );
+    assert!(drawn[0].3[3] > 0.9 && drawn[1].3[3] < 0.1);
+    state.previous_background = None;
+    let drawn = credits(&state);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!((drawn[0].0.as_str(), drawn[0].3[3]), ("Photo B", 1.));
+}
+
+#[test]
+fn idle_home_has_no_damage_from_the_photo_credit_and_a_change_redraws_only_its_line() {
+    let mut state = ready();
+    state.set_wallpapers(vec![credited(1, "Photo A", false)]);
+    state.preferences.background = custom(1).id;
+    let mut tracker = crate::damage::Tracker::default();
+    tracker.push(&scene(&state).draw);
+    tracker.push(&scene(&state).draw);
+    let idle = tracker.damage(1).unwrap();
+    assert_eq!((idle.w, idle.h), (0., 0.));
+    state.set_wallpapers(vec![custom(1)]);
+    tracker.push(&scene(&state).draw);
+    let changed = tracker.damage(1).unwrap();
+    assert!(changed.y < 788. && changed.y + changed.h > 808. && changed.h < 100.);
 }

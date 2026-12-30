@@ -26,6 +26,7 @@ const REQUEST_TIME: Duration = Duration::from_secs(20);
 const STOP: u64 = u64::MAX;
 /// An upload with the subtle, photo-aware gradient, next to `wallpaper.jpg` (the classic one).
 const SUBTLE: &str = "subtle.jpg";
+const CREDIT_LIMIT: usize = 160;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Wallpaper {
@@ -37,6 +38,12 @@ pub struct Wallpaper {
     /// Has `subtle.jpg`, the photo with the subtle gradient (see `shade_photo`).
     #[serde(skip)]
     pub has_subtle: bool,
+    /// The photo's credit, drawn on Home. Uploads have none; it is only ever read.
+    #[serde(default, skip_serializing)]
+    pub credit: Option<String>,
+    /// Dark text reads better than white where Home draws the credit.
+    #[serde(default, skip_serializing)]
+    pub credit_dark: bool,
 }
 
 impl Wallpaper {
@@ -221,6 +228,16 @@ fn small_file(path: &Path, maximum: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= maximum).then_some(bytes)
 }
 
+/// One bounded line, without control characters.
+fn clean_credit(credit: &str) -> Option<String> {
+    let words: Vec<_> = credit
+        .split(|c: char| c.is_control() || c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let line: String = words.join(" ").chars().take(CREDIT_LIMIT).collect();
+    (!line.is_empty()).then_some(line)
+}
+
 fn catalog(directory: &Path) -> Vec<Wallpaper> {
     if !real_directory(directory) {
         return vec![];
@@ -257,6 +274,7 @@ fn catalog(directory: &Path) -> Vec<Wallpaper> {
             .is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= MAX_BODY as u64);
         item.has_subtle = fs::symlink_metadata(path.join(SUBTLE))
             .is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= MAX_BODY as u64);
+        item.credit = item.credit.as_deref().and_then(clean_credit);
         item.directory = path;
         result.push(item);
         if result.len() == MAX_WALLPAPERS {
@@ -523,6 +541,8 @@ fn store(directory: &Path, bytes: &[u8], valid: impl Fn() -> bool) -> Result<Wal
         directory: directory.join(&id),
         has_original: true,
         has_subtle: true,
+        credit: None,
+        credit_dark: false,
     };
     let result = (|| {
         write_new(&staging.join("wallpaper.jpg"), &image)?;

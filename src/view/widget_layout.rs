@@ -23,8 +23,41 @@ fn widget_color(name: &str, opacity: f32) -> [f32; 4] {
     }
 }
 
+/// The photo credit of the background in use, between the widget grid and the dock. It
+/// crossfades with the picture.
+fn wallpaper_credit(out: &mut Scene, state: &State, assets: &Assets) {
+    let shown = state.background_alpha();
+    let previous = state
+        .previous_background
+        .as_ref()
+        .map(|(id, _)| (id, 1. - shown));
+    for (id, alpha) in previous
+        .into_iter()
+        .chain([(&state.preferences.background, shown)])
+    {
+        let Some(item) = state.wallpapers.iter().find(|item| item.id == *id) else {
+            continue;
+        };
+        let Some(credit) = &item.credit else { continue };
+        // The classic gradient darkens this strip of any photo: only white reads on it.
+        let dark = item.credit_dark && assets.background(state, id) != item.image();
+        let (label, mut style) = assets.fit_line(credit, text(17., 550, 0.), 900., 17.);
+        let height = style.size * style.line_height;
+        let mut rect = Rect::new(936., 798. - height / 2., 900., height);
+        // Photos are not mirrored, so undo Scene::mirror: `credit_dark` is about this side.
+        if state.layout_rtl() {
+            rect.mirror();
+        } else {
+            style.align_right = true;
+        }
+        let color = c(if dark { 0x16181b } else { 0xf5f5f5 }, alpha);
+        out.text(label, rect, style, color, false);
+    }
+}
+
 pub(super) fn home_widgets(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     let start = out.draw.len();
+    wallpaper_credit(out, state, assets);
     let p = &state.preferences;
     for widget in p.widgets().into_iter().filter(|w| p.has_widget(*w)) {
         let cell = configured_widget_rect(state, widget, p.widget_position(widget));

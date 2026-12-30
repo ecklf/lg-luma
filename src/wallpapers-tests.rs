@@ -300,6 +300,8 @@ fn gallery_capacity_is_checked_before_decoding_or_creating_another_upload() {
                 directory: directory.clone(),
                 has_original: false,
                 has_subtle: false,
+                credit: None,
+                credit_dark: false,
             })
             .unwrap(),
         )
@@ -491,6 +493,37 @@ fn legacy_named_uploads_keep_their_ids_and_load_without_names() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].id, item.id);
     assert_eq!(items[0].image(), item.image());
+}
+
+#[test]
+fn optional_credits_load_as_one_clean_bounded_line() {
+    let fixture = Fixture::new();
+    let item = store(&fixture.wallpapers(), &image(1920, 1080), || true).unwrap();
+    let load = |fields: serde_json::Value| {
+        let mut metadata = serde_json::json!({"id": item.id});
+        metadata
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        fs::write(
+            item.directory.join("metadata.json"),
+            serde_json::to_vec(&metadata).unwrap(),
+        )
+        .unwrap();
+        let found = catalog(&fixture.wallpapers()).remove(0);
+        (found.credit, found.credit_dark)
+    };
+    assert_eq!(load(serde_json::json!({})), (None, false));
+    assert_eq!(
+        load(serde_json::json!({"credit": " Zoë\n\u{7} Ünal,\tCC BY 4.0 ", "credit_dark": true})),
+        (Some("Zoë Ünal, CC BY 4.0".into()), true)
+    );
+    assert_eq!(
+        load(serde_json::json!({"credit": " \n\u{0}"})),
+        (None, false)
+    );
+    let (long, _) = load(serde_json::json!({"credit": "é".repeat(CREDIT_LIMIT + 1)}));
+    assert_eq!(long.unwrap().chars().count(), CREDIT_LIMIT);
 }
 
 #[cfg(unix)]

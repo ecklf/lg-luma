@@ -762,20 +762,19 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
         return whats_new::scene(state, assets, page, indicator_from, confirming);
     }
     let mut out = Scene::new();
-    if let Some((previous, start)) = &state.previous_background {
+    if let Some((previous, _)) = &state.previous_background {
         out.image(
             assets.background(state, previous),
             Rect::new(0., 0., 1920., 1080.),
             0.,
             false,
         );
-        let alpha = (start.elapsed().as_secs_f32() / state.background_fade).min(1.);
         out.draw.push(Draw::TintedImage(
             assets.background(state, &state.preferences.background),
             Rect::new(0., 0., 1920., 1080.),
             0.,
             false,
-            [1., 1., 1., alpha],
+            [1., 1., 1., state.background_alpha()],
         ));
     } else {
         out.image(

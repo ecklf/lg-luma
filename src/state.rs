@@ -910,6 +910,13 @@ impl State {
         self.managing_apps() || matches!(self.page, Page::Home | Page::Apps)
     }
 
+    /// How far the background in use has faded in over the previous one.
+    pub fn background_alpha(&self) -> f32 {
+        self.previous_background.as_ref().map_or(1., |(_, start)| {
+            (start.elapsed().as_secs_f32() / self.background_fade).min(1.)
+        })
+    }
+
     pub fn drawer_progress(&self) -> f32 {
         let t = self.drawer_visibility;
         t * t * (3. - 2. * t)
