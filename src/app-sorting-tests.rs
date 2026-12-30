@@ -69,6 +69,28 @@ fn usage_sorting_keeps_favorites_and_breaks_ties_by_name_then_id() {
 }
 
 #[test]
+fn drawer_transition_keeps_backfill_order_and_clamps_stale_dock_scroll() {
+    let mut state = fixture();
+    state.preferences.app_sorting = AppSorting::Usage;
+    state.preferences.hidden.push("f2".into());
+    state.open(1);
+    state.drawer_visibility = 0.5;
+    state.home_scroll = 300.;
+    state.scroll_favorites(0.);
+    assert_eq!(state.home_scroll, 0.);
+    let (dock, drawer) = state.dock_and_drawer();
+    assert_eq!(ids(dock), ["f1", "z", "a1", "a2", "b", "c"]);
+    assert_eq!(ids(drawer), ["d"]);
+    let rendered = controls(&state);
+    assert!(
+        rendered
+            .iter()
+            .any(|c| c.target == Target::DockApp("c".into()))
+    );
+    assert!(rendered.iter().any(|c| c.target == Target::App("d".into())));
+}
+
+#[test]
 fn launch_counts_work_in_both_modes_and_saturate_without_counting_non_apps() {
     let mut state = fixture();
     assert_eq!(state.record_app_launch("z"), [Effect::Save]);

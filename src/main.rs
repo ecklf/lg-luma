@@ -2219,12 +2219,8 @@ fn run() -> Result<(), String> {
         for result in update_service.receiver.try_iter() {
             state.update_response(result);
         }
-        // Rebuild hit regions before input whenever inventory/layout changed.
         if let Some(connected) = keyboard_devices.latest() {
             state.hardware_keyboard_connected = connected;
-        }
-        if state.dirty {
-            scene = compose(&mut state, &assets, now);
         }
         text_input_session.sync(
             &video,
@@ -2250,6 +2246,13 @@ fn run() -> Result<(), String> {
             } else {
                 gamepads.reset();
             }
+        }
+        // On animation-only frames the render pass below is the only scene consumer.
+        // Refresh hit regions before input, including repeats and scripted navigation.
+        if state.dirty
+            && (!input_events.is_empty() || web_switcher.is_some() || !options.script.is_empty())
+        {
+            scene = compose(&mut state, &assets, now);
         }
         loop {
             // Process pending window/lifecycle events before deciding which surface to use.
@@ -2839,7 +2842,7 @@ fn run() -> Result<(), String> {
             );
             sync_press(&mut press, &mut state);
             // SDL may deliver several navigation events in a single poll.
-            if state.dirty {
+            if state.dirty && (!input_events.is_empty() || !options.script.is_empty()) {
                 scene = compose(&mut state, &assets, now);
             }
         }
