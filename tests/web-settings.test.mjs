@@ -226,6 +226,9 @@ function harness(confirm = () => true, respond = null) {
       this[name] = value;
       this.attributes[name] = value;
     },
+    getAttribute(name) {
+      return this.attributes[name] ?? null;
+    },
     querySelector(selector) {
       if (selector === 'button') return this.children.find((child) => child.type === 'button');
       if (selector === 'select' || selector === 'input') return this.children[1].children[0];
@@ -3113,6 +3116,14 @@ test('Content panel guides a missing saved playback default to another compatibl
   const groups = vm.runInContext('contentSection()', context);
   const copy = groups.flatMap((item) => texts(item));
   assert.ok(copy.includes('Not installed — choose another compatible app'));
+  const [select] = groups.flatMap((item) =>
+    find(item, (node) => node.name === 'jellyfin-playback'),
+  );
+  assert.equal(select.children[0].selected, true, 'falls back to an installed app');
+  const [chip] = groups.flatMap((item) =>
+    find(item, (node) => node.className === 'capability-chip direct'),
+  );
+  assert.equal(chip.textContent, 'Direct play');
 });
 
 test('Content panel uses its dedicated routes with revision, not api/settings', async () => {
@@ -3335,10 +3346,25 @@ test('Content pending mutations disable controls until the TV answers', async ()
       };
     },
   );
-  vm.runInContext("changeJellyfinPlayback('org.jellyfin.webos')", context);
-  await Promise.resolve();
+  let renders = 0;
+  context.render = () => {
+    renders += 1;
+  };
   let groups = vm.runInContext('contentSection()', context);
-  const controls = groups.flatMap((item) =>
+  const live = groups.flatMap((item) =>
+    find(item, (node) => node.attributes['data-content-control'] !== undefined),
+  );
+  const select = live.find((node) => node.name === 'jellyfin-playback');
+  context.document.activeElement = select;
+  context.document.querySelectorAll = (selector) =>
+    selector === '[data-content-control]' ? live : [];
+  vm.runInContext("changeJellyfinPlayback('org.jellyfin.webos')", context);
+  assert.equal(context.state.content.playbackApp, 'org.litefin.app');
+  assert.equal(renders, 0, 'pending mutation must not rebuild controls immediately');
+  assert.equal(select.disabled, true);
+  await Promise.resolve();
+  const next = vm.runInContext('contentSection()', context);
+  const controls = next.flatMap((item) =>
     find(item, (node) => ['checkbox', 'radio', 'button'].includes(node.type)),
   );
   assert.ok(controls.length > 0);
@@ -3351,6 +3377,8 @@ test('Content pending mutations disable controls until the TV answers', async ()
   assert.equal(asked, 0, 'disabled sign-out is guarded while another mutation is pending');
   release();
   await context.queue;
+  assert.equal(renders, 1);
+  assert.equal(context.document.activeElement, select, 'focus returns to the edited control');
   groups = vm.runInContext('contentSection()', context);
   const enabled = groups.flatMap((item) =>
     find(item, (node) => ['checkbox', 'radio', 'button'].includes(node.type)),

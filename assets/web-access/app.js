@@ -4013,8 +4013,13 @@ function contentIsOlder(candidate, current) {
 }
 
 function contentMutation(path, bodyOrBuilder, signedOut = false) {
+  const focusedKey = document.activeElement?.getAttribute?.('data-content-control');
   contentPending += 1;
-  if (state) render();
+  if (state) {
+    for (const control of document.querySelectorAll('[data-content-control]')) {
+      control.disabled = true;
+    }
+  }
   queue = queue.then(async () => {
     try {
       if (!state) return;
@@ -4038,7 +4043,15 @@ function contentMutation(path, bodyOrBuilder, signedOut = false) {
       }
     } finally {
       contentPending -= 1;
-      if (state) render();
+      if (state) {
+        render();
+        if (!contentPending && focusedKey) {
+          const control = [...document.querySelectorAll('[data-content-control]')].find(
+            (node) => node.getAttribute?.('data-content-control') === focusedKey,
+          );
+          control?.focus();
+        }
+      }
     }
   });
 }
@@ -4067,9 +4080,12 @@ function contentSection() {
   const content = state.content;
   if (!content) return [];
   const busy = contentPending > 0;
-  const guard = (control) => {
+  const guard = (control, key) => {
+    if (key && ['INPUT', 'SELECT', 'BUTTON'].includes(control.tagName)) {
+      control.setAttribute('data-content-control', key);
+    }
     if (busy) control.disabled = true;
-    for (const child of control.children ?? []) guard(child);
+    for (const child of control.children ?? []) guard(child, key);
     return control;
   };
   const connected = content.status === 'connected';
@@ -4115,12 +4131,14 @@ function contentSection() {
       value: app.id,
       label: app.label,
     }));
-    const current = content.playbackApp || choices[0].value;
+    const installed = content.playbackApps.find((app) => app.id === content.playbackApp);
+    const current = installed?.id ?? choices[0].value;
     playback.push(
       guard(
         choiceControl(l.jellyfinPlaybackApp, 'jellyfin-playback', choices, current, (value) =>
           changeJellyfinPlayback(value),
         ),
+        'playback',
       ),
     );
     const currentApp = content.playbackApps.find((app) => app.id === current);
@@ -4149,22 +4167,26 @@ function contentSection() {
         switchControl(l.jellyfinContinueWatching, content.homeRows.continueWatching, (value) =>
           changeJellyfinHomeRows({ continueWatching: value }),
         ),
+        'continue-watching',
       ),
       guard(
         switchControl(l.jellyfinNextUp, content.homeRows.nextUp, (value) =>
           changeJellyfinHomeRows({ nextUp: value }),
         ),
+        'next-up',
       ),
       guard(
         switchControl(l.jellyfinRecentlyAdded, content.homeRows.recentlyAdded, (value) =>
           changeJellyfinHomeRows({ recentlyAdded: value }),
         ),
+        'recently-added',
       ),
     ),
   );
 
   const signOut = create('button', 'pill-button danger', l.jellyfinSignOut);
   signOut.type = 'button';
+  signOut.setAttribute('data-content-control', 'signout');
   signOut.disabled = busy;
   signOut.addEventListener('click', () => {
     if (contentPending > 0 || !confirm(l.jellyfinSignOutConfirm)) return;
