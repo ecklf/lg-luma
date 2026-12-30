@@ -517,8 +517,8 @@ pub struct Preferences {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub shortcut_widgets: BTreeMap<u8, ShortcutPlacement>,
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub lua_widgets: std::collections::BTreeMap<u32, crate::widgets::Installed>,
+    #[serde(skip_serializing_if = "crate::widgets::Library::is_empty")]
+    pub lua_widgets: crate::widgets::Library,
     pub extra_crypto: Vec<crate::markets::Settings>,
     pub extra_stocks: Vec<crate::markets::Settings>,
     pub extra_weather: Vec<WeatherWidgetSettings>,
