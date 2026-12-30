@@ -257,19 +257,116 @@ pub fn warm(
 ) -> Result<Exit, String> {
     eprintln!("Luma switcher: warm launch");
     // Keep the launcher alive if this firmware rejects a second surface.
-    let result = (|| {
+    let overlay = (|| {
         let _alpha = Hint::set("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1")?;
         let window = window(launcher.subsystem())?;
         window.gl_make_current(context)?;
-        renderer.transparent = true;
-        run(&window, pump, renderer, assets, session, None)
+        Ok::<_, String>((_alpha, window))
     })();
+    let (_alpha, window) = match overlay {
+        Ok(overlay) => overlay,
+        Err(error) => {
+            launcher.gl_make_current(context)?;
+            eprintln!("Luma switcher: {error}");
+            return Ok(Exit::Dismiss);
+        }
+    };
+    renderer.transparent = true;
+    let result = run(&window, pump, renderer, assets, session, None);
     renderer.transparent = false;
+    // Move the shared context off the overlay before SDL destroys its EGL surface.
     launcher.gl_make_current(context)?;
     Ok(result.unwrap_or_else(|error| {
         eprintln!("Luma switcher: {error}");
         Exit::Dismiss
     }))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum WindowAction {
+    Defer,
+    Dismiss,
+    Wait,
+    Redraw,
+    Ignore,
+}
+
+struct DockWindow {
+    id: u32,
+    foreground: bool,
+    lost_at: Option<Instant>,
+}
+
+impl DockWindow {
+    fn event(&mut self, id: u32, event: WindowEvent, now: Instant) -> WindowAction {
+        // Opening a second window can itself take focus from the launcher.
+        if id != self.id {
+            return WindowAction::Defer;
+        }
+        match event {
+            WindowEvent::Close => WindowAction::Dismiss,
+            WindowEvent::Hidden | WindowEvent::Minimized | WindowEvent::FocusLost => {
+                if self.foreground {
+                    return WindowAction::Dismiss;
+                }
+                // LG Settings can still be closing as the new overlay takes focus.
+                self.lost_at.get_or_insert(now);
+                WindowAction::Wait
+            }
+            WindowEvent::FocusGained | WindowEvent::Shown | WindowEvent::Restored => {
+                self.lost_at = None;
+                WindowAction::Redraw
+            }
+            WindowEvent::Exposed => WindowAction::Redraw,
+            _ => WindowAction::Ignore,
+        }
+    }
+
+    fn lost_focus(&self, now: Instant) -> bool {
+        self.lost_at
+            .is_some_and(|at| now.duration_since(at) >= Duration::from_millis(500))
+    }
+}
+
+#[test]
+fn overlay_survives_focus_handoff_but_dismisses_on_sustained_loss() {
+    let mut dock = DockWindow {
+        id: 2,
+        foreground: false,
+        lost_at: None,
+    };
+    let now = Instant::now();
+    let later = now + Duration::from_millis(600);
+    for event in [
+        WindowEvent::FocusLost,
+        WindowEvent::Hidden,
+        WindowEvent::Minimized,
+    ] {
+        assert_eq!(dock.event(1, event, now), WindowAction::Defer);
+        assert!(!dock.lost_focus(later));
+        assert_eq!(dock.event(2, event, now), WindowAction::Wait);
+        assert!(!dock.lost_focus(now + Duration::from_millis(250)));
+        assert_eq!(
+            dock.event(1, WindowEvent::FocusGained, now),
+            WindowAction::Defer
+        );
+        assert!(dock.lost_focus(later));
+        // Process a queued return before evaluating the timeout.
+        assert_eq!(
+            dock.event(2, WindowEvent::FocusGained, later),
+            WindowAction::Redraw
+        );
+        assert!(!dock.lost_focus(later));
+    }
+    assert_eq!(
+        dock.event(2, WindowEvent::Close, now),
+        WindowAction::Dismiss
+    );
+    dock.foreground = true;
+    assert_eq!(
+        dock.event(2, WindowEvent::FocusLost, now),
+        WindowAction::Dismiss
+    );
 }
 
 fn opening_exit(foreground: bool, key: Keycode, elapsed: Duration) -> bool {
@@ -343,6 +440,11 @@ pub fn run(
     } = session;
     let lang = prefs.language;
     let foreground = backdrop.is_some();
+    let mut surface = DockWindow {
+        id: window.id(),
+        foreground,
+        lost_at: None,
+    };
     let mut draw = backdrop.unwrap_or_default();
     let base = draw.len();
     if foreground {
@@ -481,7 +583,7 @@ pub fn run(
             }
         }
         dirty |= assets.artwork.poll(|a| renderer.prepare_app_image(a));
-        if dirty {
+        if dirty && surface.lost_at.is_none() {
             frame_started = Instant::now();
             let (w, h) = window.drawable_size();
             let duration = if dock.dismissal.is_none() {
@@ -520,7 +622,7 @@ pub fn run(
         }
         // As in Luma's main loop, VSync paces the animation: waiting for events on top of
         // presenting made each frame render time + 8 ms and missed the refresh.
-        let timeout = if dirty {
+        let timeout = if dirty && surface.lost_at.is_none() {
             crate::animation_wait(vsync, frame_started.elapsed())
         } else {
             40
@@ -533,8 +635,18 @@ pub fn run(
             Some(std::ops::ControlFlow::Continue(Some(input))) => input,
             _ => {
                 let Some(event) = sdl_events::wait(pump, timeout, TV) else {
+                    // Drain queued focus returns before deciding the overlay was displaced.
+                    if surface.lost_focus(Instant::now()) {
+                        eprintln!("Luma switcher: dismiss after sustained focus loss");
+                        break;
+                    }
                     continue;
                 };
+                if matches!(event, Event::KeyDown { window_id, .. } if window_id == surface.id)
+                    && surface.lost_at.take().is_some()
+                {
+                    dirty = true;
+                }
                 DockInput::native(event, window, lifecycle)
             }
         };
@@ -550,10 +662,27 @@ pub fn run(
                     _ => break,
                 }
             }
-            DockInput::Native(event @ Event::Window { window_id, .. })
-                if window_id != window.id() =>
-            {
-                deferred.push_back((event, false));
+            DockInput::Native(
+                event @ Event::Window {
+                    window_id,
+                    win_event,
+                    ..
+                },
+            ) => {
+                match surface.event(window_id, win_event, Instant::now()) {
+                    WindowAction::Defer => deferred.push_back((event, false)),
+                    WindowAction::Wait => eprintln!("Luma switcher: waiting after {win_event:?}"),
+                    WindowAction::Dismiss => {
+                        eprintln!("Luma switcher: dismiss on {win_event:?}");
+                        // Only the foreground dock shares the launcher's window.
+                        if foreground {
+                            deferred.push_back((event, false));
+                        }
+                        break;
+                    }
+                    WindowAction::Redraw => dirty = true,
+                    WindowAction::Ignore => {}
+                }
                 continue;
             }
             DockInput::Native(
@@ -562,35 +691,10 @@ pub fn run(
                 deferred.push_back((event, false));
                 continue;
             }
-            DockInput::Native(
-                event @ Event::Window {
-                    win_event:
-                        reason @ (WindowEvent::Hidden
-                        | WindowEvent::Minimized
-                        | WindowEvent::FocusLost
-                        | WindowEvent::Close),
-                    ..
-                },
-            ) if foreground => {
-                eprintln!("Luma switcher: launcher {reason:?}");
-                deferred.push_back((event, false));
-                break;
-            }
-            DockInput::Native(Event::Window {
-                win_event: WindowEvent::Close,
-                ..
-            }) => break,
             DockInput::Key(k, _)
                 if k == Keycode::Home || i32::from(k) == sdl_events::WEBOS_HOME_KEYCODE =>
             {
                 return Ok(Exit::Launcher);
-            }
-            DockInput::Native(Event::Window {
-                win_event: WindowEvent::Exposed,
-                ..
-            }) => {
-                dirty = true;
-                continue;
             }
             DockInput::Key(k, repeat)
                 if crate::is_back(k, TV) || i32::from(k) == sdl_events::WEBOS_EXIT_KEYCODE =>
