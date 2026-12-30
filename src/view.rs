@@ -1657,7 +1657,7 @@ fn configured_widget_rect(state: &State, widget: HomeWidget, position: WidgetPos
     if !widget.is_weather() && !matches!(widget, HomeWidget::Lua(_)) {
         return home_widget_rect(widget, position);
     }
-    let (width, height) = state.preferences.widget_span(widget);
+    let (width, height) = state.preview_span(widget);
     let cell = home_grid_cell_rect(position);
     Rect::new(
         cell.x,
@@ -3838,6 +3838,11 @@ fn widget_preview_top(_state: &State) -> f32 {
 }
 
 fn widget_label(state: &State, widget: HomeWidget) -> String {
+    if let Some((kind, draft)) = &state.discovery.pending
+        && *kind == widget
+    {
+        return draft.manifest.name.clone();
+    }
     let detail = match widget.kind() {
         HomeWidget::Shortcut(i) => state.preferences.shortcut(i).map(|t| t.title.clone()),
         HomeWidget::Lua(i) => state
@@ -3958,8 +3963,9 @@ fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<H
         state.widget_position_cell
     };
     if let Some(position) = WidgetPosition::from_cell(cell) {
-        let valid = state.preferences.can_place_widget(widget, position);
-        let rect = if state.preferences.widget_fits(widget, position) {
+        let (w, h) = state.preview_span(widget);
+        let valid = state.preferences.can_place_span(widget, position, (w, h));
+        let rect = if position.fits_span((w, h)) {
             map(configured_widget_rect(state, widget, position))
         } else {
             map(home_grid_cell_rect(position))
@@ -3974,7 +3980,6 @@ fn widget_grid(out: &mut Scene, state: &State, assets: &Assets, moving: Option<H
             },
         );
         out.border(rect, 8., 3., if valid { WHITE } else { c(0xffa3a3, 1.) });
-        let (w, h) = state.preferences.widget_span(widget);
         let (label, style) = assets.fit_line(
             &format!("{}  {w} × {h}", widget_label(state, widget)),
             text(24., 550, 0.),
@@ -4737,9 +4742,15 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         }) => (offset, shortcuts),
         _ => (0, false),
     };
+    let scan = state.scanning_widgets();
+    let offset = if scan && (state.discovery.review.is_some() || state.discovery.busy()) {
+        0
+    } else {
+        offset
+    };
     let mut total = 0;
     if catalog {
-        let available = state.widget_choices(shortcuts);
+        let available = state.catalog_choices(shortcuts);
         total = available.len();
         if offset > 0 {
             actions.push((Target::WidgetPage(offset.saturating_sub(PAGE)), "", "left"));
@@ -4748,6 +4759,9 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             let key = match target {
                 Target::AddWidget(widget) => widget.key(),
                 Target::NewShortcut => "newTile",
+                Target::ScanWidgets => "scanWidgets",
+                Target::ImportWidget => "importWidgetCopy",
+                Target::CloseDialog => "cancel",
                 _ => "invokeEndpoint",
             };
             actions.push((target.clone(), key, "grid"));
@@ -4794,18 +4808,58 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             );
         }
     }
-    let height = 92. + actions.len() as f32 * 76.8;
+    let mut details = Vec::new();
+    if scan && let Some((index, draft)) = &state.discovery.review {
+        use luma_widget_runtime::Provider;
+        let entry = &state.discovery.entries[*index];
+        let m = &draft.manifest;
+        details.push(format!("{} · {} × {}", m.name, m.width, m.height));
+        details.push(format!("{} · {}", entry.title, entry.origin.app));
+        details.push(format!("luma/{}", entry.origin.file));
+        if let Some(provider) = m.provider {
+            details.push(
+                language
+                    .t(match provider {
+                        Provider::Greeting => "greeting",
+                        Provider::Weather => "weather",
+                        Provider::Crypto => "crypto",
+                        Provider::Stocks => "stocks",
+                        Provider::Apps => "apps",
+                        Provider::Inputs => "inputs",
+                    })
+                    .to_owned(),
+            );
+        }
+        if m.connection.is_some() {
+            details.push(language.t("advConnection").to_owned())
+        }
+        details.push(language.t("widgetNoGrants").to_owned());
+    }
+    let extra = details.len() as f32 * 40.;
+    let height = 92. + extra + actions.len() as f32 * 76.8;
     let x = if card.x + card.w + 552. <= 1836. {
         card.x + card.w + 32.
     } else {
         (card.x - 552.).max(84.)
     };
-    let panel = Rect::new(x, card.y.clamp(164., 974. - height), 520., height);
+    let panel = if scan {
+        Rect::new(530., (1080. - height) / 2., 860., height)
+    } else {
+        Rect::new(x, card.y.clamp(164., 974. - height), 520., height)
+    };
     out.modal = Some(panel);
     out.shadow(panel, 27.2, 120., 25., 0.47);
     out.modal_surface(panel, 27.2);
     out.border(panel, 27.2, 1., c(0xffffff, 0.12));
-    let title = language.t(if empty {
+    let title = language.t(if scan {
+        if state.discovery.busy() {
+            "pleaseWait"
+        } else if state.discovery.entries.is_empty() {
+            "noAppWidgets"
+        } else {
+            "scanWidgets"
+        }
+    } else if empty {
         "allWidgetsAdded"
     } else if shortcuts {
         "invokeEndpoint"
@@ -4822,10 +4876,25 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         WHITE,
         false,
     );
+    for (i, line) in details.iter().enumerate() {
+        let (label, style) = assets.fit_line(line, text(21., 500, 0.), panel.w - 48., 16.);
+        out.text(
+            label,
+            Rect::new(
+                panel.x + 24.,
+                panel.y + 70. + i as f32 * 40.,
+                panel.w - 48.,
+                32.,
+            ),
+            style,
+            WHITE,
+            false,
+        );
+    }
     for (index, (target, key, icon)) in actions.into_iter().enumerate() {
         let rect = Rect::new(
             panel.x + 16.,
-            panel.y + 76. + index as f32 * 76.8,
+            panel.y + 76. + extra + index as f32 * 76.8,
             panel.w - 32.,
             67.2,
         );
@@ -4845,6 +4914,41 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
                 c(0xffffff, if focused { 0.96 } else { 0.10 })
             },
         );
+        if let Target::AppWidget(i) = target {
+            let entry = &state.discovery.entries[i];
+            if entry.installed {
+                out.icon(
+                    assets,
+                    "check",
+                    Rect::new(rect.x + rect.w - 46., rect.y + 21., 24., 24.),
+                    color,
+                );
+            }
+            let status = if entry.changed {
+                language.t("updateAvailable")
+            } else {
+                ""
+            };
+            for (line, y, size) in [
+                (
+                    format!("{} · {}  {}", entry.title, entry.origin.file, status),
+                    6.,
+                    21.,
+                ),
+                (entry.origin.app.clone(), 34., 17.),
+            ] {
+                let (label, style) = assets.fit_line(&line, text(size, 500, 0.), rect.w - 80., 15.);
+                out.text(
+                    label,
+                    Rect::new(rect.x + 24., rect.y + y, rect.w - 80., 26.),
+                    style,
+                    color,
+                    false,
+                );
+            }
+            out.control(target, rect, false);
+            continue;
+        }
         let label = if let Target::WidgetPage(offset) = target {
             format!("{} – {}", offset + 1, (offset + PAGE).min(total))
         } else if let Target::AddWidget(widget @ (HomeWidget::Lua(_) | HomeWidget::Shortcut(_))) =

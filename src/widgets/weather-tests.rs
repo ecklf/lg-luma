@@ -182,6 +182,7 @@ fn mirror_obeys_forecast_bounds_and_reset_restores_native_data() {
     prefs.lua_widgets.insert(
         0,
         Installed {
+            origin: None,
             source: source.clone(),
             manifest: manifest.clone(),
             enabled: true,

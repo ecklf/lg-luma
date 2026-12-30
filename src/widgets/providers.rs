@@ -692,6 +692,7 @@ mod tests {
             prefs.lua_widgets.insert(
                 0,
                 Installed {
+                    origin: None,
                     source,
                     manifest,
                     enabled: true,

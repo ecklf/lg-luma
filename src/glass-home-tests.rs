@@ -279,6 +279,7 @@ fn lua_widget_configuration_resizes_without_hiding_and_preserves_settings() {
     state.preferences.lua_widgets.insert(
         0,
         crate::widgets::Installed {
+            origin: None,
             manifest: source.inspect().unwrap(),
             source,
             enabled: true,

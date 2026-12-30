@@ -1,4 +1,5 @@
 //! Persistent Lua widget slots and off-thread refresh. One outstanding job per slot.
+pub mod discovery;
 mod library;
 mod memory;
 mod providers;
@@ -23,8 +24,10 @@ const MAX_REFRESHES: usize = 4;
 /// An example for the paired editor. It is also what unmodified copies of test builds become.
 pub const SOLAR_SCRIPT: &str = include_str!("../skills/luma-widget/examples/solarman.lua");
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Installed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<discovery::Origin>,
     pub revision: String,
     pub manifest: Manifest,
     pub source: Source,
@@ -280,13 +283,24 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
             let i = if let Some(id) = previous {
                 let i = find(&id)?;
                 let old = &prefs.lua_widgets[&i];
+                widget.origin = old
+                    .origin
+                    .clone()
+                    .filter(|_| widget.source.code == old.source.code);
                 widget.position = old.position;
                 widget.enabled = old.enabled;
                 i
             } else {
-                (0..=u32::MAX)
-                    .find(|i| prefs.lua_widgets.slot_available(i))
-                    .ok_or("Reload the page.")?
+                if let Some(origin) = &widget.origin
+                    && (!origin.matches(&widget.source.code)
+                        || prefs
+                            .lua_widgets
+                            .values()
+                            .any(|w| w.origin.as_ref() == Some(origin)))
+                {
+                    return Err("Reload the page.");
+                }
+                prefs.lua_widgets.free_slot().ok_or("Reload the page.")?
             };
             (i, Some(*widget))
         }
@@ -311,6 +325,13 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
         }
     } else {
         next.lua_widgets.remove(&index);
+    }
+    // A previous installation may have left a private connection file behind.
+    if !prefs.lua_widgets.contains_key(&index)
+        && next.lua_widgets[&index].origin.is_some()
+        && !state.connections.erase(index)
+    {
+        return Err("Could not clear previous connection.");
     }
     crate::storage::save(path, &next).map_err(|_| "Could not save settings.")?;
     *prefs = next;
@@ -492,6 +513,7 @@ mod tests {
             ..Default::default()
         };
         let widget = Installed {
+            origin: None,
             revision: "12345678".into(),
             manifest: source.inspect().unwrap(),
             source,
@@ -589,6 +611,7 @@ mod tests {
             prefs.lua_widgets.insert(
                 i as u32,
                 Installed {
+                    origin: None,
                     manifest: source.inspect().unwrap(),
                     source: source.clone(),
                     enabled: true,
@@ -620,6 +643,7 @@ mod tests {
         let save = Edit::Save {
             previous: None,
             widget: Box::new(Installed {
+                origin: None,
                 revision: "12345678".into(),
                 manifest: source.inspect().unwrap(),
                 source,
@@ -644,6 +668,7 @@ mod tests {
             ..Source::default()
         };
         let mut widget = Installed {
+            origin: None,
             revision: String::new(),
             manifest: source.inspect().unwrap(),
             source,
@@ -697,6 +722,7 @@ mod tests {
             ..Source::default()
         };
         let widget = Box::new(Installed {
+            origin: None,
             revision: "12345678".into(),
             manifest: source.inspect().unwrap(),
             source,

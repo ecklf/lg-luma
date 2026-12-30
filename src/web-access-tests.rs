@@ -331,6 +331,29 @@ fn pairs_once_and_then_changes_settings() {
         "sample":r#"{"daily":{"time":["Mon","Tue","Wed"],"temperature_2m_min":[1,2,3],"temperature_2m_max":[7,8,9]}}"#
     }).to_string();
     assert_eq!(post("/api/lua", "", &preview).0, 401);
+    assert_eq!(post("/api/lua", "", r#"{"action":"scan"}"#).0, 401);
+    {
+        let cookie = cookie.clone();
+        let browser = thread::spawn(move || post("/api/lua", &cookie, r#"{"action":"scan"}"#));
+        loop {
+            if let Event::WidgetScan(reply) = next_event(&service) {
+                let state = crate::state::State::new(Default::default());
+                assert!(
+                    reply
+                        .send(crate::widgets::discovery::Inventory::snapshot(&state))
+                        .is_ok()
+                );
+                break;
+            }
+        }
+        let (status, _, body) = browser.join().unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(body, r#"{"entries":[]}"#);
+    }
+    assert_ne!(
+        post("/api/lua", &cookie, r#"{"action":"scan","path":"/tmp"}"#).0,
+        200
+    );
     let connection = r#"{"action":"read","revision":"first"}"#;
     assert_eq!(post("/api/connection", "", connection).0, 401);
     // Nothing here approves a changed script. Only the TV can.

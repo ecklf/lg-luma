@@ -483,6 +483,39 @@ function luaHarness() {
   return { context, editor: () => vm.runInContext('luaEditor()', context).children };
 }
 
+test('Scanning app widgets only opens a fresh draft after selection', async () => {
+  const { context, editor } = luaHarness();
+  context.state.labels.scanWidgets = 'Scan installed apps';
+  const requests = [];
+  const origin = { app: 'org.app', file: 'clock.lua', hash: 'example' };
+  const entry = { title: 'Clock', origin, code: 'return {}' };
+  context.call = async (_, body) => {
+    requests.push(structuredClone(body));
+    if (body.action === 'scan') return { entries: [entry, { ...entry, installed: true }] };
+    return { widgets: [] };
+  };
+  const actions = editor()[0].children;
+  const scan = actions.find((node) => node.textContent === 'Scan installed apps');
+  scan.isConnected = true;
+  await scan.listeners.click();
+  assert.deepEqual(requests, [{ action: 'scan' }]);
+  const [fresh, installed] = actions.at(-1).children[0].children;
+  assert.equal(installed.disabled, true);
+  assert.match(fresh.textContent, /org\.app.*clock\.lua/);
+  await fresh.listeners.click();
+  assert.deepEqual(
+    requests.map((r) => r.action),
+    ['scan', 'inspect', 'examples'],
+  );
+  await editor().at(-1).children.at(-1).listeners.click();
+  assert.deepEqual(requests.at(-1), {
+    action: 'save',
+    source: { code: entry.code, url: '', lan: false, settings: '{}' },
+    previous: null,
+    origin,
+  });
+});
+
 function luaField(fields, label, value) {
   const input = fields.find((row) => row.textContent === label).children[0];
   if (value !== undefined) {

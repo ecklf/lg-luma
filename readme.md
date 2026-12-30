@@ -459,6 +459,10 @@ Open **Settings → Widgets → Add widget** on the TV or a paired device. Selec
 grid to move or configure it. For example, **Stocks** lets you find stocks, funds and indices by
 name or symbol.
 
+Choose **Scan installed apps** in the TV's Add widget menu or under **Widgets → Lua widgets**
+on a paired device to find [widgets shipped with apps](WIDGETS.md#bundle-widgets-with-a-webos-app).
+Each import saves an independent copy. App updates leave your existing widgets untouched.
+
 To create your own, open **Widgets → Lua widgets** on a paired device. Start with a
 [copy of a built-in widget](WIDGETS.md#customize-a-built-in-widget) or follow the
 [Widget SDK examples](WIDGETS.md). Try **lights.lua** to preview a list of rooms or

@@ -939,6 +939,30 @@ fn hbchannel_exec_luna(uri: &str, payload: &Value) -> Result<Value, String> {
     )
 }
 
+pub fn scan_widgets(ids: &[String]) -> Vec<luma_tv_helper::widgets::Script> {
+    if ids.is_empty()
+        || !cfg!(all(
+            feature = "webos",
+            target_arch = "arm",
+            target_os = "linux"
+        ))
+    {
+        return Vec::new();
+    }
+    if !runs_as_lg_home()
+        && let Ok(command) = helper_command("scan-widgets", &[json!(ids).to_string()])
+        && let Ok(reply) = call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            json!({"command":command}),
+        )
+        && let Ok(entries) = inventory_payload(&reply, "widgets")
+        && let Ok(scripts) = serde_json::from_value(entries)
+    {
+        return scripts;
+    }
+    luma_tv_helper::widgets::scan(ids)
+}
+
 pub fn read_app_icons(source: &app_artwork::Source) -> Result<Vec<Vec<u8>>, String> {
     if !cfg!(feature = "webos") {
         return Err("Installed artwork is only read on TV builds".into());

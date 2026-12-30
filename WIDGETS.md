@@ -108,6 +108,36 @@ an existing snapshot without starting requests. See the [provider fields](skills
 and built-in [greeting](assets/widgets/greeting.lua), [weather](assets/widgets/weather.lua)
 and [market](assets/widgets/markets.lua) sources.
 
+### Bundle widgets with a webOS app
+
+Put each self-contained UTF-8 Lua script directly in a `luma` directory beside
+`appinfo.json` in your IPK. For example:
+
+```text
+org.example.home/
+├── appinfo.json
+└── luma/
+    ├── lights.lua
+    └── status.lua
+```
+
+No manifest extension is needed. Use stable filenames up to 64 bytes including
+`.lua`. Separate ASCII letters and digits with single dots, hyphens or underscores.
+Ship up to eight regular files of up to 32 KiB each. Subdirectories and links are
+ignored. Keep credentials out of these files: a paired device can read their source.
+
+On the TV, choose **Settings → Widgets → Add widget → Scan installed apps**.
+The list shows the app name, ID and filename. Scanning does not run scripts.
+Select a file to inspect its widget, choose **Import a copy**, then confirm its
+position on Home. Back cancels before placement. On a paired device, use
+**Widgets → Lua widgets → Scan installed apps** to open a draft and review its
+source before saving. Use **Import .lua** if the package is inaccessible.
+
+Configure connections and bindings separately. Scanning again marks imported
+files with a check. If the file changes, **Update available** offers a fresh
+copy with its own settings and permissions. Removing the app removes it from
+future scans. Copies already saved in Luma remain available.
+
 ### Weather mirrors
 
 To follow a selected city, enter a trusted public HTTPS forecast endpoint such as

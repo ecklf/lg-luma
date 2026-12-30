@@ -308,7 +308,7 @@ impl Connections {
         true
     }
 
-    fn erase(&mut self, id: u32) -> bool {
+    pub(crate) fn erase(&mut self, id: u32) -> bool {
         let erased = self.file(id).is_none_or(|path| remove(&path).is_ok());
         self.entries.remove(&id);
         erased
