@@ -3512,6 +3512,11 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     360.,
                     202.5,
                 );
+                // Navigation needs every control, but drawing a thumbnail keeps its texture.
+                if rect.y + rect.h < -40. || rect.y > 1120. {
+                    out.control(Target::Background(index), rect, true);
+                    continue;
+                }
                 out.shadow(rect, 16., 15., 3., 0.13);
                 out.image(
                     custom.map_or_else(

@@ -928,3 +928,48 @@ fn removed_popup_entry_closes_safely_and_preference_sanitizing_protects_the_sele
     );
     assert!(state.preferences.deleted_backgrounds.len() <= 1);
 }
+
+#[test]
+fn a_full_gallery_scrolls_to_every_image_and_draws_only_thumbnails_near_the_screen() {
+    let mut state = ready();
+    let count = crate::wallpapers::MAX_WALLPAPERS as u32;
+    state.set_wallpapers((1..=count).map(custom).collect());
+    state.open(2);
+    state.section = 1;
+    let thumbnails = |state: &State| {
+        scene(state)
+            .draw
+            .iter()
+            .filter(|draw| matches!(draw, Draw::Image(path, ..) if path.ends_with("thumbnail.jpg")))
+            .count()
+    };
+    state.focus = Target::Background(0);
+    let mut seen = vec![0];
+    while *seen.last().unwrap() + 3 <= count as usize {
+        state.navigate(Direction::Down);
+        let Target::Background(index) = state.focus else {
+            panic!("focus left the gallery after {seen:?}");
+        };
+        seen.push(index);
+        let viewport = state.backgrounds_viewport();
+        let rect = controls(&state)
+            .into_iter()
+            .find(|control| control.target == state.focus)
+            .unwrap()
+            .rect;
+        assert!(rect.y >= viewport.y && rect.y + rect.h <= viewport.y + viewport.h);
+        assert!((1..=18).contains(&thumbnails(&state)));
+    }
+    assert!(seen.windows(2).all(|pair| pair[1] == pair[0] + 3));
+    // Rotation reaches every image and wraps.
+    state.preferences.wallpaper_cycle = true;
+    let first = state.preferences.background.clone();
+    let shown: std::collections::HashSet<_> = (0..=count)
+        .map(|now| {
+            state.cycle_wallpaper(now.into());
+            state.preferences.background.clone()
+        })
+        .collect();
+    assert_eq!(shown.len(), count as usize + 1);
+    assert_eq!(state.preferences.background, first);
+}
