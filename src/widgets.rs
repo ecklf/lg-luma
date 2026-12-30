@@ -1,4 +1,5 @@
 //! Persistent Lua widget slots and off-thread refresh. One outstanding job per slot.
+mod library;
 mod memory;
 mod providers;
 mod requests;
@@ -7,6 +8,7 @@ use crate::{
     model::{HOME_GRID_CELLS, HomeWidget, WidgetPosition},
     state::{Overlay, State, Subpage},
 };
+pub use library::Library;
 use luma_widget_runtime::{Line, Manifest, Source};
 pub(crate) use memory::read_private;
 pub use providers::{Builtins, Live, Snapshot, View, export_source, extended, subscribed};
@@ -283,7 +285,7 @@ pub fn edit(state: &mut State, edit: Edit, path: &Path) -> Result<Value, &'stati
                 i
             } else {
                 (0..=u32::MAX)
-                    .find(|i| !prefs.lua_widgets.contains_key(i))
+                    .find(|i| prefs.lua_widgets.slot_available(i))
                     .ok_or("Reload the page.")?
             };
             (i, Some(*widget))
@@ -466,6 +468,66 @@ mod tests {
             .write_to(&mut large, image::ImageFormat::Png)
             .unwrap();
         assert!(decode_image(large.get_ref()).is_none());
+    }
+
+    #[test]
+    fn unreadable_widget_does_not_mask_broken_preferences() {
+        for saved in [
+            r#"{"lua_widgets":{"0":{"source":}}}"#,
+            r#"{"lua_widgets":{"invalid-slot":{}}}"#,
+            r#"{"lua_widgets":{"0":{}},"greeting_name":false}"#,
+        ] {
+            assert!(serde_json::from_str::<Preferences>(saved).is_err());
+        }
+    }
+
+    #[test]
+    fn unreadable_binding_survives_settings_changes_and_new_installs() {
+        let path = std::env::temp_dir().join(format!(
+            "luma-downgrade-{}.json",
+            crate::companion::random_token().unwrap()
+        ));
+        let source = Source {
+            code: include_str!("../assets/widgets/greeting.lua").into(),
+            ..Default::default()
+        };
+        let widget = Installed {
+            revision: "12345678".into(),
+            manifest: source.inspect().unwrap(),
+            source,
+            enabled: true,
+            position: Default::default(),
+        };
+        let mut future = json!(widget);
+        future["revision"] = json!("abcdefgh");
+        future["source"]["actions"] = json!({
+            "open": {"app":"example.player","future_field":{"ratingKey":"{item}"}}
+        });
+        let saved = json!({"greeting_name":"Ada","lua_widgets":{"0":future}});
+        std::fs::write(&path, saved.to_string()).unwrap();
+        let mut prefs = crate::storage::load(&path).unwrap();
+        assert_eq!(prefs.greeting_name, "Ada");
+        assert!(!prefs.lua_widgets.contains_key(&0));
+        prefs.greeting_name = "Mira".into();
+        crate::storage::save(&path, &prefs).unwrap();
+
+        let mut state = State::new(crate::storage::load(&path).unwrap());
+        edit(
+            &mut state,
+            Edit::Save {
+                previous: None,
+                widget: Box::new(widget),
+            },
+            &path,
+        )
+        .unwrap();
+        let stored = crate::storage::load(&path).unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(stored.greeting_name, "Mira");
+        assert_eq!(stored.lua_widgets.len(), 1);
+        assert_eq!(stored.lua_widgets[&1].revision, "12345678");
+        assert_eq!(saved["lua_widgets"]["0"], future);
     }
 
     #[test]

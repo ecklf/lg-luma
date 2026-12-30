@@ -294,6 +294,11 @@ to Lua. Private `preferences.widget-<slot>.json` files hold up to 4 KiB of valid
 writers; hiding keeps the file. Preview and export exclude saved state. Reset is a
 revision-checked authoring command on `/api/lua`, not a new global TV setting.
 
+When a saved Lua widget cannot be decoded, Luma skips that slot and preserves its JSON
+across saves. The slot stays reserved so another installation cannot take over its private
+state or credentials. A compatible build reads it again on startup. Invalid JSON or an
+unreadable preferences container still fails the load.
+
 `widget-runtime/src/config.rs` validates size lists and typed settings. The TV
 edits the persisted manifest's values and selected footprint without evaluating
 Lua on SDL. The paired editor inspects source on its HTTP worker. Widget revisions
