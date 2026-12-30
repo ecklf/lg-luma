@@ -6139,6 +6139,229 @@ fn jellyfin_restore_and_signed_out_preferences_sanitize_without_fallback() {
 }
 
 #[test]
+fn startup_restore_survives_opening_and_leaving_jellyfin_settings() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    let mut state = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Alice".into(),
+        jellyfin_account_id: "real-account".into(),
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    let entered = state.activate();
+    assert!(
+        entered.iter().all(|effect| !matches!(
+            effect,
+            Effect::Jellyfin(
+                Command::CancelAuth { .. }
+                    | Command::DiscoverServers { .. }
+                    | Command::RestoreSession { .. }
+            )
+        )),
+        "entering settings must not supersede startup restore: {entered:?}"
+    );
+    state.open(0);
+    assert!(
+        state
+            .take_deferred_effects()
+            .iter()
+            .all(|effect| !matches!(effect, Effect::Jellyfin(Command::CancelAuth { .. }))),
+        "leaving settings must not cancel startup restore"
+    );
+
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: String::new(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert!(
+        restored.iter().any(|effect| matches!(
+            effect,
+            Effect::Jellyfin(Command::FetchLibrary { rows, .. }) if rows.iter().any(|row| *row)
+        )),
+        "restore result must still trigger the initial library fetch: {restored:?}"
+    );
+}
+
+#[test]
+fn home_row_changes_during_restore_only_save_and_keep_restore_alive() {
+    use crate::discovery::home::JellyfinHomeRow;
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    let mut state = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Alice".into(),
+        jellyfin_account_id: "real-account".into(),
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+
+    state.focus = Target::JellyfinHomeRow(JellyfinHomeRow::NextUp);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    let mut rows = state.preferences.jellyfin_home_rows;
+    rows.recently_added = !rows.recently_added;
+    assert_eq!(state.apply_web_jellyfin_home_rows(rows), vec![Effect::Save]);
+    let expected_rows = [rows.continue_watching, rows.next_up, rows.recently_added];
+
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: String::new(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert_eq!(state.preferences.jellyfin_home_rows, rows);
+    assert!(
+        restored.iter().any(|effect| matches!(
+            effect,
+            Effect::Jellyfin(Command::FetchLibrary { rows, .. }) if rows == &expected_rows
+        )),
+        "restore must still apply the current row flags after row toggles: {restored:?}"
+    );
+}
+
+#[test]
+fn startup_restore_failure_repairs_open_jellyfin_settings() {
+    use crate::jellyfin::{Command, Event};
+    use crate::state::JellyfinAuthStage;
+    let mut state = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Alice".into(),
+        jellyfin_account_id: "real-account".into(),
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+
+    let effects = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(None),
+    });
+    assert!(!effects.is_empty());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert_eq!(state.jellyfin_server_input, "http://jellyfin.local");
+    assert!(
+        state
+            .jellyfin_setting_targets()
+            .contains(&Target::JellyfinConnect)
+    );
+}
+
+#[test]
+fn startup_restore_survives_back_from_nonconnected_settings() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    use crate::state::Subpage;
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::Jellyfin));
+
+    let effects = state.back();
+    assert!(
+        effects.iter().all(|effect| !matches!(
+            effect,
+            Effect::Jellyfin(Command::CancelAuth { .. } | Command::DiscoverServers { .. })
+        )),
+        "back must leave the pending startup restore alone: {effects:?}"
+    );
+    assert!(state.subpage.is_none());
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: String::new(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert!(restored.iter().any(|effect| matches!(
+        effect,
+        Effect::Jellyfin(Command::FetchLibrary { rows, .. }) if rows.iter().any(|row| *row)
+    )));
+}
+
+#[test]
+fn startup_restore_pending_clears_when_refresh_supersedes_it() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let restore_generation = *generation;
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+
+    let effects = state.jellyfin_start_discovery();
+    let [Effect::Jellyfin(Command::DiscoverServers { generation, .. })] = effects.as_slice() else {
+        panic!("discovery command");
+    };
+    let discovery_generation = *generation;
+    assert_ne!(discovery_generation, restore_generation);
+    assert!(
+        state
+            .jellyfin_event(Event::SessionRestored {
+                generation: restore_generation,
+                result: Ok(Some(RestoredSession {
+                    server_url: "http://jellyfin.local".into(),
+                    server_id: String::new(),
+                    account_id: "real-account".into(),
+                })),
+            })
+            .is_empty()
+    );
+    assert!(
+        state
+            .jellyfin_event(Event::ServersDiscovered {
+                generation: discovery_generation,
+                result: Ok(Vec::new()),
+            })
+            .is_empty()
+    );
+    assert!(!state.jellyfin_busy());
+}
+
+#[test]
 fn jellyfin_auth_keyboard_navigation_and_leave_cancel_generations() {
     use crate::jellyfin::Command;
     use crate::state::{JellyfinAuthStage, TextField};

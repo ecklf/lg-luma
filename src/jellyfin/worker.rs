@@ -25,6 +25,8 @@ use std::{
 #[cfg(test)]
 use super::cache::CachedItem;
 
+const MAX_EMPTY_ROW_PAGE_SCANS: usize = 16;
+
 #[derive(Clone, Debug)]
 pub struct ServiceConfig {
     pub quick_connect_poll_initial: Duration,
@@ -965,18 +967,18 @@ fn run_artwork_task(
     if !is_current_shared(shared, generation, cancel_token) {
         return Err(err(ErrorKind::Cancelled));
     }
-    let (path, evicted) = artwork.save_image(
+    let (path, identity, evicted) = artwork.save_image_if_current(
         &session.server.url,
         &session.account_id,
         item_id,
         kind,
         &image.bytes,
+        || is_current_shared(shared, generation, cancel_token),
     )?;
     if !is_current_shared(shared, generation, cancel_token) {
-        // The new file is unreferenced and can go; previously live cache files
-        // may still be referenced by the old generation, so leave them intact
-        // for a later eviction cycle instead of creating dangling State paths.
-        let _ = std::fs::remove_file(&path);
+        // Clean up only if the new generation has not already published this
+        // path; all older cache files stay for the normal eviction cycle.
+        artwork.discard_unpublished(&path, identity);
         drop(evicted);
         return Err(err(ErrorKind::Cancelled));
     }
@@ -2311,24 +2313,35 @@ impl Worker {
         let sender = self.message_sender.clone();
         let shared = self.shared.clone();
         let task = thread::spawn(move || {
-            let result = if !is_current_shared(&shared, generation, cancel_token) {
-                Err(err(ErrorKind::Cancelled))
-            } else {
-                let result = library::fetch_row_page(
-                    &client,
-                    &session.server,
-                    session.allow_http,
-                    session.token.expose(),
-                    &session.account_id,
-                    row,
-                    offset,
-                );
-                if !is_current_shared(&shared, generation, cancel_token) {
-                    Err(err(ErrorKind::Cancelled))
-                } else {
-                    result
+            let result = (|| {
+                let mut scan_offset = offset;
+                for _ in 0..MAX_EMPTY_ROW_PAGE_SCANS {
+                    if !is_current_shared(&shared, generation, cancel_token) {
+                        return Err(err(ErrorKind::Cancelled));
+                    }
+                    let page = library::fetch_row_page(
+                        &client,
+                        &session.server,
+                        session.allow_http,
+                        session.token.expose(),
+                        &session.account_id,
+                        row,
+                        scan_offset,
+                    )?;
+                    if !is_current_shared(&shared, generation, cancel_token) {
+                        return Err(err(ErrorKind::Cancelled));
+                    }
+                    if page.items.is_empty()
+                        && let Some(next_offset) = page.next_offset
+                        && next_offset > scan_offset
+                    {
+                        scan_offset = next_offset;
+                        continue;
+                    }
+                    return Ok(page);
                 }
-            };
+                Err(err(ErrorKind::InvalidResponse))
+            })();
             let _ = sender.send(Message::RowFetchFinished {
                 generation,
                 cancel_token,
@@ -2617,7 +2630,10 @@ impl Worker {
                 } else {
                     let previous = self.library.rows[index].clone().unwrap_or_default();
                     self.library.rows[index] = Some(page.items.clone());
-                    if offset == 0 && previous.len() > page.items.len() {
+                    if offset == 0
+                        && page.next_offset.is_some()
+                        && previous.len() > page.items.len()
+                    {
                         // Keep the cached tail across a first-page refresh until
                         // later pages replace it or the server reports the end.
                         self.library.cache_tails[index] = Some(previous);
@@ -2684,7 +2700,7 @@ impl Worker {
             match result {
                 Ok((path, evicted)) => {
                     let path_buf = PathBuf::from(&path);
-                    if !path_buf.is_file() {
+                    if !self.artwork.publish_path(&path_buf) {
                         let key = (item_id.clone(), kind);
                         self.library.artwork_requested.remove(&key);
                         self.library.artwork_notified.remove(&key);

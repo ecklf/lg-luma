@@ -311,11 +311,23 @@ fn shift_draws_y(out: &mut Scene, from: usize, dy: f32) {
 /// path are drawn; if that row has no cached paths it returns false so the
 /// caller falls back to the app-grid peek and never searches later non-empty
 /// rows. Decode-pending paths show a quiet base until the image is ready.
+#[cfg(test)]
 pub fn home_content_peek(
     out: &mut Scene,
     state: &State,
     assets: &Assets,
     rows: &[crate::discovery::home::ContentRowPreview],
+    y: f32,
+) -> bool {
+    let views: Vec<_> = rows.iter().map(|row| row.view()).collect();
+    home_content_peek_views(out, state, assets, &views, y)
+}
+
+pub fn home_content_peek_views(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    rows: &[crate::discovery::home::ContentRowView<'_>],
     y: f32,
 ) -> bool {
     let Some(row) = rows.iter().find(|row| !row.items.is_empty()) else {
@@ -363,7 +375,7 @@ pub fn home_rows(out: &mut Scene, state: &State, assets: &Assets, offset: f32) {
     let language = state.preferences.language;
     let s = state.scroll;
     let start_draw = out.draw.len();
-    let layouts = state.home_row_layouts();
+    let layouts = state.home_row_layout_views();
     for (row_position, layout) in layouts.iter().enumerate() {
         let row = &layout.row;
         let geometry = row.geometry;
@@ -443,17 +455,29 @@ pub fn home_rows(out: &mut Scene, state: &State, assets: &Assets, offset: f32) {
                 geometry.card_width,
                 geometry.art_height,
             );
-            home_card(out, state, assets, row, item, rect);
+            home_card_view(out, state, assets, row, item, rect);
         }
     }
     shift_draws_y(out, start_draw, offset);
 }
 
+#[cfg(test)]
 pub(super) fn home_card(
     out: &mut Scene,
     state: &State,
     assets: &Assets,
     row: &crate::discovery::home::ContentRowPreview,
+    item: &ContentItem,
+    rect: Rect,
+) {
+    home_card_view(out, state, assets, &row.view(), item, rect);
+}
+
+fn home_card_view(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    row: &crate::discovery::home::ContentRowView<'_>,
     item: &ContentItem,
     rect: Rect,
 ) {

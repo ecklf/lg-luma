@@ -11,6 +11,7 @@ use std::{
 };
 
 const MAX_CREDENTIAL_BYTES: usize = 64 * 1024;
+const MAX_DEVICE_ID_BYTES: usize = 256;
 pub(crate) const MAX_SERVER_URL: usize = 2048;
 pub(crate) const MAX_ID_LENGTH: usize = 128;
 pub(crate) const MAX_TOKEN_LENGTH: usize = 4096;
@@ -278,6 +279,92 @@ pub fn credentials_path(preferences: &Path) -> PathBuf {
     preference_parent(preferences)
         .join("credentials")
         .join(format!("{}.json", preference_scope(preferences)))
+}
+
+pub(crate) fn device_id_path(preferences: &Path) -> PathBuf {
+    preference_parent(preferences)
+        .join("credentials")
+        .join(format!("{}.device-id", preference_scope(preferences)))
+}
+
+fn valid_device_id(value: &str) -> bool {
+    valid_bounded(value, MAX_DEVICE_ID_LENGTH)
+}
+
+fn load_device_id(path: &Path) -> Result<Option<String>> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
+            validate_file_metadata(path)?;
+            let parent = path.parent().ok_or_else(credential_error)?;
+            validate_private_directory(parent, true)?;
+            let mut bytes = Vec::new();
+            fs::File::open(path)
+                .map_err(|_| credential_error())?
+                .take(MAX_DEVICE_ID_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| credential_error())?;
+            if bytes.len() > MAX_DEVICE_ID_BYTES {
+                return Err(credential_error());
+            }
+            let text = String::from_utf8(bytes).map_err(|_| credential_error())?;
+            let value = text.trim();
+            valid_device_id(value)
+                .then(|| value.to_owned())
+                .ok_or_else(credential_error)
+                .map(Some)
+        }
+        Ok(_) => Err(credential_error()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(credential_error()),
+    }
+}
+
+fn save_device_id(path: &Path, device_id: &str) -> Result<()> {
+    prepare_directory(path)?;
+    crate::storage::write_atomic(path, device_id.as_bytes())
+        .map_err(|_| credential_error())
+        .and_then(|()| sync_parent_directory(path))
+}
+
+fn generate_device_id() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::getrandom(&mut bytes).map_err(|_| credential_error())?;
+    let mut device_id = String::with_capacity(32);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        write!(&mut device_id, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    Ok(device_id)
+}
+
+pub(crate) fn ephemeral_device_id() -> String {
+    generate_device_id().unwrap_or_else(|_| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX));
+        format!("{nanos:016x}{:08x}", std::process::id())
+    })
+}
+
+pub(crate) fn load_or_create_device_id(preferences: &Path) -> Result<String> {
+    let path = device_id_path(preferences);
+    prepare_directory(&path)?;
+    if let Some(device_id) = load_device_id(&path)? {
+        return Ok(device_id);
+    }
+    // Preserve the identifier of an existing saved session when upgrading.
+    match load(&credentials_path(preferences)) {
+        Ok(Some(stored)) if valid_device_id(&stored.device_id) => {
+            save_device_id(&path, &stored.device_id)?;
+            return Ok(stored.device_id);
+        }
+        Ok(Some(_)) => return Err(credential_error()),
+        Ok(None) => {}
+        Err(error) => return Err(error),
+    }
+    let device_id = generate_device_id()?;
+    save_device_id(&path, &device_id)?;
+    Ok(device_id)
 }
 
 pub(crate) struct StoredCredentials {

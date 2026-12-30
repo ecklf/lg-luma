@@ -1894,7 +1894,9 @@ fn jellyfin_playback(
                 "Reload the page.",
             );
         }
-        if change.revision != shared.content_revision {
+        if change.epoch != crate::web_settings::content_epoch()
+            || change.revision != shared.content_revision
+        {
             return content_conflict(stream, context, shared, &name);
         }
         if shared.catalog.content.playback_app == change.app_id
@@ -1947,7 +1949,9 @@ fn jellyfin_home_rows(
                 "Reload the page.",
             );
         };
-        if change.revision != shared.content_revision {
+        if change.epoch != crate::web_settings::content_epoch()
+            || change.revision != shared.content_revision
+        {
             return content_conflict(stream, context, shared, &name);
         }
         let rows = crate::model::JellyfinHomeRows {

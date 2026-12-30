@@ -82,6 +82,8 @@ jobs:
         run: pnpm test
       - name: Generate native assets
         run: pnpm assets
+      - name: Run native visual regressions
+        run: pnpm test:visual
       - name: Check release/no-mock gating runtime
         run: pnpm test:release-gating
       - name: Build shared desktop preview

@@ -537,9 +537,18 @@ enum JellyfinPending {
     TokenRejected,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug)]
 pub struct HomeRowLayout {
     pub row: crate::discovery::home::ContentRowPreview,
+    pub header_y: f32,
+    #[expect(dead_code, reason = "kept for owned layout test assertions")]
+    pub cards_y: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HomeRowLayoutView<'a> {
+    pub row: crate::discovery::home::ContentRowView<'a>,
     pub header_y: f32,
     pub cards_y: f32,
 }
@@ -1334,10 +1343,49 @@ impl State {
         rows
     }
 
-    pub fn home_row_layouts(&self) -> Vec<HomeRowLayout> {
+    pub(crate) fn content_row_views(&self) -> Vec<crate::discovery::home::ContentRowView<'_>> {
+        let mut rows = Vec::new();
+        #[cfg(test)]
+        rows.extend(
+            self.test_content_rows
+                .iter()
+                .map(crate::discovery::home::ContentRowPreview::view),
+        );
+        if self.jellyfin_connected() {
+            let flags = &self.preferences.jellyfin_home_rows;
+            for kind in crate::discovery::home::JellyfinHomeRow::ALL {
+                if !kind.enabled(flags) {
+                    continue;
+                }
+                let index = kind.index();
+                let items = &self.content_row_items[index];
+                if items.is_empty() && self.content_row_errors[index].is_none() {
+                    continue;
+                }
+                let error = if items.is_empty() {
+                    self.content_row_error(index)
+                } else {
+                    None
+                };
+                rows.push(crate::discovery::home::ContentRowView {
+                    provider: crate::discovery::model::Provider::Jellyfin,
+                    title: kind.title(),
+                    title_key: Some(kind.label_key()),
+                    items,
+                    kind: Some(kind),
+                    row_index: index,
+                    error,
+                    geometry: crate::discovery::home::JELLYFIN_ROW_GEOMETRY,
+                });
+            }
+        }
+        rows
+    }
+
+    pub(crate) fn home_row_layout_views(&self) -> Vec<HomeRowLayoutView<'_>> {
         let mut cursor = self.drawer_grid_top();
         let mut layouts = Vec::new();
-        for row in self.content_row_previews() {
+        for row in self.content_row_views() {
             let geometry = row.geometry;
             let header_y = cursor;
             let cards_y = header_y + geometry.header_height;
@@ -1347,7 +1395,7 @@ impl State {
             } else {
                 geometry.header_height + geometry.art_height + geometry.meta_height
             } + geometry.section_gap;
-            layouts.push(HomeRowLayout {
+            layouts.push(HomeRowLayoutView {
                 row,
                 header_y,
                 cards_y,
@@ -1356,8 +1404,20 @@ impl State {
         layouts
     }
 
+    #[cfg(test)]
+    pub fn home_row_layouts(&self) -> Vec<HomeRowLayout> {
+        self.home_row_layout_views()
+            .into_iter()
+            .map(|layout| HomeRowLayout {
+                row: layout.row.to_owned(),
+                header_y: layout.header_y,
+                cards_y: layout.cards_y,
+            })
+            .collect()
+    }
+
     pub fn home_rows_height(&self) -> f32 {
-        self.home_row_layouts().last().map_or(0., |layout| {
+        self.home_row_layout_views().last().map_or(0., |layout| {
             let geometry = layout.row.geometry;
             let height = if layout.row.items.is_empty() {
                 geometry.header_height + HOME_FEED_ERROR_HEIGHT
@@ -1376,18 +1436,10 @@ impl State {
     /// layout and the Home peek. Injected/test or future provider rows precede
     /// the Jellyfin rows; no renderer branches on provider.
     pub fn content_row_previews(&self) -> Vec<crate::discovery::home::ContentRowPreview> {
-        let mut rows = Vec::new();
-        #[cfg(test)]
-        rows.extend(self.test_content_rows.iter().cloned());
-        rows.extend(self.home_rows().into_iter().map(|row| {
-            let error = if row.items.is_empty() {
-                self.content_row_error(row.kind.index())
-            } else {
-                None
-            };
-            crate::discovery::home::ContentRowPreview::jellyfin(row.kind, row.items, error)
-        }));
-        rows
+        self.content_row_views()
+            .into_iter()
+            .map(crate::discovery::home::ContentRowView::to_owned)
+            .collect()
     }
 
     #[cfg(test)]
@@ -1411,7 +1463,7 @@ impl State {
     /// first row when none has items). Leading empty/error rows are included so
     /// the Home peek and the opening Page::Apps card share the same y at progress 0.
     fn home_peek_anchor_offset(&self) -> f32 {
-        let layouts = self.home_row_layouts();
+        let layouts = self.home_row_layout_views();
         layouts
             .iter()
             .find(|layout| !layout.row.items.is_empty())
@@ -5786,7 +5838,9 @@ impl State {
                 kind.set_enabled(&mut self.preferences.jellyfin_home_rows, !enabled);
                 self.dirty = true;
                 let mut effects = vec![Effect::Save];
-                if self.jellyfin_generation > 0 || self.content_library_active {
+                if !matches!(self.jellyfin_pending, Some(JellyfinPending::Restore))
+                    && (self.jellyfin_generation > 0 || self.content_library_active)
+                {
                     effects.extend(self.content_library_refresh(false));
                 }
                 return effects;

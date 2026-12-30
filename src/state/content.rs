@@ -392,6 +392,9 @@ impl State {
 
     /// Fetches only enabled Jellyfin Home rows under a fresh worker generation.
     pub(crate) fn content_library_refresh(&mut self, refresh: bool) -> Vec<Effect> {
+        if matches!(self.jellyfin_pending, Some(JellyfinPending::Restore)) {
+            return Vec::new();
+        }
         if !self.jellyfin_connected() {
             self.preview_art_requested.clear();
             self.home_backdrop_preview = None;
@@ -790,6 +793,22 @@ impl State {
         }
     }
 
+    fn jellyfin_repair_restore_subpage(&mut self) {
+        if self.subpage != Some(Subpage::Jellyfin) {
+            return;
+        }
+        if self.jellyfin_connected() {
+            self.jellyfin_stage = JellyfinAuthStage::Closed;
+            self.jellyfin_clear_transient();
+            self.focus = Target::JellyfinPlayback;
+        } else {
+            self.jellyfin_stage = JellyfinAuthStage::Server;
+            self.jellyfin_server_input = self.preferences.jellyfin_server_url.clone();
+            self.focus = Target::JellyfinConnect;
+        }
+        self.pointer = false;
+    }
+
     fn jellyfin_clear_transient(&mut self) {
         self.jellyfin_password.clear();
         self.jellyfin_quick_code.clear();
@@ -827,14 +846,18 @@ impl State {
 
     /// Clears drafts and cancels worker work when leaving the Jellyfin page.
     pub(super) fn jellyfin_leave(&mut self) -> Vec<Effect> {
-        let active = self.jellyfin_stage != JellyfinAuthStage::Closed
-            || self.jellyfin_pending.is_some()
+        let restoring = matches!(self.jellyfin_pending, Some(JellyfinPending::Restore));
+        let active = (!restoring
+            && (self.jellyfin_stage != JellyfinAuthStage::Closed
+                || self.jellyfin_pending.is_some()))
             || self.jellyfin_discovering
             || !self.jellyfin_quick_code.is_empty()
             || !self.jellyfin_password.is_empty()
             || matches!(self.overlay, Some(Overlay::JellyfinHttpConsent));
         let had_server = !self.jellyfin_server_input.is_empty() || self.jellyfin_server.is_some();
-        self.jellyfin_pending = None;
+        if !restoring {
+            self.jellyfin_pending = None;
+        }
         self.jellyfin_clear_transient();
         self.jellyfin_stage = JellyfinAuthStage::Closed;
         self.jellyfin_server_input.clear();
@@ -853,10 +876,13 @@ impl State {
     }
 
     pub(super) fn jellyfin_prepare_entry(&mut self) -> Vec<Effect> {
+        let restoring = matches!(self.jellyfin_pending, Some(JellyfinPending::Restore));
         if self.jellyfin_connected() {
             self.jellyfin_stage = JellyfinAuthStage::Closed;
             self.jellyfin_clear_transient();
-            self.jellyfin_pending = None;
+            if !restoring {
+                self.jellyfin_pending = None;
+            }
             self.focus = Target::JellyfinPlayback;
             return vec![];
         }
@@ -877,6 +903,9 @@ impl State {
             _ => Target::JellyfinConnect,
         };
         self.dirty = true;
+        if restoring {
+            return vec![];
+        }
         if matches!(
             self.jellyfin_stage,
             JellyfinAuthStage::Server | JellyfinAuthStage::Validating
@@ -889,6 +918,9 @@ impl State {
     pub(crate) fn jellyfin_start_discovery(&mut self) -> Vec<Effect> {
         if self.jellyfin_discovering {
             return Vec::new();
+        }
+        if matches!(self.jellyfin_pending, Some(JellyfinPending::Restore)) {
+            self.jellyfin_pending = None;
         }
         let generation = self.jellyfin_next_generation();
         self.jellyfin_discovered.clear();
@@ -1093,7 +1125,7 @@ impl State {
                 self.jellyfin_pending = None;
                 let expired_gate =
                     self.preferences.jellyfin_session_expired || self.jellyfin_session_expired;
-                match result {
+                let effects = match result {
                     Ok(Some(restored)) if !expired_gate => {
                         let server_id = restored.server_id.trim().to_owned();
                         let changed = self.preferences.jellyfin_server_url != restored.server_url
@@ -1241,7 +1273,9 @@ impl State {
                             if changed { vec![Effect::Save] } else { vec![] }
                         }
                     }
-                }
+                };
+                self.jellyfin_repair_restore_subpage();
+                effects
             }
             Event::SignedOut { cache_stale, .. } => {
                 let Some(JellyfinPending::SignOut(mode)) = self.jellyfin_pending.take() else {
@@ -1941,7 +1975,7 @@ impl State {
             return self.close_subpage();
         }
         if self.jellyfin_stage == JellyfinAuthStage::Server
-            && self.jellyfin_pending.is_none()
+            && matches!(self.jellyfin_pending, None | Some(JellyfinPending::Restore))
             && !matches!(self.overlay, Some(Overlay::JellyfinHttpConsent))
         {
             return self.close_subpage();
@@ -2058,7 +2092,9 @@ impl State {
         self.reconcile_focus();
         self.dirty = true;
         let mut effects = vec![Effect::Save];
-        if self.jellyfin_generation > 0 || self.content_library_active {
+        if !matches!(self.jellyfin_pending, Some(JellyfinPending::Restore))
+            && (self.jellyfin_generation > 0 || self.content_library_active)
+        {
             effects.extend(self.content_library_refresh(false));
         }
         effects

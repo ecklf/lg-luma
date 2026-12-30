@@ -128,7 +128,9 @@ pub(crate) fn row_path(row: JellyfinHomeRow, user_id: &str, offset: usize) -> St
     let fields = "Overview,SeriesName,SeasonNumber,EpisodeNumber,RunTimeTicks";
     match row {
         JellyfinHomeRow::ContinueWatching => {
-            format!("/Users/{user}/Items/Resume?Limit={limit}&StartIndex={offset}&Fields={fields}")
+            format!(
+                "/Users/{user}/Items/Resume?Limit={limit}&StartIndex={offset}&MediaTypes=Video&Fields={fields}"
+            )
         }
         JellyfinHomeRow::NextUp => {
             format!("/Shows/NextUp?UserId={user}&Limit={limit}&StartIndex={offset}&Fields={fields}")

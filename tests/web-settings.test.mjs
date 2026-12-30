@@ -310,6 +310,7 @@ function harness(confirm = () => true, respond = null) {
         jellyfinSignOut: 'Sign out',
         jellyfinNotInstalled: 'Not installed',
         jellyfinChooseAnother: 'Not installed — choose another compatible app',
+        jellyfinChooseApp: 'Choose an app',
         jellyfinNoCompatibleApp: 'No compatible app installed',
         jellyfinConnectHint: 'Connect Jellyfin on the TV.',
         jellyfinServerLine: 'Server: {server}',
@@ -3106,8 +3107,8 @@ test('Content panel directs unconfigured and expired sessions to the TV', () => 
   }
 });
 
-test('Content panel guides a missing saved playback default to another compatible app', () => {
-  const { context } = harness();
+test('Content panel guides a missing saved playback default to another compatible app', async () => {
+  const { context, calls } = harness();
   context.state.content = {
     ...context.state.content,
     playbackApp: 'org.example.missing',
@@ -3119,11 +3120,21 @@ test('Content panel guides a missing saved playback default to another compatibl
   const [select] = groups.flatMap((item) =>
     find(item, (node) => node.name === 'jellyfin-playback'),
   );
-  assert.equal(select.children[0].selected, true, 'falls back to an installed app');
-  const [chip] = groups.flatMap((item) =>
-    find(item, (node) => node.className === 'capability-chip direct'),
+  assert.equal(select.children[0].textContent, 'Choose an app');
+  assert.equal(select.children[0].selected, true, 'placeholder prompts a replacement choice');
+  assert.equal(select.children[1].textContent, 'Litefin — Opens selected item');
+  assert.equal(
+    groups.flatMap((item) => find(item, (node) => node.className.includes('capability-chip')))
+      .length,
+    0,
+    'no capability chip is shown until a replacement app is selected',
   );
-  assert.equal(chip.textContent, 'Direct play');
+  select.value = JSON.stringify('org.litefin.app');
+  select.listeners.change();
+  await context.queue;
+  assert.equal(calls[0].route, 'api/content/jellyfin/playback');
+  assert.equal(calls[0].body.appId, 'org.litefin.app');
+  assert.equal(calls[0].body.epoch, 'boot-1');
 });
 
 test('Content panel uses its dedicated routes with revision, not api/settings', async () => {
@@ -3133,6 +3144,7 @@ test('Content panel uses its dedicated routes with revision, not api/settings', 
   assert.equal(calls[0].route, 'api/content/jellyfin/playback');
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), {
     appId: 'org.jellyfin.webos',
+    epoch: 'boot-1',
     revision: 4,
   });
 
@@ -3146,6 +3158,7 @@ test('Content panel uses its dedicated routes with revision, not api/settings', 
     continueWatching: true,
     nextUp: false,
     recentlyAdded: true,
+    epoch: 'boot-1',
     revision: 4,
   });
   assert.ok(calls.every((call) => !call.route.startsWith('api/settings')));
@@ -3313,6 +3326,7 @@ test('queued Content row edits merge against the latest row flags', async () => 
       continueWatching: true,
       nextUp: false,
       recentlyAdded: true,
+      epoch: 'boot-1',
       revision: 4,
     },
   );
@@ -3322,6 +3336,7 @@ test('queued Content row edits merge against the latest row flags', async () => 
       continueWatching: true,
       nextUp: false,
       recentlyAdded: false,
+      epoch: 'boot-1',
       revision: 5,
     },
   );

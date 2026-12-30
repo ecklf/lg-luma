@@ -2760,11 +2760,11 @@
     "el": "Τρίτη 5 Μαΐου"
   },
   "latestVersionInstalled": {
+    "zh-tw": "未發現更新版本",
     "en": "No newer version found",
     "de": "Keine neuere Version gefunden",
     "es": "No se encontró una versión más reciente",
     "zh": "未发现更新版本",
-    "zh-tw": "未發現更新版本",
     "pt": "Nenhuma versão mais recente encontrada",
     "it": "Nessuna versione più recente trovata",
     "ru": "Более новая версия не найдена",
@@ -2784,11 +2784,11 @@
     "el": "Δεν βρέθηκε νεότερη έκδοση"
   },
   "checkAgain": {
+    "zh-tw": "重新檢查",
     "en": "Check again",
     "de": "Erneut prüfen",
     "es": "Comprobar de nuevo",
     "zh": "重新检查",
-    "zh-tw": "重新檢查",
     "pt": "Verificar novamente",
     "it": "Controlla di nuovo",
     "ru": "Проверить снова",
@@ -2808,11 +2808,11 @@
     "el": "Νέος έλεγχος"
   },
   "checkingUpdates": {
+    "zh-tw": "正在檢查更新…",
     "en": "Checking for updates…",
     "de": "Updates werden geprüft…",
     "es": "Buscando actualizaciones…",
     "zh": "正在检查更新…",
-    "zh-tw": "正在檢查更新…",
     "pt": "Verificando atualizações…",
     "it": "Ricerca aggiornamenti…",
     "ru": "Проверка обновлений…",
@@ -2832,11 +2832,11 @@
     "el": "Έλεγχος για ενημερώσεις…"
   },
   "checkForUpdates": {
+    "zh-tw": "檢查更新",
     "en": "Check for updates",
     "de": "Nach Updates suchen",
     "es": "Buscar actualizaciones",
     "zh": "检查更新",
-    "zh-tw": "檢查更新",
     "pt": "Verificar atualizações",
     "it": "Cerca aggiornamenti",
     "ru": "Проверить обновления",
@@ -2856,11 +2856,11 @@
     "el": "Έλεγχος για ενημερώσεις"
   },
   "updateCheckFailed": {
+    "zh-tw": "無法檢查更新",
     "en": "Couldn't check for updates",
     "de": "Updates konnten nicht geprüft werden",
     "es": "No se pudieron buscar actualizaciones",
     "zh": "无法检查更新",
-    "zh-tw": "無法檢查更新",
     "pt": "Não foi possível verificar atualizações",
     "it": "Impossibile cercare aggiornamenti",
     "ru": "Не удалось проверить обновления",
@@ -2880,11 +2880,11 @@
     "el": "Ο έλεγχος για ενημερώσεις απέτυχε"
   },
   "currentVersion": {
+    "zh-tw": "目前版本：{current}",
     "en": "Current version: {current}",
     "de": "Installierte Version: {current}",
     "es": "Versión actual: {current}",
     "zh": "当前版本：{current}",
-    "zh-tw": "目前版本：{current}",
     "pt": "Versão atual: {current}",
     "it": "Versione attuale: {current}",
     "ru": "Текущая версия: {current}",
@@ -2904,11 +2904,11 @@
     "el": "Τρέχουσα έκδοση: {current}"
   },
   "addFirstShortcutHint": {
+    "zh-tw": "按「設定」新增第一個捷徑。",
     "en": "Press Configure to add your first shortcut.",
     "de": "Wähle Konfigurieren, um deine erste Verknüpfung hinzuzufügen.",
     "es": "Pulsa Configurar para añadir tu primer acceso directo.",
     "zh": "按“配置”添加第一个快捷方式。",
-    "zh-tw": "按「設定」新增第一個捷徑。",
     "pt": "Pressione Configurar para adicionar seu primeiro atalho.",
     "it": "Premi Configura per aggiungere la tua prima scorciatoia.",
     "ru": "Нажмите «Настроить», чтобы добавить первый ярлык.",
@@ -2928,11 +2928,11 @@
     "el": "Πάτησε «Ρύθμιση» για να προσθέσεις την πρώτη σου συντόμευση."
   },
   "updateNotifications": {
+    "zh-tw": "通知",
     "en": "Notifications",
     "de": "Benachrichtigungen",
-    "es": "Notificaciones",
     "zh": "通知",
-    "zh-tw": "通知",
+    "es": "Notificaciones",
     "pt": "Notificações",
     "it": "Notifiche",
     "ru": "Уведомления",
@@ -2952,11 +2952,11 @@
     "el": "Ειδοποιήσεις"
   },
   "updateAvailable": {
+    "zh-tw": "有可用更新",
     "en": "Update available",
     "de": "Update verfügbar",
     "es": "Actualización disponible",
     "zh": "有可用更新",
-    "zh-tw": "有可用更新",
     "pt": "Atualização disponível",
     "it": "Aggiornamento disponibile",
     "ru": "Доступно обновление",
@@ -2976,11 +2976,11 @@
     "el": "Διαθέσιμη ενημέρωση"
   },
   "updateVersions": {
+    "zh-tw": "目前版本：{current} · 最新版本：{latest}",
     "en": "Current: {current} · Latest: {latest}",
     "de": "Installiert: {current} · Neueste Version: {latest}",
     "es": "Actual: {current} · Última: {latest}",
     "zh": "当前版本：{current} · 最新版本：{latest}",
-    "zh-tw": "目前版本：{current} · 最新版本：{latest}",
     "pt": "Atual: {current} · Mais recente: {latest}",
     "it": "Attuale: {current} · Più recente: {latest}",
     "ru": "Текущая: {current} · Последняя: {latest}",
@@ -3000,11 +3000,11 @@
     "el": "Τρέχουσα: {current} · Νεότερη: {latest}"
   },
   "openHomebrewChannel": {
+    "zh-tw": "開啟 Homebrew Channel 進行更新",
     "en": "Open Homebrew Channel to update",
     "de": "Zum Aktualisieren Homebrew Channel öffnen",
     "es": "Abrir Homebrew Channel para actualizar",
     "zh": "打开 Homebrew Channel 进行更新",
-    "zh-tw": "開啟 Homebrew Channel 進行更新",
     "pt": "Abrir Homebrew Channel para atualizar",
     "it": "Apri Homebrew Channel per aggiornare",
     "ru": "Открыть Homebrew Channel для обновления",
@@ -3024,11 +3024,11 @@
     "el": "Άνοιξε το Homebrew Channel για ενημέρωση"
   },
   "testShortcut": {
+    "zh-tw": "測試捷徑",
     "en": "Test shortcut",
     "de": "Verknüpfung testen",
     "es": "Probar acceso directo",
     "zh": "测试快捷方式",
-    "zh-tw": "測試捷徑",
     "pt": "Testar atalho",
     "it": "Prova scorciatoia",
     "ru": "Проверить ярлык",
@@ -3048,11 +3048,11 @@
     "el": "Δοκιμή συντόμευσης"
   },
   "configure": {
+    "zh-tw": "設定",
     "en": "Configure",
     "de": "Konfigurieren",
     "es": "Configurar",
     "zh": "配置",
-    "zh-tw": "設定",
     "pt": "Configurar",
     "it": "Configura",
     "ru": "Настроить",
@@ -3072,11 +3072,11 @@
     "el": "Ρύθμιση"
   },
   "widgets": {
+    "zh-tw": "小工具",
     "en": "Widgets",
     "de": "Widgets",
     "es": "Widgets",
     "zh": "小组件",
-    "zh-tw": "小工具",
     "pt": "Widgets",
     "it": "Widget",
     "ru": "Виджеты",
@@ -3096,11 +3096,11 @@
     "el": "Widget"
   },
   "rotationMinutes": {
+    "zh-tw": "{n} 分鐘",
     "en": "{n} min",
     "de": "{n} Min.",
     "es": "{n} min",
     "zh": "{n} 分钟",
-    "zh-tw": "{n} 分鐘",
     "pt": "{n} min",
     "it": "{n} min",
     "ru": "{n} мин",
@@ -3120,11 +3120,11 @@
     "el": "{n} λεπ."
   },
   "rotationHours": {
+    "zh-tw": "{n} 小時",
     "en": "{n} h",
     "de": "{n} Std.",
     "es": "{n} h",
     "zh": "{n} 小时",
-    "zh-tw": "{n} 小時",
     "pt": "{n} h",
     "it": "{n} h",
     "ru": "{n} ч",
@@ -3144,11 +3144,11 @@
     "el": "{n} ώρ."
   },
   "wallpaperCycle": {
+    "zh-tw": "輪播",
     "en": "Rotation",
     "de": "Rotation",
     "es": "Rotación",
     "zh": "轮换",
-    "zh-tw": "輪播",
     "pt": "Rotação",
     "it": "Rotazione",
     "ru": "Смена",
@@ -3168,11 +3168,11 @@
     "el": "Εναλλαγή"
   },
   "useBackground": {
+    "zh-tw": "使用背景",
     "en": "Use background",
     "de": "Hintergrund verwenden",
-    "es": "Usar fondo",
     "zh": "使用背景",
-    "zh-tw": "使用背景",
+    "es": "Usar fondo",
     "pt": "Usar fundo",
     "it": "Usa sfondo",
     "ru": "Использовать фон",
@@ -3192,11 +3192,11 @@
     "el": "Χρήση φόντου"
   },
   "deleteBackground": {
+    "zh-tw": "刪除背景",
     "en": "Delete background",
     "de": "Hintergrund löschen",
-    "es": "Eliminar fondo",
     "zh": "删除背景",
-    "zh-tw": "刪除背景",
+    "es": "Eliminar fondo",
     "pt": "Excluir fundo",
     "it": "Elimina sfondo",
     "ru": "Удалить фон",
@@ -3216,11 +3216,11 @@
     "el": "Διαγραφή φόντου"
   },
   "deleteBackgroundWarning": {
+    "zh-tw": "刪除此背景？它將從圖庫中移除。",
     "en": "Delete this background? It will be removed from your gallery.",
     "de": "Diesen Hintergrund löschen? Er wird aus deiner Galerie entfernt.",
-    "es": "¿Eliminar este fondo? Se eliminará de tu galería.",
     "zh": "删除此背景？它将从图库中移除。",
-    "zh-tw": "刪除此背景？它將從圖庫中移除。",
+    "es": "¿Eliminar este fondo? Se eliminará de tu galería.",
     "pt": "Excluir este fundo? Ele será removido da sua galeria.",
     "it": "Eliminare questo sfondo? Verrà rimosso dalla galleria.",
     "ru": "Удалить этот фон? Он будет удалён из галереи.",
@@ -3240,11 +3240,11 @@
     "el": "Να διαγραφεί αυτό το φόντο; Θα αφαιρεθεί από τη συλλογή σου."
   },
   "deletingBackground": {
+    "zh-tw": "正在刪除背景…",
     "en": "Deleting background…",
     "de": "Hintergrund wird gelöscht…",
-    "es": "Eliminando fondo…",
     "zh": "正在删除背景…",
-    "zh-tw": "正在刪除背景…",
+    "es": "Eliminando fondo…",
     "pt": "Excluindo fundo…",
     "it": "Eliminazione dello sfondo…",
     "ru": "Удаление фона…",
@@ -3264,11 +3264,11 @@
     "el": "Διαγραφή φόντου…"
   },
   "backgroundDeleted": {
+    "zh-tw": "背景已刪除",
     "en": "Background deleted",
     "de": "Hintergrund gelöscht",
-    "es": "Fondo eliminado",
     "zh": "背景已删除",
-    "zh-tw": "背景已刪除",
+    "es": "Fondo eliminado",
     "pt": "Fundo excluído",
     "it": "Sfondo eliminato",
     "ru": "Фон удалён",
@@ -3288,11 +3288,11 @@
     "el": "Το φόντο διαγράφηκε"
   },
   "deleteBackgroundError": {
+    "zh-tw": "無法刪除背景",
     "en": "Could not delete background",
     "de": "Hintergrund konnte nicht gelöscht werden",
-    "es": "No se pudo eliminar el fondo",
     "zh": "无法删除背景",
-    "zh-tw": "無法刪除背景",
+    "es": "No se pudo eliminar el fondo",
     "pt": "Não foi possível excluir o fundo",
     "it": "Impossibile eliminare lo sfondo",
     "ru": "Не удалось удалить фон",
@@ -3312,11 +3312,11 @@
     "el": "Το φόντο δεν διαγράφηκε"
   },
   "uploadWallpaper": {
+    "zh-tw": "上傳",
     "en": "Upload",
     "de": "Hochladen",
-    "es": "Subir",
     "zh": "上传",
-    "zh-tw": "上傳",
+    "es": "Subir",
     "pt": "Enviar",
     "it": "Carica",
     "ru": "Загрузить",
@@ -3336,11 +3336,11 @@
     "el": "Μεταφόρτωση"
   },
   "wallpaperUploadHint": {
+    "zh-tw": "掃描此 QR Code",
     "en": "Scan this QR code",
     "de": "Scanne diesen QR-Code",
-    "es": "Escanea este código QR",
     "zh": "扫描此二维码",
-    "zh-tw": "掃描此 QR Code",
+    "es": "Escanea este código QR",
     "pt": "Leia este código QR",
     "it": "Scansiona questo codice QR",
     "ru": "Отсканируй этот QR-код",
@@ -3360,11 +3360,11 @@
     "el": "Σάρωσε αυτόν τον κωδικό QR"
   },
   "wallpaperUploadBrowser": {
+    "zh-tw": "或在瀏覽器中輸入此網址",
     "en": "or enter this URL in the browser",
     "de": "oder gib diese URL im Browser ein",
-    "es": "o introduce esta URL en el navegador",
     "zh": "或在浏览器中输入此网址",
-    "zh-tw": "或在瀏覽器中輸入此網址",
+    "es": "o introduce esta URL en el navegador",
     "pt": "ou digite esta URL no navegador",
     "it": "oppure inserisci questo URL nel browser",
     "ru": "или введи этот URL в браузере",
@@ -3384,11 +3384,11 @@
     "el": "ή άνοιξε αυτό το URL στον browser"
   },
   "wallpaperUploadKeepOpen": {
+    "zh-tw": "請保持此視窗開啟，直到上傳完成。請使用連線到同一網路的裝置。",
     "en": "Keep this window open until your upload finishes. Use a device on the same network.",
     "de": "Lass dieses Fenster bis zum Ende des Uploads geöffnet. Nutze ein Gerät im selben Netzwerk.",
-    "es": "Mantén esta ventana abierta hasta que termine la subida. Usa un dispositivo en la misma red.",
     "zh": "请保持此窗口打开，直到上传完成。请使用连接到同一网络的设备。",
-    "zh-tw": "請保持此視窗開啟，直到上傳完成。請使用連線到同一網路的裝置。",
+    "es": "Mantén esta ventana abierta hasta que termine la subida. Usa un dispositivo en la misma red.",
     "pt": "Mantenha esta janela aberta até o envio terminar. Use um dispositivo na mesma rede.",
     "it": "Tieni aperta questa finestra fino al termine del caricamento. Usa un dispositivo sulla stessa rete.",
     "ru": "Не закрывай это окно до завершения загрузки. Используй устройство в той же сети.",
@@ -3408,11 +3408,11 @@
     "el": "Κράτησε αυτό το παράθυρο ανοιχτό μέχρι να τελειώσει η μεταφόρτωση. Χρησιμοποίησε συσκευή στο ίδιο δίκτυο."
   },
   "wallpaperUploadPrivate": {
+    "zh-tw": "區域網路上傳 · 連結將在 10 分鐘後失效",
     "en": "Local upload · This link expires in 10 minutes",
     "de": "Lokaler Upload · Dieser Link läuft in 10 Minuten ab",
-    "es": "Subida local · Este enlace caduca en 10 minutos",
     "zh": "本地上传 · 链接将在 10 分钟后失效",
-    "zh-tw": "區域網路上傳 · 連結將在 10 分鐘後失效",
+    "es": "Subida local · Este enlace caduca en 10 minutos",
     "pt": "Envio local · Este link expira em 10 minutos",
     "it": "Caricamento locale · Il link scade tra 10 minuti",
     "ru": "Локальная загрузка · Ссылка действует 10 минут",
@@ -3432,11 +3432,11 @@
     "el": "Τοπική μεταφόρτωση · Ο σύνδεσμος λήγει σε 10 λεπτά"
   },
   "wallpaperUploadStarting": {
+    "zh-tw": "正在準備上傳連結…",
     "en": "Preparing your upload link…",
     "de": "Upload-Link wird vorbereitet…",
-    "es": "Preparando el enlace de subida…",
     "zh": "正在准备上传链接…",
-    "zh-tw": "正在準備上傳連結…",
+    "es": "Preparando el enlace de subida…",
     "pt": "Preparando o link de envio…",
     "it": "Preparazione del link di caricamento…",
     "ru": "Подготовка ссылки для загрузки…",
@@ -3456,11 +3456,11 @@
     "el": "Προετοιμασία συνδέσμου μεταφόρτωσης…"
   },
   "wallpaperUploadError": {
+    "zh-tw": "無法啟動區域網路上傳。請檢查網路連線，然後關閉並重新開啟此對話框。",
     "en": "Couldn’t start local upload. Check your network connection, then close and reopen this dialog.",
     "de": "Lokaler Upload konnte nicht gestartet werden. Prüfe die Netzwerkverbindung und öffne diesen Dialog erneut.",
-    "es": "No se pudo iniciar la subida local. Comprueba la red y vuelve a abrir este diálogo.",
     "zh": "无法启动本地上传。请检查网络连接，然后关闭并重新打开此对话框。",
-    "zh-tw": "無法啟動區域網路上傳。請檢查網路連線，然後關閉並重新開啟此對話框。",
+    "es": "No se pudo iniciar la subida local. Comprueba la red y vuelve a abrir este diálogo.",
     "pt": "Não foi possível iniciar o envio local. Verifique a rede e reabra esta janela.",
     "it": "Impossibile avviare il caricamento locale. Controlla la rete e riapri questa finestra.",
     "ru": "Не удалось начать загрузку. Проверь подключение к сети и открой это окно снова.",
@@ -3480,11 +3480,11 @@
     "el": "Η τοπική μεταφόρτωση δεν ξεκίνησε. Έλεγξε τη σύνδεση δικτύου και άνοιξε ξανά αυτό το παράθυρο."
   },
   "wallpaperUploadEnded": {
+    "zh-tw": "上傳工作階段已結束",
     "en": "Upload session ended",
     "de": "Upload-Sitzung beendet",
-    "es": "La sesión de subida ha terminado",
     "zh": "上传会话已结束",
-    "zh-tw": "上傳工作階段已結束",
+    "es": "La sesión de subida ha terminado",
     "pt": "Sessão de envio encerrada",
     "it": "Sessione di caricamento terminata",
     "ru": "Сеанс загрузки завершён",
@@ -3504,11 +3504,11 @@
     "el": "Η σύνδεση μεταφόρτωσης έληξε"
   },
   "textRendering": {
+    "zh-tw": "文字繪製",
     "en": "Text rendering",
     "de": "Textdarstellung",
-    "es": "Renderizado de texto",
     "zh": "文字渲染",
-    "zh-tw": "文字繪製",
+    "es": "Renderizado de texto",
     "pt": "Renderização de texto",
     "it": "Rendering del testo",
     "ru": "Отрисовка текста",
@@ -3528,11 +3528,11 @@
     "el": "Απόδοση κειμένου"
   },
   "textRenderingMsaa": {
+    "zh-tw": "MSAA（預設）",
     "en": "MSAA (default)",
     "de": "MSAA (Standard)",
-    "es": "MSAA (predeterminado)",
     "zh": "MSAA（默认）",
-    "zh-tw": "MSAA（預設）",
+    "es": "MSAA (predeterminado)",
     "pt": "MSAA (padrão)",
     "it": "MSAA (predefinito)",
     "ru": "MSAA (по умолчанию)",
@@ -3552,11 +3552,11 @@
     "el": "MSAA (προεπιλ.)"
   },
   "textRenderingAnalytic": {
+    "zh-tw": "解析式",
     "en": "Analytic",
     "de": "Analytisch",
-    "es": "Analítico",
     "zh": "解析式",
-    "zh-tw": "解析式",
+    "es": "Analítico",
     "pt": "Analítico",
     "it": "Analitico",
     "ru": "Аналитическая",
@@ -3576,11 +3576,11 @@
     "el": "Αναλυτική"
   },
   "textRenderingRestart": {
+    "zh-tw": "重新啟動 Luma 以套用變更。",
     "en": "Restart Luma to apply changes.",
     "de": "Luma neu starten, um Änderungen anzuwenden.",
-    "es": "Reinicia Luma para aplicar los cambios.",
     "zh": "重启 Luma 以应用更改。",
-    "zh-tw": "重新啟動 Luma 以套用變更。",
+    "es": "Reinicia Luma para aplicar los cambios.",
     "pt": "Reinicie o Luma para aplicar as alterações.",
     "it": "Riavvia Luma per applicare le modifiche.",
     "ru": "Перезапустите Luma, чтобы применить изменения.",
@@ -3600,11 +3600,11 @@
     "el": "Επανεκκίνησε το Luma για να εφαρμοστούν οι αλλαγές."
   },
   "home": {
+    "zh-tw": "主畫面",
     "en": "Home",
     "de": "Start",
     "es": "Inicio",
     "zh": "主页",
-    "zh-tw": "主畫面",
     "pt": "Início",
     "it": "Home",
     "ru": "Главная",
@@ -3624,11 +3624,11 @@
     "el": "Αρχική"
   },
   "apps": {
+    "zh-tw": "應用程式",
     "en": "Apps",
     "de": "Apps",
     "es": "Aplicaciones",
     "zh": "应用",
-    "zh-tw": "應用程式",
     "pt": "Apps",
     "it": "App",
     "ru": "Приложения",
@@ -3648,11 +3648,11 @@
     "el": "Εφαρμογές"
   },
   "inputs": {
+    "zh-tw": "輸入來源",
     "en": "Inputs",
     "de": "Eingänge",
     "es": "Entradas",
     "zh": "输入源",
-    "zh-tw": "輸入來源",
     "pt": "Entradas",
     "it": "Ingressi",
     "ru": "Входы",
@@ -3672,11 +3672,11 @@
     "el": "Πηγές εισόδου"
   },
   "settings": {
+    "zh-tw": "設定",
     "en": "Settings",
     "de": "Einstellungen",
     "es": "Ajustes",
     "zh": "设置",
-    "zh-tw": "設定",
     "pt": "Ajustes",
     "it": "Impostazioni",
     "ru": "Настройки",
@@ -3696,11 +3696,11 @@
     "el": "Ρυθμίσεις"
   },
   "settingsRegion": {
+    "zh-tw": "Luma 設定",
     "en": "Luma settings",
     "de": "Luma-Einstellungen",
     "es": "Ajustes de Luma",
     "zh": "Luma 设置",
-    "zh-tw": "Luma 設定",
     "pt": "Ajustes do Luma",
     "it": "Impostazioni Luma",
     "ru": "Настройки Luma",
@@ -3720,11 +3720,11 @@
     "el": "Ρυθμίσεις Luma"
   },
   "mainNavigation": {
+    "zh-tw": "主要導覽",
     "en": "Main navigation",
     "de": "Hauptnavigation",
     "es": "Navegación principal",
     "zh": "主导航",
-    "zh-tw": "主要導覽",
     "pt": "Navegação principal",
     "it": "Navigazione principale",
     "ru": "Основная навигация",
@@ -3744,11 +3744,11 @@
     "el": "Κύρια πλοήγηση"
   },
   "settingsSections": {
+    "zh-tw": "設定分類",
     "en": "Settings sections",
     "de": "Einstellungsbereiche",
     "es": "Secciones de ajustes",
     "zh": "设置分类",
-    "zh-tw": "設定分類",
     "pt": "Seções dos ajustes",
     "it": "Sezioni impostazioni",
     "ru": "Разделы настроек",
@@ -3768,11 +3768,11 @@
     "el": "Ενότητες ρυθμίσεων"
   },
   "stateOn": {
+    "zh-tw": "開",
     "en": "On",
     "de": "Ein",
     "es": "Activado",
     "zh": "开",
-    "zh-tw": "開",
     "pt": "Ligado",
     "it": "Attivato",
     "ru": "Вкл.",
@@ -3792,11 +3792,11 @@
     "el": "Ενεργό"
   },
   "stateOff": {
+    "zh-tw": "關",
     "en": "Off",
     "de": "Aus",
     "es": "Desactivado",
     "zh": "关",
-    "zh-tw": "關",
     "pt": "Desligado",
     "it": "Disattivato",
     "ru": "Выкл.",
@@ -3816,11 +3816,11 @@
     "el": "Ανενεργό"
   },
   "stateAuto": {
+    "zh-tw": "自動",
     "en": "Auto",
     "de": "Automatisch",
     "es": "Automático",
     "zh": "自动",
-    "zh-tw": "自動",
     "pt": "Automático",
     "it": "Automatico",
     "ru": "Авто",
@@ -3840,11 +3840,11 @@
     "el": "Αυτόματο"
   },
   "inputAlways": {
+    "zh-tw": "一律顯示",
     "en": "Always show",
     "de": "Immer anzeigen",
     "es": "Mostrar siempre",
     "zh": "始终显示",
-    "zh-tw": "一律顯示",
     "pt": "Mostrar sempre",
     "it": "Mostra sempre",
     "ru": "Показывать всегда",
@@ -3864,11 +3864,11 @@
     "el": "Πάντα ορατή"
   },
   "inputNever": {
+    "zh-tw": "永不顯示",
     "en": "Never show",
     "de": "Nie anzeigen",
     "es": "No mostrar nunca",
     "zh": "从不显示",
-    "zh-tw": "永不顯示",
     "pt": "Nunca mostrar",
     "it": "Non mostrare mai",
     "ru": "Никогда не показывать",
@@ -3888,11 +3888,11 @@
     "el": "Πάντα κρυφή"
   },
   "inputWhenConnected": {
+    "zh-tw": "僅在連線時顯示",
     "en": "Only show when connected",
     "de": "Nur anzeigen, wenn verbunden",
     "es": "Mostrar solo cuando esté conectada",
     "zh": "仅在连接时显示",
-    "zh-tw": "僅在連線時顯示",
     "pt": "Mostrar só quando conectada",
     "it": "Mostra solo se connesso",
     "ru": "Только при подключении",
@@ -3912,11 +3912,11 @@
     "el": "Ορατή μόνο όταν υπάρχει σύνδεση"
   },
   "renameInput": {
+    "zh-tw": "重新命名",
     "en": "Rename",
     "de": "Umbenennen",
     "es": "Cambiar nombre",
     "zh": "重命名",
-    "zh-tw": "重新命名",
     "pt": "Renomear",
     "it": "Rinomina",
     "ru": "Переименовать",
@@ -3936,11 +3936,11 @@
     "el": "Μετονομασία"
   },
   "inputName": {
+    "zh-tw": "輸入來源名稱",
     "en": "Input name",
     "de": "Name des Eingangs",
     "es": "Nombre de la entrada",
     "zh": "输入源名称",
-    "zh-tw": "輸入來源名稱",
     "pt": "Nome da entrada",
     "it": "Nome ingresso",
     "ru": "Название входа",
@@ -3960,11 +3960,11 @@
     "el": "Όνομα εισόδου"
   },
   "inputNameHint": {
+    "zh-tw": "顯示自訂名稱而非連接埠名稱",
     "en": "Show a custom name instead of the port",
     "de": "Eigenen Namen statt des Anschlusses anzeigen",
     "es": "Mostrar un nombre propio en lugar del puerto",
     "zh": "显示自定义名称而不是端口",
-    "zh-tw": "顯示自訂名稱而非連接埠名稱",
     "pt": "Mostrar um nome próprio no lugar da porta",
     "it": "Mostra un nome personalizzato invece della porta",
     "ru": "Показывать своё название вместо порта",
@@ -3984,11 +3984,11 @@
     "el": "Εμφάνιση δικού σου ονόματος αντί για τη θύρα"
   },
   "inputIcon": {
+    "zh-tw": "圖示",
     "en": "Icon",
     "de": "Symbol",
     "es": "Icono",
     "zh": "图标",
-    "zh-tw": "圖示",
     "pt": "Ícone",
     "it": "Icona",
     "ru": "Значок",
@@ -4008,11 +4008,11 @@
     "el": "Εικονίδιο"
   },
   "inputIconAutomatic": {
+    "zh-tw": "自動",
     "en": "Automatic",
     "de": "Automatisch",
     "es": "Automático",
     "zh": "自动",
-    "zh-tw": "自動",
     "pt": "Automático",
     "it": "Automatico",
     "ru": "Автоматически",
@@ -4032,11 +4032,11 @@
     "el": "Αυτόματο"
   },
   "inputIconHdmi": {
+    "zh-tw": "HDMI",
     "en": "HDMI",
     "de": "HDMI",
     "es": "HDMI",
     "zh": "HDMI",
-    "zh-tw": "HDMI",
     "pt": "HDMI",
     "it": "HDMI",
     "ru": "HDMI",
@@ -4056,11 +4056,11 @@
     "el": "HDMI"
   },
   "inputIconUsb": {
+    "zh-tw": "USB",
     "en": "USB",
     "de": "USB",
     "es": "USB",
     "zh": "USB",
-    "zh-tw": "USB",
     "pt": "USB",
     "it": "USB",
     "ru": "USB",
@@ -4080,11 +4080,11 @@
     "el": "USB"
   },
   "inputIconAppleTv": {
+    "zh-tw": "Apple TV",
     "en": "Apple TV",
     "de": "Apple TV",
     "es": "Apple TV",
     "zh": "Apple TV",
-    "zh-tw": "Apple TV",
     "pt": "Apple TV",
     "it": "Apple TV",
     "ru": "Apple TV",
@@ -4104,11 +4104,11 @@
     "el": "Apple TV"
   },
   "inputIconComputer": {
+    "zh-tw": "電腦",
     "en": "Computer",
     "de": "Computer",
     "es": "Ordenador",
     "zh": "电脑",
-    "zh-tw": "電腦",
     "pt": "Computador",
     "it": "Computer",
     "ru": "Компьютер",
@@ -4128,11 +4128,11 @@
     "el": "Υπολογιστής"
   },
   "inputIconConsole": {
+    "zh-tw": "遊戲主機",
     "en": "Game console",
     "de": "Spielkonsole",
     "es": "Consola de videojuegos",
     "zh": "游戏机",
-    "zh-tw": "遊戲主機",
     "pt": "Console de jogos",
     "it": "Console di gioco",
     "ru": "Игровая консоль",
@@ -4152,11 +4152,11 @@
     "el": "Κονσόλα"
   },
   "inputIconPlaystation": {
+    "zh-tw": "PlayStation",
     "en": "PlayStation",
     "de": "PlayStation",
     "es": "PlayStation",
     "zh": "PlayStation",
-    "zh-tw": "PlayStation",
     "pt": "PlayStation",
     "it": "PlayStation",
     "ru": "PlayStation",
@@ -4176,11 +4176,11 @@
     "el": "PlayStation"
   },
   "inputIconShield": {
+    "zh-tw": "NVIDIA Shield",
     "en": "NVIDIA Shield",
     "de": "NVIDIA Shield",
     "es": "NVIDIA Shield",
     "zh": "NVIDIA Shield",
-    "zh-tw": "NVIDIA Shield",
     "pt": "NVIDIA Shield",
     "it": "NVIDIA Shield",
     "ru": "NVIDIA Shield",
@@ -4200,11 +4200,11 @@
     "el": "NVIDIA Shield"
   },
   "inputIconStreamer": {
+    "zh-tw": "串流裝置",
     "en": "Streaming device",
     "de": "Streaming-Gerät",
     "es": "Dispositivo de streaming",
     "zh": "流媒体设备",
-    "zh-tw": "串流裝置",
     "pt": "Dispositivo de streaming",
     "it": "Dispositivo di streaming",
     "ru": "Стриминговое устройство",
@@ -4224,11 +4224,11 @@
     "el": "Συσκευή streaming"
   },
   "inputIconSwitch": {
+    "zh-tw": "Nintendo Switch",
     "en": "Nintendo Switch",
     "de": "Nintendo Switch",
     "es": "Nintendo Switch",
     "zh": "Nintendo Switch",
-    "zh-tw": "Nintendo Switch",
     "pt": "Nintendo Switch",
     "it": "Nintendo Switch",
     "ru": "Nintendo Switch",
@@ -4248,11 +4248,11 @@
     "el": "Nintendo Switch"
   },
   "inputIconSwitch2": {
+    "zh-tw": "Nintendo Switch 2",
     "en": "Nintendo Switch 2",
     "de": "Nintendo Switch 2",
     "es": "Nintendo Switch 2",
     "zh": "Nintendo Switch 2",
-    "zh-tw": "Nintendo Switch 2",
     "pt": "Nintendo Switch 2",
     "it": "Nintendo Switch 2",
     "ru": "Nintendo Switch 2",
@@ -4272,11 +4272,11 @@
     "el": "Nintendo Switch 2"
   },
   "inputIconSony": {
+    "zh-tw": "Sony",
     "en": "Sony",
     "de": "Sony",
     "es": "Sony",
     "zh": "Sony",
-    "zh-tw": "Sony",
     "pt": "Sony",
     "it": "Sony",
     "ru": "Sony",
@@ -4296,11 +4296,11 @@
     "el": "Sony"
   },
   "inputIconDvd": {
+    "zh-tw": "DVD",
     "en": "DVD",
     "de": "DVD",
     "es": "DVD",
     "zh": "DVD",
-    "zh-tw": "DVD",
     "pt": "DVD",
     "it": "DVD",
     "ru": "DVD",
@@ -4320,11 +4320,11 @@
     "el": "DVD"
   },
   "inputIconBluRay": {
+    "zh-tw": "Blu-ray",
     "en": "Blu-ray",
     "de": "Blu-ray",
     "es": "Blu-ray",
     "zh": "Blu-ray",
-    "zh-tw": "Blu-ray",
     "pt": "Blu-ray",
     "it": "Blu-ray",
     "ru": "Blu-ray",
@@ -4344,11 +4344,11 @@
     "el": "Blu-ray"
   },
   "inputIconDisk": {
+    "zh-tw": "光碟",
     "en": "Disk",
     "de": "Disc",
     "es": "Disco",
     "zh": "光盘",
-    "zh-tw": "光碟",
     "pt": "Disco",
     "it": "Disco",
     "ru": "Диск",
@@ -4368,11 +4368,11 @@
     "el": "Δίσκος"
   },
   "inputIconSteam": {
+    "zh-tw": "Steam",
     "en": "Steam",
     "de": "Steam",
     "es": "Steam",
     "zh": "Steam",
-    "zh-tw": "Steam",
     "pt": "Steam",
     "it": "Steam",
     "ru": "Steam",
@@ -4392,11 +4392,11 @@
     "el": "Steam"
   },
   "inputIconXbox": {
+    "zh-tw": "Xbox",
     "en": "Xbox",
     "de": "Xbox",
     "es": "Xbox",
     "zh": "Xbox",
-    "zh-tw": "Xbox",
     "pt": "Xbox",
     "it": "Xbox",
     "ru": "Xbox",
@@ -4416,11 +4416,11 @@
     "el": "Xbox"
   },
   "clearName": {
+    "zh-tw": "清除名稱",
     "en": "Clear name",
     "de": "Name löschen",
     "es": "Borrar nombre",
     "zh": "清除名称",
-    "zh-tw": "清除名稱",
     "pt": "Limpar nome",
     "it": "Cancella nome",
     "ru": "Очистить название",
@@ -4440,11 +4440,11 @@
     "el": "Διαγραφή ονόματος"
   },
   "back": {
+    "zh-tw": "返回",
     "en": "Back",
     "de": "Zurück",
     "es": "Atrás",
     "zh": "返回",
-    "zh-tw": "返回",
     "pt": "Voltar",
     "it": "Indietro",
     "ru": "Назад",
@@ -4464,11 +4464,11 @@
     "el": "Πίσω"
   },
   "background": {
+    "zh-tw": "背景",
     "en": "Background",
     "de": "Hintergrund",
     "es": "Fondo",
     "zh": "背景",
-    "zh-tw": "背景",
     "pt": "Plano de fundo",
     "it": "Sfondo",
     "ru": "Фон",
@@ -4560,11 +4560,11 @@
     "el": "Μίνιμαλ"
   },
   "interface": {
+    "zh-tw": "一般",
     "en": "General",
     "de": "Allgemein",
     "es": "General",
     "zh": "通用",
-    "zh-tw": "一般",
     "pt": "Geral",
     "it": "Generale",
     "ru": "Общие",
@@ -4584,11 +4584,11 @@
     "el": "Γενικά"
   },
   "system": {
+    "zh-tw": "系統",
     "en": "System",
     "de": "System",
     "es": "Sistema",
     "zh": "系统",
-    "zh-tw": "系統",
     "pt": "Sistema",
     "it": "Sistema",
     "ru": "Система",
@@ -4608,11 +4608,11 @@
     "el": "Σύστημα"
   },
   "favorites": {
+    "zh-tw": "我的最愛",
     "en": "Favorites",
     "de": "Favoriten",
     "es": "Favoritos",
     "zh": "收藏",
-    "zh-tw": "我的最愛",
     "pt": "Favoritos",
     "it": "Preferiti",
     "ru": "Избранное",
@@ -4632,11 +4632,11 @@
     "el": "Αγαπημένα"
   },
   "weather": {
+    "zh-tw": "天氣",
     "en": "Weather",
     "de": "Wetter",
     "es": "Tiempo",
     "zh": "天气",
-    "zh-tw": "天氣",
     "pt": "Clima",
     "it": "Meteo",
     "ru": "Погода",
@@ -4656,11 +4656,11 @@
     "el": "Καιρός"
   },
   "location": {
+    "zh-tw": "地點",
     "en": "Location",
     "de": "Standort",
     "es": "Ubicación",
     "zh": "地点",
-    "zh-tw": "地點",
     "pt": "Localização",
     "it": "Posizione",
     "ru": "Местоположение",
@@ -4680,11 +4680,11 @@
     "el": "Τοποθεσία"
   },
   "manageWeatherLocation": {
+    "zh-tw": "設定地點",
     "en": "Set up location",
     "de": "Standort einrichten",
     "es": "Configurar ubicación",
     "zh": "设置地点",
-    "zh-tw": "設定地點",
     "pt": "Configurar localização",
     "it": "Configura posizione",
     "ru": "Указать местоположение",
@@ -4704,11 +4704,11 @@
     "el": "Ορισμός τοποθεσίας"
   },
   "locationResults": {
+    "zh-tw": "地點搜尋結果",
     "en": "Location results",
     "de": "Suchergebnisse",
     "es": "Resultados",
     "zh": "地点搜索结果",
-    "zh-tw": "地點搜尋結果",
     "pt": "Resultados de localização",
     "it": "Risultati posizione",
     "ru": "Найденные места",
@@ -4728,11 +4728,11 @@
     "el": "Τοποθεσίες που βρέθηκαν"
   },
   "clock24": {
+    "zh-tw": "24 小時制",
     "en": "24-hour clock",
     "de": "24-Stunden-Uhr",
     "es": "Reloj de 24 horas",
     "zh": "24 小时制",
-    "zh-tw": "24 小時制",
     "pt": "Relógio de 24 horas",
     "it": "Orologio 24 ore",
     "ru": "24-часовой формат",
@@ -4752,11 +4752,11 @@
     "el": "24ωρο ρολόι"
   },
   "clockFormat": {
+    "zh-tw": "時鐘格式",
     "en": "Clock format",
     "de": "Uhrzeitformat",
     "es": "Formato de hora",
     "zh": "时钟格式",
-    "zh-tw": "時鐘格式",
     "pt": "Formato do relógio",
     "it": "Formato orologio",
     "ru": "Формат часов",
@@ -4776,11 +4776,11 @@
     "el": "Μορφή ρολογιού"
   },
   "clock": {
+    "zh-tw": "時鐘",
     "en": "Clock",
     "de": "Uhr",
     "es": "Reloj",
     "zh": "时钟",
-    "zh-tw": "時鐘",
     "pt": "Relógio",
     "it": "Orologio",
     "ru": "Часы",
@@ -4800,11 +4800,11 @@
     "el": "Ρολόι"
   },
   "timeFormat": {
+    "zh-tw": "時間顯示",
     "en": "Time format",
     "de": "Zeitformat",
     "es": "Formato de visualización",
     "zh": "时间显示",
-    "zh-tw": "時間顯示",
     "pt": "Formato de exibição",
     "it": "Formato ora",
     "ru": "Формат времени",
@@ -4824,11 +4824,11 @@
     "el": "Μορφή ώρας"
   },
   "hour12": {
+    "zh-tw": "12 小時制",
     "en": "12-hour",
     "de": "12 Stunden",
     "es": "12 horas",
     "zh": "12 小时制",
-    "zh-tw": "12 小時制",
     "pt": "12 horas",
     "it": "12 ore",
     "ru": "12-часовой",
@@ -4848,11 +4848,11 @@
     "el": "12ωρο"
   },
   "hour24": {
+    "zh-tw": "24 小時制",
     "en": "24-hour",
     "de": "24 Stunden",
     "es": "24 horas",
     "zh": "24 小时制",
-    "zh-tw": "24 小時制",
     "pt": "24 horas",
     "it": "24 ore",
     "ru": "24-часовой",
@@ -4872,11 +4872,11 @@
     "el": "24ωρο"
   },
   "reducedMotion": {
+    "zh-tw": "減少動態效果",
     "en": "Reduced motion",
     "de": "Bewegungen reduzieren",
     "es": "Reducir movimiento",
     "zh": "减少动态效果",
-    "zh-tw": "減少動態效果",
     "pt": "Reduzir animações",
     "it": "Animazioni ridotte",
     "ru": "Меньше анимации",
@@ -4896,11 +4896,11 @@
     "el": "Μειωμένη κίνηση"
   },
   "refreshApps": {
+    "zh-tw": "重新整理應用程式和輸入來源",
     "en": "Refresh apps & inputs",
     "de": "Apps und Eingänge aktualisieren",
     "es": "Actualizar apps y entradas",
     "zh": "刷新应用和输入源",
-    "zh-tw": "重新整理應用程式和輸入來源",
     "pt": "Atualizar apps e entradas",
     "it": "Aggiorna app e ingressi",
     "ru": "Обновить приложения и входы",
@@ -4923,18 +4923,18 @@
     "en": "Reset icon cache",
     "de": "Symbolcache zurücksetzen",
     "es": "Restablecer caché de iconos",
-    "zh": "重置图标缓存",
-    "zh-tw": "重設圖示快取",
-    "pt": "Redefinir cache de ícones",
+    "fr": "Réinitialiser le cache des icônes",
     "it": "Reimposta cache delle icone",
+    "nl": "Pictogramcache resetten",
+    "pl": "Zresetuj pamięć podręczną ikon",
+    "pt": "Redefinir cache de ícones",
+    "sv": "Återställ ikoncache",
+    "vi": "Đặt lại bộ nhớ đệm biểu tượng",
+    "cs": "Obnovit mezipaměť ikon",
     "ru": "Сбросить кэш значков",
     "uk": "Скинути кеш піктограм",
-    "pl": "Zresetuj pamięć podręczną ikon",
-    "fr": "Réinitialiser le cache des icônes",
-    "vi": "Đặt lại bộ nhớ đệm biểu tượng",
-    "nl": "Pictogramcache resetten",
-    "sv": "Återställ ikoncache",
-    "cs": "Obnovit mezipaměť ikon",
+    "zh": "重置图标缓存",
+    "zh-tw": "重設圖示快取",
     "ca": "Buida la memòria cau de les icones",
     "hu": "Ikongyorsítótár törlése",
     "bg": "Изчисти кеша на иконите",
@@ -4944,11 +4944,12 @@
     "el": "Εκκαθάριση cache εικονιδίων"
   },
   "installUpdate": {
+    "zh-tw": "安裝 {version}",
+    "nl": "{version} installeren",
     "en": "Install {version}",
     "de": "{version} installieren",
     "es": "Instalar {version}",
     "zh": "安装 {version}",
-    "zh-tw": "安裝 {version}",
     "pt": "Instalar {version}",
     "it": "Installa {version}",
     "ru": "Установить {version}",
@@ -4956,7 +4957,6 @@
     "pl": "Zainstaluj {version}",
     "fr": "Installer {version}",
     "vi": "Cài đặt {version}",
-    "nl": "{version} installeren",
     "sv": "Installera {version}",
     "cs": "Nainstalovat {version}",
     "ca": "Instal·la la versió {version}",
@@ -4968,11 +4968,12 @@
     "el": "Εγκατάσταση {version}"
   },
   "updateDownloading": {
+    "zh-tw": "正在下載 {percent}%",
+    "nl": "Downloaden {percent}%",
     "en": "Downloading {percent} %",
     "de": "Wird geladen: {percent} %",
     "es": "Descargando {percent} %",
     "zh": "正在下载 {percent}%",
-    "zh-tw": "正在下載 {percent}%",
     "pt": "Baixando {percent}%",
     "it": "Download {percent}%",
     "ru": "Загрузка {percent}%",
@@ -4980,7 +4981,6 @@
     "pl": "Pobieranie {percent}%",
     "fr": "Téléchargement {percent} %",
     "vi": "Đang tải {percent} %",
-    "nl": "Downloaden {percent}%",
     "sv": "Laddar ned {percent} %",
     "cs": "Stahování {percent} %",
     "ca": "S’està baixant l’actualització ({percent} %)",
@@ -4992,11 +4992,12 @@
     "el": "Λήψη: {percent}%"
   },
   "updateInstalling": {
+    "zh-tw": "正在安裝…",
+    "nl": "Installeren…",
     "en": "Installing…",
     "de": "Wird installiert …",
     "es": "Instalando…",
     "zh": "正在安装…",
-    "zh-tw": "正在安裝…",
     "pt": "Instalando…",
     "it": "Installazione…",
     "ru": "Установка…",
@@ -5004,7 +5005,6 @@
     "pl": "Instalowanie…",
     "fr": "Installation…",
     "vi": "Đang cài đặt…",
-    "nl": "Installeren…",
     "sv": "Installerar…",
     "cs": "Instalace…",
     "ca": "S’està instal·lant…",
@@ -5016,11 +5016,12 @@
     "el": "Εγκατάσταση…"
   },
   "updateFailed": {
+    "zh-tw": "重試",
+    "nl": "Opnieuw proberen",
     "en": "Try again",
     "de": "Erneut versuchen",
     "es": "Reintentar",
     "zh": "重试",
-    "zh-tw": "重試",
     "pt": "Tentar novamente",
     "it": "Riprova",
     "ru": "Повторить",
@@ -5028,7 +5029,6 @@
     "pl": "Spróbuj ponownie",
     "fr": "Réessayer",
     "vi": "Thử lại",
-    "nl": "Opnieuw proberen",
     "sv": "Försök igen",
     "cs": "Zkusit znovu",
     "ca": "Torna-ho a provar",
@@ -5040,11 +5040,12 @@
     "el": "Νέα προσπάθεια"
   },
   "updateError": {
+    "zh-tw": "更新未成功，請稍後重試。",
+    "nl": "De update is mislukt. Probeer het later opnieuw.",
     "en": "The update did not work. Try again later.",
     "de": "Das Update hat nicht geklappt. Versuche es später erneut.",
     "es": "La actualización no funcionó. Inténtalo más tarde.",
     "zh": "更新未成功，请稍后重试。",
-    "zh-tw": "更新未成功，請稍後重試。",
     "pt": "A atualização não funcionou. Tente novamente mais tarde.",
     "it": "L'aggiornamento non è riuscito. Riprova più tardi.",
     "ru": "Не удалось обновить. Повторите попытку позже.",
@@ -5052,7 +5053,6 @@
     "pl": "Aktualizacja nie powiodła się. Spróbuj ponownie później.",
     "fr": "La mise à jour a échoué. Réessayez plus tard.",
     "vi": "Cập nhật không thành công. Hãy thử lại sau.",
-    "nl": "De update is mislukt. Probeer het later opnieuw.",
     "sv": "Uppdateringen misslyckades. Försök igen senare.",
     "cs": "Aktualizace se nezdařila. Zkuste to později.",
     "ca": "No s’ha pogut instal·lar l’actualització. Torna-ho a provar més tard.",
@@ -5064,11 +5064,12 @@
     "el": "Η ενημέρωση απέτυχε. Δοκίμασε ξανά αργότερα."
   },
   "updateRestart": {
+    "zh-tw": "更新安裝完成後，Luma 將重新啟動。",
+    "nl": "Luma start opnieuw wanneer de update is geïnstalleerd.",
     "en": "Luma restarts when the update is installed.",
     "de": "Luma startet neu, sobald das Update installiert ist.",
     "es": "Luma se reiniciará cuando se instale la actualización.",
     "zh": "更新安装完成后，Luma 将重新启动。",
-    "zh-tw": "更新安裝完成後，Luma 將重新啟動。",
     "pt": "O Luma reinicia quando a atualização for instalada.",
     "it": "Luma si riavvia al termine dell'installazione.",
     "ru": "Luma перезапустится после установки обновления.",
@@ -5076,7 +5077,6 @@
     "pl": "Luma uruchomi się ponownie po zainstalowaniu aktualizacji.",
     "fr": "Luma redémarre une fois la mise à jour installée.",
     "vi": "Luma sẽ khởi động lại sau khi cài đặt bản cập nhật.",
-    "nl": "Luma start opnieuw wanneer de update is geïnstalleerd.",
     "sv": "Luma startar om när uppdateringen har installerats.",
     "cs": "Po instalaci aktualizace se Luma restartuje.",
     "ca": "Luma es reiniciarà quan acabi la instal·lació.",
@@ -5088,11 +5088,11 @@
     "el": "Το Luma επανεκκινείται μετά την εγκατάσταση."
   },
   "quitApp": {
+    "zh-tw": "結束應用程式",
     "en": "Quit app",
     "de": "App beenden",
     "es": "Salir de la app",
     "zh": "退出应用",
-    "zh-tw": "結束應用程式",
     "pt": "Sair do app",
     "it": "Chiudi app",
     "ru": "Закрыть приложение",
@@ -5112,11 +5112,11 @@
     "el": "Τερματισμός εφαρμογής"
   },
   "language": {
+    "zh-tw": "顯示語言",
     "en": "Language",
     "de": "Anzeigesprache",
     "es": "Idioma",
     "zh": "显示语言",
-    "zh-tw": "顯示語言",
     "pt": "Idioma",
     "it": "Lingua",
     "ru": "Язык",
@@ -5136,11 +5136,11 @@
     "el": "Γλώσσα"
   },
   "greetingName": {
+    "zh-tw": "問候稱呼",
     "en": "Greeting name",
     "de": "Name in der Begrüßung",
     "es": "Nombre en el saludo",
     "zh": "问候称呼",
-    "zh-tw": "問候稱呼",
     "pt": "Nome na saudação",
     "it": "Nome per il saluto",
     "ru": "Имя для приветствия",
@@ -5160,11 +5160,11 @@
     "el": "Όνομα στον χαιρετισμό"
   },
   "greeting": {
+    "zh-tw": "問候語",
     "en": "Greeting",
     "de": "Begrüßung",
     "es": "Saludo",
     "zh": "问候语",
-    "zh-tw": "問候語",
     "pt": "Saudação",
     "it": "Saluto",
     "ru": "Приветствие",
@@ -5184,11 +5184,11 @@
     "el": "Χαιρετισμός"
   },
   "name": {
+    "zh-tw": "名稱",
     "en": "Name",
     "de": "Name",
     "es": "Nombre",
     "zh": "名称",
-    "zh-tw": "名稱",
     "pt": "Nome",
     "it": "Nome",
     "ru": "Имя",
@@ -5208,11 +5208,11 @@
     "el": "Όνομα"
   },
   "greetingNightNamed": {
+    "zh-tw": "{name}，歡迎回來。",
     "en": "Welcome back, {name}.",
     "de": "Willkommen zurück, {name}.",
     "es": "Qué bueno verte de nuevo, {name}.",
     "zh": "{name}，欢迎回来。",
-    "zh-tw": "{name}，歡迎回來。",
     "pt": "Que bom ter você de volta, {name}.",
     "it": "Che bello rivederti, {name}.",
     "ru": "С возвращением, {name}.",
@@ -5232,11 +5232,11 @@
     "el": "Καλώς ήρθες ξανά, {name}."
   },
   "morningNamed": {
+    "zh-tw": "{name}，早安。",
     "en": "Good morning, {name}.",
     "de": "Guten Morgen, {name}.",
     "es": "Buenos días, {name}.",
     "zh": "{name}，早上好。",
-    "zh-tw": "{name}，早安。",
     "pt": "Bom dia, {name}.",
     "it": "Buongiorno, {name}.",
     "ru": "Доброе утро, {name}.",
@@ -5256,11 +5256,11 @@
     "el": "Καλημέρα, {name}."
   },
   "afternoonNamed": {
+    "zh-tw": "{name}，午安。",
     "en": "Good afternoon, {name}.",
     "de": "Guten Tag, {name}.",
     "es": "Buenas tardes, {name}.",
     "zh": "{name}，下午好。",
-    "zh-tw": "{name}，午安。",
     "pt": "Boa tarde, {name}.",
     "it": "Buon pomeriggio, {name}.",
     "ru": "Добрый день, {name}.",
@@ -5280,11 +5280,11 @@
     "el": "Καλησπέρα, {name}."
   },
   "eveningNamed": {
+    "zh-tw": "{name}，晚安。",
     "en": "Good evening, {name}.",
     "de": "Guten Abend, {name}.",
     "es": "Buenas noches, {name}.",
     "zh": "{name}，晚上好。",
-    "zh-tw": "{name}，晚安。",
     "pt": "Boa noite, {name}.",
     "it": "Buonasera, {name}.",
     "ru": "Добрый вечер, {name}.",
@@ -5304,11 +5304,11 @@
     "el": "Καλησπέρα, {name}."
   },
   "english": {
+    "zh-tw": "English",
     "en": "English",
     "de": "English",
     "es": "English",
     "zh": "English",
-    "zh-tw": "English",
     "pt": "English",
     "it": "English",
     "ru": "English",
@@ -5328,11 +5328,11 @@
     "el": "English"
   },
   "german": {
+    "zh-tw": "Deutsch",
     "en": "Deutsch",
     "de": "Deutsch",
     "es": "Deutsch",
     "zh": "Deutsch",
-    "zh-tw": "Deutsch",
     "pt": "Deutsch",
     "it": "Deutsch",
     "ru": "Deutsch",
@@ -5352,11 +5352,11 @@
     "el": "Deutsch"
   },
   "chinese": {
+    "zh-tw": "简体中文",
     "en": "简体中文",
     "de": "简体中文",
     "es": "简体中文",
     "zh": "简体中文",
-    "zh-tw": "简体中文",
     "pt": "简体中文",
     "it": "简体中文",
     "ru": "简体中文",
@@ -5376,11 +5376,11 @@
     "el": "简体中文"
   },
   "showWidget": {
+    "zh-tw": "顯示小工具",
     "en": "Show widget",
     "de": "Widget anzeigen",
     "es": "Mostrar widget",
     "zh": "显示天气组件",
-    "zh-tw": "顯示小工具",
     "pt": "Mostrar widget",
     "it": "Mostra widget",
     "ru": "Показывать виджет",
@@ -5400,11 +5400,11 @@
     "el": "Εμφάνιση widget"
   },
   "temperature": {
+    "zh-tw": "溫度",
     "en": "Temperature",
     "de": "Temperatur",
     "es": "Temperatura",
     "zh": "温度",
-    "zh-tw": "溫度",
     "pt": "Temperatura",
     "it": "Temperatura",
     "ru": "Температура",
@@ -5424,11 +5424,11 @@
     "el": "Θερμοκρασία"
   },
   "celsius": {
+    "zh-tw": "攝氏度",
     "en": "Celsius",
     "de": "Celsius",
     "es": "Celsius",
     "zh": "摄氏度",
-    "zh-tw": "攝氏度",
     "pt": "Celsius",
     "it": "Celsius",
     "ru": "Цельсий",
@@ -5448,11 +5448,11 @@
     "el": "Κελσίου"
   },
   "fahrenheit": {
+    "zh-tw": "華氏度",
     "en": "Fahrenheit",
     "de": "Fahrenheit",
     "es": "Fahrenheit",
     "zh": "华氏度",
-    "zh-tw": "華氏度",
     "pt": "Fahrenheit",
     "it": "Fahrenheit",
     "ru": "Фаренгейт",
@@ -5472,11 +5472,11 @@
     "el": "Φαρενάιτ"
   },
   "cityPostcode": {
+    "zh-tw": "城市或郵遞區號",
     "en": "City or postcode",
     "de": "Stadt oder Postleitzahl",
     "es": "Ciudad o código postal",
     "zh": "城市或邮政编码",
-    "zh-tw": "城市或郵遞區號",
     "pt": "Cidade ou CEP",
     "it": "Città o CAP",
     "ru": "Город или индекс",
@@ -5496,11 +5496,11 @@
     "el": "Πόλη ή Τ.Κ."
   },
   "searchLocations": {
+    "zh-tw": "搜尋地點",
     "en": "Search locations",
     "de": "Orte suchen",
     "es": "Buscar ubicaciones",
     "zh": "搜索地点",
-    "zh-tw": "搜尋地點",
     "pt": "Buscar localização",
     "it": "Cerca località",
     "ru": "Поиск мест",
@@ -5520,11 +5520,11 @@
     "el": "Εύρεση τοποθεσίας"
   },
   "removeWeatherLocation": {
+    "zh-tw": "移除天氣地點",
     "en": "Remove weather location",
     "de": "Wetterort entfernen",
     "es": "Eliminar ubicación del tiempo",
     "zh": "移除天气地点",
-    "zh-tw": "移除天氣地點",
     "pt": "Remover localização do clima",
     "it": "Rimuovi posizione meteo",
     "ru": "Удалить местоположение погоды",
@@ -5544,11 +5544,11 @@
     "el": "Αφαίρεση τοποθεσίας καιρού"
   },
   "enterCity": {
+    "zh-tw": "請輸入至少兩個字元的城市或郵遞區號。",
     "en": "Enter a city or postcode with at least two characters.",
     "de": "Gib mindestens zwei Zeichen für eine Stadt oder Postleitzahl ein.",
     "es": "Escribe una ciudad o un código postal con al menos dos caracteres.",
     "zh": "请输入至少两个字符的城市或邮政编码。",
-    "zh-tw": "請輸入至少兩個字元的城市或郵遞區號。",
     "pt": "Digite uma cidade ou CEP com pelo menos dois caracteres.",
     "it": "Inserisci una città o un CAP di almeno due caratteri.",
     "ru": "Введите город или индекс — не менее двух символов.",
@@ -5568,11 +5568,11 @@
     "el": "Γράψε πόλη ή Τ.Κ. με τουλάχιστον δύο χαρακτήρες."
   },
   "noLocations": {
+    "zh-tw": "找不到地點，請嘗試其他城市或郵遞區號。",
     "en": "No locations found. Try another city or postcode.",
     "de": "Keine Orte gefunden. Versuche eine andere Stadt oder Postleitzahl.",
     "es": "Sin resultados. Prueba con otra ciudad o código postal.",
     "zh": "未找到地点，请尝试其他城市或邮政编码。",
-    "zh-tw": "找不到地點，請嘗試其他城市或郵遞區號。",
     "pt": "Nenhum lugar encontrado. Tente outra cidade ou CEP.",
     "it": "Nessuna località trovata. Prova con un'altra città o CAP.",
     "ru": "Ничего не найдено. Попробуйте другой город или индекс.",
@@ -5592,11 +5592,11 @@
     "el": "Δεν βρέθηκε τοποθεσία. Δοκίμασε άλλη πόλη ή άλλον Τ.Κ."
   },
   "searchUnavailable": {
+    "zh-tw": "無法搜尋地點。請檢查網路連線後重試。",
     "en": "Location search is unavailable. Check your connection and try again.",
     "de": "Die Ortssuche ist nicht verfügbar. Prüfe deine Verbindung und versuche es erneut.",
     "es": "Búsqueda no disponible. Revisa tu conexión e inténtalo de nuevo.",
     "zh": "地点搜索不可用。请检查网络连接后重试。",
-    "zh-tw": "無法搜尋地點。請檢查網路連線後重試。",
     "pt": "A busca de localização está indisponível. Verifique a conexão e tente de novo.",
     "it": "Ricerca località non disponibile. Controlla la connessione e riprova.",
     "ru": "Поиск мест недоступен. Проверьте подключение и повторите попытку.",
@@ -5616,11 +5616,11 @@
     "el": "Η εύρεση τοποθεσίας δεν λειτουργεί. Έλεγξε τη σύνδεση και δοκίμασε ξανά."
   },
   "hidden": {
+    "zh-tw": "已隱藏（{count}）",
     "en": "Hidden ({count})",
     "de": "Ausgeblendet ({count})",
     "es": "Ocultas ({count})",
     "zh": "已隐藏（{count}）",
-    "zh-tw": "已隱藏（{count}）",
     "pt": "Ocultos ({count})",
     "it": "Nascoste ({count})",
     "ru": "Скрытые ({count})",
@@ -5640,11 +5640,11 @@
     "el": "Κρυφές ({count})"
   },
   "roomForNew": {
+    "zh-tw": "這裡可以放入新的應用程式。",
     "en": "A little room for something new.",
     "de": "Hier ist Platz für etwas Neues.",
     "es": "Un hueco para algo nuevo.",
     "zh": "这里可以放入新应用。",
-    "zh-tw": "這裡可以放入新的應用程式。",
     "pt": "Um espacinho para algo novo.",
     "it": "Un po' di spazio per qualcosa di nuovo.",
     "ru": "Немного места для чего-то нового.",
@@ -5664,11 +5664,11 @@
     "el": "Λίγος χώρος για κάτι καινούργιο."
   },
   "findingApps": {
+    "zh-tw": "正在尋找應用程式…",
     "en": "Finding your apps…",
     "de": "Apps werden gesucht…",
     "es": "Buscando tus apps…",
     "zh": "正在查找应用…",
-    "zh-tw": "正在尋找應用程式…",
     "pt": "Procurando seus apps…",
     "it": "Ricerca delle tue app…",
     "ru": "Ищем ваши приложения…",
@@ -5688,11 +5688,11 @@
     "el": "Αναζήτηση εφαρμογών…"
   },
   "greetingNight": {
+    "zh-tw": "歡迎回來。",
     "en": "Welcome back.",
     "de": "Willkommen zurück.",
     "es": "Qué bueno verte de nuevo.",
     "zh": "欢迎回来。",
-    "zh-tw": "歡迎回來。",
     "pt": "Que bom ter você de volta.",
     "it": "Che bello rivederti.",
     "ru": "С возвращением.",
@@ -5712,11 +5712,11 @@
     "el": "Καλώς ήρθες ξανά."
   },
   "morning": {
+    "zh-tw": "早安。",
     "en": "Good morning.",
     "de": "Guten Morgen.",
     "es": "Buenos días.",
     "zh": "早上好。",
-    "zh-tw": "早安。",
     "pt": "Bom dia.",
     "it": "Buongiorno.",
     "ru": "Доброе утро.",
@@ -5736,11 +5736,11 @@
     "el": "Καλημέρα."
   },
   "afternoon": {
+    "zh-tw": "午安。",
     "en": "Good afternoon.",
     "de": "Guten Tag.",
     "es": "Buenas tardes.",
     "zh": "下午好。",
-    "zh-tw": "午安。",
     "pt": "Boa tarde.",
     "it": "Buon pomeriggio.",
     "ru": "Добрый день.",
@@ -5760,11 +5760,11 @@
     "el": "Καλησπέρα."
   },
   "evening": {
+    "zh-tw": "晚安。",
     "en": "Good evening.",
     "de": "Guten Abend.",
     "es": "Buenas noches.",
     "zh": "晚上好。",
-    "zh-tw": "晚安。",
     "pt": "Boa noite.",
     "it": "Buonasera.",
     "ru": "Добрый вечер.",
@@ -5784,11 +5784,11 @@
     "el": "Καλησπέρα."
   },
   "aLittleHelp": {
+    "zh-tw": "電視需要一點幫助。",
     "en": "A little help from your TV.",
     "de": "Ein wenig Hilfe von deinem Fernseher.",
     "es": "Una pequeña ayuda de tu tele.",
     "zh": "电视需要一点帮助。",
-    "zh-tw": "電視需要一點幫助。",
     "pt": "Uma ajudinha da sua TV.",
     "it": "Un piccolo aiuto dalla tua TV.",
     "ru": "Немного помощи от вашего телевизора.",
@@ -5808,11 +5808,11 @@
     "el": "Λίγη βοήθεια από την τηλεόρασή σου."
   },
   "makeFavorites": {
+    "zh-tw": "將喜歡的應用程式加入我的最愛。",
     "en": "Make room for your favorites.",
     "de": "Deine Favoriten verdienen einen Platz.",
     "es": "Haz sitio para tus favoritas.",
     "zh": "把喜欢的应用加入收藏。",
-    "zh-tw": "將喜歡的應用程式加入我的最愛。",
     "pt": "Abra espaço para seus favoritos.",
     "it": "Fai spazio ai tuoi preferiti.",
     "ru": "Освободите место для избранного.",
@@ -5832,11 +5832,11 @@
     "el": "Κάνε χώρο για τα αγαπημένα σου."
   },
   "pinHint": {
+    "zh-tw": "找到喜歡的應用程式，長按 OK 將它固定在這裡。",
     "en": "Find an app you love. Hold OK to pin it here.",
     "de": "Finde eine App und halte OK, um sie hier anzupinnen.",
     "es": "Encuentra una app que te guste. Mantén OK para fijarla aquí.",
     "zh": "找到喜欢的应用，长按 OK 将其固定在这里。",
-    "zh-tw": "找到喜歡的應用程式，長按 OK 將它固定在這裡。",
     "pt": "Encontre um app que você adora. Segure OK para fixá-lo aqui.",
     "it": "Trova un'app che ami. Tieni premuto OK per fissarla qui.",
     "ru": "Найдите любимое приложение и удерживайте OK, чтобы закрепить его здесь.",
@@ -5856,11 +5856,11 @@
     "el": "Βρες μια εφαρμογή που σου αρέσει και κράτα πατημένο το OK για να μπει εδώ."
   },
   "exploreApps": {
+    "zh-tw": "瀏覽應用程式",
     "en": "Explore your apps",
     "de": "Apps entdecken",
     "es": "Explora tus apps",
     "zh": "浏览应用",
-    "zh-tw": "瀏覽應用程式",
     "pt": "Explorar seus apps",
     "it": "Esplora le tue app",
     "ru": "Посмотреть приложения",
@@ -5880,11 +5880,11 @@
     "el": "Δες τις εφαρμογές σου"
   },
   "moveApps": {
+    "zh-tw": "移動應用程式",
     "en": "Move apps",
     "de": "Apps verschieben",
     "es": "Mover apps",
     "zh": "移动应用",
-    "zh-tw": "移動應用程式",
     "pt": "Mover apps",
     "it": "Sposta app",
     "ru": "Переместить приложения",
@@ -5904,11 +5904,11 @@
     "el": "Μετακίνηση εφαρμογών"
   },
   "inputsHeading": {
+    "zh-tw": "輸入來源",
     "en": "Inputs",
     "de": "Eingänge",
     "es": "Entradas",
     "zh": "输入源",
-    "zh-tw": "輸入來源",
     "pt": "Entradas",
     "it": "Ingressi",
     "ru": "Входы",
@@ -5928,11 +5928,11 @@
     "el": "Πηγές εισόδου"
   },
   "noInputs": {
+    "zh-tw": "沒有可用的輸入來源。",
     "en": "No inputs to show.",
     "de": "Keine Eingänge verfügbar.",
     "es": "No hay entradas que mostrar.",
     "zh": "没有可用的输入源。",
-    "zh-tw": "沒有可用的輸入來源。",
     "pt": "Nenhuma entrada para mostrar.",
     "it": "Nessun ingresso da mostrare.",
     "ru": "Нет входов для отображения.",
@@ -5952,11 +5952,11 @@
     "el": "Δεν υπάρχουν ορατές είσοδοι."
   },
   "findingInputs": {
+    "zh-tw": "正在尋找輸入來源…",
     "en": "Finding your inputs…",
     "de": "Eingänge werden gesucht…",
     "es": "Buscando tus entradas…",
     "zh": "正在查找输入源…",
-    "zh-tw": "正在尋找輸入來源…",
     "pt": "Procurando suas entradas…",
     "it": "Ricerca dei tuoi ingressi…",
     "ru": "Ищем ваши входы…",
@@ -5976,11 +5976,11 @@
     "el": "Αναζήτηση εισόδων…"
   },
   "physicalInputs": {
+    "zh-tw": "電視的 HDMI 輸入來源會顯示在這裡。",
     "en": "Your TV’s physical HDMI inputs will appear here.",
     "de": "Die HDMI-Eingänge deines Fernsehers erscheinen hier.",
     "es": "Las entradas HDMI de tu tele aparecerán aquí.",
     "zh": "电视的 HDMI 输入源会显示在这里。",
-    "zh-tw": "電視的 HDMI 輸入來源會顯示在這裡。",
     "pt": "As entradas HDMI físicas da sua TV aparecerão aqui.",
     "it": "Gli ingressi HDMI fisici della tua TV appariranno qui.",
     "ru": "Здесь появятся физические HDMI-входы телевизора.",
@@ -6000,11 +6000,11 @@
     "el": "Εδώ θα εμφανίζονται οι θύρες HDMI της τηλεόρασης."
   },
   "refreshInputs": {
+    "zh-tw": "重新整理輸入來源",
     "en": "Refresh inputs",
     "de": "Eingänge aktualisieren",
     "es": "Actualizar entradas",
     "zh": "刷新输入源",
-    "zh-tw": "重新整理輸入來源",
     "pt": "Atualizar entradas",
     "it": "Aggiorna ingressi",
     "ru": "Обновить входы",
@@ -6024,11 +6024,11 @@
     "el": "Ανανέωση εισόδων"
   },
   "retry": {
+    "zh-tw": "重試",
     "en": "Try again",
     "de": "Erneut versuchen",
     "es": "Reintentar",
     "zh": "重试",
-    "zh-tw": "重試",
     "pt": "Tentar de novo",
     "it": "Riprova",
     "ru": "Повторить",
@@ -6048,11 +6048,11 @@
     "el": "Νέα προσπάθεια"
   },
   "open": {
+    "zh-tw": "開啟",
     "en": "Open",
     "de": "Öffnen",
     "es": "Abrir",
     "zh": "打开",
-    "zh-tw": "開啟",
     "pt": "Abrir",
     "it": "Apri",
     "ru": "Открыть",
@@ -6072,11 +6072,11 @@
     "el": "Άνοιγμα"
   },
   "select": {
+    "zh-tw": "選取",
     "en": "Select",
     "de": "Auswählen",
     "es": "Seleccionar",
     "zh": "选择",
-    "zh-tw": "選取",
     "pt": "Selecionar",
     "it": "Seleziona",
     "ru": "Выбрать",
@@ -6096,11 +6096,11 @@
     "el": "Επιλογή"
   },
   "move": {
+    "zh-tw": "移動",
     "en": "Move",
     "de": "Verschieben",
     "es": "Mover",
     "zh": "移动",
-    "zh-tw": "移動",
     "pt": "Mover",
     "it": "Sposta",
     "ru": "Переместить",
@@ -6120,11 +6120,11 @@
     "el": "Μετακίνηση"
   },
   "confirm": {
+    "zh-tw": "確認",
     "en": "Confirm",
     "de": "Bestätigen",
     "es": "Confirmar",
     "zh": "确认",
-    "zh-tw": "確認",
     "pt": "Confirmar",
     "it": "Conferma",
     "ru": "Подтвердить",
@@ -6144,11 +6144,11 @@
     "el": "Επιβεβαίωση"
   },
   "done": {
+    "zh-tw": "完成",
     "en": "Done",
     "de": "Fertig",
     "es": "Listo",
     "zh": "完成",
-    "zh-tw": "完成",
     "pt": "Concluir",
     "it": "Fatto",
     "ru": "Готово",
@@ -6168,11 +6168,11 @@
     "el": "Τέλος"
   },
   "close": {
+    "zh-tw": "關閉",
     "en": "Close",
     "de": "Schließen",
     "es": "Cerrar",
     "zh": "关闭",
-    "zh-tw": "關閉",
     "pt": "Fechar",
     "it": "Chiudi",
     "ru": "Закрыть",
@@ -6192,11 +6192,11 @@
     "el": "Κλείσιμο"
   },
   "homeLabel": {
+    "zh-tw": "主畫面",
     "en": "Home",
     "de": "Startseite",
     "es": "Inicio",
     "zh": "主页",
-    "zh-tw": "主畫面",
     "pt": "Início",
     "it": "Home",
     "ru": "Главная",
@@ -6216,11 +6216,11 @@
     "el": "Αρχική"
   },
   "options": {
+    "zh-tw": "選項",
     "en": "Options",
     "de": "Optionen",
     "es": "Opciones",
     "zh": "选项",
-    "zh-tw": "選項",
     "pt": "Opções",
     "it": "Opzioni",
     "ru": "Параметры",
@@ -6240,11 +6240,11 @@
     "el": "Επιλογές"
   },
   "deleteApp": {
+    "zh-tw": "刪除應用程式",
     "en": "Delete app",
     "de": "App löschen",
     "es": "Eliminar app",
     "zh": "删除应用",
-    "zh-tw": "刪除應用程式",
     "pt": "Excluir app",
     "it": "Elimina app",
     "ru": "Удалить приложение",
@@ -6264,11 +6264,11 @@
     "el": "Διαγραφή εφαρμογής"
   },
   "deleteAppWarning": {
+    "zh-tw": "這將從電視解除安裝「{app}」，並可能刪除其資料。此操作無法復原。",
     "en": "This will uninstall “{app}” from your TV and may delete its data. This cannot be undone.",
     "de": "„{app}“ wird vom Fernseher deinstalliert. Dabei können die App-Daten gelöscht werden. Dies kann nicht rückgängig gemacht werden.",
     "es": "Se desinstalará «{app}» del televisor y podrían eliminarse sus datos. Esta acción no se puede deshacer.",
     "zh": "这将从电视卸载“{app}”，并可能删除其数据。此操作无法撤销。",
-    "zh-tw": "這將從電視解除安裝「{app}」，並可能刪除其資料。此操作無法復原。",
     "pt": "“{app}” será desinstalado da TV e seus dados poderão ser excluídos. Isso não pode ser desfeito.",
     "it": "“{app}” verrà disinstallata dalla TV e i suoi dati potrebbero essere eliminati. L’operazione non può essere annullata.",
     "ru": "«{app}» будет удалено с телевизора вместе с возможными данными. Это действие нельзя отменить.",
@@ -6288,11 +6288,11 @@
     "el": "Η εφαρμογή «{app}» θα απεγκατασταθεί από την τηλεόραση και ίσως διαγραφούν τα δεδομένα της. Δεν γίνεται αναίρεση."
   },
   "cancel": {
+    "zh-tw": "取消",
     "en": "Cancel",
     "de": "Abbrechen",
     "es": "Cancelar",
     "zh": "取消",
-    "zh-tw": "取消",
     "pt": "Cancelar",
     "it": "Annulla",
     "ru": "Отмена",
@@ -6312,11 +6312,11 @@
     "el": "Ακύρωση"
   },
   "deletingApp": {
+    "zh-tw": "正在刪除應用程式…",
     "en": "Deleting app…",
     "de": "App wird gelöscht…",
     "es": "Eliminando app…",
     "zh": "正在删除应用…",
-    "zh-tw": "正在刪除應用程式…",
     "pt": "Excluindo app…",
     "it": "Eliminazione dell’app…",
     "ru": "Удаление приложения…",
@@ -6336,11 +6336,11 @@
     "el": "Διαγραφή εφαρμογής…"
   },
   "deleteAppError": {
+    "zh-tw": "無法確認應用程式是否已刪除。重試前請重新整理應用程式清單。",
     "en": "Could not confirm app deletion. Refresh apps to check before trying again.",
     "de": "Das Löschen konnte nicht bestätigt werden. Aktualisiere die Apps vor einem erneuten Versuch.",
     "es": "No se pudo confirmar la eliminación. Actualiza las apps antes de volver a intentarlo.",
     "zh": "无法确认应用是否已删除。重试前请刷新应用列表。",
-    "zh-tw": "無法確認應用程式是否已刪除。重試前請重新整理應用程式清單。",
     "pt": "Não foi possível confirmar a exclusão. Atualize os apps antes de tentar novamente.",
     "it": "Impossibile confermare l’eliminazione. Aggiorna le app prima di riprovare.",
     "ru": "Не удалось подтвердить удаление. Обновите список приложений перед повторной попыткой.",
@@ -6360,11 +6360,11 @@
     "el": "Η διαγραφή δεν επιβεβαιώθηκε. Ανανέωσε τις εφαρμογές για έλεγχο, πριν δοκιμάσεις ξανά."
   },
   "appDeleted": {
+    "zh-tw": "應用程式已刪除。",
     "en": "App deleted.",
     "de": "App gelöscht.",
     "es": "App eliminada.",
     "zh": "应用已删除。",
-    "zh-tw": "應用程式已刪除。",
     "pt": "App excluído.",
     "it": "App eliminata.",
     "ru": "Приложение удалено.",
@@ -6384,11 +6384,11 @@
     "el": "Η εφαρμογή διαγράφηκε."
   },
   "connected": {
+    "zh-tw": "已連線",
     "en": "Connected",
     "de": "Verbunden",
     "es": "Conectado",
     "zh": "已连接",
-    "zh-tw": "已連線",
     "pt": "Conectado",
     "it": "Connesso",
     "ru": "Подключено",
@@ -6412,16 +6412,16 @@
     "de": "Kein Signal",
     "es": "Sin señal",
     "zh": "无信号",
-    "zh-tw": "無訊號",
     "pt": "Sem sinal",
     "it": "Nessun segnale",
     "ru": "Нет сигнала",
     "uk": "Немає сигналу",
     "pl": "Brak sygnału",
     "fr": "Aucun signal",
-    "vi": "Không có tín hiệu",
     "nl": "Geen signaal",
     "sv": "Ingen signal",
+    "vi": "Không có tín hiệu",
+    "zh-tw": "無訊號",
     "cs": "Žádný signál",
     "ca": "Sense senyal",
     "hu": "Nincs jel",
@@ -6432,11 +6432,11 @@
     "el": "Χωρίς σήμα"
   },
   "noDevice": {
+    "zh-tw": "未連線裝置",
     "en": "No device connected",
     "de": "Kein Gerät verbunden",
     "es": "Ningún dispositivo conectado",
     "zh": "未连接设备",
-    "zh-tw": "未連線裝置",
     "pt": "Nenhum dispositivo conectado",
     "it": "Nessun dispositivo connesso",
     "ru": "Устройство не подключено",
@@ -6456,11 +6456,11 @@
     "el": "Δεν έχει συνδεθεί συσκευή"
   },
   "externalInput": {
+    "zh-tw": "外部輸入來源",
     "en": "External input",
     "de": "Externer Eingang",
     "es": "Entrada externa",
     "zh": "外部输入源",
-    "zh-tw": "外部輸入來源",
     "pt": "Entrada externa",
     "it": "Ingresso esterno",
     "ru": "Внешний вход",
@@ -6480,11 +6480,11 @@
     "el": "Εξωτερική είσοδος"
   },
   "addFavorite": {
+    "zh-tw": "加入我的最愛",
     "en": "Add favorite",
     "de": "Zu Favoriten hinzufügen",
     "es": "Añadir a favoritos",
     "zh": "添加到收藏",
-    "zh-tw": "加入我的最愛",
     "pt": "Adicionar aos favoritos",
     "it": "Aggiungi ai preferiti",
     "ru": "Добавить в избранное",
@@ -6504,11 +6504,11 @@
     "el": "Προσθήκη στα αγαπημένα"
   },
   "removeFavorite": {
+    "zh-tw": "從我的最愛中移除",
     "en": "Remove favorite",
     "de": "Aus Favoriten entfernen",
     "es": "Quitar de favoritos",
     "zh": "从收藏中移除",
-    "zh-tw": "從我的最愛中移除",
     "pt": "Remover dos favoritos",
     "it": "Rimuovi dai preferiti",
     "ru": "Удалить из избранного",
@@ -6528,11 +6528,11 @@
     "el": "Αφαίρεση από τα αγαπημένα"
   },
   "hideApp": {
+    "zh-tw": "隱藏應用程式",
     "en": "Hide app",
     "de": "App ausblenden",
     "es": "Ocultar app",
     "zh": "隐藏应用",
-    "zh-tw": "隱藏應用程式",
     "pt": "Ocultar app",
     "it": "Nascondi app",
     "ru": "Скрыть приложение",
@@ -6552,11 +6552,11 @@
     "el": "Απόκρυψη εφαρμογής"
   },
   "showApp": {
+    "zh-tw": "顯示應用程式",
     "en": "Show app",
     "de": "App anzeigen",
     "es": "Mostrar app",
     "zh": "显示应用",
-    "zh-tw": "顯示應用程式",
     "pt": "Mostrar app",
     "it": "Mostra app",
     "ru": "Показать приложение",
@@ -6576,11 +6576,11 @@
     "el": "Εμφάνιση εφαρμογής"
   },
   "favorite": {
+    "zh-tw": "我的最愛",
     "en": "Favorite",
     "de": "Favorit",
     "es": "Favorita",
     "zh": "收藏",
-    "zh-tw": "我的最愛",
     "pt": "Favorito",
     "it": "Preferito",
     "ru": "Избранное",
@@ -6600,11 +6600,11 @@
     "el": "Αγαπημένο"
   },
   "launcherSettings": {
+    "zh-tw": "啟動器",
     "en": "Launcher",
     "de": "Launcher",
     "es": "Lanzador",
     "zh": "启动器",
-    "zh-tw": "啟動器",
     "pt": "Launcher",
     "it": "Launcher",
     "ru": "Лаунчер",
@@ -6624,11 +6624,11 @@
     "el": "Launcher"
   },
   "deviceSettings": {
+    "zh-tw": "設定",
     "en": "Settings",
     "de": "Einstellungen",
     "es": "Ajustes",
     "zh": "设置",
-    "zh-tw": "設定",
     "pt": "Ajustes",
     "it": "Impostazioni",
     "ru": "Настройки",
@@ -6648,11 +6648,11 @@
     "el": "Ρυθμίσεις"
   },
   "loadingWeather": {
+    "zh-tw": "正在載入天氣…",
     "en": "Loading weather…",
     "de": "Wetter wird geladen…",
     "es": "Cargando el tiempo…",
     "zh": "正在加载天气…",
-    "zh-tw": "正在載入天氣…",
     "pt": "Carregando clima…",
     "it": "Caricamento meteo…",
     "ru": "Загрузка погоды…",
@@ -6672,11 +6672,11 @@
     "el": "Φόρτωση καιρού…"
   },
   "weatherUnavailable": {
+    "zh-tw": "無法取得天氣",
     "en": "Weather unavailable",
     "de": "Wetter nicht verfügbar",
     "es": "Tiempo no disponible",
     "zh": "天气不可用",
-    "zh-tw": "無法取得天氣",
     "pt": "Clima indisponível",
     "it": "Meteo non disponibile",
     "ru": "Погода недоступна",
@@ -6696,11 +6696,11 @@
     "el": "Ο καιρός δεν είναι διαθέσιμος"
   },
   "setWeatherLocation": {
+    "zh-tw": "設定天氣地點",
     "en": "Set weather location",
     "de": "Wetterort festlegen",
     "es": "Fijar ubicación del tiempo",
     "zh": "设置天气地点",
-    "zh-tw": "設定天氣地點",
     "pt": "Definir localização do clima",
     "it": "Imposta posizione meteo",
     "ru": "Указать место для погоды",
@@ -6720,11 +6720,11 @@
     "el": "Ορισμός τοποθεσίας καιρού"
   },
   "configureWeather": {
+    "zh-tw": "設定天氣地點",
     "en": "Configure weather location",
     "de": "Wetterort konfigurieren",
     "es": "Configurar ubicación del tiempo",
     "zh": "配置天气地点",
-    "zh-tw": "設定天氣地點",
     "pt": "Configurar localização do clima",
     "it": "Configura posizione meteo",
     "ru": "Настроить место для погоды",
@@ -6744,11 +6744,11 @@
     "el": "Ρύθμιση τοποθεσίας καιρού"
   },
   "weatherInLocation": {
+    "zh-tw": "{city}的天氣。設定天氣地點。",
     "en": "Weather in {city}. Configure weather location.",
     "de": "Wetter in {city}. Wetterort konfigurieren.",
     "es": "El tiempo en {city}. Configura la ubicación.",
     "zh": "{city}的天气。配置天气地点。",
-    "zh-tw": "{city}的天氣。設定天氣地點。",
     "pt": "Clima em {city}. Configurar localização do clima.",
     "it": "Meteo a {city}. Configura posizione meteo.",
     "ru": "Погода: {city}. Настроить место для погоды.",
@@ -6768,11 +6768,11 @@
     "el": "Καιρός: {city}. Ρύθμιση τοποθεσίας καιρού."
   },
   "lastReading": {
+    "zh-tw": "上次儲存的資料",
     "en": "Last saved reading",
     "de": "Letzter gespeicherter Wert",
     "es": "Último dato guardado",
     "zh": "上次保存的数据",
-    "zh-tw": "上次儲存的資料",
     "pt": "Última leitura salva",
     "it": "Ultima lettura salvata",
     "ru": "Последние сохранённые данные",
@@ -6792,11 +6792,11 @@
     "el": "Τελευταία αποθηκευμένη τιμή"
   },
   "selectClose": {
+    "zh-tw": "選取",
     "en": "Select",
     "de": "Auswählen",
     "es": "Elegir",
     "zh": "选择",
-    "zh-tw": "選取",
     "pt": "Selecionar",
     "it": "Seleziona",
     "ru": "Выбрать",
@@ -6816,11 +6816,11 @@
     "el": "Επιλογή"
   },
   "closeDialog": {
+    "zh-tw": "關閉",
     "en": "Close",
     "de": "Schließen",
     "es": "Cerrar",
     "zh": "关闭",
-    "zh-tw": "關閉",
     "pt": "Fechar",
     "it": "Chiudi",
     "ru": "Закрыть",
@@ -6840,11 +6840,11 @@
     "el": "Κλείσιμο"
   },
   "dismissNotification": {
+    "zh-tw": "關閉通知",
     "en": "Dismiss notification",
     "de": "Meldung schließen",
     "es": "Descartar aviso",
     "zh": "关闭通知",
-    "zh-tw": "關閉通知",
     "pt": "Dispensar notificação",
     "it": "Ignora notifica",
     "ru": "Закрыть уведомление",
@@ -6864,11 +6864,11 @@
     "el": "Κλείσιμο ειδοποίησης"
   },
   "opening": {
+    "zh-tw": "正在開啟…",
     "en": "Opening…",
     "de": "Wird geöffnet…",
     "es": "Abriendo…",
     "zh": "正在打开…",
-    "zh-tw": "正在開啟…",
     "pt": "Abrindo…",
     "it": "Apertura…",
     "ru": "Открываем…",
@@ -6888,11 +6888,11 @@
     "el": "Άνοιγμα…"
   },
   "desktopPreview": {
+    "zh-tw": "桌面預覽 · {app}將在電視上開啟。",
     "en": "Desktop preview · {app} will open on your TV.",
     "de": "Desktop-Vorschau · {app} wird auf deinem Fernseher geöffnet.",
     "es": "Vista previa · {app} se abrirá en tu tele.",
     "zh": "桌面预览 · {app}将在电视上打开。",
-    "zh-tw": "桌面預覽 · {app}將在電視上開啟。",
     "pt": "Prévia no computador · {app} abrirá na sua TV.",
     "it": "Anteprima desktop · {app} si aprirà sulla tua TV.",
     "ru": "Предпросмотр на компьютере · {app} откроется на телевизоре.",
@@ -6912,11 +6912,11 @@
     "el": "Προεπισκόπηση σε υπολογιστή · Στην τηλεόραση θα ανοίξει: {app}."
   },
   "favoriteRemoved": {
+    "zh-tw": "已從我的最愛中移除 {app}。",
     "en": "{app} removed from favorites.",
     "de": "{app} aus Favoriten entfernt.",
     "es": "{app} eliminada de favoritos.",
     "zh": "已从收藏中移除 {app}。",
-    "zh-tw": "已從我的最愛中移除 {app}。",
     "pt": "{app} removido dos favoritos.",
     "it": "{app} rimossa dai preferiti.",
     "ru": "{app}: удалено из избранного.",
@@ -6936,11 +6936,11 @@
     "el": "Αφαιρέθηκε από τα αγαπημένα: {app}."
   },
   "favoriteAdded": {
+    "zh-tw": "已將 {app} 加入我的最愛。",
     "en": "{app} added to favorites.",
     "de": "{app} zu Favoriten hinzugefügt.",
     "es": "{app} añadida a favoritos.",
     "zh": "已将 {app} 添加到收藏。",
-    "zh-tw": "已將 {app} 加入我的最愛。",
     "pt": "{app} adicionado aos favoritos.",
     "it": "{app} aggiunta ai preferiti.",
     "ru": "{app}: добавлено в избранное.",
@@ -6960,11 +6960,11 @@
     "el": "Προστέθηκε στα αγαπημένα: {app}."
   },
   "appRestored": {
+    "zh-tw": "{app}已恢復到應用程式庫。",
     "en": "{app} is back in your library.",
     "de": "{app} ist wieder in deiner Bibliothek.",
     "es": "{app} vuelve a estar en tu biblioteca.",
     "zh": "{app}已恢复到应用库。",
-    "zh-tw": "{app}已恢復到應用程式庫。",
     "pt": "{app} voltou para a sua biblioteca.",
     "it": "{app} è di nuovo nella tua libreria.",
     "ru": "{app}: снова в вашей библиотеке.",
@@ -6984,11 +6984,11 @@
     "el": "Η εφαρμογή {app} εμφανίζεται ξανά."
   },
   "appHidden": {
+    "zh-tw": "已隱藏 {app}。你可以在「應用程式」中恢復。",
     "en": "{app} hidden. You can restore it from Apps.",
     "de": "{app} ausgeblendet. Du kannst sie unter Apps wiederherstellen.",
     "es": "{app} oculta. Puedes recuperarla en Aplicaciones.",
     "zh": "已隐藏 {app}。你可以在“应用”中恢复。",
-    "zh-tw": "已隱藏 {app}。你可以在「應用程式」中恢復。",
     "pt": "{app} oculto. Você pode restaurá-lo em Apps.",
     "it": "{app} nascosta. Puoi ripristinarla da App.",
     "ru": "{app}: скрыто. Вернуть можно в разделе «Приложения».",
@@ -7008,11 +7008,11 @@
     "el": "Η εφαρμογή «{app}» κρύφτηκε. Μπορείς να την επαναφέρεις από τις Εφαρμογές."
   },
   "refreshNotice": {
+    "zh-tw": "正在重新整理應用程式和輸入來源…",
     "en": "Refreshing your apps and inputs…",
     "de": "Apps und Eingänge werden aktualisiert…",
     "es": "Actualizando tus apps y entradas…",
     "zh": "正在刷新应用和输入源…",
-    "zh-tw": "正在重新整理應用程式和輸入來源…",
     "pt": "Atualizando seus apps e entradas…",
     "it": "Aggiornamento di app e ingressi…",
     "ru": "Обновляем приложения и входы…",
@@ -7032,11 +7032,11 @@
     "el": "Ανανέωση εφαρμογών και εισόδων…"
   },
   "savedError": {
+    "zh-tw": "無法儲存變更。",
     "en": "Your changes couldn’t be saved.",
     "de": "Änderungen konnten nicht gespeichert werden.",
     "es": "No se pudieron guardar los cambios.",
     "zh": "无法保存更改。",
-    "zh-tw": "無法儲存變更。",
     "pt": "Não foi possível salvar as alterações. O armazenamento pode estar cheio.",
     "it": "Impossibile salvare le modifiche.",
     "ru": "Не удалось сохранить изменения.",
@@ -7056,11 +7056,11 @@
     "el": "Οι αλλαγές δεν αποθηκεύτηκαν."
   },
   "tvUnreachable": {
+    "zh-tw": "無法連線至電視。",
     "en": "Your TV couldn’t be reached.",
     "de": "Der Fernseher ist nicht erreichbar.",
     "es": "No se puede conectar con tu tele.",
     "zh": "无法连接电视。",
-    "zh-tw": "無法連線至電視。",
     "pt": "Não foi possível acessar a TV.",
     "it": "Impossibile raggiungere la TV.",
     "ru": "Не удалось связаться с телевизором.",
@@ -7080,11 +7080,11 @@
     "el": "Δεν υπάρχει σύνδεση με την τηλεόραση."
   },
   "appOpenError": {
+    "zh-tw": "無法開啟此應用程式。",
     "en": "This app couldn’t be opened.",
     "de": "Diese App konnte nicht geöffnet werden.",
     "es": "No se pudo abrir esta app.",
     "zh": "无法打开此应用。",
-    "zh-tw": "無法開啟此應用程式。",
     "pt": "Não foi possível abrir este app.",
     "it": "Impossibile aprire questa app.",
     "ru": "Не удалось открыть приложение.",
@@ -7104,11 +7104,11 @@
     "el": "Η εφαρμογή δεν άνοιξε."
   },
   "languageMenu": {
+    "zh-tw": "顯示語言",
     "en": "Language",
     "de": "Anzeigesprache",
     "es": "Idioma",
     "zh": "显示语言",
-    "zh-tw": "顯示語言",
     "pt": "Idioma",
     "it": "Lingua",
     "ru": "Язык",
@@ -7128,11 +7128,11 @@
     "el": "Γλώσσα"
   },
   "midnight": {
+    "zh-tw": "午夜",
     "en": "Midnight",
     "de": "Mitternacht",
     "es": "Medianoche",
     "zh": "午夜",
-    "zh-tw": "午夜",
     "pt": "Meia-noite",
     "it": "Mezzanotte",
     "ru": "Полночь",
@@ -7152,11 +7152,11 @@
     "el": "Μεσάνυχτα"
   },
   "liveTV": {
+    "zh-tw": "電視直播",
     "en": "Live TV",
     "de": "Live-TV",
     "es": "TV en directo",
     "zh": "电视直播",
-    "zh-tw": "電視直播",
     "pt": "TV ao vivo",
     "it": "TV in diretta",
     "ru": "Эфирное ТВ",
@@ -7176,11 +7176,11 @@
     "el": "Ζωντανή τηλεόραση"
   },
   "homebrew": {
+    "zh-tw": "Homebrew Channel",
     "en": "Homebrew",
     "de": "Homebrew",
     "es": "Homebrew",
     "zh": "自制应用商店",
-    "zh-tw": "Homebrew Channel",
     "pt": "Homebrew",
     "it": "Homebrew",
     "ru": "Homebrew",
@@ -7200,11 +7200,11 @@
     "el": "Homebrew"
   },
   "browser": {
+    "zh-tw": "瀏覽器",
     "en": "Browser",
     "de": "Browser",
     "es": "Navegador",
     "zh": "浏览器",
-    "zh-tw": "瀏覽器",
     "pt": "Navegador",
     "it": "Browser",
     "ru": "Браузер",
@@ -7224,11 +7224,11 @@
     "el": "Browser"
   },
   "clearSkies": {
+    "zh-tw": "晴朗",
     "en": "Clear skies",
     "de": "Klarer Himmel",
     "es": "Despejado",
     "zh": "晴朗",
-    "zh-tw": "晴朗",
     "pt": "Céu limpo",
     "it": "Cielo sereno",
     "ru": "Ясно",
@@ -7248,11 +7248,11 @@
     "el": "Αίθριος"
   },
   "clearNight": {
+    "zh-tw": "晴朗的夜晚",
     "en": "Clear night",
     "de": "Klare Nacht",
     "es": "Noche despejada",
     "zh": "晴朗的夜晚",
-    "zh-tw": "晴朗的夜晚",
     "pt": "Noite limpa",
     "it": "Notte serena",
     "ru": "Ясная ночь",
@@ -7272,11 +7272,11 @@
     "el": "Ξαστεριά"
   },
   "mostlyClear": {
+    "zh-tw": "大致晴朗",
     "en": "Mostly clear",
     "de": "Überwiegend klar",
     "es": "Casi despejado",
     "zh": "大致晴朗",
-    "zh-tw": "大致晴朗",
     "pt": "Quase limpo",
     "it": "Perlopiù sereno",
     "ru": "Преимущественно ясно",
@@ -7296,11 +7296,11 @@
     "el": "Κυρίως αίθριος"
   },
   "partlyCloudy": {
+    "zh-tw": "局部多雲",
     "en": "Partly cloudy",
     "de": "Teilweise bewölkt",
     "es": "Parcialmente nublado",
     "zh": "局部多云",
-    "zh-tw": "局部多雲",
     "pt": "Parcialmente nublado",
     "it": "Parzialmente nuvoloso",
     "ru": "Переменная облачность",
@@ -7320,11 +7320,11 @@
     "el": "Μερική συννεφιά"
   },
   "overcast": {
+    "zh-tw": "陰天",
     "en": "Overcast",
     "de": "Bedeckt",
     "es": "Cubierto",
     "zh": "阴天",
-    "zh-tw": "陰天",
     "pt": "Nublado",
     "it": "Coperto",
     "ru": "Пасмурно",
@@ -7344,11 +7344,11 @@
     "el": "Συννεφιά"
   },
   "fog": {
+    "zh-tw": "霧",
     "en": "Fog",
     "de": "Nebel",
     "es": "Niebla",
     "zh": "雾",
-    "zh-tw": "霧",
     "pt": "Neblina",
     "it": "Nebbia",
     "ru": "Туман",
@@ -7368,11 +7368,11 @@
     "el": "Ομίχλη"
   },
   "drizzle": {
+    "zh-tw": "毛毛雨",
     "en": "Drizzle",
     "de": "Nieselregen",
     "es": "Llovizna",
     "zh": "毛毛雨",
-    "zh-tw": "毛毛雨",
     "pt": "Garoa",
     "it": "Pioviggine",
     "ru": "Морось",
@@ -7392,11 +7392,11 @@
     "el": "Ψιλόβροχο"
   },
   "rain": {
+    "zh-tw": "雨",
     "en": "Rain",
     "de": "Regen",
     "es": "Lluvia",
     "zh": "雨",
-    "zh-tw": "雨",
     "pt": "Chuva",
     "it": "Pioggia",
     "ru": "Дождь",
@@ -7416,11 +7416,11 @@
     "el": "Βροχή"
   },
   "snow": {
+    "zh-tw": "雪",
     "en": "Snow",
     "de": "Schnee",
     "es": "Nieve",
     "zh": "雪",
-    "zh-tw": "雪",
     "pt": "Neve",
     "it": "Neve",
     "ru": "Снег",
@@ -7440,11 +7440,11 @@
     "el": "Χιόνι"
   },
   "thunderstorms": {
+    "zh-tw": "雷雨",
     "en": "Thunderstorms",
     "de": "Gewitter",
     "es": "Tormentas",
     "zh": "雷暴",
-    "zh-tw": "雷雨",
     "pt": "Tempestades",
     "it": "Temporali",
     "ru": "Гроза",
@@ -7464,11 +7464,11 @@
     "el": "Καταιγίδες"
   },
   "currentWeather": {
+    "zh-tw": "目前天氣",
     "en": "Current weather",
     "de": "Aktuelles Wetter",
     "es": "Tiempo actual",
     "zh": "当前天气",
-    "zh-tw": "目前天氣",
     "pt": "Clima atual",
     "it": "Meteo attuale",
     "ru": "Текущая погода",
@@ -7488,11 +7488,11 @@
     "el": "Ο καιρός τώρα"
   },
   "searching": {
+    "zh-tw": "正在搜尋…",
     "en": "Searching…",
     "de": "Suche läuft…",
     "es": "Buscando…",
     "zh": "正在搜索…",
-    "zh-tw": "正在搜尋…",
     "pt": "Buscando…",
     "it": "Ricerca…",
     "ru": "Поиск…",
@@ -7512,11 +7512,11 @@
     "el": "Αναζήτηση…"
   },
   "space": {
+    "zh-tw": "空格",
     "en": "Space",
     "de": "Leerzeichen",
     "es": "Espacio",
     "zh": "空格",
-    "zh-tw": "空格",
     "pt": "Espaço",
     "it": "Spazio",
     "ru": "Пробел",
@@ -7536,11 +7536,11 @@
     "el": "Κενό"
   },
   "delete": {
+    "zh-tw": "刪除",
     "en": "Delete",
     "de": "Löschen",
     "es": "Eliminar",
     "zh": "删除",
-    "zh-tw": "刪除",
     "pt": "Apagar",
     "it": "Elimina",
     "ru": "Удалить",
@@ -7560,11 +7560,11 @@
     "el": "Διαγραφή"
   },
   "clear": {
+    "zh-tw": "清除",
     "en": "Clear",
     "de": "Leeren",
     "es": "Borrar",
     "zh": "清除",
-    "zh-tw": "清除",
     "pt": "Limpar",
     "it": "Cancella",
     "ru": "Очистить",
@@ -7584,11 +7584,11 @@
     "el": "Απαλοιφή"
   },
   "hiddenLabel": {
+    "zh-tw": "已隱藏",
     "en": "Hidden",
     "de": "Ausgeblendet",
     "es": "Oculta",
     "zh": "已隐藏",
-    "zh-tw": "已隱藏",
     "pt": "Ocultos",
     "it": "Nascoste",
     "ru": "Скрыто",
@@ -7608,11 +7608,11 @@
     "el": "Κρυφή"
   },
   "scrollTestApp": {
+    "zh-tw": "捲動測試",
     "en": "Scroll test",
     "de": "Scroll-Test",
     "es": "Prueba de desplazamiento",
     "zh": "滚动测试",
-    "zh-tw": "捲動測試",
     "pt": "Teste de rolagem",
     "it": "Test scorrimento",
     "ru": "Тест прокрутки",
@@ -7632,11 +7632,11 @@
     "el": "Δοκιμή κύλισης"
   },
   "scrollTestOnly": {
+    "zh-tw": "捲動測試卡片，沒有可啟動的應用程式。",
     "en": "Test card for scrolling; no app to launch.",
     "de": "Testkarte zum Scrollen; keine App zum Öffnen.",
     "es": "Tarjeta de prueba; no hay app que abrir.",
     "zh": "滚动测试卡片，没有可启动的应用。",
-    "zh-tw": "捲動測試卡片，沒有可啟動的應用程式。",
     "pt": "Card de teste para rolagem; não abre nenhum app.",
     "it": "Scheda di test per lo scorrimento; nessuna app da avviare.",
     "ru": "Тестовая карточка для прокрутки; приложение не запускается.",
@@ -7656,11 +7656,11 @@
     "el": "Κάρτα για δοκιμή κύλισης. Δεν ανοίγει κάποια εφαρμογή."
   },
   "shortcuts": {
+    "zh-tw": "捷徑",
     "en": "Shortcuts",
     "de": "Kurzbefehle",
     "es": "Accesos directos",
     "zh": "快捷方式",
-    "zh-tw": "捷徑",
     "pt": "Atalhos",
     "it": "Scorciatoie",
     "ru": "Ярлыки",
@@ -7680,11 +7680,11 @@
     "el": "Συντομεύσεις"
   },
   "noTiles": {
+    "zh-tw": "在主畫面選取捷徑小工具，按 OK 觸發 webhook。",
     "en": "Select a shortcut widget on Home and press OK to trigger its webhook.",
     "de": "Wähle auf Start ein Kurzbefehl-Widget und drücke OK, um den Webhook auszulösen.",
     "es": "Selecciona un widget de acceso directo en Inicio y pulsa OK para activar su webhook.",
     "zh": "在主页上选中快捷方式小组件，然后按 OK 触发 webhook。",
-    "zh-tw": "在主畫面選取捷徑小工具，按 OK 觸發 webhook。",
     "pt": "Selecione um widget de atalho no Início e pressione OK para acionar o webhook.",
     "it": "Seleziona un widget scorciatoia nella Home e premi OK per attivare il webhook.",
     "ru": "Выберите виджет ярлыка на главном экране и нажмите OK для вызова вебхука.",
@@ -7704,11 +7704,11 @@
     "el": "Διάλεξε ένα widget συντόμευσης στην Αρχική και πάτησε OK για να εκτελεστεί το webhook."
   },
   "addTile": {
+    "zh-tw": "新增捷徑",
     "en": "Add shortcut",
     "de": "Kurzbefehl hinzufügen",
     "es": "Añadir acceso directo",
     "zh": "添加快捷方式",
-    "zh-tw": "新增捷徑",
     "pt": "Adicionar atalho",
     "it": "Aggiungi scorciatoia",
     "ru": "Добавить ярлык",
@@ -7728,11 +7728,11 @@
     "el": "Προσθήκη συντόμευσης"
   },
   "newTile": {
+    "zh-tw": "新捷徑",
     "en": "New shortcut",
     "de": "Neuer Kurzbefehl",
     "es": "Nuevo acceso directo",
     "zh": "新快捷方式",
-    "zh-tw": "新捷徑",
     "pt": "Novo atalho",
     "it": "Nuova scorciatoia",
     "ru": "Новый ярлык",
@@ -7752,11 +7752,11 @@
     "el": "Νέα συντόμευση"
   },
   "tileName": {
+    "zh-tw": "捷徑名稱",
     "en": "Shortcut name",
     "de": "Name des Kurzbefehls",
     "es": "Nombre del acceso directo",
     "zh": "快捷方式名称",
-    "zh-tw": "捷徑名稱",
     "pt": "Nome do atalho",
     "it": "Nome della scorciatoia",
     "ru": "Название ярлыка",
@@ -7776,11 +7776,11 @@
     "el": "Όνομα συντόμευσης"
   },
   "tileNameHint": {
+    "zh-tw": "顯示在卡片上",
     "en": "Shown on the tile",
     "de": "Wird auf der Kachel angezeigt",
     "es": "Se muestra en el mosaico",
     "zh": "显示在磁贴上",
-    "zh-tw": "顯示在卡片上",
     "pt": "Exibido no bloco",
     "it": "Mostrato sul riquadro",
     "ru": "Отображается на плитке",
@@ -7800,11 +7800,11 @@
     "el": "Εμφανίζεται στο πλακίδιο"
   },
   "url": {
+    "zh-tw": "網址",
     "en": "URL",
     "de": "URL",
     "es": "URL",
     "zh": "网址",
-    "zh-tw": "網址",
     "pt": "URL",
     "it": "URL",
     "ru": "URL",
@@ -7824,11 +7824,11 @@
     "el": "URL"
   },
   "tileUrl": {
+    "zh-tw": "網址 (URL)",
     "en": "Web address (URL)",
     "de": "Webadresse (URL)",
     "es": "Dirección web (URL)",
     "zh": "网址 (URL)",
-    "zh-tw": "網址 (URL)",
     "pt": "Endereço web (URL)",
     "it": "Indirizzo web (URL)",
     "ru": "Веб-адрес (URL)",
@@ -7848,11 +7848,11 @@
     "el": "Διεύθυνση web (URL)"
   },
   "tileUrlHint": {
+    "zh-tw": "不含 http:// 的網址，例如 homeassistant.local:8123/api/webhook/…",
     "en": "Address without http://, e.g. homeassistant.local:8123/api/webhook/…",
     "de": "Adresse ohne http://, z. B. homeassistant.local:8123/api/webhook/…",
     "es": "Dirección sin http://, p. ej. homeassistant.local:8123/api/webhook/…",
     "zh": "不含 http:// 的地址，例如 homeassistant.local:8123/api/webhook/…",
-    "zh-tw": "不含 http:// 的網址，例如 homeassistant.local:8123/api/webhook/…",
     "pt": "Endereço sem http://, por exemplo homeassistant.local:8123/api/webhook/…",
     "it": "Indirizzo senza http://, ad es. homeassistant.local:8123/api/webhook/…",
     "ru": "Адрес без http://, например homeassistant.local:8123/api/webhook/…",
@@ -7872,11 +7872,11 @@
     "el": "Διεύθυνση χωρίς http://, π.χ. homeassistant.local:8123/api/webhook/…"
   },
   "icon": {
+    "zh-tw": "圖示",
     "en": "Icon",
     "de": "Symbol",
     "es": "Icono",
     "zh": "图标",
-    "zh-tw": "圖示",
     "pt": "Ícone",
     "it": "Icona",
     "ru": "Значок",
@@ -7896,11 +7896,11 @@
     "el": "Εικονίδιο"
   },
   "iconMoon": {
+    "zh-tw": "月亮",
     "en": "Moon",
     "de": "Mond",
     "es": "Luna",
     "zh": "月亮",
-    "zh-tw": "月亮",
     "pt": "Lua",
     "it": "Luna",
     "ru": "Луна",
@@ -7920,11 +7920,11 @@
     "el": "Φεγγάρι"
   },
   "iconSun": {
+    "zh-tw": "太陽",
     "en": "Sun",
     "de": "Sonne",
     "es": "Sol",
     "zh": "太阳",
-    "zh-tw": "太陽",
     "pt": "Sol",
     "it": "Sole",
     "ru": "Солнце",
@@ -7944,11 +7944,11 @@
     "el": "Ήλιος"
   },
   "iconCloud": {
+    "zh-tw": "雲",
     "en": "Cloud",
     "de": "Wolke",
     "es": "Nube",
     "zh": "云",
-    "zh-tw": "雲",
     "pt": "Nuvem",
     "it": "Nuvola",
     "ru": "Облако",
@@ -7968,11 +7968,11 @@
     "el": "Σύννεφο"
   },
   "iconTv": {
+    "zh-tw": "電視",
     "en": "TV",
     "de": "Fernseher",
     "es": "Televisor",
     "zh": "电视",
-    "zh-tw": "電視",
     "pt": "TV",
     "it": "TV",
     "ru": "Телевизор",
@@ -7992,11 +7992,11 @@
     "el": "Τηλεόραση"
   },
   "iconPower": {
+    "zh-tw": "電源",
     "en": "Power",
     "de": "Ein/Aus",
     "es": "Encendido",
     "zh": "电源",
-    "zh-tw": "電源",
     "pt": "Liga/desliga",
     "it": "Accensione",
     "ru": "Питание",
@@ -8016,11 +8016,11 @@
     "el": "Λειτουργία"
   },
   "iconGlobe": {
+    "zh-tw": "地球",
     "en": "Globe",
     "de": "Globus",
     "es": "Globo",
     "zh": "地球",
-    "zh-tw": "地球",
     "pt": "Globo",
     "it": "Globo",
     "ru": "Глобус",
@@ -8040,11 +8040,11 @@
     "el": "Υδρόγειος"
   },
   "iconClock": {
+    "zh-tw": "時鐘",
     "en": "Clock",
     "de": "Uhr",
     "es": "Reloj",
     "zh": "时钟",
-    "zh-tw": "時鐘",
     "pt": "Relógio",
     "it": "Orologio",
     "ru": "Часы",
@@ -8064,11 +8064,11 @@
     "el": "Ρολόι"
   },
   "iconCoffee": {
+    "zh-tw": "咖啡",
     "en": "Coffee",
     "de": "Kaffee",
     "es": "Café",
     "zh": "咖啡",
-    "zh-tw": "咖啡",
     "pt": "Café",
     "it": "Caffè",
     "ru": "Кофе",
@@ -8088,11 +8088,11 @@
     "el": "Καφές"
   },
   "iconGaming": {
+    "zh-tw": "遊戲控制器",
     "en": "Controller",
     "de": "Controller",
     "es": "Mando",
     "zh": "手柄",
-    "zh-tw": "遊戲控制器",
     "pt": "Controle",
     "it": "Controller",
     "ru": "Геймпад",
@@ -8112,11 +8112,11 @@
     "el": "Χειριστήριο"
   },
   "iconHeart": {
+    "zh-tw": "愛心",
     "en": "Heart",
     "de": "Herz",
     "es": "Corazón",
     "zh": "爱心",
-    "zh-tw": "愛心",
     "pt": "Coração",
     "it": "Cuore",
     "ru": "Сердце",
@@ -8136,11 +8136,11 @@
     "el": "Καρδιά"
   },
   "iconLocation": {
+    "zh-tw": "位置",
     "en": "Location",
     "de": "Ort",
     "es": "Ubicación",
     "zh": "位置",
-    "zh-tw": "位置",
     "pt": "Local",
     "it": "Posizione",
     "ru": "Местоположение",
@@ -8160,11 +8160,11 @@
     "el": "Τοποθεσία"
   },
   "iconThermometer": {
+    "zh-tw": "溫度計",
     "en": "Thermometer",
     "de": "Thermometer",
     "es": "Termómetro",
     "zh": "温度计",
-    "zh-tw": "溫度計",
     "pt": "Termômetro",
     "it": "Termometro",
     "ru": "Термометр",
@@ -8184,11 +8184,11 @@
     "el": "Θερμόμετρο"
   },
   "iconSparkles": {
+    "zh-tw": "閃光",
     "en": "Sparkles",
     "de": "Funkeln",
     "es": "Destellos",
     "zh": "闪光",
-    "zh-tw": "閃光",
     "pt": "Brilhos",
     "it": "Scintille",
     "ru": "Блёстки",
@@ -8208,11 +8208,11 @@
     "el": "Λάμψεις"
   },
   "iconAlert": {
+    "zh-tw": "提醒",
     "en": "Alert",
     "de": "Hinweis",
     "es": "Alerta",
     "zh": "提醒",
-    "zh-tw": "提醒",
     "pt": "Alerta",
     "it": "Avviso",
     "ru": "Предупреждение",
@@ -8232,11 +8232,11 @@
     "el": "Προειδοποίηση"
   },
   "iconEye": {
+    "zh-tw": "眼睛",
     "en": "Eye",
     "de": "Auge",
     "es": "Ojo",
     "zh": "眼睛",
-    "zh-tw": "眼睛",
     "pt": "Olho",
     "it": "Occhio",
     "ru": "Глаз",
@@ -8256,11 +8256,11 @@
     "el": "Μάτι"
   },
   "protocol": {
+    "zh-tw": "通訊協定",
     "en": "Protocol",
     "de": "Protokoll",
     "es": "Protocolo",
     "zh": "协议",
-    "zh-tw": "通訊協定",
     "pt": "Protocolo",
     "it": "Protocollo",
     "ru": "Протокол",
@@ -8280,11 +8280,11 @@
     "el": "Πρωτόκολλο"
   },
   "requestMethod": {
+    "zh-tw": "請求方法",
     "en": "Request method",
     "de": "Anfragemethode",
     "es": "Método de solicitud",
     "zh": "请求方法",
-    "zh-tw": "請求方法",
     "pt": "Método da solicitação",
     "it": "Metodo di richiesta",
     "ru": "Метод запроса",
@@ -8304,11 +8304,11 @@
     "el": "Μέθοδος αιτήματος"
   },
   "sendNow": {
+    "zh-tw": "立即傳送",
     "en": "Send now",
     "de": "Jetzt senden",
     "es": "Enviar ahora",
     "zh": "立即发送",
-    "zh-tw": "立即傳送",
     "pt": "Enviar agora",
     "it": "Invia ora",
     "ru": "Отправить сейчас",
@@ -8328,11 +8328,11 @@
     "el": "Αποστολή τώρα"
   },
   "removeTile": {
+    "zh-tw": "移除捷徑",
     "en": "Remove shortcut",
     "de": "Kurzbefehl entfernen",
     "es": "Eliminar acceso directo",
     "zh": "移除快捷方式",
-    "zh-tw": "移除捷徑",
     "pt": "Remover atalho",
     "it": "Rimuovi scorciatoia",
     "ru": "Удалить ярлык",
@@ -8352,11 +8352,11 @@
     "el": "Αφαίρεση συντόμευσης"
   },
   "tileAdded": {
+    "zh-tw": "已將 {tile} 新增到主畫面。",
     "en": "{tile} added to Home.",
     "de": "{tile} zu Start hinzugefügt.",
     "es": "{tile} añadido a Inicio.",
     "zh": "已将 {tile} 添加到主页。",
-    "zh-tw": "已將 {tile} 新增到主畫面。",
     "pt": "{tile} adicionado ao Início.",
     "it": "{tile} aggiunto alla Home.",
     "ru": "{tile}: добавлено на «Главную».",
@@ -8376,11 +8376,11 @@
     "el": "Προστέθηκε στην Αρχική: {tile}."
   },
   "tileRemoved": {
+    "zh-tw": "已移除 {tile}。",
     "en": "{tile} removed.",
     "de": "{tile} entfernt.",
     "es": "{tile} eliminado.",
     "zh": "已移除 {tile}。",
-    "zh-tw": "已移除 {tile}。",
     "pt": "{tile} removido.",
     "it": "{tile} rimosso.",
     "ru": "{tile}: удалено.",
@@ -8400,11 +8400,11 @@
     "el": "Αφαιρέθηκε: {tile}."
   },
   "tileSending": {
+    "zh-tw": "正在傳送 {tile}…",
     "en": "Sending {tile}…",
     "de": "{tile} wird gesendet…",
     "es": "Enviando {tile}…",
     "zh": "正在发送 {tile}…",
-    "zh-tw": "正在傳送 {tile}…",
     "pt": "Enviando {tile}…",
     "it": "Invio di {tile}…",
     "ru": "Отправка: {tile}…",
@@ -8424,11 +8424,11 @@
     "el": "Αποστολή: {tile}…"
   },
   "tileSent": {
+    "zh-tw": "{tile} 已傳送。",
     "en": "{tile} sent.",
     "de": "{tile} gesendet.",
     "es": "{tile} enviado.",
     "zh": "{tile} 已发送。",
-    "zh-tw": "{tile} 已傳送。",
     "pt": "{tile} enviado.",
     "it": "{tile} inviato.",
     "ru": "{tile}: отправлено.",
@@ -8448,11 +8448,11 @@
     "el": "Στάλθηκε: {tile}."
   },
   "tileFailed": {
+    "zh-tw": "無法傳送 {tile}。",
     "en": "{tile} couldn’t be sent.",
     "de": "{tile} konnte nicht gesendet werden.",
     "es": "No se pudo enviar {tile}.",
     "zh": "无法发送 {tile}。",
-    "zh-tw": "無法傳送 {tile}。",
     "pt": "Não foi possível enviar {tile}.",
     "it": "Impossibile inviare {tile}.",
     "ru": "Не удалось отправить: {tile}.",
@@ -8472,11 +8472,11 @@
     "el": "Δεν στάλθηκε: {tile}."
   },
   "tileUrlInvalid": {
+    "zh-tw": "請輸入包含主機名稱的有效 http:// 或 https:// 網址。",
     "en": "Enter a valid http:// or https:// address with a host name.",
     "de": "Gib eine gültige http://- oder https://-Adresse mit Hostnamen ein.",
     "es": "Introduce una dirección http:// o https:// válida con un nombre de host.",
     "zh": "请输入包含主机名的有效 http:// 或 https:// 地址。",
-    "zh-tw": "請輸入包含主機名稱的有效 http:// 或 https:// 網址。",
     "pt": "Insira um endereço http:// ou https:// válido com um nome de host.",
     "it": "Inserisci un indirizzo http:// o https:// valido con un nome host.",
     "ru": "Введите корректный адрес http:// или https:// с именем хоста.",
@@ -8496,11 +8496,11 @@
     "el": "Γράψε μια έγκυρη διεύθυνση http:// ή https:// με όνομα διακομιστή."
   },
   "tileIncomplete": {
+    "zh-tw": "請先填寫名稱和網址。",
     "en": "Add a name and a URL first.",
     "de": "Gib zuerst einen Namen und eine URL ein.",
     "es": "Primero añade un nombre y una URL.",
     "zh": "请先填写名称和网址。",
-    "zh-tw": "請先填寫名稱和網址。",
     "pt": "Primeiro adicione um nome e uma URL.",
     "it": "Prima aggiungi un nome e un URL.",
     "ru": "Сначала введите название и URL.",
@@ -8520,11 +8520,11 @@
     "el": "Βάλε πρώτα όνομα και URL."
   },
   "tileLimit": {
+    "zh-tw": "無法再新增更多捷徑。",
     "en": "No more shortcuts can be added.",
     "de": "Es können keine weiteren Kurzbefehle hinzugefügt werden.",
     "es": "No se pueden añadir más accesos directos.",
     "zh": "无法再添加更多快捷方式。",
-    "zh-tw": "無法再新增更多捷徑。",
     "pt": "Não é possível adicionar mais atalhos.",
     "it": "Non è possibile aggiungere altre scorciatoie.",
     "ru": "Больше ярлыков добавить нельзя.",
@@ -8544,11 +8544,11 @@
     "el": "Δεν μπορείς να προσθέσεις άλλες συντομεύσεις."
   },
   "editTilesElsewhere": {
+    "zh-tw": "在手機或電腦上編輯",
     "en": "Edit on phone or computer",
     "de": "Am Handy oder Computer bearbeiten",
-    "es": "Editar en el móvil o el ordenador",
     "zh": "在手机或电脑上编辑",
-    "zh-tw": "在手機或電腦上編輯",
+    "es": "Editar en el móvil o el ordenador",
     "pt": "Editar no celular ou computador",
     "it": "Modifica da telefono o computer",
     "ru": "Изменить на телефоне или компьютере",
@@ -8568,11 +8568,11 @@
     "el": "Επεξεργασία από κινητό ή υπολογιστή"
   },
   "editTilesElsewhereHint": {
+    "zh-tw": "在那裡輸入名稱和網址，無需使用遙控器",
     "en": "Type names and addresses there instead of with the remote",
     "de": "Namen und Adressen dort tippen statt mit der Fernbedienung",
-    "es": "Escribe nombres y direcciones allí en lugar de con el mando",
     "zh": "在那里输入名称和地址，无需使用遥控器",
-    "zh-tw": "在那裡輸入名稱和網址，無需使用遙控器",
+    "es": "Escribe nombres y direcciones allí en lugar de con el mando",
     "pt": "Digite nomes e endereços lá em vez de usar o controle remoto",
     "it": "Scrivi nomi e indirizzi lì invece che con il telecomando",
     "ru": "Вводи названия и адреса там, а не пультом",
@@ -8592,11 +8592,11 @@
     "el": "Γράψε εκεί τα ονόματα και τις διευθύνσεις αντί να χρησιμοποιείς το τηλεχειριστήριο"
   },
   "tileEditorKeepOpen": {
+    "zh-tw": "編輯時請保持此視窗開啟。請使用連線到同一網路的裝置。",
     "en": "Keep this window open while you edit. Use a device on the same network.",
     "de": "Lass dieses Fenster beim Bearbeiten geöffnet. Nutze ein Gerät im selben Netzwerk.",
-    "es": "Mantén esta ventana abierta mientras editas. Usa un dispositivo en la misma red.",
     "zh": "编辑时请保持此窗口打开。请使用连接到同一网络的设备。",
-    "zh-tw": "編輯時請保持此視窗開啟。請使用連線到同一網路的裝置。",
+    "es": "Mantén esta ventana abierta mientras editas. Usa un dispositivo en la misma red.",
     "pt": "Mantenha esta janela aberta enquanto edita. Use um dispositivo na mesma rede.",
     "it": "Tieni aperta questa finestra durante la modifica. Usa un dispositivo sulla stessa rete.",
     "ru": "Не закрывай это окно, пока редактируешь. Используй устройство в той же сети.",
@@ -8616,11 +8616,11 @@
     "el": "Κράτησε αυτό το παράθυρο ανοιχτό όσο κάνεις αλλαγές. Χρησιμοποίησε συσκευή στο ίδιο δίκτυο."
   },
   "tileEditorPrivate": {
+    "zh-tw": "區域網路編輯 · 連結將在 10 分鐘後失效",
     "en": "Local editing · This link expires in 10 minutes",
     "de": "Lokale Bearbeitung · Dieser Link läuft in 10 Minuten ab",
-    "es": "Edición local · Este enlace caduca en 10 minutos",
     "zh": "本地编辑 · 链接将在 10 分钟后失效",
-    "zh-tw": "區域網路編輯 · 連結將在 10 分鐘後失效",
+    "es": "Edición local · Este enlace caduca en 10 minutos",
     "pt": "Edição local · Este link expira em 10 minutos",
     "it": "Modifica locale · Il link scade tra 10 minuti",
     "ru": "Локальное редактирование · Ссылка действует 10 минут",
@@ -8640,11 +8640,11 @@
     "el": "Τοπική επεξεργασία · Ο σύνδεσμος λήγει σε 10 λεπτά"
   },
   "tileEditorError": {
+    "zh-tw": "無法啟動區域網路編輯。請檢查網路連線，然後關閉並重新開啟此對話框。",
     "en": "Couldn’t start local editing. Check your network connection, then close and reopen this dialog.",
     "de": "Lokale Bearbeitung konnte nicht gestartet werden. Prüfe die Netzwerkverbindung und öffne diesen Dialog erneut.",
-    "es": "No se pudo iniciar la edición local. Comprueba la red y vuelve a abrir este diálogo.",
     "zh": "无法启动本地编辑。请检查网络连接，然后关闭并重新打开此对话框。",
-    "zh-tw": "無法啟動區域網路編輯。請檢查網路連線，然後關閉並重新開啟此對話框。",
+    "es": "No se pudo iniciar la edición local. Comprueba la red y vuelve a abrir este diálogo.",
     "pt": "Não foi possível iniciar a edição local. Verifique a rede e reabra esta janela.",
     "it": "Impossibile avviare la modifica locale. Controlla la rete e riapri questa finestra.",
     "ru": "Не удалось начать редактирование. Проверь подключение к сети и открой это окно снова.",
@@ -8664,11 +8664,11 @@
     "el": "Η τοπική επεξεργασία δεν ξεκίνησε. Έλεγξε τη σύνδεση δικτύου και άνοιξε ξανά αυτό το παράθυρο."
   },
   "tileEditorStarting": {
+    "zh-tw": "正在準備編輯連結…",
     "en": "Preparing your editing link…",
     "de": "Bearbeitungslink wird vorbereitet…",
-    "es": "Preparando el enlace de edición…",
     "zh": "正在准备编辑链接…",
-    "zh-tw": "正在準備編輯連結…",
+    "es": "Preparando el enlace de edición…",
     "pt": "Preparando o link de edição…",
     "it": "Preparazione del link di modifica…",
     "ru": "Подготовка ссылки для редактирования…",
@@ -8688,11 +8688,11 @@
     "el": "Προετοιμασία συνδέσμου επεξεργασίας…"
   },
   "tileEditorEnded": {
+    "zh-tw": "編輯工作階段已結束",
     "en": "Editing session ended",
     "de": "Bearbeitungssitzung beendet",
-    "es": "La sesión de edición ha terminado",
     "zh": "编辑会话已结束",
-    "zh-tw": "編輯工作階段已結束",
+    "es": "La sesión de edición ha terminado",
     "pt": "Sessão de edição encerrada",
     "it": "Sessione di modifica terminata",
     "ru": "Сеанс редактирования завершён",
@@ -8712,11 +8712,11 @@
     "el": "Η σύνδεση επεξεργασίας έληξε"
   },
   "webHomeScreen": {
+    "zh-tw": "將 Luma 加入主畫面",
     "en": "Add Luma to your Home Screen",
     "de": "Luma zum Home-Bildschirm hinzufügen",
-    "es": "Añade Luma a la pantalla de inicio",
     "zh": "将 Luma 添加到主屏幕",
-    "zh-tw": "將 Luma 加入主畫面",
+    "es": "Añade Luma a la pantalla de inicio",
     "pt": "Adicione o Luma à tela inicial",
     "it": "Aggiungi Luma alla schermata Home",
     "ru": "Добавьте Luma на главный экран",
@@ -8736,11 +8736,11 @@
     "el": "Προσθήκη του Luma στην αρχική οθόνη"
   },
   "webHomeScreenIos": {
+    "zh-tw": "在 Safari 中點一下「分享」，選擇「加入主畫面」，再點一下「新增」。",
     "en": "In Safari, tap Share, choose Add to Home Screen, then tap Add.",
     "de": "Tippe in Safari auf „Teilen“, dann auf „Zum Home-Bildschirm“ und „Hinzufügen“.",
-    "es": "En Safari, toca Compartir, elige Añadir a pantalla de inicio y toca Añadir.",
     "zh": "在 Safari 中轻点“分享”，选择“添加到主屏幕”，然后轻点“添加”。",
-    "zh-tw": "在 Safari 中點一下「分享」，選擇「加入主畫面」，再點一下「新增」。",
+    "es": "En Safari, toca Compartir, elige Añadir a pantalla de inicio y toca Añadir.",
     "pt": "No Safari, toque em Compartilhar, escolha Adicionar à Tela de Início e toque em Adicionar.",
     "it": "In Safari tocca Condividi, scegli Aggiungi a Home e tocca Aggiungi.",
     "ru": "В Safari нажмите «Поделиться», выберите «На экран Домой» и нажмите «Добавить».",
@@ -8760,11 +8760,11 @@
     "el": "Στο Safari πάτησε «Κοινή χρήση», «Προσθήκη στην οθόνη Αφετηρίας» και μετά «Προσθήκη»."
   },
   "webHomeScreenAndroid": {
+    "zh-tw": "在 Chrome 中開啟右上角的選單，選擇「加到主畫面」，然後確認。",
     "en": "In Chrome, open the menu at the top right, choose Add to Home screen and confirm.",
     "de": "Öffne in Chrome oben rechts das Menü, wähle „Zum Startbildschirm hinzufügen“ und bestätige.",
-    "es": "En Chrome, abre el menú superior derecho, elige Añadir a pantalla de inicio y confirma.",
     "zh": "在 Chrome 中打开右上角的菜单，选择“添加到主屏幕”，然后确认。",
-    "zh-tw": "在 Chrome 中開啟右上角的選單，選擇「加到主畫面」，然後確認。",
+    "es": "En Chrome, abre el menú superior derecho, elige Añadir a pantalla de inicio y confirma.",
     "pt": "No Chrome, abra o menu no canto superior direito, escolha Adicionar à tela inicial e confirme.",
     "it": "In Chrome apri il menu in alto a destra, scegli Aggiungi a schermata Home e conferma.",
     "ru": "В Chrome откройте меню справа вверху, выберите «Добавить на главный экран» и подтвердите.",
@@ -8784,11 +8784,11 @@
     "el": "Στο Chrome άνοιξε το μενού πάνω δεξιά, διάλεξε «Προσθήκη στην αρχική οθόνη» και επιβεβαίωσε."
   },
   "webAccess": {
+    "zh-tw": "裝置配對",
     "en": "Device Pairing",
     "de": "Gerätekopplung",
-    "es": "Vinculación de dispositivos",
     "zh": "设备配对",
-    "zh-tw": "裝置配對",
+    "es": "Vinculación de dispositivos",
     "pt": "Emparelhamento de dispositivos",
     "it": "Associazione dispositivi",
     "ru": "Сопряжение устройств",
@@ -8808,11 +8808,11 @@
     "el": "Σύζευξη συσκευών"
   },
   "webAccessToggle": {
+    "zh-tw": "遠端存取",
     "en": "Remote Access",
     "de": "Fernzugriff",
-    "es": "Acceso remoto",
     "zh": "远程访问",
-    "zh-tw": "遠端存取",
+    "es": "Acceso remoto",
     "pt": "Acesso remoto",
     "it": "Accesso remoto",
     "ru": "Удалённый доступ",
@@ -8832,11 +8832,11 @@
     "el": "Πρόσβαση web"
   },
   "webAccessToggleHint": {
+    "zh-tw": "僅限信任的網路。HTTP 連線未加密。",
     "en": "Use only on a trusted network. HTTP connections are not encrypted.",
     "de": "Nur in vertrauenswürdigen Netzwerken verwenden. HTTP-Verbindungen sind unverschlüsselt.",
-    "es": "Usa solo una red de confianza. Las conexiones HTTP no están cifradas.",
     "zh": "仅限可信网络。HTTP 连接未加密。",
-    "zh-tw": "僅限信任的網路。HTTP 連線未加密。",
+    "es": "Usa solo una red de confianza. Las conexiones HTTP no están cifradas.",
     "pt": "Use apenas em redes confiáveis. As conexões HTTP não são criptografadas.",
     "it": "Usa solo reti affidabili. Le connessioni HTTP non sono crittografate.",
     "ru": "Используйте только в доверенной сети. HTTP-соединения не зашифрованы.",
@@ -8856,11 +8856,11 @@
     "el": "Μόνο σε δίκτυο που εμπιστεύεσαι. Οι συνδέσεις HTTP δεν είναι κρυπτογραφημένες."
   },
   "webAccessPair": {
+    "zh-tw": "配對裝置",
     "en": "Pair a device",
     "de": "Gerät koppeln",
-    "es": "Vincular un dispositivo",
     "zh": "配对设备",
-    "zh-tw": "配對裝置",
+    "es": "Vincular un dispositivo",
     "pt": "Emparelhar um dispositivo",
     "it": "Associa un dispositivo",
     "ru": "Сопрячь устройство",
@@ -8880,11 +8880,11 @@
     "el": "Σύζευξη νέας συσκευής"
   },
   "webAccessPairTitle": {
+    "zh-tw": "配對手機或電腦",
     "en": "Pair a phone or computer",
     "de": "Handy oder Computer koppeln",
-    "es": "Vincular un móvil u ordenador",
     "zh": "配对手机或电脑",
-    "zh-tw": "配對手機或電腦",
+    "es": "Vincular un móvil u ordenador",
     "pt": "Emparelhar telemóvel ou computador",
     "it": "Associa telefono o computer",
     "ru": "Сопряжение телефона или компьютера",
@@ -8904,11 +8904,11 @@
     "el": "Σύζευξη κινητού ή υπολογιστή"
   },
   "webAccessPin": {
+    "zh-tw": "PIN {pin}",
     "en": "PIN {pin}",
     "de": "PIN {pin}",
-    "es": "PIN {pin}",
     "zh": "PIN {pin}",
-    "zh-tw": "PIN {pin}",
+    "es": "PIN {pin}",
     "pt": "PIN {pin}",
     "it": "PIN {pin}",
     "ru": "PIN {pin}",
@@ -8928,11 +8928,11 @@
     "el": "PIN {pin}"
   },
   "webAccessPrivate": {
+    "zh-tw": "只需配對一次，之後隨時開啟 · 僅限家用網路",
     "en": "Pair once, then open the page any time · Home network only",
     "de": "Einmal koppeln, dann jederzeit öffnen · Nur im Heimnetz",
-    "es": "Vincula una vez y ábrela cuando quieras · Solo en la red de casa",
     "zh": "只需配对一次，之后随时打开 · 仅限家庭网络",
-    "zh-tw": "只需配對一次，之後隨時開啟 · 僅限家用網路",
+    "es": "Vincula una vez y ábrela cuando quieras · Solo en la red de casa",
     "pt": "Emparelhe uma vez e abra quando quiser · Apenas na rede de casa",
     "it": "Associa una volta, poi apri quando vuoi · Solo rete di casa",
     "ru": "Сопрягите один раз и открывайте в любое время · Только в домашней сети",
@@ -8952,11 +8952,11 @@
     "el": "Κάνε σύζευξη μία φορά και άνοιγε τη σελίδα όποτε θέλεις · Μόνο στο οικιακό δίκτυο"
   },
   "webAccessError": {
+    "zh-tw": "無法啟動網頁存取。請檢查網路連線，然後關閉並重新開啟此對話框。",
     "en": "Couldn’t start web access. Check your network connection, then close and reopen this dialog.",
     "de": "Webzugriff konnte nicht gestartet werden. Prüfe die Netzwerkverbindung und öffne diesen Dialog erneut.",
-    "es": "No se pudo iniciar el acceso web. Comprueba la conexión de red y vuelve a abrir este cuadro.",
     "zh": "无法启动网页访问。请检查网络连接，然后关闭并重新打开此对话框。",
-    "zh-tw": "無法啟動網頁存取。請檢查網路連線，然後關閉並重新開啟此對話框。",
+    "es": "No se pudo iniciar el acceso web. Comprueba la conexión de red y vuelve a abrir este cuadro.",
     "pt": "Não foi possível iniciar o acesso web. Verifique a ligação de rede e volte a abrir esta janela.",
     "it": "Impossibile avviare l’accesso web. Controlla la connessione di rete, poi chiudi e riapri questa finestra.",
     "ru": "Не удалось запустить веб-доступ. Проверьте подключение к сети и снова откройте это окно.",
@@ -8976,11 +8976,11 @@
     "el": "Η πρόσβαση web δεν ξεκίνησε. Έλεγξε τη σύνδεση δικτύου και άνοιξε ξανά αυτό το παράθυρο."
   },
   "webAccessStarting": {
+    "zh-tw": "正在準備配對…",
     "en": "Preparing pairing…",
     "de": "Kopplung wird vorbereitet…",
-    "es": "Preparando la vinculación…",
     "zh": "正在准备配对…",
-    "zh-tw": "正在準備配對…",
+    "es": "Preparando la vinculación…",
     "pt": "A preparar o emparelhamento…",
     "it": "Preparazione dell’associazione…",
     "ru": "Подготовка сопряжения…",
@@ -9000,11 +9000,11 @@
     "el": "Προετοιμασία σύζευξης…"
   },
   "webAccessPaired": {
+    "zh-tw": "已配對 {device}",
     "en": "{device} paired",
     "de": "{device} gekoppelt",
-    "es": "{device} vinculado",
     "zh": "已配对 {device}",
-    "zh-tw": "已配對 {device}",
+    "es": "{device} vinculado",
     "pt": "{device} emparelhado",
     "it": "{device} associato",
     "ru": "{device}: сопряжено",
@@ -9024,11 +9024,11 @@
     "el": "Έγινε σύζευξη: {device}"
   },
   "webAccessRemoved": {
+    "zh-tw": "已移除 {device}",
     "en": "{device} removed",
     "de": "{device} entfernt",
-    "es": "{device} eliminado",
     "zh": "已移除 {device}",
-    "zh-tw": "已移除 {device}",
+    "es": "{device} eliminado",
     "pt": "{device} removido",
     "it": "{device} rimosso",
     "ru": "{device}: удалено",
@@ -9048,11 +9048,11 @@
     "el": "Αφαιρέθηκε: {device}"
   },
   "webMovePreview": {
+    "zh-tw": "移動預覽",
     "en": "Move preview",
     "de": "Vorschau verschieben",
-    "es": "Mover vista previa",
     "zh": "移动预览",
-    "zh-tw": "移動預覽",
+    "es": "Mover vista previa",
     "pt": "Mover prévia",
     "it": "Sposta anteprima",
     "ru": "Переместить просмотр",
@@ -9072,11 +9072,11 @@
     "el": "Μετακίνηση προεπισκόπησης"
   },
   "webResizePreview": {
+    "zh-tw": "調整預覽大小",
     "en": "Resize preview",
     "de": "Vorschaugröße ändern",
-    "es": "Cambiar tamaño de vista previa",
     "zh": "调整预览大小",
-    "zh-tw": "調整預覽大小",
+    "es": "Cambiar tamaño de vista previa",
     "pt": "Redimensionar prévia",
     "it": "Ridimensiona anteprima",
     "ru": "Изменить размер просмотра",
@@ -9096,11 +9096,11 @@
     "el": "Αλλαγή μεγέθους προεπισκόπησης"
   },
   "webClosePreview": {
+    "zh-tw": "關閉預覽",
     "en": "Close preview",
     "de": "Vorschau schließen",
-    "es": "Cerrar vista previa",
     "zh": "关闭预览",
-    "zh-tw": "關閉預覽",
+    "es": "Cerrar vista previa",
     "pt": "Fechar prévia",
     "it": "Chiudi anteprima",
     "ru": "Закрыть просмотр",
@@ -9120,11 +9120,11 @@
     "el": "Κλείσιμο προεπισκόπησης"
   },
   "webLivePreview": {
+    "zh-tw": "即時預覽",
     "en": "Live preview",
     "de": "Live-Vorschau",
-    "es": "Vista previa en directo",
     "zh": "实时预览",
-    "zh-tw": "即時預覽",
+    "es": "Vista previa en directo",
     "pt": "Prévia ao vivo",
     "it": "Anteprima in diretta",
     "ru": "Просмотр экрана",
@@ -9144,11 +9144,11 @@
     "el": "Ζωντανή προεπισκόπηση"
   },
   "webRemoteKeyboard": {
+    "zh-tw": "鍵盤",
     "en": "Keyboard",
     "de": "Tastatur",
-    "es": "Teclado",
     "zh": "键盘",
-    "zh-tw": "鍵盤",
+    "es": "Teclado",
     "pt": "Teclado",
     "it": "Tastiera",
     "ru": "Клавиатура",
@@ -9168,11 +9168,11 @@
     "el": "Πληκτρολόγιο"
   },
   "webRemotePower": {
+    "zh-tw": "電源",
     "en": "Power",
     "de": "Ein/Aus",
-    "es": "Encendido",
     "zh": "电源",
-    "zh-tw": "電源",
+    "es": "Encendido",
     "pt": "Energia",
     "it": "Alimentazione",
     "ru": "Питание",
@@ -9192,11 +9192,11 @@
     "el": "Λειτουργία"
   },
   "webRemoteUp": {
+    "zh-tw": "上",
     "en": "Up",
     "de": "Nach oben",
-    "es": "Arriba",
     "zh": "上",
-    "zh-tw": "上",
+    "es": "Arriba",
     "pt": "Para cima",
     "it": "Su",
     "ru": "Вверх",
@@ -9216,11 +9216,11 @@
     "el": "Πάνω"
   },
   "webRemoteDown": {
+    "zh-tw": "下",
     "en": "Down",
     "de": "Nach unten",
-    "es": "Abajo",
     "zh": "下",
-    "zh-tw": "下",
+    "es": "Abajo",
     "pt": "Para baixo",
     "it": "Giù",
     "ru": "Вниз",
@@ -9240,11 +9240,11 @@
     "el": "Κάτω"
   },
   "webRemoteLeft": {
+    "zh-tw": "左",
     "en": "Left",
     "de": "Nach links",
-    "es": "Izquierda",
     "zh": "左",
-    "zh-tw": "左",
+    "es": "Izquierda",
     "pt": "Esquerda",
     "it": "Sinistra",
     "ru": "Влево",
@@ -9264,11 +9264,11 @@
     "el": "Αριστερά"
   },
   "webRemoteRight": {
+    "zh-tw": "右",
     "en": "Right",
     "de": "Nach rechts",
-    "es": "Derecha",
     "zh": "右",
-    "zh-tw": "右",
+    "es": "Derecha",
     "pt": "Direita",
     "it": "Destra",
     "ru": "Вправо",
@@ -9288,11 +9288,11 @@
     "el": "Δεξιά"
   },
   "webRemoteVolumeUp": {
+    "zh-tw": "提高音量",
     "en": "Volume up",
     "de": "Lauter",
-    "es": "Subir volumen",
     "zh": "提高音量",
-    "zh-tw": "提高音量",
+    "es": "Subir volumen",
     "pt": "Aumentar volume",
     "it": "Alza il volume",
     "ru": "Громче",
@@ -9312,11 +9312,11 @@
     "el": "Αύξηση έντασης"
   },
   "webRemoteVolumeDown": {
+    "zh-tw": "降低音量",
     "en": "Volume down",
     "de": "Leiser",
-    "es": "Bajar volumen",
     "zh": "降低音量",
-    "zh-tw": "降低音量",
+    "es": "Bajar volumen",
     "pt": "Diminuir volume",
     "it": "Abbassa il volume",
     "ru": "Тише",
@@ -9336,11 +9336,11 @@
     "el": "Μείωση έντασης"
   },
   "webRemotePlay": {
+    "zh-tw": "播放",
     "en": "Play",
     "de": "Wiedergabe",
-    "es": "Reproducir",
     "zh": "播放",
-    "zh-tw": "播放",
+    "es": "Reproducir",
     "pt": "Reproduzir",
     "it": "Riproduci",
     "ru": "Воспроизвести",
@@ -9360,11 +9360,11 @@
     "el": "Αναπαραγωγή"
   },
   "webRemotePause": {
+    "zh-tw": "暫停",
     "en": "Pause",
     "de": "Pause",
-    "es": "Pausar",
     "zh": "暂停",
-    "zh-tw": "暫停",
+    "es": "Pausar",
     "pt": "Pausar",
     "it": "Pausa",
     "ru": "Пауза",
@@ -9384,11 +9384,11 @@
     "el": "Παύση"
   },
   "webPreview": {
+    "zh-tw": "電視即時畫面",
     "en": "Live on your TV",
     "de": "Live auf deinem TV",
-    "es": "En directo en tu TV",
     "zh": "电视实时画面",
-    "zh-tw": "電視即時畫面",
+    "es": "En directo en tu TV",
     "pt": "Em direto na sua TV",
     "it": "Dal vivo sulla TV",
     "ru": "Сейчас на телевизоре",
@@ -9408,11 +9408,11 @@
     "el": "Ζωντανά στην τηλεόραση"
   },
   "webPreviewUnavailable": {
+    "zh-tw": "暫時無法預覽",
     "en": "Preview unavailable right now",
     "de": "Vorschau gerade nicht verfügbar",
-    "es": "Vista previa no disponible ahora",
     "zh": "暂时无法预览",
-    "zh-tw": "暫時無法預覽",
+    "es": "Vista previa no disponible ahora",
     "pt": "Pré-visualização indisponível de momento",
     "it": "Anteprima non disponibile al momento",
     "ru": "Предпросмотр сейчас недоступен",
@@ -9432,11 +9432,11 @@
     "el": "Η προεπισκόπηση δεν είναι διαθέσιμη"
   },
   "webPreviewBackground": {
+    "zh-tw": "Luma 在背景 · 顯示主畫面",
     "en": "Luma is in the background · showing Home",
     "de": "Luma ist im Hintergrund · Startseite",
-    "es": "Luma está en segundo plano · Inicio",
     "zh": "Luma 在后台 · 显示主页",
-    "zh-tw": "Luma 在背景 · 顯示主畫面",
+    "es": "Luma está en segundo plano · Inicio",
     "pt": "O Luma está em segundo plano · Início",
     "it": "Luma è in background · Home",
     "ru": "Luma в фоне · главный экран",
@@ -9456,11 +9456,11 @@
     "el": "Το Luma είναι στο παρασκήνιο · Προβάλλεται η Αρχική"
   },
   "webSaving": {
+    "zh-tw": "正在儲存…",
     "en": "Saving…",
     "de": "Wird gespeichert…",
-    "es": "Guardando…",
     "zh": "正在保存…",
-    "zh-tw": "正在儲存…",
+    "es": "Guardando…",
     "pt": "A guardar…",
     "it": "Salvataggio…",
     "ru": "Сохранение…",
@@ -9480,11 +9480,11 @@
     "el": "Αποθήκευση…"
   },
   "webSaved": {
+    "zh-tw": "已儲存到電視",
     "en": "Saved on your TV",
     "de": "Auf dem TV gespeichert",
-    "es": "Guardado en tu TV",
     "zh": "已保存到电视",
-    "zh-tw": "已儲存到電視",
+    "es": "Guardado en tu TV",
     "pt": "Guardado na sua TV",
     "it": "Salvato sulla TV",
     "ru": "Сохранено на телевизоре",
@@ -9504,11 +9504,11 @@
     "el": "Αποθηκεύτηκε στην τηλεόραση"
   },
   "webOffline": {
+    "zh-tw": "無法連線電視。電視是否已開機並開啟網頁存取？",
     "en": "Your TV is not reachable. Is it on, with web access turned on?",
     "de": "Der TV ist nicht erreichbar. Ist er an und der Webzugriff eingeschaltet?",
-    "es": "No se puede conectar con el TV. ¿Está encendido y con el acceso web activado?",
     "zh": "无法连接电视。电视是否已开机并开启网页访问？",
-    "zh-tw": "無法連線電視。電視是否已開機並開啟網頁存取？",
+    "es": "No se puede conectar con el TV. ¿Está encendido y con el acceso web activado?",
     "pt": "A TV não está acessível. Está ligada e com o acesso web ativo?",
     "it": "La TV non è raggiungibile. È accesa con l’accesso web attivo?",
     "ru": "Телевизор недоступен. Он включён и веб-доступ активен?",
@@ -9528,11 +9528,11 @@
     "el": "Η τηλεόραση δεν απαντά. Είναι ανοιχτή, με ενεργή την πρόσβαση web;"
   },
   "webTimeout": {
+    "zh-tw": "電視未及時回應。",
     "en": "Your TV did not respond in time.",
     "de": "Der TV hat nicht rechtzeitig geantwortet.",
-    "es": "El TV no respondió a tiempo.",
     "zh": "电视未及时响应。",
-    "zh-tw": "電視未及時回應。",
+    "es": "El TV no respondió a tiempo.",
     "pt": "A TV não respondeu a tempo.",
     "it": "La TV non ha risposto in tempo.",
     "ru": "Телевизор не ответил вовремя.",
@@ -9552,11 +9552,11 @@
     "el": "Η τηλεόραση άργησε να απαντήσει."
   },
   "webPairTitle": {
+    "zh-tw": "配對此裝置",
     "en": "Pair this device",
     "de": "Dieses Gerät koppeln",
-    "es": "Vincular este dispositivo",
     "zh": "配对此设备",
-    "zh-tw": "配對此裝置",
+    "es": "Vincular este dispositivo",
     "pt": "Emparelhar este dispositivo",
     "it": "Associa questo dispositivo",
     "ru": "Сопрячь это устройство",
@@ -9576,11 +9576,11 @@
     "el": "Σύζευξη αυτής της συσκευής"
   },
   "webPairIntro": {
+    "zh-tw": "在電視上開啟 設定 › 控制中心 › 裝置配對 › 配對裝置，然後輸入顯示的 PIN。只需操作一次。",
     "en": "On your TV, open Settings › Control Center › Device Pairing › Pair a device, then enter the PIN. If this browser lost its cookie or the TV address changed, pair again.",
     "de": "Öffne am TV Einstellungen › Kontrollzentrum › Gerätekopplung › Gerät koppeln und gib die angezeigte PIN ein. Das ist nur einmal nötig.",
-    "es": "En el TV, abre Ajustes › Centro de control › Vinculación de dispositivos › Vincular un dispositivo e introduce el PIN que aparece. Solo hace falta una vez.",
     "zh": "在电视上打开 设置 › 控制中心 › 设备配对 › 配对设备，然后输入显示的 PIN。只需操作一次。",
-    "zh-tw": "在電視上開啟 設定 › 控制中心 › 裝置配對 › 配對裝置，然後輸入顯示的 PIN。只需操作一次。",
+    "es": "En el TV, abre Ajustes › Centro de control › Vinculación de dispositivos › Vincular un dispositivo e introduce el PIN que aparece. Solo hace falta una vez.",
     "pt": "Na TV, abra Definições › Central de Controle › Emparelhamento de dispositivos › Emparelhar um dispositivo e introduza o PIN apresentado. Só é preciso uma vez.",
     "it": "Sulla TV apri Impostazioni › Centro di controllo › Associazione dispositivi › Associa un dispositivo e inserisci il PIN mostrato. Serve solo una volta.",
     "ru": "На телевизоре откройте Настройки › Пункт управления › Сопряжение устройств › Сопрячь устройство и введите показанный PIN. Это нужно сделать один раз.",
@@ -9600,11 +9600,11 @@
     "el": "Στην τηλεόραση άνοιξε Ρυθμίσεις › Κέντρο ελέγχου › Σύζευξη συσκευών › Σύζευξη νέας συσκευής και γράψε το PIN. Αν ο browser έχασε το cookie ή άλλαξε η διεύθυνση της τηλεόρασης, κάνε ξανά σύζευξη."
   },
   "webPair": {
+    "zh-tw": "配對",
     "en": "Pair",
     "de": "Koppeln",
-    "es": "Vincular",
     "zh": "配对",
-    "zh-tw": "配對",
+    "es": "Vincular",
     "pt": "Emparelhar",
     "it": "Associa",
     "ru": "Сопрячь",
@@ -9624,11 +9624,11 @@
     "el": "Σύζευξη"
   },
   "webPairing": {
+    "zh-tw": "正在配對…",
     "en": "Pairing…",
     "de": "Wird gekoppelt…",
-    "es": "Vinculando…",
     "zh": "正在配对…",
-    "zh-tw": "正在配對…",
+    "es": "Vinculando…",
     "pt": "A emparelhar…",
     "it": "Associazione…",
     "ru": "Сопряжение…",
@@ -9648,11 +9648,11 @@
     "el": "Σύζευξη…"
   },
   "webPairedAs": {
+    "zh-tw": "已配對為 {device}",
     "en": "Paired as {device}",
     "de": "Gekoppelt als {device}",
-    "es": "Vinculado como {device}",
     "zh": "已配对为 {device}",
-    "zh-tw": "已配對為 {device}",
+    "es": "Vinculado como {device}",
     "pt": "Emparelhado como {device}",
     "it": "Associato come {device}",
     "ru": "Сопряжено как {device}",
@@ -9672,11 +9672,11 @@
     "el": "Σύζευξη ως {device}"
   },
   "webUnpair": {
+    "zh-tw": "取消配對此裝置",
     "en": "Unpair this device",
     "de": "Kopplung aufheben",
-    "es": "Desvincular este dispositivo",
     "zh": "取消配对此设备",
-    "zh-tw": "取消配對此裝置",
+    "es": "Desvincular este dispositivo",
     "pt": "Desemparelhar este dispositivo",
     "it": "Dissocia questo dispositivo",
     "ru": "Отменить сопряжение",
@@ -9696,11 +9696,11 @@
     "el": "Κατάργηση σύζευξης συσκευής"
   },
   "webUnpaired": {
+    "zh-tw": "此裝置已取消配對。",
     "en": "This device is no longer paired.",
     "de": "Dieses Gerät ist nicht mehr gekoppelt.",
-    "es": "Este dispositivo ya no está vinculado.",
     "zh": "此设备已取消配对。",
-    "zh-tw": "此裝置已取消配對。",
+    "es": "Este dispositivo ya no está vinculado.",
     "pt": "Este dispositivo já não está emparelhado.",
     "it": "Questo dispositivo non è più associato.",
     "ru": "Сопряжение с этим устройством отменено.",
@@ -9720,11 +9720,11 @@
     "el": "Η συσκευή δεν είναι πια συζευγμένη."
   },
   "webCustomPhoto": {
+    "zh-tw": "你的照片",
     "en": "Your photo",
     "de": "Eigenes Foto",
-    "es": "Tu foto",
     "zh": "你的照片",
-    "zh-tw": "你的照片",
+    "es": "Tu foto",
     "pt": "A sua foto",
     "it": "La tua foto",
     "ru": "Ваше фото",
@@ -9744,11 +9744,11 @@
     "el": "Η φωτό σου"
   },
   "webSave": {
+    "zh-tw": "儲存到電視",
     "en": "Save to TV",
     "de": "Auf dem TV speichern",
-    "es": "Guardar en el TV",
     "zh": "保存到电视",
-    "zh-tw": "儲存到電視",
+    "es": "Guardar en el TV",
     "pt": "Guardar na TV",
     "it": "Salva sulla TV",
     "ru": "Сохранить на телевизоре",
@@ -9768,11 +9768,11 @@
     "el": "Αποθήκευση στην TV"
   },
   "webAddPhoto": {
+    "zh-tw": "新增你的照片",
     "en": "Add your photo",
     "de": "Eigenes Foto hinzufügen",
-    "es": "Añadir tu foto",
     "zh": "添加你的照片",
-    "zh-tw": "新增你的照片",
+    "es": "Añadir tu foto",
     "pt": "Adicionar a sua foto",
     "it": "Aggiungi la tua foto",
     "ru": "Добавить своё фото",
@@ -9792,11 +9792,11 @@
     "el": "Προσθήκη φωτογραφίας"
   },
   "webCropTitle": {
+    "zh-tw": "選擇顯示範圍",
     "en": "Choose the part to show",
     "de": "Ausschnitt wählen",
-    "es": "Elige la parte visible",
     "zh": "选择显示区域",
-    "zh-tw": "選擇顯示範圍",
+    "es": "Elige la parte visible",
     "pt": "Escolha a parte a mostrar",
     "it": "Scegli la parte da mostrare",
     "ru": "Выберите область",
@@ -9816,11 +9816,11 @@
     "el": "Διάλεξε το τμήμα που θα φαίνεται"
   },
   "webCropHint": {
+    "zh-tw": "拖曳以移動 · 滑動以縮放",
     "en": "Drag to move · Slide to zoom",
     "de": "Ziehen zum Verschieben · Regler zum Zoomen",
-    "es": "Arrastra para mover · Desliza para ampliar",
     "zh": "拖动以移动 · 滑动以缩放",
-    "zh-tw": "拖曳以移動 · 滑動以縮放",
+    "es": "Arrastra para mover · Desliza para ampliar",
     "pt": "Arraste para mover · Deslize para ampliar",
     "it": "Trascina per spostare · Scorri per ingrandire",
     "ru": "Перетащите для сдвига · Ползунок для масштаба",
@@ -9840,11 +9840,11 @@
     "el": "Σύρε για μετακίνηση · Ρυθμιστικό για ζουμ"
   },
   "webUploading": {
+    "zh-tw": "正在將照片傳送到電視…",
     "en": "Sending the photo to your TV…",
     "de": "Foto wird an den TV gesendet…",
-    "es": "Enviando la foto al TV…",
     "zh": "正在把照片发送到电视…",
-    "zh-tw": "正在將照片傳送到電視…",
+    "es": "Enviando la foto al TV…",
     "pt": "A enviar a foto para a TV…",
     "it": "Invio della foto alla TV…",
     "ru": "Отправка фото на телевизор…",
@@ -9864,11 +9864,11 @@
     "el": "Αποστολή φωτογραφίας στην τηλεόραση…"
   },
   "webDeletePhoto": {
+    "zh-tw": "刪除照片",
     "en": "Delete photo",
     "de": "Foto löschen",
-    "es": "Eliminar foto",
     "zh": "删除照片",
-    "zh-tw": "刪除照片",
+    "es": "Eliminar foto",
     "pt": "Eliminar foto",
     "it": "Elimina foto",
     "ru": "Удалить фото",
@@ -9888,11 +9888,11 @@
     "el": "Διαγραφή φωτογραφίας"
   },
   "webRemove": {
+    "zh-tw": "移除",
     "en": "Remove",
     "de": "Entfernen",
-    "es": "Quitar",
     "zh": "移除",
-    "zh-tw": "移除",
+    "es": "Quitar",
     "pt": "Remover",
     "it": "Rimuovi",
     "ru": "Удалить",
@@ -9912,11 +9912,11 @@
     "el": "Αφαίρεση"
   },
   "webReload": {
+    "zh-tw": "請重新載入頁面後再試。",
     "en": "Reload the page and try again.",
     "de": "Lade die Seite neu und versuche es erneut.",
-    "es": "Recarga la página e inténtalo de nuevo.",
     "zh": "请重新加载页面后再试。",
-    "zh-tw": "請重新載入頁面後再試。",
+    "es": "Recarga la página e inténtalo de nuevo.",
     "pt": "Recarregue a página e tente novamente.",
     "it": "Ricarica la pagina e riprova.",
     "ru": "Обновите страницу и попробуйте снова.",
@@ -9936,11 +9936,11 @@
     "el": "Φόρτωσε ξανά τη σελίδα και ξαναδοκίμασε."
   },
   "webBusy": {
+    "zh-tw": "電視正忙，請稍後再試。",
     "en": "Your TV is busy. Try again in a moment.",
     "de": "Der TV ist gerade beschäftigt. Versuche es gleich noch einmal.",
-    "es": "El TV está ocupado. Inténtalo de nuevo en un momento.",
     "zh": "电视正忙，请稍后再试。",
-    "zh-tw": "電視正忙，請稍後再試。",
+    "es": "El TV está ocupado. Inténtalo de nuevo en un momento.",
     "pt": "A TV está ocupada. Tente novamente daqui a pouco.",
     "it": "La TV è occupata. Riprova tra poco.",
     "ru": "Телевизор занят. Попробуйте чуть позже.",
@@ -9960,11 +9960,11 @@
     "el": "Η τηλεόραση είναι απασχολημένη. Δοκίμασε ξανά σε λίγο."
   },
   "webDeviceRemoved": {
+    "zh-tw": "此裝置未與電視配對，請重新配對。",
     "en": "This device is not paired with your TV. Pair it again.",
     "de": "Dieses Gerät ist nicht mit dem TV gekoppelt. Koppele es erneut.",
-    "es": "Este dispositivo no está vinculado con tu TV. Vincúlalo de nuevo.",
     "zh": "此设备未与电视配对，请重新配对。",
-    "zh-tw": "此裝置未與電視配對，請重新配對。",
+    "es": "Este dispositivo no está vinculado con tu TV. Vincúlalo de nuevo.",
     "pt": "Este dispositivo não está emparelhado com a TV. Emparelhe-o de novo.",
     "it": "Questo dispositivo non è associato alla TV. Associalo di nuovo.",
     "ru": "Это устройство не сопряжено с телевизором. Выполните сопряжение снова.",
@@ -9984,11 +9984,11 @@
     "el": "Η συσκευή δεν είναι συζευγμένη με την τηλεόραση. Κάνε ξανά σύζευξη."
   },
   "webGalleryFull": {
+    "zh-tw": "圖庫已滿（30 張照片），請先刪除一張。",
     "en": "Your gallery is full (30 photos). Delete one first.",
     "de": "Die Galerie ist voll (30 Fotos). Lösche zuerst ein Foto.",
-    "es": "La galería está llena (30 fotos). Elimina una primero.",
     "zh": "图库已满（30 张照片），请先删除一张。",
-    "zh-tw": "圖庫已滿（30 張照片），請先刪除一張。",
+    "es": "La galería está llena (30 fotos). Elimina una primero.",
     "pt": "A galeria está cheia (30 fotos). Elimine uma primeiro.",
     "it": "La galleria è piena (30 foto). Eliminane prima una.",
     "ru": "Галерея заполнена (30 фото). Сначала удалите одно.",
@@ -10008,11 +10008,11 @@
     "el": "Η συλλογή γέμισε (30 φωτογραφίες). Διάγραψε πρώτα μία."
   },
   "webWrongPin": {
+    "zh-tw": "PIN 錯誤，請核對電視上的 PIN。",
     "en": "Wrong PIN. Check the PIN on your TV.",
     "de": "Falsche PIN. Prüfe die PIN auf dem TV.",
-    "es": "PIN incorrecto. Comprueba el PIN en tu TV.",
     "zh": "PIN 错误，请核对电视上的 PIN。",
-    "zh-tw": "PIN 錯誤，請核對電視上的 PIN。",
+    "es": "PIN incorrecto. Comprueba el PIN en tu TV.",
     "pt": "PIN incorreto. Verifique o PIN na TV.",
     "it": "PIN errato. Controlla il PIN sulla TV.",
     "ru": "Неверный PIN. Проверьте PIN на телевизоре.",
@@ -10032,11 +10032,11 @@
     "el": "Λάθος PIN. Δες το PIN στην τηλεόραση."
   },
   "webPinExpired": {
+    "zh-tw": "此 PIN 已過期，請輸入電視上顯示的新 PIN。",
     "en": "This PIN expired. Enter the new PIN shown on your TV.",
     "de": "Diese PIN ist abgelaufen. Gib die neue PIN vom TV ein.",
-    "es": "Este PIN ha caducado. Introduce el nuevo PIN de tu TV.",
     "zh": "此 PIN 已过期，请输入电视上显示的新 PIN。",
-    "zh-tw": "此 PIN 已過期，請輸入電視上顯示的新 PIN。",
+    "es": "Este PIN ha caducado. Introduce el nuevo PIN de tu TV.",
     "pt": "Este PIN expirou. Introduza o novo PIN da TV.",
     "it": "Questo PIN è scaduto. Inserisci il nuovo PIN mostrato sulla TV.",
     "ru": "Срок действия PIN истёк. Введите новый PIN с телевизора.",
@@ -10056,11 +10056,11 @@
     "el": "Αυτό το PIN έληξε. Γράψε το νέο PIN που δείχνει η τηλεόραση."
   },
   "webPinLocked": {
+    "zh-tw": "PIN 錯誤次數過多。請在電視上關閉配對對話框後重新開啟。",
     "en": "Too many wrong PINs. On your TV, close the pairing dialog and open it again.",
     "de": "Zu viele falsche PINs. Schließe am TV den Kopplungsdialog und öffne ihn erneut.",
-    "es": "Demasiados PIN incorrectos. En el TV, cierra el cuadro de vinculación y vuelve a abrirlo.",
     "zh": "PIN 错误次数过多。请在电视上关闭配对对话框后重新打开。",
-    "zh-tw": "PIN 錯誤次數過多。請在電視上關閉配對對話框後重新開啟。",
+    "es": "Demasiados PIN incorrectos. En el TV, cierra el cuadro de vinculación y vuelve a abrirlo.",
     "pt": "Demasiados PIN incorretos. Na TV, feche a janela de emparelhamento e abra-a de novo.",
     "it": "Troppi PIN errati. Sulla TV chiudi la finestra di associazione e riaprila.",
     "ru": "Слишком много неверных PIN. Закройте окно сопряжения на телевизоре и откройте снова.",
@@ -10080,11 +10080,11 @@
     "el": "Πολλά λάθος PIN. Στην τηλεόραση, κλείσε το παράθυρο σύζευξης και άνοιξέ το ξανά."
   },
   "webTooManyDevices": {
+    "zh-tw": "已配對的裝置過多，請先在電視上移除一個。",
     "en": "Too many devices are paired. Remove one on your TV first.",
     "de": "Zu viele Geräte gekoppelt. Entferne zuerst eines am TV.",
-    "es": "Hay demasiados dispositivos vinculados. Quita uno en el TV primero.",
     "zh": "已配对的设备过多，请先在电视上移除一个。",
-    "zh-tw": "已配對的裝置過多，請先在電視上移除一個。",
+    "es": "Hay demasiados dispositivos vinculados. Quita uno en el TV primero.",
     "pt": "Demasiados dispositivos emparelhados. Remova um na TV primeiro.",
     "it": "Troppi dispositivi associati. Rimuovine uno sulla TV.",
     "ru": "Слишком много сопряжённых устройств. Сначала удалите одно на телевизоре.",
@@ -10104,11 +10104,11 @@
     "el": "Πολλές συζευγμένες συσκευές. Αφαίρεσε πρώτα μία στην τηλεόραση."
   },
   "webAccessLocked": {
+    "zh-tw": "輸入錯誤 PIN 的次數過多。請關閉此對話框並重新開啟以取得新 PIN。",
     "en": "Too many wrong PINs were entered. Close this dialog and open it again for a new PIN.",
     "de": "Es wurden zu viele falsche PINs eingegeben. Schließe diesen Dialog und öffne ihn erneut für eine neue PIN.",
-    "es": "Se han introducido demasiados PIN incorrectos. Cierra este cuadro y ábrelo de nuevo para obtener un PIN nuevo.",
     "zh": "输入错误 PIN 的次数过多。请关闭此对话框并重新打开以获取新 PIN。",
-    "zh-tw": "輸入錯誤 PIN 的次數過多。請關閉此對話框並重新開啟以取得新 PIN。",
+    "es": "Se han introducido demasiados PIN incorrectos. Cierra este cuadro y ábrelo de nuevo para obtener un PIN nuevo.",
     "pt": "Foram introduzidos demasiados PIN incorretos. Feche esta janela e abra-a de novo para um novo PIN.",
     "it": "Sono stati inseriti troppi PIN errati. Chiudi questa finestra e riaprila per un nuovo PIN.",
     "ru": "Введено слишком много неверных PIN. Закройте это окно и откройте снова, чтобы получить новый PIN.",
@@ -10128,11 +10128,11 @@
     "el": "Δόθηκαν πολλά λάθος PIN. Κλείσε αυτό το παράθυρο και άνοιξέ το ξανά για νέο PIN."
   },
   "webRemote": {
+    "zh-tw": "遙控器",
     "en": "Remote",
     "de": "Fernbedienung",
-    "es": "Mando",
     "zh": "遥控器",
-    "zh-tw": "遙控器",
+    "es": "Mando",
     "pt": "Comando",
     "it": "Telecomando",
     "ru": "Пульт",
@@ -10152,11 +10152,11 @@
     "el": "Τηλεχειριστήριο"
   },
   "webTapHint": {
+    "zh-tw": "點按畫面即可在該處選擇",
     "en": "Tap the picture to select there",
     "de": "Tippe aufs Bild, um dort auszuwählen",
-    "es": "Toca la imagen para seleccionar ahí",
     "zh": "点按画面即可在该处选择",
-    "zh-tw": "點按畫面即可在該處選擇",
+    "es": "Toca la imagen para seleccionar ahí",
     "pt": "Toque na imagem para selecionar aí",
     "it": "Tocca l’immagine per selezionare lì",
     "ru": "Нажмите на изображение, чтобы выбрать там",
@@ -10248,11 +10248,11 @@
     "el": "Θα επανέλθουν τα προεπιλεγμένα widget και οι θέσεις τους. Οι ρυθμίσεις των widget θα διατηρηθούν."
   },
   "webWidgetPick": {
+    "zh-tw": "拖曳小工具即可移動，或點按後再選擇位置。",
     "en": "Drag a widget to move it, or tap it and then a spot.",
     "de": "Ziehe ein Widget an eine neue Stelle oder tippe es an und dann auf ein Feld.",
-    "es": "Arrastra un widget para moverlo, o tócalo y luego un lugar.",
     "zh": "拖动小组件即可移动，或点按后再选择位置。",
-    "zh-tw": "拖曳小工具即可移動，或點按後再選擇位置。",
+    "es": "Arrastra un widget para moverlo, o tócalo y luego un lugar.",
     "pt": "Arraste um widget para o mover, ou toque nele e depois num local.",
     "it": "Trascina un widget per spostarlo, oppure toccalo e poi uno spazio.",
     "ru": "Перетащите виджет или нажмите на него, а затем на место.",
@@ -10272,11 +10272,11 @@
     "el": "Σύρε ένα widget για μετακίνηση ή πάτησέ το και μετά πάτησε μια θέση."
   },
   "webWidgetPlace": {
+    "zh-tw": "點按醒目位置即可放到那裡。",
     "en": "Tap a highlighted spot to place it there.",
     "de": "Tippe auf ein hervorgehobenes Feld, um es dorthin zu setzen.",
-    "es": "Toca un lugar resaltado para colocarlo ahí.",
     "zh": "点按高亮位置即可放到那里。",
-    "zh-tw": "點按醒目位置即可放到那裡。",
+    "es": "Toca un lugar resaltado para colocarlo ahí.",
     "pt": "Toque num local destacado para o colocar aí.",
     "it": "Tocca uno spazio evidenziato per posizionarlo lì.",
     "ru": "Нажмите на выделенное место, чтобы поставить его туда.",
@@ -10296,11 +10296,11 @@
     "el": "Πάτησε μια επισημασμένη θέση για να τοποθετηθεί εκεί."
   },
   "webTvRemote": {
+    "zh-tw": "完整控制",
     "en": "Full Control",
     "de": "Volle Kontrolle",
-    "es": "Control total",
     "zh": "完全控制",
-    "zh-tw": "完整控制",
+    "es": "Control total",
     "pt": "Controle total",
     "it": "Controllo completo",
     "ru": "Полное управление",
@@ -10320,11 +10320,11 @@
     "el": "Πλήρης έλεγχος"
   },
   "webTvRemoteHint": {
+    "zh-tw": "在瀏覽器中遙控、調整音量、關機及預覽其他應用程式畫面。需在電視上允許。",
     "en": "Remote, volume, power and screen previews in other apps from the browser. Requires TV permission.",
     "de": "Fernbedienung, Lautstärke, Ausschalten und Bildvorschau anderer Apps im Browser. Erlaubnis am TV nötig.",
-    "es": "Mando, volumen, apagado y vista previa de otras apps desde el navegador. Requiere permiso del TV.",
     "zh": "在浏览器中遥控、调整音量、关机及预览其他应用画面。需在电视上允许。",
-    "zh-tw": "在瀏覽器中遙控、調整音量、關機及預覽其他應用程式畫面。需在電視上允許。",
+    "es": "Mando, volumen, apagado y vista previa de otras apps desde el navegador. Requiere permiso del TV.",
     "pt": "Controle, volume, desligamento e prévia da tela de outros apps no navegador. Requer permissão na TV.",
     "it": "Telecomando, volume, spegnimento e anteprima di altre app dal browser. Richiede il permesso sulla TV.",
     "ru": "Пульт, громкость, выключение и просмотр экрана других приложений в браузере. Нужно разрешение на ТВ.",
@@ -10344,11 +10344,11 @@
     "el": "Τηλεχειρισμός, ένταση, σβήσιμο και προεπισκόπηση από τον browser. Χρειάζεται άδεια στην TV."
   },
   "webTvRemoteConfirm": {
+    "zh-tw": "請在電視上確認",
     "en": "Confirm on the TV",
     "de": "Am TV bestätigen",
-    "es": "Confirma en el TV",
     "zh": "请在电视上确认",
-    "zh-tw": "請在電視上確認",
+    "es": "Confirma en el TV",
     "pt": "Confirme na TV",
     "it": "Conferma sulla TV",
     "ru": "Подтвердите на телевизоре",
@@ -10368,11 +10368,11 @@
     "el": "Έγκρινε στην TV"
   },
   "webTvRemoteDenied": {
+    "zh-tw": "已在電視上拒絕",
     "en": "Declined on the TV",
     "de": "Am TV abgelehnt",
-    "es": "Rechazado en el TV",
     "zh": "已在电视上拒绝",
-    "zh-tw": "已在電視上拒絕",
+    "es": "Rechazado en el TV",
     "pt": "Recusado na TV",
     "it": "Rifiutato sulla TV",
     "ru": "Отклонено на телевизоре",
@@ -10392,11 +10392,11 @@
     "el": "Απόρριψη στην TV"
   },
   "webTvRemoteUnavailable": {
+    "zh-tw": "連線失敗 · 正在重試",
     "en": "Connection failed · retrying",
     "de": "Verbindung fehlgeschlagen · Neuer Versuch",
-    "es": "Conexión fallida · Reintentando",
     "zh": "连接失败 · 正在重试",
-    "zh-tw": "連線失敗 · 正在重試",
+    "es": "Conexión fallida · Reintentando",
     "pt": "Falha na conexão · Tentando novamente",
     "it": "Connessione non riuscita · Nuovo tentativo",
     "ru": "Ошибка подключения · Повторная попытка",
@@ -10416,11 +10416,11 @@
     "el": "Επανασύνδεση…"
   },
   "webTvRemoteReady": {
+    "zh-tw": "可控制整台電視",
     "en": "Controls the whole TV",
     "de": "Steuert den ganzen TV",
-    "es": "Controla todo el TV",
     "zh": "可控制整台电视",
-    "zh-tw": "可控制整台電視",
+    "es": "Controla todo el TV",
     "pt": "Controla toda a TV",
     "it": "Controlla tutta la TV",
     "ru": "Управляет всем телевизором",
@@ -10440,11 +10440,11 @@
     "el": "Ελέγχει όλη την τηλεόραση"
   },
   "webPowerOff": {
+    "zh-tw": "關機",
     "en": "Turn off",
     "de": "Ausschalten",
-    "es": "Apagar",
     "zh": "关机",
-    "zh-tw": "關機",
+    "es": "Apagar",
     "pt": "Desligar",
     "it": "Spegni",
     "ru": "Выключить",
@@ -10464,11 +10464,11 @@
     "el": "Σβήσιμο TV"
   },
   "webMute": {
+    "zh-tw": "靜音",
     "en": "Mute",
     "de": "Stumm",
-    "es": "Silencio",
     "zh": "静音",
-    "zh-tw": "靜音",
+    "es": "Silencio",
     "pt": "Sem som",
     "it": "Muto",
     "ru": "Без звука",
@@ -10488,11 +10488,11 @@
     "el": "Σίγαση"
   },
   "webSendText": {
+    "zh-tw": "傳送到電視",
     "en": "Send to TV",
     "de": "An TV senden",
-    "es": "Enviar al TV",
     "zh": "发送到电视",
-    "zh-tw": "傳送到電視",
+    "es": "Enviar al TV",
     "pt": "Enviar para a TV",
     "it": "Invia alla TV",
     "ru": "Отправить на телевизор",
@@ -10512,11 +10512,11 @@
     "el": "Αποστολή στην TV"
   },
   "webTextPlaceholder": {
+    "zh-tw": "為電視上的輸入欄位輸入文字",
     "en": "Type for the field on the TV",
     "de": "Text für das Eingabefeld am TV",
-    "es": "Escribe para el campo del TV",
     "zh": "为电视上的输入框输入文字",
-    "zh-tw": "為電視上的輸入欄位輸入文字",
+    "es": "Escribe para el campo del TV",
     "pt": "Escreva para o campo da TV",
     "it": "Scrivi per il campo sulla TV",
     "ru": "Текст для поля на телевизоре",
@@ -10536,11 +10536,11 @@
     "el": "Κείμενο για το πεδίο στην τηλεόραση"
   },
   "webHomeKey": {
+    "zh-tw": "主畫面",
     "en": "Home",
     "de": "Home",
     "es": "Inicio",
     "zh": "主页",
-    "zh-tw": "主畫面",
     "pt": "Início",
     "it": "Home",
     "ru": "Главная",
@@ -10560,11 +10560,11 @@
     "el": "Αρχική"
   },
   "webVolume": {
+    "zh-tw": "音量",
     "en": "Volume",
     "de": "Lautstärke",
-    "es": "Volumen",
     "zh": "音量",
-    "zh-tw": "音量",
+    "es": "Volumen",
     "pt": "Volume",
     "it": "Volume",
     "ru": "Громкость",
@@ -10584,11 +10584,11 @@
     "el": "Ένταση"
   },
   "webScreenOff": {
+    "zh-tw": "關閉螢幕",
     "en": "Screen off",
     "de": "Bildschirm aus",
-    "es": "Apagar pantalla",
     "zh": "关闭屏幕",
-    "zh-tw": "關閉螢幕",
+    "es": "Apagar pantalla",
     "pt": "Desligar ecrã",
     "it": "Spegni schermo",
     "ru": "Выключить экран",
@@ -10608,11 +10608,11 @@
     "el": "Σβήσιμο οθόνης"
   },
   "webScreenOn": {
+    "zh-tw": "開啟螢幕",
     "en": "Screen on",
     "de": "Bildschirm an",
-    "es": "Encender pantalla",
     "zh": "开启屏幕",
-    "zh-tw": "開啟螢幕",
+    "es": "Encender pantalla",
     "pt": "Ligar ecrã",
     "it": "Accendi schermo",
     "ru": "Включить экран",
@@ -10632,11 +10632,11 @@
     "el": "Άναμμα οθόνης"
   },
   "webScreenOffHint": {
+    "zh-tw": "聲音會繼續播放；按任一按鈕即可再次開啟畫面。",
     "en": "Sound keeps playing; any button brings the picture back.",
     "de": "Der Ton läuft weiter; jede Taste holt das Bild zurück.",
-    "es": "El sonido sigue sonando; cualquier botón recupera la imagen.",
     "zh": "声音会继续播放；按任意按钮即可恢复画面。",
-    "zh-tw": "聲音會繼續播放；按任一按鈕即可再次開啟畫面。",
+    "es": "El sonido sigue sonando; cualquier botón recupera la imagen.",
     "pt": "O som continua; qualquer botão traz a imagem de volta.",
     "it": "L’audio continua; qualsiasi tasto riaccende l’immagine.",
     "ru": "Звук продолжает играть; любая кнопка вернёт изображение.",
@@ -10656,11 +10656,11 @@
     "el": "Ο ήχος συνεχίζεται. Με οποιοδήποτε κουμπί επιστρέφει η εικόνα."
   },
   "webSleepTimer": {
+    "zh-tw": "睡眠定時器",
     "en": "Sleep timer",
     "de": "Ausschalt-Timer",
-    "es": "Temporizador de apagado",
     "zh": "睡眠定时器",
-    "zh-tw": "睡眠定時器",
+    "es": "Temporizador de apagado",
     "pt": "Temporizador",
     "it": "Timer di spegnimento",
     "ru": "Таймер сна",
@@ -10680,11 +10680,11 @@
     "el": "Χρονοδιακόπτης"
   },
   "webSleepOff": {
+    "zh-tw": "關閉",
     "en": "Off",
     "de": "Aus",
-    "es": "No",
     "zh": "关闭",
-    "zh-tw": "關閉",
+    "es": "No",
     "pt": "Desligado",
     "it": "No",
     "ru": "Выкл.",
@@ -10704,11 +10704,11 @@
     "el": "Ανενεργός"
   },
   "webMinutes": {
+    "zh-tw": "{minutes} 分鐘",
     "en": "{minutes} min",
     "de": "{minutes} min",
-    "es": "{minutes} min",
     "zh": "{minutes} 分钟",
-    "zh-tw": "{minutes} 分鐘",
+    "es": "{minutes} min",
     "pt": "{minutes} min",
     "it": "{minutes} min",
     "ru": "{minutes} мин",
@@ -10728,11 +10728,11 @@
     "el": "{minutes} λεπ."
   },
   "webSleepLeft": {
+    "zh-tw": "電視將在 {minutes} 分鐘後關閉",
     "en": "The TV turns off in {minutes} min",
     "de": "Der TV schaltet sich in {minutes} min aus",
-    "es": "El televisor se apaga en {minutes} min",
     "zh": "电视将在 {minutes} 分钟后关闭",
-    "zh-tw": "電視將在 {minutes} 分鐘後關閉",
+    "es": "El televisor se apaga en {minutes} min",
     "pt": "A TV desliga-se em {minutes} min",
     "it": "La TV si spegne tra {minutes} min",
     "ru": "Телевизор выключится через {minutes} мин",
@@ -10752,11 +10752,11 @@
     "el": "Η τηλεόραση θα σβήσει σε {minutes} λεπ."
   },
   "webKeyboardHint": {
+    "zh-tw": "鍵盤也能操作：方向鍵、Enter、Backspace 返回、H 主畫面。",
     "en": "Your keyboard works too: arrows, Enter, Backspace for Back, H for Home.",
     "de": "Die Tastatur geht auch: Pfeile, Enter, Rücktaste für Zurück, H für Home.",
-    "es": "El teclado también funciona: flechas, Intro, Retroceso para Atrás, H para Inicio.",
     "zh": "键盘也能操作：方向键、Enter、Backspace 返回、H 主页。",
-    "zh-tw": "鍵盤也能操作：方向鍵、Enter、Backspace 返回、H 主畫面。",
+    "es": "El teclado también funciona: flechas, Intro, Retroceso para Atrás, H para Inicio.",
     "pt": "O teclado também funciona: setas, Enter, Retrocesso para Voltar, H para Início.",
     "it": "Funziona anche la tastiera: frecce, Invio, Backspace per Indietro, H per Home.",
     "ru": "Работает и клавиатура: стрелки, Enter, Backspace — назад, H — главная.",
@@ -10776,11 +10776,11 @@
     "el": "Λειτουργεί και το πληκτρολόγιο: βέλη, Enter, Backspace για Πίσω, H για Αρχική."
   },
   "webUndo": {
+    "zh-tw": "復原",
     "en": "Undo",
     "de": "Rückgängig",
-    "es": "Deshacer",
     "zh": "撤销",
-    "zh-tw": "復原",
+    "es": "Deshacer",
     "pt": "Anular",
     "it": "Annulla",
     "ru": "Отменить",
@@ -10800,11 +10800,11 @@
     "el": "Αναίρεση"
   },
   "webPhotoDeleted": {
+    "zh-tw": "已刪除相片",
     "en": "Photo deleted",
     "de": "Foto gelöscht",
-    "es": "Foto eliminada",
     "zh": "已删除照片",
-    "zh-tw": "已刪除相片",
+    "es": "Foto eliminada",
     "pt": "Foto eliminada",
     "it": "Foto eliminata",
     "ru": "Фото удалено",
@@ -10824,11 +10824,11 @@
     "el": "Η φωτό διαγράφηκε"
   },
   "webFavoriteRemoved": {
+    "zh-tw": "已從最愛移除 {app}",
     "en": "{app} removed from favorites",
     "de": "{app} aus den Favoriten entfernt",
-    "es": "{app} eliminada de favoritos",
     "zh": "已从收藏中移除 {app}",
-    "zh-tw": "已從最愛移除 {app}",
+    "es": "{app} eliminada de favoritos",
     "pt": "{app} removida dos favoritos",
     "it": "{app} rimossa dai preferiti",
     "ru": "{app} удалено из избранного",
@@ -10848,11 +10848,11 @@
     "el": "Αφαιρέθηκε από τα αγαπημένα: {app}"
   },
   "webUploadingCount": {
+    "zh-tw": "正在上傳第 {n}/{total} 張相片…",
     "en": "Uploading photo {n} of {total}…",
     "de": "Lade Foto {n} von {total} hoch …",
-    "es": "Subiendo foto {n} de {total}…",
     "zh": "正在上传第 {n}/{total} 张照片…",
-    "zh-tw": "正在上傳第 {n}/{total} 張相片…",
+    "es": "Subiendo foto {n} de {total}…",
     "pt": "A enviar foto {n} de {total}…",
     "it": "Caricamento foto {n} di {total}…",
     "ru": "Загрузка фото {n} из {total}…",
@@ -10872,11 +10872,11 @@
     "el": "Αποστολή φωτογραφίας {n} από {total}…"
   },
   "webPhotosAdded": {
+    "zh-tw": "已新增 {count} 張相片",
     "en": "{count} photos added",
     "de": "{count} Fotos hinzugefügt",
-    "es": "{count} fotos añadidas",
     "zh": "已添加 {count} 张照片",
-    "zh-tw": "已新增 {count} 張相片",
+    "es": "{count} fotos añadidas",
     "pt": "{count} fotos adicionadas",
     "it": "{count} foto aggiunte",
     "ru": "Добавлено фото: {count}",
@@ -11304,6 +11304,7 @@
     "el": "Ευχαριστούμε που χρησιμοποιείς το Luma."
   },
   "appSwitcher": {
+    "tr": "Uygulama değiştirici",
     "en": "App Switcher",
     "de": "App-Umschalter",
     "es": "Selector de aplicaciones",
@@ -11322,12 +11323,12 @@
     "ca": "Selector d’aplicacions",
     "hu": "Alkalmazásváltó",
     "bg": "Превключвател на приложения",
-    "tr": "Uygulama değiştirici",
     "he": "מחליף האפליקציות",
     "ko": "앱 전환기",
     "el": "Εναλλαγή εφαρμογών"
   },
   "switcherAnimation": {
+    "tr": "Animasyon",
     "en": "Animation",
     "de": "Animation",
     "es": "Animación",
@@ -11346,12 +11347,12 @@
     "ca": "Animació",
     "hu": "Animáció",
     "bg": "Анимация",
-    "tr": "Animasyon",
     "he": "הנפשה",
     "ko": "애니메이션",
     "el": "Κίνηση"
   },
   "switcherWings": {
+    "tr": "Kanatlar",
     "en": "Wings",
     "de": "Flügel",
     "es": "Alas",
@@ -11370,12 +11371,12 @@
     "ca": "Ales",
     "hu": "Szárnyak",
     "bg": "Крила",
-    "tr": "Kanatlar",
     "he": "כנפיים",
     "ko": "윙스",
     "el": "Φτερά"
   },
   "switcherCoverFlow": {
+    "tr": "Cover Flow",
     "en": "Cover Flow",
     "de": "Cover Flow",
     "es": "Cover Flow",
@@ -11394,12 +11395,12 @@
     "ca": "Cover Flow",
     "hu": "Cover Flow",
     "bg": "Cover Flow",
-    "tr": "Cover Flow",
     "he": "Cover Flow",
     "ko": "Cover Flow",
     "el": "Cover Flow"
   },
   "switcherClock": {
+    "tr": "Saati ve tarihi göster",
     "en": "Show time and date",
     "de": "Uhrzeit und Datum anzeigen",
     "es": "Mostrar la hora y la fecha",
@@ -11418,12 +11419,12 @@
     "ca": "Mostra l’hora i la data",
     "hu": "Idő és dátum megjelenítése",
     "bg": "Показване на часа и датата",
-    "tr": "Saati ve tarihi göster",
     "he": "הצגת השעה והתאריך",
     "ko": "시간 및 날짜 표시",
     "el": "Ώρα και ημερομηνία"
   },
   "switcherEmpty": {
+    "tr": "Son uygulama yok",
     "en": "No recent apps",
     "de": "Keine zuletzt verwendeten Apps",
     "es": "No hay apps recientes",
@@ -11442,12 +11443,12 @@
     "ca": "No hi ha cap app recent",
     "hu": "Nincsenek nemrég használt appok",
     "bg": "Няма скорошни приложения",
-    "tr": "Son uygulama yok",
     "he": "אין אפליקציות שנפתחו לאחרונה",
     "ko": "최근 사용한 앱 없음",
     "el": "Καμία πρόσφατη εφαρμογή"
   },
   "switcherUnavailable": {
+    "tr": "Son uygulamalara erişilemiyor",
     "en": "Recent apps unavailable",
     "de": "Letzte Apps nicht verfügbar",
     "es": "Apps recientes no disponibles",
@@ -11466,12 +11467,12 @@
     "ca": "Les apps recents no estan disponibles",
     "hu": "A legutóbbi appok nem érhetők el",
     "bg": "Скорошните приложения не са достъпни",
-    "tr": "Son uygulamalara erişilemiyor",
     "he": "האפליקציות האחרונות לא זמינות",
     "ko": "최근 앱을 불러올 수 없습니다",
     "el": "Μη διαθέσιμες πρόσφατες εφαρμογές"
   },
   "switcherInputsUnavailable": {
+    "tr": "Girişlere erişilemiyor",
     "en": "Inputs unavailable",
     "de": "Eingänge nicht verfügbar",
     "es": "Entradas no disponibles",
@@ -11490,12 +11491,12 @@
     "ca": "Les entrades no estan disponibles",
     "hu": "A bemenetek nem érhetők el",
     "bg": "Входовете не са достъпни",
-    "tr": "Girişlere erişilemiyor",
     "he": "הכניסות לא זמינות",
     "ko": "외부입력을 불러올 수 없습니다",
     "el": "Μη διαθέσιμες είσοδοι"
   },
   "switcherRemoveError": {
+    "tr": "Kaldırılamadı",
     "en": "Couldn’t remove",
     "de": "Entfernen fehlgeschlagen",
     "es": "No se pudo quitar",
@@ -11514,12 +11515,12 @@
     "ca": "No s’ha pogut eliminar de la llista",
     "hu": "Nem sikerült eltávolítani",
     "bg": "Неуспешно премахване",
-    "tr": "Kaldırılamadı",
     "he": "לא ניתן להסיר",
     "ko": "제거할 수 없습니다",
     "el": "Δεν αφαιρέθηκε"
   },
   "switcherOpenError": {
+    "tr": "Açılamadı",
     "en": "Couldn’t open",
     "de": "Öffnen fehlgeschlagen",
     "es": "No se pudo abrir",
@@ -11538,7 +11539,6 @@
     "ca": "No s’ha pogut obrir",
     "hu": "Nem sikerült megnyitni",
     "bg": "Неуспешно отваряне",
-    "tr": "Açılamadı",
     "he": "לא ניתן לפתוח",
     "ko": "열 수 없습니다",
     "el": "Δεν άνοιξε"
@@ -14113,6 +14113,7 @@
   },
   "mapperSetup": {
     "en": "Set up mapper",
+    "uk": "Налаштувати кнопки",
     "de": "Tastenbelegung einrichten",
     "es": "Configurar asignación",
     "zh": "设置按键映射",
@@ -14120,7 +14121,6 @@
     "pt": "Configurar mapeamento",
     "it": "Configura mappatura",
     "ru": "Настроить кнопки",
-    "uk": "Налаштувати кнопки",
     "pl": "Skonfiguruj mapowanie",
     "fr": "Configurer les touches",
     "vi": "Thiết lập gán nút",
@@ -14137,6 +14137,7 @@
   },
   "mapperStart": {
     "en": "Start mapper",
+    "uk": "Запустити призначення кнопок",
     "de": "Tastenbelegung starten",
     "es": "Iniciar asignación",
     "zh": "启动按键映射",
@@ -14144,7 +14145,6 @@
     "pt": "Iniciar mapeamento",
     "it": "Avvia mappatura",
     "ru": "Запустить назначение кнопок",
-    "uk": "Запустити призначення кнопок",
     "pl": "Uruchom mapowanie",
     "fr": "Démarrer l’affectation des touches",
     "vi": "Khởi động trình gán nút",
@@ -14161,6 +14161,7 @@
   },
   "mapperSearch": {
     "en": "Search apps",
+    "uk": "Пошук застосунків",
     "de": "Apps suchen",
     "es": "Buscar aplicaciones",
     "zh": "搜索应用",
@@ -14168,7 +14169,6 @@
     "pt": "Pesquisar aplicações",
     "it": "Cerca app",
     "ru": "Поиск приложений",
-    "uk": "Пошук застосунків",
     "pl": "Szukaj aplikacji",
     "fr": "Rechercher une application",
     "vi": "Tìm ứng dụng",
@@ -14185,6 +14185,7 @@
   },
   "mapperNoMatches": {
     "en": "No matching apps",
+    "uk": "Не знайдено застосунків",
     "de": "Keine passenden Apps",
     "es": "No hay aplicaciones coincidentes",
     "zh": "未找到匹配的应用",
@@ -14192,7 +14193,6 @@
     "pt": "Nenhuma aplicação encontrada",
     "it": "Nessuna app trovata",
     "ru": "Приложения не найдены",
-    "uk": "Не знайдено застосунків",
     "pl": "Nie znaleziono aplikacji",
     "fr": "Aucune application trouvée",
     "vi": "Không tìm thấy ứng dụng",
@@ -14209,6 +14209,7 @@
   },
   "mapperAdd": {
     "en": "Map button",
+    "uk": "Призначити кнопку",
     "de": "Taste belegen",
     "es": "Asignar botón",
     "zh": "映射按键",
@@ -14216,7 +14217,6 @@
     "pt": "Mapear botão",
     "it": "Mappa tasto",
     "ru": "Назначить кнопку",
-    "uk": "Призначити кнопку",
     "pl": "Przypisz przycisk",
     "fr": "Affecter une touche",
     "vi": "Gán nút",
@@ -14233,6 +14233,7 @@
   },
   "mapperPickSave": {
     "en": "Choose an app to save this mapping.",
+    "uk": "Виберіть застосунок, щоб зберегти призначення.",
     "de": "Wähle eine App, um die Belegung zu speichern.",
     "es": "Elige una aplicación para guardar la asignación.",
     "zh": "选择应用以保存此按键映射。",
@@ -14240,7 +14241,6 @@
     "pt": "Escolha uma aplicação para guardar a atribuição.",
     "it": "Scegli un’app per salvare l’assegnazione.",
     "ru": "Выберите приложение, чтобы сохранить назначение.",
-    "uk": "Виберіть застосунок, щоб зберегти призначення.",
     "pl": "Wybierz aplikację, aby zapisać przypisanie.",
     "fr": "Choisissez une application pour enregistrer cette affectation.",
     "vi": "Chọn ứng dụng để lưu thao tác gán nút.",
@@ -14761,6 +14761,7 @@
   },
   "mapperBasic": {
     "en": "Basic",
+    "uk": "Основні",
     "de": "Grundfunktionen",
     "es": "Básicas",
     "zh": "基础",
@@ -14768,7 +14769,6 @@
     "pt": "Básicas",
     "it": "Di base",
     "ru": "Основные",
-    "uk": "Основні",
     "pl": "Podstawowe",
     "fr": "De base",
     "vi": "Cơ bản",
@@ -14785,6 +14785,7 @@
   },
   "mapperParameters": {
     "en": "Open an app with parameters",
+    "uk": "Відкрити застосунок із параметрами",
     "de": "App mit Parametern öffnen",
     "es": "Abrir una aplicación con parámetros",
     "zh": "带参数打开应用",
@@ -14792,7 +14793,6 @@
     "pt": "Abrir uma aplicação com parâmetros",
     "it": "Apri app con parametri",
     "ru": "Открыть приложение с параметрами",
-    "uk": "Відкрити застосунок із параметрами",
     "pl": "Otwórz aplikację z parametrami",
     "fr": "Ouvrir une application avec des paramètres",
     "vi": "Mở ứng dụng với tham số",
@@ -14809,6 +14809,7 @@
   },
   "mapperAdvanced": {
     "en": "Advanced",
+    "uk": "Додатково",
     "de": "Erweitert",
     "es": "Avanzado",
     "zh": "高级",
@@ -14816,7 +14817,6 @@
     "pt": "Avançado",
     "it": "Avanzate",
     "ru": "Дополнительно",
-    "uk": "Додатково",
     "pl": "Zaawansowane",
     "fr": "Avancé",
     "vi": "Nâng cao",
@@ -14833,6 +14833,7 @@
   },
   "mapperManual": {
     "en": "Choose by name",
+    "uk": "Вибрати за назвою",
     "de": "Nach Namen auswählen",
     "es": "Elegir por nombre",
     "zh": "按名称选择",
@@ -14840,7 +14841,6 @@
     "pt": "Escolher por nome",
     "it": "Scegli per nome",
     "ru": "Выбрать по названию",
-    "uk": "Вибрати за назвою",
     "pl": "Wybierz według nazwy",
     "fr": "Choisir par nom",
     "vi": "Chọn theo tên",
@@ -14857,6 +14857,7 @@
   },
   "mapperRegion": {
     "en": "Labels vary by remote and region.",
+    "uk": "Написи залежать від пульта й регіону.",
     "de": "Die Beschriftung hängt von Fernbedienung und Region ab.",
     "es": "Las etiquetas varían según el mando y la región.",
     "zh": "按键标识因遥控器和地区而异。",
@@ -14864,7 +14865,6 @@
     "pt": "As legendas variam consoante o comando e a região.",
     "it": "Le etichette variano in base al telecomando e alla regione.",
     "ru": "Надписи зависят от пульта и региона.",
-    "uk": "Написи залежать від пульта й регіону.",
     "pl": "Oznaczenia zależą od pilota i regionu.",
     "fr": "Les libellés varient selon la télécommande et la région.",
     "vi": "Nhãn thay đổi tùy theo điều khiển và khu vực.",
@@ -14881,6 +14881,7 @@
   },
   "mapperOpen": {
     "en": "Open an app",
+    "uk": "Відкрити застосунок",
     "de": "App öffnen",
     "es": "Abrir una aplicación",
     "zh": "打开应用",
@@ -14888,7 +14889,6 @@
     "pt": "Abrir uma aplicação",
     "it": "Apri app",
     "ru": "Открыть приложение",
-    "uk": "Відкрити застосунок",
     "pl": "Otwórz aplikację",
     "fr": "Ouvrir une application",
     "vi": "Mở ứng dụng",
@@ -14905,6 +14905,7 @@
   },
   "mapperCopy": {
     "en": "Copy another button",
+    "uk": "Копіювати іншу кнопку",
     "de": "Andere Taste kopieren",
     "es": "Copiar otro botón",
     "zh": "复制其他按键",
@@ -14912,7 +14913,6 @@
     "pt": "Copiar outro botão",
     "it": "Copia un altro tasto",
     "ru": "Скопировать другую кнопку",
-    "uk": "Копіювати іншу кнопку",
     "pl": "Kopiuj inny przycisk",
     "fr": "Copier une autre touche",
     "vi": "Sao chép nút khác",
@@ -14929,6 +14929,7 @@
   },
   "mapperDisableButton": {
     "en": "Disable button",
+    "uk": "Вимкнути кнопку",
     "de": "Taste deaktivieren",
     "es": "Desactivar botón",
     "zh": "禁用按键",
@@ -14936,7 +14937,6 @@
     "pt": "Desativar botão",
     "it": "Disattiva tasto",
     "ru": "Отключить кнопку",
-    "uk": "Вимкнути кнопку",
     "pl": "Wyłącz przycisk",
     "fr": "Désactiver la touche",
     "vi": "Tắt nút",
@@ -14953,6 +14953,7 @@
   },
   "mapperPictureHelp": {
     "en": "Brightness, energy saving and HDR",
+    "uk": "Яскравість, енергозбереження та HDR",
     "de": "Helligkeit, Energiesparen und HDR",
     "es": "Brillo, ahorro de energía y HDR",
     "zh": "亮度、节能和 HDR",
@@ -14960,7 +14961,6 @@
     "pt": "Brilho, economia de energia e HDR",
     "it": "Luminosità, risparmio energetico e HDR",
     "ru": "Яркость, энергосбережение и HDR",
-    "uk": "Яскравість, енергозбереження та HDR",
     "pl": "Jasność, oszczędzanie energii i HDR",
     "fr": "Luminosité, économie d’énergie et HDR",
     "vi": "Độ sáng, tiết kiệm năng lượng và HDR",
@@ -14977,6 +14977,7 @@
   },
   "mapperAutomationHelp": {
     "en": "Control devices or trigger automations",
+    "uk": "Керуйте пристроями або запускайте автоматизації",
     "de": "Geräte steuern oder Automationen auslösen",
     "es": "Controlar dispositivos o activar automatizaciones",
     "zh": "控制设备或触发自动化任务",
@@ -14984,7 +14985,6 @@
     "pt": "Controlar dispositivos ou acionar automações",
     "it": "Controlla dispositivi o avvia automazioni",
     "ru": "Управляйте устройствами или запускайте сценарии",
-    "uk": "Керуйте пристроями або запускайте автоматизації",
     "pl": "Steruj urządzeniami lub uruchamiaj automatyzacje",
     "fr": "Contrôler des appareils ou lancer des automatisations",
     "vi": "Điều khiển thiết bị hoặc kích hoạt tự động hóa",
@@ -15001,6 +15001,7 @@
   },
   "mapperExperimentalHelp": {
     "en": "HDMI-CEC and Bluetooth",
+    "uk": "HDMI-CEC і Bluetooth",
     "de": "HDMI-CEC und Bluetooth",
     "es": "HDMI-CEC y Bluetooth",
     "zh": "HDMI-CEC 和蓝牙",
@@ -15008,7 +15009,6 @@
     "pt": "HDMI-CEC e Bluetooth",
     "it": "HDMI-CEC e Bluetooth",
     "ru": "HDMI-CEC и Bluetooth",
-    "uk": "HDMI-CEC і Bluetooth",
     "pl": "HDMI-CEC i Bluetooth",
     "fr": "HDMI-CEC et Bluetooth",
     "vi": "HDMI-CEC và Bluetooth",
@@ -15025,6 +15025,7 @@
   },
   "mapperRulesHelp": {
     "en": "Set different actions per app",
+    "uk": "Задайте окремі дії для кожної програми",
     "de": "Für jede App eigene Aktionen festlegen",
     "es": "Asignar acciones distintas a cada aplicación",
     "zh": "为不同应用设置不同操作",
@@ -15032,7 +15033,6 @@
     "pt": "Definir ações diferentes para cada app",
     "it": "Imposta azioni diverse per ogni app",
     "ru": "Задайте отдельные действия для каждого приложения",
-    "uk": "Задайте окремі дії для кожної програми",
     "pl": "Ustaw różne działania dla każdej aplikacji",
     "fr": "Définir des actions différentes pour chaque appli",
     "vi": "Đặt thao tác riêng cho từng ứng dụng",
@@ -15049,6 +15049,7 @@
   },
   "mapperPressButton": {
     "en": "Press a button to continue",
+    "uk": "Натисніть кнопку, щоб продовжити",
     "de": "Drücke eine Taste, um fortzufahren",
     "es": "Pulsa un botón para continuar",
     "zh": "按一个按键以继续",
@@ -15056,7 +15057,6 @@
     "pt": "Prima um botão para continuar",
     "it": "Premi un tasto per continuare",
     "ru": "Нажмите кнопку, чтобы продолжить",
-    "uk": "Натисніть кнопку, щоб продовжити",
     "pl": "Naciśnij przycisk, aby kontynuować",
     "fr": "Appuyez sur une touche pour continuer",
     "vi": "Nhấn một nút để tiếp tục",
@@ -15073,6 +15073,7 @@
   },
   "mapperRules": {
     "en": "App rules",
+    "uk": "Правила для програм",
     "de": "App-Regeln",
     "es": "Reglas por aplicación",
     "zh": "应用规则",
@@ -15080,7 +15081,6 @@
     "pt": "Regras por aplicação",
     "it": "Regole per app",
     "ru": "Правила для приложений",
-    "uk": "Правила для програм",
     "pl": "Reguły dla aplikacji",
     "fr": "Règles par application",
     "vi": "Quy tắc theo ứng dụng",
@@ -15097,6 +15097,7 @@
   },
   "mapperSingle": {
     "en": "Single press",
+    "uk": "Одне натискання",
     "de": "Einmal drücken",
     "es": "Pulsación simple",
     "zh": "单按",
@@ -15104,7 +15105,6 @@
     "pt": "Pressão simples",
     "it": "Pressione singola",
     "ru": "Одиночное нажатие",
-    "uk": "Одне натискання",
     "pl": "Pojedyncze naciśnięcie",
     "fr": "Appui simple",
     "vi": "Nhấn một lần",
@@ -15121,6 +15121,7 @@
   },
   "mapperDouble": {
     "en": "Double press",
+    "uk": "Подвійне натискання",
     "de": "Zweimal drücken",
     "es": "Pulsación doble",
     "zh": "双按",
@@ -15128,7 +15129,6 @@
     "pt": "Pressão dupla",
     "it": "Doppia pressione",
     "ru": "Двойное нажатие",
-    "uk": "Подвійне натискання",
     "pl": "Podwójne naciśnięcie",
     "fr": "Double appui",
     "vi": "Nhấn hai lần",
@@ -15145,6 +15145,7 @@
   },
   "mapperSave": {
     "en": "Save action",
+    "uk": "Зберегти дію",
     "de": "Aktion speichern",
     "es": "Guardar acción",
     "zh": "保存操作",
@@ -15152,7 +15153,6 @@
     "pt": "Guardar ação",
     "it": "Salva azione",
     "ru": "Сохранить действие",
-    "uk": "Зберегти дію",
     "pl": "Zapisz działanie",
     "fr": "Enregistrer l’action",
     "vi": "Lưu thao tác",
@@ -15169,6 +15169,7 @@
   },
   "mapperTest": {
     "en": "Test action",
+    "uk": "Перевірити дію",
     "de": "Aktion testen",
     "es": "Probar acción",
     "zh": "测试操作",
@@ -15176,7 +15177,6 @@
     "pt": "Testar ação",
     "it": "Prova azione",
     "ru": "Проверить действие",
-    "uk": "Перевірити дію",
     "pl": "Przetestuj działanie",
     "fr": "Tester l’action",
     "vi": "Thử thao tác",
@@ -15193,6 +15193,7 @@
   },
   "mapperTextTooLong": {
     "en": "Use at most 4096 bytes.",
+    "uk": "Введіть не більше 4096 байтів.",
     "de": "Verwende höchstens 4096 Byte.",
     "es": "Usa como máximo 4096 bytes.",
     "zh": "最多可输入 4096 字节。",
@@ -15200,7 +15201,6 @@
     "pt": "Use no máximo 4096 bytes.",
     "it": "Usa al massimo 4096 byte.",
     "ru": "Используйте не более 4096 байт.",
-    "uk": "Введіть не більше 4096 байтів.",
     "pl": "Użyj maksymalnie 4096 bajtów.",
     "fr": "Utilisez au maximum 4096 octets.",
     "vi": "Dùng tối đa 4096 byte.",
@@ -15217,6 +15217,7 @@
   },
   "mapperLong": {
     "en": "Long press",
+    "uk": "Тривале натискання",
     "de": "Lange drücken",
     "es": "Pulsación larga",
     "zh": "长按",
@@ -15224,7 +15225,6 @@
     "pt": "Pressão longa",
     "it": "Pressione prolungata",
     "ru": "Долгое нажатие",
-    "uk": "Тривале натискання",
     "pl": "Długie naciśnięcie",
     "fr": "Appui long",
     "vi": "Nhấn giữ",
@@ -15265,6 +15265,7 @@
   },
   "mapperInstalled": {
     "en": "Magic Mapper is installed",
+    "uk": "Magic Mapper встановлено",
     "de": "Magic Mapper ist installiert",
     "es": "Magic Mapper está instalado",
     "zh": "已安装 Magic Mapper",
@@ -15272,7 +15273,6 @@
     "pt": "O Magic Mapper está instalado",
     "it": "Magic Mapper è installato",
     "ru": "Magic Mapper установлен",
-    "uk": "Magic Mapper встановлено",
     "pl": "Magic Mapper jest zainstalowany",
     "fr": "Magic Mapper est installé",
     "vi": "Đã cài đặt Magic Mapper",
@@ -15289,6 +15289,7 @@
   },
   "mapperUninstall": {
     "en": "Uninstall Magic Mapper to use Luma's built-in button mapping.",
+    "uk": "Видаліть Magic Mapper, щоб налаштовувати кнопки в Luma.",
     "de": "Deinstalliere Magic Mapper, um die Tastenbelegung von Luma zu nutzen.",
     "es": "Desinstala Magic Mapper para asignar botones desde Luma.",
     "zh": "卸载 Magic Mapper 即可使用 Luma 内置的按键映射功能。",
@@ -15296,7 +15297,6 @@
     "pt": "Desinstale o Magic Mapper para usar o mapeamento de botões do Luma.",
     "it": "Disinstalla Magic Mapper per configurare i tasti in Luma.",
     "ru": "Удалите Magic Mapper, чтобы настроить кнопки в Luma.",
-    "uk": "Видаліть Magic Mapper, щоб налаштовувати кнопки в Luma.",
     "pl": "Odinstaluj Magic Mapper, aby przypisywać przyciski w Luma.",
     "fr": "Désinstallez Magic Mapper pour configurer les touches dans Luma.",
     "vi": "Gỡ cài đặt Magic Mapper để dùng tính năng ánh xạ nút của Luma.",
@@ -15313,6 +15313,7 @@
   },
   "mapperStartupDetected": {
     "en": "Previous mapper startup detected",
+    "uk": "Виявлено автозапуск попереднього засобу призначення кнопок",
     "de": "Autostart einer früheren Tastenbelegung erkannt",
     "es": "Se detectó el inicio automático del asignador anterior",
     "zh": "检测到旧按键映射工具的开机启动项",
@@ -15320,7 +15321,6 @@
     "pt": "Detetado o arranque automático do mapeador anterior",
     "it": "Rilevato avvio automatico del gestore tasti precedente",
     "ru": "Обнаружен автозапуск прежнего приложения для кнопок",
-    "uk": "Виявлено автозапуск попереднього засобу призначення кнопок",
     "pl": "Wykryto autostart poprzedniego programu do przypisywania przycisków",
     "fr": "Démarrage automatique de l’ancien outil de mappage détecté",
     "vi": "Phát hiện trình ánh xạ cũ tự khởi động",
@@ -15337,6 +15337,7 @@
   },
   "mapperStartupHint": {
     "en": "Disable it to let Luma manage your remote.",
+    "uk": "Вимкніть автозапуск, щоб Luma керувала пультом.",
     "de": "Deaktiviere den Autostart, damit Luma die Fernbedienung steuern kann.",
     "es": "Desactívalo para que Luma gestione el mando.",
     "zh": "请禁用该启动项，让 Luma 管理遥控器。",
@@ -15344,7 +15345,6 @@
     "pt": "Desative-o para que o Luma possa gerir o comando.",
     "it": "Disattivalo per consentire a Luma di gestire il telecomando.",
     "ru": "Отключите автозапуск, чтобы Luma могла управлять пультом.",
-    "uk": "Вимкніть автозапуск, щоб Luma керувала пультом.",
     "pl": "Wyłącz autostart, aby Luma mogła obsługiwać pilota.",
     "fr": "Désactivez-le pour que Luma puisse gérer la télécommande.",
     "vi": "Tắt tự khởi động để Luma quản lý điều khiển từ xa.",
@@ -15361,6 +15361,7 @@
   },
   "mapperDisableStartup": {
     "en": "Disable at startup",
+    "uk": "Вимкнути автозапуск",
     "de": "Autostart deaktivieren",
     "es": "Desactivar inicio automático",
     "zh": "禁用开机启动",
@@ -15368,7 +15369,6 @@
     "pt": "Desativar arranque automático",
     "it": "Disattiva avvio automatico",
     "ru": "Отключить автозапуск",
-    "uk": "Вимкнути автозапуск",
     "pl": "Wyłącz autostart",
     "fr": "Désactiver au démarrage",
     "vi": "Tắt tự khởi động",
@@ -15385,6 +15385,7 @@
   },
   "mapperRestartRequired": {
     "en": "Restart your TV",
+    "uk": "Перезапустіть телевізор",
     "de": "Fernseher neu starten",
     "es": "Reinicia el televisor",
     "zh": "重启电视",
@@ -15392,7 +15393,6 @@
     "pt": "Reinicie a TV",
     "it": "Riavvia la TV",
     "ru": "Перезагрузите телевизор",
-    "uk": "Перезапустіть телевізор",
     "pl": "Uruchom ponownie telewizor",
     "fr": "Redémarrez votre téléviseur",
     "vi": "Khởi động lại TV",
@@ -15409,6 +15409,7 @@
   },
   "mapperSession": {
     "en": "Fully restart the TV to finish switching to Luma.",
+    "uk": "Повністю перезапустіть телевізор, щоб завершити перехід на Luma.",
     "de": "Starte den Fernseher vollständig neu, um den Wechsel zu Luma abzuschließen.",
     "es": "Reinicia por completo el televisor para terminar de cambiar a Luma.",
     "zh": "请完全重启电视以完成向 Luma 的切换。",
@@ -15416,7 +15417,6 @@
     "pt": "Reinicie totalmente a TV para concluir a mudança para o Luma.",
     "it": "Riavvia completamente la TV per completare il passaggio a Luma.",
     "ru": "Полностью перезагрузите телевизор, чтобы завершить переход на Luma.",
-    "uk": "Повністю перезапустіть телевізор, щоб завершити перехід на Luma.",
     "pl": "Uruchom telewizor ponownie po całkowitym wyłączeniu, aby przejść na Luma.",
     "fr": "Redémarrez complètement le téléviseur pour terminer le passage à Luma.",
     "vi": "Khởi động lại hoàn toàn TV để hoàn tất chuyển sang Luma.",
@@ -16539,14 +16539,14 @@
     "en": "Last active {seen} · If prompted for a PIN, pair again",
     "de": "Zuletzt aktiv {seen} · Bei PIN-Abfrage erneut koppeln",
     "es": "Última actividad {seen} · Si se pide el PIN, vuelve a vincular",
-    "zh": "上次活动 {seen} · 如提示输入 PIN，请重新配对",
-    "zh-tw": "上次使用 {seen} · 如需輸入 PIN，請重新配對",
     "pt": "Última atividade {seen} · Se pedir o PIN, emparelhe novamente",
     "it": "Ultima attività {seen} · Se richiesto il PIN, ripeti l’associazione",
+    "fr": "Dernière activité {seen} · Si le PIN est demandé, réassociez l’appareil",
+    "zh": "上次活动 {seen} · 如提示输入 PIN，请重新配对",
+    "zh-tw": "上次使用 {seen} · 如需輸入 PIN，請重新配對",
     "ru": "Активность {seen} · Если запрошен PIN, повторите сопряжение",
     "uk": "Активність {seen} · Якщо потрібен PIN, повторіть сполучення",
     "pl": "Ostatnia aktywność {seen} · Jeśli pojawi się prośba o PIN, sparuj ponownie",
-    "fr": "Dernière activité {seen} · Si le PIN est demandé, réassociez l’appareil",
     "vi": "Hoạt động lần cuối {seen} · Ghép nối lại nếu được hỏi mã PIN",
     "nl": "Laatst actief {seen} · Koppel opnieuw als om een pincode wordt gevraagd",
     "sv": "Senast aktiv {seen} · Parkoppla igen om PIN-kod begärs",
@@ -16560,11 +16560,11 @@
     "el": "Τελευταία χρήση: {seen} · Αν ζητηθεί PIN, κάνε ξανά σύζευξη"
   },
   "webDeviceDetails": {
+    "zh-tw": "配對於 {paired} · 最後使用 {seen} · {ip}",
     "en": "Paired {paired} · Last active {seen} · {ip}",
     "de": "Gekoppelt {paired} · Zuletzt aktiv {seen} · {ip}",
-    "es": "Vinculado {paired} · Última actividad {seen} · {ip}",
     "zh": "配对于 {paired} · 最后使用 {seen} · {ip}",
-    "zh-tw": "配對於 {paired} · 最後使用 {seen} · {ip}",
+    "es": "Vinculado {paired} · Última actividad {seen} · {ip}",
     "pt": "Emparelhado {paired} · Última atividade {seen} · {ip}",
     "it": "Associato {paired} · Ultima attività {seen} · {ip}",
     "ru": "Сопряжение {paired} · Последняя активность {seen} · {ip}",
@@ -16584,11 +16584,11 @@
     "el": "Σύζευξη: {paired} · Τελευταία χρήση: {seen} · {ip}"
   },
   "webRevokeAll": {
+    "zh-tw": "撤銷所有裝置的存取權",
     "en": "Revoke access for all devices",
     "de": "Zugriff für alle Geräte widerrufen",
-    "es": "Revocar el acceso de todos los dispositivos",
     "zh": "撤销所有设备的访问权限",
-    "zh-tw": "撤銷所有裝置的存取權",
+    "es": "Revocar el acceso de todos los dispositivos",
     "pt": "Revogar acesso de todos os dispositivos",
     "it": "Revoca l’accesso a tutti i dispositivi",
     "ru": "Отозвать доступ у всех устройств",
@@ -16608,11 +16608,11 @@
     "el": "Κατάργηση πρόσβασης όλων των συσκευών"
   },
   "webDeviceSaveError": {
+    "zh-tw": "無法儲存裝置清單，請重試。",
     "en": "Couldn’t save the device list. Try again.",
     "de": "Geräteliste konnte nicht gespeichert werden. Erneut versuchen.",
-    "es": "No se pudo guardar la lista de dispositivos. Inténtalo de nuevo.",
     "zh": "无法保存设备列表，请重试。",
-    "zh-tw": "無法儲存裝置清單，請重試。",
+    "es": "No se pudo guardar la lista de dispositivos. Inténtalo de nuevo.",
     "pt": "Não foi possível salvar a lista de dispositivos. Tente de novo.",
     "it": "Impossibile salvare l’elenco dei dispositivi. Riprova.",
     "ru": "Не удалось сохранить список устройств. Повторите попытку.",
@@ -16632,11 +16632,11 @@
     "el": "Η λίστα συσκευών δεν αποθηκεύτηκε. Δοκίμασε ξανά."
   },
   "webKeepUrl": {
+    "zh-tw": "留空以保留已儲存的網址",
     "en": "Leave blank to keep the saved URL",
     "de": "Leer lassen, um die gespeicherte URL zu behalten",
-    "es": "Deja en blanco para conservar la URL guardada",
     "zh": "留空以保留已保存的网址",
-    "zh-tw": "留空以保留已儲存的網址",
+    "es": "Deja en blanco para conservar la URL guardada",
     "pt": "Deixe em branco para manter a URL salva",
     "it": "Lascia vuoto per mantenere l’URL salvato",
     "ru": "Оставьте пустым, чтобы сохранить прежний адрес",

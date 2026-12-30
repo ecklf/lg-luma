@@ -1,6 +1,7 @@
 //! Bounded on-disk artwork cache for normalized Jellyfin items.
 use super::{ErrorKind, Result, library::ArtworkKind};
 use std::{
+    collections::HashSet,
     fs,
     io::Cursor,
     path::{Path, PathBuf},
@@ -15,7 +16,7 @@ const MAX_DIMENSION: u32 = 4096;
 const MAX_ALLOC: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FileIdentity {
+pub(crate) struct FileIdentity {
     len: u64,
     modified: Option<SystemTime>,
     #[cfg(unix)]
@@ -62,6 +63,7 @@ fn artwork_error() -> super::JellyfinError {
 pub struct ArtworkStore {
     directory: PathBuf,
     lock: Arc<Mutex<()>>,
+    published: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 impl ArtworkStore {
@@ -82,7 +84,41 @@ impl ArtworkStore {
         Self {
             directory,
             lock: Arc::new(Mutex::new(())),
+            published: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// Mark a path as published for the current worker state, atomically with
+    /// its existence check so a cancelled task cannot unlink it afterwards.
+    pub(crate) fn publish_path(&self, path: &Path) -> bool {
+        let mut published = super::lock(&self.published);
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
+                published.insert(path.to_path_buf());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Remove a just-saved path after cancellation only if no current refresh
+    /// published it and its identity still matches the bytes this task wrote.
+    pub(crate) fn discard_unpublished(&self, path: &Path, identity: FileIdentity) {
+        let _guard = super::lock(&self.lock);
+        let published = super::lock(&self.published);
+        if published.contains(path) {
+            return;
+        }
+        let Ok(metadata) = fs::symlink_metadata(path) else {
+            return;
+        };
+        if !metadata.is_file()
+            || metadata.file_type().is_symlink()
+            || FileIdentity::from_metadata(&metadata) != identity
+        {
+            return;
+        }
+        let _ = fs::remove_file(path);
     }
 
     fn stem(server_url: &str, account_id: &str, item_id: &str, kind: ArtworkKind) -> String {
@@ -105,11 +141,13 @@ impl ArtworkStore {
         kind: ArtworkKind,
     ) -> Option<PathBuf> {
         let _guard = super::lock(&self.lock);
+        let mut published = super::lock(&self.published);
         let stem = Self::stem(server_url, account_id, item_id, kind);
         for extension in ["jpg", "png", "webp"] {
             let path = self.directory.join(format!("{stem}.{extension}"));
             match fs::symlink_metadata(&path) {
                 Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
+                    published.insert(path.clone());
                     return Some(path);
                 }
                 _ => {}
@@ -176,6 +214,7 @@ impl ArtworkStore {
     /// Validate, decode and atomically store an image. Returns the stored
     /// path and eviction candidates; the caller removes candidates only after
     /// committing the new file so a cancelled save cannot delete live paths.
+    #[cfg(test)]
     pub(crate) fn save_image(
         &self,
         server_url: &str,
@@ -183,8 +222,23 @@ impl ArtworkStore {
         item_id: &str,
         kind: ArtworkKind,
         bytes: &[u8],
-    ) -> Result<(PathBuf, Vec<ArtworkEviction>)> {
+    ) -> Result<(PathBuf, FileIdentity, Vec<ArtworkEviction>)> {
+        self.save_image_if_current(server_url, account_id, item_id, kind, bytes, || true)
+    }
+
+    pub(crate) fn save_image_if_current(
+        &self,
+        server_url: &str,
+        account_id: &str,
+        item_id: &str,
+        kind: ArtworkKind,
+        bytes: &[u8],
+        is_current: impl FnOnce() -> bool,
+    ) -> Result<(PathBuf, FileIdentity, Vec<ArtworkEviction>)> {
         let _guard = super::lock(&self.lock);
+        if !is_current() {
+            return Err(super::err(ErrorKind::Cancelled));
+        }
         if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
             return Err(artwork_error());
         }
@@ -205,17 +259,23 @@ impl ArtworkStore {
         let _decoded = image::DynamicImage::from_decoder(decoder).map_err(|_| artwork_error())?;
 
         self.ensure_directory()?;
-        let path = self.directory.join(format!(
-            "{}.{extension}",
-            Self::stem(server_url, account_id, item_id, kind)
-        ));
-        crate::storage::write_atomic(&path, bytes).map_err(|_| artwork_error())?;
         let stem = Self::stem(server_url, account_id, item_id, kind);
+        let path = self.directory.join(format!("{stem}.{extension}"));
+        crate::storage::write_atomic(&path, bytes).map_err(|_| artwork_error())?;
+        let metadata = fs::symlink_metadata(&path).map_err(|_| artwork_error())?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(artwork_error());
+        }
+        let identity = FileIdentity::from_metadata(&metadata);
+        let mut published = super::lock(&self.published);
         for other in ["jpg", "png", "webp"] {
             if other != extension {
-                let _ = fs::remove_file(self.directory.join(format!("{stem}.{other}")));
+                let other_path = self.directory.join(format!("{stem}.{other}"));
+                let _ = fs::remove_file(&other_path);
+                published.remove(&other_path);
             }
         }
+        drop(published);
         #[cfg(unix)]
         if let Some(parent) = path.parent()
             && let Ok(directory) = fs::File::open(parent)
@@ -223,7 +283,7 @@ impl ArtworkStore {
             let _ = directory.sync_all();
         }
         let evicted = self.evict(&path);
-        Ok((path, evicted))
+        Ok((path, identity, evicted))
     }
 
     /// Remove deferred eviction candidates only when they still have the identity
@@ -231,15 +291,20 @@ impl ArtworkStore {
     /// path keeps its new file and library reference.
     pub(crate) fn remove_evicted(&self, evicted: &[ArtworkEviction]) -> Vec<String> {
         let _guard = super::lock(&self.lock);
+        let mut published = super::lock(&self.published);
         let mut removed = Vec::new();
         for candidate in evicted {
-            let Ok(metadata) = fs::metadata(&candidate.path) else {
+            let Ok(metadata) = fs::symlink_metadata(&candidate.path) else {
                 continue;
             };
-            if !metadata.is_file() || FileIdentity::from_metadata(&metadata) != candidate.identity {
+            if !metadata.is_file()
+                || metadata.file_type().is_symlink()
+                || FileIdentity::from_metadata(&metadata) != candidate.identity
+            {
                 continue;
             }
             if fs::remove_file(&candidate.path).is_ok() {
+                published.remove(&candidate.path);
                 removed.push(candidate.path.to_string_lossy().into_owned());
             }
         }
@@ -286,6 +351,8 @@ impl ArtworkStore {
     /// Remove all cached artwork files.
     pub(crate) fn clear(&self) -> Result<()> {
         let _guard = super::lock(&self.lock);
+        let mut published = super::lock(&self.published);
+        published.clear();
         if let Ok(metadata) = fs::symlink_metadata(&self.directory)
             && metadata.file_type().is_symlink()
         {

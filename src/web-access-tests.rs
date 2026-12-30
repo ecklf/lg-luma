@@ -26,6 +26,21 @@ fn get(route: &str, cookie: &str) -> (u16, String, String) {
 }
 
 fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
+    let with_epoch;
+    let body = if (route.ends_with("/playback") || route.ends_with("/home-rows"))
+        && body.starts_with('{')
+        && body.ends_with('}')
+        && !body.contains("\"epoch\"")
+    {
+        with_epoch = format!(
+            "{{\"epoch\":\"{}\",{}",
+            crate::web_settings::content_epoch(),
+            &body[1..]
+        );
+        with_epoch.as_str()
+    } else {
+        body
+    };
     http(&format!(
         "POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
@@ -1141,6 +1156,16 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(conflict["content"]["homeRows"]["nextUp"], false);
     assert!(conflict["error"].as_str().is_some());
     assert_no_content_secrets(&body);
+    let (status, _, _) = post(
+        "/api/content/jellyfin/playback",
+        &cookie,
+        &format!(r#"{{"appId":"org.litefin.app","epoch":"stale-boot","revision":{revision}}}"#),
+    );
+    assert_eq!(
+        status, 409,
+        "a request from an older launcher process is stale"
+    );
+    assert!(service.receiver.try_recv().is_err());
     assert_eq!(
         post(
             "/api/content/jellyfin/home-rows",
@@ -1922,7 +1947,10 @@ fn pairs_once_and_then_changes_settings() {
         .as_u64()
         .unwrap();
     let queued_cookie = cookie.clone();
-    let queued_body = format!(r#"{{"appId":"org.litefin.app","revision":{content_revision}}}"#);
+    let queued_body = format!(
+        r#"{{"appId":"org.litefin.app","epoch":"{}","revision":{content_revision}}}"#,
+        crate::web_settings::content_epoch()
+    );
     let queued = thread::spawn(move || {
         let mut stream = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
         write!(

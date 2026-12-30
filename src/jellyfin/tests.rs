@@ -315,7 +315,7 @@ fn auth_result_value(user_id: &str, name: &str, token: &str, server_id: &str) ->
 fn expected_identity(preferences: &std::path::Path) -> String {
     format!(
         "MediaBrowser Client=\"Luma\", Device=\"Luma\", DeviceId=\"{}\", Version=\"{}\"",
-        client::device_id_for(preferences),
+        client::device_id_for(preferences).unwrap(),
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -568,14 +568,89 @@ fn url_normalization_contract_and_test_origin_validation() {
         );
     }
 
-    let first = client::device_id_for(&fixture.preferences);
-    assert_eq!(first.len(), 16);
+    let first = client::device_id_for(&fixture.preferences).unwrap();
+    assert_eq!(first.len(), 32);
     assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    assert_eq!(first, client::device_id_for(&fixture.preferences));
+    assert_eq!(
+        fs::read_to_string(credentials::device_id_path(&fixture.preferences)).unwrap(),
+        first
+    );
+    assert_eq!(first, client::device_id_for(&fixture.preferences).unwrap());
     assert_ne!(
         first,
-        client::device_id_for(&fixture.dir.join("other.json"))
+        client::device_id_for(&fixture.dir.join("other.json")).unwrap()
     );
+    credentials::save(
+        &credentials_path(&fixture.preferences),
+        "https://jellyfin.example",
+        None,
+        "user-1",
+        &first,
+        "token-1",
+    )
+    .unwrap();
+    credentials::delete(&credentials_path(&fixture.preferences)).unwrap();
+    assert_eq!(client::device_id_for(&fixture.preferences).unwrap(), first);
+}
+
+#[test]
+fn existing_credentials_device_id_migrates_to_device_file() {
+    let fixture = Fixture::new();
+    let legacy_id = "legacy-device-id";
+    credentials::save(
+        &credentials_path(&fixture.preferences),
+        "https://jellyfin.example",
+        None,
+        "user-1",
+        legacy_id,
+        "token-1",
+    )
+    .unwrap();
+    let device_path = credentials::device_id_path(&fixture.preferences);
+    assert!(!device_path.exists());
+    assert_eq!(
+        client::device_id_for(&fixture.preferences).unwrap(),
+        legacy_id
+    );
+    assert_eq!(fs::read_to_string(&device_path).unwrap(), legacy_id);
+    credentials::delete(&credentials_path(&fixture.preferences)).unwrap();
+    assert_eq!(
+        client::device_id_for(&fixture.preferences).unwrap(),
+        legacy_id
+    );
+}
+
+#[test]
+fn device_id_storage_failure_does_not_block_client_startup() {
+    let fixture = Fixture::new();
+    let device_path = credentials::device_id_path(&fixture.preferences);
+    fs::create_dir_all(device_path.parent().unwrap()).unwrap();
+    fs::write(&device_path, "x".repeat(300)).unwrap();
+    let client = Client::new(&fixture.preferences, Some("http://127.0.0.1:1234")).unwrap();
+    assert!(!client.device_id().is_empty());
+    assert_eq!(fs::read_to_string(&device_path).unwrap().len(), 300);
+}
+
+#[test]
+fn unreadable_legacy_credentials_do_not_persist_a_new_device_id() {
+    let fixture = Fixture::new();
+    let credentials_path = credentials_path(&fixture.preferences);
+    credentials::save(
+        &credentials_path,
+        "https://jellyfin.example",
+        None,
+        "user-1",
+        "legacy-device-id",
+        "token-1",
+    )
+    .unwrap();
+    fs::write(&credentials_path, b"not json").unwrap();
+    let device_path = credentials::device_id_path(&fixture.preferences);
+    assert!(client::device_id_for(&fixture.preferences).is_err());
+    assert!(!device_path.exists());
+    let client = Client::new(&fixture.preferences, Some("http://127.0.0.1:1234")).unwrap();
+    assert!(!client.device_id().is_empty());
+    assert!(!device_path.exists());
 }
 
 #[test]
@@ -861,7 +936,7 @@ fn quick_connect_approval_flow_saves_token_durably_and_redacts_secrets() {
     assert_eq!(stored["access_token"], "tok-secret-abc");
     assert_eq!(
         stored["device_id"],
-        client::device_id_for(&fixture.preferences)
+        client::device_id_for(&fixture.preferences).unwrap()
     );
     assert!(!raw.contains("qc-secret-xyz"));
     assert!(!raw.contains("123456"));
@@ -2055,6 +2130,7 @@ fn token_persist_failure_is_retryable_and_leaves_no_session() {
     );
     // A file where the credentials directory belongs forces a durable-save failure.
     let parent = fixture.dir.join("credentials");
+    fs::remove_dir_all(&parent).unwrap();
     fs::write(&parent, b"blocked").unwrap();
     service.send(Command::AuthenticatePassword {
         generation: 1,
@@ -2972,7 +3048,7 @@ fn library_fetch_normalizes_rows_artwork_and_cache_contract() {
     );
     assert_eq!(
         resume_request.target,
-        "/Users/user-1/Items/Resume?Limit=12&StartIndex=0&Fields=Overview,SeriesName,SeasonNumber,EpisodeNumber,RunTimeTicks"
+        "/Users/user-1/Items/Resume?Limit=12&StartIndex=0&MediaTypes=Video&Fields=Overview,SeriesName,SeasonNumber,EpisodeNumber,RunTimeTicks"
     );
     let next_request = requests
         .iter()
@@ -3236,9 +3312,9 @@ fn library_enabled_rows_paging_dedup_and_without_session_failure() {
         .find(|request| request.target.contains("StartIndex=12"))
         .expect("page two request");
     assert!(
-        page_two
-            .target
-            .starts_with("/Users/user-1/Items/Resume?Limit=12&StartIndex=12&Fields=")
+        page_two.target.starts_with(
+            "/Users/user-1/Items/Resume?Limit=12&StartIndex=12&MediaTypes=Video&Fields="
+        )
     );
 
     service.send(Command::LoadRowPage {
@@ -3679,7 +3755,7 @@ fn restored_plain_http_session_fetches_library_without_reasking_consent() {
         url,
         Some("server-1"),
         "user-a",
-        &client::device_id_for(&fixture.preferences),
+        &client::device_id_for(&fixture.preferences).unwrap(),
         "tok-http-restore",
     )
     .unwrap();
@@ -3753,7 +3829,7 @@ fn restore_probe_rejection_clears_credentials_cache_and_artwork() {
         url,
         Some("server-1"),
         "user-a",
-        &client::device_id_for(&fixture.preferences),
+        &client::device_id_for(&fixture.preferences).unwrap(),
         "tok-probe-rejected",
     )
     .unwrap();
@@ -4372,6 +4448,57 @@ fn artwork_fetch_saves_decodes_limits_dedups_and_signout_clears() {
 }
 
 #[test]
+fn cancelled_artwork_discard_keeps_a_published_path() {
+    let fixture = Fixture::new();
+    let store = ArtworkStore::new(&fixture.preferences);
+    let png = png_bytes(4, 4);
+    let (path, identity, _) = store
+        .save_image(
+            "https://jellyfin.example",
+            "user-1",
+            "published",
+            ArtworkKind::Primary,
+            &png,
+        )
+        .unwrap();
+    assert_eq!(
+        store.existing_path(
+            "https://jellyfin.example",
+            "user-1",
+            "published",
+            ArtworkKind::Primary,
+        ),
+        Some(path.clone())
+    );
+    store.discard_unpublished(&path, identity);
+    assert!(
+        path.is_file(),
+        "a cancelled download must not unlink a path published by the next refresh"
+    );
+    let error = store
+        .save_image_if_current(
+            "https://jellyfin.example",
+            "user-1",
+            "cancelled",
+            ArtworkKind::Primary,
+            &png,
+            || false,
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Cancelled);
+    assert!(
+        store
+            .existing_path(
+                "https://jellyfin.example",
+                "user-1",
+                "cancelled",
+                ArtworkKind::Primary,
+            )
+            .is_none()
+    );
+}
+
+#[test]
 fn artwork_cancel_discards_in_flight_request_without_emit_or_file() {
     let fixture = Fixture::new();
     let png = png_bytes(4, 4);
@@ -4579,6 +4706,195 @@ fn first_page_refresh_keeps_cached_tail_items() {
             .len(),
         20
     );
+}
+
+#[test]
+fn first_page_refresh_discards_cached_tail_when_server_has_no_more_pages() {
+    let fixture = Fixture::new();
+    let server = MockServer::new(|request| match request.path() {
+        "/Users/AuthenticateByName" => MockResponse::json(
+            200,
+            auth_result_value("user-1", "Alice", "tok-tail-empty", "server-1"),
+        ),
+        "/Items" => {
+            let start = if request.target.contains("StartIndex=12") {
+                12
+            } else {
+                0
+            };
+            let items: Vec<Value> = (start..(start + 12).min(20))
+                .map(|index| {
+                    json!({
+                        "Id": format!("item-{index}"),
+                        "Name": format!("Item {index}"),
+                        "Type": "Movie",
+                        "RunTimeTicks": 36_000_000_000_i64
+                    })
+                })
+                .collect();
+            MockResponse::json(200, json!({"Items": items, "TotalRecordCount": 20}))
+        }
+        _ => MockResponse::empty(404),
+    });
+    let service = Service::with_config(
+        Client::new(&fixture.preferences, Some(&server.origin())).unwrap(),
+        &fixture.preferences,
+        fast_config(),
+    );
+    let url = "https://jellyfin.example";
+    assert!(matches!(
+        authenticate_by_password(&service, 1, url, "alice", "pw"),
+        Event::Connected { generation: 1, .. }
+    ));
+    service.send(Command::FetchLibrary {
+        generation: 1,
+        rows: [false, false, true],
+        refresh: false,
+    });
+    wait_events(&service, Duration::from_secs(4), |events| {
+        events
+            .iter()
+            .any(|event| matches!(event, Event::RowLoaded { generation: 1, .. }))
+    });
+    service.send(Command::LoadRowPage {
+        generation: 1,
+        row: JellyfinHomeRow::RecentlyAdded,
+        offset: 12,
+    });
+    wait_events(&service, Duration::from_secs(4), |events| {
+        events.iter().any(|event| {
+            matches!(
+                event,
+                Event::RowLoaded {
+                    generation: 1,
+                    append: true,
+                    ..
+                }
+            )
+        })
+    });
+    let key = CacheKey {
+        server_url: url.into(),
+        account_id: "user-1".into(),
+    };
+    assert_eq!(
+        CacheStore::new(&fixture.preferences)
+            .load(&key)
+            .unwrap()
+            .unwrap()
+            .items
+            .len(),
+        20
+    );
+    server.respond(|request| match request.path() {
+        "/Items" => MockResponse::json(200, json!({"Items": [], "TotalRecordCount": 0})),
+        _ => MockResponse::empty(404),
+    });
+    service.send(Command::FetchLibrary {
+        generation: 2,
+        rows: [false, false, true],
+        refresh: true,
+    });
+    wait_events(&service, Duration::from_secs(4), |events| {
+        events
+            .iter()
+            .any(|event| matches!(event, Event::RowLoaded { generation: 2, .. }))
+    });
+    assert_eq!(
+        CacheStore::new(&fixture.preferences)
+            .load(&key)
+            .unwrap()
+            .map_or(0, |snapshot| snapshot.items.len()),
+        0,
+        "removed titles must not survive in the offline cache tail"
+    );
+}
+
+#[test]
+fn empty_normalized_row_page_advances_to_next_server_page() {
+    let fixture = Fixture::new();
+    let server = MockServer::new(|request| match request.path() {
+        "/Users/AuthenticateByName" => MockResponse::json(
+            200,
+            auth_result_value("user-1", "Alice", "tok-skip-empty", "server-1"),
+        ),
+        "/Users/user-1/Items/Resume" => {
+            if request.target.contains("StartIndex=12") {
+                MockResponse::json(
+                    200,
+                    json!({
+                        "Items": [{
+                            "Id": "movie-page2",
+                            "Name": "Page Two",
+                            "Type": "Movie",
+                            "RunTimeTicks": 3_600_i64 * 10_000_000,
+                            "UserData": { "PlaybackPositionTicks": 600_i64 * 10_000_000 }
+                        }],
+                        "TotalRecordCount": 24
+                    }),
+                )
+            } else {
+                let items: Vec<Value> = (0..12)
+                    .map(|index| {
+                        json!({
+                            "Id": format!("audio-{index}"),
+                            "Name": format!("Track {index}"),
+                            "Type": "Audio"
+                        })
+                    })
+                    .collect();
+                MockResponse::json(200, json!({"Items": items, "TotalRecordCount": 24}))
+            }
+        }
+        _ => MockResponse::empty(404),
+    });
+    let service = Service::with_config(
+        Client::new(&fixture.preferences, Some(&server.origin())).unwrap(),
+        &fixture.preferences,
+        fast_config(),
+    );
+    let url = "https://jellyfin.example";
+    assert!(matches!(
+        authenticate_by_password(&service, 1, url, "alice", "pw"),
+        Event::Connected { generation: 1, .. }
+    ));
+    service.send(Command::FetchLibrary {
+        generation: 1,
+        rows: [true, false, false],
+        refresh: false,
+    });
+    let events = wait_events(&service, Duration::from_secs(4), |events| {
+        events.iter().any(|event| {
+            matches!(
+                event,
+                Event::RowLoaded {
+                    generation: 1,
+                    row: JellyfinHomeRow::ContinueWatching,
+                    items,
+                    append: false,
+                    ..
+                } if items.iter().any(|item| item.id == "movie-page2")
+            )
+        })
+    });
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::RowLoaded {
+            generation: 1,
+            row: JellyfinHomeRow::ContinueWatching,
+            items,
+            append: false,
+            ..
+        } if items.len() == 1 && items[0].id == "movie-page2"
+    )));
+    let requests: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|request| request.path() == "/Users/user-1/Items/Resume")
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].target.contains("MediaTypes=Video"));
+    assert!(requests[1].target.contains("StartIndex=12"));
 }
 
 #[test]
@@ -4991,7 +5307,7 @@ fn deferred_eviction_keeps_a_path_rewritten_after_candidates_were_chosen() {
     let png = png_bytes(4, 4);
     let url = "https://jellyfin.example";
     let artwork = ArtworkStore::new(&fixture.preferences);
-    let (path_a, _) = artwork
+    let (path_a, _, _) = artwork
         .save_image(url, "user-e", "a", ArtworkKind::Primary, &png)
         .unwrap();
     let file = fs::OpenOptions::new().write(true).open(&path_a).unwrap();
@@ -5001,11 +5317,11 @@ fn deferred_eviction_keeps_a_path_rewritten_after_candidates_were_chosen() {
     for index in 0..256 {
         fs::write(directory.join(format!("dummy-{index}.jpg")), &png).unwrap();
     }
-    let (_, candidates) = artwork
+    let (_, _, candidates) = artwork
         .save_image(url, "user-e", "b", ArtworkKind::Primary, &png)
         .unwrap();
     assert!(candidates.iter().any(|candidate| candidate.path == path_a));
-    let (rewritten, _) = artwork
+    let (rewritten, _, _) = artwork
         .save_image(url, "user-e", "a", ArtworkKind::Primary, &png)
         .unwrap();
     assert_eq!(rewritten, path_a);

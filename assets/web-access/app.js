@@ -4058,7 +4058,11 @@ function contentMutation(path, bodyOrBuilder, signedOut = false) {
 
 function changeJellyfinPlayback(appId) {
   if (!state.content) return;
-  contentMutation('playback', () => ({ appId, revision: state.content.revision }));
+  contentMutation('playback', () => ({
+    appId,
+    epoch: state.content.epoch,
+    revision: state.content.revision,
+  }));
 }
 
 function changeJellyfinHomeRows(rows) {
@@ -4066,6 +4070,7 @@ function changeJellyfinHomeRows(rows) {
   contentMutation('home-rows', () => ({
     ...state.content.homeRows,
     ...rows,
+    epoch: state.content.epoch,
     revision: state.content.revision,
   }));
 }
@@ -4132,7 +4137,10 @@ function contentSection() {
       label: app.label,
     }));
     const installed = content.playbackApps.find((app) => app.id === content.playbackApp);
-    const current = installed?.id ?? choices[0].value;
+    const current = installed?.id ?? (content.playbackMissing ? '' : choices[0].value);
+    if (content.playbackMissing) {
+      choices.unshift({ value: '', label: l.jellyfinChooseApp, disabled: true });
+    }
     playback.push(
       guard(
         choiceControl(l.jellyfinPlaybackApp, 'jellyfin-playback', choices, current, (value) =>

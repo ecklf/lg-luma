@@ -2,7 +2,7 @@ use super::{
     ErrorKind, JellyfinError, Result,
     credentials::{
         MAX_ID_LENGTH, MAX_QC_SECRET_LENGTH, MAX_TOKEN_LENGTH, SecretBytes, SecretString,
-        wipe_string,
+        ephemeral_device_id, load_or_create_device_id, wipe_string,
     },
     err,
     library::ArtworkKind,
@@ -21,15 +21,9 @@ const CLIENT_NAME: &str = "Luma";
 const DEVICE_NAME: &str = "Luma";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Stable non-secret client identifier derived from the installation's
-/// preferences path. FNV-1a is used only for identity, never as a secret.
-pub fn device_id_for(preferences: &Path) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in preferences.as_os_str().as_encoded_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+/// Stable non-secret client identifier persisted once per installation.
+pub fn device_id_for(preferences: &Path) -> Result<String> {
+    load_or_create_device_id(preferences)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -360,11 +354,15 @@ fn agent(global: Duration) -> ureq::Agent {
 impl Client {
     pub fn new(preferences: &Path, test_server: Option<&str>) -> Result<Self> {
         let test_origin = test_server.map(validate_test_origin).transpose()?;
+        let device_id = device_id_for(preferences).unwrap_or_else(|error| {
+            eprintln!("Luma Jellyfin: could not persist device ID: {error}");
+            ephemeral_device_id()
+        });
         Ok(Self {
             metadata: agent(METADATA_TIMEOUT),
             request: agent(REQUEST_TIMEOUT),
             logout_agent: agent(LOGOUT_TIMEOUT),
-            device_id: device_id_for(preferences),
+            device_id,
             test_origin,
         })
     }

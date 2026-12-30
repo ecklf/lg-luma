@@ -102,6 +102,7 @@ pub struct ContentRowPreview {
 }
 
 impl ContentRowPreview {
+    #[cfg(test)]
     pub fn jellyfin(
         kind: JellyfinHomeRow,
         items: Vec<ContentItem>,
@@ -116,6 +117,48 @@ impl ContentRowPreview {
             row_index: kind.index(),
             error,
             geometry: JELLYFIN_ROW_GEOMETRY,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn view(&self) -> ContentRowView<'_> {
+        ContentRowView {
+            provider: self.provider,
+            title: self.title,
+            title_key: self.title_key,
+            items: &self.items,
+            kind: self.kind,
+            row_index: self.row_index,
+            error: self.error,
+            geometry: self.geometry,
+        }
+    }
+}
+
+/// Borrowed row descriptor for per-frame rendering without cloning loaded items.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContentRowView<'a> {
+    pub provider: Provider,
+    pub title: &'static str,
+    pub title_key: Option<&'static str>,
+    pub items: &'a [ContentItem],
+    pub kind: Option<JellyfinHomeRow>,
+    pub row_index: usize,
+    pub error: Option<&'static str>,
+    pub geometry: ContentRowGeometry,
+}
+
+impl ContentRowView<'_> {
+    pub fn to_owned(self) -> ContentRowPreview {
+        ContentRowPreview {
+            provider: self.provider,
+            title: self.title,
+            title_key: self.title_key,
+            items: self.items.to_vec(),
+            kind: self.kind,
+            row_index: self.row_index,
+            error: self.error,
+            geometry: self.geometry,
         }
     }
 }

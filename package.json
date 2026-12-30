@@ -27,7 +27,7 @@
     "test:tiles": "node --test tests/tile-editor.test.mjs",
     "test:tooling": "node --test tests/tooling.test.mjs",
     "test:affected": "node tools/test-affected.mjs",
-    "test:smoke": "node tests/smoke.mjs && node tests/brands-smoke.mjs && node tests/weather-smoke.mjs && node tests/markets-smoke.mjs && node tests/translations-smoke.mjs && node tests/startup-smoke.mjs",
+    "test:smoke": "node tests/smoke.mjs && node tests/brands-smoke.mjs && node tests/weather-smoke.mjs && node tests/markets-smoke.mjs && node tests/translations-smoke.mjs && node tests/startup-smoke.mjs && node tests/visual.mjs",
     "test:visual": "node tests/visual.mjs",
     "test:smoke:ui": "node tests/smoke.mjs --only=ui --timings",
     "test:smoke:jellyfin": "node tests/smoke.mjs --only=jellyfin --timings",

@@ -2060,8 +2060,8 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     let content_peek = state.page == Page::Home
         && state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos
         && {
-            let previews = state.content_row_previews();
-            discovery_view::home_content_peek(
+            let previews = state.content_row_views();
+            discovery_view::home_content_peek_views(
                 out,
                 state,
                 assets,

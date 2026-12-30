@@ -204,21 +204,25 @@ pub struct Content {
     pub home_rows: JellyfinHomeRows,
 }
 
-/// Playback default change from the page; `revision` must match the current Content revision.
+/// Playback default change from the page; epoch and revision must match the
+/// current launcher process and Content revision.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PlaybackChange {
     pub app_id: String,
+    pub epoch: String,
     pub revision: u64,
 }
 
-/// Jellyfin Home row toggles from the page; `revision` must match the current Content revision.
+/// Jellyfin Home row toggles from the page; epoch and revision must match the
+/// current launcher process and Content revision.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct HomeRowsChange {
     pub continue_watching: bool,
     pub next_up: bool,
     pub recently_added: bool,
+    pub epoch: String,
     pub revision: u64,
 }
 
@@ -762,6 +766,7 @@ const LABELS: &[(&str, &str)] = &[
     ("jellyfinSignOut", "jellyfinSignOut"),
     ("jellyfinNotInstalled", "jellyfinNotInstalled"),
     ("jellyfinChooseAnother", "jellyfinChooseAnother"),
+    ("jellyfinChooseApp", "mapperChooseApp"),
     ("jellyfinNoCompatibleApp", "jellyfinNoCompatibleApp"),
     ("jellyfinConnectHint", "jellyfinConnectHint"),
     ("jellyfinServerLine", "jellyfinServerLine"),
