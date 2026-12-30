@@ -421,3 +421,33 @@ fn keycode_compatibility_is_opt_in_and_survives_preference_saves() {
     assert!(restored.keyboard_keycode_text);
     assert_eq!(restored.greeting_name, "Ana");
 }
+
+#[test]
+fn backspace_keeps_an_open_native_panel_active_while_deleting_draft_text() {
+    let mut state = city_field();
+    state.open_keyboard(TextField::Location);
+    state.overlay = Some(Overlay::SystemKeyboard);
+    state.text("Berlin");
+    assert!(state.text_input_active());
+    assert!(!text_input::physical_key_with_panel(
+        &mut state,
+        &key(Keycode::Backspace, Mod::NOMOD),
+        true,
+    ));
+    assert!(matches!(state.overlay, Some(Overlay::SystemKeyboard)));
+    state.delete();
+    assert_eq!(state.weather.query, "Berli");
+    assert!(matches!(state.overlay, Some(Overlay::SystemKeyboard)));
+
+    // Printable physical keys still follow the existing hardware handoff path.
+    assert!(text_input::physical_key_with_panel(
+        &mut state,
+        &key(Keycode::Y, Mod::LSHIFTMOD),
+        true,
+    ));
+    assert!(state.hardware_editing());
+    assert!(matches!(state.overlay, Some(Overlay::HardwareKeyboard)));
+    assert_eq!(state.weather.query, "Berli");
+    text_input::text_commit(&mut state, "Y", true);
+    assert_eq!(state.weather.query, "BerliY");
+}

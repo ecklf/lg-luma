@@ -261,6 +261,11 @@ pub fn decode_in_background(
     background_decode(paths, |path| decode(path, Kind::Image))
 }
 
+/// Decodes one cached artwork path with the same image cache rules as startup prefetch.
+pub fn decode_artwork(path: &str) -> Option<RgbaImage> {
+    decode(path, Kind::Image)
+}
+
 fn background_decode(
     mut paths: Vec<String>,
     mut decode: impl FnMut(&str) -> Option<RgbaImage> + Send + 'static,

@@ -21,7 +21,8 @@ use crate::companion::{
 use crate::model::HomeWidget;
 use crate::state::unix_now;
 use crate::web_settings::{
-    Arrangement, Catalog, InputChange, Settings, WidgetChange, listing, strings,
+    Arrangement, Catalog, Content, ContentStatus, HomeRowsChange, InputChange, PlaybackChange,
+    Settings, WidgetChange, listing, strings,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,7 +31,7 @@ use std::{
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicUsize, Ordering},
         mpsc,
     },
@@ -47,6 +48,8 @@ const MAX_BODY: usize = 4096;
 /// A cropped 1920×1080 photo, the same bound as the wallpaper upload.
 const PHOTO_BODY: usize = 12 * 1024 * 1024;
 const PHOTO_TIME: Duration = Duration::from_secs(60);
+/// How long a paired-page Content mutation waits for the launcher's bounded reply.
+const CONTENT_ACK_TIME: Duration = Duration::from_secs(5);
 const REQUEST_TIME: Duration = Duration::from_secs(10);
 /// A browser sends its request line and headers at once; a connection that trickles them
 /// gives its slot back quickly.
@@ -203,6 +206,31 @@ pub enum Event {
     WeatherLocation(HomeWidget, Option<crate::weather::Location>),
     /// Volume, screen or sleep timer changes from the page, answered with the TV's state.
     Tv(TvChange, mpsc::Sender<TvAnswer>),
+    /// Jellyfin playback default chosen on the page.
+    JellyfinPlayback {
+        app_id: String,
+        expected: Content,
+        reply: mpsc::Sender<ContentReply>,
+    },
+    /// Jellyfin Home row toggles chosen on the page.
+    JellyfinHomeRows {
+        rows: crate::model::JellyfinHomeRows,
+        expected: Content,
+        reply: mpsc::Sender<ContentReply>,
+    },
+    /// Jellyfin sign-out from the page; same transition as the TV's Sign out.
+    JellyfinSignOut {
+        reply: mpsc::Sender<ContentReply>,
+    },
+}
+
+/// The launcher's bounded answer to one paired-page Content request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentReply {
+    Updated,
+    Conflict,
+    Unavailable,
+    SignOutFailed,
 }
 
 /// What the page changes on the TV through its remote interface; all optional, an empty change
@@ -267,6 +295,8 @@ struct Shared {
     settings: Settings,
     revision: u64,
     acknowledged: u64,
+    /// Client-visible Content revision, separate from the settings revision/event dedup.
+    content_revision: u64,
     devices: Vec<Device>,
     devices_changed: bool,
     connections: BTreeMap<SocketAddr, Connection>,
@@ -421,6 +451,7 @@ impl Service {
         if shared.catalog.widgets != catalog.widgets {
             shared.catalog.widgets = catalog.widgets.clone();
         }
+        shared.sync_content(&catalog.content);
         // A change from the phone stays authoritative until the launcher has applied it.
         if shared.revision == shared.acknowledged && shared.settings != *settings {
             if shared.settings.tv_remote != settings.tv_remote {
@@ -484,6 +515,11 @@ impl Service {
 
     pub fn tiles_applied(&self) {
         self.shared.lock().unwrap().tiling = false;
+    }
+
+    /// The launcher changed Content state; bump the revision before any waiting reply reads it.
+    pub fn content_synced(&self, content: &Content) {
+        self.shared.lock().unwrap().sync_content(content);
     }
 
     pub fn devices(&self) -> Vec<Device> {
@@ -552,6 +588,14 @@ impl Service {
 }
 
 impl Shared {
+    /// Keep the paired page's Content snapshot and revision in step with the launcher.
+    fn sync_content(&mut self, content: &Content) {
+        if self.catalog.content != *content {
+            self.catalog.content = content.clone();
+            self.content_revision += 1;
+        }
+    }
+
     fn remote_status(&mut self, status: crate::tv_remote::Status, error: &Option<String>) {
         if self.catalog.tv_remote != status {
             self.catalog.tv_remote = status;
@@ -569,7 +613,7 @@ impl Shared {
     }
 
     fn listing(&self) -> serde_json::Value {
-        let mut body = listing(&self.settings, &self.catalog);
+        let mut body = listing(&self.settings, &self.catalog, self.content_revision);
         body["runtime"] = serde_json::json!(self.runtime);
         body
     }
@@ -1366,6 +1410,9 @@ fn serve(stream: &mut TcpStream, context: &Context) -> Result<(), String> {
         "/api/tiles/save" | "/api/tiles/remove" | "/api/tiles/send" => {
             edit_tile(stream, context, &request, &route, &body)
         }
+        "/api/content/jellyfin/playback" => jellyfin_playback(stream, context, &request, &body),
+        "/api/content/jellyfin/home-rows" => jellyfin_home_rows(stream, context, &request, &body),
+        "/api/content/jellyfin/signout" => jellyfin_signout(stream, context, &request, &body),
         "/api/forget" => forget(stream, context, &request),
         _ => refuse(stream, context, "404 Not Found", "Not found"),
     }
@@ -1717,6 +1764,251 @@ fn await_backgrounds(context: &Context, done: impl Fn(&Catalog) -> bool) {
     while Instant::now() < deadline && !done(&context.shared.lock().unwrap().catalog) {
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn content_listing(shared: &Shared, name: &str) -> serde_json::Value {
+    let mut reply = shared.listing();
+    reply["device"] = serde_json::json!(name);
+    reply
+}
+
+fn content_conflict(
+    stream: &mut TcpStream,
+    context: &Context,
+    shared: MutexGuard<'_, Shared>,
+    name: &str,
+) -> Result<(), String> {
+    let mut reply = content_listing(&shared, name);
+    reply["stale"] = serde_json::json!(true);
+    reply["error"] = serde_json::json!(context.language().t("webJellyfinStale"));
+    drop(shared);
+    json(stream, "409 Conflict", &reply)
+}
+
+fn content_unavailable_key(shared: &Shared) -> &'static str {
+    match shared.catalog.content.status {
+        ContentStatus::SessionExpired => "jellyfinSessionExpired",
+        _ => "jellyfinNotConnected",
+    }
+}
+
+/// Answer a paired-page Content mutation only after the launcher applied it (or refused it).
+fn content_reply(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    name: &str,
+    answer: Result<ContentReply, mpsc::RecvTimeoutError>,
+) -> Result<(), String> {
+    match answer {
+        Ok(ContentReply::Updated) => {
+            let shared = context.shared.lock().unwrap();
+            let reply = content_listing(&shared, name);
+            drop(shared);
+            json(stream, "200 OK", &reply)
+        }
+        Ok(ContentReply::Conflict) => {
+            let mut reply = {
+                let shared = context.shared.lock().unwrap();
+                content_listing(&shared, name)
+            };
+            reply["stale"] = serde_json::json!(true);
+            reply["error"] = serde_json::json!(context.language().t("webJellyfinStale"));
+            json(stream, "409 Conflict", &reply)
+        }
+        Ok(ContentReply::Unavailable) => {
+            let key = {
+                let shared = context.shared.lock().unwrap();
+                content_unavailable_key(&shared)
+            };
+            error_response(
+                stream,
+                "422 Unprocessable Content",
+                context.language().t(key),
+            )
+        }
+        Ok(ContentReply::SignOutFailed) => error_response(
+            stream,
+            "503 Service Unavailable",
+            context.language().t("jellyfinSignOutFailed"),
+        ),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            let shared = context.shared.lock().unwrap();
+            if device(request, &shared).is_none() {
+                drop(shared);
+                return unpaired(stream, context);
+            }
+            drop(shared);
+            refuse(stream, context, "503 Service Unavailable", "The TV is busy")
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            refuse(stream, context, "503 Service Unavailable", "The TV is busy")
+        }
+    }
+}
+
+/// Jellyfin playback default from the page: validates, checks revision, waits for the launcher
+/// to apply it, and answers with the resulting catalog. No secrets are ever included.
+fn jellyfin_playback(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    let (name, app_id, expected) = {
+        let shared = context.shared.lock().unwrap();
+        let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
+            drop(shared);
+            return unpaired(stream, context);
+        };
+        if shared.catalog.content.status != ContentStatus::Connected {
+            let key = content_unavailable_key(&shared);
+            drop(shared);
+            return error_response(
+                stream,
+                "422 Unprocessable Content",
+                context.language().t(key),
+            );
+        }
+        let Ok(change) = serde_json::from_slice::<PlaybackChange>(body) else {
+            drop(shared);
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                "Reload the page.",
+            );
+        };
+        if !shared
+            .catalog
+            .content
+            .playback_apps
+            .iter()
+            .any(|app| app.id == change.app_id)
+        {
+            drop(shared);
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                "Reload the page.",
+            );
+        }
+        if change.epoch != crate::web_settings::content_epoch()
+            || change.revision != shared.content_revision
+        {
+            return content_conflict(stream, context, shared, &name);
+        }
+        if shared.catalog.content.playback_app == change.app_id
+            && !shared.catalog.content.playback_missing
+        {
+            let reply = content_listing(&shared, &name);
+            drop(shared);
+            return json(stream, "200 OK", &reply);
+        }
+        let expected = shared.catalog.content.clone();
+        (name, change.app_id, expected)
+    };
+    let (reply, answer) = mpsc::channel();
+    context.send(Event::JellyfinPlayback {
+        app_id,
+        expected,
+        reply,
+    })?;
+    let answer = answer.recv_timeout(CONTENT_ACK_TIME);
+    content_reply(stream, context, request, &name, answer)
+}
+
+fn jellyfin_home_rows(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    let (name, rows, expected) = {
+        let shared = context.shared.lock().unwrap();
+        let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
+            drop(shared);
+            return unpaired(stream, context);
+        };
+        if shared.catalog.content.status != ContentStatus::Connected {
+            let key = content_unavailable_key(&shared);
+            drop(shared);
+            return error_response(
+                stream,
+                "422 Unprocessable Content",
+                context.language().t(key),
+            );
+        }
+        let Ok(change) = serde_json::from_slice::<HomeRowsChange>(body) else {
+            drop(shared);
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                "Reload the page.",
+            );
+        };
+        if change.epoch != crate::web_settings::content_epoch()
+            || change.revision != shared.content_revision
+        {
+            return content_conflict(stream, context, shared, &name);
+        }
+        let rows = crate::model::JellyfinHomeRows {
+            continue_watching: change.continue_watching,
+            next_up: change.next_up,
+            recently_added: change.recently_added,
+        };
+        if shared.catalog.content.home_rows == rows {
+            let reply = content_listing(&shared, &name);
+            drop(shared);
+            return json(stream, "200 OK", &reply);
+        }
+        let expected = shared.catalog.content.clone();
+        (name, rows, expected)
+    };
+    let (reply, answer) = mpsc::channel();
+    context.send(Event::JellyfinHomeRows {
+        rows,
+        expected,
+        reply,
+    })?;
+    let answer = answer.recv_timeout(CONTENT_ACK_TIME);
+    content_reply(stream, context, request, &name, answer)
+}
+
+fn jellyfin_signout(
+    stream: &mut TcpStream,
+    context: &Context,
+    request: &Request,
+    body: &[u8],
+) -> Result<(), String> {
+    let name = {
+        let shared = context.shared.lock().unwrap();
+        let Some(name) = device(request, &shared).map(|device| device.name.clone()) else {
+            drop(shared);
+            return unpaired(stream, context);
+        };
+        let valid_body = body.iter().all(|byte| byte.is_ascii_whitespace())
+            || matches!(
+                serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(body),
+                Ok(fields) if fields.is_empty()
+            );
+        if !valid_body {
+            drop(shared);
+            return refuse(
+                stream,
+                context,
+                "422 Unprocessable Content",
+                "Reload the page.",
+            );
+        }
+        name
+    };
+    let (reply, answer) = mpsc::channel();
+    context.send(Event::JellyfinSignOut { reply })?;
+    let answer = answer.recv_timeout(CONTENT_ACK_TIME);
+    content_reply(stream, context, request, &name, answer)
 }
 
 fn reply_listing(

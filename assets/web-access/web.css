@@ -1149,6 +1149,53 @@ select {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
+.capability-row {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 0 18px;
+}
+.capability-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.capability-chip::before {
+  display: inline-block;
+  flex: none;
+  content: '';
+}
+.capability-chip.direct {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: #255b9e;
+  color: #fff;
+}
+.capability-chip.direct::before {
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid currentColor;
+}
+.capability-chip.app-only {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(213, 220, 232, 0.78);
+}
+.capability-chip.app-only::before {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background: linear-gradient(currentColor, currentColor) 50% 50% / 1.5px 100% no-repeat;
+}
 @media (max-width: 520px) {
   .picker {
     grid-template-columns: minmax(0, 1fr);

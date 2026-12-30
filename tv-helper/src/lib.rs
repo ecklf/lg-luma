@@ -12,6 +12,7 @@ pub mod uninstall;
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const APP: &str = "com.ecklf.luma";
+pub const BREEZYFIN_APP_ID: &str = "com.breezyfin.app";
 pub const ROOTS: [&str; 5] = [
     "/media/developer/apps/usr/palm/applications",
     "/media/cryptofs/apps/usr/palm/applications",

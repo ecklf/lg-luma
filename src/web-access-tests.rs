@@ -26,6 +26,21 @@ fn get(route: &str, cookie: &str) -> (u16, String, String) {
 }
 
 fn post(route: &str, cookie: &str, body: &str) -> (u16, String, String) {
+    let with_epoch;
+    let body = if (route.ends_with("/playback") || route.ends_with("/home-rows"))
+        && body.starts_with('{')
+        && body.ends_with('}')
+        && !body.contains("\"epoch\"")
+    {
+        with_epoch = format!(
+            "{{\"epoch\":\"{}\",{}",
+            crate::web_settings::content_epoch(),
+            &body[1..]
+        );
+        with_epoch.as_str()
+    } else {
+        body
+    };
     http(&format!(
         "POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
@@ -70,6 +85,40 @@ fn next_event(service: &Service) -> Event {
         .recv_timeout(Duration::from_secs(5))
         .expect("web access event");
     service.accept(delivery).expect("authorized event").0
+}
+
+fn assert_no_content_secrets(body: &str) {
+    let json: serde_json::Value = serde_json::from_str(body).unwrap();
+    if let Some(content) = json.get("content") {
+        let text = content.to_string();
+        for forbidden in [
+            "accountId",
+            "account_id",
+            "serverUrl",
+            "server_url",
+            "token",
+            "password",
+            "secret",
+            "code",
+            "credentials",
+            "cache",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "content leaked {forbidden}: {text}"
+            );
+        }
+    }
+    for forbidden in [
+        "http://jellyfin.local",
+        "demo-account",
+        "test-token",
+        "test-password",
+    ] {
+        assert!(!body.contains(forbidden), "body leaked {forbidden}: {body}");
+    }
+    assert!(!body.contains("\"serverUrl\""));
+    assert!(!body.contains("\"server_url\""));
 }
 
 fn pairing(service: &Service) -> Pairing {
@@ -181,7 +230,7 @@ fn pairs_once_and_then_changes_settings() {
         name: "Monument Valley".into(),
         thumbnail: thumbnail.clone(),
     }];
-    let catalog = Catalog {
+    let mut catalog = Catalog {
         assets_root: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"),
         backgrounds,
         tv_remote_error: Some("wss://127.0.0.1:3001: connect/upgrade: test failure".into()),
@@ -195,6 +244,27 @@ fn pairs_once_and_then_changes_settings() {
         }],
         ..Catalog::default()
     };
+    catalog.content = crate::web_settings::Content {
+        status: ContentStatus::Connected,
+        server_name: "Media".into(),
+        account_name: "Alex".into(),
+        playback_app: String::new(),
+        playback_missing: false,
+        playback_apps: vec![
+            crate::web_settings::ContentApp {
+                id: "org.litefin.app".into(),
+                name: "Litefin".into(),
+                handoff: crate::discovery::playback::Handoff::Item,
+            },
+            crate::web_settings::ContentApp {
+                id: "org.jellyfin.webos".into(),
+                name: "Jellyfin for webOS".into(),
+                handoff: crate::discovery::playback::Handoff::AppOnly,
+            },
+        ],
+        home_rows: crate::model::JellyfinHomeRows::default(),
+    };
+    let initial_content = catalog.content.clone();
 
     service.sync(true, true, &settings, &catalog);
     let first = pairing(&service);
@@ -306,7 +376,7 @@ fn pairs_once_and_then_changes_settings() {
     assert_eq!(reply["inputsReady"], true);
     assert_eq!(reply["inputs"], serde_json::json!([]));
 
-    let catalog = Catalog {
+    let mut catalog = Catalog {
         inputs_ready: true,
         ..catalog
     };
@@ -925,6 +995,540 @@ fn pairs_once_and_then_changes_settings() {
         "legacy save is a no-op"
     );
 
+    // Paired Content status is read-only in /api/settings and never carries secrets.
+    let full_snapshot = get("/api/settings", &cookie).2;
+    assert!(!full_snapshot.contains("serverUrl"));
+    assert!(!full_snapshot.contains("server_url"));
+    let snapshot: serde_json::Value = serde_json::from_str(&full_snapshot).unwrap();
+    let mut revision = snapshot["content"]["revision"].as_u64().unwrap();
+    assert_eq!(snapshot["content"]["status"], "connected");
+    assert_eq!(snapshot["content"]["serverName"], "Media");
+    assert_eq!(snapshot["content"]["accountName"], "Alex");
+    assert_eq!(snapshot["content"]["playbackApp"], "org.litefin.app");
+    assert_eq!(
+        snapshot["content"]["playbackApps"][0]["handoffLabel"],
+        "Opens selected item"
+    );
+    assert_eq!(
+        snapshot["content"]["playbackApps"][1]["handoffLabel"],
+        "Opens app only (no item handoff)"
+    );
+    assert_eq!(snapshot["content"]["homeRows"]["continueWatching"], true);
+    let content = snapshot["content"].as_object().unwrap();
+    for forbidden in [
+        "accountId",
+        "account_id",
+        "serverUrl",
+        "server_url",
+        "token",
+        "accessToken",
+        "secret",
+        "password",
+        "cache",
+        "credentials",
+    ] {
+        assert!(!content.contains_key(forbidden), "leaked {forbidden}");
+    }
+    assert!(!snapshot["content"].to_string().contains("demo-account"));
+
+    // Content routes need a paired device, the custom header, origin checks and JSON.
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/playback",
+            "",
+            &format!(r#"{{"appId":"org.litefin.app","revision":{revision}}}"#)
+        )
+        .0,
+        401
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/home-rows",
+            "",
+            &format!(r#"{{"continueWatching":true,"nextUp":true,"recentlyAdded":true,"revision":{revision}}}"#)
+        )
+        .0,
+        401
+    );
+    assert_eq!(post("/api/content/jellyfin/signout", "", "{}").0, 401);
+    let (status, _, _) = http(&format!(
+        "GET /api/settings HTTP/1.1\r\nHost: evil.example:{PORT}\r\nCookie: {cookie}\r\n\r\n"
+    ));
+    assert_eq!(status, 403);
+    let playback_body = format!(r#"{{"appId":"org.litefin.app","revision":{revision}}}"#);
+    for extra in [
+        "Origin: http://evil.example\r\n",
+        "Sec-Fetch-Site: cross-site\r\n",
+    ] {
+        let (status, _, _) = http(&format!(
+            "POST /api/content/jellyfin/playback HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\n{extra}Cookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{playback_body}",
+            playback_body.len()
+        ));
+        assert_eq!(status, 403, "CSRF guard: {extra:?}");
+    }
+    let (status, _, _) = http(&format!(
+        "POST /api/content/jellyfin/playback HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{playback_body}",
+        playback_body.len()
+    ));
+    assert_eq!(status, 403, "missing X-Luma-Request");
+    let (status, _, _) = http(&format!(
+        "POST /api/content/jellyfin/playback HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {cookie}\r\nX-Luma-Request: 1\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{playback_body}",
+        playback_body.len()
+    ));
+    assert_eq!(status, 415);
+    let huge = format!("{{\"pad\":\"{}\"}}", "x".repeat(MAX_BODY));
+    let (status, _, _) = post("/api/content/jellyfin/playback", &cookie, &huge);
+    assert_eq!(status, 413);
+
+    // Malformed, unknown, wrong-typed and unusable Content bodies are refused.
+    assert_eq!(post("/api/content/jellyfin/playback", &cookie, "{").0, 422);
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/playback",
+            &cookie,
+            &format!(r#"{{"appId":"org.litefin.app","revision":{revision},"extra":1}}"#)
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/playback",
+            &cookie,
+            &format!(r#"{{"appId":"not.installed","revision":{revision}}}"#)
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/playback",
+            &cookie,
+            r#"{"appId":"org.litefin.app"}"#
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/home-rows",
+            &cookie,
+            &format!(r#"{{"continueWatching":"yes","nextUp":true,"recentlyAdded":true,"revision":{revision}}}"#)
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/home-rows",
+            &cookie,
+            &format!(r#"{{"continueWatching":true,"nextUp":true,"recentlyAdded":true,"revision":{revision},"extra":1}}"#)
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post("/api/content/jellyfin/signout", &cookie, "not json").0,
+        422
+    );
+
+    // A TV-originated Jellyfin change advances the content revision and refreshes status.
+    let tv_revision = revision;
+    catalog.content.home_rows.next_up = false;
+    service.sync(true, false, &settings, &catalog);
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    revision = snapshot["content"]["revision"].as_u64().unwrap();
+    assert!(revision > tv_revision);
+    assert_eq!(snapshot["content"]["homeRows"]["nextUp"], false);
+
+    // Old snapshots are refused with the refreshed status.
+    let (status, _, body) = post(
+        "/api/content/jellyfin/playback",
+        &cookie,
+        &format!(r#"{{"appId":"org.litefin.app","revision":{tv_revision}}}"#),
+    );
+    assert_eq!(status, 409);
+    let conflict: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(conflict["stale"], true);
+    assert_eq!(conflict["content"]["revision"], revision);
+    assert_eq!(conflict["content"]["playbackApp"], "org.litefin.app");
+    assert_eq!(conflict["content"]["homeRows"]["nextUp"], false);
+    assert!(conflict["error"].as_str().is_some());
+    assert_no_content_secrets(&body);
+    let (status, _, _) = post(
+        "/api/content/jellyfin/playback",
+        &cookie,
+        &format!(r#"{{"appId":"org.litefin.app","epoch":"stale-boot","revision":{revision}}}"#),
+    );
+    assert_eq!(
+        status, 409,
+        "a request from an older launcher process is stale"
+    );
+    assert!(service.receiver.try_recv().is_err());
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/home-rows",
+            &cookie,
+            &format!(r#"{{"continueWatching":true,"nextUp":true,"recentlyAdded":true,"revision":{tv_revision}}}"#)
+        )
+        .0,
+        409
+    );
+    assert!(service.receiver.try_recv().is_err());
+
+    // Playback default persists through the launcher and bumps the revision once.
+    let mut content_state = crate::state::State::new(crate::model::Preferences {
+        jellyfin_server_name: "Media".into(),
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_account_name: "Alex".into(),
+        jellyfin_account_id: "demo-account".into(),
+        jellyfin_home_rows: crate::model::JellyfinHomeRows {
+            continue_watching: true,
+            next_up: false,
+            recently_added: true,
+        },
+        ..Default::default()
+    });
+    content_state.set_inventory(crate::model::demo_inventory(), None);
+    content_state
+        .inventory
+        .apps
+        .push(crate::model::App::new("org.litefin.app", "Litefin"));
+    assert_eq!(crate::web_content(&content_state), catalog.content);
+    let playback_revision = revision;
+    let playback_request = {
+        let cookie = cookie.clone();
+        let body = format!(r#"{{"appId":"org.jellyfin.webos","revision":{playback_revision}}}"#);
+        thread::spawn(move || post("/api/content/jellyfin/playback", &cookie, &body))
+    };
+    let Event::JellyfinPlayback {
+        app_id,
+        expected,
+        reply,
+    } = next_event(&service)
+    else {
+        panic!("expected Jellyfin playback event");
+    };
+    assert_eq!(expected, crate::web_content(&content_state));
+    assert_eq!(
+        content_state.apply_web_jellyfin_playback(&app_id),
+        vec![crate::state::Effect::Save]
+    );
+    assert_eq!(
+        content_state.preferences.jellyfin_playback_app,
+        "org.jellyfin.webos"
+    );
+    service.content_synced(&crate::web_content(&content_state));
+    reply.send(ContentReply::Updated).unwrap();
+    let (status, _, body) = playback_request.join().unwrap();
+    assert_eq!(status, 200);
+    assert_no_content_secrets(&body);
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["content"]["playbackApp"], "org.jellyfin.webos");
+    revision = reply["content"]["revision"].as_u64().unwrap();
+    assert_eq!(revision, playback_revision + 1);
+    assert!(service.receiver.try_recv().is_err(), "one sync per change");
+    catalog.content = crate::web_content(&content_state);
+
+    // Home row toggles persist the exact flags once and bump the revision once.
+    let rows_revision = revision;
+    let rows_request = {
+        let cookie = cookie.clone();
+        let body = format!(
+            r#"{{"continueWatching":true,"nextUp":true,"recentlyAdded":false,"revision":{rows_revision}}}"#
+        );
+        thread::spawn(move || post("/api/content/jellyfin/home-rows", &cookie, &body))
+    };
+    let Event::JellyfinHomeRows {
+        rows,
+        expected,
+        reply,
+    } = next_event(&service)
+    else {
+        panic!("expected Jellyfin Home rows event");
+    };
+    assert_eq!(expected, crate::web_content(&content_state));
+    assert!(!rows.recently_added && rows.next_up && rows.continue_watching);
+    assert_eq!(
+        content_state.apply_web_jellyfin_home_rows(rows),
+        vec![crate::state::Effect::Save]
+    );
+    assert_eq!(content_state.preferences.jellyfin_home_rows, rows);
+    service.content_synced(&crate::web_content(&content_state));
+    reply.send(ContentReply::Updated).unwrap();
+    let (status, _, body) = rows_request.join().unwrap();
+    assert_eq!(status, 200);
+    assert_no_content_secrets(&body);
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["content"]["homeRows"]["recentlyAdded"], false);
+    revision = reply["content"]["revision"].as_u64().unwrap();
+    assert_eq!(revision, rows_revision + 1);
+    assert!(service.receiver.try_recv().is_err(), "one sync per change");
+    catalog.content = crate::web_content(&content_state);
+
+    // A worker local-delete failure keeps the session Connected and returns an error, retryable.
+    let failure_revision = revision;
+    let failure_request = {
+        let cookie = cookie.clone();
+        thread::spawn(move || post("/api/content/jellyfin/signout", &cookie, "{}"))
+    };
+    let Event::JellyfinSignOut { reply } = next_event(&service) else {
+        panic!("expected Jellyfin sign-out event");
+    };
+    let effects = content_state.apply_web_jellyfin_sign_out();
+    let [crate::state::Effect::Jellyfin(crate::jellyfin::Command::SignOut { generation })] =
+        effects.as_slice()
+    else {
+        panic!("expected worker sign-out command");
+    };
+    let failure_generation = *generation;
+    assert!(content_state.jellyfin_signout_pending());
+    assert_eq!(
+        content_state.jellyfin_event(crate::jellyfin::Event::SignOutFailed {
+            generation: failure_generation,
+            error: crate::jellyfin::JellyfinError::new(
+                crate::jellyfin::ErrorKind::SignoutDeleteFailed
+            ),
+        }),
+        vec![]
+    );
+    assert_eq!(
+        content_state.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    assert!(!content_state.jellyfin_signout_pending());
+    assert_eq!(
+        content_state.preferences.jellyfin_account_id,
+        "demo-account"
+    );
+    service.content_synced(&crate::web_content(&content_state));
+    reply.send(ContentReply::SignOutFailed).unwrap();
+    let (status, _, body) = failure_request.join().unwrap();
+    assert_eq!(status, 503);
+    assert!(!body.contains("not_connected"));
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(error["error"], settings.language.t("jellyfinSignOutFailed"));
+    assert_no_content_secrets(&body);
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    assert_eq!(snapshot["content"]["status"], "connected");
+    assert_eq!(snapshot["content"]["revision"], failure_revision);
+    revision = failure_revision;
+
+    // A queued playback mutation is refused when the TV switches account before applying it.
+    let race_revision = revision;
+    let race_request = {
+        let cookie = cookie.clone();
+        let body = format!(r#"{{"appId":"org.litefin.app","revision":{race_revision}}}"#);
+        thread::spawn(move || post("/api/content/jellyfin/playback", &cookie, &body))
+    };
+    let Event::JellyfinPlayback {
+        expected, reply, ..
+    } = next_event(&service)
+    else {
+        panic!("expected queued Jellyfin playback event");
+    };
+    assert_eq!(expected, crate::web_content(&content_state));
+    let effects = content_state.jellyfin_event(crate::jellyfin::Event::Connected {
+        generation: content_state.jellyfin_generation(),
+        session: crate::jellyfin::SessionInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            account_id: "new-account".into(),
+            account_name: "Sam".into(),
+        },
+    });
+    assert!(matches!(
+        effects.as_slice(),
+        [
+            crate::state::Effect::Save,
+            crate::state::Effect::Jellyfin(crate::jellyfin::Command::FetchLibrary { .. })
+        ]
+    ));
+    let current = crate::web_content(&content_state);
+    assert_ne!(current, expected);
+    service.content_synced(&current);
+    reply.send(ContentReply::Conflict).unwrap();
+    let (status, _, body) = race_request.join().unwrap();
+    assert_eq!(status, 409);
+    assert_no_content_secrets(&body);
+    let conflict: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(conflict["stale"], true);
+    assert_eq!(conflict["content"]["accountName"], "Sam");
+    assert_eq!(conflict["content"]["revision"], race_revision + 1);
+    assert_eq!(
+        content_state.preferences.jellyfin_playback_app, "org.jellyfin.webos",
+        "stale in-flight playback default is not applied"
+    );
+    revision = race_revision + 1;
+
+    // A TV session expiry is visible and advances the revision; sign-out is idempotent.
+    let live_revision = revision;
+    assert_eq!(
+        content_state.jellyfin_event(crate::jellyfin::Event::SessionExpired {
+            generation: content_state.jellyfin_generation(),
+            credential_delete_failed: false,
+            cache_stale: true,
+        }),
+        vec![crate::state::Effect::Save]
+    );
+    service.content_synced(&crate::web_content(&content_state));
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    revision = snapshot["content"]["revision"].as_u64().unwrap();
+    assert!(revision > live_revision);
+    assert_eq!(snapshot["content"]["status"], "session_expired");
+    assert_no_content_secrets(&get("/api/settings", &cookie).2);
+    let expired_revision = revision;
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/playback",
+            &cookie,
+            &format!(r#"{{"appId":"org.litefin.app","revision":{expired_revision}}}"#)
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/home-rows",
+            &cookie,
+            &format!(
+                r#"{{"continueWatching":true,"nextUp":true,"recentlyAdded":true,"revision":{expired_revision}}}"#
+            )
+        )
+        .0,
+        422
+    );
+    assert!(service.receiver.try_recv().is_err());
+    let signout_revision = revision;
+    let signout_request = {
+        let cookie = cookie.clone();
+        thread::spawn(move || post("/api/content/jellyfin/signout", &cookie, "{}"))
+    };
+    let Event::JellyfinSignOut { reply } = next_event(&service) else {
+        panic!("expected Jellyfin sign-out event");
+    };
+    let effects = content_state.apply_web_jellyfin_sign_out();
+    let [crate::state::Effect::Jellyfin(crate::jellyfin::Command::SignOut { generation })] =
+        effects.as_slice()
+    else {
+        panic!("expected worker sign-out command");
+    };
+    let signout_generation = *generation;
+    assert_eq!(
+        content_state.jellyfin_event(crate::jellyfin::Event::SignedOut {
+            generation: signout_generation,
+            cache_stale: false,
+        }),
+        vec![crate::state::Effect::Save]
+    );
+    assert!(content_state.preferences.jellyfin_signed_out);
+    assert_eq!(
+        content_state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert!(content_state.preferences.jellyfin_account_id.is_empty());
+    assert!(!content_state.preferences.jellyfin_session_expired);
+    assert_eq!(
+        content_state.preferences.jellyfin_playback_app,
+        "org.jellyfin.webos"
+    );
+    service.content_synced(&crate::web_content(&content_state));
+    reply.send(ContentReply::Updated).unwrap();
+    let (status, _, body) = signout_request.join().unwrap();
+    assert_eq!(status, 200);
+    assert_no_content_secrets(&body);
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["content"]["status"], "not_connected");
+    assert_eq!(reply["content"]["serverName"], "Media");
+    assert_eq!(reply["content"]["accountName"], "");
+    assert_eq!(reply["content"]["playbackApp"], "org.jellyfin.webos");
+    assert_eq!(reply["content"]["homeRows"]["recentlyAdded"], false);
+    assert_eq!(reply["content"]["playbackMissing"], false);
+    revision = reply["content"]["revision"].as_u64().unwrap();
+    assert_eq!(revision, signout_revision + 1);
+    assert!(service.receiver.try_recv().is_err());
+    catalog.content = crate::web_content(&content_state);
+    service.sync(true, false, &settings, &catalog);
+    let signed_out_snapshot: serde_json::Value =
+        serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    revision = signed_out_snapshot["content"]["revision"].as_u64().unwrap();
+    assert_eq!(revision, signout_revision + 1);
+    assert_no_content_secrets(&get("/api/settings", &cookie).2);
+    assert_eq!(signed_out_snapshot["content"]["status"], "not_connected");
+    assert_eq!(signed_out_snapshot["content"]["serverName"], "Media");
+    assert_eq!(signed_out_snapshot["content"]["accountName"], "");
+    assert_eq!(
+        signed_out_snapshot["content"]["playbackApp"],
+        "org.jellyfin.webos"
+    );
+    assert_eq!(
+        signed_out_snapshot["content"]["homeRows"]["recentlyAdded"],
+        false
+    );
+    assert_eq!(
+        signed_out_snapshot["content"]["playbackApps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(signed_out_snapshot["content"]["playbackMissing"], false);
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/playback",
+            &cookie,
+            &format!(r#"{{"appId":"org.litefin.app","revision":{revision}}}"#)
+        )
+        .0,
+        422
+    );
+    assert_eq!(
+        post(
+            "/api/content/jellyfin/home-rows",
+            &cookie,
+            &format!(
+                r#"{{"continueWatching":true,"nextUp":true,"recentlyAdded":true,"revision":{revision}}}"#
+            )
+        )
+        .0,
+        422
+    );
+    assert!(service.receiver.try_recv().is_err());
+    let repeat_request = {
+        let cookie = cookie.clone();
+        thread::spawn(move || post("/api/content/jellyfin/signout", &cookie, ""))
+    };
+    let Event::JellyfinSignOut { reply } = next_event(&service) else {
+        panic!("expected idempotent Jellyfin sign-out event");
+    };
+    assert!(content_state.apply_web_jellyfin_sign_out().is_empty());
+    service.content_synced(&crate::web_content(&content_state));
+    reply.send(ContentReply::Updated).unwrap();
+    let (status, _, body) = repeat_request.join().unwrap();
+    assert_eq!(status, 200);
+    assert_no_content_secrets(&body);
+    let repeat: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(repeat["content"]["status"], "not_connected");
+    assert_eq!(repeat["content"]["revision"], revision);
+    assert!(service.receiver.try_recv().is_err());
+
+    // Old clients can still load and save /api/settings, but cannot change Content.
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&get("/api/settings", &cookie).2).unwrap();
+    let mut injected = snapshot["settings"].clone();
+    injected["jellyfin_playback_app"] = serde_json::json!("org.litefin.app");
+    assert_eq!(post("/api/settings", &cookie, &injected.to_string()).0, 422);
+    let mut injected = snapshot["settings"].clone();
+    injected["content"] = serde_json::json!({"status":"connected"});
+    assert_eq!(post("/api/settings", &cookie, &injected.to_string()).0, 422);
+    let (status, _, body) = post("/api/settings", &cookie, &snapshot["settings"].to_string());
+    assert_eq!(status, 200);
+    let after: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(after["content"], snapshot["content"]);
+    assert!(service.receiver.try_recv().is_err());
     // Only an explicit, boolean opt-out may change automatic guide display.
     let route = "/api/settings?change=show_whats_new";
     legacy.as_object_mut().unwrap().remove("show_whats_new");
@@ -1334,13 +1938,63 @@ fn pairs_once_and_then_changes_settings() {
     // A launcher request handed back by the modal must not bypass revocation.
     service.defer(Event::Launch("netflix".into()), Some(grant.clone()));
     assert_eq!(post("/api/key", &cookie, r#"{"key":"power"}"#).0, 200);
+    catalog.content = initial_content;
+    service.sync(true, false, &settings, &catalog);
+    let content_revision = serde_json::from_str::<serde_json::Value>(
+        &get("/api/settings", &cookie).2,
+    )
+    .unwrap()["content"]["revision"]
+        .as_u64()
+        .unwrap();
+    let queued_cookie = cookie.clone();
+    let queued_body = format!(
+        r#"{{"appId":"org.litefin.app","epoch":"{}","revision":{content_revision}}}"#,
+        crate::web_settings::content_epoch()
+    );
+    let queued = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", PORT)).unwrap();
+        write!(
+            stream,
+            "POST /api/content/jellyfin/playback HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\nCookie: {queued_cookie}\r\nX-Luma-Request: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{queued_body}",
+            queued_body.len()
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        let _ = stream.read_to_end(&mut bytes);
+        let reply = String::from_utf8_lossy(&bytes).into_owned();
+        reply
+            .split_once("\r\n\r\n")
+            .and_then(|(head, _)| head.get(9..12))
+            .and_then(|status| status.parse::<u16>().ok())
+    });
+    let delivery = loop {
+        let delivery = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("queued Content mutation event");
+        if matches!(&delivery.event, Event::JellyfinPlayback { .. }) {
+            break delivery;
+        }
+        assert!(service.accept(delivery).is_some());
+    };
     service.forget(Some(&id)).unwrap();
     assert!(!grant.valid());
     assert_eq!(waiting.read(&mut [0]).unwrap(), 0);
     drop(capture);
     assert!(load_devices(&path).is_empty());
     assert_eq!(pending.read(&mut [0]).unwrap(), 0);
+    assert!(service.accept(delivery).is_none());
     assert!(service.next_event().is_none());
+    let queued_status = queued.join().unwrap();
+    assert_ne!(
+        queued_status,
+        Some(200),
+        "a revoked device's queued Content mutation is not acknowledged as applied"
+    );
+    let shared = service.shared.lock().unwrap();
+    assert_eq!(shared.content_revision, content_revision);
+    assert_eq!(shared.catalog.content.playback_app, "");
+    drop(shared);
     assert_eq!(get("/api/settings", &cookie).0, 401);
 
     // A browser can forget itself, but not another device. Revoking all invalidates

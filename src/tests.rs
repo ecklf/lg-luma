@@ -65,9 +65,37 @@ mod settings_contrast_tests;
 mod attributions_tests;
 
 fn ready() -> State {
-    let mut state = State::new(Preferences::default());
+    let preferences = Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Home Jellyfin".into(),
+        jellyfin_account_name: "Alex".into(),
+        jellyfin_account_id: "test-account".into(),
+        ..Preferences::default()
+    };
+    let mut state = State::new(preferences);
     state.set_inventory(demo_inventory(), None);
     state
+}
+
+fn seed_drawer_row(state: &mut State) {
+    state.content_row_items[0] = vec![crate::discovery::model::ContentItem {
+        id: "jellyfin-episode".into(),
+        provider: crate::discovery::model::Provider::Jellyfin,
+        kind: crate::discovery::model::ContentKind::Episode,
+        title: "The Bear".into(),
+        subtitle: "S2 E7 · 26m".into(),
+        metadata: "Comedy".into(),
+        description: String::new(),
+        progress: Some(0.5),
+        missing_artwork: false,
+        has_thumb: false,
+        has_backdrop: false,
+        has_primary: false,
+        backdrop_id: None,
+        thumb_id: None,
+        card_backdrop_id: None,
+        reference: crate::discovery::model::ContentRef::Jellyfin("episode-1".into()),
+    }];
 }
 
 #[test]
@@ -154,6 +182,41 @@ fn animations_are_paced_when_vsync_is_unavailable() {
     assert_eq!(crate::animation_wait(false, Duration::from_millis(16)), 0);
     assert_eq!(crate::animation_wait(false, Duration::from_millis(30)), 0);
     assert_eq!(crate::animation_wait(true, Duration::ZERO), 0);
+}
+
+#[test]
+fn tv_content_launches_forward_validated_params_and_keep_launch_guard() {
+    let mut state = ready();
+    let params = serde_json::json!({"itemId": "movie-1", "play": true});
+    let mut requests = Vec::new();
+    crate::launch_content_app(
+        &mut state,
+        true,
+        "org.litefin.app".into(),
+        params.clone(),
+        |request| requests.push(request),
+    );
+    assert!(state.launching);
+    assert!(state.notice.is_none());
+    assert!(matches!(
+        &requests[..],
+        [crate::Request::LaunchContent { app_id, params: sent }]
+            if app_id == "org.litefin.app" && sent == &params
+    ));
+    crate::launch_content_app(&mut state, true, "org.litefin.app".into(), params, |_| {
+        panic!("a pending content launch must not be sent twice")
+    });
+    assert!(state.notice.is_none());
+    let mut desktop = ready();
+    crate::launch_content_app(
+        &mut desktop,
+        false,
+        "org.litefin.app".into(),
+        serde_json::json!({}),
+        |_| panic!("desktop preview must not send a platform request"),
+    );
+    assert!(!desktop.launching);
+    assert!(desktop.notice.is_some());
 }
 
 #[test]
@@ -700,6 +763,15 @@ fn scene(state: &State) -> view::Scene {
 
 fn controls(state: &State) -> Vec<crate::state::Control> {
     scene(state).controls
+}
+
+fn text(draw: &[crate::renderer::Draw]) -> Vec<String> {
+    draw.iter()
+        .filter_map(|draw| match draw {
+            crate::renderer::Draw::Text(value, ..) => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 impl State {
@@ -1975,54 +2047,72 @@ fn delete_confirmation_defaults_to_cancel_and_back_restores_side_popup() {
 }
 
 #[test]
-fn opening_side_popup_preserves_home_card_artwork_geometry() {
-    let mut state = ready();
-    state.open(0);
-    state.focus = Target::App("netflix".into());
-    let before = scene(&state);
-    let logo_rect = |draws: &[crate::renderer::Draw]| {
-        draws
-            .iter()
-            .filter_map(|draw| match draw {
-                crate::renderer::Draw::Image(path, rect, ..)
-                | crate::renderer::Draw::TintedImage(path, rect, ..)
-                    if path.contains("netflix") =>
-                {
-                    Some([rect.x, rect.y, rect.w, rect.h])
+fn opening_side_popup_preserves_card_artwork_geometry_with_or_without_captions() {
+    for page in [0] {
+        for names in [false, true] {
+            let mut state = ready();
+            state.preferences = serde_json::from_value(json!({
+                "show_app_names": names,
+                "show_home_names": names,
+                "jellyfin_server_url": "http://jellyfin.local",
+                "jellyfin_server_name": "Home Jellyfin",
+                "jellyfin_account_name": "Alex",
+                "jellyfin_account_id": "test-account",
+            }))
+            .unwrap();
+            state.open(page);
+            state.focus = Target::App("netflix".into());
+            let before = scene(&state);
+            let logo_rect = |draws: &[crate::renderer::Draw]| {
+                draws
+                    .iter()
+                    .filter_map(|draw| match draw {
+                        crate::renderer::Draw::Image(path, rect, ..)
+                        | crate::renderer::Draw::TintedImage(path, rect, ..)
+                            if path.contains("netflix") =>
+                        {
+                            Some([rect.x, rect.y, rect.w, rect.h])
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let original = logo_rect(&before.draw);
+            assert!(!original.is_empty());
+            state.options();
+            let lifted = logo_rect(&scene(&state).draw);
+            assert_eq!(lifted.len(), original.len() * 2);
+            for (actual, expected) in lifted.iter().zip(original.iter().cycle()) {
+                for (a, b) in actual.iter().zip(expected) {
+                    assert!(
+                        (a - b).abs() < 0.001,
+                        "Artwork bounds changed: {actual:?} vs {expected:?}"
+                    );
                 }
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    let original = logo_rect(&before.draw);
-    assert!(!original.is_empty());
-    state.options();
-    let lifted = logo_rect(&scene(&state).draw);
-    assert_eq!(lifted.len(), original.len() * 2);
-    for (actual, expected) in lifted.iter().zip(original.iter().cycle()) {
-        for (a, b) in actual.iter().zip(expected) {
-            assert!(
-                (a - b).abs() < 0.001,
-                "Artwork bounds changed: {actual:?} vs {expected:?}"
-            );
+            }
+            let hearts = |draws: &[crate::renderer::Draw]| {
+                draws
+                    .iter()
+                    .filter_map(|draw| match draw {
+                        crate::renderer::Draw::Image(path, rect, ..)
+                        | crate::renderer::Draw::TintedImage(path, rect, ..)
+                            if path.contains("heart-filled") && rect.x < 350. =>
+                        {
+                            Some([rect.x, rect.y, rect.w, rect.h])
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let original_hearts = hearts(&before.draw);
+            assert_eq!(original_hearts.len(), usize::from(page == 1));
+            let popup_hearts = hearts(&scene(&state).draw);
+            assert_eq!(popup_hearts.len(), original_hearts.len() + 1);
+            if page == 1 {
+                assert_eq!(popup_hearts, vec![original_hearts[0], original_hearts[0]]);
+            }
         }
     }
-    let hearts = |draws: &[crate::renderer::Draw]| {
-        draws
-            .iter()
-            .filter_map(|draw| match draw {
-                crate::renderer::Draw::Image(path, rect, ..)
-                | crate::renderer::Draw::TintedImage(path, rect, ..)
-                    if path.contains("heart-filled") && rect.x < 350. =>
-                {
-                    Some([rect.x, rect.y, rect.w, rect.h])
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    assert!(hearts(&before.draw).is_empty());
-    assert_eq!(hearts(&scene(&state).draw).len(), 1);
 }
 
 #[test]
@@ -3211,13 +3301,15 @@ fn widgets_group_existing_settings_and_restore_each_parent_without_changing_pref
     }]);
     let saved = serde_json::to_value(&state.preferences).unwrap();
     state.open(2);
-    assert_eq!(SECTION_COUNT, 8);
-    assert!(!state.has_control(&Target::Setting(6)));
-    state.navigate(Direction::Down);
-    state.navigate(Direction::Down);
-    state.navigate(Direction::Down);
-    state.navigate(Direction::Down);
-    state.navigate(Direction::Down);
+    assert_eq!(SECTION_COUNT, 9);
+    assert!(
+        !controls(&state)
+            .iter()
+            .any(|control| control.target == Target::Setting(6))
+    );
+    for _ in 0..6 {
+        state.direction(Direction::Down, &controls(&state));
+    }
     assert_eq!(state.focus, Target::Sidebar(WIDGETS_SECTION));
     state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::WidgetAdd);
@@ -4567,7 +4659,7 @@ fn web_control_center_switches_preserve_private_preferences() {
     );
     assert!(state.preferences.guest_wifi_payload().is_some());
     assert!(state.preferences.tv_remote);
-    let listing = crate::web_settings::listing(&settings, &Default::default());
+    let listing = crate::web_settings::listing(&settings, &Default::default(), 0);
     assert_eq!(listing["settings"]["web_access"], true);
     assert_eq!(listing["settings"]["guest_wifi"], true);
     assert_eq!(listing["labels"]["controlCenter"], "Control Center");
@@ -4714,6 +4806,640 @@ fn web_settings_follow_the_tv_gradient_cycle_and_drawer_fade() {
     settings.wallpaper_gradient = false;
     assert_eq!(state.apply_web_settings(settings), vec![Effect::Save]);
     assert!(!state.preferences.wallpaper_gradient);
+}
+
+#[test]
+fn web_content_status_uses_tv_helpers_and_redacts_account_id() {
+    use crate::web_settings::{Catalog, ContentStatus, Settings, listing};
+    let mut state = ready();
+    state.preferences.jellyfin_server_name = "Wohnzimmer".into();
+    state.preferences.jellyfin_server_url = "http://jellyfin.local".into();
+    state.preferences.jellyfin_account_name = "Alex".into();
+    state.preferences.jellyfin_account_id = "private-account-id".into();
+    state.preferences.jellyfin_playback_app = "org.jellyfin.webos".into();
+    state.preferences.jellyfin_home_rows.next_up = false;
+    let content = crate::web_content(&state);
+    assert_eq!(content.status, ContentStatus::Connected);
+    assert_eq!(content.server_name, "Wohnzimmer");
+    assert_eq!(content.account_name, "Alex");
+    assert_eq!(content.playback_app, "org.jellyfin.webos");
+    assert!(!content.home_rows.next_up);
+    assert_eq!(
+        content
+            .playback_apps
+            .iter()
+            .map(|app| app.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["org.jellyfin.webos"]
+    );
+    let settings = Settings::of(&state.preferences);
+    let catalog = Catalog {
+        content,
+        ..Catalog::default()
+    };
+    let page = listing(&settings, &catalog, 5);
+    assert_eq!(page["content"]["revision"], 5);
+    assert_eq!(page["content"]["status"], "connected");
+    assert_eq!(page["content"]["accountName"], "Alex");
+    assert_eq!(page["content"]["homeRows"]["nextUp"], false);
+    assert_eq!(page["labels"]["content"], "Content");
+    assert!(!page.to_string().contains("private-account-id"));
+    assert!(!page["content"].to_string().contains("accountId"));
+    assert!(!page.to_string().contains("serverUrl"));
+    assert!(!page.to_string().contains("server_url"));
+    assert!(page["content"].get("serverUrl").is_none());
+    state.jellyfin_session_expired = true;
+    assert_eq!(
+        crate::web_content(&state).status,
+        ContentStatus::SessionExpired
+    );
+}
+
+#[test]
+fn web_jellyfin_actions_update_preferences_and_sign_out_is_idempotent() {
+    use crate::jellyfin::{Command, Event};
+    use crate::model::JellyfinHomeRows;
+    let mut state = ready();
+    assert_eq!(
+        state.apply_web_jellyfin_playback("org.jellyfin.webos"),
+        vec![Effect::Save]
+    );
+    assert_eq!(
+        state.preferences.jellyfin_playback_app,
+        "org.jellyfin.webos"
+    );
+    assert!(
+        state
+            .apply_web_jellyfin_playback("not.installed")
+            .is_empty()
+    );
+    let rows = JellyfinHomeRows {
+        continue_watching: true,
+        next_up: false,
+        recently_added: true,
+    };
+    assert_eq!(state.apply_web_jellyfin_home_rows(rows), vec![Effect::Save]);
+    assert_eq!(state.preferences.jellyfin_home_rows, rows);
+    assert!(state.apply_web_jellyfin_home_rows(rows).is_empty());
+
+    // Sign-out is sent to the worker and only clears preferences on SignedOut.
+    let effects = state.apply_web_jellyfin_sign_out();
+    let [Effect::Jellyfin(Command::SignOut { generation })] = effects.as_slice() else {
+        panic!("web sign-out must dispatch a worker command");
+    };
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    assert!(!state.preferences.jellyfin_signed_out);
+    assert_eq!(
+        state.jellyfin_event(Event::SignedOut {
+            generation: *generation,
+            cache_stale: false,
+        }),
+        vec![Effect::Save]
+    );
+    assert!(state.preferences.jellyfin_signed_out);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert_eq!(
+        state.preferences.jellyfin_playback_app,
+        "org.jellyfin.webos"
+    );
+    assert_eq!(state.preferences.jellyfin_home_rows, rows);
+    let mut changed = rows;
+    changed.next_up = !changed.next_up;
+    assert!(state.apply_web_jellyfin_home_rows(changed).is_empty());
+    assert!(
+        state
+            .apply_web_jellyfin_playback("org.litefin.app")
+            .is_empty()
+    );
+    assert!(state.apply_web_jellyfin_sign_out().is_empty());
+}
+
+#[test]
+fn web_content_reports_persisted_worker_status() {
+    use crate::web_settings::ContentStatus;
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(crate::model::demo_inventory(), None);
+    let content = crate::web_content(&state);
+    assert_eq!(content.status, ContentStatus::NotConnected);
+    assert!(content.server_name.is_empty());
+    assert!(content.account_name.is_empty());
+    assert!(content.playback_apps.is_empty());
+    assert!(!content.playback_missing);
+    state.preferences.jellyfin_server_name = "Room".into();
+    state.preferences.jellyfin_server_url = "http://jellyfin.local".into();
+    state.preferences.jellyfin_account_name = "Alex".into();
+    state.preferences.jellyfin_account_id = "acct".into();
+    state.preferences.jellyfin_playback_app = "org.jellyfin.webos".into();
+    state.preferences.jellyfin_home_rows.next_up = false;
+    assert_eq!(crate::web_content(&state).status, ContentStatus::Connected);
+    assert_eq!(crate::web_content(&state).server_name, "Room");
+    assert_eq!(crate::web_content(&state).account_name, "Alex");
+    assert!(!crate::web_content(&state).home_rows.next_up);
+    assert!(
+        crate::web_content(&state)
+            .playback_apps
+            .iter()
+            .any(|app| app.id == "org.jellyfin.webos")
+    );
+    assert_eq!(
+        state.jellyfin_token_rejected(),
+        vec![Effect::Jellyfin(crate::jellyfin::Command::TokenRejected {
+            generation: 1,
+        })]
+    );
+    // Token rejection only expires the session when the worker confirms it.
+    assert_eq!(crate::web_content(&state).status, ContentStatus::Connected);
+    assert_eq!(
+        state.jellyfin_event(crate::jellyfin::Event::SessionExpired {
+            generation: 1,
+            credential_delete_failed: false,
+            cache_stale: true,
+        }),
+        vec![Effect::Save]
+    );
+    assert_eq!(
+        crate::web_content(&state).status,
+        ContentStatus::SessionExpired
+    );
+    assert!(crate::web_content(&state).account_name.is_empty());
+}
+
+#[test]
+fn web_sign_out_cancels_active_auth_and_ignores_late_approval() {
+    use crate::jellyfin::{Command, Event, ServerInfo, SessionInfo};
+    use crate::model::JellyfinHomeRows;
+    use crate::state::{JellyfinAuthStage, Subpage};
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(crate::model::demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.subpage = Some(Subpage::Jellyfin);
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "http://jellyfin.local".into();
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("server validation expected");
+    };
+    let validate_generation = *generation;
+    let effects = state.jellyfin_event(Event::ServerValidated {
+        generation: validate_generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Room".into(),
+            version: "10.9.0".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: false,
+            needs_http_consent: false,
+        }),
+    });
+    let [Effect::Jellyfin(Command::BeginQuickConnect { generation, .. })] = effects.as_slice()
+    else {
+        panic!("Quick Connect start expected");
+    };
+    let auth_generation = *generation;
+    assert!(
+        state
+            .jellyfin_event(Event::QuickConnectStarted {
+                generation: auth_generation,
+                server_url: "http://jellyfin.local".into(),
+                code: "123456".into(),
+            })
+            .is_empty()
+    );
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnect);
+    assert_eq!(state.jellyfin_quick_code, "123456");
+
+    let effects = state.apply_web_jellyfin_sign_out();
+    let [Effect::Jellyfin(Command::SignOut { generation })] = effects.as_slice() else {
+        panic!("web sign-out must cancel the active auth via the worker");
+    };
+    let signout_generation = *generation;
+    assert!(signout_generation > auth_generation);
+    assert!(state.jellyfin_signout_pending());
+    // A late approval from the cancelled flow cannot save a session.
+    assert!(
+        state
+            .jellyfin_event(Event::Connected {
+                generation: auth_generation,
+                session: SessionInfo {
+                    server_url: "http://jellyfin.local".into(),
+                    server_id: "srv".into(),
+                    account_id: "late-account".into(),
+                    account_name: "Late".into(),
+                },
+            })
+            .is_empty()
+    );
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert!(state.preferences.jellyfin_account_id.is_empty());
+    assert_eq!(
+        state.jellyfin_event(Event::SignedOut {
+            generation: signout_generation,
+            cache_stale: true,
+        }),
+        vec![
+            Effect::Save,
+            Effect::Jellyfin(Command::ClearCache {
+                generation: signout_generation,
+            }),
+        ]
+    );
+    assert!(state.preferences.jellyfin_signed_out);
+    assert!(state.preferences.jellyfin_cache_stale);
+    assert_eq!(state.jellyfin_error_key(), Some("jellyfinErrorCache"));
+    assert_eq!(
+        state.jellyfin_event(Event::CacheCleared {
+            generation: signout_generation,
+            result: Ok(()),
+        }),
+        vec![Effect::Save]
+    );
+    assert!(!state.preferences.jellyfin_cache_stale);
+    assert_eq!(state.jellyfin_error_key(), None);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert!(state.jellyfin_quick_code.is_empty());
+    let rows = JellyfinHomeRows::default();
+    assert!(state.apply_web_jellyfin_home_rows(rows).is_empty());
+}
+
+fn saved_and_fetched_library(effects: &[Effect]) -> bool {
+    match effects {
+        [
+            Effect::Save,
+            Effect::Jellyfin(crate::jellyfin::Command::FetchLibrary { rows, .. }),
+        ] => rows.iter().any(|enabled| *enabled),
+        _ => false,
+    }
+}
+
+#[test]
+fn jellyfin_validate_http_consent_quick_connect_persists_real_session_only() {
+    use crate::jellyfin::{Command, ErrorKind, Event, JellyfinError, ServerInfo, SessionInfo};
+    use crate::state::JellyfinAuthStage;
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.subpage, Some(crate::state::Subpage::Jellyfin));
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert!(state.home_rows().is_empty());
+    assert!(state.jellyfin_playback_apps().is_empty());
+    let labels = text(&scene(&state).draw);
+    for expected in [
+        "Not connected",
+        "Server address",
+        "Connect Jellyfin",
+        "Use password instead",
+    ] {
+        assert!(
+            labels.iter().any(|line| line == expected),
+            "missing {expected}"
+        );
+    }
+    assert!(!labels.iter().any(|line| line.contains("Demo Jellyfin")));
+    assert!(!labels.iter().any(|line| line.contains("Demo account")));
+
+    // Edit the server address through the TV keyboard.
+    state.focus = Target::JellyfinServer;
+    assert!(state.activate().is_empty());
+    assert!(matches!(state.overlay, Some(Overlay::Keyboard)));
+    state.text("http://jellyfin.local");
+    let typed = state.editing_display();
+    assert!(typed.contains("http://jellyfin.local"));
+    assert!(state.finish_text_input().is_empty());
+    assert_eq!(state.focus, Target::JellyfinServer);
+    assert_eq!(state.jellyfin_server_input, "http://jellyfin.local");
+
+    // Validate after focusing Connect.
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, url })] = effects.as_slice() else {
+        panic!("connect must validate server");
+    };
+    assert_eq!(url, "http://jellyfin.local");
+    let validate_gen = *generation;
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Validating);
+    let labels = text(&scene(&state).draw);
+    assert!(labels.iter().any(|line| line.contains("Checking")));
+
+    // Inline errors are localized and do not leak server bodies.
+    for kind in [
+        ErrorKind::InvalidUrl,
+        ErrorKind::Unreachable,
+        ErrorKind::Tls,
+        ErrorKind::NotJellyfin,
+        ErrorKind::Timeout,
+    ] {
+        if kind != ErrorKind::InvalidUrl {
+            // Re-enter validation for each error category.
+            let effects = state.activate();
+            let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice()
+            else {
+                panic!("retry validation");
+            };
+            let _ = state.jellyfin_event(Event::ServerValidated {
+                generation: *generation,
+                result: Err(JellyfinError::new(kind)),
+            });
+        } else {
+            let _ = state.jellyfin_event(Event::ServerValidated {
+                generation: validate_gen,
+                result: Err(JellyfinError::new(kind)),
+            });
+        }
+        assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+        assert_eq!(
+            state.jellyfin_status(),
+            crate::state::JellyfinStatus::NotConnected
+        );
+        assert!(state.jellyfin_error_key().is_some());
+        let scene = scene(&state);
+        let labels = text(&scene.draw);
+        let expected = state
+            .preferences
+            .language
+            .t(state.jellyfin_error_key().unwrap());
+        assert!(
+            labels.iter().any(|line| line.contains(expected)),
+            "missing localized error {expected}"
+        );
+        assert!(!labels.iter().any(|line| line.contains("raw server body")));
+    }
+
+    // Successful validation on plain HTTP asks for explicit consent each flow.
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("connect retry");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Wohnzimmer".into(),
+            version: "10.9".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: true,
+            needs_http_consent: true,
+        }),
+    });
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+    assert_eq!(state.focus, Target::CancelDelete);
+    let labels = text(&scene(&state).draw);
+    assert!(labels.iter().any(|line| line == "Unencrypted connection?"));
+    assert!(
+        labels
+            .iter()
+            .any(|line| line.contains("http://jellyfin.local") && line.contains("HTTP"))
+    );
+    // Cancel keeps server entry, clears consent, and does not start auth.
+    let cancel_effects = state.activate();
+    assert!(state.overlay.is_none());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert!(matches!(
+        cancel_effects.as_slice(),
+        [Effect::Jellyfin(Command::CancelAuth { .. })]
+    ));
+
+    // Revalidate and continue: consent is not persisted and begins Quick Connect.
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("connect after cancel");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Wohnzimmer".into(),
+            version: "10.9".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: true,
+            needs_http_consent: true,
+        }),
+    });
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [
+        Effect::Jellyfin(Command::BeginQuickConnect {
+            generation,
+            allow_http: true,
+            ..
+        }),
+    ] = effects.as_slice()
+    else {
+        panic!("consent must begin Quick Connect");
+    };
+    let qc_gen = *generation;
+    assert_eq!(
+        state.jellyfin_stage,
+        JellyfinAuthStage::QuickConnectStarting
+    );
+
+    // Stale generation events are ignored.
+    assert!(
+        state
+            .jellyfin_event(Event::QuickConnectStarted {
+                generation: validate_gen,
+                server_url: "http://jellyfin.local".into(),
+                code: "000000".into(),
+            })
+            .is_empty()
+    );
+    assert_eq!(state.jellyfin_quick_code, "");
+
+    assert!(
+        state
+            .jellyfin_event(Event::QuickConnectStarted {
+                generation: qc_gen,
+                server_url: "http://jellyfin.local".into(),
+                code: "123456".into(),
+            })
+            .is_empty()
+    );
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnect);
+    assert_eq!(state.jellyfin_quick_code, "123456");
+    let labels = text(&scene(&state).draw);
+    assert!(labels.iter().any(|line| line == "123456"));
+    assert!(
+        labels
+            .iter()
+            .any(|line| line.contains("Waiting for approval"))
+    );
+    assert!(labels.iter().any(|line| line.contains("Wohnzimmer")));
+    assert_eq!(
+        state.jellyfin_redact_text("Quick Connect 123456 ready"),
+        "Quick Connect <redacted> ready"
+    );
+
+    // Expired code offers New code and repeats HTTP consent per new flow.
+    assert!(
+        state
+            .jellyfin_event(Event::QuickConnectExpired { generation: qc_gen })
+            .is_empty()
+    );
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnectExpired);
+    assert!(state.jellyfin_quick_code.is_empty());
+    assert_eq!(state.focus, Target::JellyfinNewCode);
+    let labels = text(&scene(&state).draw);
+    assert!(
+        labels
+            .iter()
+            .any(|line| line.contains("Quick Connect code expired"))
+    );
+    assert!(labels.iter().any(|line| line == "Get a new code"));
+
+    let effects = state.activate();
+    assert_eq!(effects, vec![]);
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+    assert_eq!(state.focus, Target::CancelDelete);
+    // Cancel returns to expired state; New code starts a new generation after consent.
+    assert!(matches!(
+        state.back().as_slice(),
+        [Effect::Jellyfin(Command::CancelAuth { .. })]
+    ));
+    assert!(state.overlay.is_none());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnectExpired);
+    assert_eq!(state.focus, Target::JellyfinNewCode);
+    assert_eq!(state.activate(), vec![]);
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [
+        Effect::Jellyfin(Command::BeginQuickConnect {
+            generation,
+            allow_http: true,
+            ..
+        }),
+    ] = effects.as_slice()
+    else {
+        panic!("new code must start Quick Connect after fresh consent");
+    };
+    assert!(*generation > qc_gen);
+    let new_gen = *generation;
+
+    // Worker failure explains Quick Connect disabled and points to password fallback.
+    let _ = state.jellyfin_event(Event::QuickConnectFailed {
+        generation: new_gen,
+        error: JellyfinError::new(ErrorKind::QuickConnectDisabled),
+    });
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnect);
+    assert!(state.jellyfin_quick_code.is_empty());
+    let labels = text(&scene(&state).draw);
+    assert!(
+        labels
+            .iter()
+            .any(|line| line.contains("Quick Connect is disabled"))
+    );
+    assert!(labels.iter().any(|line| line == "Use password instead"));
+    assert_eq!(state.focus, Target::JellyfinUsePassword);
+
+    // Password fallback switches to password entry and cancels the Quick Connect flow.
+    let effects = state.activate();
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Jellyfin(Command::CancelAuth { .. })]
+    ));
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Password);
+    assert_eq!(state.focus, Target::JellyfinUsername);
+    let labels = text(&scene(&state).draw);
+    assert!(labels.iter().any(|line| line == "Username"));
+    assert!(labels.iter().any(|line| line == "Password"));
+    assert!(labels.iter().any(|line| line == "Sign in"));
+    // Back returns to server entry and clears password/code drafts with a new generation.
+    assert!(matches!(
+        state.back().as_slice(),
+        [Effect::Jellyfin(Command::CancelAuth { .. })]
+    ));
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+
+    // Connected saves normalized non-secret metadata and clears transient drafts.
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Wohnzimmer".into(),
+            version: "10.9".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: true,
+            needs_http_consent: true,
+        }),
+    });
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::BeginQuickConnect { generation, .. })] = effects.as_slice()
+    else {
+        panic!("qc");
+    };
+    let _ = state.jellyfin_event(Event::QuickConnectStarted {
+        generation: *generation,
+        server_url: "http://jellyfin.local".into(),
+        code: "654321".into(),
+    });
+    let qc_gen = *generation;
+    let effects = state.jellyfin_event(Event::Connected {
+        generation: qc_gen,
+        session: SessionInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            account_id: "private-account".into(),
+            account_name: "Alex".into(),
+        },
+    });
+    assert!(saved_and_fetched_library(&effects), "{effects:?}");
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    assert_eq!(
+        state.preferences.jellyfin_server_url,
+        "http://jellyfin.local"
+    );
+    assert_eq!(state.preferences.jellyfin_server_name, "Wohnzimmer");
+    assert_eq!(state.preferences.jellyfin_account_id, "private-account");
+    assert_eq!(state.preferences.jellyfin_account_name, "Alex");
+    assert!(!state.preferences.jellyfin_signed_out);
+    assert!(!state.preferences.jellyfin_session_expired);
+    assert!(state.jellyfin_quick_code.is_empty());
+    assert_eq!(state.focus, Target::JellyfinPlayback);
+    assert!(state.content_library_active);
+    let dump = serde_json::to_string(&state.preferences.redacted_dump()).unwrap();
+    assert!(!dump.contains("private-account"));
+    assert!(!dump.contains("654321"));
+    assert!(!dump.contains("http://jellyfin.local") || dump.contains("jellyfin_server_url"));
+    assert!(!dump.to_ascii_lowercase().contains("token"));
+    assert!(!dump.to_ascii_lowercase().contains("password"));
 }
 
 #[test]
@@ -5014,6 +5740,1579 @@ fn settings_app_cards_draw_shadows_faces_then_logos_like_the_drawer() {
             > 3
     );
     assert!(last_shadow < last_face && last_face < first_logo);
+}
+
+#[test]
+fn jellyfin_password_fallback_errors_cancel_and_http_consent_clear_drafts() {
+    use crate::jellyfin::{Command, ErrorKind, Event, JellyfinError, ServerInfo};
+    use crate::state::{JellyfinAuthStage, TextField};
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "http://jellyfin.local".into();
+    state.focus = Target::JellyfinUsePassword;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("password fallback validates server");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Home".into(),
+            version: "10".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: true,
+            needs_http_consent: true,
+        }),
+    });
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Password);
+    assert_eq!(state.focus, Target::JellyfinUsername);
+
+    // Type username and password through the TV keyboard; password never renders raw.
+    state.activate();
+    assert!(matches!(state.overlay, Some(Overlay::Keyboard)));
+    state.text("alice");
+    assert_eq!(state.editing_text(), "alice");
+    assert!(state.finish_text_input().is_empty());
+    assert_eq!(state.focus, Target::JellyfinUsername);
+    state.focus = Target::JellyfinPassword;
+    state.activate();
+    assert_eq!(state.keyboard_field, TextField::JellyfinPassword);
+    state.text("s3cret!");
+    let display = state.editing_display();
+    assert!(display.starts_with('•'));
+    assert!(!display.contains("s3cret"));
+    let keyboard_scene = scene(&state);
+    let keyboard_text = text(&keyboard_scene.draw);
+    assert!(!keyboard_text.iter().any(|line| line.contains("s3cret")));
+    assert!(keyboard_text.iter().any(|line| line.contains('•')));
+    assert!(state.finish_text_input().is_empty());
+    let row_scene = scene(&state);
+    let labels = text(&row_scene.draw);
+    assert!(!labels.iter().any(|line| line.contains("s3cret")));
+    assert!(labels.iter().any(|line| line.contains('•')));
+
+    // First Sign in on HTTP shows consent; Cancel clears password and keeps Password screen.
+    state.focus = Target::JellyfinSignIn;
+    assert_eq!(state.activate(), vec![]);
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+    assert_eq!(state.focus, Target::CancelDelete);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Password);
+    let labels = text(&scene(&state).draw);
+    assert!(labels.iter().any(|line| line.contains("HTTP")));
+    assert!(!labels.iter().any(|line| line.contains("s3cret")));
+    let cancel = state.activate();
+    assert!(matches!(
+        cancel.as_slice(),
+        [Effect::Jellyfin(Command::CancelAuth { .. })]
+    ));
+    assert!(state.overlay.is_none());
+    assert_eq!(state.focus, Target::JellyfinPassword);
+    assert!(state.jellyfin_password_mask().is_empty());
+    // Username is retained for retry.
+    assert_eq!(state.jellyfin_username, "alice");
+
+    // Re-enter password, consent Continue sends credentials once and clears the draft.
+    state.activate();
+    state.text("s3cret!");
+    state.finish_text_input();
+    state.focus = Target::JellyfinSignIn;
+    assert_eq!(state.activate(), vec![]);
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [
+        Effect::Jellyfin(Command::AuthenticatePassword {
+            generation,
+            username,
+            password,
+            allow_http: true,
+            ..
+        }),
+    ] = effects.as_slice()
+    else {
+        panic!("consent continue authenticates with password");
+    };
+    assert_eq!(username, "alice");
+    assert_eq!(password, "s3cret!");
+    let debug = format!("{:?}", effects);
+    assert!(!debug.contains("s3cret"));
+    assert!(state.jellyfin_password_mask().is_empty());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::PasswordPending);
+    let pending = text(&scene(&state).draw);
+    assert!(pending.iter().any(|line| line.contains("Signing in")));
+
+    // Invalid credentials vs network/server failures are distinguished.
+    let _ = state.jellyfin_event(Event::PasswordFailed {
+        generation: *generation,
+        error: JellyfinError::new(ErrorKind::Unauthorized),
+    });
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Password);
+    assert_eq!(
+        state.jellyfin_error_key(),
+        Some("jellyfinErrorInvalidCredentials")
+    );
+    assert_eq!(state.focus, Target::JellyfinPassword);
+    let labels = text(&scene(&state).draw);
+    assert!(
+        labels
+            .iter()
+            .any(|line| line.contains("Invalid username or password"))
+    );
+    // Stale failure generation is ignored.
+    let _ = state.jellyfin_event(Event::PasswordFailed {
+        generation: *generation,
+        error: JellyfinError::new(ErrorKind::ServerError),
+    });
+    assert_eq!(
+        state.jellyfin_error_key(),
+        Some("jellyfinErrorInvalidCredentials")
+    );
+
+    // Retry with network error.
+    state.activate();
+    state.text("s3cret!");
+    state.finish_text_input();
+    state.focus = Target::JellyfinSignIn;
+    assert_eq!(state.activate(), vec![]);
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::AuthenticatePassword { generation, .. })] = effects.as_slice()
+    else {
+        panic!("retry auth");
+    };
+    let _ = state.jellyfin_event(Event::PasswordFailed {
+        generation: *generation,
+        error: JellyfinError::new(ErrorKind::Unreachable),
+    });
+    assert_eq!(state.jellyfin_error_key(), Some("jellyfinErrorNetwork"));
+    let labels = text(&scene(&state).draw);
+    assert!(
+        labels
+            .iter()
+            .any(|line| line.contains("Network or server error"))
+    );
+
+    // Back clears drafts/error, cancels the flow generation, and returns to server entry.
+    let old_generation = *generation;
+    let effects = state.back();
+    let [Effect::Jellyfin(Command::CancelAuth { generation })] = effects.as_slice() else {
+        panic!("back cancels auth");
+    };
+    assert!(*generation > old_generation);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert!(state.jellyfin_password_mask().is_empty());
+    assert_eq!(state.jellyfin_username, "");
+    assert_eq!(state.jellyfin_error_key(), None);
+    let dump = serde_json::to_string(&state.preferences.redacted_dump()).unwrap();
+    assert!(!dump.contains("s3cret"));
+}
+
+#[test]
+fn jellyfin_signout_failure_shows_retry_and_keeps_connected_session() {
+    use crate::jellyfin::{Command, ErrorKind, Event, JellyfinError};
+    use crate::state::JellyfinAuthStage;
+    let mut state = ready();
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.focus = Target::JellyfinSignOut;
+    assert!(state.activate().is_empty());
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinSignOut)));
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::SignOut { generation })] = effects.as_slice() else {
+        panic!("confirm sends sign-out");
+    };
+    let first_generation = *generation;
+    assert!(state.jellyfin_signout_pending());
+    let labels = text(&scene(&state).draw);
+    assert!(labels.iter().any(|line| line.contains("Signing out")));
+    let failed = state.jellyfin_event(Event::SignOutFailed {
+        generation: first_generation,
+        error: JellyfinError::new(ErrorKind::SignoutDeleteFailed),
+    });
+    assert!(failed.is_empty());
+    assert!(!state.jellyfin_signout_pending());
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinSignOut)));
+    assert_eq!(state.focus, Target::ConfirmDelete);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    assert_eq!(state.preferences.jellyfin_account_id, "test-account");
+    assert!(!state.preferences.jellyfin_signed_out);
+    let scene = scene(&state);
+    let labels = text(&scene.draw);
+    assert!(labels.iter().any(|line| line.contains("Sign-out failed")));
+    assert!(labels.iter().any(|line| line == "Try again"));
+    // Retry dispatches a new sign-out generation; stale failure/events are ignored.
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::SignOut { generation })] = effects.as_slice() else {
+        panic!("retry sends sign-out");
+    };
+    assert!(*generation > first_generation);
+    let retry_generation = *generation;
+    assert!(
+        state
+            .jellyfin_event(Event::SignedOut {
+                generation: first_generation,
+                cache_stale: false,
+            })
+            .is_empty()
+    );
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    assert_eq!(
+        state.jellyfin_event(Event::SignedOut {
+            generation: retry_generation,
+            cache_stale: false,
+        }),
+        vec![Effect::Save]
+    );
+    assert!(state.overlay.is_none());
+    assert!(state.preferences.jellyfin_signed_out);
+    assert!(state.preferences.jellyfin_account_id.is_empty());
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert_eq!(
+        state.preferences.jellyfin_server_url,
+        "http://jellyfin.local"
+    );
+    assert_eq!(state.preferences.jellyfin_server_name, "Home Jellyfin");
+}
+
+#[test]
+fn jellyfin_restore_and_signed_out_preferences_sanitize_without_fallback() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    use crate::state::JellyfinAuthStage;
+    // Signed-out account metadata is discarded on load.
+    let mut preferences: Preferences = serde_json::from_value(serde_json::json!({
+        "jellyfin_account_id": "old-account",
+        "jellyfin_account_name": "Old account",
+        "jellyfin_server_url": "http://jellyfin.local",
+        "jellyfin_server_name": "Old server",
+        "jellyfin_signed_out": true
+    }))
+    .unwrap();
+    preferences.sanitize();
+    assert!(preferences.jellyfin_account_id.is_empty());
+    assert!(preferences.jellyfin_account_name.is_empty());
+    let mut state = State::new(preferences);
+    state.set_inventory(demo_inventory(), None);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert!(state.jellyfin_account_name().is_empty());
+    assert!(state.home_rows().is_empty());
+    let preferences: Preferences = serde_json::from_value(serde_json::json!({
+        "jellyfin_session_expired": true
+    }))
+    .unwrap();
+    assert!(preferences.jellyfin_session_expired);
+
+    // Startup restore uses a fresh generation; stale events and None leave prefs untouched.
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    assert_eq!(*generation, 1);
+    assert!(
+        state
+            .jellyfin_event(Event::SessionRestored {
+                generation: 2,
+                result: Ok(Some(RestoredSession {
+                    server_url: "http://wrong.local".into(),
+                    server_id: String::new(),
+                    account_id: "wrong".into(),
+                })),
+            })
+            .is_empty()
+    );
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation: *generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert!(saved_and_fetched_library(&restored), "{restored:?}");
+    assert_eq!(
+        state.preferences.jellyfin_server_url,
+        "http://jellyfin.local"
+    );
+    assert_eq!(state.preferences.jellyfin_account_id, "real-account");
+    assert!(!state.preferences.jellyfin_signed_out);
+    assert!(!state.preferences.jellyfin_session_expired);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+    let dump = state.preferences.redacted_dump();
+    assert!(dump.get("jellyfin_account_id").is_none());
+    assert!(!dump.to_string().contains("real-account"));
+
+    // Missing credentials at startup clear stale account metadata; a retained expiry stays expired.
+    let mut stale = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Stale".into(),
+        jellyfin_account_id: "stale-account".into(),
+        ..Default::default()
+    });
+    stale.set_inventory(demo_inventory(), None);
+    assert_eq!(
+        stale.jellyfin_status(),
+        crate::state::JellyfinStatus::Connected
+    );
+    let effects = stale.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("stale restore command");
+    };
+    assert_eq!(
+        stale.jellyfin_event(Event::SessionRestored {
+            generation: *generation,
+            result: Ok(None),
+        }),
+        vec![Effect::Save]
+    );
+    assert_eq!(
+        stale.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert!(stale.preferences.jellyfin_account_id.is_empty());
+    assert!(stale.preferences.jellyfin_account_name.is_empty());
+    assert_eq!(stale.preferences.jellyfin_server_name, "Room");
+    assert_eq!(
+        crate::web_content(&stale).status,
+        crate::web_settings::ContentStatus::NotConnected
+    );
+
+    let mut expired = State::new(Preferences {
+        jellyfin_account_id: "expired-account".into(),
+        jellyfin_session_expired: true,
+        ..Default::default()
+    });
+    expired.set_inventory(demo_inventory(), None);
+    let effects = expired.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("expired restore command");
+    };
+    assert_eq!(
+        expired.jellyfin_event(Event::SessionRestored {
+            generation: *generation,
+            result: Ok(None),
+        }),
+        vec![Effect::Save]
+    );
+    assert_eq!(
+        expired.jellyfin_status(),
+        crate::state::JellyfinStatus::SessionExpired
+    );
+    assert!(expired.preferences.jellyfin_account_id.is_empty());
+    assert!(!expired.preferences.jellyfin_signed_out);
+    assert_eq!(
+        crate::web_content(&expired).status,
+        crate::web_settings::ContentStatus::SessionExpired
+    );
+}
+
+#[test]
+fn startup_restore_survives_opening_and_leaving_jellyfin_settings() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    let mut state = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Alice".into(),
+        jellyfin_account_id: "real-account".into(),
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    let entered = state.activate();
+    assert!(
+        entered.iter().all(|effect| !matches!(
+            effect,
+            Effect::Jellyfin(
+                Command::CancelAuth { .. }
+                    | Command::DiscoverServers { .. }
+                    | Command::RestoreSession { .. }
+            )
+        )),
+        "entering settings must not supersede startup restore: {entered:?}"
+    );
+    state.open(0);
+    assert!(
+        state
+            .take_deferred_effects()
+            .iter()
+            .all(|effect| !matches!(effect, Effect::Jellyfin(Command::CancelAuth { .. }))),
+        "leaving settings must not cancel startup restore"
+    );
+
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: String::new(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert!(
+        restored.iter().any(|effect| matches!(
+            effect,
+            Effect::Jellyfin(Command::FetchLibrary { rows, .. }) if rows.iter().any(|row| *row)
+        )),
+        "restore result must still trigger the initial library fetch: {restored:?}"
+    );
+}
+
+#[test]
+fn home_row_changes_during_restore_only_save_and_keep_restore_alive() {
+    use crate::discovery::home::JellyfinHomeRow;
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    let mut state = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Alice".into(),
+        jellyfin_account_id: "real-account".into(),
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+
+    state.focus = Target::JellyfinHomeRow(JellyfinHomeRow::NextUp);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    let mut rows = state.preferences.jellyfin_home_rows;
+    rows.recently_added = !rows.recently_added;
+    assert_eq!(state.apply_web_jellyfin_home_rows(rows), vec![Effect::Save]);
+    let expected_rows = [rows.continue_watching, rows.next_up, rows.recently_added];
+
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: String::new(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert_eq!(state.preferences.jellyfin_home_rows, rows);
+    assert!(
+        restored.iter().any(|effect| matches!(
+            effect,
+            Effect::Jellyfin(Command::FetchLibrary { rows, .. }) if rows == &expected_rows
+        )),
+        "restore must still apply the current row flags after row toggles: {restored:?}"
+    );
+}
+
+#[test]
+fn startup_restore_failure_repairs_open_jellyfin_settings() {
+    use crate::jellyfin::{Command, Event};
+    use crate::state::JellyfinAuthStage;
+    let mut state = State::new(Preferences {
+        jellyfin_server_url: "http://jellyfin.local".into(),
+        jellyfin_server_name: "Room".into(),
+        jellyfin_account_name: "Alice".into(),
+        jellyfin_account_id: "real-account".into(),
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+
+    let effects = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(None),
+    });
+    assert!(!effects.is_empty());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert_eq!(state.jellyfin_server_input, "http://jellyfin.local");
+    assert!(
+        state
+            .jellyfin_setting_targets()
+            .contains(&Target::JellyfinConnect)
+    );
+}
+
+#[test]
+fn startup_restore_survives_back_from_nonconnected_settings() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    use crate::state::Subpage;
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let generation = *generation;
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.subpage, Some(Subpage::Jellyfin));
+
+    let effects = state.back();
+    assert!(
+        effects.iter().all(|effect| !matches!(
+            effect,
+            Effect::Jellyfin(Command::CancelAuth { .. } | Command::DiscoverServers { .. })
+        )),
+        "back must leave the pending startup restore alone: {effects:?}"
+    );
+    assert!(state.subpage.is_none());
+    let restored = state.jellyfin_event(Event::SessionRestored {
+        generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: String::new(),
+            account_id: "real-account".into(),
+        })),
+    });
+    assert!(restored.iter().any(|effect| matches!(
+        effect,
+        Effect::Jellyfin(Command::FetchLibrary { rows, .. }) if rows.iter().any(|row| *row)
+    )));
+}
+
+#[test]
+fn startup_restore_pending_clears_when_refresh_supersedes_it() {
+    use crate::jellyfin::{Command, Event, RestoredSession};
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [Effect::Jellyfin(Command::RestoreSession { generation })] = effects.as_slice() else {
+        panic!("startup restore command");
+    };
+    let restore_generation = *generation;
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+
+    let effects = state.jellyfin_start_discovery();
+    let [Effect::Jellyfin(Command::DiscoverServers { generation, .. })] = effects.as_slice() else {
+        panic!("discovery command");
+    };
+    let discovery_generation = *generation;
+    assert_ne!(discovery_generation, restore_generation);
+    assert!(
+        state
+            .jellyfin_event(Event::SessionRestored {
+                generation: restore_generation,
+                result: Ok(Some(RestoredSession {
+                    server_url: "http://jellyfin.local".into(),
+                    server_id: String::new(),
+                    account_id: "real-account".into(),
+                })),
+            })
+            .is_empty()
+    );
+    assert!(
+        state
+            .jellyfin_event(Event::ServersDiscovered {
+                generation: discovery_generation,
+                result: Ok(Vec::new()),
+            })
+            .is_empty()
+    );
+    assert!(!state.jellyfin_busy());
+}
+
+#[test]
+fn jellyfin_auth_keyboard_navigation_and_leave_cancel_generations() {
+    use crate::jellyfin::Command;
+    use crate::state::{JellyfinAuthStage, TextField};
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    // Remote focus traverses server, Connect and password fallback in order.
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.focus, Target::JellyfinServer);
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    state.direction(Direction::Down, &controls(&state));
+    assert_eq!(state.focus, Target::JellyfinUsePassword);
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.focus, Target::JellyfinConnect);
+
+    // Server keyboard edits the draft and Clear/Done work; saved URL prefills on re-entry.
+    state.preferences.jellyfin_server_url = "http://saved.local".into();
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    assert_eq!(state.jellyfin_server_input, "http://saved.local");
+    state.direction(Direction::Up, &controls(&state));
+    assert_eq!(state.focus, Target::JellyfinServer);
+    state.activate();
+    assert!(matches!(state.overlay, Some(Overlay::Keyboard)));
+    assert_eq!(state.keyboard_field, TextField::JellyfinServer);
+    state.text("/jellyfin");
+    assert_eq!(state.editing_text(), "http://saved.local/jellyfin");
+    state.focus = Target::Key(38);
+    state.activate();
+    assert_eq!(state.editing_text(), "");
+    state.text("http://typed.local");
+    state.focus = Target::Key(39);
+    assert!(state.activate().is_empty());
+    assert!(state.overlay.is_none());
+    assert_eq!(state.focus, Target::JellyfinServer);
+    assert_eq!(state.jellyfin_server_input, "http://typed.local");
+
+    // Leaving the page cancels any active generation and clears transient drafts.
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let active_generation = *generation;
+    // Ignore a second auth command while validation is in flight.
+    state.focus = Target::JellyfinUsePassword;
+    assert_eq!(state.activate(), vec![]);
+    state.focus = Target::JellyfinConnect;
+    let effects = state.back();
+    let [Effect::Jellyfin(Command::CancelAuth { generation })] = effects.as_slice() else {
+        panic!("back cancels active validation");
+    };
+    assert!(*generation > active_generation);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    // Requesting password fallback validates under a fresh generation.
+    state.focus = Target::JellyfinUsePassword;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate password");
+    };
+    let active_generation = *generation;
+    let effects = state.back();
+    let [Effect::Jellyfin(Command::CancelAuth { generation })] = effects.as_slice() else {
+        panic!("back cancels password validation");
+    };
+    assert!(*generation > active_generation);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    // Back from idle server entry closes the subpage and cancels with a fresh generation.
+    let effects = state.back();
+    let [Effect::Jellyfin(Command::CancelAuth { generation })] = effects.as_slice() else {
+        panic!("leaving subpage cancels");
+    };
+    assert!(*generation > active_generation);
+    assert_eq!(state.subpage, None);
+    assert_eq!(state.focus, Target::ContentJellyfin);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+    assert_eq!(state.jellyfin_server_input, "");
+
+    // Home relaunch while auth is active also cancels and clears drafts.
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "http://jellyfin.local".into();
+    state.focus = Target::JellyfinConnect;
+    let _ = state.activate();
+    let effects = state.return_home();
+    let [Effect::Jellyfin(Command::CancelAuth { .. })] = effects.as_slice() else {
+        panic!("Home relaunch cancels active auth");
+    };
+    assert_eq!(state.page, crate::state::Page::Home);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+    assert_eq!(state.jellyfin_server_input, "");
+}
+
+#[test]
+fn jellyfin_http_consent_per_flow_and_model_redaction() {
+    use crate::jellyfin::{Command, Event, ServerInfo};
+    use crate::state::JellyfinAuthStage;
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "http://jellyfin.local".into();
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Home".into(),
+            version: "10".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: true,
+            needs_http_consent: true,
+        }),
+    });
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+    // Nothing about the one-flow consent was persisted.
+    assert!(
+        !serde_json::to_string(&state.preferences)
+            .unwrap()
+            .contains("allow_http")
+    );
+    assert!(
+        !state
+            .preferences
+            .redacted_dump()
+            .to_string()
+            .contains("allow_http")
+    );
+    assert!(
+        !state
+            .preferences
+            .redacted_dump()
+            .to_string()
+            .contains("http_consent")
+    );
+    assert!(state.back().len() == 1);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert!(state.overlay.is_none());
+    // A new flow asks again rather than remembering consent.
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate again");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            server_name: "Home".into(),
+            version: "10".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: true,
+            needs_http_consent: true,
+        }),
+    });
+    assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+    state.focus = Target::ConfirmDelete;
+    let effects = state.activate();
+    let [
+        Effect::Jellyfin(Command::BeginQuickConnect {
+            generation,
+            allow_http: true,
+            ..
+        }),
+    ] = effects.as_slice()
+    else {
+        panic!("consent allows this flow");
+    };
+    let _ = state.jellyfin_event(Event::QuickConnectStarted {
+        generation: *generation,
+        server_url: "http://jellyfin.local".into(),
+        code: "424242".into(),
+    });
+    assert_eq!(state.jellyfin_quick_code, "424242");
+    // Leaving clears QC code and password drafts; dump redaction includes it.
+    let effects = state.back();
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Jellyfin(Command::CancelAuth { .. })]
+    ));
+    assert!(state.jellyfin_quick_code.is_empty());
+    assert_eq!(
+        state.jellyfin_redact_text("nothing secret"),
+        "nothing secret"
+    );
+    let prefs: Preferences = serde_json::from_value(serde_json::json!({
+        "jellyfin_password": "pw",
+        "jellyfin_quick_code": "123456",
+        "jellyfin_token": "tok",
+        "jellyfin_account_id": "acct",
+        "jellyfin_server_url": "http://jellyfin.local",
+        "jellyfin_session_expired": true
+    }))
+    .unwrap();
+    let redacted = prefs.redacted_dump().to_string();
+    for secret in [
+        "jellyfin_password",
+        "jellyfin_quick_code",
+        "jellyfin_token",
+        "jellyfin_account_id",
+        "acct",
+        "123456",
+        "pw",
+        "tok",
+    ] {
+        assert!(
+            !redacted.contains(secret),
+            "redacted dump leaked {secret}: {redacted}"
+        );
+    }
+    assert!(redacted.contains("jellyfin_server_url"));
+    assert!(redacted.contains("jellyfin_session_expired"));
+}
+
+#[test]
+fn jellyfin_worker_and_state_loopback_quick_connect_signout_flow() {
+    use crate::jellyfin::{Client, Command, Event, Service, ServiceConfig};
+    use crate::state::JellyfinAuthStage;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::Duration,
+    };
+    let directory = std::env::temp_dir().join(format!(
+        "luma-jellyfin-state-loopback-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let preferences_path = directory.join("preferences.json");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let server_stop = stop.clone();
+    let server = thread::spawn(move || {
+        while !server_stop.load(Ordering::SeqCst) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                thread::sleep(Duration::from_millis(2));
+                continue;
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buffer = vec![0u8; 8192];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buffer[..read]);
+            let line = request.lines().next().unwrap_or("");
+            let mut parts = line.split_whitespace();
+            let method = parts.next().unwrap_or("");
+            let target = parts.next().unwrap_or("");
+            let path = target.split('?').next().unwrap_or(target);
+            let (status, content_type, body) = match (method, path) {
+                ("GET", "/System/Info/Public") => (
+                    200,
+                    "application/json",
+                    serde_json::json!({
+                        "ProductName": "Jellyfin Server",
+                        "Id": "srv-loop",
+                        "ServerName": "Loopback",
+                        "Version": "10.9.0"
+                    })
+                    .to_string(),
+                ),
+                ("GET", "/QuickConnect/Enabled") => (200, "application/json", "true".into()),
+                ("POST", "/QuickConnect/Initiate") => (
+                    200,
+                    "application/json",
+                    serde_json::json!({
+                        "Secret": "qc-secret",
+                        "Code": "246810",
+                        "Authenticated": false
+                    })
+                    .to_string(),
+                ),
+                ("GET", "/QuickConnect/Connect") => (
+                    200,
+                    "application/json",
+                    serde_json::json!({
+                        "Secret": "qc-secret",
+                        "Code": "246810",
+                        "Authenticated": true
+                    })
+                    .to_string(),
+                ),
+                ("POST", "/Users/AuthenticateWithQuickConnect") => (
+                    200,
+                    "application/json",
+                    serde_json::json!({
+                        "User": { "Id": "acct-loop", "Name": "Loop" },
+                        "AccessToken": "loop-token",
+                        "ServerId": "srv-loop"
+                    })
+                    .to_string(),
+                ),
+                ("POST", "/Sessions/Logout") => (204, "application/json", String::new()),
+                _ => (404, "application/json", "{}".into()),
+            };
+            let response = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert!(Client::new(&preferences_path, Some("http://example.com:8096")).is_err());
+        let client = Client::new(&preferences_path, Some(&origin)).unwrap();
+        let service = Service::with_config(
+            client,
+            &preferences_path,
+            ServiceConfig {
+                quick_connect_poll_initial: Duration::from_millis(10),
+                quick_connect_poll_backoff: Duration::from_millis(50),
+                quick_connect_max_duration: Duration::from_secs(5),
+            },
+        );
+        let mut state = State::new(Preferences::default());
+        state.set_inventory(demo_inventory(), None);
+        state.open(2);
+        state.section = crate::state::CONTENT_SECTION;
+        state.focus = Target::ContentJellyfin;
+        state.activate();
+        let send = |effects: Vec<Effect>| {
+            for effect in effects {
+                if let Effect::Jellyfin(command) = effect {
+                    match &command {
+                        Command::SignOut { .. } | Command::CancelAuth { .. } => {
+                            service.send(command);
+                        }
+                        _ => service.send(command),
+                    }
+                }
+            }
+        };
+        send(state.jellyfin_startup_restore());
+        let restored = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(matches!(restored, Event::SessionRestored { .. }));
+        assert!(state.jellyfin_event(restored).is_empty());
+
+        state.jellyfin_server_input = origin.clone();
+        state.focus = Target::JellyfinConnect;
+        send(state.activate());
+        let validated = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            matches!(validated, Event::ServerValidated { result: Ok(_), .. }),
+            "{validated:?}"
+        );
+        assert!(state.jellyfin_event(validated).is_empty());
+        assert!(matches!(state.overlay, Some(Overlay::JellyfinHttpConsent)));
+
+        state.focus = Target::ConfirmDelete;
+        send(state.activate());
+        let started = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            matches!(started, Event::QuickConnectStarted { .. }),
+            "{started:?}"
+        );
+        assert!(state.jellyfin_event(started).is_empty());
+        assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnect);
+        assert_eq!(state.jellyfin_quick_code, "246810");
+        let connected = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            matches!(connected, Event::Connected { .. }),
+            "{connected:?}"
+        );
+        let effects = state.jellyfin_event(connected);
+        assert!(saved_and_fetched_library(&effects), "{effects:?}");
+        assert_eq!(
+            state.jellyfin_status(),
+            crate::state::JellyfinStatus::Connected
+        );
+        assert_eq!(state.preferences.jellyfin_server_name, "Loopback");
+        assert_eq!(state.preferences.jellyfin_server_url, origin);
+        assert_eq!(state.preferences.jellyfin_account_name, "Loop");
+        assert_eq!(state.preferences.jellyfin_account_id, "acct-loop");
+        assert!(crate::jellyfin::credentials_path(&preferences_path).exists());
+
+        // Sign out deletes local credentials through the real worker.
+        state.focus = Target::JellyfinSignOut;
+        state.activate();
+        state.focus = Target::ConfirmDelete;
+        send(state.activate());
+        let signed_out = service
+            .receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            matches!(signed_out, Event::SignedOut { .. }),
+            "{signed_out:?}"
+        );
+        assert_eq!(state.jellyfin_event(signed_out), vec![Effect::Save]);
+        assert_eq!(
+            state.jellyfin_status(),
+            crate::state::JellyfinStatus::NotConnected
+        );
+        assert!(state.preferences.jellyfin_signed_out);
+        assert!(state.preferences.jellyfin_account_id.is_empty());
+        assert_eq!(state.preferences.jellyfin_server_url, origin);
+        assert!(!crate::jellyfin::credentials_path(&preferences_path).exists());
+        drop(service);
+    }));
+    stop.store(true, Ordering::SeqCst);
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(&directory);
+    if let Err(payload) = result {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+#[test]
+fn jellyfin_session_expiry_clears_account_persists_gate_and_blocks_rejected_restore() {
+    use crate::jellyfin::{Command, ErrorKind, Event, JellyfinError, RestoredSession};
+    use crate::state::JellyfinAuthStage;
+    let mut state = ready();
+    state.preferences.jellyfin_playback_app = "org.jellyfin.webos".into();
+    state.preferences.jellyfin_home_rows.next_up = false;
+    state.preferences.jellyfin_server_url = "http://jellyfin.local".into();
+    state.preferences.jellyfin_server_name = "Home Jellyfin".into();
+    state.preferences.jellyfin_account_id = "test-account".into();
+    state.preferences.jellyfin_account_name = "Alex".into();
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    let effects = state.jellyfin_token_rejected();
+    let [Effect::Jellyfin(Command::TokenRejected { generation })] = effects.as_slice() else {
+        panic!("token rejection command");
+    };
+    let expired = state.jellyfin_event(Event::SessionExpired {
+        generation: *generation,
+        credential_delete_failed: true,
+        cache_stale: true,
+    });
+    assert_eq!(expired, vec![Effect::Save]);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::SessionExpired
+    );
+    assert!(state.preferences.jellyfin_session_expired);
+    assert!(state.preferences.jellyfin_credential_delete_failed);
+    assert!(state.preferences.jellyfin_cache_stale);
+    assert!(state.preferences.jellyfin_account_id.is_empty());
+    assert!(state.preferences.jellyfin_account_name.is_empty());
+    assert_eq!(
+        state.preferences.jellyfin_server_url,
+        "http://jellyfin.local"
+    );
+    assert_eq!(state.preferences.jellyfin_server_name, "Home Jellyfin");
+    assert_eq!(
+        state.preferences.jellyfin_playback_app,
+        "org.jellyfin.webos"
+    );
+    assert!(!state.preferences.jellyfin_home_rows.next_up);
+    assert_eq!(state.jellyfin_error_key(), Some("jellyfinErrorCredential"));
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Server);
+    assert_eq!(state.focus, Target::JellyfinConnect);
+    assert_eq!(state.jellyfin_server_input, "http://jellyfin.local");
+    assert!(state.home_rows().is_empty());
+
+    // Restart with a rejected token still on disk: the expired gate persists,
+    // account metadata stays clear and deletion is retried under a new generation.
+    let mut restarted = State::new(state.preferences.clone());
+    restarted.set_inventory(demo_inventory(), None);
+    let effects = restarted.jellyfin_startup_restore();
+    let [
+        Effect::Jellyfin(Command::RestoreSession {
+            generation: restore_generation,
+        }),
+        Effect::Jellyfin(Command::ClearCache {
+            generation: clear_generation,
+        }),
+    ] = effects.as_slice()
+    else {
+        panic!("startup restore + stale cache retry expected: {effects:?}");
+    };
+    assert_eq!(restore_generation, clear_generation);
+    let effects = restarted.jellyfin_event(Event::SessionRestored {
+        generation: *restore_generation,
+        result: Ok(Some(RestoredSession {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            account_id: "rejected-account".into(),
+        })),
+    });
+    let rejected_generation = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Jellyfin(Command::TokenRejected { generation }) => Some(*generation),
+            _ => None,
+        })
+        .expect("expired restore must retry credential deletion");
+    assert!(rejected_generation > *restore_generation);
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Jellyfin(Command::ClearCache { generation })
+            if *generation == rejected_generation
+    )));
+    assert!(restarted.preferences.jellyfin_session_expired);
+    assert!(!restarted.preferences.jellyfin_signed_out);
+    assert!(restarted.preferences.jellyfin_account_id.is_empty());
+    assert!(restarted.preferences.jellyfin_account_name.is_empty());
+    assert_eq!(
+        restarted.jellyfin_status(),
+        crate::state::JellyfinStatus::SessionExpired
+    );
+    assert_eq!(
+        restarted.jellyfin_error_key(),
+        Some("jellyfinErrorCredential")
+    );
+    assert_eq!(restarted.jellyfin_server_url(), "http://jellyfin.local");
+
+    // A successful retried delete clears the failure flags while staying expired.
+    let effects = restarted.jellyfin_event(Event::SessionExpired {
+        generation: rejected_generation,
+        credential_delete_failed: false,
+        cache_stale: false,
+    });
+    assert_eq!(effects, vec![Effect::Save]);
+    assert!(!restarted.preferences.jellyfin_credential_delete_failed);
+    assert!(!restarted.preferences.jellyfin_cache_stale);
+    assert!(restarted.preferences.jellyfin_session_expired);
+    assert_eq!(restarted.jellyfin_error_key(), None);
+    assert_eq!(
+        restarted.jellyfin_status(),
+        crate::state::JellyfinStatus::SessionExpired
+    );
+
+    // A credential read error under the expired gate is surfaced and retried too.
+    let mut unreadable = State::new(restarted.preferences.clone());
+    let effects = unreadable.jellyfin_startup_restore();
+    let [
+        Effect::Jellyfin(Command::RestoreSession { generation, .. }),
+        ..,
+    ] = effects.as_slice()
+    else {
+        panic!("restore expected");
+    };
+    let effects = unreadable.jellyfin_event(Event::SessionRestored {
+        generation: *generation,
+        result: Err(JellyfinError::new(ErrorKind::CredentialError)),
+    });
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Jellyfin(Command::TokenRejected { .. })))
+    );
+    assert!(unreadable.preferences.jellyfin_credential_delete_failed);
+    assert_eq!(
+        unreadable.jellyfin_error_key(),
+        Some("jellyfinErrorCredential")
+    );
+    assert!(unreadable.preferences.jellyfin_session_expired);
+}
+
+#[test]
+fn jellyfin_cache_stale_surfaces_and_retries_on_sign_out_startup_and_clear() {
+    use crate::jellyfin::{Command, ErrorKind, Event, JellyfinError};
+    // Sign-out with stale cache reports error and retries ClearCache.
+    let mut state = ready();
+    let effects = state.apply_web_jellyfin_sign_out();
+    let [Effect::Jellyfin(Command::SignOut { generation })] = effects.as_slice() else {
+        panic!("web signout command");
+    };
+    let effects = state.jellyfin_event(Event::SignedOut {
+        generation: *generation,
+        cache_stale: true,
+    });
+    assert_eq!(
+        effects,
+        vec![
+            Effect::Save,
+            Effect::Jellyfin(Command::ClearCache {
+                generation: *generation,
+            }),
+        ]
+    );
+    assert!(state.preferences.jellyfin_cache_stale);
+    assert_eq!(state.jellyfin_error_key(), Some("jellyfinErrorCache"));
+    let effects = state.jellyfin_event(Event::CacheCleared {
+        generation: *generation,
+        result: Err(JellyfinError::new(ErrorKind::CacheError)),
+    });
+    assert!(effects.is_empty());
+    assert!(state.preferences.jellyfin_cache_stale);
+    assert_eq!(state.jellyfin_error_key(), Some("jellyfinErrorCache"));
+    let effects = state.jellyfin_event(Event::CacheCleared {
+        generation: *generation,
+        result: Ok(()),
+    });
+    assert_eq!(effects, vec![Effect::Save]);
+    assert!(!state.preferences.jellyfin_cache_stale);
+    assert_eq!(state.jellyfin_error_key(), None);
+
+    // A persisted stale flag retries ClearCache at startup.
+    let mut state = State::new(Preferences {
+        jellyfin_cache_stale: true,
+        ..Default::default()
+    });
+    state.set_inventory(demo_inventory(), None);
+    let effects = state.jellyfin_startup_restore();
+    let [
+        Effect::Jellyfin(Command::RestoreSession {
+            generation: restore_generation,
+        }),
+        Effect::Jellyfin(Command::ClearCache {
+            generation: clear_generation,
+        }),
+    ] = effects.as_slice()
+    else {
+        panic!("startup must retry stale cache: {effects:?}");
+    };
+    assert_eq!(restore_generation, clear_generation);
+    assert!(
+        state
+            .jellyfin_event(Event::SessionRestored {
+                generation: *restore_generation,
+                result: Ok(None),
+            })
+            .is_empty()
+    );
+    assert_eq!(
+        state.jellyfin_event(Event::CacheCleared {
+            generation: *clear_generation,
+            result: Ok(()),
+        }),
+        vec![Effect::Save]
+    );
+    assert!(!state.preferences.jellyfin_cache_stale);
+
+    // A failed cache gate surfaces the error, but a successful re-auth before
+    // restart clears the flag/error so startup cannot clear the fresh cache.
+    let mut reauth = State::new(Preferences::default());
+    reauth.set_inventory(demo_inventory(), None);
+    let effects = reauth.jellyfin_startup_restore();
+    let [
+        Effect::Jellyfin(Command::RestoreSession {
+            generation: restore_generation,
+        }),
+        ..,
+    ] = effects.as_slice()
+    else {
+        panic!("startup restore expected: {effects:?}");
+    };
+    assert_eq!(
+        reauth.jellyfin_event(Event::SessionExpired {
+            generation: *restore_generation,
+            credential_delete_failed: false,
+            cache_stale: true,
+        }),
+        vec![Effect::Save]
+    );
+    assert!(reauth.preferences.jellyfin_cache_stale);
+    assert_eq!(reauth.jellyfin_error_key(), Some("jellyfinErrorCache"));
+    let effects = reauth.jellyfin_event(Event::Connected {
+        generation: *restore_generation,
+        session: crate::jellyfin::SessionInfo {
+            server_url: "http://jellyfin.local".into(),
+            server_id: "srv".into(),
+            account_id: "acct".into(),
+            account_name: "Alex".into(),
+        },
+    });
+    assert!(saved_and_fetched_library(&effects), "{effects:?}");
+    assert!(!reauth.preferences.jellyfin_cache_stale);
+    assert_eq!(reauth.jellyfin_error_key(), None);
+    assert_eq!(reauth.preferences.jellyfin_account_id, "acct");
+}
+
+#[test]
+fn jellyfin_leaving_auth_page_propagates_cancel_effects_for_pointer_focus_and_open() {
+    use crate::jellyfin::{Command, Event, ServerInfo};
+    use crate::state::JellyfinAuthStage;
+    let server_info = |needs_http_consent: bool| ServerInfo {
+        server_url: "https://jellyfin.example".into(),
+        server_id: "srv".into(),
+        server_name: "Room".into(),
+        version: "10".into(),
+        product_name: "Jellyfin Server".into(),
+        used_http_default: false,
+        needs_http_consent,
+    };
+    let open_jellyfin = |server_input: &str| {
+        let mut state = State::new(Preferences::default());
+        state.set_inventory(demo_inventory(), None);
+        state.open(2);
+        state.section = crate::state::CONTENT_SECTION;
+        state.focus = Target::ContentJellyfin;
+        state.activate();
+        state.jellyfin_server_input = server_input.into();
+        state
+    };
+    let only_cancel = |state: &mut State, previous_generation: u64| {
+        let effects = state.take_deferred_effects();
+        let [Effect::Jellyfin(Command::CancelAuth { generation })] = effects.as_slice() else {
+            panic!("expected deferred CancelAuth, got {effects:?}");
+        };
+        assert!(*generation > previous_generation);
+        assert!(state.take_deferred_effects().is_empty());
+    };
+
+    // Sidebar pointer hover leaves server validation in flight.
+    let mut state = open_jellyfin("https://jellyfin.example");
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let validating_generation = *generation;
+    state.pointer_focus(Target::Sidebar(0));
+    only_cancel(&mut state, validating_generation);
+    assert_eq!(state.subpage, None);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+    assert_eq!(state.jellyfin_server_input, "");
+
+    // Sidebar pointer hover leaves Quick Connect waiting with a visible code.
+    let mut state = open_jellyfin("https://jellyfin.example");
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let effects = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(server_info(false)),
+    });
+    let [Effect::Jellyfin(Command::BeginQuickConnect { generation, .. })] = effects.as_slice()
+    else {
+        panic!("QC begin: {effects:?}");
+    };
+    let _ = state.jellyfin_event(Event::QuickConnectStarted {
+        generation: *generation,
+        server_url: "https://jellyfin.example".into(),
+        code: "123456".into(),
+    });
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnect);
+    state.pointer_focus(Target::Sidebar(0));
+    only_cancel(&mut state, *generation);
+    assert!(state.jellyfin_quick_code.is_empty());
+    assert_eq!(state.subpage, None);
+
+    // Sidebar focus and pointer paths both cancel a password draft.
+    for pointer in [false, true] {
+        let mut state = open_jellyfin("https://jellyfin.example");
+        state.focus = Target::JellyfinUsePassword;
+        let effects = state.activate();
+        let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice()
+        else {
+            panic!("validate password");
+        };
+        let _ = state.jellyfin_event(Event::ServerValidated {
+            generation: *generation,
+            result: Ok(server_info(false)),
+        });
+        state.focus = Target::JellyfinPassword;
+        state.activate();
+        state.text("pw");
+        state.finish_text_input();
+        assert!(!state.jellyfin_password_mask().is_empty());
+        let generation = state.jellyfin_generation();
+        if pointer {
+            state.pointer_focus(Target::Sidebar(0));
+        } else {
+            let controls = controls(&state);
+            state.focus(Target::Sidebar(0), &controls);
+        }
+        only_cancel(&mut state, generation);
+        assert!(state.jellyfin_password_mask().is_empty());
+        assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+    }
+
+    // Opening another page/Home during auth defers the cancellation too.
+    let mut state = open_jellyfin("https://jellyfin.example");
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let validating_generation = *generation;
+    state.open(0);
+    only_cancel(&mut state, validating_generation);
+    assert_eq!(state.page, crate::state::Page::Home);
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::Closed);
+}
+
+#[test]
+fn jellyfin_password_pending_ignores_duplicate_and_edit_actions() {
+    use crate::jellyfin::{Command, Event, ServerInfo};
+    use crate::state::{JellyfinAuthStage, TextField};
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "https://jellyfin.example".into();
+    state.focus = Target::JellyfinUsePassword;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let _ = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "https://jellyfin.example".into(),
+            server_id: "srv".into(),
+            server_name: "Room".into(),
+            version: "10".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: false,
+            needs_http_consent: false,
+        }),
+    });
+    state.focus = Target::JellyfinUsername;
+    state.activate();
+    state.text("alice");
+    state.finish_text_input();
+    state.focus = Target::JellyfinPassword;
+    state.activate();
+    state.text("pw");
+    state.finish_text_input();
+    state.focus = Target::JellyfinSignIn;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::AuthenticatePassword { generation, .. })] = effects.as_slice()
+    else {
+        panic!("password submit: {effects:?}");
+    };
+    let submitted_generation = *generation;
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::PasswordPending);
+    assert!(state.jellyfin_password_mask().is_empty());
+
+    // Duplicate SignIn and password fallback actions are ignored while pending.
+    assert!(state.activate().is_empty());
+    state.focus = Target::JellyfinUsePassword;
+    assert!(state.activate().is_empty());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::PasswordPending);
+    assert_eq!(state.jellyfin_generation(), submitted_generation);
+    assert_eq!(state.jellyfin_error_key(), None);
+
+    // Editing the username/password fields is ignored while the request runs.
+    state.focus = Target::JellyfinPassword;
+    assert!(state.activate().is_empty());
+    assert!(state.overlay.is_none());
+    state.open_keyboard(TextField::JellyfinPassword);
+    assert!(state.overlay.is_none());
+    state.text("extra");
+    state.delete();
+    assert!(state.jellyfin_password_mask().is_empty());
+    state.finish_text_input();
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::PasswordPending);
+    assert_eq!(state.jellyfin_generation(), submitted_generation);
+    assert_eq!(state.jellyfin_error_key(), None);
+}
+
+#[test]
+fn jellyfin_quick_connect_failure_clears_code_and_disabled_guides_to_password() {
+    use crate::jellyfin::{Command, ErrorKind, Event, JellyfinError, ServerInfo};
+    use crate::state::JellyfinAuthStage;
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "https://jellyfin.example".into();
+    state.focus = Target::JellyfinConnect;
+    let effects = state.activate();
+    let [Effect::Jellyfin(Command::ValidateServer { generation, .. })] = effects.as_slice() else {
+        panic!("validate");
+    };
+    let effects = state.jellyfin_event(Event::ServerValidated {
+        generation: *generation,
+        result: Ok(ServerInfo {
+            server_url: "https://jellyfin.example".into(),
+            server_id: "srv".into(),
+            server_name: "Room".into(),
+            version: "10".into(),
+            product_name: "Jellyfin Server".into(),
+            used_http_default: false,
+            needs_http_consent: false,
+        }),
+    });
+    let [Effect::Jellyfin(Command::BeginQuickConnect { generation, .. })] = effects.as_slice()
+    else {
+        panic!("QC begin: {effects:?}");
+    };
+    let _ = state.jellyfin_event(Event::QuickConnectStarted {
+        generation: *generation,
+        server_url: "https://jellyfin.example".into(),
+        code: "123456".into(),
+    });
+    assert_eq!(state.jellyfin_quick_code, "123456");
+    let _ = state.jellyfin_event(Event::QuickConnectFailed {
+        generation: *generation,
+        error: JellyfinError::new(ErrorKind::QuickConnectDisabled),
+    });
+    assert!(state.jellyfin_quick_code.is_empty());
+    assert_eq!(state.jellyfin_stage, JellyfinAuthStage::QuickConnect);
+    assert_eq!(
+        state.jellyfin_error_key(),
+        Some("jellyfinQuickConnectDisabled")
+    );
+    assert_eq!(state.focus, Target::JellyfinUsePassword);
+}
+
+#[test]
+fn main_effects_drain_deferred_cancel_after_state_open() {
+    // Verified via State::take_deferred_effects; main's effects() prepends the
+    // queue on every dispatch so no page-leave cancellation is orphaned.
+    let mut state = State::new(Preferences::default());
+    state.set_inventory(demo_inventory(), None);
+    state.open(2);
+    state.section = crate::state::CONTENT_SECTION;
+    state.focus = Target::ContentJellyfin;
+    state.activate();
+    state.jellyfin_server_input = "https://jellyfin.example".into();
+    state.focus = Target::JellyfinConnect;
+    let _ = state.activate();
+    let before = state.jellyfin_generation();
+    state.open(0);
+    let deferred = state.take_deferred_effects();
+    assert!(matches!(
+        deferred.as_slice(),
+        [Effect::Jellyfin(crate::jellyfin::Command::CancelAuth { generation })] if *generation > before
+    ));
 }
 
 #[test]

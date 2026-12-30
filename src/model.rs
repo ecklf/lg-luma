@@ -26,6 +26,9 @@ pub struct App {
     pub brand: String,
     #[serde(skip)]
     pub icon: Option<crate::app_artwork::Source>,
+    /// Installed Breezyfin manifest marker when inventory could read it.
+    #[serde(skip)]
+    pub breezyfin_launch_version: Option<u32>,
 }
 
 impl App {
@@ -50,6 +53,7 @@ impl App {
             title: title.into(),
             brand: brand.into(),
             icon: None,
+            breezyfin_launch_version: None,
         }
     }
 }
@@ -496,6 +500,38 @@ impl WidgetPosition {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct JellyfinHomeRows {
+    pub continue_watching: bool,
+    pub next_up: bool,
+    pub recently_added: bool,
+}
+
+impl Default for JellyfinHomeRows {
+    fn default() -> Self {
+        Self {
+            continue_watching: true,
+            next_up: true,
+            recently_added: true,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for JellyfinHomeRows {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let Some(fields) = value.as_object() else {
+            return Ok(Self::default());
+        };
+        let flag = |key: &str| fields.get(key).and_then(serde_json::Value::as_bool);
+        Ok(Self {
+            continue_watching: flag("continue_watching").unwrap_or(true),
+            next_up: flag("next_up").unwrap_or(true),
+            recently_added: flag("recently_added").unwrap_or(true),
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ShortcutPlacement {
     pub id: String,
@@ -576,6 +612,23 @@ pub struct Preferences {
     pub input_names: BTreeMap<String, String>,
     /// Bundled input icon overrides by input app ID; absent means automatic detection.
     pub input_icons: BTreeMap<String, String>,
+    pub jellyfin_server_url: String,
+    pub jellyfin_server_name: String,
+    /// Non-secret Jellyfin server identifier from the worker session; never exposed to the web UI.
+    #[serde(default)]
+    pub jellyfin_server_id: String,
+    pub jellyfin_account_name: String,
+    pub jellyfin_account_id: String,
+    pub jellyfin_playback_app: String,
+    pub jellyfin_home_rows: JellyfinHomeRows,
+    /// Non-secret sign-out marker saved from the provider worker.
+    pub jellyfin_signed_out: bool,
+    /// Non-secret session-expired marker set when the worker rejects a token.
+    pub jellyfin_session_expired: bool,
+    /// A local credential deletion failed after expiry; retried on restart/auth.
+    pub jellyfin_credential_delete_failed: bool,
+    /// A cache clear/invalidation did not fully complete and remains gated.
+    pub jellyfin_cache_stale: bool,
     #[serde(deserialize_with = "crate::weather::deserialize_enabled")]
     pub show_weather: bool,
     #[serde(deserialize_with = "crate::weather::deserialize_location")]
@@ -660,6 +713,17 @@ impl Default for Preferences {
             input_modes: BTreeMap::new(),
             input_names: BTreeMap::new(),
             input_icons: BTreeMap::new(),
+            jellyfin_server_url: String::new(),
+            jellyfin_server_name: String::new(),
+            jellyfin_server_id: String::new(),
+            jellyfin_account_name: String::new(),
+            jellyfin_account_id: String::new(),
+            jellyfin_playback_app: String::new(),
+            jellyfin_home_rows: JellyfinHomeRows::default(),
+            jellyfin_signed_out: false,
+            jellyfin_session_expired: false,
+            jellyfin_credential_delete_failed: false,
+            jellyfin_cache_stale: false,
             show_weather: true,
             weather_location: None,
             temperature_unit: Unit::Celsius,
@@ -680,7 +744,33 @@ impl Default for Preferences {
     }
 }
 
+/// Preference keys omitted from state dumps because they hold credentials, IDs or secrets.
+pub(crate) fn sensitive_preference_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    let sensitive_part = |part: &str| {
+        matches!(
+            part,
+            "password" | "token" | "secret" | "credential" | "credentials" | "code"
+        )
+    };
+    key == "jellyfin_account_id"
+        || key == "jellyfin_server_id"
+        || key.ends_with("_account_id")
+        || key.split(['_', '-']).any(sensitive_part)
+        || key.ends_with("code")
+        || key.contains("credential")
+}
+
 impl Preferences {
+    /// JSON for state dumps: non-secret preferences only, without account IDs or credentials.
+    pub fn redacted_dump(&self) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
+        if let Some(fields) = value.as_object_mut() {
+            fields.retain(|key, _| !sensitive_preference_key(key));
+        }
+        value
+    }
+
     pub fn hour_24_clock(&self, tv_hour_24: Option<bool>) -> bool {
         self.clock_hour_24
             .or(tv_hour_24)
@@ -1323,6 +1413,53 @@ impl Preferences {
         self.input_icons.retain(|id, icon| {
             valid_app_id(id) && INPUT_ICONS.iter().any(|(known, _)| *known == icon)
         });
+        if !self.jellyfin_playback_app.is_empty()
+            && !crate::discovery::playback::valid_jellyfin_playback_app(&self.jellyfin_playback_app)
+        {
+            self.jellyfin_playback_app.clear();
+        }
+        self.jellyfin_server_url = self
+            .jellyfin_server_url
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(2048)
+            .collect();
+        self.jellyfin_server_name = clean_input_name(&self.jellyfin_server_name);
+        self.jellyfin_server_id = self
+            .jellyfin_server_id
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(128)
+            .collect();
+        self.jellyfin_account_name = clean_input_name(&self.jellyfin_account_name);
+        self.jellyfin_account_id = self
+            .jellyfin_account_id
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(128)
+            .collect();
+        if self.jellyfin_account_id.is_empty() {
+            self.jellyfin_account_name.clear();
+            self.jellyfin_server_id.clear();
+        }
+        // Signed-out account metadata never remains a session.
+        if self.jellyfin_signed_out {
+            self.jellyfin_account_id.clear();
+            self.jellyfin_account_name.clear();
+            self.jellyfin_server_id.clear();
+            self.jellyfin_session_expired = false;
+            self.jellyfin_credential_delete_failed = false;
+        }
+        if self.jellyfin_session_expired {
+            // Expired sessions never keep account metadata connected.
+            self.jellyfin_account_id.clear();
+            self.jellyfin_account_name.clear();
+            self.jellyfin_server_id.clear();
+            self.jellyfin_signed_out = false;
+        }
         self.input_modes.retain(|id, _| valid_app_id(id));
         self.input_names = std::mem::take(&mut self.input_names)
             .into_iter()

@@ -22,6 +22,7 @@ fn inputs_have_their_own_sidebar_section_directly_below_apps() {
             crate::state::CONTROL_CENTER_SECTION,
             APPS_SECTION,
             INPUTS_SECTION,
+            crate::state::CONTENT_SECTION,
             1,
             WIDGETS_SECTION,
             crate::state::REMOTE_SECTION,
@@ -588,7 +589,6 @@ fn dock_is_not_a_control_and_its_glass_is_not_clipped_to_the_content_area() {
     }
     assert!(dock);
 }
-
 #[test]
 fn compact_dock_centers_visible_cards_and_their_pointer_targets() {
     use crate::state::{HOME_DOCK_PADDING, HOME_TILE_PITCH, HOME_TILE_WIDTH};
@@ -691,7 +691,6 @@ fn home_dock_leaves_a_48_pixel_bottom_gap_and_keeps_cards_clickable() {
         );
     }
 }
-
 #[test]
 fn lowered_home_dock_keeps_the_drawer_endpoint_and_transition_monotonic() {
     let mut state = ready();
@@ -756,6 +755,7 @@ fn weather_empty_state_uses_a_large_icon_and_setup_action() {
 #[test]
 fn scrolling_drawer_continues_behind_dock_without_obscuring_remote_focus() {
     let mut state = ready();
+    state.preferences.jellyfin_signed_out = true;
     state.preferences.reduced_motion = true;
     state.open(1);
     state.scroll = 220.;
@@ -846,10 +846,8 @@ fn home_keeps_pinned_order_without_extra_labels_even_while_reordering() {
     state.focus = Target::MoveApp;
     state.activate();
     let rendered = scene(&state);
-    for label in ["apps", "moveApps"] {
-        assert!(!rendered.draw.iter().any(|draw| matches!(draw,
-            Draw::Text(value, ..) if value == state.preferences.language.t(label))));
-    }
+    assert!(!rendered.draw.iter().any(|draw| matches!(draw,
+        Draw::Text(value, ..) if value == state.preferences.language.t("moveApps"))));
     assert!(state.moving.is_some());
 }
 
@@ -967,9 +965,11 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
 }
 
 #[test]
-fn down_opens_drawer_and_back_resets_to_first_favorite() {
+fn down_from_favorites_opens_drawer_rows_and_back_restores_the_favorite() {
     let mut state = ready();
+    seed_drawer_row(&mut state);
     state.preferences.reduced_motion = true;
+    state.preferences.show_weather = false;
     state.preferences.favorites = Some(
         state
             .inventory
@@ -979,12 +979,16 @@ fn down_opens_drawer_and_back_resets_to_first_favorite() {
             .map(|app| app.id.clone())
             .collect(),
     );
+    let selected = "youtube.leanback.v4".to_string();
     let first = state.favorite_apps()[0].id.clone();
-    state.focus = Target::App("youtube.leanback.v4".into());
-    state.navigate(Direction::Down);
+    state.focus = Target::App(selected.clone());
+    state.direction(Direction::Down, &controls(&state));
     assert_eq!(state.page, Page::Apps);
     assert_eq!(state.drawer_visibility, 1.);
-    assert!(!state.apps().iter().any(|app| app.id == "netflix"));
+    assert_eq!(
+        state.focus,
+        Target::HomeRowItem(0, "jellyfin-episode".into())
+    );
     assert!(state.has_control(&Target::DockApp("netflix".into())));
     state.scroll = 500.;
     state.home_scroll = 300.;
@@ -994,7 +998,6 @@ fn down_opens_drawer_and_back_resets_to_first_favorite() {
     assert_eq!(state.focus, Target::App(first));
     assert_eq!((state.scroll, state.home_scroll), (0., 0.));
 }
-
 #[test]
 fn corners_and_weather_setup_are_remote_accessible() {
     let mut state = ready();
@@ -1290,6 +1293,7 @@ fn reaching_favorites_from_the_drawer_closes_it_and_preserves_the_column() {
         for favorites in [0, 3, 9] {
             for column in 0..6 {
                 let mut state = ready();
+                state.preferences.jellyfin_signed_out = true;
                 state.preferences.reduced_motion = reduced_motion;
                 state.preferences.favorites = Some(
                     state
@@ -1390,21 +1394,24 @@ fn all_apps_remain_manageable_when_hidden_and_favoriting_restores_them() {
 #[test]
 fn empty_favorites_and_empty_inventory_still_offer_drawer_and_settings() {
     let mut state = ready();
+    seed_drawer_row(&mut state);
     state.preferences.favorites = Some(vec![]);
     state.open(0);
     assert_eq!(state.focus, Target::App(state.dock_apps()[0].id.clone()));
     state.navigate(Direction::Down);
     assert_eq!(state.page, Page::Apps);
-    assert!(matches!(state.focus, Target::App(_)));
+    assert!(matches!(state.focus, Target::HomeRowItem(..)));
     state.inventory.apps.clear();
+    state.preferences.jellyfin_signed_out = true;
+    state.preferences.favorites = Some(vec![]);
     state.reconcile_focus();
     assert_eq!(state.focus, Target::SettingsMenu);
     state.back();
+    assert_eq!(state.page, Page::Home);
     assert_eq!(state.focus, Target::WeatherConfigure);
     state.navigate(Direction::Up);
     assert_eq!(state.focus, state.first_input_target());
 }
-
 #[test]
 fn drawer_animation_does_not_change_grid_layout_or_scroll_on_open() {
     let mut state = ready();
@@ -1683,4 +1690,48 @@ fn connecting_the_first_input_gives_an_empty_dropdown_a_valid_remote_target() {
     assert_eq!(state.activate(), vec![Effect::Launch(id)]);
     assert_eq!(state.focus, Target::InputsMenu);
     assert!(state.overlay.is_none());
+}
+
+#[test]
+fn focused_favourite_ring_is_drawn_above_the_glass_rail() {
+    let mut state = ready();
+    state.open(0);
+    state.preferences.reduced_motion = true;
+    let focused = Target::App(state.dock_apps()[0].id.clone());
+    state.focus = focused.clone();
+    let rendered = scene(&state);
+    let card = state.dock_viewport_for(state.dock_apps().len());
+    let rail = Rect::new(card.x, state.dock_y() - 24., card.w, 154.4 + 48.);
+    let glass_index = rendered
+        .draw
+        .iter()
+        .position(|draw| matches!(draw, Draw::Glass(rect, ..) if *rect == rail))
+        .expect("resting Favourites uses the glass rail");
+    let control = rendered
+        .controls
+        .iter()
+        .find(|control| control.target == focused)
+        .unwrap();
+    let ring_index = rendered
+        .draw
+        .iter()
+        .enumerate()
+        .skip(glass_index + 1)
+        .find_map(|(index, draw)| match draw {
+            Draw::Shape(rect, _, width, color)
+                if *width >= 3.
+                    && color[0] > 0.9
+                    && rect.x <= control.rect.x
+                    && rect.y <= control.rect.y
+                    && rect.x + rect.w >= control.rect.x + control.rect.w
+                    && rect.y + rect.h >= control.rect.y + control.rect.h =>
+            {
+                Some(index)
+            }
+            _ => None,
+        });
+    assert!(
+        ring_index.is_some(),
+        "the focused tile ring must composite above the glass rail"
+    );
 }

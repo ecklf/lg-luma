@@ -1172,3 +1172,89 @@ fn every_style_keeps_setup_and_error_messages_accessible() {
             Draw::Text(label, ..) if label == state.preferences.language.t("weatherUnavailable"))));
     }
 }
+
+#[test]
+fn compact_weather_focus_hugs_icon_action_and_caption_with_clear_rail_gap() {
+    use crate::model::{HomeWidget, WidgetPosition};
+    for small in [false, true] {
+        let mut state = ready();
+        state.preferences.show_greeting = false;
+        state.preferences.show_weather = true;
+        state.preferences.weather_style = WeatherStyle::OneLine;
+        state.preferences.weather_small = small;
+        state.preferences.weather_location = None;
+        state.preferences.weather_position = if small {
+            WidgetPosition { column: 5, row: 3 }
+        } else {
+            WidgetPosition { column: 0, row: 3 }
+        };
+        state.focus = Target::WeatherConfigure;
+        let rendered = scene(&state);
+        let control = rendered.require_control(&Target::WeatherConfigure);
+        let span = state.preferences.widget_span(HomeWidget::Weather);
+        let cell = Rect::new(
+            84. + f32::from(state.preferences.weather_position.column) * (272. + 24.),
+            188. + f32::from(state.preferences.weather_position.row) * (128. + 24.),
+            f32::from(span.0) * 272. + (f32::from(span.0) - 1.) * 24.,
+            f32::from(span.1) * 128. + (f32::from(span.1) - 1.) * 24.,
+        );
+        assert_eq!(control.rect, cell);
+        let (border_index, border) = rendered
+            .draw
+            .iter()
+            .enumerate()
+            .find_map(|(index, draw)| match draw {
+                Draw::Shape(rect, _, width, _) if *width == 2. && *rect == cell.inset(-5.) => {
+                    Some((index, *rect))
+                }
+                _ => None,
+            })
+            .expect("focused compact weather draws its ring");
+        let labels: Vec<_> = rendered
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, rect, style, ..) => Some((label.as_str(), *rect, *style)),
+                _ => None,
+            })
+            .collect();
+        let setup = labels
+            .iter()
+            .find(|(label, ..)| *label == state.preferences.language.t("setWeatherLocation"))
+            .unwrap();
+        let caption = labels
+            .iter()
+            .find(|(label, ..)| *label == state.preferences.language.t("weather"))
+            .unwrap();
+        let icon = weather_icons(&state)[0];
+        assert!(border.contains(icon.x, icon.y));
+        assert!(border.x <= setup.1.x && border.y <= setup.1.y);
+        assert!(border.y + border.h >= caption.1.y + caption.2.size * caption.2.line_height);
+        let dock_top = state.dock_y() - 24.;
+        assert!(
+            border.y + border.h + 24. <= dock_top,
+            "compact weather highlight stays clear of the resting Favourites dock"
+        );
+        for other in &rendered.controls {
+            if other.target == Target::WeatherConfigure {
+                continue;
+            }
+            let overlap = border.x < other.rect.x + other.rect.w
+                && border.x + border.w > other.rect.x
+                && border.y < other.rect.y + other.rect.h
+                && border.y + border.h > other.rect.y;
+            assert!(!overlap, "weather focus intersects {:?}", other.target);
+        }
+        let (x, y) = control.rect.center();
+        assert_eq!(
+            state.hit_test(&rendered.controls, x, y),
+            Some(Target::WeatherConfigure)
+        );
+        let glass_index = rendered
+            .draw
+            .iter()
+            .position(|draw| matches!(draw, Draw::Glass(..)))
+            .expect("resting Favourites dock draws its glass");
+        assert!(border_index < glass_index);
+    }
+}

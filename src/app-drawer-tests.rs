@@ -114,6 +114,7 @@ fn drawer_app_names_default_off_and_toggle_persists_with_compact_layout_restored
     assert!(!legacy.show_drawer_app_names);
     for style in AppDrawerStyle::ALL {
         let mut state = ready();
+        state.preferences.jellyfin_signed_out = true;
         state.preferences.app_drawer_style = style;
         state.preferences.reduced_motion = true;
         for enabled in [false, true, false] {
@@ -164,6 +165,7 @@ fn selected_drawer_app_name_is_centered_without_changing_card_geometry() {
     for style in AppDrawerStyle::ALL {
         for pointer in [false, true] {
             let mut state = ready();
+            state.preferences.jellyfin_signed_out = true;
             state.preferences.show_drawer_app_names = true;
             state.preferences.app_drawer_style = style;
             state.pointer = pointer;
@@ -230,6 +232,7 @@ fn selected_drawer_app_name_is_centered_without_changing_card_geometry() {
 fn drawer_rows_leave_room_below_selected_app_names() {
     for style in AppDrawerStyle::ALL {
         let mut state = ready();
+        state.preferences.jellyfin_signed_out = true;
         state.preferences.show_drawer_app_names = true;
         state.preferences.app_drawer_style = style;
         state.preferences.reduced_motion = true;
@@ -500,6 +503,7 @@ fn tvos_home_peeks_at_one_noninteractive_app_row_and_minimal_does_not() {
         (AppDrawerStyle::Minimal, 0, 48.),
     ] {
         let mut state = ready();
+        seed_drawer_row(&mut state);
         state.preferences.app_drawer_style = style;
         let rendered = scene(&state);
         let glass = rendered
@@ -540,6 +544,7 @@ fn tvos_home_peeks_at_one_noninteractive_app_row_and_minimal_does_not() {
         state.focus = Target::App(state.dock_apps()[0].id.clone());
         state.direction(Direction::Down, &rendered.controls);
         assert_eq!(state.page, crate::state::Page::Apps);
+        assert!(matches!(state.focus, Target::HomeRowItem(0, _)));
         state.back();
         assert_eq!(state.page, crate::state::Page::Home);
         assert_eq!(state.focus, Target::App(state.dock_apps()[0].id.clone()));
@@ -660,4 +665,101 @@ fn smooth_drawer_fade_toggles_from_the_app_drawer_settings_and_persists() {
     // Older preference files without the field get the smooth fade.
     let legacy: crate::model::Preferences = serde_json::from_str("{}").unwrap();
     assert!(legacy.smooth_drawer_fade);
+}
+
+#[test]
+fn apps_grid_transition_shows_home_widgets_underneath_without_a_dark_scrim() {
+    let mut state = ready();
+    state.preferences.show_weather = false;
+    state.preferences.greeting_name = "Drawer Probe".into();
+    state.preferences.favorites = Some(vec!["netflix".into()]);
+    state.open(1);
+    state.drawer_visibility = 0.5;
+    let rendered = scene(&state);
+    assert!(rendered.draw.iter().any(|draw| matches!(
+        draw,
+        Draw::Text(label, ..) if label.contains("Drawer Probe")
+    )));
+    assert!(rendered.draw.iter().all(|draw| !matches!(
+        draw,
+        Draw::RoundedGradient(rect, 0., top, _)
+            if rect.w == 1920. && rect.h == 1080. && top[3] >= 0.4
+    )));
+}
+
+#[test]
+fn apps_grid_focus_ring_and_favorite_badges_follow_upstream_tile_style() {
+    let mut state = ready();
+    state.preferences.jellyfin_signed_out = true;
+    state.preferences.reduced_motion = true;
+    let favorite = state.inventory.apps[0].id.clone();
+    state.preferences.favorites = Some(vec![favorite.clone()]);
+    state.open(1);
+    state.drawer_visibility = 1.;
+    let drawer: Vec<_> = state
+        .drawer_apps()
+        .iter()
+        .map(|app| app.id.clone())
+        .collect();
+    let focused = Target::App(drawer[0].clone());
+    state.focus = focused.clone();
+    let rendered = scene(&state);
+    let card = rendered
+        .controls
+        .iter()
+        .find(|control| control.target == focused)
+        .unwrap()
+        .rect;
+    assert!(rendered.draw.iter().any(|draw| matches!(
+        draw,
+        Draw::Shape(rect, _, width, _)
+            if rect.x <= card.x && rect.y <= card.y && *width >= 3.
+                && rect.x + rect.w >= card.x + card.w
+                && rect.y + rect.h >= card.y + card.h
+    )));
+    let hearts = |draws: &[Draw]| {
+        draws
+            .iter()
+            .filter(|draw| {
+                matches!(
+                    draw,
+                    Draw::TintedImage(path, ..) if path.ends_with("heart-filled.lvec")
+                )
+            })
+            .count()
+    };
+    state.open(2);
+    state.section = crate::state::APPS_SECTION;
+    state.focus = Target::App(favorite.clone());
+    let managed = scene(&state);
+    assert!(hearts(&managed.draw) >= 1);
+    let nonfavorite = state
+        .apps()
+        .iter()
+        .map(|app| app.id.clone())
+        .find(|id| *id != favorite)
+        .unwrap();
+    state.focus = Target::App(nonfavorite);
+    assert!(hearts(&scene(&state).draw) >= 1);
+}
+
+#[test]
+fn back_from_apps_focuses_first_home_app_card_not_an_input_pill() {
+    let mut state = ready();
+    state.preferences.show_weather = false;
+    state.preferences.favorites = Some(vec!["youtube.leanback.v4".into(), "netflix".into()]);
+    state.open(1);
+    state.drawer_visibility = 1.;
+    state.focus = Target::App(state.drawer_apps()[0].id.clone());
+    state.scroll = 400.;
+    assert!(state.back().is_empty());
+    assert_eq!(state.page, Page::Home);
+    assert_eq!(state.focus, Target::App("youtube.leanback.v4".into()));
+    assert!(!matches!(state.focus, Target::Input(_)));
+    let rendered = scene(&state);
+    assert!(rendered.controls.iter().any(|control| {
+        control.target == state.focus
+            && control.rect.x >= crate::state::HOME_STRIP_LEFT
+            && control.rect.x + control.rect.w <= crate::state::HOME_STRIP_RIGHT
+    }));
 }

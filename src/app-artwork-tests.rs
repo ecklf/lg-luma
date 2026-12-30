@@ -146,12 +146,18 @@ fn inventory_metadata_resolves_absolute_relative_and_manifest_fallback_paths() {
     let dirs = source.directories();
     assert_eq!(
         dirs[0],
-        Path::new(ROOTS[1]).join("actual-package-directory")
+        Path::new(ROOTS[0]).join("sample"),
+        "a wrong folder directly under a root must be ignored"
     );
     assert_eq!(
         icon_path(&dirs[0], source.large_icon.as_deref().unwrap()),
         Some(dirs[0].join("resources/hu/large.png"))
     );
+    let exact = Source::new(
+        "sample",
+        &json!({"folderPath": format!("{}/sample", ROOTS[1])}),
+    );
+    assert_eq!(exact.directories()[0], Path::new(ROOTS[1]).join("sample"));
     let absolute = format!("file://{}/sample/icon.png", ROOTS[2]);
     assert_eq!(
         icon_path(&dirs[0], &absolute),
@@ -671,11 +677,10 @@ fn visible_cards_switch_from_fallback_to_a_single_composited_installed_surface()
     // A separate backdrop would be faded twice under the icon and expose its box.
     let same_face =
         |r: &crate::state::Rect| r.x == face.x && r.y == face.y && r.w == face.w && r.h == face.h;
-    assert!(loaded.draw.iter().any(|draw| matches!(draw,
-        crate::renderer::Draw::Shape(rect, r, border, _) if same_face(rect) && r == radius && *border == 1.
+    assert!(!loaded.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::Shape(rect, ..) if same_face(rect)
     )));
     assert!(!loaded.draw.iter().any(|draw| match draw {
-        crate::renderer::Draw::Shape(rect, _, border, _) => same_face(rect) && *border == 0.,
         crate::renderer::Draw::RoundedGradient(rect, ..)
         | crate::renderer::Draw::Image(_, rect, ..) => same_face(rect),
         _ => false,

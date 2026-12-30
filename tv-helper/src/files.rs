@@ -1,5 +1,5 @@
 use crate::{
-    APP, ROOTS, Result,
+    APP, BREEZYFIN_APP_ID, ROOTS, Result,
     system::{self, System},
     valid_app_id,
 };
@@ -49,7 +49,9 @@ pub fn read_icons(system: &impl System, source: &IconSource) -> Result<Value> {
         .collect();
     if let Some(directory) = &source.directory {
         let p = PathBuf::from(directory);
-        if ROOTS.iter().any(|root| p.parent() == Some(Path::new(root)))
+        if ROOTS
+            .iter()
+            .any(|root| p == Path::new(root).join(&source.id))
             && !p.components().any(|c| matches!(c, Component::ParentDir))
         {
             directories.retain(|old| old != &p);
@@ -111,6 +113,46 @@ fn installed(system: &impl System, directory: &Path) -> Result<Value> {
     }
     Ok(app)
 }
+/// Return only whether the installed Breezyfin manifest declares the exact number 1.
+pub fn read_breezyfin_launch_v1(system: &impl System, source: &IconSource) -> Result<Value> {
+    if source.id != BREEZYFIN_APP_ID || !valid_app_id(&source.id) {
+        return Err("Invalid application ID".into());
+    }
+    let mut directories: Vec<_> = ROOTS
+        .iter()
+        .map(|root| Path::new(root).join(&source.id))
+        .collect();
+    if let Some(directory) = &source.directory {
+        let path = PathBuf::from(directory);
+        if ROOTS
+            .iter()
+            .any(|root| path == Path::new(root).join(&source.id))
+            && !path.components().any(|c| matches!(c, Component::ParentDir))
+        {
+            directories.retain(|old| old != &path);
+            directories.insert(0, path);
+        }
+    }
+    let mut supported = false;
+    for directory in directories {
+        let Ok(bytes) = system::read(system, directory.join("appinfo.json"), 64 * 1024) else {
+            continue;
+        };
+        let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        if manifest.get("id").and_then(Value::as_str) != Some(source.id.as_str()) {
+            continue;
+        }
+        supported = manifest
+            .get("breezyfinLaunchVersion")
+            .and_then(Value::as_u64)
+            == Some(1);
+        break;
+    }
+    Ok(json!({"returnValue":true,"breezyfinLaunchV1": supported}))
+}
+
 /// Stage the package's static launch screen without consulting user preferences.
 pub(crate) fn stage_splash(system: &impl System, directory: &Path) -> Result<()> {
     installed(system, directory)?;

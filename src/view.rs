@@ -1,6 +1,7 @@
 //! Remote-first Liquid Glass surfaces in a logical 1920×1080 layout.
 use crate::{
     connections::Status,
+    discovery::playback::Handoff,
     i18n::Language,
     model::{
         App, BACKGROUNDS, HOME_GRID_CELLS, HOME_GRID_COLUMNS, HOME_GRID_ROWS, HomeWidget, Input,
@@ -9,16 +10,17 @@ use crate::{
     renderer::{Color, Draw, TextStyle, WHITE},
     state::{
         APPS_COLUMNS, APPS_SECTION, CONTROL_CENTER_SECTION, Control, DRAWER_NAME_HEIGHT,
-        DRAWER_NAME_TOP, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_HEIGHT, HOME_TILE_PITCH,
-        HOME_TILE_WIDTH, INPUTS_SECTION, KEYS, Overlay, Page, Rect, SETTINGS_MARGIN,
-        SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State, Subpage, TV_INPUT_ROW,
-        Target, TextField, TvInput, WIDGETS_SECTION,
+        DRAWER_NAME_TOP, HOME_BACKDROP_FADE, HOME_DOCK_PADDING, HOME_DOCK_SLOTS, HOME_TILE_HEIGHT,
+        HOME_TILE_PITCH, HOME_TILE_WIDTH, HomeBackgroundLayer, INPUTS_SECTION, KEYS, Overlay, Page,
+        Rect, SETTINGS_MARGIN, SETTINGS_RIGHT, SETTINGS_WIDTH, SETTINGS_X, SYSTEM_SECTION, State,
+        Subpage, TV_INPUT_ROW, Target, TextField, TvInput, WIDGETS_SECTION,
     },
     weather::Unit,
 };
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    time::Instant,
 };
 use time::OffsetDateTime;
 
@@ -36,6 +38,12 @@ fn input_icon_width(name: &str, size: f32) -> f32 {
         _ => 1.,
     }
 }
+
+#[path = "content-view.rs"]
+mod content_view;
+#[path = "discovery-view.rs"]
+mod discovery_view;
+mod jellyfin_settings;
 
 pub struct Assets {
     pub root: PathBuf,
@@ -712,8 +720,180 @@ pub(crate) fn c(rgb: u32, alpha: f32) -> Color {
         alpha,
     ]
 }
+const CAPABILITY_CHIP_HEIGHT: f32 = 32.;
+const CAPABILITY_CHIP_FONT: f32 = 15.5;
+const CAPABILITY_CHIP_ICON: f32 = 18.;
+const PREFERRED_BADGE_HEIGHT: f32 = 24.;
+const PREFERRED_BADGE_FONT: f32 = 12.5;
+
+fn capability_chip_label(language: Language, handoff: Handoff) -> &'static str {
+    language.t(match handoff {
+        Handoff::Item => "contentDirectPlay",
+        Handoff::AppOnly => "contentAppOnly",
+    })
+}
+
+fn capability_chip_width(assets: &Assets, language: Language, handoff: Handoff) -> f32 {
+    let label = capability_chip_label(language, handoff);
+    let text_width = assets
+        .width(label, text(CAPABILITY_CHIP_FONT, 650, 0.015))
+        .ceil()
+        .max(1.);
+    11. + CAPABILITY_CHIP_ICON + 7. + text_width + 11.
+}
+
+/// Capability chip shared by the TV chooser and Settings row.
+/// `light_row` selects the focused-light variants of the semantic/neutral tokens.
+fn draw_capability_chip(
+    out: &mut Scene,
+    assets: &Assets,
+    language: Language,
+    handoff: Handoff,
+    right: f32,
+    y: f32,
+    light_row: bool,
+) -> f32 {
+    let label = capability_chip_label(language, handoff);
+    let style = text(CAPABILITY_CHIP_FONT, 650, 0.015);
+    let text_width = assets.width(label, style).ceil().max(1.);
+    let width = 11. + CAPABILITY_CHIP_ICON + 7. + text_width + 11.;
+    let rect = Rect::new(right - width, y, width, CAPABILITY_CHIP_HEIGHT);
+    let (fill, rim, ink, icon) = match (handoff, light_row) {
+        (Handoff::Item, false) => (c(0x255b9e, 1.), c(0xffffff, 0.32), WHITE, "play"),
+        (Handoff::Item, true) => (c(0x1b4275, 1.), c(0xffffff, 0.42), WHITE, "play"),
+        (Handoff::AppOnly, false) => (
+            c(0xffffff, 0.08),
+            c(0xffffff, 0.18),
+            c(0xd5dce8, 0.84),
+            "app-window",
+        ),
+        (Handoff::AppOnly, true) => (
+            c(0x171c20, 0.07),
+            c(0x171c20, 0.22),
+            c(0x46515e, 1.),
+            "app-window",
+        ),
+    };
+    out.shape(rect, CAPABILITY_CHIP_HEIGHT / 2., fill);
+    out.border(rect, CAPABILITY_CHIP_HEIGHT / 2., 1.2, rim);
+    out.icon(
+        assets,
+        icon,
+        Rect::new(
+            rect.x + 11.,
+            y + (CAPABILITY_CHIP_HEIGHT - CAPABILITY_CHIP_ICON) / 2.,
+            CAPABILITY_CHIP_ICON,
+            CAPABILITY_CHIP_ICON,
+        ),
+        ink,
+    );
+    out.text(
+        label,
+        Rect::new(rect.x + 36., y + 5., text_width + 1.5, 22.),
+        style,
+        ink,
+        false,
+    );
+    width
+}
+
+fn preferred_badge_width(assets: &Assets, language: Language) -> f32 {
+    let text_width = assets
+        .width(
+            language.t("contentPreferred"),
+            text(PREFERRED_BADGE_FONT, 600, 0.01),
+        )
+        .ceil()
+        .max(1.);
+    8. + 12. + 4. + text_width + 8.
+}
+
+/// Smaller separate Preferred badge (`check` + text) drawn only for preferred apps.
+fn draw_preferred_badge(
+    out: &mut Scene,
+    assets: &Assets,
+    language: Language,
+    right: f32,
+    y: f32,
+    light_row: bool,
+) -> f32 {
+    let label = language.t("contentPreferred");
+    let style = text(PREFERRED_BADGE_FONT, 600, 0.01);
+    let text_width = assets.width(label, style).ceil().max(1.);
+    let width = 8. + 12. + 4. + text_width + 8.;
+    let rect = Rect::new(right - width, y, width, PREFERRED_BADGE_HEIGHT);
+    let (fill, rim, ink) = if light_row {
+        (c(0x171c20, 0.08), c(0x171c20, 0.16), c(0x333a42, 1.))
+    } else {
+        (c(0xffffff, 0.12), c(0xffffff, 0.16), WHITE)
+    };
+    out.shape(rect, PREFERRED_BADGE_HEIGHT / 2., fill);
+    out.border(rect, PREFERRED_BADGE_HEIGHT / 2., 1., rim);
+    out.icon(
+        assets,
+        "check",
+        Rect::new(rect.x + 8., y + 6., 12., 12.),
+        ink,
+    );
+    out.text(
+        label,
+        Rect::new(rect.x + 24., y + 4., text_width + 1.5, 17.),
+        style,
+        ink,
+        false,
+    );
+    width
+}
+
 fn text(size: f32, weight: u16, tracking: f32) -> TextStyle {
     TextStyle::new(size).weight(weight).tracking(tracking)
+}
+
+fn draw_home_background_layer(
+    out: &mut Scene,
+    state: &State,
+    assets: &Assets,
+    layer: &HomeBackgroundLayer,
+    alpha: f32,
+) {
+    let rect = Rect::new(0., 0., 1920., 1080.);
+    let alpha = alpha.clamp(0., 1.);
+    match layer {
+        HomeBackgroundLayer::Wallpaper(id) => {
+            let path = assets.background(state, id);
+            if alpha >= 1. {
+                out.image(path, rect, 0., false);
+            } else {
+                out.draw.push(Draw::TintedImage(
+                    path,
+                    rect,
+                    0.,
+                    false,
+                    [1., 1., 1., alpha],
+                ));
+            }
+        }
+        HomeBackgroundLayer::Backdrop(path) => {
+            if alpha >= 1. {
+                out.image(path.clone(), rect, 0., false);
+            } else {
+                out.draw.push(Draw::TintedImage(
+                    path.clone(),
+                    rect,
+                    0.,
+                    false,
+                    [1., 1., 1., alpha],
+                ));
+            }
+            // Restrained dark scrim keeps Home readable over a bright title backdrop.
+            out.draw.push(Draw::RoundedGradient(
+                rect,
+                0.,
+                c(0x04070c, 0.46 * alpha),
+                c(0x04070c, 0.72 * alpha),
+            ));
+        }
+    }
 }
 
 /// Arrows and chevrons that point along the reading direction.
@@ -762,28 +942,77 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
         return whats_new::scene(state, assets, page, indicator_from, confirming);
     }
     let mut out = Scene::new();
-    if let Some((previous, start)) = &state.previous_background {
-        out.image(
-            assets.background(state, previous),
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            false,
-        );
-        let alpha = (start.elapsed().as_secs_f32() / state.background_fade).min(1.);
-        out.draw.push(Draw::TintedImage(
-            assets.background(state, &state.preferences.background),
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            false,
-            [1., 1., 1., alpha],
-        ));
+    let transition = state
+        .home_background_transition
+        .as_ref()
+        .filter(|_| !state.preferences.reduced_motion)
+        .map(|transition| {
+            let progress = (Instant::now()
+                .saturating_duration_since(transition.started)
+                .as_secs_f32()
+                / HOME_BACKDROP_FADE)
+                .clamp(0., 1.);
+            (transition, progress)
+        });
+    if let Some((transition, progress)) = transition {
+        if progress < 1. {
+            for (layer, alpha) in &transition.base {
+                if *alpha > 0. {
+                    draw_home_background_layer(&mut out, state, assets, layer, *alpha);
+                }
+            }
+            draw_home_background_layer(&mut out, state, assets, &transition.to, progress);
+        } else {
+            draw_home_background_layer(&mut out, state, assets, &transition.to, 1.);
+        }
     } else {
-        out.image(
-            assets.background(state, &state.preferences.background),
-            Rect::new(0., 0., 1920., 1080.),
-            0.,
-            false,
-        );
+        let rest = state.home_background.clone().unwrap_or_else(|| {
+            if let Some(path) = state.home_backdrop_path() {
+                HomeBackgroundLayer::Backdrop(path.to_owned())
+            } else {
+                HomeBackgroundLayer::Wallpaper(state.preferences.background.clone())
+            }
+        });
+        match rest {
+            HomeBackgroundLayer::Backdrop(_) => {
+                draw_home_background_layer(&mut out, state, assets, &rest, 1.);
+            }
+            HomeBackgroundLayer::Wallpaper(id) => {
+                if let Some((previous, start)) = &state.previous_background
+                    && id == state.preferences.background
+                {
+                    out.image(
+                        assets.background(state, previous),
+                        Rect::new(0., 0., 1920., 1080.),
+                        0.,
+                        false,
+                    );
+                    let alpha = (start.elapsed().as_secs_f32() / state.background_fade).min(1.);
+                    out.draw.push(Draw::TintedImage(
+                        assets.background(state, &state.preferences.background),
+                        Rect::new(0., 0., 1920., 1080.),
+                        0.,
+                        false,
+                        [1., 1., 1., alpha],
+                    ));
+                } else {
+                    draw_home_background_layer(
+                        &mut out,
+                        state,
+                        assets,
+                        &HomeBackgroundLayer::Wallpaper(id),
+                        1.,
+                    );
+                }
+            }
+        }
+    }
+    if matches!(state.overlay, Some(Overlay::ContentDetails)) {
+        content_view::render(&mut out, state, assets);
+        if let Some((notice, _)) = &state.notice {
+            discovery_view::notice(&mut out, state, assets, notice);
+        }
+        return out;
     }
     let viewport = state.content_viewport();
     let main_bottom = viewport.y + viewport.h;
@@ -856,7 +1085,10 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
         | Overlay::WallpaperUpload
         | Overlay::TileEditor
         | Overlay::WebAccessPair
-        | Overlay::GuestWifi { .. }),
+        | Overlay::GuestWifi { .. }
+        | Overlay::JellyfinSignOut
+        | Overlay::JellyfinChangeServer
+        | Overlay::JellyfinHttpConsent),
     ) = &state.overlay
     {
         let anchor = match overlay {
@@ -910,6 +1142,12 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
             Overlay::WallpaperUpload => wallpaper_upload(&mut out, state, assets),
             Overlay::TileEditor => tile_editor(&mut out, state, assets),
             Overlay::WebAccessPair => web_access_pair(&mut out, state, assets),
+            Overlay::JellyfinSignOut | Overlay::JellyfinChangeServer => {
+                jellyfin_settings::confirmation(&mut out, state, assets)
+            }
+            Overlay::JellyfinHttpConsent => {
+                jellyfin_settings::http_consent(&mut out, state, assets)
+            }
             Overlay::GuestWifi { session } => companion(
                 &mut out,
                 state,
@@ -927,6 +1165,7 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
             Overlay::WhatsNew { .. }
             | Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
+            | Overlay::ContentDetails
             | Overlay::Inputs
             | Overlay::Settings => {}
         }
@@ -1475,8 +1714,9 @@ pub(crate) fn app_face_inset(
             radius,
             false,
         );
+        // Calm bright brand surfaces while keeping the logo drawn above intact.
+        out.shape(rect, radius, c(0x0b0f14, 0.18));
     }
-    out.border(rect, radius, 1., c(0xffffff, 0.063));
     if let Some(brand) = logo {
         let (ratio, height) = brand.artwork_size();
         let height = height * rect.h / HOME_TILE_HEIGHT;
@@ -1672,8 +1912,8 @@ use widget_layout::home_widgets;
 
 fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
+    let dock = state.favorites_dock_rect();
     let dock_y = state.dock_y();
-    let dock_height = HOME_TILE_HEIGHT;
     let apps = state.dock_apps();
     let card = state.dock_viewport_for(apps.len());
     let left = card.x + HOME_DOCK_PADDING;
@@ -1682,7 +1922,6 @@ fn favorites_dock(out: &mut Scene, state: &State, assets: &Assets) {
     } else {
         0.
     };
-    let dock = Rect::new(card.x, dock_y - 24., card.w, dock_height + 48.);
     // The card extends beyond the content viewport; clip only its scrolling contents.
     out.draw.push(Draw::Clip(None));
     out.shadow(dock, 40., 38., 12., 0.22);
@@ -1786,7 +2025,12 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     let language = state.preferences.language;
     let s = state.scroll;
     let apps = state.drawer_apps();
-    if apps.is_empty() && state.dock_apps().is_empty() {
+    let grid_top = if state.page == Page::Apps {
+        state.apps_grid_top()
+    } else {
+        state.drawer_grid_top()
+    };
+    if state.page == Page::Apps && apps.is_empty() && state.dock_apps().is_empty() {
         let title = if state.loading {
             language.t("findingApps")
         } else {
@@ -1798,7 +2042,7 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
             state,
             assets,
             EmptyState {
-                rect: Rect::new(84., state.drawer_grid_top() + 8. - s, 1752., 304.),
+                rect: Rect::new(84., grid_top + 8. - s, 1752., 304.),
                 icon: "grid",
                 title,
                 hint: &hint,
@@ -1809,51 +2053,63 @@ fn library_grid(out: &mut Scene, state: &State, assets: &Assets) {
     out.draw.push(Draw::Clip(Some(state.apps_viewport())));
     // Show just 24px of the next row on tvOS Home. Ease the extra inset away
     // with the dock lift so the fully opened grid keeps its existing geometry.
-    let peek_offset = if state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos {
-        9.6 * (1. - state.drawer_progress())
-    } else {
-        0.
-    };
-    let offset = state.dock_y() - 164.8 + peek_offset;
-    let mut y = state.drawer_grid_top();
-    // A settled Home only needs the first preview row, not offscreen app artwork.
-    let rows = if state.page == Page::Home && state.drawer_visibility == 0. {
-        1
-    } else {
-        usize::MAX
-    };
-    let mut cards = Vec::new();
-    for row in apps.chunks(APPS_COLUMNS).take(rows) {
-        let row_height = HOME_TILE_HEIGHT;
-        for (column, app) in row.iter().enumerate() {
-            let start = out.draw.len();
-            let focused = tile(
+    let offset = state.home_grid_peek_offset();
+    if state.page == Page::Apps {
+        discovery_view::home_rows(out, state, assets, state.home_row_transition_offset());
+    }
+    let content_peek = state.page == Page::Home
+        && state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos
+        && {
+            let previews = state.content_row_views();
+            discovery_view::home_content_peek_views(
                 out,
                 state,
                 assets,
-                app,
-                Rect::new(
-                    84. + column as f32 * HOME_TILE_PITCH,
-                    y - s + offset,
-                    HOME_TILE_WIDTH,
-                    HOME_TILE_HEIGHT,
-                ),
-                None,
-            );
-            cards.push((start, out.draw.len(), focused));
-            // Reveal/scroll against the final layout, not the moving presentation.
-            if let Some(control) = out.controls.last_mut() {
-                control.rect.y = y - s;
+                &previews,
+                state.home_peek_card_y(),
+            )
+        };
+    if !content_peek {
+        let mut y = grid_top;
+        // A settled Home only needs the first preview row, not offscreen app artwork.
+        let rows = if state.page == Page::Home && state.drawer_visibility == 0. {
+            1
+        } else {
+            usize::MAX
+        };
+        let mut cards = Vec::new();
+        for row in apps.chunks(APPS_COLUMNS).take(rows) {
+            let row_height = HOME_TILE_HEIGHT;
+            for (column, app) in row.iter().enumerate() {
+                let start = out.draw.len();
+                let focused = tile(
+                    out,
+                    state,
+                    assets,
+                    app,
+                    Rect::new(
+                        84. + column as f32 * HOME_TILE_PITCH,
+                        y - s + offset,
+                        HOME_TILE_WIDTH,
+                        HOME_TILE_HEIGHT,
+                    ),
+                    None,
+                );
+                cards.push((start, out.draw.len(), focused));
+                // Reveal/scroll against the final layout, not the moving presentation.
+                if let Some(control) = out.controls.last_mut() {
+                    control.rect.y = y - s;
+                }
             }
+            y += row_height
+                + if state.preferences.show_drawer_app_names {
+                    64.
+                } else {
+                    38.4
+                };
         }
-        y += row_height
-            + if state.preferences.show_drawer_app_names {
-                64.
-            } else {
-                38.4
-            };
+        batch_cards(&mut out.draw, &cards);
     }
-    batch_cards(&mut out.draw, &cards);
     out.draw.push(Draw::Clip(None));
 }
 
@@ -2000,6 +2256,13 @@ impl<'a> Row<'a> {
 
     fn draw(self, out: &mut Scene, state: &State, assets: &Assets) {
         let focused = state.focus == self.target;
+        let capability = (self.target == Target::JellyfinPlayback
+            && !state.jellyfin_playback_missing())
+        .then(|| state.jellyfin_playback_app().map(|app| app.handoff))
+        .flatten();
+        let chip_space = capability
+            .map(|handoff| capability_chip_width(assets, state.preferences.language, handoff) + 12.)
+            .unwrap_or(0.);
         let radius = if self.description.is_some() { 20. } else { 48. };
         if focused {
             out.draw
@@ -2060,9 +2323,9 @@ impl<'a> Row<'a> {
             .then(|| toggle_value_width(assets, state.preferences.language))
         };
         let right_inset = if let Some(width) = compact_value_width {
-            width + 24.2 + 24.
+            width + 24.2 + 24. + chip_space
         } else if self.value.is_some() {
-            210.
+            210. + chip_space
         } else if matches!(
             self.target,
             Target::UploadWallpaper
@@ -2088,12 +2351,17 @@ impl<'a> Row<'a> {
             false,
         );
         if let Some(description) = self.description {
+            let description_width = if capability.is_some() {
+                (self.rect.w - (x - self.rect.x) - right_inset).max(80.)
+            } else {
+                self.rect.w - 100.
+            };
             out.text(
                 description,
                 Rect::new(
                     x,
                     title_y + title_height + 4.8,
-                    self.rect.w - 100.,
+                    description_width,
                     (self.rect.h - 34. - title_height - 4.8).max(22.8),
                 ),
                 text(15.2, 400, 0.).leading(1.5),
@@ -2107,24 +2375,43 @@ impl<'a> Row<'a> {
         }
         if let Some(value) = self.value {
             let value_width = compact_value_width.unwrap_or(170.);
+            let emphasized = matches!(self.target, Target::JellyfinHomeRow(_));
+            let value_height = if emphasized { 26. } else { 24. };
             out.text(
                 value,
                 Rect::new(
                     self.rect.x + self.rect.w
                         - value_width
                         - 24.2
+                        - chip_space
                         - if self.chevron { 34.4 } else { 0. },
-                    self.rect.y + (self.rect.h - 23.) / 2.,
+                    self.rect.y + (self.rect.h - value_height) / 2.,
                     value_width,
-                    24.,
+                    value_height,
                 ),
-                text(18.4, 450, 0.).right(),
+                if emphasized {
+                    text(19.5, 600, 0.).right()
+                } else {
+                    text(18.4, 450, 0.).right()
+                },
                 if focused {
                     c(0x444444, 1.)
                 } else {
                     c(0xeeeeee, 0.73)
                 },
                 false,
+            );
+        }
+        if let Some(handoff) = capability {
+            let right = self.rect.x + self.rect.w - 24.2 - if self.chevron { 34.4 } else { 0. };
+            let _ = draw_capability_chip(
+                out,
+                assets,
+                state.preferences.language,
+                handoff,
+                right,
+                self.rect.y + (self.rect.h - CAPABILITY_CHIP_HEIGHT) / 2.,
+                focused,
             );
         }
         if self.chevron || self.selected {
@@ -2154,6 +2441,10 @@ impl<'a> Row<'a> {
         );
         out.control(self.target, self.rect, scrollable);
     }
+}
+
+fn row(out: &mut Scene, state: &State, assets: &Assets, row: Row<'_>) {
+    row.draw(out, state, assets);
 }
 
 fn weather_settings(out: &mut Scene, state: &State, assets: &Assets) {
@@ -2540,6 +2831,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             "inputs",
             "controlCenter",
             "webRemote",
+            "content",
         ][index];
         let label = language.t(key);
         let rect = Rect::new(
@@ -2660,6 +2952,7 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                 Some(Subpage::WebAccess) => language.t("webAccess"),
                 Some(Subpage::GuestWifi) => language.t("guestWifi"),
                 Some(Subpage::Attributions) => language.t("attributions"),
+                Some(Subpage::Jellyfin) => language.t("jellyfin"),
                 _ => "",
             };
             let mut path = vec![label];
@@ -2670,9 +2963,25 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
             let gap = 6.;
             let chevron_size = 17.;
             let separators_width = (path.len() - 1) as f32 * (gap * 2. + chevron_size);
-            let mut style = text(20.8, 550, -0.02);
-            let text_width: f32 = path.iter().map(|part| assets.width(part, style)).sum();
-            style.size *= ((rect.w - 48.4 - separators_width) / text_width).min(1.);
+            let leaf = text(20.8, 650, -0.02);
+            let parent = text(17.4, 500, -0.005);
+            let text_width: f32 = path
+                .iter()
+                .enumerate()
+                .map(|(position, part)| {
+                    assets.width(
+                        part,
+                        if position == path.len() - 1 {
+                            leaf
+                        } else {
+                            parent
+                        },
+                    )
+                })
+                .sum();
+            let scale = ((rect.w - 48.4 - separators_width) / text_width).min(1.);
+            let leaf = text(leaf.size * scale, leaf.weight, leaf.tracking);
+            let parent = text(parent.size * scale, parent.weight, parent.tracking);
             let muted = if focused {
                 c(0x2c2c2c, 0.7)
             } else {
@@ -2689,16 +2998,14 @@ fn settings_sidebar(out: &mut Scene, state: &State, assets: &Assets) {
                     );
                     x += gap * 2. + chevron_size;
                 }
+                let is_leaf = position == path.len() - 1;
+                let style = if is_leaf { leaf } else { parent };
                 let width = assets.width(part, style);
                 out.text(
                     part,
                     Rect::new(x, rect.y + 23.5, width + 2., 25.),
                     style,
-                    if position == path.len() - 1 {
-                        color
-                    } else {
-                        muted
-                    },
+                    if is_leaf { color } else { muted },
                     false,
                 );
                 x += width;
@@ -3052,6 +3359,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 | Subpage::AppDrawer
                 | Subpage::AppSwitcher
                 | Subpage::WidgetPosition(_)
+                | Subpage::Jellyfin
         ) {
             match subpage {
                 Subpage::Market(kind) => market_settings(out, state, assets, *kind),
@@ -3067,6 +3375,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Subpage::Clock => clock_settings(out, state, assets),
                 Subpage::WebAccess => web_access_settings(out, state, assets, now),
                 Subpage::GuestWifi => guest_wifi_settings(out, state, assets),
+                Subpage::Jellyfin => jellyfin_settings::settings(out, state, assets),
                 Subpage::AppSwitcher => {
                     let preferences = &state.preferences;
                     let y = 164.8 - s;
@@ -3267,7 +3576,8 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             | Subpage::GuestWifi
             | Subpage::AppDrawer
             | Subpage::AppSwitcher
-            | Subpage::Market(_) => {
+            | Subpage::Market(_)
+            | Subpage::Jellyfin => {
                 unreachable!()
             }
             Subpage::WidgetPosition(_) => unreachable!(),
@@ -3536,6 +3846,44 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 out.control(Target::Background(index), rect, true);
             }
             out.draw.extend(actions);
+        }
+        crate::state::CONTENT_SECTION => {
+            let status_key = match state.jellyfin_status() {
+                crate::state::JellyfinStatus::Connected => "connected",
+                crate::state::JellyfinStatus::NotConnected => "jellyfinNotConnected",
+                crate::state::JellyfinStatus::SessionExpired => "jellyfinSessionExpired",
+            };
+            let description = if state.jellyfin_connected() {
+                format!(
+                    "{} · {}",
+                    state.jellyfin_server_name(),
+                    state.jellyfin_account_name()
+                )
+            } else {
+                let hint_key =
+                    if state.jellyfin_status() == crate::state::JellyfinStatus::SessionExpired {
+                        "jellyfinSignInAgainHint"
+                    } else {
+                        "jellyfinConnectHint"
+                    };
+                language.t(hint_key).to_owned()
+            };
+            row(
+                out,
+                state,
+                assets,
+                Row {
+                    app: None,
+                    target: Target::ContentJellyfin,
+                    rect: Rect::new(SETTINGS_X, 164.8 - s, SETTINGS_WIDTH, 90.7),
+                    title: language.t("jellyfin"),
+                    icon: Some("tv"),
+                    value: Some(language.t(status_key)),
+                    description: Some(&description),
+                    selected: false,
+                    chevron: true,
+                },
+            );
         }
         INPUTS_SECTION => inputs_settings(out, state, assets),
         WIDGETS_SECTION => {
@@ -5300,6 +5648,9 @@ fn keyboard(out: &mut Scene, state: &State, assets: &Assets) {
                 _ => "",
             },
             TextField::Market(_) => language.t("marketSymbol"),
+            TextField::JellyfinServer => language.t("jellyfinServerAddress"),
+            TextField::JellyfinUsername => language.t("jellyfinUsername"),
+            TextField::JellyfinPassword => language.t("jellyfinPassword"),
             TextField::StockSearch => language.t("stockSearch"),
             TextField::MapperSearch => language.t("mapperSearch"),
         },
@@ -5661,6 +6012,361 @@ mod tests {
     }
 
     #[test]
+    fn home_jellyfin_card_missing_artwork_keeps_labels_and_progress_without_image_paths() {
+        let assets = assets();
+        let state = State::new(Preferences::default());
+        let item = crate::discovery::model::ContentItem {
+            id: "jellyfin-missing".into(),
+            provider: crate::discovery::model::Provider::Jellyfin,
+            kind: crate::discovery::model::ContentKind::Episode,
+            title: "The Bear".into(),
+            subtitle: "S2 E7 · 26m".into(),
+            metadata: "Sci-Fi · Action".into(),
+            description: String::new(),
+            progress: Some(0.62),
+            missing_artwork: true,
+            has_thumb: false,
+            has_backdrop: false,
+            has_primary: false,
+            backdrop_id: None,
+            thumb_id: None,
+            card_backdrop_id: None,
+            reference: crate::discovery::model::ContentRef::Jellyfin("episode-1".into()),
+        };
+        let mut state = state;
+        for (kind, expect_progress) in [
+            (
+                crate::discovery::home::JellyfinHomeRow::ContinueWatching,
+                true,
+            ),
+            (crate::discovery::home::JellyfinHomeRow::NextUp, false),
+        ] {
+            state.focus = Target::Nav(0);
+            let row = crate::discovery::home::ContentRowPreview::jellyfin(kind, Vec::new(), None);
+            let mut scene = Scene::new();
+            discovery_view::home_card(
+                &mut scene,
+                &state,
+                &assets,
+                &row,
+                &item,
+                Rect::new(84., 200., 320., 180.),
+            );
+            let labels: Vec<_> = scene
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, ..) => Some(label.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert!(labels.contains(&"The Bear"));
+            assert!(labels.contains(&"S2 E7 · 26m"));
+            assert!(
+                !labels.iter().any(|label| label.contains("Sci-Fi")),
+                "Home cards leave the third metadata line off"
+            );
+            assert!(
+                !labels.iter().any(|label| label.contains("62% watched")),
+                "percent text only appears on the focused card"
+            );
+            let text_style = |expected: &str| {
+                scene
+                    .draw
+                    .iter()
+                    .find_map(|draw| match draw {
+                        Draw::Text(label, _, style, ..) if label == expected => Some(*style),
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let title = text_style("The Bear");
+            assert_eq!((title.size, title.weight), (20., 600));
+            let subtitle = text_style("S2 E7 · 26m");
+            assert_eq!((subtitle.size, subtitle.weight), (15., 500));
+            let bar = Rect::new(84., 390., 320., 6.);
+            assert_eq!(
+                scene
+                    .draw
+                    .iter()
+                    .any(|draw| matches!(draw, Draw::Shape(rect, 3., 0., _) if *rect == bar)),
+                expect_progress,
+                "Continue Watching draws its progress bar under the artwork"
+            );
+            assert!(
+                labels
+                    .iter()
+                    .any(|label| label.contains("Artwork unavailable")),
+                "missing artwork keeps an explicit placeholder"
+            );
+            assert!(scene.draw.iter().any(|draw| matches!(
+                draw,
+                Draw::TintedImage(path, ..) if path.ends_with("ui-icons/alert.lvec")
+            )));
+            assert!(
+                !scene
+                    .draw
+                    .iter()
+                    .any(|draw| matches!(draw, Draw::Image(path, ..) if path.contains("missing"))),
+                "missing artwork never references an image path"
+            );
+            assert!(scene.controls.iter().any(
+                |control| control.target == Target::HomeRowItem(kind.index(), item.id.clone())
+            ));
+
+            state.focus = Target::HomeRowItem(kind.index(), item.id.clone());
+            let mut focused = Scene::new();
+            discovery_view::home_card(
+                &mut focused,
+                &state,
+                &assets,
+                &row,
+                &item,
+                Rect::new(84., 200., 320., 180.),
+            );
+            let focused_labels: Vec<_> = focused
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, ..) => Some(label.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                focused_labels
+                    .iter()
+                    .any(|label| label.contains("62% watched")),
+                expect_progress,
+                "focused Continue Watching card keeps its watched percent"
+            );
+            if expect_progress {
+                let percent = focused
+                    .draw
+                    .iter()
+                    .find_map(|draw| match draw {
+                        Draw::Text(label, _, style, ..) if label.contains("62% watched") => {
+                            Some(*style)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert_eq!((percent.size, percent.weight), (14.5, 550));
+            }
+        }
+    }
+
+    #[test]
+    fn home_card_real_art_removes_constant_border_and_softens_shadow() {
+        let assets = assets();
+        let mut state = State::new(Preferences::default());
+        state
+            .content_primary_art
+            .insert("jellyfin-art".into(), "/tmp/poster.jpg".into());
+        state.focus = Target::Nav(0);
+        let item = crate::discovery::model::ContentItem {
+            id: "jellyfin-art".into(),
+            provider: crate::discovery::model::Provider::Jellyfin,
+            kind: crate::discovery::model::ContentKind::Movie,
+            title: "The Matrix".into(),
+            subtitle: "1999 · 2h 16m".into(),
+            metadata: "Sci-Fi · Action".into(),
+            description: String::new(),
+            progress: None,
+            missing_artwork: false,
+            has_thumb: false,
+            has_backdrop: true,
+            has_primary: true,
+            backdrop_id: None,
+            thumb_id: None,
+            card_backdrop_id: None,
+            reference: crate::discovery::model::ContentRef::Jellyfin("movie".into()),
+        };
+        let rect = Rect::new(84., 200., 320., 180.);
+        let row = crate::discovery::home::ContentRowPreview::jellyfin(
+            crate::discovery::home::JellyfinHomeRow::RecentlyAdded,
+            Vec::new(),
+            None,
+        );
+        let mut scene = Scene::new();
+        discovery_view::home_card(&mut scene, &state, &assets, &row, &item, rect);
+        assert!(!scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(shape, r, width, _)
+                if *shape == rect && *r == 18. && *width == 1.
+        )));
+        assert!(scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shadow(shape, radius, blur, color)
+                if shape.x == rect.x
+                    && shape.y == rect.y + 4.
+                    && shape.w == rect.w
+                    && shape.h == rect.h
+                    && *radius == 18.
+                    && *blur == 16.
+                    && (color[3] - 0.10).abs() < 1e-6
+        )));
+        assert!(scene.draw.iter().all(|draw| !matches!(
+            draw,
+            Draw::Text(label, ..) if label.contains("Sci-Fi")
+        )));
+        let image_index = scene
+            .draw
+            .iter()
+            .position(|draw| {
+                matches!(draw, Draw::Image(path, shape, 18., true)
+                    if path == "/tmp/poster.jpg" && *shape == rect)
+            })
+            .expect("cached card art image");
+        let placeholder_index = scene.draw[..image_index]
+            .iter()
+            .position(|draw| {
+                matches!(draw, Draw::RoundedGradient(shape, 18., top, bottom)
+                    if *shape == rect
+                        && !(color_near(*top, c(0x273243, 1.))
+                            && color_near(*bottom, c(0x121821, 1.))))
+            })
+            .expect("deterministic per-item placeholder under cached card art");
+        assert!(
+            placeholder_index < image_index,
+            "placeholder base is drawn before real art overlays it"
+        );
+        let visible_titles = scene
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) if label.contains("Matrix") => Some(label.as_str()),
+                _ => None,
+            })
+            .count();
+        assert_eq!(
+            visible_titles, 1,
+            "contained portrait gutters must not expose a duplicate placeholder title"
+        );
+        let badge = Rect::new(rect.x + rect.w - 52., rect.y + 14., 36., 36.);
+        assert!(
+            !scene.draw.iter().any(|draw| matches!(
+                draw,
+                Draw::Shape(shape, 10., 0., _) if *shape == badge
+            )),
+            "ready-art quiet underlay must omit the placeholder kind badge"
+        );
+        assert!(scene.draw.iter().all(|draw| !matches!(
+            draw,
+            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/tv.lvec")
+        )));
+
+        state.focus = Target::HomeRowItem(2, "jellyfin-art".into());
+        let mut focused = Scene::new();
+        discovery_view::home_card(&mut focused, &state, &assets, &row, &item, rect);
+        assert!(focused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(shape, _, width, color)
+                if shape.x < rect.x && *width >= 3. && color[0] > 0.9 && color[3] > 0.9
+        )));
+    }
+
+    #[test]
+    fn home_placeholder_cards_have_distinct_deterministic_artwork() {
+        let assets = assets();
+        let state = State::new(Preferences::default());
+        let item = |id: &str, title: &str, kind: crate::discovery::model::ContentKind| {
+            crate::discovery::model::ContentItem {
+                id: id.into(),
+                provider: crate::discovery::model::Provider::Jellyfin,
+                kind,
+                title: title.into(),
+                subtitle: String::new(),
+                metadata: String::new(),
+                description: String::new(),
+                progress: None,
+                missing_artwork: false,
+                has_thumb: true,
+                has_backdrop: true,
+                has_primary: true,
+                backdrop_id: None,
+                thumb_id: None,
+                card_backdrop_id: None,
+                reference: crate::discovery::model::ContentRef::Jellyfin(id.into()),
+            }
+        };
+        let row = crate::discovery::home::ContentRowPreview::jellyfin(
+            crate::discovery::home::JellyfinHomeRow::RecentlyAdded,
+            Vec::new(),
+            None,
+        );
+        let render = |item: &crate::discovery::model::ContentItem| {
+            let mut scene = Scene::new();
+            discovery_view::home_card(
+                &mut scene,
+                &state,
+                &assets,
+                &row,
+                item,
+                Rect::new(84., 200., 320., 180.),
+            );
+            scene
+        };
+        let movie = item(
+            "jellyfin-movie",
+            "The Matrix",
+            crate::discovery::model::ContentKind::Movie,
+        );
+        let episode = item(
+            "jellyfin-episode",
+            "The Bear",
+            crate::discovery::model::ContentKind::Episode,
+        );
+        let movie_scene = render(&movie);
+        let episode_scene = render(&episode);
+        let gradient = |scene: &Scene| {
+            scene.draw.iter().find_map(|draw| match draw {
+                Draw::RoundedGradient(_, _, top, bottom) => Some((*top, *bottom)),
+                _ => None,
+            })
+        };
+        assert_ne!(gradient(&movie_scene), gradient(&episode_scene));
+        assert_eq!(
+            gradient(&movie_scene),
+            gradient(&render(&movie)),
+            "placeholder artwork must be deterministic"
+        );
+        let labels = |scene: &Scene| -> Vec<String> {
+            scene
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, ..) => Some(label.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(
+            labels(&movie_scene)
+                .iter()
+                .any(|label| label.contains("Matrix"))
+        );
+        assert!(
+            labels(&episode_scene)
+                .iter()
+                .any(|label| label.contains("Bear"))
+        );
+        let badge = Rect::new(84. + 320. - 52., 200. + 14., 36., 36.);
+        assert!(movie_scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(shape, 10., 0., _) if *shape == badge
+        )));
+        assert!(movie_scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/tv.lvec")
+        )));
+        assert!(
+            !labels(&movie_scene)
+                .iter()
+                .any(|label| label.contains("Jellyfin ·"))
+        );
+    }
+
+    #[test]
     fn settings_breadcrumbs_use_equal_gaps_and_only_highlight_the_leaf() {
         let assets = assets();
         let mut state = State::new(Preferences::default());
@@ -5682,7 +6388,7 @@ mod tests {
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::Text(label, rect, style, color, _)
-                            if (rect.y - 608.3).abs() < 0.001 =>
+                            if (rect.y - 692.3).abs() < 0.001 =>
                         {
                             Some((label, rect, style, color))
                         }
@@ -5695,12 +6401,14 @@ mod tests {
                 assert_eq!(parts[2].0, language.t("dateFormat"));
                 assert_eq!(parts[0].3, parts[1].3);
                 assert!(parts[2].3[3] > parts[1].3[3]);
+                assert!(parts[0].2.size < parts[2].2.size);
+                assert!(parts[0].2.weight < parts[2].2.weight);
                 let chevrons: Vec<_> = scene
                     .draw
                     .iter()
                     .filter_map(|draw| match draw {
                         Draw::TintedImage(_, rect, _, _, color)
-                            if (rect.y - 611.8).abs() < 0.001 =>
+                            if (rect.y - 695.8).abs() < 0.001 =>
                         {
                             assert_eq!(color, parts[0].3);
                             Some(rect)
@@ -6098,6 +6806,105 @@ mod tests {
     }
 
     #[test]
+    fn settings_content_row_uses_persisted_status_hints() {
+        let assets = assets();
+        let mut state = State::new(Preferences::default());
+        state.open(2);
+        state.section = crate::state::CONTENT_SECTION;
+        state.focus = Target::ContentJellyfin;
+        let labels_of = |state: &State| -> Vec<String> {
+            scene(state, &assets, OffsetDateTime::UNIX_EPOCH)
+                .draw
+                .into_iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, ..) => Some(label),
+                    _ => None,
+                })
+                .collect()
+        };
+        let labels = labels_of(&state);
+        assert!(labels.iter().any(|line| line == "Not connected"));
+        assert!(labels.iter().any(|line| {
+            line == "Connect Jellyfin to see Continue Watching, Next Up and Recently Added on Home."
+        }));
+        assert!(
+            !labels
+                .iter()
+                .any(|line| line.contains("not available in this build"))
+        );
+        state.jellyfin_session_expired = true;
+        let labels = labels_of(&state);
+        assert!(labels.iter().any(|line| line == "Session expired"));
+        assert!(labels.iter().any(|line| {
+            line == "Session expired. Sign in again to see Jellyfin rows on Home."
+        }));
+        assert!(
+            !labels
+                .iter()
+                .any(|line| line.contains("not available in this build"))
+        );
+    }
+
+    #[test]
+    fn jellyfin_http_consent_elides_long_urls_and_keeps_buttons_on_screen() {
+        let assets = assets();
+        for language in Language::ALL {
+            let mut state = State::new(Preferences {
+                language,
+                ..Preferences::default()
+            });
+            state.set_inventory(demo_inventory(), None);
+            let long_url = format!("http://{}/{}", "a".repeat(120), "b".repeat(1900));
+            state.preferences.jellyfin_server_url = long_url.clone();
+            state.overlay = Some(Overlay::JellyfinHttpConsent);
+            state.focus = Target::CancelDelete;
+            let rendered = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+            let panel = rendered.modal.expect("consent modal");
+            assert!(
+                panel.y >= 0. && panel.y + panel.h <= 1080.,
+                "{language:?} consent panel leaves the screen: {panel:?}"
+            );
+            assert!(
+                panel.h <= 420.,
+                "{language:?} consent panel grew with the URL: {panel:?}"
+            );
+            let buttons: Vec<_> = rendered
+                .controls
+                .iter()
+                .filter(|control| {
+                    matches!(control.target, Target::CancelDelete | Target::ConfirmDelete)
+                })
+                .collect();
+            assert_eq!(buttons.len(), 2);
+            for button in buttons {
+                assert!(
+                    button.rect.y >= panel.y
+                        && button.rect.y + button.rect.h <= panel.y + panel.h
+                        && button.rect.y + button.rect.h <= 1080.,
+                    "{language:?} consent button offscreen: {:?}",
+                    button.rect
+                );
+            }
+            let labels: Vec<_> = rendered
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, ..) => Some(label),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                labels.iter().any(|line| line.contains('…')),
+                "{language:?} long URL was not elided"
+            );
+            assert!(
+                !labels.iter().any(|line| line.as_str() == long_url),
+                "{language:?} modal rendered the full long URL"
+            );
+        }
+    }
+
+    #[test]
     fn widget_layouts_preserve_dock_and_weather_hit_targets() {
         let assets = assets();
         let mut state = State::new(Preferences::default());
@@ -6118,12 +6925,22 @@ mod tests {
                     .iter()
                     .find(|control| control.target == Target::WeatherConfigure)
                     .unwrap();
-                assert_eq!(control.rect.x, cell.x);
-                assert_eq!(control.rect.y, cell.y);
-                assert!(
-                    control.rect.y >= cell.y && control.rect.y + control.rect.h <= cell.y + cell.h
-                );
-                assert_eq!(control.rect.w, cell.w);
+                if style == crate::model::WeatherStyle::OneLine {
+                    // One-line setup is compact: its focus target hugs the used content.
+                    assert!(control.rect.x >= cell.x - 11.01);
+                    assert!(control.rect.y >= cell.y - 11.01);
+                    assert!(control.rect.w <= cell.w + 22.01);
+                    assert!(control.rect.h < cell.h);
+                    assert!(control.rect.y + control.rect.h <= state.dock_y() - HOME_DOCK_PADDING);
+                } else {
+                    assert_eq!(control.rect.x, cell.x);
+                    assert_eq!(control.rect.y, cell.y);
+                    assert!(
+                        control.rect.y >= cell.y
+                            && control.rect.y + control.rect.h <= cell.y + cell.h
+                    );
+                    assert_eq!(control.rect.w, cell.w);
+                }
                 assert!(
                     rendered
                         .controls
@@ -6133,5 +6950,1355 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn tvos_home_peek_skips_empty_inventory_panels_until_apps_page() {
+        let assets = assets();
+        let mut state = State::new(Preferences::default());
+        state.preferences.app_drawer_style = crate::model::AppDrawerStyle::Tvos;
+        state.preferences.reduced_motion = true;
+        state.inventory.apps.clear();
+        state.loading = true;
+        state.open(0);
+        let labels = |scene: &Scene| -> Vec<String> {
+            scene
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, ..) => Some(label.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let language = state.preferences.language;
+        let loading_title = language.t("findingApps");
+        let empty_title = language.t("roomForNew");
+        let home = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            !labels(&home).iter().any(|label| label == loading_title),
+            "resting Home peek must not draw the Apps loading panel over widgets"
+        );
+        state.loading = false;
+        state.error = Some("Jellyfin offline".into());
+        let home_error = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            !labels(&home_error).iter().any(|label| label == empty_title),
+            "resting Home peek must not draw the Apps empty/error panel over widgets"
+        );
+        state.open(1);
+        let apps = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let apps_labels = labels(&apps);
+        assert!(apps_labels.iter().any(|label| label == empty_title));
+        assert!(apps_labels.iter().any(|label| label == "Jellyfin offline"));
+        state.error = None;
+        state.loading = true;
+        let apps_loading = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            labels(&apps_loading)
+                .iter()
+                .any(|label| label == loading_title)
+        );
+    }
+
+    fn capability_test_item(
+        id: &str,
+        provider: crate::discovery::model::Provider,
+    ) -> crate::discovery::model::ContentItem {
+        crate::discovery::model::ContentItem {
+            id: id.into(),
+            provider,
+            kind: crate::discovery::model::ContentKind::Movie,
+            title: "Capability Item".into(),
+            subtitle: "Jellyfin · Movies".into(),
+            metadata: "2024 · 1h 50m".into(),
+            description: String::new(),
+            progress: None,
+            missing_artwork: false,
+            has_thumb: false,
+            has_backdrop: true,
+            has_primary: false,
+            backdrop_id: None,
+            thumb_id: None,
+            card_backdrop_id: None,
+            reference: crate::discovery::model::ContentRef::Jellyfin(id.into()),
+        }
+    }
+
+    fn color_near(actual: crate::renderer::Color, expected: crate::renderer::Color) -> bool {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| (actual - expected).abs() < 0.002)
+    }
+
+    fn content_chooser_state(language: Language) -> State {
+        let preferences = Preferences {
+            jellyfin_server_url: "http://jellyfin.local".into(),
+            jellyfin_server_name: "Home Jellyfin".into(),
+            jellyfin_account_id: "test-account".into(),
+            jellyfin_account_name: "Alex".into(),
+            language,
+            ..Preferences::default()
+        };
+        let mut inventory = demo_inventory();
+        inventory
+            .apps
+            .retain(|app| app.id == "org.jellyfin.webos" || app.id == "netflix");
+        inventory
+            .apps
+            .push(crate::model::App::new("org.litefin.app", "Litefin"));
+        let mut state = State::new(preferences);
+        state.set_inventory(inventory, None);
+        state.content_library_active = true;
+        let item = capability_test_item("choice-item", crate::discovery::model::Provider::Jellyfin);
+        state.content_row_items[0] = vec![item.clone()];
+        state.open(1);
+        state.focus = Target::HomeRowItem(0, item.id);
+        state.activate();
+        assert!(matches!(state.overlay, Some(Overlay::ContentDetails)));
+        assert_eq!(state.focus, Target::ContentApp("org.litefin.app".into()));
+        state
+    }
+
+    fn eight_app_chooser_state() -> State {
+        let preferences = Preferences {
+            jellyfin_server_url: "http://jellyfin.local".into(),
+            jellyfin_server_name: "Home Jellyfin".into(),
+            jellyfin_account_id: "test-account".into(),
+            jellyfin_account_name: "Alex".into(),
+            ..Preferences::default()
+        };
+        let mut inventory = demo_inventory();
+        inventory.apps = [
+            "org.litefin.app",
+            "com.breezyfin.app",
+            "org.jellyfin.webos",
+            "nl.timsas.jellyfin.multiuser",
+            "org.moonfin.webos",
+            "com.sostk.nativejelly",
+            "com.ocenfin.app",
+            "app.pelagica.pelagica",
+        ]
+        .into_iter()
+        .map(|id| crate::model::App::new(id, id))
+        .collect();
+        let mut state = State::new(preferences);
+        state.set_inventory(inventory, None);
+        state.content_library_active = true;
+        let item = capability_test_item(
+            "eight-app-item",
+            crate::discovery::model::Provider::Jellyfin,
+        );
+        state.content_row_items[0] = vec![item.clone()];
+        state.open(1);
+        state.focus = Target::HomeRowItem(0, item.id);
+        state.activate();
+        assert!(matches!(state.overlay, Some(Overlay::ContentDetails)));
+        assert_eq!(state.content_detail_choices().len(), 8);
+        state
+    }
+
+    #[test]
+    fn content_chooser_removes_half_overlay_and_uses_neutral_veil_and_chips() {
+        let assets = assets();
+        let mut state = content_chooser_state(Language::En);
+        state.preferences.jellyfin_playback_app = "org.litefin.app".into();
+        let rendered = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            !rendered.draw.iter().any(|draw| matches!(
+                draw,
+                Draw::Shape(rect, 0., 0., _) if *rect == Rect::new(0., 0., 900., 1080.)
+            )),
+            "the hard half-screen overlay seam must be removed"
+        );
+        let veil = c(0x0b1017, 0.66);
+        let panel_glass = rendered
+            .draw
+            .iter()
+            .position(|draw| {
+                matches!(draw, Draw::Glass(rect, 24., fill)
+                    if rect.x == 1240. && rect.y == 212. && color_near(*fill, veil))
+            })
+            .expect("neutral glass underlay");
+        let panel_rect = Rect::new(1240., 212., 596., 258.);
+        assert!(
+            matches!(
+                &rendered.draw[panel_glass + 1],
+                Draw::Shape(rect, 24., 0., fill)
+                    if *rect == panel_rect && color_near(*fill, veil)
+            ),
+            "the always-present neutral veil must follow the optional glass underlay on the same rect"
+        );
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 24., 1., fill)
+                if *rect == panel_rect && color_near(*fill, c(0xffffff, 0.20))
+        )));
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 0.5, 0., fill)
+                if rect.y == panel_rect.y + 1. && color_near(*fill, c(0xffffff, 0.14))
+        )));
+        let row_one = Rect::new(1266., 274., 544., 80.);
+        let row_two = Rect::new(1266., 364., 544., 80.);
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 18., 0., fill)
+                if *rect == row_one && color_near(*fill, c(0xe5ebf0, 1.))
+        )));
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 18., 0., fill)
+                if *rect == row_two && color_near(*fill, c(0x1c232d, 0.98))
+        )));
+        assert!(
+            rendered.draw.iter().any(|draw| matches!(
+                draw,
+                Draw::Shape(rect, 14., 2.5, fill)
+                    if *rect == row_one.inset(4.) && color_near(*fill, c(0x171c20, 0.66))
+            )),
+            "focused ring stays inside its row"
+        );
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, _, 0., fill)
+                if rect.h == CAPABILITY_CHIP_HEIGHT && color_near(*fill, c(0x1b4275, 1.))
+        )));
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, _, 0., fill)
+                if rect.h == CAPABILITY_CHIP_HEIGHT && color_near(*fill, c(0xffffff, 0.08))
+        )));
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 12., 0., fill)
+                if rect.h == PREFERRED_BADGE_HEIGHT && color_near(*fill, c(0x171c20, 0.08))
+        )));
+        let labels: Vec<_> = rendered
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        for expected in [
+            "Direct play",
+            "App only",
+            "Preferred",
+            "Opens selected item",
+            "Opens app only (no item handoff)",
+        ] {
+            assert!(
+                labels.contains(&expected),
+                "missing chooser label {expected}"
+            );
+        }
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::TintedImage(path, rect, ..)
+                if path.ends_with("ui-icons/play.lvec")
+                    && rect.w >= 18. && rect.h >= 18.
+        )));
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::TintedImage(path, rect, ..)
+                if path.ends_with("ui-icons/app-window.lvec")
+                    && rect.w >= 18. && rect.h >= 18.
+        )));
+        assert!(!rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/grid.lvec")
+        )));
+        assert_eq!(
+            rendered
+                .controls
+                .iter()
+                .filter(|control| matches!(control.target, Target::ContentApp(_)))
+                .count(),
+            2,
+            "chips stay inside the existing one-control-per-row targets"
+        );
+        assert_eq!(
+            rendered
+                .controls
+                .iter()
+                .filter(|control| control.target == Target::ContentClose)
+                .count(),
+            1
+        );
+
+        // Focus the AppOnly row to verify focused/unfocused chip and row tokens.
+        state.focus = Target::ContentApp("org.jellyfin.webos".into());
+        let app_only_scene = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(app_only_scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 18., 0., fill)
+                if *rect == row_two && color_near(*fill, c(0xe5ebf0, 1.))
+        )));
+        assert!(app_only_scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, _, 0., fill)
+                if rect.h == CAPABILITY_CHIP_HEIGHT && color_near(*fill, c(0x171c20, 0.07))
+        )));
+        assert!(app_only_scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, _, 0., fill)
+                if rect.h == CAPABILITY_CHIP_HEIGHT && color_near(*fill, c(0x255b9e, 1.))
+        )));
+        assert!(app_only_scene.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 12., 0., fill)
+                if rect.h == PREFERRED_BADGE_HEIGHT && color_near(*fill, c(0xffffff, 0.12))
+        )));
+
+        // The no-compatible panel uses the same neutral frosted surface.
+        let mut none = state;
+        let mut inventory = demo_inventory();
+        inventory.apps.retain(|app| app.id == "netflix");
+        none.set_inventory(inventory, None);
+        let none_rect = Rect::new(1240., 212., 596., 210.);
+        let no_choices = scene(&none, &assets, OffsetDateTime::UNIX_EPOCH);
+        let no_choices_glass = no_choices
+            .draw
+            .iter()
+            .position(|draw| {
+                matches!(draw, Draw::Glass(rect, 24., fill)
+                    if *rect == none_rect && color_near(*fill, veil))
+            })
+            .expect("no-compatible glass underlay");
+        assert!(matches!(
+            &no_choices.draw[no_choices_glass + 1],
+            Draw::Shape(rect, 24., 0., fill)
+                if *rect == none_rect && color_near(*fill, veil)
+        ));
+        assert!(no_choices.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 24., 1., fill)
+                if *rect == none_rect && color_near(*fill, c(0xffffff, 0.20))
+        )));
+        assert!(!no_choices.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 18., 0., _) if rect.h == 80.
+        )));
+    }
+
+    #[test]
+    fn chosen_details_panel_fits_eight_apps_and_keeps_ring_clearance() {
+        let assets = assets();
+        let state = eight_app_chooser_state();
+        let rendered = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let panel = Rect::new(1240., 212., 596., 8. * 90. + 78.);
+        assert!((panel.y - 212.) <= 8.);
+        assert!(
+            panel.y + panel.h <= 1020.,
+            "8-app panel {}..{}",
+            panel.y,
+            panel.y + panel.h
+        );
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Glass(rect, 24., _) if *rect == panel
+        )));
+        let header = rendered
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Text(label, _, style, ..) if label == "Open with" => Some(*style),
+                _ => None,
+            })
+            .expect("chooser header");
+        assert!((21. ..=22.).contains(&header.size));
+        assert_eq!(header.weight, 600);
+        let rows: Vec<_> = rendered
+            .controls
+            .iter()
+            .filter(|control| matches!(control.target, Target::ContentApp(_)))
+            .map(|control| control.rect)
+            .collect();
+        assert_eq!(rows.len(), 8);
+        for pair in rows.windows(2) {
+            assert_eq!(pair[0].h, 80.);
+            assert!((pair[1].y - pair[0].y - 90.).abs() < 0.001);
+            assert!((pair[1].y - (pair[0].y + pair[0].h) - 10.).abs() < 0.001);
+        }
+        let focused_row = rows[0];
+        let ring = focused_row.inset(4.);
+        assert!(ring.y >= focused_row.y && ring.y + ring.h <= focused_row.y + focused_row.h);
+        let gap_to_next = rows[1].y - (ring.y + ring.h);
+        assert!(gap_to_next >= 10., "ring clearance {gap_to_next}");
+        assert!(rows[7].y + rows[7].h + 26. <= panel.y + panel.h);
+    }
+
+    #[test]
+    fn details_close_pill_is_fixed_neutral_and_focus_inverts() {
+        let assets = assets();
+        let mut state = content_chooser_state(Language::En);
+        state.preferences.jellyfin_playback_app = "org.litefin.app".into();
+        let close = Rect::new(1692., 54., 144., 52.);
+        let unfocused = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            !unfocused.draw.iter().any(|draw| matches!(
+                draw,
+                Draw::Glass(rect, 26., _) if *rect == close
+            )),
+            "details Close must not use an adaptive glass pill"
+        );
+        assert!(unfocused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 26., 0., fill)
+                if *rect == close && color_near(*fill, c(0x10151c, 0.96))
+        )));
+        assert!(unfocused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 26., 1., fill)
+                if *rect == close && color_near(*fill, c(0xffffff, 0.30))
+        )));
+        assert!(unfocused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Text(label, _, style, color, true)
+                if label == "Close" && style.size >= 18. && color_near(*color, WHITE)
+        )));
+
+        state.focus = Target::ContentClose;
+        let focused = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(focused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 26., 0., fill)
+                if *rect == close && color_near(*fill, c(0xe5ebf0, 1.))
+        )));
+        assert!(focused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, 29., 2.5, fill)
+                if *rect == close.inset(-3.) && color_near(*fill, c(0xf0f0f0, 0.95))
+        )));
+        assert!(focused.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Text(label, _, _, color, true)
+                if label == "Close" && color_near(*color, c(0x171c20, 1.))
+        )));
+    }
+
+    #[test]
+    fn details_backdrop_uses_smooth_full_width_reading_shades_without_seam() {
+        let assets = assets();
+        let state = content_chooser_state(Language::En);
+        let rendered = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            !rendered.draw.iter().any(|draw| matches!(
+                draw,
+                Draw::Shape(rect, 0., 0., _) if rect.h == 1080. && rect.w < 1920.
+            )),
+            "no hard vertical seam shade may return"
+        );
+        let full_width_gradients: Vec<_> = rendered
+            .draw
+            .iter()
+            .filter(|draw| matches!(draw, Draw::RoundedGradient(rect, ..) if rect.x == 0. && rect.w == 1920.))
+            .collect();
+        assert!(
+            full_width_gradients.iter().any(|draw| matches!(
+                draw,
+                Draw::RoundedGradient(rect, _, top, bottom)
+                    if rect.y == 0. && rect.h <= 240. && top[3] >= 0.6 && bottom[3] <= 0.001
+            )),
+            "top chrome reading shade"
+        );
+        assert!(
+            full_width_gradients.iter().any(|draw| matches!(
+                draw,
+                Draw::RoundedGradient(rect, _, top, bottom)
+                    if rect.y > 0. && rect.y <= 450. && rect.y + rect.h >= 1080.
+                        && top[3] <= 0.001 && bottom[3] >= 0.6
+            )),
+            "lower-third reading shade covers the information column"
+        );
+        assert!(
+            full_width_gradients.iter().any(|draw| matches!(
+                draw,
+                Draw::RoundedGradient(rect, _, _, _) if rect.h >= 1080.
+            )),
+            "full-height base reading gradient"
+        );
+    }
+
+    #[test]
+    fn capability_chips_localize_fit_and_mirror_in_rtl() {
+        let assets = assets();
+        for language in Language::ALL {
+            let mut state = content_chooser_state(language);
+            state.preferences.jellyfin_playback_app = "org.litefin.app".into();
+            let rendered = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+            let direct = language.t("contentDirectPlay");
+            let app_only = language.t("contentAppOnly");
+            let preferred = language.t("contentPreferred");
+            let labels: Vec<_> = rendered
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Text(label, rect, style, ..) => Some((label.as_str(), *rect, *style)),
+                    _ => None,
+                })
+                .collect();
+            for expected in [direct, app_only, preferred] {
+                assert!(
+                    labels.iter().any(|(label, ..)| *label == expected),
+                    "{language:?} missing chip/badge label {expected}"
+                );
+                assert!(!expected.contains('…'));
+            }
+            let chip_shapes: Vec<_> = rendered
+                .draw
+                .iter()
+                .filter_map(|draw| match draw {
+                    Draw::Shape(rect, _, 0., _) if rect.h == CAPABILITY_CHIP_HEIGHT => Some(*rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(chip_shapes.len(), 2, "one chip per chooser row");
+            assert!(chip_shapes.iter().all(|chip| chip.h >= 32.));
+            for key in ["contentDirectPlay", "contentAppOnly"] {
+                let label = language.t(key);
+                let (_, text_rect, text_style) = labels
+                    .iter()
+                    .find(|(candidate, ..)| *candidate == label)
+                    .unwrap();
+                assert!(
+                    text_style.size >= 15.,
+                    "{language:?} chip label {label:?} too small: {}",
+                    text_style.size
+                );
+                assert!(
+                    chip_shapes.iter().any(|chip| {
+                        chip.x <= text_rect.x + 0.01
+                            && chip.x + chip.w >= text_rect.x + text_rect.w - 0.01
+                            && chip.y <= text_rect.y + 0.01
+                            && chip.y + chip.h >= text_rect.y + text_rect.h - 0.01
+                    }),
+                    "{language:?} chip text {label:?} must fit inside its chip without truncation"
+                );
+            }
+            let preferred_shape = rendered
+                .draw
+                .iter()
+                .find_map(|draw| match draw {
+                    Draw::Shape(rect, 12., 0., _) if rect.h == PREFERRED_BADGE_HEIGHT => {
+                        Some(*rect)
+                    }
+                    _ => None,
+                })
+                .expect("preferred badge");
+            assert!(preferred_shape.h >= 24.);
+            let (_, pref_rect, pref_style) = labels
+                .iter()
+                .find(|(label, ..)| *label == preferred)
+                .unwrap();
+            assert!(pref_style.size >= 12.5);
+            assert!(
+                preferred_shape.x <= pref_rect.x
+                    && preferred_shape.x + preferred_shape.w >= pref_rect.x + pref_rect.w
+            );
+
+            // App names/subtitles keep readable minimum sizes and stay clear of
+            // trailing chips/badges in every locale.
+            let rows: Vec<_> = rendered
+                .controls
+                .iter()
+                .filter(|control| matches!(control.target, Target::ContentApp(_)))
+                .map(|control| control.rect)
+                .collect();
+            assert_eq!(rows.len(), 2);
+            for (name, subtitle, row) in [
+                ("Litefin", language.t("jellyfinOpensItem"), rows[0]),
+                (
+                    "Jellyfin for webOS",
+                    language.t("jellyfinOpensAppOnlyNoHandoff"),
+                    rows[1],
+                ),
+            ] {
+                let (name_label, name_rect, name_style) = labels
+                    .iter()
+                    .find(|(candidate, _, _)| *candidate == name)
+                    .unwrap_or_else(|| panic!("{language:?} missing app name {name}"));
+                assert_eq!(*name_label, name);
+                assert!(
+                    name_style.size >= 18.,
+                    "{language:?} app name {name:?} shrank to {}",
+                    name_style.size
+                );
+                let (_, sub_rect, sub_style) = labels
+                    .iter()
+                    .find(|(candidate, _, _)| *candidate == subtitle)
+                    .unwrap_or_else(|| {
+                        panic!("{language:?} subtitle did not fit without clipping: {subtitle}")
+                    });
+                assert!(
+                    sub_style.size >= 13.,
+                    "{language:?} subtitle shrank to {}",
+                    sub_style.size
+                );
+                let chip = chip_shapes
+                    .iter()
+                    .find(|chip| {
+                        chip.y >= row.y && chip.y + chip.h <= row.y + row.h && chip.x >= row.x
+                    })
+                    .expect("row chip");
+                let preferred_shapes: Vec<_> = rendered
+                    .draw
+                    .iter()
+                    .filter_map(|draw| match draw {
+                        Draw::Shape(rect, 12., 0., _)
+                            if rect.y >= row.y
+                                && rect.y + rect.h <= row.y + row.h
+                                && rect.x >= row.x =>
+                        {
+                            Some(*rect)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let overlaps = |a: Rect, b: Rect| {
+                    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+                };
+                assert!(
+                    !overlaps(*name_rect, *chip),
+                    "{language:?} app name overlaps chip"
+                );
+                assert!(
+                    !overlaps(*sub_rect, *chip),
+                    "{language:?} subtitle overlaps chip"
+                );
+                for badge in preferred_shapes {
+                    assert!(!overlaps(*name_rect, badge));
+                    assert!(!overlaps(*sub_rect, badge));
+                }
+                assert!(!name.contains('…') && !subtitle.contains('…'));
+            }
+
+            let direct_chip = rendered
+                .draw
+                .iter()
+                .find_map(|draw| match draw {
+                    Draw::Shape(rect, _, 0., fill)
+                        if rect.h == CAPABILITY_CHIP_HEIGHT
+                            && color_near(*fill, c(0x1b4275, 1.)) =>
+                    {
+                        Some(*rect)
+                    }
+                    _ => None,
+                })
+                .expect("focused Direct play chip");
+            let play_rect = rendered
+                .draw
+                .iter()
+                .find_map(|draw| match draw {
+                    Draw::TintedImage(path, rect, ..) if path.ends_with("ui-icons/play.lvec") => {
+                        Some(*rect)
+                    }
+                    _ => None,
+                })
+                .expect("Direct play chip has the play icon");
+            assert!(play_rect.w >= 18. && play_rect.h >= 18.);
+            let window_rect = rendered
+                .draw
+                .iter()
+                .find_map(|draw| match draw {
+                    Draw::TintedImage(path, rect, ..)
+                        if path.ends_with("ui-icons/app-window.lvec") =>
+                    {
+                        Some(*rect)
+                    }
+                    _ => None,
+                })
+                .expect("App only chip has the app-window icon");
+            assert!(window_rect.w >= 18. && window_rect.h >= 18.);
+            if language.is_rtl() {
+                assert!(
+                    (play_rect.x + play_rect.w - (direct_chip.x + direct_chip.w - 11.)).abs()
+                        < 0.01,
+                    "RTL mirrors the icon to the logical leading edge inside the chip"
+                );
+            } else {
+                assert!(
+                    (play_rect.x - (direct_chip.x + 11.)).abs() < 0.01,
+                    "LTR places the icon at the leading edge inside the chip"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn settings_playback_rows_show_capability_chips() {
+        let assets = assets();
+        let mut state = content_chooser_state(Language::En);
+        state.overlay = None;
+        state.preferences.jellyfin_playback_app = "org.jellyfin.webos".into();
+        state.open(2);
+        state.section = crate::state::CONTENT_SECTION;
+        state.subpage = Some(Subpage::Jellyfin);
+        let settings = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let labels: Vec<_> = settings
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"App only"));
+        assert!(labels.contains(&"Playback app"));
+        assert!(labels.contains(&"Opens app only (no item handoff)"));
+        assert!(settings.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Shape(rect, _, 0., fill)
+                if rect.h == CAPABILITY_CHIP_HEIGHT && color_near(*fill, c(0xffffff, 0.08))
+        )));
+        assert!(settings.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/app-window.lvec")
+        )));
+
+        state.preferences.jellyfin_playback_app = "org.litefin.app".into();
+        let direct = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let labels: Vec<_> = direct
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"Direct play"));
+        assert!(labels.contains(&"Opens selected item"));
+        assert!(direct.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/play.lvec")
+        )));
+    }
+
+    #[test]
+    fn home_content_peek_accepts_non_jellyfin_provider_descriptor_without_controls() {
+        let assets = assets();
+        let mut state = State::new(Preferences::default());
+        state.preferences.app_drawer_style = crate::model::AppDrawerStyle::Tvos;
+        state
+            .content_thumb_art
+            .insert("yt-peek".into(), "/tmp/yt-peek.jpg".into());
+        let item = capability_test_item("yt-peek", crate::discovery::model::Provider::YouTube);
+        let geometry = crate::discovery::home::ContentRowGeometry {
+            card_width: 300.,
+            art_height: 160.,
+            card_gap: 20.,
+            meta_height: 70.,
+            header_height: 48.,
+            section_gap: 28.,
+            visible_cards: 4,
+            radius: 14.,
+        };
+        let rows = vec![crate::discovery::home::ContentRowPreview {
+            provider: crate::discovery::model::Provider::YouTube,
+            title: "YouTube suggestions",
+            title_key: None,
+            items: vec![item],
+            kind: None,
+            row_index: 100,
+            error: None,
+            geometry,
+        }];
+        let y = state.home_peek_card_y();
+        let mut peek = Scene::new();
+        assert!(discovery_view::home_content_peek(
+            &mut peek, &state, &assets, &rows, y,
+        ));
+        assert!(peek.controls.is_empty());
+        assert!(!peek.draw.iter().any(|draw| matches!(draw, Draw::Text(..))));
+        let expected = Rect::new(84., y, 300., 160.);
+        let image_index = peek
+            .draw
+            .iter()
+            .position(|draw| {
+                matches!(draw, Draw::Image(path, rect, 14., true)
+                    if path == "/tmp/yt-peek.jpg" && *rect == expected)
+            })
+            .expect("peek cached art image");
+        assert!(
+            peek.draw[..image_index].iter().any(|draw| matches!(
+                draw,
+                Draw::RoundedGradient(rect, 14., top, bottom)
+                    if *rect == expected
+                        && !(color_near(*top, c(0x273243, 1.))
+                            && color_near(*bottom, c(0x121821, 1.)))
+            )),
+            "peek draws deterministic placeholder art before overlaying cached art"
+        );
+        assert!(
+            peek.draw
+                .iter()
+                .all(|draw| !matches!(draw, Draw::TintedImage(..))),
+            "peek quiet placeholder omits the kind badge and icons"
+        );
+
+        // No cached art path returns false so library_grid keeps the app-grid
+        // peek; revoked paths are omitted rather than drawing placeholder slabs.
+        state.content_thumb_art.clear();
+        let mut pending = Scene::new();
+        assert!(!discovery_view::home_content_peek(
+            &mut pending,
+            &state,
+            &assets,
+            &rows,
+            y,
+        ));
+        assert!(pending.controls.is_empty());
+        assert!(pending.draw.is_empty());
+
+        // Pending first non-empty row never searches later non-empty rows.
+        let later_ready = crate::discovery::home::ContentRowPreview {
+            items: vec![capability_test_item(
+                "yt-later",
+                crate::discovery::model::Provider::YouTube,
+            )],
+            geometry: crate::discovery::home::ContentRowGeometry {
+                card_width: 280.,
+                art_height: 150.,
+                card_gap: 16.,
+                ..geometry
+            },
+            ..rows[0].clone()
+        };
+        state
+            .content_thumb_art
+            .insert("yt-later".into(), "/tmp/yt-later.jpg".into());
+        let mut later = Scene::new();
+        assert!(!discovery_view::home_content_peek(
+            &mut later,
+            &state,
+            &assets,
+            &[rows[0].clone(), later_ready.clone()],
+            y,
+        ));
+        assert!(later.draw.is_empty());
+
+        // Empty/error-only leading rows are skipped to the first non-empty row.
+        let error_first = crate::discovery::home::ContentRowPreview {
+            items: Vec::new(),
+            error: Some("contentRowError"),
+            ..rows[0].clone()
+        };
+        let mut skipped = Scene::new();
+        assert!(discovery_view::home_content_peek(
+            &mut skipped,
+            &state,
+            &assets,
+            &[error_first.clone(), later_ready.clone()],
+            y,
+        ));
+        assert!(skipped.controls.is_empty());
+        assert!(
+            !skipped
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(..)))
+        );
+        assert!(
+            skipped
+                .draw
+                .iter()
+                .all(|draw| !matches!(draw, Draw::TintedImage(..))),
+            "peek quiet placeholder omits the kind badge and icons"
+        );
+        assert!(skipped.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, 14., true)
+                if path == "/tmp/yt-later.jpg"
+                    && *rect == Rect::new(84., y, 280., 150.)
+        )));
+
+        // With no non-empty row at all, fall back without drawing.
+        let mut fallback = Scene::new();
+        assert!(!discovery_view::home_content_peek(
+            &mut fallback,
+            &state,
+            &assets,
+            &[error_first],
+            y,
+        ));
+        assert!(fallback.draw.is_empty());
+        assert!(fallback.controls.is_empty());
+    }
+
+    #[test]
+    fn tvos_home_peek_swaps_to_content_art_quietly_and_aligns_with_apps() {
+        let assets = assets();
+        let preferences = Preferences {
+            jellyfin_server_url: "http://jellyfin.local".into(),
+            jellyfin_server_name: "Home Jellyfin".into(),
+            jellyfin_account_id: "test-account".into(),
+            jellyfin_account_name: "Alex".into(),
+            ..Preferences::default()
+        };
+        let mut state = State::new(preferences);
+        state.set_inventory(demo_inventory(), None);
+        state.preferences.app_drawer_style = crate::model::AppDrawerStyle::Tvos;
+        state.preferences.reduced_motion = true;
+        state.content_library_active = true;
+        state.content_row_items[0] = vec![capability_test_item(
+            "peek-row",
+            crate::discovery::model::Provider::Jellyfin,
+        )];
+        state.open(0);
+        state.content_thumb_art.clear();
+        let fallback = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let peek_y = state.home_peek_card_y();
+        assert!((peek_y - 1056.).abs() < 0.001);
+        assert!(fallback.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, ..) if path.starts_with("surfaces/") && rect.y > 1000.
+        )));
+        assert!(!fallback.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::RoundedGradient(rect, 18., _, _)
+                if *rect == Rect::new(84., peek_y, 320., 180.)
+        )));
+        let focus = state.focus.clone();
+        let home_scroll = state.home_scroll;
+        state
+            .content_thumb_art
+            .insert("peek-row".into(), "/tmp/peek-row.jpg".into());
+        let rendered = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!((peek_y - 1056.).abs() < 0.001);
+        assert!(rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, 18., true)
+                if path == "/tmp/peek-row.jpg"
+                    && rect.x == 84.
+                    && rect.y == peek_y
+                    && rect.w == 320.
+                    && rect.h == 180.
+        )));
+        assert!(!rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, ..) if path.starts_with("surfaces/") && rect.y > 1000.
+        )));
+        assert!(!rendered.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Text(label, ..) if label == "Capability Item" || label.contains("Continue Watching")
+        )));
+        assert!(rendered.controls.iter().all(|control| !matches!(
+            control.target,
+            Target::HomeRowItem(..) | Target::HomeRowRetry(_)
+        )));
+        assert_eq!(state.focus, focus);
+        assert_eq!(state.home_scroll, home_scroll);
+        assert!(state.overlay.is_none());
+        assert!(state.home_backdrop_path().is_none());
+        assert!(!matches!(
+            state.home_background,
+            Some(HomeBackgroundLayer::Backdrop(_))
+        ));
+        assert!(state.hit_test(&rendered.controls, 120., 1068.).is_none());
+
+        // A pending first non-empty row falls back to app peek and never jumps
+        // to a later non-empty row, even when that later row has ready art.
+        state.content_thumb_art.clear();
+        state.content_row_items[1] = vec![capability_test_item(
+            "peek-next",
+            crate::discovery::model::Provider::Jellyfin,
+        )];
+        state
+            .content_thumb_art
+            .insert("peek-next".into(), "/tmp/peek-next.jpg".into());
+        let next_row = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(!next_row.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, ..) if path == "/tmp/peek-next.jpg"
+        )));
+        assert!(next_row.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, ..) if path.starts_with("surfaces/") && rect.y > 1000.
+        )));
+        assert!(!next_row.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::RoundedGradient(rect, 18., _, _)
+                if *rect == Rect::new(84., peek_y, 320., 180.)
+        )));
+        state.content_thumb_art.clear();
+        state.content_row_items[1].clear();
+        state
+            .content_thumb_art
+            .insert("peek-row".into(), "/tmp/peek-row.jpg".into());
+        state.preferences.jellyfin_home_rows.continue_watching = false;
+        let disabled = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(!disabled.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, ..) if path == "/tmp/peek-row.jpg"
+        )));
+        assert!(disabled.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, ..) if path.starts_with("surfaces/") && rect.y > 1000.
+        )));
+        assert_eq!(state.focus, focus);
+        assert_eq!(state.home_scroll, home_scroll);
+        state.preferences.jellyfin_home_rows.continue_watching = true;
+
+        // An empty/error-only first row is skipped to the first non-empty row;
+        // that row's ready art drives the content peek.
+        state.content_row_items[0].clear();
+        state.content_row_errors[0] = Some("contentRowError");
+        state.content_row_items[1] = vec![capability_test_item(
+            "peek-next",
+            crate::discovery::model::Provider::Jellyfin,
+        )];
+        state
+            .content_thumb_art
+            .insert("peek-next".into(), "/tmp/peek-next.jpg".into());
+        let error_first = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(error_first.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, 18., true)
+                if path == "/tmp/peek-next.jpg"
+                    && *rect == Rect::new(84., peek_y, 320., 180.)
+        )));
+        assert!(!error_first.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, ..) if path.starts_with("surfaces/") && rect.y > 1000.
+        )));
+        // The skipped-row peek card continues at the same y when the Apps
+        // drawer opens, then settles to the second row's layout position.
+        state.open(1);
+        state.drawer_visibility = 0.;
+        state.scroll = 0.;
+        let opening = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let opening_second = opening
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Image(path, rect, ..) if path == "/tmp/peek-next.jpg" => Some(*rect),
+                _ => None,
+            })
+            .expect("second-row art during opening");
+        assert_eq!(opening_second, Rect::new(84., peek_y, 320., 180.));
+        state.drawer_visibility = 1.;
+        let settled = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let settled_second = settled
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Image(path, rect, ..) if path == "/tmp/peek-next.jpg" => Some(*rect),
+                _ => None,
+            })
+            .expect("second-row art settled");
+        let second_row_y = state.drawer_grid_top()
+            + 2. * crate::state::HOME_FEED_ROW_HEADER
+            + crate::state::HOME_FEED_ERROR_HEIGHT
+            + crate::state::HOME_FEED_SECTION_GAP;
+        assert_eq!(settled_second, Rect::new(84., second_row_y, 320., 180.));
+        state.open(0);
+        state.drawer_visibility = 0.;
+        state.scroll = 0.;
+        state.content_row_errors[0] = None;
+        state.content_row_items[0] = vec![capability_test_item(
+            "peek-row",
+            crate::discovery::model::Provider::Jellyfin,
+        )];
+        state.content_row_items[1].clear();
+        state.content_thumb_art.clear();
+        state
+            .content_thumb_art
+            .insert("peek-row".into(), "/tmp/peek-row.jpg".into());
+
+        // Seamless start at progress 0 and settled Page::Apps layout at progress 1.
+        state.open(1);
+        state.drawer_visibility = 0.;
+        state.scroll = 0.;
+        let opening = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let opening_art = opening
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Image(path, rect, ..) if path == "/tmp/peek-row.jpg" => Some(*rect),
+                _ => None,
+            })
+            .expect("row art during opening");
+        assert!((opening_art.y - peek_y).abs() < 0.001);
+        state.drawer_visibility = 0.5;
+        let mid = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let mid_art = mid
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Image(path, rect, ..) if path == "/tmp/peek-row.jpg" => Some(*rect),
+                _ => None,
+            })
+            .expect("row art mid-transition");
+        assert!((mid_art.y - state.home_peek_card_y()).abs() < 0.001);
+        let settled_y = state.drawer_grid_top() + 42.;
+        assert!(mid_art.y < peek_y && mid_art.y > settled_y);
+        state.drawer_visibility = 1.;
+        let opened = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let opening_art = opened
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Image(path, rect, ..) if path == "/tmp/peek-row.jpg" => Some(*rect),
+                _ => None,
+            })
+            .expect("settled row art");
+        assert!(
+            (opening_art.y - state.drawer_grid_top() - crate::state::HOME_FEED_ROW_HEADER).abs()
+                < 0.001
+        );
+        let first_app = opened
+            .controls
+            .iter()
+            .find(|control| matches!(control.target, Target::App(_)))
+            .expect("app grid follows content rows");
+        assert!((first_app.rect.y - state.apps_grid_top()).abs() < 0.001);
+    }
+
+    #[test]
+    fn production_ordered_rows_drive_fake_provider_peek_and_drawer_geometry() {
+        let assets = assets();
+        let preferences = Preferences {
+            jellyfin_server_url: "http://jellyfin.local".into(),
+            jellyfin_server_name: "Home Jellyfin".into(),
+            jellyfin_account_id: "test-account".into(),
+            jellyfin_account_name: "Alex".into(),
+            ..Preferences::default()
+        };
+        let mut state = State::new(preferences);
+        state.set_inventory(demo_inventory(), None);
+        state.preferences.app_drawer_style = crate::model::AppDrawerStyle::Tvos;
+        state.preferences.reduced_motion = true;
+        state.content_library_active = true;
+        state.content_row_items[0] = vec![capability_test_item(
+            "jellyfin-peek",
+            crate::discovery::model::Provider::Jellyfin,
+        )];
+        state
+            .content_thumb_art
+            .insert("jellyfin-peek".into(), "/tmp/jellyfin-peek.jpg".into());
+        state
+            .content_thumb_art
+            .insert("yt-fake".into(), "/tmp/yt-fake.jpg".into());
+        let geometry = crate::discovery::home::ContentRowGeometry {
+            card_width: 300.,
+            art_height: 160.,
+            card_gap: 20.,
+            meta_height: 70.,
+            header_height: 48.,
+            section_gap: 28.,
+            visible_cards: 4,
+            radius: 14.,
+        };
+        let fake = crate::discovery::home::ContentRowPreview {
+            provider: crate::discovery::model::Provider::YouTube,
+            title: "Suggestions",
+            title_key: None,
+            items: vec![capability_test_item(
+                "yt-fake",
+                crate::discovery::model::Provider::YouTube,
+            )],
+            kind: None,
+            row_index: 100,
+            error: None,
+            geometry,
+        };
+        state.inject_content_row_preview(fake);
+        let ordered = state.content_row_previews();
+        assert_eq!(ordered.len(), 2);
+        assert_eq!(
+            ordered[0].provider,
+            crate::discovery::model::Provider::YouTube
+        );
+        assert_eq!(
+            ordered[1].provider,
+            crate::discovery::model::Provider::Jellyfin
+        );
+        let layouts = state.home_row_layouts();
+        assert_eq!(layouts[0].row.geometry, geometry);
+        let jellyfin_header = state.drawer_grid_top()
+            + geometry.header_height
+            + geometry.art_height
+            + geometry.meta_height
+            + geometry.section_gap;
+        assert!((layouts[1].header_y - jellyfin_header).abs() < 0.001);
+        assert!(
+            (state.apps_grid_top()
+                - (jellyfin_header
+                    + crate::discovery::home::JELLYFIN_ROW_GEOMETRY.header_height
+                    + crate::discovery::home::JELLYFIN_ROW_GEOMETRY.art_height
+                    + crate::discovery::home::JELLYFIN_ROW_GEOMETRY.meta_height
+                    + crate::discovery::home::JELLYFIN_ROW_GEOMETRY.section_gap))
+                .abs()
+                < 0.001
+        );
+
+        // Home peek uses the injected provider's geometry/art ahead of Jellyfin.
+        state.open(0);
+        let peek_y = state.home_peek_card_y();
+        assert!((peek_y - 1056.).abs() < 0.001);
+        let home = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(home.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, 14., true)
+                if path == "/tmp/yt-fake.jpg"
+                    && *rect == Rect::new(84., peek_y, 300., 160.)
+        )));
+        assert!(!home.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, ..) if path == "/tmp/jellyfin-peek.jpg"
+        )));
+        assert!(!home.controls.iter().any(|control| matches!(
+            control.target,
+            Target::HomeRowItem(..) | Target::HomeRowRetry(_)
+        )));
+
+        // Expanded drawer consumes the same ordered descriptors/geometry.
+        state.open(1);
+        state.drawer_visibility = 1.;
+        let drawer = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let labels: Vec<_> = drawer
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, ..) => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"YouTube · Suggestions"));
+        assert!(labels.contains(&"Jellyfin · Continue Watching"));
+        assert!(drawer.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, 14., true)
+                if path == "/tmp/yt-fake.jpg"
+                    && *rect
+                        == Rect::new(
+                            84.,
+                            state.drawer_grid_top() + geometry.header_height,
+                            300.,
+                            160.
+                        )
+        )));
+        assert!(drawer.draw.iter().any(|draw| matches!(
+            draw,
+            Draw::Image(path, rect, 18., true)
+                if path == "/tmp/jellyfin-peek.jpg"
+                    && *rect
+                        == Rect::new(
+                            84.,
+                            jellyfin_header
+                                + crate::discovery::home::JELLYFIN_ROW_GEOMETRY.header_height,
+                            320.,
+                            180.
+                        )
+        )));
+
+        // The injected provider row can be focused/revealed and opened through
+        // the generic ordered-row lookup (detail/activation path, no indexing panic).
+        let fake_target = Target::HomeRowItem(100, "yt-fake".into());
+        let fake_control = drawer
+            .controls
+            .iter()
+            .find(|control| control.target == fake_target)
+            .expect("fake provider card control");
+        assert!(
+            state.hit_test(
+                &drawer.controls,
+                fake_control.rect.x + 10.,
+                fake_control.rect.y + 10.
+            ) == Some(fake_target.clone())
+        );
+        state.focus(fake_target.clone(), &drawer.controls);
+        assert_eq!(state.focus, fake_target);
+        state.reveal_focus(&drawer.controls);
+        state.activate();
+        assert!(matches!(state.overlay, Some(Overlay::ContentDetails)));
+        assert_eq!(
+            state.content_detail_item().map(|item| item.id.as_str()),
+            Some("yt-fake")
+        );
+        assert_eq!(
+            state.content_detail.as_ref().map(|detail| detail.row),
+            Some(100)
+        );
+        state.back();
+        assert_eq!(state.focus, fake_target);
+        assert!(state.overlay.is_none());
+
+        // Mid-transition offsets share the first descriptor geometry too.
+        state.drawer_visibility = 0.5;
+        let mid = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let mid_art = mid
+            .draw
+            .iter()
+            .find_map(|draw| match draw {
+                Draw::Image(path, rect, 14., true) if path == "/tmp/yt-fake.jpg" => Some(*rect),
+                _ => None,
+            })
+            .expect("mid-transition fake provider art");
+        assert!((mid_art.y - state.home_peek_card_y()).abs() < 0.001);
+        assert!(mid_art.y < peek_y && mid_art.y > state.drawer_grid_top() + geometry.header_height);
+    }
+
+    #[test]
+    fn arbitrary_provider_row_anchor_and_reveal_do_not_panic() {
+        let assets = assets();
+        let mut state = State::new(Preferences::default());
+        state.set_inventory(demo_inventory(), None);
+        state.preferences.app_drawer_style = crate::model::AppDrawerStyle::Tvos;
+        state.preferences.reduced_motion = true;
+        state.content_library_active = true;
+        let geometry = crate::discovery::home::ContentRowGeometry {
+            card_width: 260.,
+            art_height: 150.,
+            card_gap: 18.,
+            meta_height: 66.,
+            header_height: 46.,
+            section_gap: 26.,
+            visible_cards: 4,
+            radius: 12.,
+        };
+        let items = (0..6)
+            .map(|index| {
+                capability_test_item(
+                    &format!("yt-{index}"),
+                    crate::discovery::model::Provider::YouTube,
+                )
+            })
+            .collect();
+        state.inject_content_row_preview(crate::discovery::home::ContentRowPreview {
+            provider: crate::discovery::model::Provider::YouTube,
+            title: "Suggestions",
+            title_key: None,
+            items,
+            kind: None,
+            row_index: 100,
+            error: None,
+            geometry,
+        });
+        state.open(1);
+        state.drawer_visibility = 1.;
+        let before = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        let target = Target::HomeRowItem(100, "yt-5".into());
+        assert!(
+            before
+                .controls
+                .iter()
+                .all(|control| control.target != target)
+        );
+        state.focus(target.clone(), &before.controls);
+        assert_eq!(state.home_row_start(100), 2);
+        assert_eq!(state.focus, target);
+        let after = scene(&state, &assets, OffsetDateTime::UNIX_EPOCH);
+        assert!(
+            after
+                .controls
+                .iter()
+                .any(|control| control.target == target)
+        );
+        let _ = state.reveal_focus(&after.controls);
+        assert_eq!(state.home_row_start(100), 2);
     }
 }

@@ -32,6 +32,9 @@ https://github.com/user-attachments/assets/14fb7450-6e4e-47b5-85c6-0abd6897498d
 
 - **Apps and inputs**
   - Organize apps, pin favorites and customize input names and icons.
+  - Connect Jellyfin on the TV to browse Continue Watching, Next Up and Recently Added rows
+    before the Apps grid, and open items directly in your preferred compatible playback app or
+    choose another with clear playback-capability chips.
   - Jump to a recent app or input without returning to Home. The [App Switcher](#app-switcher)
     opens as a native overlay.
 - **Home screen**
@@ -441,6 +444,15 @@ show or hide it. Protected video may appear black. The remote works without the 
 You can browse **Settings → Remote** on the TV with the web remote. Press **Back** to return
 to the sidebar. To change button mappings from your phone, use **Settings → Remote** on the
 paired page instead. The TV’s mapping editor stays private.
+
+The page looks like Luma and covers **General**, **Control Center** (web access, whole-TV control
+and Guest Wi-Fi sharing), **Apps** (favorites, their order, hidden apps),
+**Inputs** (name, visibility, icon), **Content** (TV-only Jellyfin sign-in with automatic network server discovery, Quick Connect or password, server changes and sign out; the paired page shows status, account when connected, playback default and Home row toggles), **Background** (including adding and deleting your own
+photos), **Widgets** (the Home grid, greeting, date, weather and market widgets, shortcut tiles)
+and **System** (updates, refresh, icon cache, text rendering and TV input).
+Widgets and favorites move by dragging, and removing a photo or favorite can be undone for
+a few seconds. Saved webhook URLs stay on the TV. Leave the address blank when editing a
+shortcut to keep its existing URL.
 
 After an update, open the same TV address in the same browser. If the address changed or the
 browser lost its cookie, pair again and remove the old entry from the TV.

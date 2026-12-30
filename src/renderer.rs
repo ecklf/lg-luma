@@ -28,6 +28,8 @@ const GLYPH_GEOMETRY_BUDGET: usize = 8 * 1024 * 1024;
 const TEXT_GEOMETRY_BUDGET: usize = 32 * 1024 * 1024;
 const TEXT_RUN_LIMIT: usize = 512;
 const TEXTURE_BUDGET: usize = 48 * 1024 * 1024;
+/// Full-screen backdrops and 960x1080 glass atlases; keep stale ones from evicting card thumbnails.
+const LARGE_TEXTURE_BYTES: usize = 3 * 1024 * 1024;
 /// Precomputed shadow coverage: at most this many texels per shadow and in total.
 const SHADOW_TEXELS: usize = 1024 * 1024;
 const SHADOW_BUDGET: usize = 4 * 1024 * 1024;
@@ -119,6 +121,143 @@ pub enum Draw {
     Clip(Option<Rect>),
     EdgeFade(Option<[f32; 4]>),
     Perspective([f32; 3]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageState {
+    Ready,
+    Pending,
+    Failed,
+    NonAsync,
+}
+
+/// Readiness of a cached Jellyfin image plus the glass atlas requested alongside it.
+/// `image`/`glass`: None = absent, Some(true) = texture ready, Some(false) = failure recorded.
+fn cached_image_state(
+    image: Option<bool>,
+    image_pending: bool,
+    image_failed_current: bool,
+    glass: Option<bool>,
+    glass_pending: bool,
+) -> ImageState {
+    if image_failed_current && image != Some(true) {
+        return ImageState::Failed;
+    }
+    match image {
+        Some(true) => {}
+        Some(false) => {
+            return if image_pending {
+                ImageState::Pending
+            } else {
+                ImageState::NonAsync
+            };
+        }
+        None => {
+            return if image_pending {
+                ImageState::Pending
+            } else {
+                ImageState::NonAsync
+            };
+        }
+    }
+    match glass {
+        Some(true) | Some(false) => ImageState::Ready,
+        None if glass_pending => ImageState::Pending,
+        None => ImageState::Ready,
+    }
+}
+
+#[derive(Clone)]
+enum AsyncDecodeRequest {
+    Image(String),
+    GlassAtlas(String),
+    /// One file decode feeding both the image texture and its prepared glass atlas.
+    CachedImage(String),
+}
+
+fn glass_atlas_key(path: &str) -> String {
+    format!("glass:{path}")
+}
+
+type BackdropSample<'a> = (&'a str, f32);
+
+/// Selects the oldest base and newest target layer for the two-texture glass shader.
+/// Intermediate retarget layers are neither sampled, gated nor requested for glass.
+fn glass_backdrop_samples<'a>(
+    backdrops: &[BackdropSample<'a>],
+) -> (Option<BackdropSample<'a>>, Option<BackdropSample<'a>>) {
+    let first = backdrops.first().copied();
+    let second = backdrops.get(1..).and_then(|rest| rest.last()).copied();
+    (first, second)
+}
+
+/// Whether an async decode result should replace the texture entry: a stale failure
+/// placeholder is replaced by a successful result, while a ready texture is kept.
+fn should_store_async_texture(existing_ready: Option<bool>, success: bool) -> bool {
+    match existing_ready {
+        None => true,
+        Some(true) => false,
+        Some(false) => success,
+    }
+}
+
+/// Decodes one request on the artwork worker. A combined cached-image request prepares its
+/// glass atlas from the same decoded pixels instead of opening and decoding the file twice.
+fn decode_async_request(request: AsyncDecodeRequest) -> Vec<(String, Option<image::RgbaImage>)> {
+    match request {
+        AsyncDecodeRequest::Image(path) => {
+            let image = crate::preload::decode_artwork(&path);
+            vec![(path, image)]
+        }
+        AsyncDecodeRequest::GlassAtlas(path) => {
+            let atlas = crate::preload::decode_artwork(&path)
+                .map(|image| crate::glass_backdrop::prepare_rgba(&image));
+            vec![(glass_atlas_key(&path), atlas)]
+        }
+        AsyncDecodeRequest::CachedImage(path) => {
+            let image = crate::preload::decode_artwork(&path);
+            let atlas = image.as_ref().map(crate::glass_backdrop::prepare_rgba);
+            vec![(path.clone(), image), (glass_atlas_key(&path), atlas)]
+        }
+    }
+}
+
+fn async_decode_loop(
+    requests: std::sync::mpsc::Receiver<AsyncDecodeRequest>,
+    results: std::sync::mpsc::SyncSender<(String, Option<image::RgbaImage>)>,
+) {
+    while let Ok(request) = requests.recv() {
+        for result in decode_async_request(request) {
+            if results.send(result).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// Chooses old textures to evict until `bytes` fits `budget`. A texture stamped with
+/// `current_frame` belongs to the frame being drawn and must never be evicted. Stale large
+/// textures go first so full-screen backdrops/glass atlases do not evict card thumbnails.
+fn eviction_keys(
+    entries: impl IntoIterator<Item = (String, u64, usize)>,
+    current_frame: u64,
+    bytes: &mut usize,
+    budget: usize,
+) -> Vec<String> {
+    let mut old: Vec<_> = entries
+        .into_iter()
+        .filter(|(_, frame, _)| *frame != current_frame)
+        .collect();
+    old.sort_by_key(|(_, frame, size)| (*size < LARGE_TEXTURE_BYTES, *frame));
+    let mut remove = Vec::new();
+    for (key, _, size) in old {
+        if *bytes <= budget {
+            break;
+        }
+        *bytes = bytes.saturating_sub(size);
+        remove.push(key);
+    }
+    remove
 }
 
 struct Texture {
@@ -367,9 +506,30 @@ fn plain_wallpaper(command: &Draw) -> Option<&str> {
 
 /// A full-screen translucent fill without corners or border: a flat colour or a vertical
 /// gradient (straight alpha, interpolated like the paint shader's vertex colours).
+#[derive(Clone, Copy)]
 enum Scrim {
     Flat(Color),
     Gradient(Color, Color),
+}
+
+fn async_fallback_path<'a>(requested: &str, last: Option<&'a str>) -> Option<&'a str> {
+    last.filter(|fallback| *fallback != requested)
+}
+
+/// Only full-screen backdrop holds may reuse the previous backdrop while a new
+/// image decodes; cards/thumbnails keep their own scene placeholder underneath.
+fn pending_art_fallback<'a>(
+    requested: &str,
+    last: Option<&'a str>,
+    record_backdrop: bool,
+) -> Option<&'a str> {
+    record_backdrop
+        .then(|| async_fallback_path(requested, last))
+        .flatten()
+}
+
+fn records_backdrop(rect: &Rect, radius: f32, contain: bool, tint: Color) -> bool {
+    full_screen(rect) && !contain && radius <= 0. && tint[3] >= 1.
 }
 impl Scrim {
     fn of(command: &Draw) -> Option<Self> {
@@ -595,6 +755,12 @@ pub struct Renderer {
     glyphs: HashMap<(char, u16), Glyph>,
     text_runs: HashMap<TextKey, TextRun>,
     textures: HashMap<String, Option<Texture>>,
+    /// Last successfully drawn cover backdrop path, held while a new decode runs.
+    last_backdrop: Option<String>,
+    async_image_pending: HashSet<String>,
+    async_image_requests: Option<std::sync::mpsc::Sender<AsyncDecodeRequest>>,
+    async_image_results: Option<std::sync::mpsc::Receiver<(String, Option<image::RgbaImage>)>>,
+    async_image_failed: HashMap<String, Option<std::time::SystemTime>>,
     /// Shadow coverage by drawable size, radius and blur (bits), computed once on the CPU.
     shadows: HashMap<(u32, u32, u32, u32), Texture>,
     /// Shadows seen without a texture yet: (quad, radius, blur), prepared while idle.
@@ -803,6 +969,11 @@ impl Renderer {
             glyphs: HashMap::new(),
             text_runs: HashMap::new(),
             textures: HashMap::new(),
+            last_backdrop: None,
+            async_image_pending: HashSet::new(),
+            async_image_requests: None,
+            async_image_results: None,
+            async_image_failed: HashMap::new(),
             shadows: HashMap::new(),
             pending_shadows: Vec::new(),
             preparing_shadow: false,
@@ -1869,6 +2040,212 @@ impl Renderer {
         self.folded_image(path, rect, radius, contain, tint, &[]);
     }
 
+    fn is_cached_jellyfin_artwork(path: &str) -> bool {
+        Path::new(path)
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name == "jellyfin-artwork"
+                    || (name.starts_with("jellyfin-") && name.ends_with("-artwork"))
+            })
+    }
+
+    fn artwork_failure_current(&self, key: &str, file: &str) -> bool {
+        let Some(previous) = self.async_image_failed.get(key) else {
+            return false;
+        };
+        let current = std::fs::metadata(file)
+            .ok()
+            .and_then(|meta| meta.modified().ok());
+        *previous == current
+    }
+
+    fn queue_async_decode(&mut self, key: String, request: AsyncDecodeRequest) {
+        if self.async_image_pending.contains(&key) {
+            return;
+        }
+        self.ensure_async_decoder();
+        if let Some(sender) = &self.async_image_requests {
+            self.async_image_pending.insert(key);
+            if sender.send(request).is_err() {
+                self.reset_async_decoder();
+            }
+        }
+    }
+
+    fn queue_cached_image(&mut self, path: &str) {
+        let glass_key = glass_atlas_key(path);
+        if self.async_image_pending.contains(path) || self.async_image_pending.contains(&glass_key)
+        {
+            return;
+        }
+        self.ensure_async_decoder();
+        if let Some(sender) = &self.async_image_requests {
+            self.async_image_pending.insert(path.to_owned());
+            self.async_image_pending.insert(glass_key);
+            if sender
+                .send(AsyncDecodeRequest::CachedImage(path.to_owned()))
+                .is_err()
+            {
+                self.reset_async_decoder();
+            }
+        }
+    }
+
+    /// Starts or resumes asynchronous decode of a cached Jellyfin image and its glass atlas.
+    pub fn request_cached_image(&mut self, path: &str) {
+        if !Self::is_cached_jellyfin_artwork(path) {
+            return;
+        }
+        let glass_key = glass_atlas_key(path);
+        for (key, file) in [(path, path), (glass_key.as_str(), path)] {
+            if matches!(self.textures.get(key), Some(None))
+                && !self.artwork_failure_current(key, file)
+            {
+                self.textures.remove(key);
+                self.async_image_failed.remove(key);
+            }
+        }
+        let image_ready = matches!(self.textures.get(path), Some(Some(_)));
+        let image_pending = self.async_image_pending.contains(path);
+        let image_failed = self.artwork_failure_current(path, path);
+        let glass_ready = matches!(self.textures.get(&glass_key), Some(Some(_)));
+        let glass_pending = self.async_image_pending.contains(&glass_key);
+        let glass_failed = self.artwork_failure_current(&glass_key, path);
+        if !image_ready
+            && !image_pending
+            && !image_failed
+            && !glass_ready
+            && !glass_pending
+            && !glass_failed
+        {
+            self.queue_cached_image(path);
+            return;
+        }
+        if !image_ready && !image_pending && !image_failed && !self.textures.contains_key(path) {
+            self.queue_async_decode(path.to_owned(), AsyncDecodeRequest::Image(path.to_owned()));
+        }
+        if !image_failed {
+            self.request_glass_atlas(path);
+        }
+    }
+
+    fn request_glass_atlas(&mut self, path: &str) {
+        if !Self::is_cached_jellyfin_artwork(path) {
+            return;
+        }
+        let key = glass_atlas_key(path);
+        if matches!(self.textures.get(&key), Some(Some(_))) {
+            return;
+        }
+        if self.async_image_pending.contains(&key) || self.artwork_failure_current(&key, path) {
+            return;
+        }
+        if matches!(self.textures.get(&key), Some(None)) {
+            if self.artwork_failure_current(&key, path) {
+                return;
+            }
+            self.textures.remove(&key);
+        }
+        self.queue_async_decode(key, AsyncDecodeRequest::GlassAtlas(path.to_owned()));
+    }
+
+    /// Readiness of a cached Jellyfin image (and its glass atlas when requested together).
+    pub fn image_state(&self, path: &str) -> ImageState {
+        if !Self::is_cached_jellyfin_artwork(path) {
+            return ImageState::NonAsync;
+        }
+        let image = self.textures.get(path).map(Option::is_some);
+        let key = glass_atlas_key(path);
+        let glass = self.textures.get(&key).map(Option::is_some);
+        cached_image_state(
+            image,
+            self.async_image_pending.contains(path),
+            self.artwork_failure_current(path, path),
+            glass,
+            self.async_image_pending.contains(&key),
+        )
+    }
+
+    /// Drains completed background artwork decodes. Returns true when texture state changed
+    /// (success or failure) so the caller can mark the frame dirty and redraw fully.
+    pub fn poll_async_images(&mut self) -> bool {
+        let Some(receiver) = self.async_image_results.take() else {
+            return false;
+        };
+        let mut changed = false;
+        loop {
+            match receiver.try_recv() {
+                Ok((key, image)) => {
+                    self.async_image_pending.remove(&key);
+                    let file = key.strip_prefix("glass:").unwrap_or(&key);
+                    if image.is_some() {
+                        self.async_image_failed.remove(&key);
+                    } else {
+                        let modified = std::fs::metadata(file)
+                            .ok()
+                            .and_then(|meta| meta.modified().ok());
+                        self.async_image_failed.insert(key.clone(), modified);
+                    }
+                    let existing_ready = self.textures.get(&key).map(Option::is_some);
+                    if should_store_async_texture(existing_ready, image.is_some()) {
+                        let texture = match image {
+                            Some(image) => {
+                                let mut texture =
+                                    texture(image.width(), image.height(), image.as_raw());
+                                texture.frame = self.frame;
+                                Some(texture)
+                            }
+                            None => {
+                                eprintln!("Artwork {file}: decode failed");
+                                None
+                            }
+                        };
+                        self.textures.insert(key, texture);
+                        changed = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    // The shared decoder exited unexpectedly: clear pending keys so the next
+                    // draw retries with a fresh worker instead of blocking forever.
+                    self.reset_async_decoder();
+                    changed = true;
+                    return changed;
+                }
+            }
+        }
+        self.async_image_results = Some(receiver);
+        changed
+    }
+
+    fn reset_async_decoder(&mut self) {
+        self.async_image_pending.clear();
+        self.async_image_requests = None;
+        self.async_image_results = None;
+    }
+
+    pub fn has_pending_async_images(&self) -> bool {
+        !self.async_image_pending.is_empty()
+    }
+
+    fn ensure_async_decoder(&mut self) {
+        if self.async_image_requests.is_some() {
+            return;
+        }
+        let (request_tx, request_rx) = std::sync::mpsc::channel::<AsyncDecodeRequest>();
+        let (result_tx, result_rx) =
+            std::sync::mpsc::sync_channel::<(String, Option<image::RgbaImage>)>(1);
+        let spawned = std::thread::Builder::new()
+            .name("luma-artwork-decode".into())
+            .spawn(move || async_decode_loop(request_rx, result_tx));
+        if spawned.is_ok() {
+            self.async_image_requests = Some(request_tx);
+            self.async_image_results = Some(result_rx);
+        }
+    }
+
     fn folded_image(
         &mut self,
         path: &str,
@@ -1883,8 +2260,52 @@ impl Renderer {
             return;
         }
         let frame = self.frame;
+        let started = Instant::now();
+        let cached_artwork = Self::is_cached_jellyfin_artwork(path);
+        if matches!(self.textures.get(path), Some(None)) {
+            if cached_artwork {
+                let current = std::fs::metadata(path)
+                    .ok()
+                    .and_then(|meta| meta.modified().ok());
+                match self.async_image_failed.get(path).copied() {
+                    Some(previous) if previous == current => {
+                        self.stats.missing_images += 1;
+                        return;
+                    }
+                    Some(_) => {
+                        self.textures.remove(path);
+                        self.async_image_failed.remove(path);
+                    }
+                    None => {
+                        self.textures.remove(path);
+                    }
+                }
+            } else {
+                self.textures.remove(path);
+            }
+        }
+        let record_backdrop = records_backdrop(&rect, radius, contain, tint);
+        if cached_artwork && !self.textures.contains_key(path) {
+            if !self.async_image_pending.contains(path) {
+                self.queue_async_decode(
+                    path.to_owned(),
+                    AsyncDecodeRequest::Image(path.to_owned()),
+                );
+            }
+            if self.async_image_pending.contains(path) {
+                // Only full-screen backdrop draws hold the previous cover under the
+                // current scene's scrims; pending cards leave their scene placeholder.
+                if let Some(fallback) =
+                    pending_art_fallback(path, self.last_backdrop.as_deref(), record_backdrop)
+                    && self.textures.get(fallback).is_some_and(Option::is_some)
+                {
+                    let fallback = fallback.to_owned();
+                    self.folded_image(&fallback, rect, radius, contain, tint, scrims);
+                }
+                return;
+            }
+        }
         if !self.textures.contains_key(path) {
-            let started = Instant::now();
             let decoded = match crate::preload::take(path) {
                 Some(Some(image)) => Ok(image),
                 Some(None) | None => image::open(path).map(image::DynamicImage::into_rgba8),
@@ -1905,6 +2326,9 @@ impl Renderer {
         };
         texture.frame = frame;
         let id = texture.id;
+        if record_backdrop {
+            self.last_backdrop = Some(path.to_owned());
+        }
         let opaque = texture.opaque && tint[3] >= 1.;
         if contain {
             let scale = (rect.w / texture.width as f32).min(rect.h / texture.height as f32);
@@ -2108,6 +2532,7 @@ impl Renderer {
     /// first appearance does not pay for it. The visible frame's statistics stay unchanged.
     pub fn prepare(&mut self, commands: &[Draw], width: u32, height: u32) {
         let stats = self.stats.clone();
+        self.frame += 1;
         self.build(commands, width, height, None);
         self.vertices.clear();
         self.batches.clear();
@@ -2120,8 +2545,16 @@ impl Renderer {
     /// Cache a bounded, prefiltered backdrop once per wallpaper, not once per surface/frame.
     /// Wallpaper-only sampling avoids framebuffer feedback and works with partial redraw on GLES2.
     fn glass_backdrop(&mut self, path: &str) -> GLuint {
+        if Self::is_cached_jellyfin_artwork(path) {
+            let key = glass_atlas_key(path);
+            if let Some(Some(texture)) = self.textures.get_mut(&key) {
+                texture.frame = self.frame;
+                return texture.id;
+            }
+            return self.white.id;
+        }
         let started = Instant::now();
-        let key = format!("glass:{path}");
+        let key = glass_atlas_key(path);
         let loaded = !self.textures.contains_key(&key);
         let mut precomputed = false;
         let mut generated = false;
@@ -2170,7 +2603,6 @@ impl Renderer {
         if samples > 1 {
             self.stats.font_antialiasing = "multisample vector coverage";
         }
-        self.frame += 1;
         self.vertices.clear();
         self.batches.clear();
         self.clip = None;
@@ -2331,19 +2763,40 @@ impl Renderer {
     pub fn render(&mut self, commands: &[Draw], width: u32, height: u32, damage: Option<[i32; 4]>) {
         let area = damage.map(|pixels| Self::damage_area(pixels, width, height));
         let started = Instant::now();
-        let mut backdrops = commands.iter().filter_map(|draw| match draw {
-            Draw::Image(path, rect, _, false) if full_screen(rect) => Some((path.as_str(), 1.)),
-            Draw::TintedImage(path, rect, _, false, tint) if full_screen(rect) => {
-                Some((path.as_str(), tint[3]))
-            }
-            _ => None,
-        });
-        let first = backdrops.next();
-        let second = backdrops.next();
+        // Glass textures are stamped when prepared below; advance first so the draw and
+        // build()/eviction share this frame stamp instead of evicting the live atlas.
+        self.frame += 1;
+        let backdrops: Vec<BackdropSample<'_>> = commands
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Image(path, rect, _, false) if full_screen(rect) => Some((path.as_str(), 1.)),
+                Draw::TintedImage(path, rect, _, false, tint) if full_screen(rect) => {
+                    Some((path.as_str(), tint[3]))
+                }
+                _ => None,
+            })
+            .collect();
         let has_glass = commands.iter().any(|draw| matches!(draw, Draw::Glass(..)));
+        let (first, second) = glass_backdrop_samples(&backdrops);
+        // Retargets can stack frozen layers under the newest target. Only the oldest base
+        // and newest target are sampled/gated/requested, so intermediate atlases never
+        // churn through decode/eviction.
+        for (path, _) in [first, second].into_iter().flatten() {
+            if Self::is_cached_jellyfin_artwork(path) {
+                self.request_cached_image(path);
+            }
+        }
+        let glass_ready = |path: &str| {
+            !Self::is_cached_jellyfin_artwork(path)
+                || matches!(self.textures.get(&glass_atlas_key(path)), Some(Some(_)))
+        };
         let glass_enabled = has_glass
             && self.info.fragment_highp
-            && std::env::var("LUMA_GLASS").as_deref() != Ok("0");
+            && std::env::var("LUMA_GLASS").as_deref() != Ok("0")
+            && [first, second]
+                .into_iter()
+                .flatten()
+                .all(|(path, _)| glass_ready(path));
         // Glass is prepared before build(), which starts this frame's stats afresh: count its
         // loads from zero here and carry them over below.
         self.stats.glass_prepare_ms = 0.;
@@ -2678,23 +3131,17 @@ impl Renderer {
             .map(|t| t.width as usize * t.height as usize * 4)
             .sum();
         if bytes > TEXTURE_BUDGET {
-            let mut old: Vec<_> = self
-                .textures
-                .iter()
-                .filter_map(|(path, t)| {
-                    t.as_ref()
-                        .filter(|t| t.frame != self.frame)
-                        .map(|t| (path.clone(), t.frame))
+            let entries = self.textures.iter().filter_map(|(path, texture)| {
+                texture.as_ref().map(|t| {
+                    (
+                        path.clone(),
+                        t.frame,
+                        t.width as usize * t.height as usize * 4,
+                    )
                 })
-                .collect();
-            old.sort_by_key(|(_, frame)| *frame);
-            for (path, _) in old {
-                if bytes <= TEXTURE_BUDGET {
-                    break;
-                }
-                if let Some(Some(t)) = self.textures.remove(&path) {
-                    bytes -= t.width as usize * t.height as usize * 4;
-                }
+            });
+            for path in eviction_keys(entries, self.frame, &mut bytes, TEXTURE_BUDGET) {
+                self.textures.remove(&path);
             }
         }
         self.trim_text_geometry();
@@ -3316,6 +3763,240 @@ fn link_source(vertex: &str, fragment: &str, attributes: &[&CStr]) -> Result<GLu
             ));
         }
         Ok(program)
+    }
+}
+
+#[cfg(test)]
+mod artwork_backdrop_tests {
+    use super::*;
+
+    #[test]
+    fn cached_jellyfin_artwork_matches_only_scoped_cache_directories() {
+        assert!(Renderer::is_cached_jellyfin_artwork(
+            "/tmp/jellyfin-artwork/preview.jpg"
+        ));
+        assert!(Renderer::is_cached_jellyfin_artwork(
+            "/tmp/jellyfin-preview-artwork/preview.jpg"
+        ));
+        assert!(!Renderer::is_cached_jellyfin_artwork(
+            "/tmp/custom-artwork/preview.jpg"
+        ));
+        assert!(!Renderer::is_cached_jellyfin_artwork(
+            "wallpapers/midnight.jpg"
+        ));
+        assert_eq!(
+            glass_atlas_key("/tmp/jellyfin-artwork/preview.jpg"),
+            "glass:/tmp/jellyfin-artwork/preview.jpg"
+        );
+    }
+
+    #[test]
+    fn cached_image_readiness_waits_for_glass_and_distinguishes_failure() {
+        assert_eq!(
+            cached_image_state(None, true, false, None, true),
+            ImageState::Pending
+        );
+        assert_eq!(
+            cached_image_state(Some(true), false, false, None, true),
+            ImageState::Pending,
+            "the fade waits until the glass atlas requested with the image is ready"
+        );
+        assert_eq!(
+            cached_image_state(Some(true), false, false, Some(true), false),
+            ImageState::Ready
+        );
+        assert_eq!(
+            cached_image_state(None, false, true, None, false),
+            ImageState::Failed
+        );
+        assert_eq!(
+            cached_image_state(Some(false), false, true, None, false),
+            ImageState::Failed
+        );
+        assert_eq!(
+            cached_image_state(Some(true), false, false, Some(false), false),
+            ImageState::Ready,
+            "a failed atlas falls back flat without wedging the backdrop"
+        );
+        assert_eq!(
+            cached_image_state(None, false, false, None, false),
+            ImageState::NonAsync
+        );
+    }
+
+    #[test]
+    fn glass_sampling_ignores_intermediate_retarget_layers() {
+        let backdrops = [("old", 1.), ("middle", 0.4), ("target", 0.6)];
+        let (first, second) = glass_backdrop_samples(&backdrops);
+        assert_eq!(first.map(|(path, _)| path), Some("old"));
+        assert_eq!(second.map(|(path, _)| path), Some("target"));
+        assert!(should_store_async_texture(Some(false), true));
+        assert!(!should_store_async_texture(Some(true), true));
+        assert!(should_store_async_texture(None, false));
+        assert!(!should_store_async_texture(Some(false), false));
+    }
+
+    #[test]
+    fn eviction_never_removes_a_texture_stamped_for_the_current_frame() {
+        let mut bytes = 600;
+        let removed = eviction_keys(
+            [
+                ("older".to_string(), 6, 200),
+                ("old".to_string(), 7, 200),
+                ("glass:active".to_string(), 8, 200),
+            ],
+            8,
+            &mut bytes,
+            100,
+        );
+        assert_eq!(removed, vec!["older".to_string(), "old".to_string()]);
+        assert!(
+            !removed.contains(&"glass:active".to_string()),
+            "a glass atlas prepared for this frame must survive pressure eviction"
+        );
+        assert_eq!(bytes, 200);
+    }
+
+    #[test]
+    fn eviction_removes_stale_large_textures_before_card_thumbnails() {
+        let small = LARGE_TEXTURE_BYTES / 2;
+        let large = LARGE_TEXTURE_BYTES;
+        let mut bytes = small * 2 + large;
+        let removed = eviction_keys(
+            [
+                ("thumb".to_string(), 4, small),
+                ("backdrop".to_string(), 7, large),
+                ("current".to_string(), 8, small),
+            ],
+            8,
+            &mut bytes,
+            small * 2,
+        );
+        assert_eq!(removed, vec!["backdrop".to_string()]);
+        assert_eq!(bytes, small * 2);
+    }
+
+    #[test]
+    fn cached_image_worker_returns_image_and_prepared_atlas_from_one_decode() {
+        let path = std::env::temp_dir().join(format!(
+            "luma-cached-image-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let source = image::RgbaImage::from_pixel(64, 36, image::Rgba([34, 64, 102, 255]));
+        source.save(&path).unwrap();
+        let path_string = path.to_string_lossy().into_owned();
+        let missing = "/tmp/luma-cached-image-does-not-exist.jpg".to_owned();
+        let (requests, request_rx) = std::sync::mpsc::channel();
+        let (result_tx, results) =
+            std::sync::mpsc::sync_channel::<(String, Option<image::RgbaImage>)>(1);
+        let worker = std::thread::spawn(move || async_decode_loop(request_rx, result_tx));
+        requests
+            .send(AsyncDecodeRequest::CachedImage(path_string.clone()))
+            .unwrap();
+        let first = results
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        let second = results
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(first.0, path_string);
+        let image = first.1.as_ref().unwrap();
+        assert_eq!((image.width(), image.height()), (64, 36));
+        assert_eq!(second.0, glass_atlas_key(&path_string));
+        let atlas = second.1.as_ref().unwrap();
+        assert_eq!(
+            (atlas.width(), atlas.height()),
+            (
+                crate::glass_backdrop::WIDTH,
+                crate::glass_backdrop::ATLAS_HEIGHT
+            )
+        );
+
+        requests
+            .send(AsyncDecodeRequest::CachedImage(missing.clone()))
+            .unwrap();
+        let failed_image = results
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        let failed_atlas = results
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        assert_eq!(failed_image.0, missing);
+        assert!(failed_image.1.is_none());
+        assert_eq!(failed_atlas.0, glass_atlas_key(&missing));
+        assert!(failed_atlas.1.is_none());
+        drop(requests);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn pending_preview_holds_previous_backdrop_without_blanking() {
+        assert_eq!(
+            async_fallback_path("/tmp/new.jpg", Some("/tmp/old.jpg")),
+            Some("/tmp/old.jpg")
+        );
+        assert_eq!(
+            async_fallback_path("/tmp/new.jpg", None),
+            None,
+            "no underlay is preferred to drawing the same pending path"
+        );
+        assert_eq!(
+            async_fallback_path("/tmp/new.jpg", Some("/tmp/new.jpg")),
+            None
+        );
+        let screen = Rect::new(0., 0., 1920., 1080.);
+        assert!(records_backdrop(&screen, 0., false, [1.; 4]));
+        assert_eq!(
+            pending_art_fallback(
+                "/tmp/new.jpg",
+                Some("/tmp/old.jpg"),
+                records_backdrop(&screen, 0., false, [1.; 4])
+            ),
+            Some("/tmp/old.jpg"),
+            "full-screen pending backdrop keeps holding the prior cover"
+        );
+    }
+
+    #[test]
+    fn pending_card_artwork_never_reuses_previous_backdrop() {
+        let card = Rect::new(84., 420., 320., 180.);
+        let tint = [1.; 4];
+        assert!(
+            !records_backdrop(&card, 18., true, tint),
+            "16:9 contained card draws must not record or hold a cover backdrop"
+        );
+        assert_eq!(
+            pending_art_fallback("/tmp/new.jpg", Some("/tmp/old.jpg"), false),
+            None,
+            "a pending card must keep its own placeholder, never the previous show's art"
+        );
+        // Decoded cached images still feed the texture map and replace the texture in place;
+        // animation frames keep the newest ready texture without discarding a replacement.
+        assert!(should_store_async_texture(Some(false), true));
+        assert!(should_store_async_texture(None, false));
+    }
+
+    #[test]
+    fn contained_full_screen_primary_is_not_recorded_as_backdrop_fallback() {
+        let screen = Rect::new(0., 0., 1920., 1080.);
+        assert!(records_backdrop(&screen, 0., false, [1.; 4]));
+        assert!(!records_backdrop(&screen, 0., true, [1.; 4]));
+        assert!(!records_backdrop(&screen, 4., false, [1.; 4]));
+        assert!(!records_backdrop(
+            &Rect::new(0., 0., 1600., 900.),
+            0.,
+            false,
+            [1.; 4]
+        ));
+        assert!(
+            !records_backdrop(&screen, 0., false, [1., 1., 1., 0.5]),
+            "a fading layer must not replace the held underlay as the final backdrop"
+        );
     }
 }
 

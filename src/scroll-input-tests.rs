@@ -125,6 +125,7 @@ fn wheel_input_keeps_overflowing_favorites_horizontal_and_leaves_modals_alone() 
     state.overlay = None;
     state.inventory.apps.truncate(1);
     state.preferences.favorites = None;
+    state.preferences.jellyfin_signed_out = true;
     state.open(0);
     assert!(!state.wheel_scroll(&controls(&state), None, 0., -1.));
     assert_eq!(state.page, Page::Home);

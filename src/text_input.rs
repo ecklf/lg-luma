@@ -116,7 +116,27 @@ pub fn text_commit(state: &mut State, text: &str, webos: bool) {
     state.text(text);
 }
 
+#[cfg(test)]
 pub fn physical_key(state: &mut State, event: &Event) -> bool {
+    physical_key_with_panel(state, event, false)
+}
+
+/// While the native panel is open, physical key events must not switch the
+/// overlay to HardwareKeyboard (which syncs to Physical and stops the panel).
+pub fn physical_key_with_panel(state: &mut State, event: &Event, panel_active: bool) -> bool {
+    if panel_active
+        && matches!(
+            event,
+            Event::KeyDown {
+                keycode: Some(Keycode::Backspace | Keycode::Delete),
+                ..
+            }
+        )
+    {
+        // Keep the native panel active; the main loop deletes through
+        // `text_input_active()` without switching to HardwareKeyboard.
+        return false;
+    }
     if !state.hardware_editing()
         && state.focused_text_field().is_none()
         && !matches!(state.overlay, Some(Overlay::SystemKeyboard))
