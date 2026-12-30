@@ -30,7 +30,7 @@ const skipBuild = cli.includes('--skip-build') || process.env.LUMA_SMOKE_SKIP_BU
 const timings = cli.includes('--timings') || process.env.LUMA_SMOKE_TIMINGS === '1';
 const onlyArg = cli.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);
 const onlySource = onlyArg !== undefined ? onlyArg : process.env.LUMA_SMOKE_ONLY;
-const knownGroups = ['ui', 'discover', 'jellyfin', 'all'];
+const knownGroups = ['ui', 'jellyfin', 'all'];
 const parseSmokeGroups = (raw) => {
   if (raw.trim() === '') {
     throw new Error(`Empty smoke group selection; choose: ${knownGroups.join(', ')}`);
@@ -62,7 +62,7 @@ const run = (command, args, environment = {}) => {
   assert.equal(result.status, 0, `${command} failed`);
 };
 if (!skipBuild)
-  run('cargo', ['build', '--locked', '--package', 'luma', '--features', 'review-discovery']);
+  run('cargo', ['build', '--locked', '--package', 'luma', '--features', 'test-inventory']);
 const binary = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target', 'debug/luma');
 const temporary = await fs.mkdtemp(path.join(out, 'smoke-'));
 let jellyfinServer = null;
@@ -1476,72 +1476,7 @@ try {
   }
   await fs.writeFile(preferences, connectedPrefs);
   await writeConnectedCredentials();
-  if (selected('discover')) {
-    const discover = await scenario('discover', 'discover', [], 45);
-    assert.equal(discover.modal, true);
-    assert.equal(discover.discovery.scenario, 'Ready');
-    assert.deepEqual(discover.focus, { DiscoverItem: 'jellyfin-movie' });
-    for (const label of [
-      'Jellyfin',
-      'Immich',
-      'YouTube',
-      'The Matrix',
-      'Sunset over the lake',
-      'Rust on the LG TV',
-    ]) {
-      assert.ok(discover.ui_text.includes(label), `discover should show ${label}`);
-    }
-    const discoverDetail = await scenario('discover-detail', 'discover,enter', [], 45);
-    assert.deepEqual(discoverDetail.focus, { DiscoverApp: 'org.litefin.app' });
-    assert.ok(discoverDetail.ui_text.includes('Direct play'));
-    assert.ok(discoverDetail.ui_text.includes('App only'));
-    assert.ok(discoverDetail.ui_text.includes('Opens selected item'));
-    assert.ok(discoverDetail.ui_text.includes('Opens app only (no item handoff)'));
-    assert.ok(discoverDetail.ui_text.includes('Default'));
-    const discoverChoose = await scenario('discover-choose', 'discover,enter,down,enter', [], 45);
-    assert.equal(discoverChoose.discovery_launch.app_id, 'org.jellyfin.webos');
-    assert.deepEqual(discoverChoose.discovery_launch.request, {
-      app_id: 'org.jellyfin.webos',
-      params: {},
-    });
-    assert.equal(discoverChoose.discovery.launcher.requests.length, 1);
-    assert.equal(
-      discoverChoose.preferences.discovery_preferred_apps['jellyfin:jellyfin-movie'],
-      'org.jellyfin.webos',
-    );
-    const discoverRemembered = await scenario('discover-remembered', 'discover,enter', [], 45);
-    assert.deepEqual(discoverRemembered.focus, { DiscoverApp: 'org.jellyfin.webos' });
-    assert.ok(discoverRemembered.ui_text.includes('Preferred'));
-    await fs.writeFile(preferences, connectedPrefs);
-    const discoverScroll = await scenario(
-      'discover-scroll',
-      'discover,right,right,right,right,right',
-      [],
-      45,
-    );
-    assert.deepEqual(discoverScroll.focus, { DiscoverItem: 'jellyfin-extra-3' });
-    const discoverYoutube = await scenario(
-      'discover-youtube',
-      'discover,right,down,down,enter,enter',
-      [],
-      45,
-    );
-    assert.equal(discoverYoutube.discovery_launch.app_id, 'youtube.leanback.v4');
-    assert.deepEqual(discoverYoutube.discovery_launch.request.params, {
-      contentTarget: 'v=dQw4w9WgXcQ',
-    });
-    await fs.writeFile(preferences, connectedPrefs);
-    for (const [name, action, expected] of [
-      ['discover-loading', 'discover:loading', 'Loading content…'],
-      ['discover-empty', 'discover:empty', 'Nothing to discover yet'],
-      ['discover-missing-artwork', 'discover:missing-artwork', 'Artwork unavailable'],
-      ['discover-provider-error', 'discover:error', 'Provider unavailable'],
-      ['discover-no-compatible', 'discover:no-compatible,enter', 'No compatible app installed'],
-    ]) {
-      const result = await scenario(name, action, [], 45);
-      assert.ok(result.ui_text.includes(expected), `${name} should show ${expected}`);
-    }
-  }
+
   await fs.writeFile(preferences, connectedPrefs);
   await writeConnectedCredentials();
   if (selected('jellyfin')) {
@@ -1572,7 +1507,7 @@ try {
     assert.ok(jellyfin.ui_text.some((line) => line.includes('Smoke Jellyfin')));
     assert.ok(jellyfin.ui_text.some((line) => line.includes('Smoke account')));
     // Playback compatibility uses the actual installed inventory (demo has Jellyfin
-    // for webOS only), never the review-build mock fixture's Litefin entry.
+    // for webOS only), never the desktop fixture's Litefin entry.
     const playbackFirst = await scenario(
       'jellyfin-playback-first',
       `${jellyfinPage},enter`,

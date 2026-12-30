@@ -122,19 +122,6 @@ impl LaunchAdapter for OcenFinAdapter {
     }
 }
 
-pub struct ImmichTvAdapter;
-impl LaunchAdapter for ImmichTvAdapter {
-    fn app_id(&self) -> &'static str {
-        "com.seeky91.immichtv"
-    }
-    fn request(&self, _item: &ContentItem, _context: &LaunchContext) -> Option<LaunchRequest> {
-        Some(LaunchRequest {
-            app_id: self.app_id().into(),
-            params: serde_json::json!({}),
-        })
-    }
-}
-
 pub struct YouTubeAdFreeAdapter;
 impl LaunchAdapter for YouTubeAdFreeAdapter {
     fn app_id(&self) -> &'static str {
@@ -151,7 +138,7 @@ impl LaunchAdapter for YouTubeAdFreeAdapter {
     }
 }
 
-const ADAPTERS: [&dyn LaunchAdapter; 10] = [
+const ADAPTERS: [&dyn LaunchAdapter; 9] = [
     &LitefinAdapter,
     &BreezyfinAdapter,
     &JellyfinWebOsAdapter,
@@ -160,7 +147,6 @@ const ADAPTERS: [&dyn LaunchAdapter; 10] = [
     &NativeJellyAdapter,
     &OcenFinAdapter,
     &PelagicaAdapter,
-    &ImmichTvAdapter,
     &YouTubeAdFreeAdapter,
 ];
 

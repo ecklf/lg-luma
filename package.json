@@ -30,7 +30,6 @@
     "test:smoke": "node tests/smoke.mjs && node tests/brands-smoke.mjs && node tests/weather-smoke.mjs && node tests/markets-smoke.mjs && node tests/translations-smoke.mjs && node tests/startup-smoke.mjs",
     "test:visual": "node tests/visual.mjs",
     "test:smoke:ui": "node tests/smoke.mjs --only=ui --timings",
-    "test:smoke:discover": "node tests/smoke.mjs --only=discover --timings",
     "test:smoke:jellyfin": "node tests/smoke.mjs --only=jellyfin --timings",
     "test:markets": "node tests/markets-smoke.mjs",
     "test:startup": "node tests/startup-smoke.mjs",

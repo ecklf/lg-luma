@@ -905,8 +905,7 @@ with fresh valid `luma-<hex>` request IDs per resolve/launch/retry and no tokens
 Missing/invalid marker, session metadata, URL, reference, or Photo/Album/Video kinds keep Breezyfin
 available as AppOnly with `{}` and never a partial payload. Effective Item handoffs sort first by
 app name/id then AppOnly; valid Breezyfin therefore sorts before Litefin for fresh defaults while
-saved preferences (including Litefin or Breezyfin) remain honored, and Breezyfin TV launch was included in the Phase 9 pass reported by the user on 2026-12-20. Review-only mock rows and procedural artwork remain feature-gated for
-desktop/test builds. TV Settings → Content → Jellyfin handles real sign-in (bare hosts default to
+saved preferences (including Litefin or Breezyfin) remain honored, and Breezyfin TV launch was included in the Phase 9 pass reported by the user on 2026-12-20. TV Settings → Content → Jellyfin handles real sign-in (bare hosts default to
 HTTP port 8096; webOS builds discover Jellyfin via UDP 7359 then local port 8096 scan; loopback test
 origin validates only the saved test server): server URL validation, a per-flow plain-HTTP warning
 before Quick Connect or password credentials, Quick Connect with waiting/expired/new-code states
@@ -2032,21 +2031,20 @@ groups without changing the full CI suite:
 ```sh
 node tests/smoke.mjs --only=jellyfin --timings   # loopback auth/library/Home/detail/launch
 node tests/smoke.mjs --only=ui --timings         # rendering/navigation/settings/etc.
-node tests/smoke.mjs --only=discover --timings   # legacy gated mock overlay
 node tests/smoke.mjs --only=all --timings        # full smoke scenario set
-node tests/smoke.mjs --skip-build --only=jellyfin # reuse the existing review-discovery debug binary
+node tests/smoke.mjs --skip-build --only=jellyfin # reuse the existing test-inventory debug binary
 ```
 
 `--timings` prints the slowest scenarios and writes `.build/smoke-timings.json`; `--skip-build`
 (or `LUMA_SMOKE_SKIP_BUILD=1`) avoids rebuilding after a targeted review binary build. New
-`pnpm test:smoke:ui`, `pnpm test:smoke:discover` and `pnpm test:smoke:jellyfin` scripts also
+`pnpm test:smoke:ui` and `pnpm test:smoke:jellyfin` scripts also
 pass `--timings`; `pnpm test:tooling` runs the affected-runner and smoke CLI validation tests. Skip
 `tests/translations-smoke.mjs` when `assets/messages.json` and i18n sources are unchanged; the
 full `pnpm test:smoke` chain still runs it in CI.
 
 ### Native visual regression
 
-`pnpm test:visual` builds the desktop `luma` binary with `--features review-discovery` (or reuses
+`pnpm test:visual` builds the desktop `luma` binary with `--features test-inventory` (or reuses
 it with `--skip-build`), starts a loopback-only Jellyfin HTTP fixture with deterministic synthetic
 16:9 artwork, and captures seven real 1920×1080 offscreen screenshots: resting tvOS Home with its
 content-row thumbnail peek, the Apps drawer showing Jellyfin rows only, the scrolled Apps drawer
@@ -2074,8 +2072,8 @@ node tests/visual.mjs --update                         # or UPDATE_VISUALS=1 to 
 Baselines depend on this platform/renderer (Mesa llvmpipe software OpenGL, fixed offscreen
 drawable, debug feature set) and are not evidence of physical TV behavior. Refresh them after
 intentional UI changes in the same environment, inspect the generated PNGs and commit them. The
-multi-app chooser scenarios use the desktop-only `LUMA_TEST_INSTALLED_APPS` review-discovery
-fixture hook (`id` or `id=Title` comma-separated); it is ignored by TV and non-review builds.
+multi-app chooser scenarios use the desktop-only `LUMA_TEST_INSTALLED_APPS` test-inventory
+fixture hook (`id` or `id=Title` comma-separated); it is ignored by TV and normal builds.
 
 CI prepares checks, unit tests, native assets and the desktop binary once. Four independent
 jobs run navigation/rendering, the brand gallery, mocked weather and translations in parallel,

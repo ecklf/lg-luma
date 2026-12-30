@@ -891,8 +891,8 @@ fn raw_call(uri: &str, payload: &Value) -> Result<Value, String> {
 }
 
 /// Desktop-only inventory fixture for scripted visual/regression captures. Gated
-/// behind `review-discovery` and never read by the TV inventory path.
-#[cfg(feature = "review-discovery")]
+/// behind `test-inventory` and never read by the TV inventory path.
+#[cfg(feature = "test-inventory")]
 fn desktop_inventory_with_test_apps(webos: bool) -> Inventory {
     let mut inventory = demo_inventory();
     if !webos && let Ok(raw) = std::env::var("LUMA_TEST_INSTALLED_APPS") {
@@ -901,12 +901,12 @@ fn desktop_inventory_with_test_apps(webos: bool) -> Inventory {
     inventory
 }
 
-#[cfg(not(feature = "review-discovery"))]
+#[cfg(not(feature = "test-inventory"))]
 fn desktop_inventory_with_test_apps(_webos: bool) -> Inventory {
     demo_inventory()
 }
 
-#[cfg(feature = "review-discovery")]
+#[cfg(feature = "test-inventory")]
 fn apply_test_installed_apps(inventory: &mut Inventory, raw: &str) {
     if raw.len() > 8192 {
         return;
@@ -2133,7 +2133,7 @@ mod breezyfin_inventory_tests {
     }
 }
 
-#[cfg(all(test, feature = "review-discovery"))]
+#[cfg(all(test, feature = "test-inventory"))]
 mod test_installed_apps_tests {
     use super::*;
 
@@ -2193,7 +2193,7 @@ mod test_installed_apps_tests {
              org.moonfin.webos,com.sostk.nativejelly,com.ocenfin.app,app.pelagica.pelagica",
         );
         let installed: Vec<_> = inventory.apps.iter().map(|app| app.id.clone()).collect();
-        let compatible = crate::discovery::playback::compatible_jellyfin_apps(&installed, true);
+        let compatible = crate::discovery::playback::compatible_jellyfin_apps(&installed);
         assert_eq!(compatible.len(), 8);
     }
 }

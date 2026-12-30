@@ -172,17 +172,13 @@ fn supports_jellyfin(item: &ContentItem) -> bool {
     item.provider == Provider::Jellyfin
 }
 
-fn supports_immich(item: &ContentItem) -> bool {
-    item.provider == Provider::Immich
-}
-
 fn supports_youtube(item: &ContentItem) -> bool {
     item.provider == Provider::YouTube && matches!(item.reference, ContentRef::YouTube(_))
 }
 
 /// Installed app IDs are matched against these declarations. Adapters format
 /// the launch request for the app IDs declared here.
-pub const PLAYBACK_APPS: [PlaybackApp; 10] = [
+pub const PLAYBACK_APPS: [PlaybackApp; 9] = [
     PlaybackApp {
         app_id: "org.litefin.app",
         app_name: "Litefin",
@@ -240,13 +236,6 @@ pub const PLAYBACK_APPS: [PlaybackApp; 10] = [
         supports: supports_jellyfin,
     },
     PlaybackApp {
-        app_id: "com.seeky91.immichtv",
-        app_name: "Immich TV",
-        icon: "grid",
-        handoff: Handoff::AppOnly,
-        supports: supports_immich,
-    },
-    PlaybackApp {
         app_id: "youtube.leanback.v4",
         app_name: "YouTube AdFree",
         icon: "globe",
@@ -284,17 +273,15 @@ pub fn valid_jellyfin_playback_app(app_id: &str) -> bool {
 }
 
 /// Resolves installed Jellyfin-capable playback apps, Item handoff first then by name/id.
-/// Playback compatibility always comes from real installed inventory, including in
-/// review builds that enable mock Home rows.
+/// Playback compatibility always comes from real installed inventory.
 #[allow(dead_code)]
-pub fn compatible_jellyfin_apps(installed_ids: &[String], mock: bool) -> Vec<PlaybackApp> {
-    compatible_jellyfin_apps_with_context(installed_ids, mock, &LaunchContext::default())
+pub fn compatible_jellyfin_apps(installed_ids: &[String]) -> Vec<PlaybackApp> {
+    compatible_jellyfin_apps_with_context(installed_ids, &LaunchContext::default())
 }
 
 /// Dynamic installed listing using the effective Breezyfin handoff from the launch context.
 pub fn compatible_jellyfin_apps_with_context(
     installed_ids: &[String],
-    _mock: bool,
     context: &LaunchContext,
 ) -> Vec<PlaybackApp> {
     let mut apps: Vec<_> = PLAYBACK_APPS

@@ -503,6 +503,7 @@ fn tvos_home_peeks_at_one_noninteractive_app_row_and_minimal_does_not() {
         (AppDrawerStyle::Minimal, 0, 48.),
     ] {
         let mut state = ready();
+        seed_drawer_row(&mut state);
         state.preferences.app_drawer_style = style;
         let rendered = scene(&state);
         let glass = rendered

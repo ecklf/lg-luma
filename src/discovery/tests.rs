@@ -9,6 +9,141 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+fn fixture_item(
+    id: &str,
+    kind: ContentKind,
+    title: &str,
+    subtitle: &str,
+    metadata: &str,
+    progress: Option<f32>,
+    reference: &str,
+) -> ContentItem {
+    ContentItem {
+        id: id.into(),
+        provider: Provider::Jellyfin,
+        kind,
+        title: title.into(),
+        subtitle: subtitle.into(),
+        metadata: metadata.into(),
+        description: "Test library item.".into(),
+        progress,
+        missing_artwork: false,
+        has_thumb: true,
+        has_backdrop: true,
+        has_primary: true,
+        backdrop_id: None,
+        thumb_id: None,
+        card_backdrop_id: None,
+        reference: ContentRef::Jellyfin(reference.into()),
+    }
+}
+
+fn fixture_items() -> Vec<ContentItem> {
+    vec![
+        fixture_item(
+            "jellyfin-movie",
+            ContentKind::Movie,
+            "The Matrix",
+            "1999 · 2h 16m · PG-13",
+            "Sci-Fi · Action",
+            None,
+            "fixture-matrix-001",
+        ),
+        fixture_item(
+            "jellyfin-episode",
+            ContentKind::Episode,
+            "The Bear",
+            "S2 E7 · 26m",
+            "Comedy · Drama · TV-MA",
+            Some(0.62),
+            "fixture-bear-s2e7",
+        ),
+        fixture_item(
+            "jellyfin-extra-0",
+            ContentKind::Movie,
+            "Dune",
+            "2021 · 2h 35m",
+            "Sci-Fi · Adventure",
+            None,
+            "fixture-dune",
+        ),
+        fixture_item(
+            "jellyfin-extra-1",
+            ContentKind::Episode,
+            "Severance",
+            "S1 E1 · 57m",
+            "Drama · Mystery · TV-MA",
+            None,
+            "fixture-severance-s1e1",
+        ),
+        fixture_item(
+            "jellyfin-extra-2",
+            ContentKind::Movie,
+            "Arrival",
+            "2016 · 1h 56m",
+            "Sci-Fi · Drama · PG-13",
+            None,
+            "fixture-arrival",
+        ),
+        fixture_item(
+            "jellyfin-extra-3",
+            ContentKind::Episode,
+            "The Last of Us",
+            "S1 E3 · 56m",
+            "Drama · Horror · TV-MA",
+            None,
+            "fixture-tlou-s1e3",
+        ),
+    ]
+}
+
+fn seed_home_rows(state: &mut State) {
+    let items = fixture_items();
+    let mut continue_watching: Vec<_> = items
+        .iter()
+        .filter(|item| item.progress.is_some())
+        .cloned()
+        .collect();
+    for (item, progress) in items
+        .iter()
+        .filter(|item| item.kind == ContentKind::Episode && item.progress.is_none())
+        .take(2)
+        .zip([0.34, 0.18])
+    {
+        let mut variant = item.clone();
+        variant.progress = Some(progress);
+        continue_watching.push(variant);
+    }
+    let next_up = items
+        .iter()
+        .filter(|item| item.kind == ContentKind::Episode)
+        .enumerate()
+        .map(|(index, item)| {
+            let mut item = item.clone();
+            item.progress = None;
+            match index {
+                0 => {
+                    item.id = "jellyfin-next-bear".into();
+                    item.subtitle = "S2 E8 · 26m".into();
+                    item.reference = ContentRef::Jellyfin("fixture-bear-s2e8".into());
+                }
+                1 => {
+                    item.id = "jellyfin-next-severance".into();
+                    item.subtitle = "S1 E2 · 52m".into();
+                    item.reference = ContentRef::Jellyfin("fixture-severance-s1e2".into());
+                }
+                _ => {
+                    item.id = "jellyfin-next-tlou".into();
+                    item.subtitle = "S1 E4 · 48m".into();
+                    item.reference = ContentRef::Jellyfin("fixture-tlou-s1e4".into());
+                }
+            }
+            item
+        })
+        .collect();
+    state.content_row_items = [continue_watching, next_up, items];
+}
+
 fn ready_state() -> State {
     let preferences = crate::model::Preferences {
         jellyfin_server_url: "http://jellyfin.local".into(),
@@ -19,6 +154,7 @@ fn ready_state() -> State {
     };
     let mut state = State::new(preferences);
     state.set_inventory(crate::model::demo_inventory(), None);
+    seed_home_rows(&mut state);
     state
 }
 
@@ -73,64 +209,20 @@ fn full_screen_tinted(draw: &[crate::renderer::Draw], expected: &str) -> Option<
 }
 
 #[test]
-fn mock_providers_cover_required_examples_without_launch_knowledge() {
-    let items = providers::all_items(Scenario::Ready);
-    let ids: Vec<_> = items.iter().map(|item| item.id.as_str()).collect();
-    for required in [
-        "jellyfin-movie",
-        "jellyfin-episode",
-        "immich-photo",
-        "immich-album",
-        "youtube-rust-tv",
-    ] {
-        assert!(ids.contains(&required), "missing mock item {required}");
-    }
-    let episode = providers::find_item(Scenario::Ready, "jellyfin-episode").unwrap();
-    assert!(episode.progress.is_some_and(|value| value > 0.5));
-    assert!(
-        providers::find_item(Scenario::MissingArtwork, "jellyfin-movie")
-            .unwrap()
-            .missing_artwork
-    );
-
-    assert!(
-        providers::catalog(Scenario::Loading)
-            .iter()
-            .all(|row| matches!(row.state, providers::RowState::Loading))
-    );
-    assert!(
-        providers::catalog(Scenario::Empty)
-            .iter()
-            .all(|row| matches!(row.state, providers::RowState::Empty))
-    );
-    let error_rows = providers::catalog(Scenario::ProviderError);
-    assert!(
-        error_rows
-            .iter()
-            .any(|row| matches!(row.state, providers::RowState::Error(_)))
-    );
-    assert!(
-        error_rows
-            .iter()
-            .any(|row| matches!(row.state, providers::RowState::Ready(_)))
-    );
-}
-
-#[test]
 fn adapters_build_requests_and_resolver_intersects_installed_apps() {
-    let movie = providers::find_item(Scenario::Ready, "jellyfin-movie").unwrap();
-    let installed = installed_app_ids(Scenario::Ready);
+    let movie = fixture_items().into_iter().next().unwrap();
+    let installed = vec![
+        "org.litefin.app".to_string(),
+        "org.jellyfin.webos".to_string(),
+        "youtube.leanback.v4".to_string(),
+    ];
     let mut preferred = BTreeMap::new();
     preferred.insert(
         "jellyfin:jellyfin-movie".to_string(),
         "org.jellyfin.webos".to_string(),
     );
     let choices = resolver::resolve(&movie, &installed, &preferred);
-    assert_eq!(
-        choices.len(),
-        2,
-        "Jellyfin item must offer at least two mock apps"
-    );
+    assert_eq!(choices.len(), 2);
     let litefin = choices
         .iter()
         .find(|app| app.app_id == "org.litefin.app")
@@ -138,7 +230,7 @@ fn adapters_build_requests_and_resolver_intersects_installed_apps() {
     assert_eq!(litefin.handoff, playback::Handoff::Item);
     assert_eq!(
         litefin.request.params,
-        serde_json::json!({ "itemId": "mock-matrix-001", "play": true })
+        serde_json::json!({ "itemId": "fixture-matrix-001", "play": true })
     );
     assert!(!litefin.preferred);
     let jellyfin = choices
@@ -149,193 +241,32 @@ fn adapters_build_requests_and_resolver_intersects_installed_apps() {
     assert_eq!(jellyfin.request.params, serde_json::json!({}));
     assert!(jellyfin.preferred);
 
-    let video = providers::find_item(Scenario::Ready, "youtube-rust-tv").unwrap();
+    let video = ContentItem {
+        id: "youtube-rust-tv".into(),
+        provider: Provider::YouTube,
+        kind: ContentKind::Video,
+        title: "Rust on the LG TV".into(),
+        subtitle: "YouTube · Demo".into(),
+        metadata: "18:42".into(),
+        description: String::new(),
+        progress: None,
+        missing_artwork: false,
+        has_thumb: true,
+        has_backdrop: true,
+        has_primary: true,
+        backdrop_id: None,
+        thumb_id: None,
+        card_backdrop_id: None,
+        reference: ContentRef::YouTube("F8PGWLvn1mQ".into()),
+    };
     let youtube = resolver::resolve(&video, &installed, &preferred);
     assert_eq!(youtube.len(), 1);
     assert_eq!(
         youtube[0].request.params,
         serde_json::json!({ "contentTarget": "v=F8PGWLvn1mQ" })
     );
-
-    let photo = providers::find_item(Scenario::Ready, "immich-photo").unwrap();
-    let immich = resolver::resolve(&photo, &installed, &preferred);
-    assert_eq!(immich.len(), 1);
-    assert_eq!(immich[0].handoff, playback::Handoff::AppOnly);
-    assert_eq!(immich[0].request.params, serde_json::json!({}));
-
-    assert!(
-        resolver::resolve(
-            &movie,
-            &installed_app_ids(Scenario::NoCompatibleApp),
-            &preferred
-        )
-        .is_empty()
-    );
+    assert!(resolver::resolve(&movie, &["netflix".to_string()], &preferred).is_empty());
 }
-
-#[test]
-fn state_mock_flow_records_launch_and_remembers_preference() {
-    let mut state = ready_state();
-    state.open_discovery();
-    assert!(matches!(state.overlay, Some(Overlay::Discover)));
-    assert_eq!(state.focus, Target::DiscoverItem("jellyfin-movie".into()));
-
-    state.activate();
-    assert_eq!(
-        state.discovery.selected_item.as_deref(),
-        Some("jellyfin-movie")
-    );
-    assert_eq!(state.focus, Target::DiscoverApp("org.litefin.app".into()));
-    state.direction(Direction::Down, &controls(&state));
-    assert_eq!(
-        state.focus,
-        Target::DiscoverApp("org.jellyfin.webos".into())
-    );
-    let effects = state.activate();
-    assert_eq!(effects, vec![crate::state::Effect::Save]);
-    assert!(state.discovery.selected_item.is_none());
-    assert_eq!(state.focus, Target::DiscoverItem("jellyfin-movie".into()));
-    let recorded = state.discovery.launcher.last().unwrap();
-    assert_eq!(recorded.app_id, "org.jellyfin.webos");
-    assert_eq!(recorded.request.app_id, "org.jellyfin.webos");
-    assert_eq!(recorded.request.params, serde_json::json!({}));
-    assert_eq!(
-        state
-            .preferences
-            .discovery_preferred_apps
-            .get("jellyfin:jellyfin-movie"),
-        Some(&"org.jellyfin.webos".to_string())
-    );
-    assert!(
-        state
-            .notice
-            .as_ref()
-            .unwrap()
-            .0
-            .contains("Mock launch recorded")
-    );
-
-    // Reopening details focuses the remembered preferred app.
-    state.activate();
-    assert_eq!(
-        state.focus,
-        Target::DiscoverApp("org.jellyfin.webos".into())
-    );
-    state.back();
-    assert_eq!(state.focus, Target::DiscoverItem("jellyfin-movie".into()));
-    state.back();
-    assert!(state.overlay.is_none());
-    assert_eq!(state.focus, state.first_content());
-
-    // D-pad navigation reaches another provider and records its adapter request.
-    state.open_discovery();
-    state.direction(Direction::Right, &controls(&state));
-    state.direction(Direction::Down, &controls(&state));
-    state.direction(Direction::Down, &controls(&state));
-    assert_eq!(state.focus, Target::DiscoverItem("youtube-launcher".into()));
-    state.activate();
-    assert_eq!(
-        state.focus,
-        Target::DiscoverApp("youtube.leanback.v4".into())
-    );
-    state.activate();
-    let recorded = state.discovery.launcher.last().unwrap();
-    assert_eq!(recorded.app_id, "youtube.leanback.v4");
-    assert_eq!(
-        recorded.request.params,
-        serde_json::json!({ "contentTarget": "v=dQw4w9WgXcQ" })
-    );
-}
-
-#[test]
-fn discovery_horizontal_row_reveals_focused_card() {
-    let mut state = ready_state();
-    state.open_discovery();
-    for _ in 0..5 {
-        state.direction(Direction::Right, &controls(&state));
-    }
-    assert_eq!(state.focus, Target::DiscoverItem("jellyfin-extra-3".into()));
-    let scene = test_scene(&state);
-    let focused = scene
-        .controls
-        .iter()
-        .find(|control| control.target == state.focus)
-        .unwrap();
-    assert!(focused.rect.x >= 84. && focused.rect.x + focused.rect.w <= 1836.);
-    assert!(
-        !scene
-            .controls
-            .iter()
-            .any(|control| control.target == Target::DiscoverItem("jellyfin-movie".into()))
-    );
-}
-
-#[test]
-fn discovery_scenarios_render_explicit_states() {
-    let mut state = ready_state();
-    state.set_discovery_scenario(Scenario::Loading);
-    state.open_discovery();
-    assert_eq!(state.focus, Target::DiscoverBack);
-    let scene = test_scene(&state);
-    assert!(
-        text(&scene.draw)
-            .iter()
-            .any(|line| line.contains("Loading content"))
-    );
-
-    state.set_discovery_scenario(Scenario::Empty);
-    state.open_discovery();
-    assert_eq!(state.focus, Target::DiscoverRetry);
-    let scene = test_scene(&state);
-    assert!(
-        text(&scene.draw)
-            .iter()
-            .any(|line| line.contains("Nothing to discover yet"))
-    );
-
-    state.set_discovery_scenario(Scenario::ProviderError);
-    state.open_discovery();
-    let scene = test_scene(&state);
-    let labels = text(&scene.draw);
-    assert!(
-        labels
-            .iter()
-            .any(|line| line.contains("Provider unavailable"))
-    );
-    assert!(
-        scene
-            .controls
-            .iter()
-            .any(|control| control.target == Target::DiscoverRetry)
-    );
-
-    state.set_discovery_scenario(Scenario::MissingArtwork);
-    state.open_discovery();
-    let scene = test_scene(&state);
-    assert!(
-        text(&scene.draw)
-            .iter()
-            .any(|line| line.contains("Artwork unavailable"))
-    );
-
-    state.set_discovery_scenario(Scenario::NoCompatibleApp);
-    state.open_discovery();
-    state.activate();
-    assert_eq!(state.focus, Target::DiscoverClose);
-    let scene = test_scene(&state);
-    assert!(
-        text(&scene.draw)
-            .iter()
-            .any(|line| line.contains("No compatible app installed"))
-    );
-    assert!(
-        scene
-            .controls
-            .iter()
-            .all(|control| control.target == Target::DiscoverClose)
-    );
-}
-
 #[test]
 fn home_removes_discover_pill_and_settings_down_reaches_feed_content() {
     let mut state = ready_state();
@@ -368,180 +299,22 @@ fn home_removes_discover_pill_and_settings_down_reaches_feed_content() {
 }
 
 #[test]
-fn legacy_discovery_preferences_migrate_unanimous_jellyfin_default_and_clear_map() {
-    let mut preferences = crate::model::Preferences::default();
-    preferences
-        .discovery_preferred_apps
-        .insert("jellyfin:jellyfin-movie".into(), "org.litefin.app".into());
-    preferences
-        .discovery_preferred_apps
-        .insert("jellyfin:jellyfin-extra-0".into(), "org.litefin.app".into());
-    preferences.discovery_preferred_apps.insert(
-        "immich:jellyfin-movie".into(),
-        "com.seeky91.immichtv".into(),
-    );
-    preferences
-        .discovery_preferred_apps
-        .insert("youtube:abc/def:123".into(), "youtube.leanback.v4".into());
-    preferences
-        .discovery_preferred_apps
-        .insert("bad key".into(), "org.litefin.app".into());
-    preferences
-        .discovery_preferred_apps
-        .insert("youtube:youtube-rust-tv".into(), "bad app".into());
-    preferences.sanitize();
-    assert!(preferences.discovery_preferred_apps.is_empty());
-    assert_eq!(preferences.jellyfin_playback_app, "org.litefin.app");
-
-    let mut conflicting = crate::model::Preferences::default();
-    conflicting
-        .discovery_preferred_apps
-        .insert("jellyfin:a".into(), "org.litefin.app".into());
-    conflicting
-        .discovery_preferred_apps
-        .insert("jellyfin:b".into(), "org.jellyfin.webos".into());
-    conflicting.sanitize();
-    assert!(conflicting.discovery_preferred_apps.is_empty());
-    assert!(conflicting.jellyfin_playback_app.is_empty());
-
-    let mut legacy: crate::model::Preferences =
-        serde_json::from_value(serde_json::json!({ "hour_24": true })).unwrap();
-    legacy.sanitize();
-    assert!(legacy.discovery_preferred_apps.is_empty());
-    assert!(legacy.jellyfin_playback_app.is_empty());
-    assert_eq!(
-        legacy.jellyfin_home_rows,
-        crate::model::JellyfinHomeRows::default()
-    );
-    assert_eq!(legacy.clock_hour_24, Some(true));
-}
-
-#[test]
-fn pointer_focus_does_not_shift_a_scrolled_row_under_the_cursor() {
-    let mut state = ready_state();
-    state.open_discovery();
-    for _ in 0..5 {
-        state.direction(Direction::Right, &controls(&state));
-    }
-    assert_eq!(state.focus, Target::DiscoverItem("jellyfin-extra-3".into()));
-    let before = test_scene(&state);
-    let target = Target::DiscoverItem("jellyfin-extra-0".into());
-    let before_rect = before
-        .controls
-        .iter()
-        .find(|control| control.target == target)
-        .unwrap()
-        .rect;
-    state.pointer_focus(target.clone());
-    assert_eq!(state.focus, target);
-    let after = test_scene(&state);
-    let after_rect = after
-        .controls
-        .iter()
-        .find(|control| control.target == target)
-        .unwrap()
-        .rect;
-    assert_eq!(
-        (before_rect.x, before_rect.y, before_rect.w, before_rect.h),
-        (after_rect.x, after_rect.y, after_rect.w, after_rect.h)
-    );
-    assert!(
-        !after
-            .controls
-            .iter()
-            .any(|control| control.target == Target::DiscoverItem("jellyfin-movie".into())),
-        "hovering a visible card must not pull the row back to column zero"
-    );
-    let (x, y) = after_rect.center();
-    assert_eq!(state.hit_test(&after.controls, x, y), Some(target));
-}
-
-#[test]
-fn back_and_retry_follow_their_visual_left_right_order() {
-    let mut state = ready_state();
-    state.set_discovery_scenario(Scenario::Empty);
-    state.open_discovery();
-    assert_eq!(state.focus, Target::DiscoverRetry);
-    state.direction(Direction::Right, &controls(&state));
-    assert_eq!(state.focus, Target::DiscoverBack);
-    state.direction(Direction::Left, &controls(&state));
-    assert_eq!(state.focus, Target::DiscoverRetry);
-
-    state.set_discovery_scenario(Scenario::ProviderError);
-    state.open_discovery();
-    assert_eq!(state.focus, Target::DiscoverItem("immich-photo".into()));
-    state.direction(Direction::Up, &controls(&state));
-    assert_eq!(state.focus, Target::DiscoverBack);
-    state.direction(Direction::Left, &controls(&state));
-    assert_eq!(state.focus, Target::DiscoverRetry);
-    state.direction(Direction::Right, &controls(&state));
-    assert_eq!(state.focus, Target::DiscoverBack);
-}
-
-#[test]
-fn details_disable_topbar_controls_and_use_panel_modal_bounds() {
-    let mut state = ready_state();
-    state.open_discovery();
-    state.activate();
-    assert_eq!(
-        state.discovery.selected_item.as_deref(),
-        Some("jellyfin-movie")
-    );
-    let scene = test_scene(&state);
-    assert!(
-        !scene
-            .controls
-            .iter()
-            .any(|control| matches!(control.target, Target::DiscoverBack | Target::DiscoverRetry)),
-        "inert topbar buttons must not be pointer controls while details are open"
-    );
-    assert!(scene.controls.iter().all(|control| matches!(
-        control.target,
-        Target::DiscoverApp(_) | Target::DiscoverClose
-    )));
-    assert_eq!(
-        scene.modal.map(|r| (r.x, r.y, r.w, r.h)),
-        Some((260., 132., 1400., 574.))
-    );
-    assert!(
-        text(&scene.draw).iter().any(|line| line == "Default"),
-        "first compatible app is clearly marked as the fallback default"
-    );
-}
-
-#[test]
-fn discovery_preferences_migrate_and_clear_even_large_legacy_maps() {
-    let mut preferences = crate::model::Preferences::default();
-    for index in 0..300 {
-        preferences
-            .discovery_preferred_apps
-            .insert(format!("jellyfin:item-{index}"), "org.litefin.app".into());
-    }
-    preferences.sanitize();
-    assert!(preferences.discovery_preferred_apps.is_empty());
-    assert_eq!(preferences.jellyfin_playback_app, "org.litefin.app");
-}
-
-#[test]
 fn jellyfin_home_rows_are_fixed_ordered_and_omit_disabled_empty_or_disconnected() {
-    let rows = home::mock_rows();
+    let mut state = ready_state();
+    let rows = state.home_rows();
     assert_eq!(
         rows.iter().map(|row| row.kind).collect::<Vec<_>>(),
         home::JellyfinHomeRow::ALL
     );
-    let continue_row = &rows[0];
+    assert!(rows[0].items.iter().all(|item| item.progress.is_some()));
+    assert_eq!(rows[0].items[0].id, "jellyfin-episode");
+    assert_eq!(rows[0].items.len(), 3);
     assert!(
-        continue_row
+        rows[1]
             .items
             .iter()
-            .all(|item| item.progress.is_some())
+            .all(|item| item.kind == ContentKind::Episode && item.progress.is_none())
     );
-    assert_eq!(continue_row.items[0].id, "jellyfin-episode");
-    assert!(continue_row.items[0].title.contains("The Bear"));
-    assert_eq!(continue_row.items.len(), 3);
-    assert!(rows[1].items.iter().all(|item| item.kind
-        == crate::discovery::model::ContentKind::Episode
-        && item.progress.is_none()));
     assert_eq!(
         rows[1]
             .items
@@ -554,35 +327,20 @@ fn jellyfin_home_rows_are_fixed_ordered_and_omit_disabled_empty_or_disconnected(
             "jellyfin-next-tlou"
         ]
     );
-    assert_eq!(rows[1].items[0].title, "The Bear");
-    assert_eq!(rows[1].items[0].subtitle, "S2 E8 · 26m");
-    assert!(
-        rows[1]
-            .items
-            .iter()
-            .all(|item| !item.subtitle.to_lowercase().contains("jellyfin"))
-    );
-    assert!(
-        rows[1]
-            .items
-            .iter()
-            .all(|item| item.metadata != item.subtitle)
-    );
-    assert_eq!(
-        rows[2].items.len(),
-        providers::all_items(Scenario::Ready)
-            .iter()
-            .filter(|item| item.provider == Provider::Jellyfin)
-            .count()
-    );
+    assert_eq!(rows[2].items.len(), 6);
 
-    let flags = crate::model::JellyfinHomeRows::default();
-    assert_eq!(home::visible_rows(&flags, true).len(), 3);
-    assert!(home::visible_rows(&flags, false).is_empty());
+    let flags = state.preferences.jellyfin_home_rows;
+    assert!(
+        home::JellyfinHomeRow::ALL
+            .iter()
+            .all(|kind| kind.enabled(&flags))
+    );
     let mut disabled = flags;
     disabled.next_up = false;
+    state.preferences.jellyfin_home_rows = disabled;
     assert_eq!(
-        home::visible_rows(&disabled, true)
+        state
+            .home_rows()
             .iter()
             .map(|row| row.kind)
             .collect::<Vec<_>>(),
@@ -591,17 +349,22 @@ fn jellyfin_home_rows_are_fixed_ordered_and_omit_disabled_empty_or_disconnected(
             home::JellyfinHomeRow::RecentlyAdded
         ]
     );
-    let mut all_off = crate::model::JellyfinHomeRows::default();
     for kind in home::JellyfinHomeRow::ALL {
-        kind.set_enabled(&mut all_off, false);
+        kind.set_enabled(&mut state.preferences.jellyfin_home_rows, false);
     }
-    assert!(home::visible_rows(&all_off, true).is_empty());
+    assert!(state.home_rows().is_empty());
 
-    let mut empty = rows;
-    empty[1].items.clear();
-    let selected = home::select_rows(empty, &flags, true);
+    state.preferences.jellyfin_home_rows = flags;
+    state.preferences.jellyfin_account_id.clear();
+    assert!(state.home_rows().is_empty());
+    state.preferences.jellyfin_account_id = "test-account".into();
+    state.content_row_items[home::JellyfinHomeRow::NextUp.index()].clear();
     assert_eq!(
-        selected.iter().map(|row| row.kind).collect::<Vec<_>>(),
+        state
+            .home_rows()
+            .iter()
+            .map(|row| row.kind)
+            .collect::<Vec<_>>(),
         vec![
             home::JellyfinHomeRow::ContinueWatching,
             home::JellyfinHomeRow::RecentlyAdded
@@ -609,7 +372,6 @@ fn jellyfin_home_rows_are_fixed_ordered_and_omit_disabled_empty_or_disconnected(
         "empty rows are omitted with no dead headers"
     );
 }
-
 #[test]
 fn apps_drawer_shows_rows_before_app_grid_and_navigation_round_trips() {
     let mut state = ready_state();
@@ -1521,121 +1283,29 @@ fn settings_content_and_jellyfin_pages_toggle_rows_playback_and_sign_out() {
             .apply_web_jellyfin_playback("org.litefin.app")
             .is_empty()
     );
-
-    // Web-triggered sign-out closes the legacy Discover overlay and restores a valid Home target.
-    let mut state = ready_state();
-    state.open_discovery();
-    assert!(matches!(state.overlay, Some(Overlay::Discover)));
-    assert!(matches!(state.focus, Target::DiscoverItem(_)));
-    let effects = state.apply_web_jellyfin_sign_out();
-    let [crate::state::Effect::Jellyfin(Command::SignOut { generation })] = effects.as_slice()
-    else {
-        panic!("web sign-out must dispatch a worker command");
-    };
-    assert_eq!(
-        state.jellyfin_event(Event::SignedOut {
-            generation: *generation,
-            cache_stale: false,
-        }),
-        vec![crate::state::Effect::Save]
-    );
-    assert!(state.overlay.is_none());
-    assert!(
-        state.focus != Target::JellyfinConnect
-            && matches!(
-                state.focus,
-                Target::App(_) | Target::SettingsMenu | Target::WeatherConfigure
-            )
-    );
-    let scene = test_scene(&state);
-    assert!(
-        scene
-            .controls
-            .iter()
-            .any(|control| control.target == state.focus)
-    );
 }
 
 #[test]
-fn home_rows_gate_mock_connectivity_and_skip_disabled_row_fetches() {
-    let flags = crate::model::JellyfinHomeRows::default();
-    assert!(
-        home::visible_rows_for(&flags, false, true, |_| panic!("disconnected row fetch"))
-            .is_empty()
-    );
-    assert!(
-        home::visible_rows_for(&flags, true, false, |_| panic!("mock-disabled row fetch"))
-            .is_empty()
-    );
-    assert!(home::visible_rows_with_mock(&flags, true, false).is_empty());
-    assert!(!home::discovery_allowed(false));
-    let mut off = flags;
-    for kind in home::JellyfinHomeRow::ALL {
-        kind.set_enabled(&mut off, false);
-    }
-    assert!(home::visible_rows_for(&off, true, true, |_| panic!("disabled row fetch")).is_empty());
-
-    let mut partial = flags;
-    partial.next_up = false;
-    let mut fetched = Vec::new();
-    let movie = providers::find_item(Scenario::Ready, "jellyfin-movie").unwrap();
-    let rows = home::visible_rows_for(&partial, true, true, |kind| {
-        fetched.push(kind);
-        if kind == home::JellyfinHomeRow::RecentlyAdded {
-            vec![movie.clone()]
-        } else if kind == home::JellyfinHomeRow::ContinueWatching {
-            Vec::new()
-        } else {
-            panic!("disabled Next Up row must not fetch")
-        }
-    });
-    assert_eq!(
-        fetched,
-        vec![
-            home::JellyfinHomeRow::ContinueWatching,
-            home::JellyfinHomeRow::RecentlyAdded
-        ]
-    );
-    assert_eq!(
-        rows.iter().map(|row| row.kind).collect::<Vec<_>>(),
-        vec![home::JellyfinHomeRow::RecentlyAdded],
-        "empty enabled rows are omitted without dead headers"
-    );
-}
-
-#[test]
-fn release_mock_false_seams_hide_status_rows_playback_and_web_mutations() {
+fn unconfigured_and_real_sessions_use_persisted_status_and_installed_inventory() {
     use crate::state::JellyfinStatus;
-    // A real unconfigured state stays NotConnected regardless of the review flag.
     let mut state = State::new(crate::model::Preferences::default());
     state.set_inventory(crate::model::demo_inventory(), None);
-    assert_eq!(
-        state.jellyfin_status_with(false),
-        JellyfinStatus::NotConnected
-    );
-    assert_eq!(
-        state.jellyfin_status_with(true),
-        JellyfinStatus::NotConnected
-    );
-    assert!(state.jellyfin_playback_apps_with(false).is_empty());
-    assert!(!state.jellyfin_playback_missing_with(false));
-    assert!(state.home_rows_with(false).is_empty());
+    assert_eq!(state.jellyfin_status(), JellyfinStatus::NotConnected);
+    assert!(state.jellyfin_playback_apps().is_empty());
+    assert!(!state.jellyfin_playback_missing());
+    assert!(state.home_rows().is_empty());
     let before = serde_json::to_string(&state.preferences).unwrap();
     let mut rows = state.preferences.jellyfin_home_rows;
     rows.next_up = false;
+    assert!(state.apply_web_jellyfin_home_rows(rows).is_empty());
     assert!(
         state
-            .apply_web_jellyfin_home_rows_with(false, rows)
-            .is_empty()
-    );
-    assert!(
-        state
-            .apply_web_jellyfin_playback_with(false, "org.litefin.app")
+            .apply_web_jellyfin_playback("org.litefin.app")
             .is_empty()
     );
     assert!(state.apply_web_jellyfin_sign_out().is_empty());
     assert_eq!(serde_json::to_string(&state.preferences).unwrap(), before);
-    let content = crate::web_content_with(&state, false);
+    let content = crate::web_content(&state);
     assert_eq!(
         content.status,
         crate::web_settings::ContentStatus::NotConnected
@@ -1643,27 +1313,20 @@ fn release_mock_false_seams_hide_status_rows_playback_and_web_mutations() {
     assert!(content.playback_apps.is_empty());
     assert!(!content.playback_missing);
     assert!(content.account_name.is_empty());
-    let focus = state.focus.clone();
-    state.open_discovery_with(false);
-    assert!(state.overlay.is_none());
-    assert_eq!(state.focus, focus);
 
-    // Real persisted session metadata is Connected without review mocks, but
-    // mock Home rows disappear and playback uses real installed inventory only.
     let mut state = ready_state();
     state.preferences.jellyfin_playback_app = "org.litefin.app".into();
-    assert_eq!(state.jellyfin_status_with(false), JellyfinStatus::Connected);
-    assert!(state.home_rows_with(false).is_empty());
+    assert_eq!(state.jellyfin_status(), JellyfinStatus::Connected);
     assert_eq!(
         state
-            .jellyfin_playback_apps_with(false)
+            .jellyfin_playback_apps()
             .iter()
             .map(|app| app.app_id)
             .collect::<Vec<_>>(),
         vec!["org.jellyfin.webos"]
     );
-    assert!(state.jellyfin_playback_missing_with(false));
-    let content = crate::web_content_with(&state, false);
+    assert!(state.jellyfin_playback_missing());
+    let content = crate::web_content(&state);
     assert_eq!(
         content.status,
         crate::web_settings::ContentStatus::Connected
@@ -1676,29 +1339,7 @@ fn release_mock_false_seams_hide_status_rows_playback_and_web_mutations() {
             .collect::<Vec<_>>(),
         vec!["org.jellyfin.webos"]
     );
-
-    let installed = vec![
-        "org.jellyfin.webos".to_string(),
-        "netflix".to_string(),
-        "org.litefin.app".to_string(),
-    ];
-    let apps = playback::compatible_jellyfin_apps(&installed, false);
-    assert_eq!(
-        apps.iter().map(|app| app.app_id).collect::<Vec<_>>(),
-        vec!["org.litefin.app", "org.jellyfin.webos"]
-    );
-    assert!(playback::compatible_jellyfin_apps(&["netflix".to_string()], false).is_empty());
-    // Review builds still resolve playback from real inventory, never a fixture.
-    assert!(playback::compatible_jellyfin_apps(&["netflix".to_string()], true).is_empty());
-    assert_eq!(
-        playback::compatible_jellyfin_apps(&installed, true)
-            .iter()
-            .map(|app| app.app_id)
-            .collect::<Vec<_>>(),
-        vec!["org.litefin.app", "org.jellyfin.webos"]
-    );
 }
-
 #[test]
 fn jellyfin_home_rows_tolerates_missing_null_wrong_and_partial_json() {
     for value in [
@@ -1749,48 +1390,21 @@ fn jellyfin_home_rows_tolerates_missing_null_wrong_and_partial_json() {
 }
 
 #[test]
-fn legacy_migration_rejects_non_playback_mixed_and_repairs_invalid_default() {
-    for entries in [
-        vec![("jellyfin:movie", "netflix")],
-        vec![("jellyfin:a", "org.litefin.app"), ("jellyfin:b", "netflix")],
-        vec![
-            ("jellyfin:a", "org.litefin.app"),
-            ("jellyfin:b", "org.jellyfin.webos"),
-        ],
-        vec![("jellyfin:a", "com.seeky91.immichtv")],
-    ] {
-        let mut preferences = crate::model::Preferences::default();
-        for (key, app) in entries {
-            preferences
-                .discovery_preferred_apps
-                .insert(key.into(), app.into());
-        }
-        preferences.sanitize();
-        assert!(preferences.discovery_preferred_apps.is_empty());
-        assert!(
-            preferences.jellyfin_playback_app.is_empty(),
-            "invalid or conflicting legacy apps must not migrate"
-        );
-    }
-    let mut preferences = crate::model::Preferences {
-        jellyfin_playback_app: "netflix".into(),
-        ..Default::default()
-    };
-    preferences
-        .discovery_preferred_apps
-        .insert("jellyfin:movie".into(), "org.litefin.app".into());
-    preferences.sanitize();
-    assert_eq!(preferences.jellyfin_playback_app, "org.litefin.app");
-    assert!(preferences.discovery_preferred_apps.is_empty());
-
+fn legacy_migration_repairs_invalid_playback_default() {
     let mut preferences = crate::model::Preferences {
         jellyfin_playback_app: "netflix".into(),
         ..Default::default()
     };
     preferences.sanitize();
     assert!(preferences.jellyfin_playback_app.is_empty());
-}
 
+    let mut preferences = crate::model::Preferences {
+        jellyfin_playback_app: "org.litefin.app".into(),
+        ..Default::default()
+    };
+    preferences.sanitize();
+    assert_eq!(preferences.jellyfin_playback_app, "org.litefin.app");
+}
 #[test]
 fn preference_dump_redacts_account_id_and_passwords_but_keeps_other_fields() {
     let preferences = crate::model::Preferences {
@@ -1898,25 +1512,6 @@ fn apps_row_peeks_the_next_card_without_shifting_row_anchor_or_hits() {
     );
 }
 #[test]
-fn activating_home_jellyfin_card_shows_visible_mock_notice() {
-    let mut state = ready_state();
-    state.preferences.show_weather = false;
-    state.open(0);
-    expand_home(&mut state);
-    state.focus = Target::HomeRowItem(0, "jellyfin-episode".into());
-    assert!(state.activate().is_empty());
-    let notice = &state.notice.as_ref().unwrap().0;
-    assert!(notice.contains("Mock launch recorded"));
-    assert!(notice.contains("The Bear"));
-    let labels = text(&test_scene(&state).draw);
-    assert!(
-        labels
-            .iter()
-            .any(|line| line.contains("Mock launch recorded: The Bear"))
-    );
-}
-
-#[test]
 fn missing_saved_default_uses_choose_another_copy() {
     let mut state = ready_state();
     state.preferences.jellyfin_playback_app = "org.example.missing".into();
@@ -1949,7 +1544,6 @@ fn localized_jellyfin_dialog_copy_has_every_language() {
             "jellyfinUnavailable",
             "jellyfinChooseAnother",
             "jellyfinServerDetail",
-            "jellyfinMockCardNotice",
         ] {
             let value = language.t(key);
             assert!(
@@ -2054,6 +1648,11 @@ fn real_library_item(
 }
 
 fn start_real_library(state: &mut State) -> u64 {
+    state.content_row_items = Default::default();
+    state.content_row_totals = [None; 3];
+    state.content_row_loading = [false; 3];
+    state.content_row_errors = [None; 3];
+    state.home_row_starts = [0; 3];
     let effects = state.content_library_refresh(true);
     match effects.as_slice() {
         [
@@ -2114,7 +1713,7 @@ fn real_library_rows_drive_home_and_ignore_stale_or_disabled_events() {
     assert!(state.content_library_active);
     assert!(
         state.home_rows().is_empty(),
-        "mock rows must not appear when real library is active"
+        "fixture rows must not appear when real library is active"
     );
     let movie = real_library_item("real-movie", "Real Movie", ContentKind::Movie, None);
     let episode = real_library_item("real-ep", "Real Show", ContentKind::Episode, Some(0.42));
@@ -2149,7 +1748,7 @@ fn real_library_rows_drive_home_and_ignore_stale_or_disabled_events() {
         !labels
             .iter()
             .any(|line| line.contains("The Bear") || line.contains("The Matrix")),
-        "mock library content leaked into real Home rows: {labels:?}"
+        "fixture library content leaked into real Home rows: {labels:?}"
     );
 
     // Disabled rows clear and their late/paged responses are ignored.
@@ -2496,7 +2095,7 @@ fn content_chooser_launches_selected_app_and_preferred_launches_directly() {
     assert_eq!(
         choices.len(),
         2,
-        "real inventory only, never mock fixture apps"
+        "real inventory only, never desktop fixture apps"
     );
     assert_eq!(choices[0].app_id, "org.litefin.app");
     assert_eq!(choices[1].app_id, "org.jellyfin.webos");
@@ -3240,7 +2839,7 @@ fn episode_home_backdrop_preview_uses_series_id_for_home_and_details() {
 }
 
 #[test]
-fn home_backdrop_preview_failure_eviction_disconnect_and_mock_keep_wallpaper_and_clear_busy() {
+fn home_backdrop_preview_failure_eviction_and_disconnect_keep_wallpaper_and_clear_busy() {
     let mut state = ready_state();
     let generation = start_real_library(&mut state);
     let movie = real_library_item("fail-movie", "Fail Movie", ContentKind::Movie, None);
@@ -3323,16 +2922,6 @@ fn home_backdrop_preview_failure_eviction_disconnect_and_mock_keep_wallpaper_and
             .is_none()
     );
     assert!(!state.jellyfin_busy());
-
-    // Mock rows are not real artwork and never issue preview requests.
-    let mut mock = ready_state();
-    mock.open(0);
-    mock.focus = Target::HomeRowItem(0, "jellyfin-episode".into());
-    assert!(
-        mock.home_backdrop_preview_tick(Instant::now() + Duration::from_millis(300))
-            .is_none()
-    );
-    assert!(!mock.jellyfin_busy());
 }
 
 #[test]
@@ -5386,7 +4975,7 @@ fn pending_target_reentry_reverses_leave_fade_back_to_committed_backdrop() {
 
 #[test]
 fn ocenfin_is_installed_only_app_only_and_orders_after_item_handoff() {
-    let movie = providers::find_item(Scenario::Ready, "jellyfin-movie").unwrap();
+    let movie = fixture_items().into_iter().next().unwrap();
     assert!(playback::valid_jellyfin_playback_app("com.ocenfin.app"));
     let solo = resolver::resolve(&movie, &["com.ocenfin.app".to_string()], &BTreeMap::new());
     assert_eq!(solo.len(), 1);
@@ -5417,7 +5006,6 @@ fn ocenfin_is_installed_only_app_only_and_orders_after_item_handoff() {
         "com.ocenfin.app".to_string(),
         "org.jellyfin.webos".to_string(),
         "org.litefin.app".to_string(),
-        "com.seeky91.immichtv".to_string(),
         "netflix".to_string(),
     ];
     let choices = resolver::resolve(&movie, &installed, &BTreeMap::new());
@@ -5433,26 +5021,21 @@ fn ocenfin_is_installed_only_app_only_and_orders_after_item_handoff() {
     assert_eq!(choices[1].handoff, playback::Handoff::AppOnly);
     assert_eq!(choices[2].handoff, playback::Handoff::AppOnly);
 
-    for mock in [false, true] {
-        assert_eq!(
-            playback::compatible_jellyfin_apps(&installed, mock)
-                .iter()
-                .map(|app| app.app_id)
-                .collect::<Vec<_>>(),
-            vec!["org.litefin.app", "org.jellyfin.webos", "com.ocenfin.app"]
-        );
-        assert_eq!(
-            playback::compatible_jellyfin_apps(&["com.ocenfin.app".to_string()], mock)
-                .iter()
-                .map(|app| app.app_id)
-                .collect::<Vec<_>>(),
-            vec!["com.ocenfin.app"]
-        );
-        assert!(
-            playback::compatible_jellyfin_apps(&["netflix".to_string()], mock).is_empty(),
-            "mock review builds still resolve playback from real installed inventory"
-        );
-    }
+    assert_eq!(
+        playback::compatible_jellyfin_apps(&installed)
+            .iter()
+            .map(|app| app.app_id)
+            .collect::<Vec<_>>(),
+        vec!["org.litefin.app", "org.jellyfin.webos", "com.ocenfin.app"]
+    );
+    assert_eq!(
+        playback::compatible_jellyfin_apps(&["com.ocenfin.app".to_string()])
+            .iter()
+            .map(|app| app.app_id)
+            .collect::<Vec<_>>(),
+        vec!["com.ocenfin.app"]
+    );
+    assert!(playback::compatible_jellyfin_apps(&["netflix".to_string()]).is_empty());
 
     let mut preferences = crate::model::Preferences {
         jellyfin_playback_app: "com.ocenfin.app".into(),
@@ -5472,7 +5055,7 @@ fn ocenfin_works_as_single_app_only_chooser_direct_launch_and_multi_app_chooser_
     );
     assert_eq!(
         state
-            .jellyfin_playback_apps_with(false)
+            .jellyfin_playback_apps()
             .iter()
             .map(|app| app.app_id)
             .collect::<Vec<_>>(),
@@ -5489,7 +5072,7 @@ fn ocenfin_works_as_single_app_only_chooser_direct_launch_and_multi_app_chooser_
             .is_empty()
     );
     assert!(
-        crate::web_content_with(&state, false)
+        crate::web_content(&state)
             .playback_apps
             .iter()
             .any(|app| app.id == "com.ocenfin.app" && app.name == "OcenFin")
@@ -5602,7 +5185,7 @@ fn additional_webos_jellyfin_apps_resolve_as_installed_only_app_only() {
         ("com.sostk.nativejelly", "Native Jelly"),
         ("app.pelagica.pelagica", "Pelagica"),
     ];
-    let movie = providers::find_item(Scenario::Ready, "jellyfin-movie").unwrap();
+    let movie = fixture_items().into_iter().next().unwrap();
     for (app_id, app_name) in specs {
         assert!(playback::valid_jellyfin_playback_app(app_id));
         let solo = resolver::resolve(&movie, &[app_id.to_string()], &BTreeMap::new());
@@ -5625,15 +5208,13 @@ fn additional_webos_jellyfin_apps_resolve_as_installed_only_app_only() {
             absent.iter().all(|app| app.app_id != app_id),
             "{app_name} must only appear when installed"
         );
-        for mock in [false, true] {
-            assert_eq!(
-                playback::compatible_jellyfin_apps(&[app_id.to_string()], mock)
-                    .iter()
-                    .map(|app| app.app_id)
-                    .collect::<Vec<_>>(),
-                vec![app_id]
-            );
-        }
+        assert_eq!(
+            playback::compatible_jellyfin_apps(&[app_id.to_string()])
+                .iter()
+                .map(|app| app.app_id)
+                .collect::<Vec<_>>(),
+            vec![app_id]
+        );
         let mut preferences = crate::model::Preferences {
             jellyfin_playback_app: app_id.into(),
             ..Default::default()
@@ -5691,15 +5272,13 @@ fn additional_webos_jellyfin_apps_resolve_as_installed_only_app_only() {
             .iter()
             .all(|app| app.handoff == playback::Handoff::AppOnly)
     );
-    for mock in [false, true] {
-        assert_eq!(
-            playback::compatible_jellyfin_apps(&installed, mock)
-                .iter()
-                .map(|app| app.app_id)
-                .collect::<Vec<_>>(),
-            expected_ids
-        );
-    }
+    assert_eq!(
+        playback::compatible_jellyfin_apps(&installed)
+            .iter()
+            .map(|app| app.app_id)
+            .collect::<Vec<_>>(),
+        expected_ids
+    );
 }
 
 #[test]
@@ -5719,7 +5298,7 @@ fn additional_webos_jellyfin_apps_work_in_chooser_and_web_listing() {
     );
     assert_eq!(
         state
-            .jellyfin_playback_apps_with(false)
+            .jellyfin_playback_apps()
             .iter()
             .map(|app| app.app_id)
             .collect::<Vec<_>>(),
@@ -5740,7 +5319,7 @@ fn additional_webos_jellyfin_apps_work_in_chooser_and_web_listing() {
         state.preferences.jellyfin_playback_app,
         "com.sostk.nativejelly"
     );
-    let content = crate::web_content_with(&state, false);
+    let content = crate::web_content(&state);
     assert_eq!(content.playback_app, "com.sostk.nativejelly");
     for (app_id, app_name) in [
         ("nl.timsas.jellyfin.multiuser", "Jellyfin-Multiuser"),
@@ -6229,7 +5808,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
         BREEZYFIN_SERVER_GUID,
         "https://Jellyfin.Example.COM:8920/jellyfin/",
     );
-    let apps = valid_state.jellyfin_playback_apps_with(false);
+    let apps = valid_state.jellyfin_playback_apps();
     assert_eq!(
         apps.iter().map(|app| app.app_id).collect::<Vec<_>>(),
         vec![BREEZYFIN_APP, "org.litefin.app", "org.jellyfin.webos"],
@@ -6243,7 +5822,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
         BREEZYFIN_APP,
         "intentional default change: valid Breezyfin sorts before Litefin"
     );
-    let web = crate::web_content_with(&valid_state, false);
+    let web = crate::web_content(&valid_state);
     assert_eq!(
         web.playback_apps
             .iter()
@@ -6261,7 +5840,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
         let page = listing(
             &settings,
             &Catalog {
-                content: crate::web_content_with(&valid_state, false),
+                content: crate::web_content(&valid_state),
                 ..Catalog::default()
             },
             5,
@@ -6294,16 +5873,13 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
         saved.jellyfin_playback_app().unwrap().app_id,
         "org.litefin.app"
     );
-    assert_eq!(
-        crate::web_content_with(&saved, false).playback_app,
-        "org.litefin.app"
-    );
+    assert_eq!(crate::web_content(&saved).playback_app, "org.litefin.app");
     assert_eq!(
         saved.apply_web_jellyfin_playback(BREEZYFIN_APP),
         vec![Effect::Save]
     );
     assert_eq!(saved.jellyfin_playback_app().unwrap().app_id, BREEZYFIN_APP);
-    let web = crate::web_content_with(&saved, false);
+    let web = crate::web_content(&saved);
     assert_eq!(web.playback_app, BREEZYFIN_APP);
     assert_eq!(
         web.playback_apps[0].handoff,
@@ -6319,7 +5895,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
             server_id,
             "https://Jellyfin.Example.COM:8920/jellyfin/",
         );
-        let apps = fallback.jellyfin_playback_apps_with(false);
+        let apps = fallback.jellyfin_playback_apps();
         assert_eq!(
             apps.iter().map(|app| app.app_id).collect::<Vec<_>>(),
             vec!["org.litefin.app", BREEZYFIN_APP, "org.jellyfin.webos"],
@@ -6332,7 +5908,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
             "org.litefin.app",
             "saved preference is still honored separately"
         );
-        let web = crate::web_content_with(&fallback, false);
+        let web = crate::web_content(&fallback);
         assert_eq!(
             web.playback_apps
                 .iter()
@@ -6347,7 +5923,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
             let page = listing(
                 &settings,
                 &Catalog {
-                    content: crate::web_content_with(&fallback, false),
+                    content: crate::web_content(&fallback),
                     ..Catalog::default()
                 },
                 5,
@@ -6396,7 +5972,7 @@ fn breezyfin_listing_chooser_and_paired_web_reflect_effective_handoff() {
         .retain(|app| app.id == BREEZYFIN_APP || app.id == "netflix");
     assert_eq!(
         app_only
-            .jellyfin_playback_apps_with(false)
+            .jellyfin_playback_apps()
             .iter()
             .map(|app| (app.app_id, app.handoff))
             .collect::<Vec<_>>(),
@@ -6462,7 +6038,7 @@ fn jellyfin_server_id_persists_clears_and_redacts() {
         !dump.to_string().contains(guid),
         "state dumps must not expose the Jellyfin server ID"
     );
-    assert!(!format!("{:?}", crate::web_content_with(&state, false)).contains(guid));
+    assert!(!format!("{:?}", crate::web_content(&state)).contains(guid));
     assert!(crate::model::sensitive_preference_key("jellyfin_server_id"));
 
     // Paired-web sign-out clears server metadata with the account fields.
@@ -6547,7 +6123,6 @@ fn jellyfin_server_id_persists_clears_and_redacts() {
     for json in [
         serde_json::json!({"jellyfin_account_id": guid, "jellyfin_server_id": guid, "jellyfin_signed_out": true}),
         serde_json::json!({"jellyfin_account_id": guid, "jellyfin_server_id": guid, "jellyfin_session_expired": true}),
-        serde_json::json!({"jellyfin_account_id": "demo-account", "jellyfin_server_id": guid}),
         serde_json::json!({"jellyfin_server_id": guid}),
     ] {
         let mut preferences: crate::model::Preferences = serde_json::from_value(json).unwrap();

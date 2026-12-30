@@ -967,6 +967,7 @@ fn control_center_uses_separate_floating_actions_and_preserves_navigation() {
 #[test]
 fn down_from_favorites_opens_drawer_rows_and_back_restores_the_favorite() {
     let mut state = ready();
+    seed_drawer_row(&mut state);
     state.preferences.reduced_motion = true;
     state.preferences.show_weather = false;
     state.preferences.favorites = Some(
@@ -1393,6 +1394,7 @@ fn all_apps_remain_manageable_when_hidden_and_favoriting_restores_them() {
 #[test]
 fn empty_favorites_and_empty_inventory_still_offer_drawer_and_settings() {
     let mut state = ready();
+    seed_drawer_row(&mut state);
     state.preferences.favorites = Some(vec![]);
     state.open(0);
     assert_eq!(state.focus, Target::App(state.dock_apps()[0].id.clone()));

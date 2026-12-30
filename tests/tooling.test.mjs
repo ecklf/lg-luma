@@ -25,7 +25,7 @@ test('affected runner routes Jellyfin and detail changes to narrow smoke', () =>
   assert.match(result.stdout, /Rust clippy/);
   assert.match(result.stdout, /Rust workspace tests/);
   assert.match(result.stdout, /Suggested smoke: .*--only=jellyfin --timings/);
-  assert.doesNotMatch(result.stdout, /--only=(?:all|ui|discover)/);
+  assert.doesNotMatch(result.stdout, /--only=(?:all|ui)/);
 });
 
 test('affected runner covers shared discovery and asset routes', () => {
@@ -35,7 +35,7 @@ test('affected runner covers shared discovery and asset routes', () => {
 
   const resolver = runTool(['--dry-run', '--files=src/discovery/resolver.rs']);
   assert.equal(resolver.status, 0, resolver.stderr);
-  assert.match(resolver.stdout, /--only=discover,jellyfin --timings/);
+  assert.match(resolver.stdout, /--only=jellyfin --timings/);
 
   const rustMembers = runTool(['--dry-run', '--files=tools/vector-assets/src/lib.rs']);
   assert.equal(rustMembers.status, 0, rustMembers.stderr);

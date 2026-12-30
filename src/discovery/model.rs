@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provider {
     Jellyfin,
-    Immich,
     YouTube,
 }
 
@@ -12,23 +11,13 @@ impl Provider {
     pub fn id(self) -> &'static str {
         match self {
             Self::Jellyfin => "jellyfin",
-            Self::Immich => "immich",
             Self::YouTube => "youtube",
-        }
-    }
-
-    pub fn index(self) -> usize {
-        match self {
-            Self::Jellyfin => 0,
-            Self::Immich => 1,
-            Self::YouTube => 2,
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
             Self::Jellyfin => "Jellyfin",
-            Self::Immich => "Immich",
             Self::YouTube => "YouTube",
         }
     }
@@ -36,7 +25,6 @@ impl Provider {
     pub fn icon(self) -> &'static str {
         match self {
             Self::Jellyfin => "tv",
-            Self::Immich => "grid",
             Self::YouTube => "globe",
         }
     }
@@ -52,7 +40,6 @@ impl Provider {
         };
         match self {
             Self::Jellyfin => (rgb(0x6b5ce7, 1.), rgb(0x23264a, 1.)),
-            Self::Immich => (rgb(0x3b82f6, 1.), rgb(0x39246e, 1.)),
             Self::YouTube => (rgb(0xdc4a45, 1.), rgb(0x451a1a, 1.)),
         }
     }
@@ -86,7 +73,6 @@ impl ContentKind {
 pub enum ContentRef {
     Jellyfin(String),
     YouTube(String),
-    Immich(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -172,70 +158,13 @@ impl ContentItem {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Scenario {
-    #[default]
-    Ready,
-    Loading,
-    Empty,
-    MissingArtwork,
-    ProviderError,
-    NoCompatibleApp,
-}
-
-impl Scenario {
-    pub fn parse(value: &str) -> Option<Self> {
-        Some(match value {
-            "ready" | "discover" => Self::Ready,
-            "loading" => Self::Loading,
-            "empty" => Self::Empty,
-            "missing-artwork" => Self::MissingArtwork,
-            "error" | "provider-error" => Self::ProviderError,
-            "no-compatible" => Self::NoCompatibleApp,
-            _ => return None,
-        })
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LaunchRequest {
     pub app_id: String,
     pub params: serde_json::Value,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RecordedLaunch {
-    pub sequence: u64,
-    pub item_id: String,
-    pub item_title: String,
-    pub app_id: String,
-    pub app_name: String,
-    pub request: LaunchRequest,
-}
-
 /// Stable preference key: provider-scoped so equal content IDs cannot collide.
 pub fn preference_key(item: &ContentItem) -> String {
     format!("{}:{}", item.provider.id(), item.id)
-}
-
-pub fn valid_preference_key(key: &str) -> bool {
-    let Some((provider, item_id)) = key.split_once(':') else {
-        return false;
-    };
-    matches!(provider, "jellyfin" | "immich" | "youtube")
-        && !item_id.is_empty()
-        && item_id.len() <= 200
-        && !item_id.chars().any(char::is_control)
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct DiscoveryState {
-    pub scenario: Scenario,
-    /// Item whose details + compatible-app chooser is open.
-    pub selected_item: Option<String>,
-    /// First visible card index per provider row. Updated only by remote
-    /// navigation so pointer focus never shifts content under the cursor.
-    #[serde(default)]
-    pub row_starts: [usize; 3],
-    pub launcher: crate::discovery::launcher::MockLauncher,
 }

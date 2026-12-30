@@ -1,4 +1,4 @@
-// Release/no-default-features runtime check: mock Jellyfin status, rows and discovery are gated off.
+// Release/no-default-features runtime check: unconfigured Jellyfin status and retired discovery UI.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -45,8 +45,6 @@ const scenario = async (name, preferences, script, frames = 90) => {
       script,
       '--frames',
       String(frames),
-      '--capture-scale',
-      '1',
       '--dump-state',
       dump,
     ],
@@ -146,10 +144,10 @@ try {
     environment,
     true,
   );
-  assert.notEqual(discover.status, 0, 'release discover script must be rejected');
-  assert.match(discover.stderr, /Discovery review mock is disabled in this build/);
+  assert.notEqual(discover.status, 0, 'removed discover script must be rejected');
+  assert.match(discover.stderr, /Unknown scripted action: discover/);
   console.log(
-    'Release gating checks passed: real unconfigured Connect UI, no mock rows/playback, redacted account ID, discover rejected.',
+    'Release gating checks passed: unconfigured Connect UI, no rows/playback, redacted account ID, removed discover rejected.',
   );
 } finally {
   await fs.rm(temporary, { recursive: true, force: true });

@@ -15,6 +15,7 @@ pub struct CompatibleApp {
     pub preferred: bool,
 }
 
+#[cfg(test)]
 pub fn resolve(
     item: &ContentItem,
     installed_app_ids: &[String],

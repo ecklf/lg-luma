@@ -909,7 +909,7 @@ async function main() {
   await fs.mkdir(out, { recursive: true });
   if (!skipBuild) {
     const buildStarted = performance.now();
-    runSync('cargo', ['build', '--locked', '--package', 'luma', '--features', 'review-discovery']);
+    runSync('cargo', ['build', '--locked', '--package', 'luma', '--features', 'test-inventory']);
     console.log(`Visual: build complete in ${pausedSeconds(buildStarted)} s`);
   } else {
     try {

@@ -77,6 +77,27 @@ fn ready() -> State {
     state
 }
 
+fn seed_drawer_row(state: &mut State) {
+    state.content_row_items[0] = vec![crate::discovery::model::ContentItem {
+        id: "jellyfin-episode".into(),
+        provider: crate::discovery::model::Provider::Jellyfin,
+        kind: crate::discovery::model::ContentKind::Episode,
+        title: "The Bear".into(),
+        subtitle: "S2 E7 · 26m".into(),
+        metadata: "Comedy".into(),
+        description: String::new(),
+        progress: Some(0.5),
+        missing_artwork: false,
+        has_thumb: false,
+        has_backdrop: false,
+        has_primary: false,
+        backdrop_id: None,
+        thumb_id: None,
+        card_backdrop_id: None,
+        reference: crate::discovery::model::ContentRef::Jellyfin("episode-1".into()),
+    }];
+}
+
 #[test]
 fn magic_remote_hold_threshold_does_not_change_remote_ok_threshold() {
     use std::time::{Duration, Instant};
@@ -4900,33 +4921,28 @@ fn web_jellyfin_actions_update_preferences_and_sign_out_is_idempotent() {
 }
 
 #[test]
-fn web_content_rejects_mock_connected_fallbacks_and_reports_worker_status() {
+fn web_content_reports_persisted_worker_status() {
     use crate::web_settings::ContentStatus;
     let mut state = State::new(Preferences::default());
     state.set_inventory(crate::model::demo_inventory(), None);
-    for mock in [false, true] {
-        let content = crate::web_content_with(&state, mock);
-        assert_eq!(content.status, ContentStatus::NotConnected);
-        assert!(content.server_name.is_empty());
-        assert!(content.account_name.is_empty());
-        assert!(content.playback_apps.is_empty());
-        assert!(!content.playback_missing);
-    }
+    let content = crate::web_content(&state);
+    assert_eq!(content.status, ContentStatus::NotConnected);
+    assert!(content.server_name.is_empty());
+    assert!(content.account_name.is_empty());
+    assert!(content.playback_apps.is_empty());
+    assert!(!content.playback_missing);
     state.preferences.jellyfin_server_name = "Room".into();
     state.preferences.jellyfin_server_url = "http://jellyfin.local".into();
     state.preferences.jellyfin_account_name = "Alex".into();
     state.preferences.jellyfin_account_id = "acct".into();
     state.preferences.jellyfin_playback_app = "org.jellyfin.webos".into();
     state.preferences.jellyfin_home_rows.next_up = false;
-    assert_eq!(
-        crate::web_content_with(&state, false).status,
-        ContentStatus::Connected
-    );
-    assert_eq!(crate::web_content_with(&state, false).server_name, "Room");
-    assert_eq!(crate::web_content_with(&state, false).account_name, "Alex");
-    assert!(!crate::web_content_with(&state, false).home_rows.next_up);
+    assert_eq!(crate::web_content(&state).status, ContentStatus::Connected);
+    assert_eq!(crate::web_content(&state).server_name, "Room");
+    assert_eq!(crate::web_content(&state).account_name, "Alex");
+    assert!(!crate::web_content(&state).home_rows.next_up);
     assert!(
-        crate::web_content_with(&state, false)
+        crate::web_content(&state)
             .playback_apps
             .iter()
             .any(|app| app.id == "org.jellyfin.webos")
@@ -5979,39 +5995,29 @@ fn jellyfin_signout_failure_shows_retry_and_keeps_connected_session() {
 }
 
 #[test]
-fn jellyfin_restore_and_legacy_preferences_sanitize_without_demo_fallback() {
+fn jellyfin_restore_and_signed_out_preferences_sanitize_without_fallback() {
     use crate::jellyfin::{Command, Event, RestoredSession};
     use crate::state::JellyfinAuthStage;
-    // Legacy demo values and signed-out account metadata migrate away on load.
-    for json in [
-        serde_json::json!({
-            "jellyfin_account_id": "demo-account",
-            "jellyfin_account_name": "Demo account",
-            "jellyfin_server_url": "http://jellyfin.local",
-            "jellyfin_server_name": "Demo Jellyfin",
-            "jellyfin_signed_out": false
-        }),
-        serde_json::json!({
-            "jellyfin_account_id": "old-account",
-            "jellyfin_account_name": "Old account",
-            "jellyfin_server_url": "http://jellyfin.local",
-            "jellyfin_server_name": "Old server",
-            "jellyfin_signed_out": true
-        }),
-    ] {
-        let mut preferences: Preferences = serde_json::from_value(json).unwrap();
-        preferences.sanitize();
-        assert!(preferences.jellyfin_account_id.is_empty());
-        assert!(preferences.jellyfin_account_name.is_empty());
-        let mut state = State::new(preferences);
-        state.set_inventory(demo_inventory(), None);
-        assert_eq!(
-            state.jellyfin_status(),
-            crate::state::JellyfinStatus::NotConnected
-        );
-        assert!(state.jellyfin_account_name().is_empty());
-        assert!(state.home_rows().is_empty());
-    }
+    // Signed-out account metadata is discarded on load.
+    let mut preferences: Preferences = serde_json::from_value(serde_json::json!({
+        "jellyfin_account_id": "old-account",
+        "jellyfin_account_name": "Old account",
+        "jellyfin_server_url": "http://jellyfin.local",
+        "jellyfin_server_name": "Old server",
+        "jellyfin_signed_out": true
+    }))
+    .unwrap();
+    preferences.sanitize();
+    assert!(preferences.jellyfin_account_id.is_empty());
+    assert!(preferences.jellyfin_account_name.is_empty());
+    let mut state = State::new(preferences);
+    state.set_inventory(demo_inventory(), None);
+    assert_eq!(
+        state.jellyfin_status(),
+        crate::state::JellyfinStatus::NotConnected
+    );
+    assert!(state.jellyfin_account_name().is_empty());
+    assert!(state.home_rows().is_empty());
     let preferences: Preferences = serde_json::from_value(serde_json::json!({
         "jellyfin_session_expired": true
     }))

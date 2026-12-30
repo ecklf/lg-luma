@@ -741,7 +741,7 @@ fn capability_chip_width(assets: &Assets, language: Language, handoff: Handoff) 
     11. + CAPABILITY_CHIP_ICON + 7. + text_width + 11.
 }
 
-/// Capability chip shared by the TV chooser, legacy Discover list and Settings row.
+/// Capability chip shared by the TV chooser and Settings row.
 /// `light_row` selects the focused-light variants of the semantic/neutral tokens.
 fn draw_capability_chip(
     out: &mut Scene,
@@ -1006,13 +1006,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
             }
         }
     }
-    if matches!(state.overlay, Some(Overlay::Discover)) {
-        discovery_view::render(&mut out, state, assets);
-        if let Some((notice, _)) = &state.notice {
-            discovery_view::notice(&mut out, state, assets, notice);
-        }
-        return out;
-    }
     if matches!(state.overlay, Some(Overlay::ContentDetails)) {
         content_view::render(&mut out, state, assets);
         if let Some((notice, _)) = &state.notice {
@@ -1169,7 +1162,6 @@ fn scene_ltr(state: &State, assets: &Assets, now: OffsetDateTime, behind_switche
             Overlay::WhatsNew { .. }
             | Overlay::SystemKeyboard
             | Overlay::HardwareKeyboard
-            | Overlay::Discover
             | Overlay::ContentDetails
             | Overlay::Inputs
             | Overlay::Settings => {}
@@ -3880,7 +3872,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                 Row {
                     app: None,
                     target: Target::ContentJellyfin,
-                    rect: Rect::new(640., 164.8 - s, 1120., 90.7),
+                    rect: Rect::new(SETTINGS_X, 164.8 - s, SETTINGS_WIDTH, 90.7),
                     title: language.t("jellyfin"),
                     icon: Some("tv"),
                     value: Some(language.t(status_key)),
@@ -4756,18 +4748,18 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
     let s = state.scroll;
     let status = state.jellyfin_status();
     let connected = status == crate::state::JellyfinStatus::Connected;
-    let info = Rect::new(640., 164.8 - s, 1120., 124.);
+    let info = Rect::new(SETTINGS_X, 164.8 - s, SETTINGS_WIDTH, 124.);
     out.glass(info, 24.);
     out.border(info, 24., 1., c(0xffffff, 0.10));
     out.icon(
         assets,
         "tv",
-        Rect::new(664., info.y + 24., 40., 40.),
+        Rect::new(SETTINGS_X + 24., info.y + 24., 40., 40.),
         c(0xffffff, 0.92),
     );
     out.text(
         language.t("jellyfin"),
-        Rect::new(724., info.y + 16., 560., 38.),
+        Rect::new(SETTINGS_X + 84., info.y + 16., 560., 38.),
         text(28., 600, -0.02),
         WHITE,
         false,
@@ -4800,7 +4792,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             assets.fit_line(&server, text(17.5, 500, 0.), info.w - 240., 12.);
         out.text(
             server,
-            Rect::new(724., info.y + 58., info.w - 240., 24.),
+            Rect::new(SETTINGS_X + 84., info.y + 58., info.w - 240., 24.),
             server_style,
             c(0xffffff, 0.88),
             false,
@@ -4813,7 +4805,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             assets.fit_line(&account, text(16.5, 450, 0.), info.w - 240., 12.);
         out.text(
             account,
-            Rect::new(724., info.y + 86., info.w - 240., 22.),
+            Rect::new(SETTINGS_X + 84., info.y + 86., info.w - 240., 22.),
             account_style,
             c(0xffffff, 0.70),
             false,
@@ -4828,7 +4820,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
         let (hint, hint_style) = assets.fit_line(hint, text(16.5, 450, 0.), info.w - 240., 12.);
         out.text(
             hint,
-            Rect::new(724., info.y + 62., info.w - 240., 44.),
+            Rect::new(SETTINGS_X + 84., info.y + 62., info.w - 240., 44.),
             hint_style,
             c(0xffffff, 0.72),
             false,
@@ -4871,7 +4863,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             Row {
                 app: None,
                 target: Target::JellyfinPlayback,
-                rect: Rect::new(640., 302.8 - s, 1120., 90.7),
+                rect: Rect::new(SETTINGS_X, 302.8 - s, SETTINGS_WIDTH, 90.7),
                 title: language.t("jellyfinPlaybackApp"),
                 icon: Some("tv"),
                 value: Some(&app_label),
@@ -4882,7 +4874,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
         );
         out.text(
             language.t("jellyfinHomeRows"),
-            Rect::new(640., 412.8 - s, 1120., 32.),
+            Rect::new(SETTINGS_X, 412.8 - s, SETTINGS_WIDTH, 32.),
             text(23., 600, -0.02),
             c(0xffffff, 0.88),
             false,
@@ -4909,7 +4901,12 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinHomeRow(kind),
-                    rect: Rect::new(640., 452.8 + index as f32 * 84. - s, 1120., 72.),
+                    rect: Rect::new(
+                        SETTINGS_X,
+                        452.8 + index as f32 * 84. - s,
+                        SETTINGS_WIDTH,
+                        72.,
+                    ),
                     title: language.t(kind.label_key()),
                     icon: Some(icon),
                     value: Some(language.t(if enabled { "stateOn" } else { "stateOff" })),
@@ -4919,7 +4916,11 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 },
             );
         }
-        out.shape(Rect::new(664., 710.8 - s, 1072., 1.), 0., c(0xffffff, 0.14));
+        out.shape(
+            Rect::new(SETTINGS_X + 24., 710.8 - s, SETTINGS_WIDTH - 48., 1.),
+            0.,
+            c(0xffffff, 0.14),
+        );
         row(
             out,
             state,
@@ -4927,7 +4928,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             Row {
                 app: None,
                 target: Target::JellyfinSignOut,
-                rect: Rect::new(640., 728.8 - s, 1120., 72.),
+                rect: Rect::new(SETTINGS_X, 728.8 - s, SETTINGS_WIDTH, 72.),
                 title: language.t("jellyfinSignOut"),
                 icon: Some("left"),
                 value: None,
@@ -4943,7 +4944,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             Row {
                 app: None,
                 target: Target::JellyfinChangeServer,
-                rect: Rect::new(640., 812.8 - s, 1120., 72.),
+                rect: Rect::new(SETTINGS_X, 812.8 - s, SETTINGS_WIDTH, 72.),
                 title: language.t("jellyfinChangeServer"),
                 icon: Some("settings"),
                 value: None,
@@ -4964,12 +4965,12 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             out.icon(
                 assets,
                 "alert",
-                Rect::new(640., *y + 2., 20., 20.),
+                Rect::new(SETTINGS_X, *y + 2., 20., 20.),
                 c(0xffc9b8, 0.95),
             );
             out.text(
                 value,
-                Rect::new(672., *y, 1088., lines * 23.8),
+                Rect::new(SETTINGS_X + 32., *y, SETTINGS_WIDTH - 32., lines * 23.8),
                 style,
                 c(0xffc9b8, 0.95),
                 false,
@@ -4996,7 +4997,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinServer,
-                    rect: Rect::new(640., y - s, 1120., 90.7),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 90.7),
                     title: language.t("jellyfinServerAddress"),
                     icon: Some("link"),
                     value: None,
@@ -5019,7 +5020,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinConnect,
-                    rect: Rect::new(640., y - s, 1120., 72.),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 72.),
                     title: connect_label,
                     icon: Some("link"),
                     value: (state.jellyfin_stage == JellyfinAuthStage::Validating)
@@ -5037,7 +5038,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinUsePassword,
-                    rect: Rect::new(640., y - s, 1120., 72.),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 72.),
                     title: language.t("jellyfinUsePasswordInstead"),
                     icon: Some("type"),
                     value: None,
@@ -5052,7 +5053,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             if state.jellyfin_discovering {
                 out.text(
                     language.t("jellyfinSearchingNetwork"),
-                    Rect::new(640., y - s, 1120., 26.),
+                    Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 26.),
                     label_style,
                     c(0xffffff, 0.68),
                     false,
@@ -5061,7 +5062,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 if state.jellyfin_discovery_failed {
                     out.text(
                         language.t("jellyfinDiscoveryFailed"),
-                        Rect::new(640., y - s, 1120., 26.),
+                        Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 26.),
                         label_style,
                         c(0xffc9b8, 0.95),
                         false,
@@ -5070,7 +5071,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 } else if state.jellyfin_discovered.is_empty() {
                     out.text(
                         language.t("jellyfinNoServersFound"),
-                        Rect::new(640., y - s, 1120., 26.),
+                        Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 26.),
                         label_style,
                         c(0xffffff, 0.58),
                         false,
@@ -5079,7 +5080,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 } else {
                     out.text(
                         language.t("jellyfinFoundServers"),
-                        Rect::new(640., y - s, 1120., 26.),
+                        Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 26.),
                         label_style,
                         c(0xffffff, 0.68),
                         false,
@@ -5093,7 +5094,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                             Row {
                                 app: None,
                                 target: Target::JellyfinDiscovered(index),
-                                rect: Rect::new(640., y - s, 1120., 78.),
+                                rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 78.),
                                 title: &server.server_name,
                                 icon: Some("tv"),
                                 value: None,
@@ -5112,7 +5113,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                     Row {
                         app: None,
                         target: Target::JellyfinRefreshServers,
-                        rect: Rect::new(640., y - s, 1120., 68.),
+                        rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 68.),
                         title: language.t("jellyfinRefreshServers"),
                         icon: Some("refresh"),
                         value: None,
@@ -5129,7 +5130,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
             let expired = state.jellyfin_stage == JellyfinAuthStage::QuickConnectExpired;
             let has_code = !state.jellyfin_quick_code.is_empty();
             let card_height = if has_code { 250. } else { 170. };
-            let card = Rect::new(640., y - s, 1120., card_height);
+            let card = Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, card_height);
             out.glass(card, 24.);
             out.border(card, 24., 1., c(0xffffff, 0.07));
             if has_code {
@@ -5224,7 +5225,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                     Row {
                         app: None,
                         target: Target::JellyfinNewCode,
-                        rect: Rect::new(640., y - s, 1120., 72.),
+                        rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 72.),
                         title: language.t(if expired {
                             "jellyfinNewCode"
                         } else {
@@ -5246,7 +5247,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinUsePassword,
-                    rect: Rect::new(640., y - s, 1120., 72.),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 72.),
                     title: language.t("jellyfinUsePasswordInstead"),
                     icon: Some("type"),
                     value: None,
@@ -5274,7 +5275,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinUsername,
-                    rect: Rect::new(640., y - s, 1120., 90.7),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 90.7),
                     title: language.t("jellyfinUsername"),
                     icon: Some("type"),
                     value: None,
@@ -5301,7 +5302,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinPassword,
-                    rect: Rect::new(640., y - s, 1120., 90.7),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 90.7),
                     title: language.t("jellyfinPassword"),
                     icon: Some("type"),
                     value: pending.then_some(signing_in),
@@ -5318,7 +5319,7 @@ fn jellyfin_settings(out: &mut Scene, state: &State, assets: &Assets) {
                 Row {
                     app: None,
                     target: Target::JellyfinSignIn,
-                    rect: Rect::new(640., y - s, 1120., 72.),
+                    rect: Rect::new(SETTINGS_X, y - s, SETTINGS_WIDTH, 72.),
                     title: language.t("jellyfinSignIn"),
                     icon: Some("link"),
                     value: None,
@@ -6797,7 +6798,7 @@ mod tests {
             backdrop_id: None,
             thumb_id: None,
             card_backdrop_id: None,
-            reference: crate::discovery::model::ContentRef::Jellyfin("mock".into()),
+            reference: crate::discovery::model::ContentRef::Jellyfin("episode-1".into()),
         };
         let mut state = state;
         for (kind, expect_progress) in [
@@ -7032,7 +7033,7 @@ mod tests {
     }
 
     #[test]
-    fn home_jellyfin_mock_cards_have_distinct_deterministic_procedural_artwork() {
+    fn home_placeholder_cards_have_distinct_deterministic_artwork() {
         let assets = assets();
         let state = State::new(Preferences::default());
         let item = |id: &str, title: &str, kind: crate::discovery::model::ContentKind| {
@@ -7094,7 +7095,7 @@ mod tests {
         assert_eq!(
             gradient(&movie_scene),
             gradient(&render(&movie)),
-            "procedural mock artwork must be deterministic"
+            "placeholder artwork must be deterministic"
         );
         let labels = |scene: &Scene| -> Vec<String> {
             scene
@@ -7572,7 +7573,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_content_row_uses_status_hints_without_mock_gate() {
+    fn settings_content_row_uses_persisted_status_hints() {
         let assets = assets();
         let mut state = State::new(Preferences::default());
         state.open(2);
@@ -8395,7 +8396,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_playback_and_legacy_discover_rows_show_capability_chips() {
+    fn settings_playback_rows_show_capability_chips() {
         let assets = assets();
         let mut state = content_chooser_state(Language::En);
         state.overlay = None;
@@ -8441,36 +8442,6 @@ mod tests {
             draw,
             Draw::TintedImage(path, ..) if path.ends_with("ui-icons/play.lvec")
         )));
-
-        let mut legacy = State::new(Preferences::default());
-        legacy.set_inventory(demo_inventory(), None);
-        legacy.open_discovery();
-        legacy.activate();
-        let rendered = scene(&legacy, &assets, OffsetDateTime::UNIX_EPOCH);
-        let labels: Vec<_> = rendered
-            .draw
-            .iter()
-            .filter_map(|draw| match draw {
-                Draw::Text(label, ..) => Some(label.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert!(labels.contains(&"Direct play"));
-        assert!(labels.contains(&"App only"));
-        assert!(rendered.draw.iter().any(|draw| matches!(
-            draw,
-            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/play.lvec")
-        )));
-        assert!(rendered.draw.iter().any(|draw| matches!(
-            draw,
-            Draw::TintedImage(path, ..) if path.ends_with("ui-icons/app-window.lvec")
-        )));
-        assert!(
-            !rendered
-                .controls
-                .iter()
-                .any(|control| matches!(control.target, Target::ContentApp(_)))
-        );
     }
 
     #[test]

@@ -169,9 +169,6 @@ impl Options {
                 println!(
                     "  --test-update-version VERSION  Preview an available update without HTTP; also LUMA_TEST_UPDATE_VERSION\n  --test-whats-new  Check the upgrade guide with isolated --preferences on desktop"
                 );
-                println!(
-                    "\n  Hold Back / Escape for 600 ms from any page to open Recent apps.\n  --script recents,await-recents  Open the desktop recent-app preview."
-                );
                 std::process::exit(0);
             }
             if arg == "--test-whats-new" {
@@ -559,24 +556,6 @@ fn script(
             state.open(2);
             vec![]
         }
-        "discover" => {
-            if !crate::discovery::home::discovery_allowed(crate::discovery::home::mock_enabled()) {
-                return Err("Discovery review mock is disabled in this build".into());
-            }
-            state.set_discovery_scenario(crate::discovery::Scenario::Ready);
-            state.open_discovery();
-            vec![]
-        }
-        action if action.starts_with("discover:") => {
-            if !crate::discovery::home::discovery_allowed(crate::discovery::home::mock_enabled()) {
-                return Err("Discovery review mock is disabled in this build".into());
-            }
-            let scenario = crate::discovery::Scenario::parse(&action[9..])
-                .ok_or_else(|| format!("Unknown discovery scenario: {action}"))?;
-            state.set_discovery_scenario(scenario);
-            state.open_discovery();
-            vec![]
-        }
         "up" => state.direction(Direction::Up, controls),
         "down" => state.direction(Direction::Down, controls),
         "left" => state.direction(Direction::Left, controls),
@@ -738,11 +717,7 @@ fn web_inputs(state: &State) -> Vec<web_settings::WebInput> {
 
 /// Jellyfin Content status for the paired page; preferences hold no tokens, account IDs or cache.
 fn web_content(state: &State) -> web_settings::Content {
-    web_content_with(state, crate::discovery::home::mock_enabled())
-}
-
-fn web_content_with(state: &State, mock: bool) -> web_settings::Content {
-    let status = match state.jellyfin_status_with(mock) {
+    let status = match state.jellyfin_status() {
         state::JellyfinStatus::Connected => web_settings::ContentStatus::Connected,
         state::JellyfinStatus::NotConnected => web_settings::ContentStatus::NotConnected,
         state::JellyfinStatus::SessionExpired => web_settings::ContentStatus::SessionExpired,
@@ -750,11 +725,11 @@ fn web_content_with(state: &State, mock: bool) -> web_settings::Content {
     web_settings::Content {
         status,
         server_name: state.jellyfin_server_name(),
-        account_name: state.jellyfin_account_name_with(mock),
+        account_name: state.jellyfin_account_name(),
         playback_app: state.preferences.jellyfin_playback_app.clone(),
-        playback_missing: state.jellyfin_playback_missing_with(mock),
+        playback_missing: state.jellyfin_playback_missing(),
         playback_apps: state
-            .jellyfin_playback_apps_with(mock)
+            .jellyfin_playback_apps()
             .into_iter()
             .map(|app| web_settings::ContentApp {
                 id: app.app_id.to_owned(),
@@ -1783,7 +1758,6 @@ fn run() -> Result<(), String> {
         &mut renderer,
         options.time.unwrap_or_else(OffsetDateTime::now_utc),
     );
-    let mut sleep_at: Option<(Instant, web_access::Grant)> = None;
     let mut web_signouts: Vec<(u64, std::sync::mpsc::Sender<web_access::ContentReply>)> =
         Vec::new();
     // Scripted captures and demo runs never read or write a real connection.
@@ -1975,14 +1949,6 @@ fn run() -> Result<(), String> {
             },
         );
         let mut web_switcher = None;
-        if let Some((at, owner)) = &sleep_at {
-            if !state.preferences.tv_remote || !owner.valid() {
-                sleep_at = None;
-            } else if Instant::now() >= *at {
-                tv_remote_service.send(tv_remote::Command::PowerOff, Some(owner.clone()));
-                sleep_at = None;
-            }
-        }
         while let Some((event, grant)) = web_access_service.next_event() {
             let luma_active = focused && visible;
             let whole = state.whole_tv_ready();
@@ -2150,37 +2116,8 @@ fn run() -> Result<(), String> {
                     }
                 }
                 web_access::Event::Tv(change, reply) => {
-                    let (reading, answer) = std::sync::mpsc::channel();
-                    if whole {
-                        if let Some(level) = change.volume {
-                            send_tv(tv_remote::Command::Volume(level));
-                        }
-                        if let Some(on) = change.screen {
-                            send_tv(tv_remote::Command::Screen(on));
-                        }
-                        match change.sleep {
-                            Some(0) => sleep_at = None,
-                            Some(minutes) => {
-                                sleep_at = grant.clone().map(|owner| {
-                                    (
-                                        Instant::now()
-                                            + std::time::Duration::from_secs(
-                                                u64::from(minutes) * 60,
-                                            ),
-                                        owner,
-                                    )
-                                });
-                            }
-                            None => {}
-                        }
-                        send_tv(tv_remote::Command::Read(reading));
-                    }
-                    let _ = reply.send(web_access::TvAnswer {
-                        sleep_left: sleep_at
-                            .as_ref()
-                            .map(|(at, _)| at.saturating_duration_since(Instant::now())),
-                        reading: answer,
-                    });
+                    let owner = grant.clone().filter(|_| whole);
+                    let _ = reply.send(tv_remote_service.change(change, owner));
                 }
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
@@ -3636,7 +3573,6 @@ fn run() -> Result<(), String> {
             "update_status": state.update_status, "available_update": state.available_update,
             "error": state.error, "scroll": state.scroll, "home_scroll": state.home_scroll, "apps_grid_top": state.apps_grid_top(), "home_row_starts": state.home_row_starts, "jellyfin_status": state.jellyfin_status(), "jellyfin_rows": state.home_rows().iter().map(|row| row.kind.title()).collect::<Vec<_>>(), "content_library_active": state.content_library_active, "content_rows": (0..3).map(|index| state.home_rows().get(index).map(|row| row.items.len()).unwrap_or(0)).collect::<Vec<_>>(), "content_row_counts": (0..3).map(|index| state.content_row_items_len(index)).collect::<Vec<_>>(), "content_row_loading": (0..3).map(|index| state.content_row_loading(index)).collect::<Vec<_>>(), "content_row_errors": (0..3).map(|index| state.content_row_error(index)).collect::<Vec<_>>(), "content_row_totals": (0..3).map(|index| state.content_row_total(index)).collect::<Vec<_>>(), "content_detail": state.content_detail.as_ref().map(|detail| serde_json::json!({"row": detail.row, "item_id": detail.item_id})), "subpage": state.subpage, "modal": state.overlay.is_some(), "weather": state.weather,
             "inventory": state.inventory.apps,
-            "discovery": state.discovery, "discovery_launch": state.discovery.launcher.last(),
             "ui_text": ui_text });
         std::fs::write(
             path,

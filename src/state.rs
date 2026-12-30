@@ -240,11 +240,6 @@ pub enum Target {
     WebAccessPair,
     WebAccessDevice(String),
     WebAccessRevokeAll,
-    DiscoverItem(String),
-    DiscoverApp(String),
-    DiscoverBack,
-    DiscoverClose,
-    DiscoverRetry,
     HomeRowItem(usize, String),
     HomeRowRetry(usize),
     ContentJellyfin,
@@ -353,7 +348,6 @@ pub enum Overlay {
         restore: Target,
         offset: usize,
     },
-    Discover,
     ContentDetails,
     JellyfinSignOut,
     JellyfinChangeServer,
@@ -628,7 +622,6 @@ pub struct State {
     pub buttons: crate::button_mapper::Session,
     pub web_buttons: crate::button_mapper::Session,
     pub tv_input: TvInput,
-    pub discovery: crate::discovery::DiscoveryState,
     pub jellyfin_stage: JellyfinAuthStage,
     jellyfin_pending: Option<JellyfinPending>,
     pub(crate) jellyfin_server_input: String,
@@ -800,7 +793,6 @@ impl State {
             buttons: Default::default(),
             web_buttons: Default::default(),
             tv_input: TvInput::Unknown,
-            discovery: crate::discovery::DiscoveryState::default(),
             jellyfin_stage: JellyfinAuthStage::Closed,
             jellyfin_pending: None,
             jellyfin_server_input: String::new(),
@@ -1155,7 +1147,6 @@ impl State {
             self.extra_home_row_starts.clear();
         }
         self.overlay = None;
-        self.discovery.selected_item = None;
         self.content_detail = None;
         self.moving = None;
         self.subpage = None;
@@ -1169,272 +1160,6 @@ impl State {
         self.drawer_updated = Instant::now();
         if self.preferences.reduced_motion {
             self.drawer_visibility = if self.page == Page::Apps { 1. } else { 0. };
-        }
-        self.dirty = true;
-    }
-
-    pub fn set_discovery_scenario(&mut self, scenario: crate::discovery::Scenario) {
-        if !crate::discovery::home::mock_enabled() {
-            return;
-        }
-        self.discovery.scenario = scenario;
-        self.discovery.selected_item = None;
-        self.discovery.row_starts = [0; 3];
-        self.dirty = true;
-    }
-
-    pub fn open_discovery(&mut self) {
-        self.open_discovery_with(crate::discovery::home::mock_enabled());
-    }
-
-    pub fn open_discovery_with(&mut self, mock: bool) {
-        if !crate::discovery::home::discovery_allowed(mock) {
-            return;
-        }
-        self.pointer = false;
-        self.discovery.selected_item = None;
-        self.discovery.row_starts = [0; 3];
-        self.overlay = Some(Overlay::Discover);
-        self.focus = self.discovery_initial_focus();
-        self.pressed = None;
-        self.dirty = true;
-    }
-
-    fn discovery_initial_focus(&self) -> Target {
-        use crate::discovery::{Scenario, providers};
-        match self.discovery.scenario {
-            Scenario::Loading => Target::DiscoverBack,
-            Scenario::Empty => Target::DiscoverRetry,
-            _ => providers::all_items(self.discovery.scenario)
-                .into_iter()
-                .next()
-                .map_or(Target::DiscoverBack, |item| Target::DiscoverItem(item.id)),
-        }
-    }
-
-    fn discovery_installed(&self) -> Vec<String> {
-        crate::discovery::installed_app_ids(self.discovery.scenario)
-    }
-
-    pub(crate) fn discovery_choices(
-        &self,
-        item: &crate::discovery::model::ContentItem,
-    ) -> Vec<crate::discovery::resolver::CompatibleApp> {
-        let mut preferred = self.preferences.discovery_preferred_apps.clone();
-        if item.provider == crate::discovery::model::Provider::Jellyfin
-            && !self.preferences.jellyfin_playback_app.is_empty()
-        {
-            preferred.insert(
-                crate::discovery::model::preference_key(item),
-                self.preferences.jellyfin_playback_app.clone(),
-            );
-        }
-        crate::discovery::resolver::resolve(item, &self.discovery_installed(), &preferred)
-    }
-
-    fn discovery_rows(&self) -> Vec<Vec<String>> {
-        crate::discovery::providers::catalog(self.discovery.scenario)
-            .into_iter()
-            .filter_map(|row| match row.state {
-                crate::discovery::providers::RowState::Ready(items) => {
-                    Some(items.into_iter().map(|item| item.id).collect::<Vec<_>>())
-                }
-                _ => None,
-            })
-            .filter(|row| !row.is_empty())
-            .collect()
-    }
-
-    fn discovery_focus(&mut self, target: Target, controls: &[Control]) {
-        if let Target::DiscoverItem(id) = &target
-            && let Some(item) = crate::discovery::providers::find_item(self.discovery.scenario, id)
-        {
-            let column = crate::discovery::providers::catalog(self.discovery.scenario)
-                .into_iter()
-                .find_map(|row| {
-                    if row.provider != item.provider {
-                        return None;
-                    }
-                    match row.state {
-                        crate::discovery::providers::RowState::Ready(items) => {
-                            items.iter().position(|candidate| candidate.id == item.id)
-                        }
-                        _ => None,
-                    }
-                });
-            if let Some(column) = column {
-                let start = &mut self.discovery.row_starts[item.provider.index()];
-                if column < *start {
-                    *start = column;
-                } else if column >= *start + crate::discovery::VISIBLE_CARDS {
-                    *start = column + 1 - crate::discovery::VISIBLE_CARDS;
-                }
-            }
-        }
-        self.focus(target, controls);
-    }
-
-    fn discovery_direction(&mut self, direction: Direction, controls: &[Control]) -> Vec<Effect> {
-        use crate::discovery::providers;
-        if let Some(selected) = self.discovery.selected_item.clone() {
-            let targets: Vec<Target> = providers::find_item(self.discovery.scenario, &selected)
-                .map(|item| self.discovery_choices(&item))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|app| Target::DiscoverApp(app.app_id))
-                .chain(std::iter::once(Target::DiscoverClose))
-                .collect();
-            let index = targets
-                .iter()
-                .position(|target| *target == self.focus)
-                .unwrap_or(0);
-            let next = match direction {
-                Direction::Up => index.saturating_sub(1),
-                Direction::Down => (index + 1).min(targets.len() - 1),
-                Direction::Left => targets.len() - 1,
-                Direction::Right if self.focus == Target::DiscoverClose => 0,
-                Direction::Right => index,
-            };
-            self.focus(targets[next].clone(), controls);
-            return vec![];
-        }
-        match self.focus.clone() {
-            Target::DiscoverBack => {
-                let retry = matches!(
-                    self.discovery.scenario,
-                    crate::discovery::Scenario::Empty | crate::discovery::Scenario::ProviderError
-                );
-                let target = match direction {
-                    Direction::Left if retry => Target::DiscoverRetry,
-                    Direction::Down => self.discovery_initial_focus(),
-                    _ => Target::DiscoverBack,
-                };
-                self.focus(target, controls);
-            }
-            Target::DiscoverRetry => {
-                let target = match direction {
-                    Direction::Right | Direction::Up => Target::DiscoverBack,
-                    Direction::Down => providers::all_items(self.discovery.scenario)
-                        .into_iter()
-                        .next()
-                        .map_or(self.focus.clone(), |item| Target::DiscoverItem(item.id)),
-                    Direction::Left => self.focus.clone(),
-                };
-                self.discovery_focus(target, controls);
-            }
-            Target::DiscoverItem(id) => {
-                let rows = self.discovery_rows();
-                let Some((row_index, column_index)) = rows
-                    .iter()
-                    .enumerate()
-                    .find_map(|(r, row)| row.iter().position(|item| *item == id).map(|c| (r, c)))
-                else {
-                    return vec![];
-                };
-                let target = match direction {
-                    Direction::Left => rows[row_index]
-                        .get(column_index.saturating_sub(1))
-                        .map(|item| Target::DiscoverItem(item.clone())),
-                    Direction::Right => rows[row_index]
-                        .get((column_index + 1).min(rows[row_index].len() - 1))
-                        .map(|item| Target::DiscoverItem(item.clone())),
-                    Direction::Up if row_index == 0 => Some(Target::DiscoverBack),
-                    Direction::Up => rows[row_index - 1]
-                        .get(column_index.min(rows[row_index - 1].len() - 1))
-                        .map(|item| Target::DiscoverItem(item.clone())),
-                    Direction::Down => rows
-                        .get(row_index + 1)
-                        .and_then(|row| row.get(column_index.min(row.len() - 1)))
-                        .map(|item| Target::DiscoverItem(item.clone())),
-                };
-                if let Some(target) = target {
-                    self.discovery_focus(target, controls);
-                }
-            }
-            _ => {}
-        }
-        vec![]
-    }
-
-    fn discovery_activate(&mut self) -> Vec<Effect> {
-        use crate::discovery::providers;
-        if let Some(selected) = self.discovery.selected_item.clone() {
-            return match self.focus.clone() {
-                Target::DiscoverClose => {
-                    self.discovery.selected_item = None;
-                    self.focus = Target::DiscoverItem(selected);
-                    vec![]
-                }
-                Target::DiscoverApp(app_id) => {
-                    let Some(item) = providers::find_item(self.discovery.scenario, &selected)
-                    else {
-                        return vec![];
-                    };
-                    let Some(app) = self
-                        .discovery_choices(&item)
-                        .into_iter()
-                        .find(|app| app.app_id == app_id)
-                    else {
-                        return vec![];
-                    };
-                    let recorded = self.discovery.launcher.launch(&item, &app);
-                    let changed = self
-                        .preferences
-                        .discovery_preferred_apps
-                        .insert(
-                            crate::discovery::model::preference_key(&item),
-                            app.app_id.clone(),
-                        )
-                        .as_deref()
-                        != Some(app.app_id.as_str());
-                    self.discovery.selected_item = None;
-                    self.focus = Target::DiscoverItem(item.id.clone());
-                    self.notify(format!(
-                        "Mock launch recorded: {} · {} (preferred)",
-                        recorded.app_name, recorded.item_title
-                    ));
-                    if changed { vec![Effect::Save] } else { vec![] }
-                }
-                _ => vec![],
-            };
-        }
-        match self.focus.clone() {
-            Target::DiscoverBack => {
-                self.discovery_back();
-                vec![]
-            }
-            Target::DiscoverRetry => {
-                self.set_discovery_scenario(crate::discovery::Scenario::Ready);
-                self.focus = self.discovery_initial_focus();
-                vec![]
-            }
-            Target::DiscoverItem(id) => {
-                let Some(item) = providers::find_item(self.discovery.scenario, &id) else {
-                    return vec![];
-                };
-                let choices = self.discovery_choices(&item);
-                self.discovery.selected_item = Some(id);
-                self.focus = choices
-                    .iter()
-                    .find(|app| app.preferred)
-                    .or_else(|| choices.first())
-                    .map_or(Target::DiscoverClose, |app| {
-                        Target::DiscoverApp(app.app_id.clone())
-                    });
-                self.dirty = true;
-                vec![]
-            }
-            _ => vec![],
-        }
-    }
-
-    fn discovery_back(&mut self) {
-        if let Some(id) = self.discovery.selected_item.take() {
-            self.focus = Target::DiscoverItem(id);
-        } else {
-            self.overlay = None;
-            self.focus = self.first_content();
-            self.pressed = None;
         }
         self.dirty = true;
     }
@@ -2180,12 +1905,6 @@ impl State {
     }
 
     pub fn jellyfin_status(&self) -> JellyfinStatus {
-        self.jellyfin_status_with(crate::discovery::home::mock_enabled())
-    }
-
-    /// Real persisted/worker session status. Review mocks never turn stale or
-    /// demo metadata into a Connected session.
-    pub fn jellyfin_status_with(&self, _mock: bool) -> JellyfinStatus {
         if self.jellyfin_session_expired || self.preferences.jellyfin_session_expired {
             JellyfinStatus::SessionExpired
         } else if !self.preferences.jellyfin_account_id.is_empty()
@@ -2201,15 +1920,7 @@ impl State {
         self.jellyfin_status() == JellyfinStatus::Connected
     }
 
-    fn jellyfin_connected_with(&self, mock: bool) -> bool {
-        self.jellyfin_status_with(mock) == JellyfinStatus::Connected
-    }
-
     pub fn jellyfin_server_name(&self) -> String {
-        self.jellyfin_server_name_with(crate::discovery::home::mock_enabled())
-    }
-
-    fn jellyfin_server_name_with(&self, _mock: bool) -> String {
         if !self.preferences.jellyfin_server_name.is_empty() {
             self.preferences.jellyfin_server_name.clone()
         } else if self.jellyfin_connected()
@@ -2223,33 +1934,18 @@ impl State {
     }
 
     pub fn jellyfin_server_url(&self) -> String {
-        self.jellyfin_server_url_with(crate::discovery::home::mock_enabled())
-    }
-
-    fn jellyfin_server_url_with(&self, _mock: bool) -> String {
         self.preferences.jellyfin_server_url.trim().to_owned()
     }
 
     pub fn jellyfin_account_name(&self) -> String {
-        self.jellyfin_account_name_with(crate::discovery::home::mock_enabled())
-    }
-
-    pub(crate) fn jellyfin_account_name_with(&self, mock: bool) -> String {
-        if !self.jellyfin_connected_with(mock) {
+        if !self.jellyfin_connected() {
             return String::new();
         }
         self.preferences.jellyfin_account_name.clone()
     }
 
     pub fn jellyfin_playback_apps(&self) -> Vec<crate::discovery::playback::PlaybackApp> {
-        self.jellyfin_playback_apps_with(crate::discovery::home::mock_enabled())
-    }
-
-    pub fn jellyfin_playback_apps_with(
-        &self,
-        mock: bool,
-    ) -> Vec<crate::discovery::playback::PlaybackApp> {
-        if !self.jellyfin_connected_with(mock) {
+        if !self.jellyfin_connected() {
             return Vec::new();
         }
         let installed: Vec<String> = self
@@ -2259,21 +1955,12 @@ impl State {
             .map(|app| app.id.clone())
             .collect();
         let context = self.content_launch_context();
-        crate::discovery::playback::compatible_jellyfin_apps_with_context(
-            &installed, mock, &context,
-        )
+        crate::discovery::playback::compatible_jellyfin_apps_with_context(&installed, &context)
     }
 
     /// The saved default, or the first compatible app before one is chosen.
     pub fn jellyfin_playback_app(&self) -> Option<crate::discovery::playback::PlaybackApp> {
-        self.jellyfin_playback_app_with(crate::discovery::home::mock_enabled())
-    }
-
-    fn jellyfin_playback_app_with(
-        &self,
-        mock: bool,
-    ) -> Option<crate::discovery::playback::PlaybackApp> {
-        let apps = self.jellyfin_playback_apps_with(mock);
+        let apps = self.jellyfin_playback_apps();
         if self.preferences.jellyfin_playback_app.is_empty() {
             return apps.first().copied();
         }
@@ -2282,14 +1969,10 @@ impl State {
     }
 
     pub fn jellyfin_playback_missing(&self) -> bool {
-        self.jellyfin_playback_missing_with(crate::discovery::home::mock_enabled())
-    }
-
-    pub(crate) fn jellyfin_playback_missing_with(&self, mock: bool) -> bool {
-        self.jellyfin_connected_with(mock)
+        self.jellyfin_connected()
             && !self.preferences.jellyfin_playback_app.is_empty()
             && self
-                .jellyfin_playback_apps_with(mock)
+                .jellyfin_playback_apps()
                 .iter()
                 .all(|app| app.app_id != self.preferences.jellyfin_playback_app)
     }
@@ -2887,16 +2570,11 @@ impl State {
                 }
                 self.jellyfin_stage = JellyfinAuthStage::Server;
                 self.jellyfin_server_input = self.preferences.jellyfin_server_url.clone();
-                self.discovery.selected_item = None;
                 if matches!(
                     self.overlay,
-                    Some(
-                        Overlay::Discover
-                            | Overlay::ContentDetails
-                            | Overlay::JellyfinSignOut
-                            | Overlay::JellyfinChangeServer
-                            | Overlay::JellyfinHttpConsent
-                    )
+                    Some(|Overlay::ContentDetails| Overlay::JellyfinSignOut
+                        | Overlay::JellyfinChangeServer
+                        | Overlay::JellyfinHttpConsent)
                 ) {
                     self.overlay = None;
                 }
@@ -3027,16 +2705,11 @@ impl State {
                     JellyfinAuthStage::Closed
                 };
                 self.jellyfin_server_input = self.preferences.jellyfin_server_url.clone();
-                self.discovery.selected_item = None;
                 if matches!(
                     self.overlay,
-                    Some(
-                        Overlay::Discover
-                            | Overlay::ContentDetails
-                            | Overlay::JellyfinSignOut
-                            | Overlay::JellyfinChangeServer
-                            | Overlay::JellyfinHttpConsent
-                    )
+                    Some(|Overlay::ContentDetails| Overlay::JellyfinSignOut
+                        | Overlay::JellyfinChangeServer
+                        | Overlay::JellyfinHttpConsent)
                 ) {
                     self.overlay = None;
                 }
@@ -3664,14 +3337,10 @@ impl State {
 
     /// A playback default chosen on a paired phone or computer, with the TV's validation.
     pub fn apply_web_jellyfin_playback(&mut self, app_id: &str) -> Vec<Effect> {
-        self.apply_web_jellyfin_playback_with(crate::discovery::home::mock_enabled(), app_id)
-    }
-
-    pub fn apply_web_jellyfin_playback_with(&mut self, mock: bool, app_id: &str) -> Vec<Effect> {
-        if !self.jellyfin_connected_with(mock)
+        if !self.jellyfin_connected()
             || self.preferences.jellyfin_playback_app == app_id
             || !self
-                .jellyfin_playback_apps_with(mock)
+                .jellyfin_playback_apps()
                 .iter()
                 .any(|app| app.app_id == app_id)
         {
@@ -3687,15 +3356,7 @@ impl State {
         &mut self,
         rows: crate::model::JellyfinHomeRows,
     ) -> Vec<Effect> {
-        self.apply_web_jellyfin_home_rows_with(crate::discovery::home::mock_enabled(), rows)
-    }
-
-    pub fn apply_web_jellyfin_home_rows_with(
-        &mut self,
-        mock: bool,
-        rows: crate::model::JellyfinHomeRows,
-    ) -> Vec<Effect> {
-        if !self.jellyfin_connected_with(mock) || rows == self.preferences.jellyfin_home_rows {
+        if !self.jellyfin_connected() || rows == self.preferences.jellyfin_home_rows {
             return Vec::new();
         }
         self.preferences.jellyfin_home_rows = rows;
@@ -3711,37 +3372,22 @@ impl State {
     /// Sign-out requested on a paired phone or computer; the worker deletes
     /// credentials and clears cache under a fresh generation.
     pub fn apply_web_jellyfin_sign_out(&mut self) -> Vec<Effect> {
-        self.apply_web_jellyfin_sign_out_with(crate::discovery::home::mock_enabled())
-    }
-
-    pub fn apply_web_jellyfin_sign_out_with(&mut self, mock: bool) -> Vec<Effect> {
         if matches!(self.jellyfin_pending, Some(JellyfinPending::SignOut(_))) {
             return Vec::new();
         }
-        let status = self.jellyfin_status_with(mock);
+        let status = self.jellyfin_status();
         let auth_active = self.jellyfin_auth_active();
         if status == JellyfinStatus::NotConnected && !auth_active {
             return Vec::new();
         }
         let previous = self.focus.clone();
-        let discover_open = matches!(self.overlay, Some(Overlay::Discover));
         let content_detail_open = matches!(self.overlay, Some(Overlay::ContentDetails));
         let dialog_open = matches!(
             self.overlay,
             Some(Overlay::JellyfinSignOut | Overlay::JellyfinChangeServer)
         ) || (status == JellyfinStatus::NotConnected && auth_active);
-        let stale = discover_open
-            || content_detail_open
-            || matches!(
-                previous,
-                Target::DiscoverItem(_)
-                    | Target::DiscoverApp(_)
-                    | Target::DiscoverBack
-                    | Target::DiscoverClose
-                    | Target::DiscoverRetry
-                    | Target::ContentApp(_)
-                    | Target::ContentClose
-            );
+        let stale =
+            content_detail_open || matches!(previous, Target::ContentApp(_) | Target::ContentClose);
         self.jellyfin_web_restore = Some((previous, stale, dialog_open));
         let generation = self.jellyfin_next_generation();
         self.jellyfin_pending = Some(JellyfinPending::SignOut(JellyfinSignOutMode::Web));
@@ -3752,37 +3398,26 @@ impl State {
     }
 
     pub fn home_rows(&self) -> Vec<crate::discovery::home::HomeRow> {
-        self.home_rows_with(crate::discovery::home::mock_enabled())
-    }
-
-    pub fn home_rows_with(&self, mock: bool) -> Vec<crate::discovery::home::HomeRow> {
-        if self.content_library_active || !mock {
-            if !self.jellyfin_connected_with(false) {
-                return Vec::new();
-            }
-            let flags = &self.preferences.jellyfin_home_rows;
-            let mut rows = Vec::new();
-            for kind in crate::discovery::home::JellyfinHomeRow::ALL {
-                if !kind.enabled(flags) {
-                    continue;
-                }
-                let index = kind.index();
-                let items = &self.content_row_items[index];
-                if items.is_empty() && self.content_row_errors[index].is_none() {
-                    continue;
-                }
-                rows.push(crate::discovery::home::HomeRow {
-                    kind,
-                    items: items.clone(),
-                });
-            }
-            return rows;
+        if !self.jellyfin_connected() {
+            return Vec::new();
         }
-        crate::discovery::home::visible_rows_with_mock(
-            &self.preferences.jellyfin_home_rows,
-            self.jellyfin_connected_with(mock),
-            mock,
-        )
+        let flags = &self.preferences.jellyfin_home_rows;
+        let mut rows = Vec::new();
+        for kind in crate::discovery::home::JellyfinHomeRow::ALL {
+            if !kind.enabled(flags) {
+                continue;
+            }
+            let index = kind.index();
+            let items = &self.content_row_items[index];
+            if items.is_empty() && self.content_row_errors[index].is_none() {
+                continue;
+            }
+            rows.push(crate::discovery::home::HomeRow {
+                kind,
+                items: items.clone(),
+            });
+        }
+        rows
     }
 
     pub fn home_row_layouts(&self) -> Vec<HomeRowLayout> {
@@ -5669,9 +5304,6 @@ impl State {
         }
         if matches!(self.overlay, Some(Overlay::ContentDetails)) {
             return self.content_direction(direction, controls);
-        }
-        if matches!(self.overlay, Some(Overlay::Discover)) {
-            return self.discovery_direction(direction, controls);
         }
         if self.overlay.is_none()
             && matches!(self.subpage, Some(Subpage::ShortcutEdit { .. }))
@@ -8185,11 +7817,6 @@ impl State {
             self.dirty = true;
             return self.content_activate();
         }
-        if matches!(self.overlay, Some(Overlay::Discover)) {
-            self.pointer = false;
-            self.dirty = true;
-            return self.discovery_activate();
-        }
         if self.moving.take().is_some() {
             // Order was saved at every move. A fresh OK release finishes the
             // mode and keeps the selected favorite, rather than launching it.
@@ -8212,30 +7839,12 @@ impl State {
                 }
             }
             Target::Nav(index) => self.open(if index == 2 { 0 } else { index }),
-            Target::DiscoverItem(_)
-            | Target::DiscoverApp(_)
-            | Target::DiscoverBack
-            | Target::DiscoverClose
-            | Target::DiscoverRetry => {}
             Target::HomeRowRetry(_) => {
                 return self.content_library_refresh(false);
             }
             Target::HomeRowItem(row, id) => {
                 if self.content_library_active {
                     return self.open_content_item(row, &id);
-                }
-                if crate::discovery::home::mock_enabled()
-                    && let Some(item) = self
-                        .home_rows()
-                        .into_iter()
-                        .find(|entry| entry.kind.index() == row)
-                        .and_then(|entry| entry.items.into_iter().find(|item| item.id == id))
-                {
-                    let notice = self
-                        .preferences
-                        .language
-                        .format("jellyfinMockCardNotice", &[("item", &item.title)]);
-                    self.notify(notice);
                 }
             }
             Target::ContentJellyfin => {
@@ -9493,10 +9102,6 @@ impl State {
         }
         if matches!(self.overlay, Some(Overlay::ContentDetails)) {
             self.content_back();
-            return vec![];
-        }
-        if matches!(self.overlay, Some(Overlay::Discover)) {
-            self.discovery_back();
             return vec![];
         }
         if let Some(overlay) = self.overlay.take() {

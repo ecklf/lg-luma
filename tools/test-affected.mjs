@@ -10,7 +10,7 @@ if (args.includes('--help') || args.includes('-h')) {
 Options:
   --dry-run             Print mapped commands without running them
   --smoke               Run suggested smoke group(s) with timings
-  --smoke=<groups>      Force smoke groups: ui, discover, jellyfin, all
+  --smoke=<groups>      Force smoke groups: ui, jellyfin, all
   --files=a,b           Check explicit files instead of git changes
   --help                Show this help
 
@@ -25,7 +25,7 @@ const smokeArg = rawSmoke?.startsWith('--smoke=') ? rawSmoke.slice('--smoke='.le
 const filesArg = args.find((arg) => arg.startsWith('--files='));
 const explicitFiles = filesArg === undefined ? undefined : filesArg.slice('--files='.length);
 
-const knownSmoke = ['ui', 'discover', 'jellyfin', 'all'];
+const knownSmoke = ['ui', 'jellyfin', 'all'];
 const parseGroups = (raw, source) => {
   if (raw.trim() === '') throw new Error(`${source} requires at least one smoke group`);
   const parts = raw.split(',').map((group) => group.trim());
@@ -228,7 +228,6 @@ const sharedSmokeFiles = [
 for (const file of files) {
   if (sharedSmokeFiles.includes(file)) {
     smokeGroups.add('ui');
-    smokeGroups.add('discover');
     smokeGroups.add('jellyfin');
   } else if (
     file.startsWith('src/jellyfin/') ||
@@ -238,16 +237,10 @@ for (const file of files) {
     smokeGroups.add('jellyfin');
   } else if (file === 'src/discovery-view.rs') {
     smokeGroups.add('ui');
-    smokeGroups.add('discover');
     smokeGroups.add('jellyfin');
   } else if (file.startsWith('src/discovery/')) {
-    smokeGroups.add('discover');
     smokeGroups.add('jellyfin');
-    if (
-      file === 'src/discovery/model.rs' ||
-      file === 'src/discovery/home.rs' ||
-      file === 'src/discovery/providers.rs'
-    ) {
+    if (file === 'src/discovery/model.rs' || file === 'src/discovery/home.rs') {
       smokeGroups.add('ui');
     }
   } else if (
@@ -260,7 +253,7 @@ for (const file of files) {
   }
 }
 let smokeSelection = [...smokeGroups];
-if (smokeSelection.length === 3) smokeSelection = ['all'];
+if (smokeSelection.length === 2) smokeSelection = ['all'];
 
 if (runSmoke) {
   const groups = forcedSmokeGroups ?? smokeSelection;

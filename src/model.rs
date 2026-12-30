@@ -612,9 +612,6 @@ pub struct Preferences {
     pub input_names: BTreeMap<String, String>,
     /// Bundled input icon overrides by input app ID; absent means automatic detection.
     pub input_icons: BTreeMap<String, String>,
-    /// Preferred playback app by discovered content item ID (legacy mock discovery prototype).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub discovery_preferred_apps: BTreeMap<String, String>,
     pub jellyfin_server_url: String,
     pub jellyfin_server_name: String,
     /// Non-secret Jellyfin server identifier from the worker session; never exposed to the web UI.
@@ -624,8 +621,7 @@ pub struct Preferences {
     pub jellyfin_account_id: String,
     pub jellyfin_playback_app: String,
     pub jellyfin_home_rows: JellyfinHomeRows,
-    /// Non-secret sign-out marker saved from the provider worker. Legacy mock
-    /// JSON values are migrated on load and sanitize.
+    /// Non-secret sign-out marker saved from the provider worker.
     pub jellyfin_signed_out: bool,
     /// Non-secret session-expired marker set when the worker rejects a token.
     pub jellyfin_session_expired: bool,
@@ -717,7 +713,6 @@ impl Default for Preferences {
             input_modes: BTreeMap::new(),
             input_names: BTreeMap::new(),
             input_icons: BTreeMap::new(),
-            discovery_preferred_apps: BTreeMap::new(),
             jellyfin_server_url: String::new(),
             jellyfin_server_name: String::new(),
             jellyfin_server_id: String::new(),
@@ -1423,24 +1418,6 @@ impl Preferences {
         {
             self.jellyfin_playback_app.clear();
         }
-        if self.jellyfin_playback_app.is_empty() {
-            let mut jellyfin_apps = self
-                .discovery_preferred_apps
-                .iter()
-                .filter(|(key, _)| key.starts_with("jellyfin:"))
-                .map(|(key, app)| {
-                    (crate::discovery::model::valid_preference_key(key)
-                        && crate::discovery::playback::valid_jellyfin_playback_app(app))
-                    .then_some(app.as_str())
-                });
-            if let Some(first) = jellyfin_apps.next()
-                && first.is_some()
-                && jellyfin_apps.all(|app| app == first)
-            {
-                self.jellyfin_playback_app = first.unwrap().to_owned();
-            }
-        }
-        self.discovery_preferred_apps.clear();
         self.jellyfin_server_url = self
             .jellyfin_server_url
             .trim()
@@ -1468,15 +1445,13 @@ impl Preferences {
             self.jellyfin_account_name.clear();
             self.jellyfin_server_id.clear();
         }
-        // Legacy Phase 6 mock/demo values are migration-only and never a real session.
-        if self.jellyfin_signed_out || self.jellyfin_account_id == "demo-account" {
+        // Signed-out account metadata never remains a session.
+        if self.jellyfin_signed_out {
             self.jellyfin_account_id.clear();
             self.jellyfin_account_name.clear();
             self.jellyfin_server_id.clear();
-            if self.jellyfin_signed_out {
-                self.jellyfin_session_expired = false;
-                self.jellyfin_credential_delete_failed = false;
-            }
+            self.jellyfin_session_expired = false;
+            self.jellyfin_credential_delete_failed = false;
         }
         if self.jellyfin_session_expired {
             // Expired sessions never keep account metadata connected.
@@ -1484,13 +1459,6 @@ impl Preferences {
             self.jellyfin_account_name.clear();
             self.jellyfin_server_id.clear();
             self.jellyfin_signed_out = false;
-        }
-        if self.jellyfin_server_url == "http://jellyfin.local"
-            && self.jellyfin_server_name == "Demo Jellyfin"
-        {
-            self.jellyfin_server_url.clear();
-            self.jellyfin_server_name.clear();
-            self.jellyfin_server_id.clear();
         }
         self.input_modes.retain(|id, _| valid_app_id(id));
         self.input_names = std::mem::take(&mut self.input_names)
