@@ -609,6 +609,70 @@ const scenarios = [
     },
   },
   {
+    name: 'settings-content',
+    script: 'settings,down,down,down,down,enter',
+    frames: 220,
+    preferences: { ...CONNECTED_PREFERENCES },
+    env: { LUMA_TEST_INSTALLED_APPS: TWO_PLAYBACK_APPS },
+    assert({ state, render }) {
+      assert.equal(render.capture.glass_backdrop_sampling, true);
+      assert.equal(state.page, 'Settings');
+      assert.equal(state.focus, 'ContentJellyfin');
+      assert.equal(state.jellyfin_status, 'Connected');
+      for (const label of ['Content', 'Jellyfin', 'Connected']) {
+        assert.ok(state.ui_text.includes(label), `Content settings should show ${label}`);
+      }
+      assert.ok(state.ui_text.some((line) => line.includes('Visual Jellyfin')));
+      assert.ok(state.ui_text.some((line) => line.includes('Visual Account')));
+    },
+    async checkScreenshot(screenshot) {
+      const row = await regionMetrics(screenshot, 620, 150, 1050, 140);
+      assert.ok(row.lumaStdDev > 12, 'focused Content Jellyfin row must be visible');
+    },
+  },
+  {
+    name: 'settings-jellyfin',
+    script: 'settings,down,down,down,down,enter,enter',
+    frames: 220,
+    preferences: { ...CONNECTED_PREFERENCES },
+    env: { LUMA_TEST_INSTALLED_APPS: TWO_PLAYBACK_APPS },
+    assert({ state, render }) {
+      assert.equal(render.capture.glass_backdrop_sampling, true);
+      assert.equal(state.page, 'Settings');
+      assert.equal(state.subpage, 'Jellyfin');
+      assert.equal(state.focus, 'JellyfinPlayback');
+      assert.equal(state.jellyfin_status, 'Connected');
+      assert.deepEqual(state.inventory.map((app) => app.id).sort(), [
+        'com.ocenfin.app',
+        'org.litefin.app',
+      ]);
+      for (const label of [
+        'Jellyfin',
+        'Connected',
+        'Playback app',
+        'Litefin',
+        'Direct play',
+        'Opens selected item',
+        'Home rows',
+        'Continue Watching',
+        'Next Up',
+        'Recently Added',
+        'Sign out',
+        'Change server',
+      ]) {
+        assert.ok(state.ui_text.includes(label), `Jellyfin settings should show ${label}`);
+      }
+      assert.ok(state.ui_text.some((line) => line.includes('Visual Jellyfin')));
+      assert.ok(state.ui_text.some((line) => line.includes('Visual Account')));
+    },
+    async checkScreenshot(screenshot) {
+      const playback = await regionMetrics(screenshot, 620, 285, 1050, 130);
+      assert.ok(playback.lumaStdDev > 12, 'focused Playback app row must be visible');
+      const rows = await regionMetrics(screenshot, 620, 395, 1050, 360);
+      assert.ok(rows.lumaStdDev > 10, 'Home-row controls must be visible');
+    },
+  },
+  {
     name: 'home-minimal-no-peek',
     script: 'home,await-jellyfin',
     frames: 150,

@@ -2046,10 +2046,11 @@ full `pnpm test:smoke` chain still runs it in CI.
 
 `pnpm test:visual` builds the desktop `luma` binary with `--features test-inventory` (or reuses
 it with `--skip-build`), starts a loopback-only Jellyfin HTTP fixture with deterministic synthetic
-16:9 artwork, and captures seven real 1920×1080 offscreen screenshots: resting tvOS Home with its
+16:9 artwork, and captures nine real 1920×1080 offscreen screenshots: resting tvOS Home with its
 content-row thumbnail peek, the Apps drawer showing Jellyfin rows only, the scrolled Apps drawer
 with Jellyfin rows above visible app-grid tiles, Jellyfin details with two compatible apps,
-focused chooser row, eight-app chooser density and Minimal Home without the peek. It sets
+focused chooser row, eight-app chooser density, Minimal Home without the peek, the Content
+settings landing row and connected Jellyfin settings with playback and Home-row controls. It sets
 `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`, isolates preferences and
 credentials under `.build/visual-*`, fixes the clock and never contacts a TV, weather or public
 network. Missing `.build/assets` is generated with `pnpm assets`.
@@ -2075,9 +2076,10 @@ intentional UI changes in the same environment, inspect the generated PNGs and c
 multi-app chooser scenarios use the desktop-only `LUMA_TEST_INSTALLED_APPS` test-inventory
 fixture hook (`id` or `id=Title` comma-separated); it is ignored by TV and normal builds.
 
-CI prepares checks, unit tests, native assets and the desktop binary once. Four independent
-jobs run navigation/rendering, the brand gallery, mocked weather and translations in parallel,
-each with its own Xvfb display, scratch preferences and diagnostic artifact. They consume a
+CI prepares checks, unit tests, native assets, native visual regressions and the desktop binary
+once. Independent smoke jobs run navigation/rendering, the brand gallery, mocked weather,
+markets, translations and startup/glass checks in parallel, each with its own Xvfb display,
+scratch preferences and diagnostic artifact. They consume a
 same-run tar archive that preserves the binary's executable mode and use `LUMA_SMOKE_SKIP_BUILD=1`
 to avoid compiling the same executable again. Local smoke commands still build by default.
 The ARM package job runs alongside these suites using the shared assets, cross-links with a
