@@ -131,7 +131,7 @@ fn focused_settings_breadcrumbs_values_and_descriptions_keep_contrast() {
     state.subpage = Some(Subpage::Language);
     state.focus = Target::Choice(5);
     assert_readable_focus(&state);
-    state.subpage = Some(Subpage::RecentApps);
+    state.subpage = Some(Subpage::AppSorting);
     // Exercise every option, including descriptions and selected checkmarks.
     let targets: Vec<_> = controls(&state)
         .into_iter()

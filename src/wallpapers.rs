@@ -20,7 +20,7 @@ use std::{
 };
 
 const MAX_BODY: usize = 12 * 1024 * 1024;
-const MAX_WALLPAPERS: usize = 20;
+const MAX_WALLPAPERS: usize = 30;
 const SESSION_REQUEST_LIMIT: usize = 64;
 const REQUEST_TIME: Duration = Duration::from_secs(20);
 const STOP: u64 = u64::MAX;
@@ -488,7 +488,9 @@ fn jpeg(image: &image::RgbImage, quality: u8) -> Result<Vec<u8>, String> {
 
 fn store(directory: &Path, bytes: &[u8], valid: impl Fn() -> bool) -> Result<Wallpaper, String> {
     if catalog(directory).len() >= MAX_WALLPAPERS {
-        return Err("The wallpaper gallery is full (20 images)".into());
+        return Err(format!(
+            "The wallpaper gallery is full ({MAX_WALLPAPERS} images)"
+        ));
     }
     let mut image = decode(bytes)?;
     let original = jpeg(&image, 94)?;

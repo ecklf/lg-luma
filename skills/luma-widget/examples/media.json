@@ -1,0 +1,7 @@
+{
+  "queue": [
+    { "id": "coast", "title": "The Quiet Coast", "summary": "Documentary · 24 min remaining" },
+    { "id": "night", "title": "Night Trains", "summary": "Episode 4 · Departures · 42 min" },
+    { "id": "reef", "title": "Reef Survey", "summary": "Short film · 12 min" }
+  ]
+}

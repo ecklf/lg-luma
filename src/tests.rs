@@ -1,7 +1,10 @@
 use crate::{
     model::{App, Input, InputMode, Preferences, demo_inventory},
     platform::{normalize_apps, normalize_inputs},
-    state::{Direction, Effect, Overlay, Page, State, Target},
+    state::{
+        Direction, Effect, Overlay, Page, SETTINGS_MARGIN, SETTINGS_RIGHT, SETTINGS_WIDTH,
+        SETTINGS_X, State, Target,
+    },
     storage, view,
 };
 use serde_json::json;
@@ -14,6 +17,9 @@ use std::{
 #[path = "recents-tests.rs"]
 mod recent_tests;
 
+#[path = "whats-new-tests.rs"]
+mod whats_new_tests;
+
 #[path = "wallpapers-ui-tests.rs"]
 mod wallpaper_tests;
 
@@ -25,6 +31,12 @@ mod input_icon_tests;
 
 #[path = "glass-home-tests.rs"]
 mod glass_home_tests;
+
+#[path = "lua-item-tests.rs"]
+mod lua_item_tests;
+
+#[path = "history-tests.rs"]
+mod history_tests;
 
 #[path = "control-center-tests.rs"]
 mod control_center_tests;
@@ -382,10 +394,172 @@ fn general_settings_follow_the_visible_order_for_remote_navigation() {
     let mut state = ready();
     state.open(2);
     state.navigate(Direction::Right);
-    for index in [1, 4, 11, 13, 12, 2] {
+    for index in [1, 4, 11, 13, crate::state::APP_SWITCHER_SETTING, 2] {
         assert_eq!(state.focus, Target::Setting(index));
         state.navigate(Direction::Down);
     }
+}
+
+#[test]
+fn settings_center_the_switcher_breadcrumb_and_picker_with_matching_hit_bounds() {
+    use crate::{
+        i18n::Language,
+        renderer::Draw,
+        state::{APP_SWITCHER_SETTING, Subpage},
+    };
+    for language in [Language::En, Language::He] {
+        let mut state = ready();
+        state.preferences.language = language;
+        state.open(2);
+        state.focus = Target::Setting(APP_SWITCHER_SETTING);
+        state.activate();
+        state.activate();
+        assert_eq!(state.subpage, Some(Subpage::SwitcherStyle));
+        let rendered = scene(&state);
+        let pill = rendered.require_control(&Target::Sidebar(0)).rect;
+        let choice = rendered.require_control(&Target::Choice(0)).rect;
+        let (left, right) = if language.is_rtl() {
+            (choice, pill)
+        } else {
+            (pill, choice)
+        };
+        assert_eq!((pill.w, choice.w), (560., SETTINGS_WIDTH));
+        assert_eq!(left.x, SETTINGS_MARGIN);
+        assert_eq!(1920. - right.x - right.w, left.x);
+        assert_eq!(right.x - left.x - left.w, 72.);
+        for (rect, target) in [(pill, Target::Sidebar(0)), (choice, Target::Choice(0))] {
+            let y = rect.center().1;
+            for x in [rect.x + 1., rect.x + rect.w - 1.] {
+                assert_eq!(
+                    state.hit_test(&rendered.controls, x, y),
+                    Some(target.clone())
+                );
+            }
+            for x in [rect.x - 1., rect.x + rect.w + 1.] {
+                assert_eq!(state.hit_test(&rendered.controls, x, y), None);
+            }
+        }
+        let path: Vec<_> = rendered
+            .draw
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text(label, rect, ..) if pill.contains(rect.x, rect.y) => {
+                    assert!(rect.x + rect.w <= pill.x + pill.w);
+                    Some(label.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            path,
+            ["interface", "appSwitcher", "switcherAnimation"].map(|key| language.t(key))
+        );
+    }
+}
+
+#[test]
+fn app_switcher_animation_picker_restores_the_parent_and_saves_only_on_selection() {
+    use crate::{
+        model::SwitcherStyle,
+        renderer::Draw,
+        state::{APP_SWITCHER_SETTING, Subpage},
+    };
+    let mut state = ready();
+    state.preferences.reduced_motion = true;
+    state.open(2);
+    state.focus = Target::Setting(APP_SWITCHER_SETTING);
+    state.activate();
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    assert!(state.navigate(Direction::Right).is_empty());
+    assert_eq!(state.subpage, Some(Subpage::SwitcherStyle));
+    assert_eq!(state.focus, Target::Choice(0));
+    let picker = scene(&state);
+    for expected in ["App Switcher", "Animation", "tvOS", "Wings", "Cover Flow"] {
+        assert!(
+            picker
+                .draw
+                .iter()
+                .any(|draw| matches!(draw, Draw::Text(label, ..) if label == expected))
+        );
+    }
+    state.navigate(Direction::Down);
+    assert!(state.back().is_empty());
+    assert_eq!(state.preferences.switcher_style, SwitcherStyle::TvOs);
+    assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    for (index, expected) in [
+        (1, SwitcherStyle::Wings),
+        (2, SwitcherStyle::CoverFlow),
+        (0, SwitcherStyle::TvOs),
+    ] {
+        assert!(state.activate().is_empty());
+        state.navigate(Direction::Down);
+        assert_eq!(state.focus, Target::Choice(index));
+        assert_eq!(state.activate(), [Effect::Save]);
+        assert_eq!(state.preferences.switcher_style, expected);
+        assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+        assert_eq!(state.focus, Target::SwitcherStyle);
+    }
+}
+
+#[test]
+fn app_switcher_clock_is_opt_in_and_saves_without_leaving_the_submenu() {
+    use crate::state::{APP_SWITCHER_SETTING, Subpage};
+    let legacy: Preferences = serde_json::from_str("{}").unwrap();
+    assert!(!legacy.switcher_clock);
+    let mut state = ready();
+    assert!(!state.preferences.switcher_clock);
+    state.preferences.show_date = false;
+    state.preferences.clock_hour_24 = Some(true);
+    state.preferences.show_seconds = true;
+    state.open(2);
+    state.focus = Target::Setting(APP_SWITCHER_SETTING);
+    assert!(state.navigate(Direction::Right).is_empty());
+    assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::SwitcherClock);
+    assert_eq!(state.activate(), [Effect::Save]);
+    let restored: Preferences = serde_json::from_value(json!(state.preferences)).unwrap();
+    assert!(restored.switcher_clock);
+    assert_eq!(state.subpage, Some(Subpage::AppSwitcher));
+    assert_eq!(state.focus, Target::SwitcherClock);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::SwitcherClock);
+    state.navigate(Direction::Up);
+    assert_eq!(state.focus, Target::SwitcherStyle);
+    assert!(!state.preferences.show_date);
+    assert!(state.preferences.show_seconds);
+    assert_eq!(state.preferences.clock_hour_24, Some(true));
+    let rendered = scene(&state);
+    let animation = rendered.require_control(&Target::SwitcherStyle).rect;
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::TintedImage(path, rect, ..)
+            if path.ends_with("ui-icons/slide-card.lvec") && animation.contains(rect.x, rect.y))));
+    let clock = rendered.require_control(&Target::SwitcherClock).rect;
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::Text(label, rect, ..)
+            if label == "Show time and date" && clock.contains(rect.x, rect.y))));
+    assert!(rendered.draw.iter().any(|draw| matches!(draw,
+        crate::renderer::Draw::TintedImage(path, rect, ..)
+            if path.ends_with("ui-icons/clock.lvec") && clock.contains(rect.x, rect.y))));
+    assert_eq!(
+        rendered
+            .controls
+            .iter()
+            .filter(|row| row.scrollable)
+            .count(),
+        2
+    );
+    state.pointer_focus(Target::SwitcherClock);
+    assert_eq!(state.activate(), [Effect::Save]);
+    assert!(!state.preferences.switcher_clock);
+    state.back();
+    assert_eq!(state.subpage, None);
+    assert_eq!(state.focus, Target::Setting(APP_SWITCHER_SETTING));
+    assert!(state.activate().is_empty());
+    state.navigate(Direction::Left);
+    assert_eq!(state.focus, Target::Setting(APP_SWITCHER_SETTING));
 }
 
 #[test]
@@ -438,7 +612,6 @@ fn foreground_home_navigation_stays_at_root_and_a_second_delivery_is_harmless() 
             assert_eq!(state.drawer_visibility, 0.);
             assert!(state.pressed.is_none());
             assert!(state.overlay.is_none());
-            assert_eq!(state.recents.visibility, 0.);
         }
     }
 }
@@ -555,32 +728,6 @@ fn home_relaunch_commits_keyboard_edits_before_clearing_the_subpage() {
         assert!(!state.text_input_active());
         assert!(state.subpage.is_none());
     }
-}
-
-#[test]
-fn home_relaunch_dismisses_recents_and_ignores_its_pending_reply() {
-    let mut state = ready();
-    state.open(1);
-    state.open_recents();
-    state.recents.visibility = 1.;
-    state.recents.closing_focus = Some(Target::RecentEmpty);
-    assert!(state.recents.pending.is_some());
-    let generation = state.recents.generation;
-    let command = state.recents.pending.clone().unwrap();
-
-    assert!(state.return_home().is_empty());
-    assert_eq!(state.page, Page::Home);
-    assert!(state.overlay.is_none());
-    assert!(state.recents.pending.is_none());
-    assert_eq!(state.recents.visibility, 0.);
-    assert!(state.recents.closing_focus.is_none());
-    assert!(
-        state
-            .recent_response(generation, command, Ok(Some(vec![])))
-            .is_empty()
-    );
-    assert_eq!(state.focus, Target::App("netflix".into()));
-    assert!(state.overlay.is_none());
 }
 
 fn scene(state: &State) -> view::Scene {
@@ -750,7 +897,6 @@ fn remote_routes_from_header_and_back_through_settings() {
     assert_eq!(state.page, Page::Home);
     let focus = state.focus.clone();
     assert!(state.back().is_empty());
-    assert!(!state.recents_open());
     assert_eq!(state.focus, focus);
 }
 
@@ -778,6 +924,9 @@ fn reorder_persists_order_and_keeps_selected_identity() {
     let mut state = ready();
     state.focus = Target::App("netflix".into());
     state.hold();
+    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
+    state.focus = Target::MoveApp;
+    state.activate();
     assert_eq!(state.navigate(Direction::Right), vec![Effect::Save]);
     assert_eq!(
         &state.preferences.favorites(&state.inventory.apps)[..2],
@@ -786,6 +935,58 @@ fn reorder_persists_order_and_keeps_selected_identity() {
     assert_eq!(state.focus, Target::App("netflix".into()));
     assert!(state.back().is_empty());
     assert!(state.moving.is_none());
+}
+
+#[test]
+fn holding_home_favorite_opens_options_to_remove_or_move_it() {
+    let mut state = ready();
+    state.focus = Target::App("netflix".into());
+    state.hold();
+    assert!(matches!(
+        &state.overlay,
+        Some(Overlay::Options { id, restore: Target::App(restore) })
+            if id == "netflix" && restore == "netflix"
+    ));
+    let actions = controls(&state);
+    assert!(actions.iter().any(|c| c.target == Target::Option(0)));
+    assert!(actions.iter().any(|c| c.target == Target::MoveApp));
+    state.focus = Target::Option(0);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(state.overlay.is_none());
+    assert!(
+        !state
+            .preferences
+            .favorites(&state.inventory.apps)
+            .contains(&"netflix".to_owned())
+    );
+    assert!(
+        state
+            .notice
+            .as_ref()
+            .is_some_and(|(text, _)| text.contains("Netflix"))
+    );
+
+    // The Apps drawer favorite bar also opens Options with Remove and Move.
+    state.open(1);
+    let fav = state.favorite_apps()[0].id.clone();
+    state.focus = Target::DockApp(fav.clone());
+    state.hold();
+    assert!(matches!(
+        &state.overlay,
+        Some(Overlay::Options { id, restore: Target::DockApp(restore) })
+            if id == &fav && restore == &fav
+    ));
+    let drawer_actions = controls(&state);
+    assert!(drawer_actions.iter().any(|c| c.target == Target::Option(0)));
+    assert!(drawer_actions.iter().any(|c| c.target == Target::MoveApp));
+    state.focus = Target::Option(0);
+    assert_eq!(state.activate(), vec![Effect::Save]);
+    assert!(
+        !state
+            .preferences
+            .favorites(&state.inventory.apps)
+            .contains(&fav)
+    );
 }
 
 #[test]
@@ -952,10 +1153,11 @@ fn hebrew_app_settings_accept_clicks_and_scrolling_in_the_leftmost_column() {
     state.pointer_focus(Target::Sidebar(crate::state::APPS_SECTION));
     let rows = controls(&state);
     let target = Target::App(state.apps()[2].id.clone());
-    assert_eq!(state.hit_test(&rows, 340., 266.), Some(target));
-    state.wheel_scroll(&rows, Some((1580., 266.)), 0., -1.);
+    let x = SETTINGS_MARGIN + 32.;
+    assert_eq!(state.hit_test(&rows, x, 266.), Some(target));
+    state.wheel_scroll(&rows, Some((1920. - x, 266.)), 0., -1.);
     assert_eq!(state.scroll, 0.);
-    state.wheel_scroll(&rows, Some((340., 266.)), 0., -1.);
+    state.wheel_scroll(&rows, Some((x, 266.)), 0., -1.);
     assert!(state.scroll > 0.);
 }
 
@@ -977,11 +1179,12 @@ fn gallery_and_grid_navigation_scroll_to_keep_focus_visible() {
     state.focus = Target::Background(0);
     state.preferences.language = crate::i18n::Language::He;
     let gallery = controls(&state);
+    let x = SETTINGS_MARGIN + 32.;
     assert_eq!(
-        state.hit_test(&gallery, 340., 350.),
+        state.hit_test(&gallery, x, 350.),
         Some(Target::Background(2))
     );
-    state.wheel_scroll(&gallery, Some((340., 350.)), 0., -1.);
+    state.wheel_scroll(&gallery, Some((x, 350.)), 0., -1.);
     assert!(state.scroll > 0.);
     state.scroll = 0.;
     state.preferences.language = crate::i18n::Language::En;
@@ -1066,6 +1269,9 @@ fn reordering_skips_hidden_and_unavailable_favorite_slots() {
     state.preferences.hidden.push("youtube.leanback.v4".into());
     state.focus = Target::App("netflix".into());
     state.hold();
+    assert!(matches!(state.overlay, Some(Overlay::Options { .. })));
+    state.focus = Target::MoveApp;
+    state.activate();
     state.navigate(Direction::Right);
     assert_eq!(
         state.preferences.favorites.unwrap(),
@@ -1355,7 +1561,7 @@ fn input_name_actions_only_highlight_the_focused_row_and_keep_the_saved_mode() {
             .iter()
             .filter_map(|draw| match draw {
                 crate::renderer::Draw::Glass(rect, _, tint)
-                    if rect.x == 640. && rect.w == 1120. && tint[0] > 0.5 =>
+                    if rect.x == SETTINGS_X && rect.w == SETTINGS_WIDTH && tint[0] > 0.5 =>
                 {
                     Some(rect.y)
                 }
@@ -1397,7 +1603,7 @@ fn clock_choices_only_highlight_focus_while_preserving_saved_checkmarks() {
             .iter()
             .filter_map(|draw| match draw {
                 crate::renderer::Draw::Glass(rect, _, tint)
-                    if rect.x == 640. && rect.w == 1120. && tint[0] > 0.5 =>
+                    if rect.x == SETTINGS_X && rect.w == SETTINGS_WIDTH && tint[0] > 0.5 =>
                 {
                     Some(rect.y)
                 }
@@ -1492,17 +1698,22 @@ fn system_version_is_inside_the_update_status_card_without_a_separate_row() {
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Glass(rect, _, color)
-            if rect.x == 640. && rect.y == 164.8 && rect.w == 1120. && rect.h == 220. && color[3] == 0.96
+            if rect.x == SETTINGS_X && rect.y == 164.8 && rect.w == SETTINGS_WIDTH && rect.h == 220. && color[3] == 0.96
     )));
     assert!(system.draw.iter().any(|draw| matches!(
         draw,
         crate::renderer::Draw::Text(label, _, style, color, _)
             if label == "Current version: test" && style.size == 20.8 && style.weight == 450 && color[3] == 0.73
     )));
-    assert_eq!(state.hit_test(&system.controls, 900., 200.), None);
+    assert_eq!(
+        state.hit_test(&system.controls, SETTINGS_X + 24., 200.),
+        None
+    );
     state.focus = Target::Sidebar(crate::state::SYSTEM_SECTION);
     state.direction(Direction::Right, &system.controls);
     assert_eq!(state.focus, Target::CheckUpdates);
+    state.navigate(Direction::Up);
+    assert_eq!(state.focus, Target::SettingsMenu);
 }
 
 #[test]
@@ -1523,6 +1734,10 @@ fn system_category_owns_refresh_and_quit_and_restores_sidebar_focus() {
     assert_eq!(state.section, crate::state::SYSTEM_SECTION);
     state.navigate(Direction::Right);
     assert_eq!(state.focus, Target::CheckUpdates);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WhatsNew);
+    state.navigate(Direction::Down);
+    assert_eq!(state.focus, Target::WhatsNewAutomatic);
     state.navigate(Direction::Down);
     assert_eq!(state.focus, Target::Setting(7));
     state.navigate(Direction::Down);
@@ -2827,30 +3042,10 @@ fn foreground_check_needs_focus_after_a_relaunch_from_the_background() {
 }
 
 #[test]
-fn prewarm_waits_while_recents_replaces_the_page() {
+fn prewarm_waits_until_idle() {
     let mut state = ready();
     let mut jobs = vec![Page::Settings, Page::Apps];
-    state.open_recents();
-    state.recents.visibility = 1.;
-    // As after the frame that showed it.
     state.dirty = false;
-    // The Apps scene would be Recents only, so preparing it now would be wasted.
-    let apps_controls = |state: &mut State| {
-        let current = std::mem::replace(&mut state.page, Page::Apps);
-        let found = controls(state)
-            .iter()
-            .any(|control| matches!(control.target, Target::App(_)));
-        state.page = current;
-        found
-    };
-    assert!(!apps_controls(&mut state));
-    assert_eq!(crate::next_prewarm(&mut jobs, &state, true), None);
-    assert_eq!(jobs, [Page::Settings, Page::Apps]);
-    // Once Recents is gone the retained jobs run, in order.
-    state.overlay = None;
-    state.recents.visibility = 0.;
-    state.dirty = false;
-    assert!(apps_controls(&mut state));
     assert_eq!(crate::next_prewarm(&mut jobs, &state, false), None);
     assert_eq!(
         crate::next_prewarm(&mut jobs, &state, true),
@@ -3594,6 +3789,10 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
             Some(Target::InstallUpdate)
         );
         state.direction(Direction::Down, &rendered.controls);
+        assert_eq!(state.focus, Target::WhatsNew);
+        state.direction(Direction::Down, &rendered.controls);
+        assert_eq!(state.focus, Target::WhatsNewAutomatic);
+        state.direction(Direction::Down, &rendered.controls);
         assert_eq!(state.focus, Target::Setting(7)); // Text rendering precedes maintenance actions.
         state.direction(Direction::Down, &rendered.controls);
         assert_eq!(state.focus, Target::Setting(3)); // Refresh apps & inputs.
@@ -3609,7 +3808,56 @@ fn update_card_shows_both_versions_and_explicitly_starts_installation() {
 }
 
 #[test]
-fn update_card_keeps_status_surface_and_button_only_action() {
+fn update_notifications_default_on_and_persist_paired_edits() {
+    let mut state = ready();
+    state.preferences = serde_json::from_value(json!({})).unwrap();
+    let mut settings = crate::web_settings::Settings::of(&state.preferences);
+    assert_eq!(settings.update_notifications, Some(true));
+    settings.update_notifications = Some(false);
+    assert_eq!(state.apply_web_settings(settings), [Effect::Save]);
+    let saved = serde_json::to_value(&state.preferences).unwrap();
+    let loaded: Preferences = serde_json::from_value(saved).unwrap();
+    assert!(!loaded.update_notifications);
+    assert!(loaded.show_whats_new);
+}
+
+#[test]
+fn update_notifications_can_be_muted_without_hiding_updates() {
+    for language in crate::i18n::Language::ALL {
+        let mut state = ready();
+        state.preferences.language = language;
+        state.open(2);
+        state.section = crate::state::SYSTEM_SECTION;
+        state.focus = Target::CheckUpdates;
+        let rendered = scene(&state);
+        state.direction(inward(&state), &rendered.controls);
+        assert_eq!(state.focus, Target::UpdateNotifications);
+        let (x, y) = rendered.require_control(&state.focus).rect.center();
+        assert_eq!(
+            state.hit_test(&rendered.controls, x, y),
+            Some(Target::UpdateNotifications)
+        );
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert!(!state.preferences.update_notifications);
+        state.notice = None;
+        state.update_response(Ok(Some("9.0.0".into())));
+        assert!(state.notice.is_none());
+        assert_eq!(state.update_target(), Target::InstallUpdate);
+        assert_eq!(state.focus, Target::UpdateNotifications);
+        state.activate();
+        state.update_response(Ok(Some("9.0.1".into())));
+        assert_eq!(
+            state.notice.as_ref().unwrap().0,
+            language.t("updateAvailable")
+        );
+        let rendered = scene(&state);
+        state.direction(Direction::Down, &rendered.controls);
+        assert_eq!(state.focus, Target::WhatsNew);
+    }
+}
+
+#[test]
+fn update_card_keeps_status_surface_and_separate_actions() {
     use crate::renderer::Draw;
     for available in [false, true] {
         for focused in [false, true] {
@@ -3629,22 +3877,25 @@ fn update_card_keeps_status_surface_and_button_only_action() {
             };
             let rendered = scene(&state);
             let control = rendered.require_control(&target);
+            let bell = rendered.require_control(&Target::UpdateNotifications).rect;
+            let card = crate::state::Rect::settings_row(164.8, 220.);
             assert_eq!(
-                (
-                    control.rect.x,
-                    control.rect.y,
-                    control.rect.w,
-                    control.rect.h
-                ),
-                (664., 296.8, 1072., 64.)
+                (control.rect.x, control.rect.y, control.rect.h),
+                (card.x + 24., card.y + 132., 64.)
             );
+            assert_eq!(control.rect.x + control.rect.w + 16., bell.x);
+            assert_eq!(bell.x + bell.w, card.x + card.w - 24.);
+            assert!(bell.w < 320.);
+            let replay = rendered.require_control(&Target::WhatsNew).rect;
+            let automatic = rendered.require_control(&Target::WhatsNewAutomatic).rect;
+            assert!(replay.y > card.y + card.h);
+            assert!(automatic.y > replay.y + replay.h);
             let surfaces: Vec<_> = rendered
                 .draw
                 .iter()
                 .filter_map(|draw| match draw {
                     Draw::Glass(rect, _, color) | Draw::Shape(rect, _, 0., color)
-                        if crate::state::Rect::new(640., 164.8, 1120., 220.)
-                            .contains(rect.x, rect.y) =>
+                        if card.contains(rect.x, rect.y) =>
                     {
                         Some((rect, color))
                     }
@@ -3653,20 +3904,22 @@ fn update_card_keeps_status_surface_and_button_only_action() {
                 .collect();
             assert_eq!(
                 surfaces.len(),
-                2,
-                "the status card and its action retain separate surfaces"
+                3,
+                "the status card and both actions retain separate surfaces"
             );
             assert_eq!(surfaces[0].0.h, 220.);
             assert_eq!(surfaces[0].1[3], 0.96);
             assert_eq!(surfaces[1].0.h, control.rect.h);
             assert_eq!(surfaces[1].1[3], if focused { 1. } else { 0.96 });
-            for (x, y) in [(650., 175.), (1200., 275.), (1750., 375.)] {
+            for (x, y) in [
+                (card.x + 10., card.y + 10.),
+                card.center(),
+                (card.x + card.w - 10., card.y + card.h - 10.),
+            ] {
                 assert_eq!(state.hit_test(&rendered.controls, x, y), None);
             }
-            assert_eq!(
-                state.hit_test(&rendered.controls, 1000., 328.),
-                Some(target)
-            );
+            let (x, y) = control.rect.center();
+            assert_eq!(state.hit_test(&rendered.controls, x, y), Some(target));
         }
     }
 }
@@ -4424,7 +4677,7 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
     );
     assert_eq!(state.preferences.clock_hour_24, Some(true));
     assert_eq!(state.preferences.language, crate::i18n::Language::De);
-    // Turning rotation on starts its timer, as the TV toggle does.
+    // Turning rotation on starts its timer, as the TV picker does.
     assert!(state.preferences.wallpaper_changed > 0);
     assert_eq!(
         crate::web_settings::Settings::of(&state.preferences),
@@ -4433,13 +4686,61 @@ fn web_settings_apply_like_the_same_choices_on_the_tv() {
 }
 
 #[test]
-fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
-    use crate::model::{AppDrawerStyle, RecentAppsBehavior, WeatherIconStyle};
+fn web_switcher_style_and_clock_round_trip_and_preserve_omitted_values() {
+    use crate::{model::SwitcherStyle, web_settings::Settings};
+    let mut state = ready();
+    let mut settings = Settings::of(&state.preferences);
+    assert_eq!(settings.switcher_style, Some(SwitcherStyle::TvOs));
+    assert_eq!(settings.switcher_clock, Some(false));
+    settings.switcher_style = Some(SwitcherStyle::CoverFlow);
+    settings.switcher_clock = Some(true);
+    assert_eq!(state.apply_web_settings(settings.clone()), [Effect::Save]);
+    assert_eq!(Settings::of(&state.preferences), settings);
+    settings.switcher_style = None;
+    settings.switcher_clock = None;
+    settings.ui_sounds = !settings.ui_sounds;
+    assert_eq!(state.apply_web_settings(settings), [Effect::Save]);
+    assert_eq!(state.preferences.switcher_style, SwitcherStyle::CoverFlow);
+    assert!(state.preferences.switcher_clock);
+}
+
+#[test]
+fn web_rotation_validates_intervals_and_preserves_older_clients() {
+    use crate::web_settings::Settings;
+    let mut state = ready();
+    state.preferences.wallpaper_cycle = true;
+    let mut settings = serde_json::to_value(Settings::of(&state.preferences)).unwrap();
+    assert_eq!(settings["wallpaper_interval_minutes"], 15);
+    settings["wallpaper_interval_minutes"] = serde_json::json!(1440);
+    assert_eq!(
+        state.apply_web_settings(serde_json::from_value(settings.clone()).unwrap()),
+        vec![Effect::Save]
+    );
+    assert!(state.preferences.wallpaper_changed > 0);
+    let selected = state.preferences.wallpaper_interval_minutes;
+    assert!(selected.due(true, 0, 86400));
+    assert!(!selected.due(true, 0, 86399));
+    for invalid in [0, 7, 1441] {
+        settings["wallpaper_interval_minutes"] = serde_json::json!(invalid);
+        assert!(serde_json::from_value::<Settings>(settings.clone()).is_err());
+    }
+    settings
+        .as_object_mut()
+        .unwrap()
+        .remove("wallpaper_interval_minutes");
+    settings["wallpaper_cycle"] = serde_json::json!(false);
+    state.apply_web_settings(serde_json::from_value(settings).unwrap());
+    assert!(!state.preferences.wallpaper_cycle);
+    assert_eq!(state.preferences.wallpaper_interval_minutes, selected);
+}
+
+#[test]
+fn web_settings_cover_the_drawer_greeting_and_weather_display() {
+    use crate::model::{AppDrawerStyle, WeatherIconStyle};
     let mut state = ready();
     let mut settings = crate::web_settings::Settings::of(&state.preferences);
     settings.app_drawer_style = AppDrawerStyle::Minimal;
     settings.show_drawer_app_names = !settings.show_drawer_app_names;
-    settings.recent_apps_behavior = RecentAppsBehavior::ShortPress;
     settings.weather_show_location = !settings.weather_show_location;
     settings.weather_show_icon = !settings.weather_show_icon;
     settings.weather_icons = WeatherIconStyle::Lucide;
@@ -4453,10 +4754,6 @@ fn web_settings_cover_the_drawer_recents_greeting_and_weather_display() {
     );
     let preferences = &state.preferences;
     assert_eq!(preferences.app_drawer_style, AppDrawerStyle::Minimal);
-    assert_eq!(
-        preferences.recent_apps_behavior,
-        RecentAppsBehavior::ShortPress
-    );
     assert_eq!(preferences.weather_icons, WeatherIconStyle::Lucide);
     assert_eq!(preferences.greeting_name, "Max");
     assert_eq!(
@@ -5282,6 +5579,57 @@ fn web_market_widgets_take_checked_symbols_and_known_currencies() {
     );
     assert!(state.apply_web_widget(market("MSFT", "XYZ")).is_empty());
     assert_eq!(state.preferences.stocks.symbol, "AAPL");
+}
+
+#[test]
+fn paired_forecast_add_resize_and_reset_use_native_placement_without_installing_a_script() {
+    use crate::model::{HomeWidget, WidgetPosition};
+    use crate::web_settings::{WebWidget, WidgetChange};
+    let mut state = ready();
+    let widget = HomeWidget::WeatherForecast;
+    let catalog = WebWidget::all(&state.preferences);
+    let entry = catalog.iter().find(|entry| entry.widget == widget).unwrap();
+    assert!(!entry.present && entry.lua.is_none());
+    assert_eq!((entry.width, entry.height), (4, 2));
+    let add = |column| WidgetChange::Add {
+        widget,
+        column,
+        row: 1,
+    };
+    assert!(state.apply_web_widget(add(4)).is_empty());
+    let small = serde_json::from_str(r#"{"action":"weather_forecast","small":true}"#).unwrap();
+    assert_eq!(state.apply_web_widget(small), [Effect::Save]);
+    assert_eq!(state.apply_web_widget(add(4)), [Effect::Save]);
+    assert!(state.apply_web_widget(add(2)).is_empty());
+    let mut restored: Preferences = serde_json::from_value(json!(state.preferences)).unwrap();
+    restored.sanitize();
+    assert_eq!(
+        restored.widget_at(WidgetPosition { column: 5, row: 2 }),
+        Some(widget)
+    );
+    let entry = WebWidget::all(&restored)
+        .into_iter()
+        .find(|entry| entry.widget == widget)
+        .unwrap();
+    assert!(entry.present);
+    assert_eq!((entry.width, entry.height), (2, 2));
+    let copy = luma_widget_runtime::Source {
+        code: crate::widgets::export_source(&entry),
+        ..Default::default()
+    };
+    let manifest = copy.inspect().unwrap();
+    assert_eq!(manifest.name, "Weather Forecast");
+    assert_eq!(manifest.width, 2);
+    assert!(manifest.forecast);
+    assert_eq!(
+        state.apply_web_widget(WidgetChange::WeatherForecast { small: false }),
+        [Effect::Save]
+    );
+    assert_eq!(state.preferences.widget_position(widget).column, 2);
+    assert_eq!(state.preferences.widget_span(widget), (4, 2));
+    assert_eq!(state.apply_web_widget(WidgetChange::Reset), [Effect::Save]);
+    assert!(!state.preferences.has_widget(widget));
+    assert!(state.preferences.lua_widgets.is_empty());
 }
 
 #[test]
@@ -7239,14 +7587,27 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
             .iter()
             .any(|draw| matches!(draw, crate::renderer::Draw::Text(t, ..) if t == "…"))
     );
-    assert!(loading.draw.iter().any(|draw| matches!(draw, crate::renderer::Draw::Glass(rect, ..) if rect.x == 640. && rect.h == 60.)));
+    assert!(loading.draw.iter().any(|draw| matches!(
+        draw, crate::renderer::Draw::Glass(rect, ..) if rect.x == SETTINGS_X && rect.h == 60.
+    )));
     let job = state.buttons.take(false).unwrap();
     state.button_reply(job, Ok(json!({"status":{"installed":false}})));
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
-    for language in [crate::i18n::Language::He, crate::i18n::Language::En] {
+    for (language, inward, outward) in [
+        (crate::i18n::Language::He, "left", "right"),
+        (crate::i18n::Language::En, "right", "left"),
+    ] {
         state.preferences.language = language;
-        for key in ["ok", "left", "right"] {
-            state.web_key(key, &controls(&state));
+        for enter in [inward, "ok"] {
+            assert!(state.web_key(enter, &controls(&state)).is_empty());
+            assert_eq!(state.focus, Target::Choice(1));
+            assert!(!state.web_private());
+            // Entering the overview must not let a web key install the mapper.
+            for key in ["ok", inward] {
+                assert!(state.web_key(key, &controls(&state)).is_empty());
+                assert!(state.buttons.take(false).is_none());
+            }
+            state.web_key(outward, &controls(&state));
             assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
         }
     }
@@ -7287,7 +7648,30 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
                 && icon.y >= rect.y && icon.y + icon.h <= rect.y + rect.h
     )));
     state.navigate(Direction::Down);
+    {
+        assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::SwitcherShortcut));
+        state.back();
+        assert_eq!(state.focus, Target::Setting(crate::state::SWITCHER_ROW));
+        state.navigate(Direction::Down);
+        assert_eq!(state.focus, Target::Setting(crate::state::QUICK_ROW));
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::QuickShortcut));
+        state.back();
+        assert_eq!(state.focus, Target::Setting(crate::state::QUICK_ROW));
+        state.navigate(Direction::Down);
+        assert_eq!(state.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        state.activate();
+        assert_eq!(state.subpage, Some(crate::state::Subpage::AdvancedShortcut));
+        state.back();
+        assert_eq!(state.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        state.navigate(Direction::Down);
+    }
     assert_eq!(state.focus, Target::Choice(1));
+    state.navigate(Direction::Up);
+    state.navigate(Direction::Up);
+    state.navigate(Direction::Up);
     state.navigate(Direction::Up);
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
     state.activate();
@@ -7296,6 +7680,54 @@ fn remote_category_starts_with_setup_and_only_shows_a_plain_shortcut_when_runnin
     assert_eq!(state.button_mapper_due(), None);
     state.back();
     assert_eq!(state.focus, Target::Sidebar(REMOTE_SECTION));
+}
+
+#[test]
+fn web_remote_browses_the_remote_overview_and_backs_out_with_or_without_full_control() {
+    use crate::state::{REMOTE_SECTION, REMOTE_SHORTCUT_ROW, SWITCHER_ROW, SYSTEM_SECTION};
+    for whole in [false, true] {
+        let mut s = ready();
+        s.preferences.web_access = true;
+        s.preferences.tv_remote = whole;
+        s.tv_remote = crate::tv_remote::Status::Ready;
+        enter_remote(&mut s);
+        let job = s.buttons.take(false).unwrap();
+        s.button_reply(
+            job,
+            Ok(json!({"status":{"active":true,"installed":true,"config":{}}})),
+        );
+        assert_eq!(s.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
+        assert_eq!(s.web_key_to_tv("volume_up", true), whole);
+        assert_eq!(s.web_key_to_tv("back", false), whole);
+        let press = |s: &mut State, key: &str| {
+            assert!(!s.web_private(), "overview must be previewable");
+            assert!(!s.web_key_to_tv(key, true));
+            assert!(s.web_key(key, &controls(s)).is_empty());
+        };
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Setting(SWITCHER_ROW));
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Setting(crate::state::QUICK_ROW));
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Choice(1));
+        for key in ["ok", "right"] {
+            press(&mut s, key);
+            assert!(s.buttons.take(false).is_none());
+        }
+        press(&mut s, "up");
+        assert_eq!(s.focus, Target::Setting(crate::state::ADVANCED_ROW));
+        press(&mut s, "up");
+        assert_eq!(s.focus, Target::Setting(crate::state::QUICK_ROW));
+        press(&mut s, "up");
+        assert_eq!(s.focus, Target::Setting(SWITCHER_ROW));
+        press(&mut s, "back");
+        assert_eq!(s.focus, Target::Sidebar(REMOTE_SECTION));
+        press(&mut s, "down");
+        assert_eq!(s.focus, Target::Sidebar(SYSTEM_SECTION));
+        assert_eq!(s.web_key_to_tv("back", true), whole);
+    }
 }
 
 #[test]
@@ -7332,18 +7764,23 @@ fn remote_shortcut_uses_the_same_picker_and_worker_for_tv_and_web() {
     assert_eq!(state.activate(), vec![Effect::Shortcut("green".into())]);
     state.shortcut_response(Ok("conflict".into()));
     assert_eq!(state.shortcut, "conflict");
+    assert_eq!(state.subpage, Some(Subpage::RemoteShortcut));
     assert_eq!(
         state.web_action("shortcut_home"),
         vec![Effect::Shortcut("home".into())]
     );
     state.shortcut_response(Ok("home".into()));
+    assert_eq!(state.subpage, Some(Subpage::RemoteShortcut));
     assert_eq!(
         state.web_action("shortcut_off"),
         vec![Effect::Shortcut("off".into())]
     );
     state.shortcut_response(Err("offline".into()));
     assert_eq!(state.shortcut, "unavailable");
-    state.back();
+    assert_eq!(state.activate(), vec![Effect::Shortcut("green".into())]);
+    assert!(state.activate().is_empty());
+    state.shortcut_response(Ok("green".into()));
+    assert!(state.remote_page());
     assert_eq!(state.focus, Target::Setting(REMOTE_SHORTCUT_ROW));
 }
 
@@ -7370,6 +7807,72 @@ fn remote_picker_opens_with_right_or_context_click_and_returns_to_row() {
     }
 }
 
+#[test]
+fn setup_opens_the_same_button_from_either_receiver_without_a_settings_write() {
+    use crate::button_mapper::Preview;
+    use magic_mapper_runtime::editor::Request;
+    for source in ["ir", "bluetooth"] {
+        for (key, code) in [("home", 773), ("ok", 28)] {
+            let mut s = ready();
+            let mut preview = Preview::desktop();
+            enter_remote(&mut s);
+            let job = s.buttons.take(false).unwrap();
+            s.button_reply(job, preview.handle(&Request::Status));
+            s.activate();
+            let job = s.buttons.take(false).unwrap();
+            assert!(matches!(job.request, Request::Install));
+            s.button_reply(job, preview.handle(&Request::Install));
+            s.web_action("buttons_open");
+            let job = s.web_buttons.take(true).unwrap();
+            s.button_reply(job, preview.handle(&Request::Status));
+            let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+            assert!(
+                s.web_buttons
+                    .command(&format!("buttons_{}_pick_2", menu["revision"]))
+            );
+            let job = s.buttons.take(false).unwrap();
+            assert!(matches!(job.request, Request::Discover { target: false }));
+            assert!(!s.buttons.listening());
+            let row = s.focus.clone();
+            s.navigate(Direction::Up);
+            assert_eq!(s.focus, row);
+            s.pointer_focus(Target::Setting(crate::state::SWITCHER_ROW));
+            assert_eq!(s.focus, row);
+            s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
+            s.activate();
+            assert_eq!(s.focus, row);
+            s.buttons
+                .discovery_ready(job.revision.wrapping_sub(1), false);
+            assert!(!s.buttons.listening());
+            s.buttons.discovery_ready(job.revision, false);
+            assert!(s.buttons.listening());
+            let revision = job.revision;
+            s.button_reply(job, Ok(json!({"source":source,"button":key,"code":code})));
+            s.buttons.discovery_ready(revision, false);
+            assert!(matches!(s.focus, Target::Choice(_)));
+            assert!(!s.buttons.listening());
+            let menu = s.buttons.snapshot(s.preferences.language, &s.inventory);
+            if key == "home" {
+                assert_eq!(menu["rows"][0]["title"], "Single press");
+                assert!(menu["hint"].as_str().unwrap().contains("773"));
+            } else {
+                assert!(
+                    menu["title"]
+                        .as_str()
+                        .unwrap()
+                        .ends_with("Choose a button by name")
+                );
+            }
+            assert!(s.buttons.take(false).is_none());
+            let other = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+            assert_eq!(other["rows"][1]["title"], "View recent log");
+            assert!(!menu.to_string().contains("BLUETOOTH"));
+            assert!(!menu.to_string().contains(" · IR"));
+            assert!(!other.to_string().contains("IR remote input"));
+        }
+    }
+}
+
 fn enter_remote(s: &mut State) {
     s.open(2);
     s.pointer_focus(Target::Sidebar(crate::state::REMOTE_SECTION));
@@ -7377,8 +7880,143 @@ fn enter_remote(s: &mut State) {
     assert_eq!(s.button_mapper_due(), Some(Effect::ButtonMapper(false)));
 }
 
-fn select_mapper_action(s: &mut State) {
+#[test]
+fn switcher_binding_round_trips_between_remote_editors() {
+    let mut s = ready();
+    let mut preview = crate::button_mapper::Preview::desktop();
+    let complete = |s: &mut State, preview: &mut crate::button_mapper::Preview, paired| {
+        let session = if paired {
+            &mut s.web_buttons
+        } else {
+            &mut s.buttons
+        };
+        let job = session.take(paired).unwrap();
+        let reply = preview.handle(&job.request);
+        s.button_reply(job, reply);
+    };
+    assert!(s.web_action("switcher_back_long").is_empty());
+    enter_remote(&mut s);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.switcher_shortcut, "back_long");
+    assert!(s.buttons.awaiting_preview_button());
+    complete(&mut s, &mut preview, false); // Back skips first-run discovery.
+    assert_eq!(s.focus, Target::Choice(1));
+    s.navigate(Direction::Up);
+    assert_eq!(s.advanced_shortcut, "off");
+    s.activate();
+    assert_eq!(s.focus, Target::Choice(0));
+    s.focus = Target::Choice(
+        crate::web_settings::switcher_options(s.preferences.language)
+            .iter()
+            .position(|(key, _)| key == "settings_long")
+            .unwrap(),
+    );
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.advanced_shortcut, "settings_long");
+    assert!(s.remote_page());
+    assert_eq!(s.focus, Target::Setting(crate::state::ADVANCED_ROW));
+    s.navigate(Direction::Up);
+    assert_eq!(s.quick_shortcut, "off");
+    s.activate();
+    assert_eq!(s.focus, Target::Choice(0));
+    s.focus = Target::Choice(
+        crate::web_settings::switcher_options(s.preferences.language)
+            .iter()
+            .position(|(key, _)| key == "settings_short")
+            .unwrap(),
+    );
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.quick_shortcut, "settings_short");
+    assert!(s.remote_page());
+    assert_eq!(s.focus, Target::Setting(crate::state::QUICK_ROW));
+    s.navigate(Direction::Up);
+    s.activate();
+    assert_eq!(s.focus, Target::Choice(1));
     s.navigate(Direction::Down);
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    assert_eq!(s.subpage, Some(crate::state::Subpage::SwitcherShortcut));
+    complete(&mut s, &mut preview, false);
+    assert_eq!(s.switcher_shortcut, "back_double");
+    assert!(s.remote_page());
+    assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
+    s.activate();
+    s.web_action("buttons_open");
+    complete(&mut s, &mut preview, true);
+    assert_eq!(
+        s.web_action("quick_back_double"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.quick_notice, Some("shortcutConflict"));
+    assert_eq!(
+        s.web_action("advanced_settings_short"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.advanced_notice, Some("shortcutConflict"));
+    assert_eq!(s.advanced_shortcut, "settings_long");
+    assert_eq!(
+        s.web_action("advanced_off"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.advanced_shortcut, "off");
+    assert_eq!(s.quick_shortcut, "settings_short");
+    assert_eq!(s.switcher_shortcut, "back_double");
+    assert_eq!(s.web_action("quick_off"), vec![Effect::ButtonMapper(true)]);
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.quick_shortcut, "off");
+    assert!(s.web_action("switcher_back_short").is_empty());
+    assert_eq!(
+        s.web_action("switcher_off"),
+        vec![Effect::ButtonMapper(true)]
+    );
+    complete(&mut s, &mut preview, true);
+    assert_eq!(s.switcher_shortcut, "off");
+    assert_eq!(s.subpage, Some(crate::state::Subpage::SwitcherShortcut));
+    s.back();
+    assert_eq!(s.focus, Target::Setting(crate::state::SWITCHER_ROW));
+}
+
+#[test]
+fn shortcut_picker_ignores_failed_saves_and_replies_from_a_previous_visit() {
+    use crate::state::Subpage;
+    let mut s = ready();
+    enter_remote(&mut s);
+    let job = s.buttons.take(false).unwrap();
+    let status = json!({"installed":true,"active":true,"config":{}});
+    s.button_reply(job, Ok(json!({"status":status})));
+    s.navigate(Direction::Down);
+    s.activate();
+    for reply in [
+        Err("offline".into()),
+        Ok(json!({"status":status,"switcherConflict":true})),
+        Ok(json!({"status":status,"stale":true})),
+    ] {
+        assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+        let job = s.buttons.take(false).unwrap();
+        s.button_reply(job, reply);
+        assert_eq!(s.subpage, Some(Subpage::SwitcherShortcut));
+        assert_eq!(s.focus, Target::Choice(0));
+    }
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    let job = s.buttons.take(false).unwrap();
+    s.back();
+    s.activate();
+    s.button_reply(job, Ok(json!({"status":status})));
+    assert_eq!(s.subpage, Some(Subpage::SwitcherShortcut));
+}
+
+fn select_mapper_action(s: &mut State) {
+    for row in crate::state::REMOTE_SHORTCUT_ROW..=crate::state::ADVANCED_ROW {
+        if s.focus == Target::Setting(row) {
+            s.navigate(Direction::Down);
+        }
+    }
     assert_eq!(s.focus, Target::Choice(1));
 }
 
@@ -7584,8 +8222,14 @@ fn mapper_stop_returns_to_setup_and_invalidates_the_other_picker() {
     }
     s.activate();
     assert_eq!(s.subpage, Some(crate::state::Subpage::RemoteShortcut));
-    for i in [1, 5] {
+    for title in ["Settings", "Disable mapper"] {
         let menu = s.web_buttons.snapshot(s.preferences.language, &s.inventory);
+        let i = menu["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|row| row["title"] == title)
+            .unwrap();
         assert_eq!(
             s.web_action(&format!("buttons_{}_pick_{i}", menu["revision"])),
             vec![Effect::ButtonMapper(true)]
@@ -7989,9 +8633,12 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
             job.request,
             magic_mapper_runtime::editor::Request::Discover { target: false }
         ) {
+            assert!(!s.buttons.listening());
+            assert!(scene(&s).modal.is_none());
+            s.buttons.discovery_ready(job.revision, false);
             let menu = s.buttons.snapshot(s.preferences.language, &s.inventory);
             assert_eq!(menu["title"], "Press a button to continue");
-            assert_eq!(menu["hint"], "OK · Choose by name");
+            assert_eq!(menu["hint"], "OK · Choose by name    Back · Cancel");
             assert_eq!(menu["rows"], json!([]));
             assert_eq!(menu["listening"], true);
             let waiting = scene(&s);
@@ -8088,6 +8735,9 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert_eq!(snapshot["rows"][1]["title"], "Settings");
     let command = format!("buttons_{}_pick_0", snapshot["revision"]);
     assert_eq!(s.web_action(&command), vec![Effect::ButtonMapper(true)]);
+    let job = s.web_buttons.take(true).unwrap();
+    assert!(!s.web_buttons.listening());
+    s.web_buttons.discovery_ready(job.revision, false);
     assert!(s.web_buttons.listening());
     assert!(s.web_action(&command).is_empty());
     assert_eq!(s.buttons.snapshot(s.preferences.language, &s.inventory), tv);
@@ -8095,6 +8745,57 @@ fn button_mapper_keeps_tv_and_paired_navigation_separate() {
     assert!(s.remote_page());
     s.back();
     assert_eq!(s.focus, Target::Sidebar(crate::state::REMOTE_SECTION));
+}
+
+#[test]
+fn web_remote_cannot_start_or_interfere_with_tv_button_capture() {
+    use crate::state::REMOTE_SECTION;
+    let mut s = ready();
+    s.preferences.web_access = true;
+    s.preferences.tv_remote = true;
+    s.tv_remote = crate::tv_remote::Status::Ready;
+    s.open(2);
+    let tap = |s: &mut State, target| {
+        let (x, y) = scene(s).require_control(&target).rect.center();
+        assert!(s.web_tap(&controls(s), x, y).is_empty());
+    };
+    tap(&mut s, Target::Sidebar(REMOTE_SECTION));
+    s.button_mapper_due();
+    let job = s.buttons.take(false).unwrap();
+    s.button_reply(
+        job,
+        Ok(json!({"status":{"active":true,"installed":true,"config":{}}})),
+    );
+    tap(&mut s, Target::Choice(1));
+    assert_eq!(s.focus, Target::Choice(1));
+    assert!(s.buttons.take(false).is_none());
+
+    // The physical remote starts capture. The browser must not feed keys to
+    // the receiver while it arms, while listening, or inside the editor.
+    assert_eq!(s.activate(), vec![Effect::ButtonMapper(false)]);
+    let job = s.buttons.take(false).unwrap();
+    let private = |s: &mut State| {
+        let focus = s.focus.clone();
+        assert!(s.web_private());
+        for key in ["back", "home", "ok", "down", "volume_up"] {
+            assert!(!s.web_key_to_tv(key, true));
+            assert!(s.web_key(key, &controls(s)).is_empty());
+        }
+        assert_eq!(s.focus, focus);
+        assert!(s.web_key_to_tv("back", false));
+    };
+    private(&mut s);
+    s.buttons.discovery_ready(job.revision, false);
+    private(&mut s);
+    s.button_reply(
+        job,
+        Ok(json!({"button":"red","code":398,"source":"bluetooth"})),
+    );
+    private(&mut s);
+    s.back();
+    assert!(!s.web_private());
+    s.web_key("back", &controls(&s));
+    assert_eq!(s.focus, Target::Sidebar(REMOTE_SECTION));
 }
 
 #[test]
@@ -8218,7 +8919,7 @@ fn mapper_translates_each_copied_button_in_a_saved_gesture_summary() {
 }
 
 #[test]
-fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
+fn mapper_manual_selection_and_app_saves_preserve_gestures_and_later_edits() {
     use crate::button_mapper::{Preview, Session};
     use magic_mapper_runtime::editor::{Op, Request};
     let s = ready();
@@ -8300,7 +9001,19 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
                 .any(|r| r["title"] == title)
         );
     }
-    for _ in 0..4 {
+    pick(&mut session, "Test action");
+    for language in crate::i18n::Language::ALL {
+        let dialog = session.snapshot(language, &s.inventory);
+        assert!(
+            dialog["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperRunQuestion"))
+        );
+        assert_eq!(dialog["hint"], language.t("mapperRunHint"));
+        assert_eq!(dialog["rows"][1]["title"], language.t("mapperRunTest"));
+    }
+    for _ in 0..5 {
         assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
     }
     pick(&mut session, "Double press");
@@ -8308,9 +9021,12 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
     complete(&mut session, &mut preview);
     let previous = session.model.as_ref().unwrap().status["config"]["blue"].clone();
     assert!(previous.get("double").is_some());
-    for stale in [false, true] {
+    for (app, id) in [
+        ("Browser", "com.webos.app.browser"),
+        ("Luma", "com.ecklf.luma"),
+    ] {
         pick(&mut session, "Blue");
-        pick(&mut session, "Long press");
+        pick(&mut session, "Single press");
         pick(&mut session, "Open an app");
         complete(&mut session, &mut preview);
         assert_eq!(
@@ -8321,51 +9037,49 @@ fn mapper_manual_selection_and_app_undo_preserve_gestures_and_later_edits() {
         assert!(!crate::button_mapper::chevron(m, &m.rows()[m.selection()]));
         crate::button_mapper::navigate(m, Direction::Right);
         assert!(m.next.is_none() && matches!(m.rows()[0].op, Op::App(_)));
-        pick(&mut session, "Browser");
-        complete(&mut session, &mut preview);
-        let saved = session.model.as_ref().unwrap().status["config"]["blue"].clone();
-        let cs = crate::i18n::Language::Cs;
-        assert_eq!(
-            session.snapshot(cs, &s.inventory)["rows"][1]["title"],
-            format!("{} · {}", cs.t("webUndo"), cs.t("shortcutBlue"))
-        );
-        assert_eq!(saved["double"], previous["double"]);
-        assert_eq!(saved["long"]["inputs"]["app_id"], "com.webos.app.browser");
-        assert!(!snapshot(&session).to_string().contains("app_id"));
-        if stale {
-            preview
-                .handle(&Request::Configure(
-                    json!({"key":"blue","previous":saved,"binding":"disabled"}),
-                ))
-                .unwrap();
-        }
-        pick(&mut session, "Map button");
-        let discovery = session.take(true).unwrap();
-        assert!(session.complete(
-            discovery,
-            Ok(json!({"button":"ok","code":28,"source":"bluetooth"}))
-        ));
-        pick(&mut session, "Red");
-        for _ in 0..2 {
-            assert!(session.command(&format!("buttons_{}_back", snapshot(&session)["revision"])));
-        }
-        pick(&mut session, "Undo · Blue");
+        pick(&mut session, app);
         complete(&mut session, &mut preview);
         let model = session.model.as_ref().unwrap();
+        let saved = &model.status["config"]["blue"];
+        assert_eq!(saved["double"], previous["double"]);
+        assert_eq!(saved["short"]["inputs"]["app_id"], id);
         assert_eq!(model.rows()[model.selection()].title, "Blue");
-        let actual = &model.status["config"]["blue"];
-        if stale {
-            assert_eq!(actual, "disabled");
-            assert!(
-                snapshot(&session)
-                    .to_string()
-                    .contains("Undo is no longer available")
-            );
-        } else {
-            assert_eq!(actual, &previous);
-        }
-        assert!(!snapshot(&session).to_string().contains("Undo · Blue"));
+        let menu = snapshot(&session);
+        assert_eq!(menu["selected"], 1);
+        assert_eq!(menu["rows"][1]["title"], "Blue");
+        assert!(menu["rows"][1]["detail"].as_str().unwrap().contains(app));
+        assert!(!menu.to_string().contains("Undo"));
+        assert!(!menu.to_string().contains("app_id"));
     }
+    pick(&mut session, "Blue");
+    pick(&mut session, "Restore default action");
+    pick(&mut session, "Restore default action");
+    complete(&mut session, &mut preview);
+    assert_eq!(
+        session.model.as_ref().unwrap().status["config"]["blue"],
+        previous
+    );
+
+    // Another device changed the same button while the app picker was open.
+    pick(&mut session, "Blue");
+    pick(&mut session, "Single press");
+    pick(&mut session, "Open an app");
+    complete(&mut session, &mut preview);
+    preview
+        .handle(&Request::Configure(
+            json!({"key":"blue","previous":previous,"binding":"disabled"}),
+        ))
+        .unwrap();
+    pick(&mut session, "Browser");
+    complete(&mut session, &mut preview);
+    let model = session.model.as_ref().unwrap();
+    assert_eq!(model.status["config"]["blue"], "disabled");
+    assert_eq!(model.rows()[model.selection()].title, "Blue");
+    assert!(
+        snapshot(&session)
+            .to_string()
+            .contains("This button changed.")
+    );
 }
 
 #[test]
@@ -8519,14 +9233,12 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
     check(s.buttons.snapshot(s.preferences.language, &s.inventory));
     let cs = s.buttons.snapshot(crate::i18n::Language::Cs, &s.inventory);
     assert_eq!(cs["rows"][0]["title"], "Ukazatel ovladače Magic Remote");
-    assert_eq!(cs["rows"][1]["title"], "Infračervené ovládání");
-    assert_eq!(cs["rows"][2]["title"], "Zobrazit poslední záznamy");
-    assert_eq!(cs["rows"][3]["title"], "Záloha a obnovení");
+    assert_eq!(cs["rows"][1]["title"], "Zobrazit poslední záznamy");
+    assert_eq!(cs["rows"][2]["title"], "Záloha a obnovení");
     for language in crate::i18n::Language::ALL {
         let menu = s.buttons.snapshot(language, &s.inventory);
         for (index, key) in [
             "mapperPointer",
-            "mapperIR",
             "mapperLogs",
             "mapperBackup",
             "resetWidgets",
@@ -8541,7 +9253,7 @@ fn button_mapper_settings_use_luma_navigation_on_both_devices() {
                 "{language:?}"
             );
         }
-        assert_eq!(menu["rows"][1]["detail"], language.t("stateOff"));
+        assert_eq!(menu["rows"].as_array().unwrap().len(), 5);
     }
     for blocked in [true, false] {
         assert!(s.direction(Direction::Right, &controls(&s)).is_empty());
@@ -8659,7 +9371,7 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     s.button_reply(job, preview.handle(&Request::Status));
     s.pointer_focus(Target::Choice(0));
     s.activate();
-    let reset = Target::Choice(4);
+    let reset = Target::Choice(3);
     assert!(s.has_control(&reset));
     s.pointer_focus(reset.clone());
     for back in [true, false] {
@@ -8688,16 +9400,16 @@ fn mapper_reset_requires_confirmation_and_keeps_the_backup() {
     assert!(s.activate().is_empty());
     assert!(s.buttons.take(false).is_none());
     let menu = |s: &State| s.buttons.snapshot(s.preferences.language, &s.inventory);
-    assert_eq!(menu(&s)["rows"][4]["detail"], "Please wait");
+    assert_eq!(menu(&s)["rows"][3]["detail"], "Please wait");
     let reply = preview.reset(job.reset.as_ref().unwrap());
     s.button_reply(job, reply);
     assert_eq!(s.focus, reset);
-    assert_eq!(menu(&s)["rows"][4]["detail"], "Done");
+    assert_eq!(menu(&s)["rows"][3]["detail"], "Done");
 
     assert!(s.web_buttons.model.is_none());
     assert_eq!(s.shortcut, "unknown");
     let status = &s.buttons.model.as_ref().unwrap().status;
-    assert_eq!(status["settings"]["ir_input_enabled"], false);
+    assert_eq!(status["settings"]["ir_input_enabled"], true);
     assert_eq!(status["config"], json!({}));
     let digest = status["configDigest"].as_str().unwrap().to_owned();
     assert_eq!(menu(&s)["rows"][0]["detail"], "On");
@@ -8723,11 +9435,11 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
     assert!(!session.command(&format!("buttons_{root}_reset_1")));
     assert!(session.command(&format!("buttons_{root}_pick_1")));
     let revision = snapshot(session)["revision"].clone();
-    assert!(!session.command(&format!("buttons_{root}_reset_4")));
+    assert!(!session.command(&format!("buttons_{root}_reset_3")));
     assert!(!session.command(&format!("buttons_{revision}_reset_1")));
-    assert!(!session.command(&format!("buttons_{revision}_pick_4")));
+    assert!(!session.command(&format!("buttons_{revision}_pick_3")));
     assert!(session.take(true).is_none());
-    let confirm = format!("buttons_{revision}_reset_4");
+    let confirm = format!("buttons_{revision}_reset_3");
     assert!(session.command(&confirm));
     assert!(!session.command(&confirm));
     let job = session.take(true).unwrap();
@@ -8742,7 +9454,7 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
         true
     );
     assert_eq!(
-        snapshot(session)["rows"][4]["detail"],
+        snapshot(session)["rows"][3]["detail"],
         s.preferences.language.t("mapperResetChanged")
     );
     assert!(!session.command(&confirm));
@@ -8752,6 +9464,7 @@ fn paired_mapper_reset_checks_the_revision_and_rejects_changed_settings() {
 #[test]
 fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     use crate::button_mapper::Session;
+    use crate::i18n::Language;
     use magic_mapper_runtime::editor::Request;
     let s = ready();
     let snapshot = |session: &Session| session.snapshot(s.preferences.language, &s.inventory);
@@ -8800,7 +9513,38 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
         assert_eq!(rows[i]["group"], i == 3);
         assert_eq!(rows[i]["press"], i < 3);
     }
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(
+            menu["rows"][1]["detail"],
+            language.format("mapperOpens", &[("app", "Netflix")])
+        );
+        assert_eq!(menu["rows"][4]["title"], language.t("mapperRestoreAction"));
+    }
     pick(&mut session, 4);
+    for language in Language::ALL {
+        let confirmation = session.snapshot(language, &s.inventory);
+        assert!(
+            confirmation["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperRestoreActionQuestion"))
+        );
+        assert_eq!(confirmation["hint"], language.t("mapperRestoreActionHint"));
+        assert_eq!(
+            confirmation["rows"][1]["title"],
+            language.t("mapperRestoreAction")
+        );
+        if language != Language::En {
+            for key in [
+                "mapperRestoreAction",
+                "mapperRestoreActionQuestion",
+                "mapperRestoreActionHint",
+            ] {
+                assert_ne!(language.t(key), Language::En.t(key), "{language:?}: {key}");
+            }
+        }
+    }
     assert!(
         snapshot(&session)["title"]
             .as_str()
@@ -8844,11 +9588,43 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
     let discovered = snapshot(&session);
     assert!(discovered["hint"].as_str().unwrap().contains("398"));
     assert_eq!(discovered["rows"], menu["rows"]);
+    pick(&mut session, 1);
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["rows"][0]["detail"], language.t("mapperLong"));
+        let gesture = if language == Language::En {
+            "long press"
+        } else {
+            language.t("mapperLong")
+        };
+        assert_eq!(
+            menu["rows"][1]["detail"],
+            language.format("mapperRemoveMapping", &[("gesture", gesture)])
+        );
+    }
 
     let mut session = open(json!([short, long]));
     let menu = snapshot(&session);
     assert_eq!(menu["rows"][0]["detail"], "2 custom actions");
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(
+            menu["rows"][0]["detail"],
+            language.format("mapperCustomCount", &[("count", "2")])
+        );
+    }
     pick(&mut session, 0);
+    for language in Language::ALL {
+        let dialog = session.snapshot(language, &s.inventory);
+        assert!(
+            dialog["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(language.t("mapperReplaceQuestion"))
+        );
+        assert_eq!(dialog["hint"], language.t("mapperReplaceHint"));
+        assert_eq!(dialog["rows"][1]["title"], language.t("mapperChangeAction"));
+    }
     assert!(
         snapshot(&session)["title"]
             .as_str()
@@ -8866,6 +9642,18 @@ fn existing_mapping_groups_actions_and_keeps_each_press_independent() {
             .unwrap()
             .ends_with("App rules")
     );
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["hint"], language.t("mapperEveryHint"));
+        assert_eq!(menu["rows"][0]["title"], language.t("mapperChooseApp"));
+        assert_eq!(menu["rows"][1]["title"], language.t("mapperEveryApp"));
+    }
+    pick(&mut session, 1);
+    for language in Language::ALL {
+        let menu = session.snapshot(language, &s.inventory);
+        assert_eq!(menu["rows"][1]["title"], language.t("mapperRemoveRule"));
+        assert_eq!(menu["rows"][1]["detail"], language.t("mapperKeepOthers"));
+    }
 }
 
 #[test]
@@ -8904,6 +9692,7 @@ fn button_mapper_settings_stay_last_when_saved_keys_scroll() {
     let page = scene(&s);
     let y = |index| page.require_control(&Target::Choice(index)).rect.y;
     let pitch = y(11) - y(10);
+    assert!(y(0) + page.require_control(&Target::Choice(0)).rect.h <= 1080.);
     assert!((y(last_page[1]) - y(1) - pitch).abs() < 0.01);
     assert!(y(0) - y(11) > pitch);
     for _ in 0..2 {
@@ -9001,7 +9790,18 @@ fn button_mapper_arrows_edit_fields_without_triggering_commands() {
     m.activate();
     let target = m.next.take().unwrap();
     assert!(matches!(target, Request::Discover { target: true }));
-    m.complete(target, Err("cancelled".into()));
+    m.complete(target, Err("timeout".into()));
+    crate::button_mapper::adapt_panel(&mut m, &mut None, None);
+    assert_eq!(m.panels.last().unwrap().title, "No button detected");
+    assert_eq!(m.rows()[1].title, "Copy a button by name");
+    assert_eq!(
+        crate::button_mapper::label(crate::i18n::Language::Pt, &m.rows()[1].title),
+        "Copiar um botão pelo nome"
+    );
+    m.activate();
+    let retry = m.next.take().unwrap();
+    assert!(matches!(retry, Request::Discover { target: true }));
+    m.complete(retry, Err("cancelled".into()));
     m.select(
         m.rows()
             .iter()

@@ -101,7 +101,10 @@ impl Server {
         std::iter::from_fn(move || {
             while valid() {
                 match self.listener.accept() {
-                    Ok((stream, peer)) if local_peer(peer.ip()) => return Some(stream),
+                    Ok((stream, peer)) if local_peer(peer.ip()) => {
+                        blocking(&stream);
+                        return Some(stream);
+                    }
                     Ok(_) => continue,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(25));
@@ -260,6 +263,12 @@ pub fn response(
     body: &[u8],
 ) -> Result<(), String> {
     response_with(stream, status, kind, "", body)
+}
+
+/// macOS hands the listener's non-blocking mode on to each connection, which cuts off a reply
+/// larger than the send buffer. Linux does not. Every connection has its own time limits.
+pub fn blocking(stream: &TcpStream) {
+    let _ = stream.set_nonblocking(false);
 }
 
 /// `extra` holds further complete header lines, each ending in CRLF.

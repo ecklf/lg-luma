@@ -28,7 +28,7 @@ pub struct Session {
 pub struct Job {
     pub paired: bool,
     pub prefetch: bool,
-    revision: u64,
+    pub(crate) revision: u64,
     pub request: Request,
     /// Confirmed startup file fingerprint. Never sent to the paired device.
     pub startup: Option<String>,
@@ -40,6 +40,16 @@ impl Session {
         self.model.as_ref().is_some_and(|m| {
             !m.panels.is_empty() || m.keyboard.is_some() || m.discovery.is_some() || confirming(m)
         })
+    }
+
+    pub fn private_editor(&self) -> bool {
+        // Discovery clears its prompt while the helper arms the receiver. Keep that
+        // interval private too, but not the initial status read on an empty page.
+        self.nested()
+            || self
+                .model
+                .as_ref()
+                .is_some_and(|m| m.busy && !m.status.is_null())
     }
 
     pub fn listening(&self) -> bool {
@@ -126,7 +136,7 @@ impl Session {
         let request = if reset.is_some() {
             Request::Settings(Value::Null)
         } else {
-            m.next.take()?
+            m.take_request()?
         };
         let startup = if confirming(m) {
             Some(m.status["startup"]["digest"].as_str()?.to_owned())
@@ -144,6 +154,15 @@ impl Session {
             reset,
             request,
         })
+    }
+
+    pub fn discovery_ready(&mut self, revision: u64, target: bool) {
+        if self.revision == revision
+            && let Some(m) = self.model.as_mut()
+            && m.busy
+        {
+            m.discovery_ready(target);
+        }
     }
 
     pub fn complete(&mut self, job: Job, reply: Reply) -> bool {
@@ -169,18 +188,6 @@ impl Session {
         let imported = matches!(job.request, Request::Import(_))
             && reply.as_ref().is_ok_and(|r| r["stale"] != true);
         let panels = backup.then(|| std::mem::take(&mut model.panels));
-        let discovered = if matches!(job.request, Request::Discover { target: false }) {
-            reply
-                .as_ref()
-                .ok()
-                .and_then(|r| r["button"].as_str())
-                .map(str::to_owned)
-        } else {
-            None
-        };
-        if discovered.is_some() {
-            self.discovered.clone_from(&discovered);
-        }
         if matches!(job.request, Request::Apps)
             && let Ok(apps) = &reply
         {
@@ -211,33 +218,29 @@ impl Session {
                 "done"
             }
         });
+        let discovered = if matches!(job.request, Request::Discover { target: false }) {
+            reply
+                .as_ref()
+                .ok()
+                .and_then(|r| r["button"].as_str())
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        if discovered.is_some() {
+            self.discovered.clone_from(&discovered);
+        }
         // The helper owns every key during capture. Let OK finish the capture
         // normally before offering the full list, including OK itself.
         let manual =
             discovered.as_deref() == Some("ok") && reply.as_ref().is_ok_and(|r| r["code"] == 28);
-        let mut undo = None;
-        let mut undo_result = None;
-        if let Request::Configure(edit) = &job.request
-            && let Ok(result) = &reply
-        {
-            if edit.get("undoDigest").is_some() {
-                undo_result = Some((edit["key"].clone(), result["stale"] == true));
-            } else if silent
-                && editing_app(model)
-                && edit["previous"] != edit["binding"]
-                && let Some(digest) = result["status"]["configDigest"].as_str()
-            {
-                undo = Some(
-                    json!({"key":edit["key"],"binding":edit["previous"],"previous":edit["binding"],"undoDigest":digest}),
-                );
-            }
-        }
         model.complete(job.request, reply);
         if stopped {
             model.panels.clear();
             model.select(1);
         }
         if recheck {
+            self.leave();
             self.open();
             return true;
         }
@@ -247,28 +250,6 @@ impl Session {
         adapt_root(model);
         if manual {
             choose_by_name(model);
-        }
-        if let Some((key, stale)) = undo_result {
-            // Browsing another button changes the runtime's current source.
-            let index = model
-                .main
-                .iter()
-                .position(|row| matches!(&row.op, Op::Edit(id) if key == *id))
-                .unwrap_or(1);
-            model.select(index);
-            if stale {
-                model.toast = "mapperUndoChanged".into();
-            }
-        }
-        if let Some(edit) = undo
-            && matches!(model.main[model.focus].op, Op::Edit(_))
-        {
-            // Keep the inverse local. The runtime compares the entire saved
-            // binding before applying it, including other gestures and rules.
-            let mut receipt = row("Undo", Op::Request(Request::Configure(edit)));
-            receipt.detail = model.main[model.focus].title.clone();
-            model.main.insert(model.focus, receipt);
-            model.select(model.focus + 1);
         }
         if let Some(panels) = panels {
             model.panels = panels;
@@ -344,15 +325,12 @@ impl Session {
                 return &m.error;
             }
             if !m.toast.is_empty() {
-                return if reset_row(m, index) || m.toast == "mapperUndoChanged" {
+                return if reset_row(m, index) {
                     language.t(&m.toast)
                 } else {
                     &m.toast
                 };
             }
-        }
-        if matches!(row.op, Op::Request(Request::Configure(_))) {
-            return language.t("webSaved");
         }
         if matches!(m.rows().first().map(|r| &r.op), Some(Op::Choose(id)) if id == "launch_app") {
             return picker_detail(language, row);
@@ -363,7 +341,7 @@ impl Session {
         if let Op::Request(Request::Settings(patch)) = &row.op
             && row.detail.is_empty()
         {
-            let on = patch["block_mouse"] == true || patch["ir_input_enabled"] == false;
+            let on = patch["block_mouse"] == true;
             return language.t(if on { "stateOn" } else { "stateOff" });
         }
         &row.detail
@@ -562,12 +540,6 @@ pub fn adapt_panel(
                         row.op = Op::Request(Request::Settings(json!({"block_mouse": !blocked})));
                         row.detail.clear();
                     }
-                    Op::Request(Request::Settings(_))
-                        if model.status["settings"]["ir_input_enabled"] != true
-                            || !model.status["irInputDevice"].is_null() =>
-                    {
-                        row.detail.clear()
-                    }
                     Op::Backup => row.detail.clear(),
                     Op::Request(Request::Stop) => row.title = "Disable mapper".into(),
                     _ => {}
@@ -613,7 +585,11 @@ fn group_actions(model: &mut Model) {
     } else if panel
         .rows
         .iter()
-        .any(|r| matches!(r.op, Op::ListButtons(true)))
+        .any(|r| matches!(&r.op, Op::Choose(id) if id == "launch_app"))
+        && panel
+            .rows
+            .iter()
+            .any(|r| matches!(r.op, Op::ListButtons(true)))
     {
         panel.title = "Advanced".into();
         panel.hint.clear();
@@ -728,10 +704,6 @@ fn row(title: &str, op: Op) -> Row {
 fn parent_row(m: &Model) -> Option<&Row> {
     let parent = m.panels.iter().rev().nth(1)?;
     parent.rows.get(parent.focus)
-}
-
-fn editing_app(m: &Model) -> bool {
-    matches!(parent_row(m).map(|r| &r.op), Some(Op::App(_)))
 }
 
 fn parameter_picker(m: &Model) -> bool {
@@ -912,6 +884,15 @@ fn picker_detail(language: Language, row: &Row) -> &str {
     language.t(key)
 }
 
+pub fn discovery_hint(l: Language) -> String {
+    format!(
+        "OK · {}    {} · {}",
+        l.t("mapperManual"),
+        l.t("back"),
+        l.t("cancel")
+    )
+}
+
 pub fn heading(m: &Model, l: Language) -> (String, String) {
     if confirming(m) {
         let action = &m.status["startup"];
@@ -925,10 +906,7 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
     }
     if let Some(d) = &m.discovery {
         if matches!(d, DiscoveryPrompt::Source) {
-            return (
-                l.t("mapperPressButton").into(),
-                format!("OK · {}", l.t("mapperManual")),
-            );
+            return (l.t("mapperPressButton").into(), discovery_hint(l));
         }
         let (title, hint) = d.copy();
         return (label(l, title), runtime_text(l, hint));
@@ -979,10 +957,10 @@ pub fn heading(m: &Model, l: Language) -> (String, String) {
     Default::default()
 }
 
-// The editor uppercases the key, source and gesture before joining them.
+// The editor uppercases the key and gesture before joining them.
 fn context_label(l: Language, part: &str) -> String {
     if let Some(code) = part.strip_prefix("KEY ") {
-        return l.format("mapperKey", &[("code", code)]).to_uppercase();
+        return l.uppercase(&l.format("mapperKey", &[("code", code)]));
     }
     let mut name = part.to_ascii_lowercase();
     if let Some(first) = name.get_mut(..1) {
@@ -992,13 +970,50 @@ fn context_label(l: Language, part: &str) -> String {
     if translated == name {
         part.to_owned()
     } else {
-        translated.to_uppercase()
+        l.uppercase(&translated)
     }
 }
 
 // The external editor supplies English copy rather than Luma message IDs.
 // Translate only at display time: the editor uses the originals for navigation.
 fn runtime_text(l: Language, s: &str) -> String {
+    // Magic Mapper joins these labels before handing saved actions to both editors.
+    // App rules can append a literal app ID, which must stay untouched.
+    if let Some((kind @ ("Sound output" | "Luna"), detail)) = s.split_once(" · ") {
+        let value = detail.split_once(" in ").map_or_else(
+            || detail.strip_suffix(" (fallback)").unwrap_or(detail),
+            |(v, _)| v,
+        );
+        if kind == "Sound output"
+            || matches!(value, "Disable notifications" | "Enable notifications")
+        {
+            return format!(
+                "{} · {}{}",
+                mapper_dictionary_text(l, kind),
+                mapper_dictionary_text(l, value),
+                &detail[value.len()..]
+            );
+        }
+    }
+    if let Some(gesture) = s
+        .strip_prefix("Remove this ")
+        .and_then(|s| s.strip_suffix(" mapping"))
+        && let Some((_, key)) = GESTURES
+            .iter()
+            .find(|(_, key)| Language::En.t(key).eq_ignore_ascii_case(gesture))
+    {
+        let value = if l == Language::En { gesture } else { l.t(key) };
+        return l.format("mapperRemoveMapping", &[("gesture", value)]);
+    }
+    if let Some(app) = s.strip_prefix("Opens ") {
+        return l.format("mapperOpens", &[("app", app)]);
+    }
+    if let Some(count) = s
+        .strip_suffix(" custom actions")
+        .filter(|n| n.parse::<usize>().is_ok())
+    {
+        return l.format("mapperCustomCount", &[("count", count)]);
+    }
     if let Some(button) = s.strip_prefix("Acts like ") {
         return l.format("mapperActsLike", &[("button", &label(l, button))]);
     }
@@ -1015,15 +1030,277 @@ fn runtime_text(l: Language, s: &str) -> String {
         return l.format("mapperKey", &[("code", code)]);
     }
     let key = match s {
+        "Single press" => "mapperSingle",
+        "Long press" => "mapperLong",
+        "Double press" => "mapperDouble",
+        "Change one action without replacing the others." => "mapperEditOne",
+        "Disabled, default action blocked" => "mapperDisabledAction",
+        "Replace custom rule?" => "mapperReplaceQuestion",
+        "Saving a new action replaces all actions and app conditions for this press only." => {
+            "mapperReplaceHint"
+        }
+        "Change action" => "mapperChangeAction",
+        "Replace all actions" => "mapperReplaceAll",
+        "Choose an app" => "mapperChooseApp",
+        "Set an action while that app is open." => "mapperChooseAppHint",
+        "Default action" => "mapperDefaultAction",
+        "Every app" => "mapperEveryApp",
+        "Remove rule" => "mapperRemoveRule",
+        "Only this rule changes." => "mapperOnlyRule",
+        "Keep the other actions." => "mapperKeepOthers",
+        "Adding an app keeps the current action for other apps." => "mapperAddHint",
+        "Actions marked “Every app” also run when an app rule matches." => "mapperEveryHint",
+        "The default action runs when the current app is known and no earlier rule matches." => {
+            "mapperDefaultHint"
+        }
+        "Without a matching app rule, the button keeps its usual behavior." => "mapperNoMatchHint",
+        "Try it once without saving." => "mapperTryHint",
+        "Run test?" => "mapperRunQuestion",
+        "Run test" => "mapperRunTest",
+        "This runs the action now. It can change TV settings or control other devices. Your mapping stays unchanged." => {
+            "mapperRunHint"
+        }
+        "Test action sent" => "mapperTestSent",
+        "Action validated in preview" => "mapperPreviewValid",
+        "Restore default action" => "mapperRestoreAction",
+        "Restore default action?" => "mapperRestoreActionQuestion",
+        "This removes all actions and app conditions for this press only." => {
+            "mapperRestoreActionHint"
+        }
+        "No button detected" => "mapperNoButton",
+        "Reconnect your remote" => "mapperReconnect",
+        "Another app is using the remote" => "mapperRemoteBusy",
+        "Turn off the other mapper before trying again." => "mapperStopOther",
+        "Try a different button" => "mapperUnsupported",
         "Choose a group. Back returns one level." => "mapperChooseGroup",
-        "No IR receiver detected" => "mapperIRMissing",
-        "On · Works when Bluetooth is off" => "mapperIROn",
-        "Off · Also listen for infrared presses" => "mapperIROff",
         "On" => "stateOn",
         "Off" => "stateOff",
-        _ => return czech_runtime_text(l, s),
+        _ => return mapper_dictionary_text(l, s),
     };
     l.t(key).to_owned()
+}
+
+fn mapper_dictionary_text(l: Language, s: &str) -> String {
+    match l {
+        Language::Tr => turkish_runtime_text(s),
+        Language::El => greek_runtime_text(s),
+        _ => czech_runtime_text(l, s),
+    }
+}
+
+fn turkish_runtime_text(s: &str) -> String {
+    static TR: std::sync::LazyLock<std::collections::BTreeMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/mapper-tr.json"))
+                .expect("Turkish mapper translations")
+        });
+    if let Some(text) = TR.get(s) {
+        return (*text).into();
+    }
+    if let Some(rest) = s.strip_prefix("Labels vary by region. ") {
+        return format!(
+            "Tuş adları bölgeye göre değişir. {}",
+            runtime_text(Language::Tr, rest)
+        );
+    }
+    if let Some(app) = s.strip_prefix("Open ") {
+        return format!("{app} uygulamasını aç");
+    }
+    if let Some(value) = s.strip_prefix("Set OLED light to ") {
+        return format!("OLED ışığını {value} olarak ayarla");
+    }
+    if let Some(value) = s.strip_prefix("Decrease OLED light by ") {
+        return format!("OLED ışığını {value} azalt");
+    }
+    if let Some(value) = s.strip_prefix("Increase OLED light by ") {
+        return format!("OLED ışığını {value} artır");
+    }
+    if let Some(code) = s.strip_prefix("HDMI-CEC key ") {
+        return format!("HDMI-CEC tuşu {code}");
+    }
+    s.into()
+}
+
+#[test]
+fn bluetooth_audio_mapper_localizes_fields_choices_and_address_errors() {
+    let id = "toggle_bluetooth_audio";
+    let action = magic_mapper_core::catalog()["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap();
+    let invalid = magic_mapper_core::Action::parse(&json!({
+        "function": id, "inputs": {"address": "bad"}
+    }))
+    .unwrap_err();
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let check = |text: &str| {
+            let translated = runtime_text(language, text);
+            assert!(!translated.is_empty());
+            assert_ne!(translated, text, "{language:?}: {text}");
+        };
+        check(action["title"].as_str().unwrap());
+        check(action["summary"].as_str().unwrap());
+        for field in action["inputs"].as_array().unwrap() {
+            let label = field["label"].as_str().unwrap();
+            check(label);
+            if field["name"] == "address" {
+                check(&format!("Enter {label}."));
+            }
+            if let Some(options) = field["options"].as_array() {
+                for option in options {
+                    if option["value"] != "external_arc" {
+                        check(option["label"].as_str().unwrap());
+                    }
+                }
+            }
+        }
+        check(&invalid);
+        assert!(runtime_text(language, &invalid).contains("aa:bb:cc:dd:ee:ff"));
+    }
+}
+
+#[test]
+fn saved_sound_and_notification_summaries_translate_without_changing_app_ids() {
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let sound = json!({"function":"set_sound_output","inputs":{"output":"external_optical"}});
+        let expected = format!(
+            "{} · {}",
+            runtime_text(language, "Sound output"),
+            runtime_text(language, "Optical")
+        );
+        assert_eq!(runtime_text(language, &describe(&sound)), expected);
+        for (method, label) in [
+            ("disable", "Disable notifications"),
+            ("enable", "Enable notifications"),
+        ] {
+            let mut action = json!({"function":"luna_call","inputs":{
+                "endpoint":format!("luna://com.webos.notification/{method}"),"payload":{}
+            }});
+            let expected = format!("Luna · {}", runtime_text(language, label));
+            assert_eq!(runtime_text(language, &describe(&action)), expected);
+            action["appId"] = json!("com.example.Optical");
+            assert_eq!(
+                runtime_text(language, &describe(&action)),
+                format!("{expected} in com.example.Optical")
+            );
+        }
+    }
+}
+
+#[test]
+fn sound_output_and_notification_luna_calls_localize_for_all_dictionaries() {
+    let actions = magic_mapper_core::catalog()["actions"].as_array().unwrap();
+    let sound = actions
+        .iter()
+        .find(|a| a["id"] == "set_sound_output")
+        .unwrap();
+    let luna = actions.iter().find(|a| a["id"] == "luna_call").unwrap();
+    for language in [Language::Cs, Language::Tr, Language::El] {
+        let check = |text: &str| {
+            let translated = runtime_text(language, text);
+            assert!(!translated.is_empty());
+            assert_ne!(translated, text, "{language:?}: {text}");
+        };
+        check(sound["title"].as_str().unwrap());
+        check(sound["summary"].as_str().unwrap());
+        for field in sound["inputs"].as_array().unwrap() {
+            check(field["label"].as_str().unwrap());
+            if let Some(options) = field["options"].as_array() {
+                for option in options {
+                    if option["value"] != "external_arc" {
+                        check(option["label"].as_str().unwrap());
+                    }
+                }
+            }
+        }
+        for option in luna["inputs"][0]["options"].as_array().unwrap() {
+            if matches!(
+                option["value"].as_str(),
+                Some(
+                    "luna://com.webos.notification/disable"
+                        | "luna://com.webos.notification/enable"
+                )
+            ) {
+                check(option["label"].as_str().unwrap());
+            }
+        }
+    }
+}
+
+#[test]
+fn turkish_mapper_preserves_app_names_and_capitalizes_dotted_i() {
+    let tr = Language::Tr;
+    assert_eq!(context_label(tr, "GREEN"), "YEŞİL");
+    assert_eq!(runtime_text(tr, "Opens İzTV"), "İzTV uygulamasını açar");
+    assert_eq!(
+        runtime_text(tr, "Set OLED light to 45"),
+        "OLED ışığını 45 olarak ayarla"
+    );
+    assert_eq!(label(tr, "Accessibility"), "Erişilebilirlik");
+}
+
+fn greek_runtime_text(s: &str) -> String {
+    static EL: std::sync::LazyLock<std::collections::BTreeMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../assets/mapper-el.json"))
+                .expect("Greek mapper translations")
+        });
+    if let Some(text) = EL.get(s) {
+        return (*text).into();
+    }
+    let el = Language::El;
+    if let Some(rest) = s.strip_prefix("Labels vary by region. ") {
+        return format!("{} {}", el.t("mapperRegion"), runtime_text(el, rest));
+    }
+    if let Some(app) = s.strip_prefix("Open ") {
+        return format!("{} {app}", el.t("open"));
+    }
+    for (prefix, action) in [
+        ("Set OLED light to ", "Set OLED light"),
+        ("Decrease OLED light by ", "Decrease OLED light"),
+        ("Increase OLED light by ", "Increase OLED light"),
+    ] {
+        if let Some(value) = s.strip_prefix(prefix)
+            && let Some(translated) = EL.get(action)
+        {
+            return format!("{translated}: {value}");
+        }
+    }
+    if let Some(code) = s.strip_prefix("HDMI-CEC key ") {
+        return el.format("mapperKey", &[("code", &format!("HDMI-CEC {code}"))]);
+    }
+    s.into()
+}
+
+#[test]
+fn greek_mapper_localizes_prefixes_and_keeps_app_names_and_values() {
+    let el = Language::El;
+    assert_eq!(
+        context_label(el, "GREEN"),
+        el.uppercase(el.t("shortcutGreen"))
+    );
+    assert_eq!(
+        context_label(el, "KEY 401"),
+        el.uppercase(&el.format("mapperKey", &[("code", "401")]))
+    );
+    assert_ne!(label(el, "Accessibility"), "Accessibility");
+    for (prefix, value) in [
+        ("Open ", "My TV+"),
+        ("Set OLED light to ", "45"),
+        ("Decrease OLED light by ", "10"),
+        ("Increase OLED light by ", "20"),
+        ("HDMI-CEC key ", "0x45"),
+    ] {
+        let translated = runtime_text(el, &format!("{prefix}{value}"));
+        assert!(!translated.contains(prefix), "{translated}");
+        assert!(translated.contains(value), "{translated}");
+    }
+    let region = runtime_text(el, "Labels vary by region. Open My TV+");
+    assert!(!region.contains("Labels vary by region."));
+    assert!(region.ends_with(&runtime_text(el, "Open My TV+")));
+    assert_eq!(runtime_text(el, "My TV+"), "My TV+");
 }
 
 fn czech_runtime_text(l: Language, s: &str) -> String {
@@ -1043,7 +1320,6 @@ fn czech_runtime_text(l: Language, s: &str) -> String {
     }
     for (prefix, translated) in [
         ("Open ", "Otevřít "),
-        ("Opens ", "Otevírá "),
         ("Set OLED light to ", "Nastavit jas OLED na "),
         ("Decrease OLED light by ", "Snížit jas OLED o "),
         ("Increase OLED light by ", "Zvýšit jas OLED o "),
@@ -1093,6 +1369,7 @@ pub fn label(l: Language, s: &str) -> String {
         "Open an app" => "mapperOpen",
         "Open an app with parameters" => "mapperParameters",
         "Copy another button" => "mapperCopy",
+        "Copy a button by name" => "mapperCopyByName",
         "Disable button" => "mapperDisableButton",
         "Map Button" | "Map button" | "Add button" => "mapperAdd",
         "What should it do?" => "mapperActionQuestion",
@@ -1101,7 +1378,6 @@ pub fn label(l: Language, s: &str) -> String {
         "Devices & automation" => "mapperAutomation",
         "Experimental" => "mapperExperimental",
         "Magic Remote pointer" => "mapperPointer",
-        "IR remote input" => "mapperIR",
         "Stop mapper" => "mapperStop",
         "View recent log" => "mapperLogs",
         "Choose a button" | "Choose a button by name" => "mapperByName",
@@ -1113,9 +1389,6 @@ pub fn label(l: Language, s: &str) -> String {
         "Disable mapper" => "mapperDisable",
         "Disable at startup" => "mapperDisableStartup",
         "App rules" => "mapperRules",
-        "Long press" => "mapperLong",
-        "Double press" => "mapperDouble",
-        "Single press" => "mapperSingle",
         "Save action" => "mapperSave",
         "Test action" => "mapperTest",
         _ => return runtime_text(l, s),
@@ -1128,16 +1401,12 @@ pub fn show_rows(m: &Model) -> bool {
 }
 
 pub fn row_title(language: Language, inventory: &crate::model::Inventory, row: &Row) -> String {
-    if matches!(row.op, Op::Request(Request::Configure(_))) {
-        return format!(
-            "{} · {}",
-            language.t("webUndo"),
-            label(language, &row.detail)
-        );
-    }
     let id = match &row.op {
         Op::App(value) => value["id"].as_str().unwrap_or_default(),
         Op::AddRule(id) => id.as_str(),
+        Op::EditRule(_) if matches!(row.title.as_str(), "Default action" | "Every app") => {
+            return label(language, &row.title);
+        }
         Op::EditRule(_) => &row.title,
         _ => return label(language, &row.title),
     };
@@ -1262,7 +1531,7 @@ pub struct Preview {
 impl Default for Preview {
     fn default() -> Self {
         Self {
-            state: json!({"config":{},"configDigest":"0","settings":{},"installed":false,"active":false}),
+            state: json!({"config":{},"configDigest":"0","settings":{"ir_input_enabled":true},"installed":false,"active":false}),
             backup: None,
         }
     }
@@ -1272,8 +1541,10 @@ impl Preview {
     // Desktop-only fixtures for native screenshots. The TV always queries its helper.
     pub fn desktop() -> Self {
         let mut preview = Self::default();
+        preview.state["fresh"] = json!(true);
         match std::env::var("LUMA_TEST_MAPPER").as_deref() {
             Ok("inactive") => {
+                preview.state["fresh"] = json!(false);
                 preview.state["installed"] = json!(true);
                 preview.state["lumaStartup"] = json!(true);
             }
@@ -1306,7 +1577,6 @@ impl Preview {
         self.state["config"] = json!({});
         self.state["configDigest"] = json!("{}");
         self.state["settings"]["block_mouse"] = json!(false);
-        self.state["settings"]["ir_input_enabled"] = json!(false);
         self.handle(&Request::Status)
     }
 
@@ -1338,6 +1608,17 @@ impl Preview {
         match req {
             Request::Status => (),
             Request::Install | Request::Start => {
+                if matches!(req, Request::Install)
+                    && s["installed"] == false
+                    && s["fresh"].take() == true
+                {
+                    use luma_tv_helper::shortcut_setting::switcher;
+                    reply["firstSetup"] = json!(true);
+                    s["config"] = switcher::Destination::Switcher
+                        .change(&s["config"], switcher::DEFAULT)
+                        .ok_or("Invalid shortcut")?;
+                    s["configDigest"] = json!(s["config"].to_string());
+                }
                 s["active"] = json!(true);
                 s["installed"] = json!(true);
             }
@@ -1359,17 +1640,26 @@ impl Preview {
                 }
             }
             Request::Configure(edit) => {
-                let key = edit["key"].as_str().ok_or("Missing button")?;
-                if s["config"][key] != edit["previous"]
-                    || edit
-                        .get("undoDigest")
-                        .is_some_and(|digest| digest != &s["configDigest"])
+                if let Some(dest) =
+                    luma_tv_helper::shortcut_setting::switcher::Destination::edit(edit)
                 {
-                    reply["stale"] = json!(true);
-                } else if edit["binding"].is_null() {
-                    s["config"].as_object_mut().unwrap().remove(key);
+                    let value = edit[dest.field()].as_str().ok_or("Invalid shortcut")?;
+                    if edit["previous"] != dest.current(&s["config"]) {
+                        reply["stale"] = json!(true);
+                    } else if let Some(next) = dest.change(&s["config"], value) {
+                        s["config"] = next;
+                    } else {
+                        reply["switcherConflict"] = json!(true);
+                    }
                 } else {
-                    s["config"][key] = edit["binding"].clone();
+                    let key = edit["key"].as_str().ok_or("Missing button")?;
+                    if s["config"][key] != edit["previous"] {
+                        reply["stale"] = json!(true);
+                    } else if edit["binding"].is_null() {
+                        s["config"].as_object_mut().unwrap().remove(key);
+                    } else {
+                        s["config"][key] = edit["binding"].clone();
+                    }
                 }
             }
             Request::Export => self.backup = Some(s["config"].clone()),

@@ -71,13 +71,14 @@ fn hebrew_credits_accept_pointer_and_wheel_inside_the_mirrored_field() {
     let mut state = opened();
     state.preferences.language = crate::i18n::Language::He;
     let rows = controls(&state);
+    let x = SETTINGS_MARGIN + 32.;
     assert_eq!(
-        state.hit_test(&rows, 260., 270.),
+        state.hit_test(&rows, x, 270.),
         Some(Target::AttributionText)
     );
-    state.wheel_scroll(&rows, Some((1660., 270.)), 0., -1.);
+    state.wheel_scroll(&rows, Some((1920. - x, 270.)), 0., -1.);
     assert_eq!(state.scroll, 0.);
-    state.wheel_scroll(&rows, Some((260., 270.)), 0., -1.);
+    state.wheel_scroll(&rows, Some((x, 270.)), 0., -1.);
     assert!(state.scroll > 0.);
 }
 
@@ -116,7 +117,8 @@ fn credits_scroll_with_remote_and_wheel_are_clipped_and_reach_both_ends() {
     assert_eq!(state.scroll, 0.);
     state.wheel_scroll(&controls(&state), Some(field.center()), 0., -1000.);
     assert_eq!(state.scroll, end);
-    state.wheel_scroll(&controls(&state), Some((200., 200.)), 0., 1000.);
+    let sidebar = rendered.require_control(&Target::Sidebar(SYSTEM_SECTION));
+    state.wheel_scroll(&rendered.controls, Some(sidebar.rect.center()), 0., 1000.);
     assert_eq!(
         state.scroll, end,
         "Scrolling over the sidebar must not move the text"

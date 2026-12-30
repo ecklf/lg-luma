@@ -1,5 +1,107 @@
 # lg-luma
 
+## 3.29.0
+
+### Minor Changes
+
+- dfe00f0: Add a shortcut to LG’s network settings in Advanced Settings → Network. Remove the “Opening” message from Quick and Advanced Settings while keeping error messages visible.
+- aa39a1d: Update Lua widgets the moment something changes. A widget can keep a WebSocket or an MQTT connection open while Home is on screen, choose pictures by what arrives, and send a message when you press OK. Home Assistant lights now update live, and Zigbee2MQTT lights work without Home Assistant.
+- cc3e362: Add smooth curve charts and interactive monthly and yearly history to the Lua Widget SDK. The solarman.lua example connects a SOLARMAN Smart plant with international OpenAPI access and lets you set the price, currency and chart color.
+- 11bd1f4: Map a remote button to connect or disconnect a paired Bluetooth audio device, with sound switching to it without a confirmation prompt. Energy saving cycling now skips modes the TV refuses instead of stopping. Restarting the remote mapper no longer leaves Homebrew Channel unresponsive, which emptied Luma's lists.
+- 78a1611: Add a Set sound output remote action to switch TV audio output directly (TV speakers, optical, HDMI ARC, external speaker, or wired headphones), with webOS 4 fallback support. Allow disabling and enabling TV toast notifications through Call a Luna service.
+- 07dcba5: Configure widgets from a paired device. Tap one on the grid and choose Configure to change its settings, or to connect, sign in and disconnect a Lua widget without opening its script. Widget settings are easier to read, JSON is formatted and checked, and a removed weather widget no longer shows its settings twice.
+- f0331c9: Add `ui.button` to Lua widgets, with an icon, state, value and action, anywhere in a card. An action can use any of GET, HEAD, POST, PUT, PATCH, DELETE and QUERY. Buttons, bars and curves now share the glass look of the history chart, and an image without a size fills its place. `ui.item` is deprecated but keeps working.
+- cfbcda4: Connect Lua widgets to services that need an access token. A widget names its server and requests, you enter the token on the TV or a paired device, and Luma sends it only to that server. Home Assistant and Sonarr examples are included.
+- cfbcda4: Authenticated widget feeds can send a service's own `X-` header, such as `X-Plex-Token`, and can reach a literal private IPv4 address when both the owner's grant and the feed allow LAN.
+- 4bc75aa: Sign in to a service from a Lua widget. Widgets can ask for account details, let you choose an account, switch things on or off with your token, and load posters or older months when needed. Home Assistant lights and Plex examples are included.
+
+### Patch Changes
+
+- 1217155: Retry Weather Forecast after 10 seconds when the network isn't ready at startup, instead of showing only the saved temperature for five minutes.
+- e02e107: Add Greek (Ελληνικά) to the TV and paired device language picker, with Greek dates, clock markers, weather search and font support.
+- b84eb69: Show installed apps as soon as `listApps` returns on TV instead of waiting for external input and USB storage queries, then merge inputs and USB storage in a follow-up update.
+- bf3abdd: Translate the Analytic text rendering option into Korean.
+- 03a83a1: Add Korean (`ko`) UI translation, locale date/clock formatting, and Weather Forecast weekday labels.
+- 4f70499: Translate “Restore default action” and its confirmation in all supported languages on the TV and paired devices.
+- 003842e: Translate more remote button mapping summaries, app rules, and confirmation messages on the TV and paired devices.
+- 2658e2b: Reuse Luna connections across worker calls and paired display captures so Homebrew Channel's service no longer gains a socket with every Luma refresh.
+- 1217155: Fix the sleep timer in Quick Settings and Advanced Settings so it turns the TV off. The row now shows the minutes left, and choosing a preset again restarts the timer.
+- eb21974: Show SOLARMAN monthly production totals on the first refresh instead of waiting for daily history to fill the year. Load older daily readings when you open a month.
+- 9d9835b: Name widgets on paired devices as on the TV, by their city or symbol, instead of numbering them.
+
+## 3.28.0
+
+### Minor Changes
+
+- d166c55: Open Advanced Settings directly on Picture with a shortcut chosen in Settings → Remote, the gear on the paired web remote with Full Control, or the `lumaAdvancedSettings` launch parameter.
+- b5f7bb1: With Full Control enabled, open the App Switcher from the paired web remote and use the D-pad to browse recent apps, Quick Settings and Advanced Settings.
+- 2b799f0: Open Quick Settings directly with a remote button or gesture chosen in Settings → Remote. On a paired device with Full Control, tap the two-switch icon in the top row of the remote.
+
+### Patch Changes
+
+- 1895a0d: Press Back to dismiss Quick or Advanced Settings when you open it directly. If you navigate there from the App Switcher, Back still returns one level at a time.
+- c470870: Keep the app drawer animation at 60 fps on webOS 6 TVs with a Mali-G52 (LG B1): the specialized paint shaders are now also used by default on its verified GLES driver.
+- 6c329e9: Keep the paired web remote and live preview working while browsing Settings → Remote. Press Back to return to the sidebar without reaching for the physical remote. Button capture and editing stay private to the TV.
+- 1895a0d: The paired web remote now has Quick Settings (two switches) and Advanced Settings (gear) in the top row. The bottom row is now Options, App Switcher, Back and Home.
+- 1895a0d: After you save a button shortcut in Settings → Remote, Luma returns to the row you opened. If the button is already taken, the picker stays open so you can choose another.
+- 1895a0d: The App Switcher now shows three short bars that brighten in sequence where recent apps will appear, instead of a loading message. Reduced motion keeps the bars static.
+- ab245bd: The App Switcher's focus animation runs at the full refresh rate instead of about 53 fps.
+
+## 3.27.0
+
+### Minor Changes
+
+- 0d312a6: Press Down from any recent app or an empty shelf to open Quick Settings. Use Up, Down or the wheel to browse inputs, then adjust brightness, choose picture and sound modes, set the sleep timer or turn off the screen. Press OK or click to select. Back or an outside click closes one layer at a time and returns you to the same app.
+
+  For Advanced, press Up from the first input, then OK, or press Down from Screen off. Explore picture, sound, gaming, motion, color and calibration controls, network and TV information, and App Switcher preferences. Press OK or click once to toggle a switch. Sliders and lists still let you confirm or cancel your changes.
+
+- 20e2622: The App Switcher opens on the first recent app without fixed shortcut buttons. The front card matches the size of Home and app drawer cards. The row stays centered on the screen even with the clock on and scrolls when it fills up. Press Up to remove a recent app without a progress badge. Its card tucks behind its neighbors as they close the gap.
+
+  Quick Settings shows up to five inputs at a time above brightness. Scroll to see more. Compact rows keep device icons, names, ports and larger connection dots. Press Left or Right on an input to return to the same app card.
+
+  In Settings → General → App Switcher on the TV or a paired device, choose a default animation (tvOS, Wings or Cover Flow) and optionally show the time and date on the right. App Drawer and App Switcher now appear together before Reduced motion. Wider category buttons on the TV give nested settings names more room.
+
+- a0dd702: Choose a wallpaper rotation interval from 1 minute to 24 hours on the TV or a paired device.
+- 40f9bd3: Add Weather Forecast as a built-in widget on the TV and paired devices with a two-hour timeline, sunshine and precipitation bands, and up to six days of highs and lows.
+
+### Patch Changes
+
+- 04ae882: Avoid flashing and stale UI tiles on webOS 4 when the app sandbox hides the TV version. Use full redraw until Luma can confirm a newer webOS release.
+- ce031e0: The Greeting widget says “Welcome back.” from midnight until 5 a.m. in every supported language, with your name if you’ve set one.
+- 0e43de6: Refresh What’s new with a five-slide guide to the redesigned App Switcher, Quick Settings, Advanced settings and the Weather Forecast widget. The closing slide and exit prompt highlight where to replay the guide and which setting turns off future guides.
+- d44ad28: Add Turkish to Luma and the paired web controls, including local dates, time and weather labels.
+
+## 3.26.0
+
+### Minor Changes
+
+- 539f1dc: Hold OK on a Home favorite to open its options. Remove it from favorites or choose Move to reorder it.
+- 2750e98: Extend Lua Home widgets with remote-friendly lists and details, owner-bound actions, independent feed and image schedules, private saved state, Weather mirrors and opt-in app and input data. Try the lights, media queue and visitor history examples in the paired editor.
+- 98026e0: Press a button during setup to map it. Bluetooth and infrared remotes work by default. To remove a mapping, choose **Restore default action**. The separate Undo row is gone.
+- 66e5ebe: Mute update notifications in Settings → System on the TV or a paired device. The wallpaper gallery now holds up to 30 photos.
+
+### Patch Changes
+
+- 152a47a: Keep the staged Home manifest, marker and splash readable by webOS when Luma restores Home takeover after an in-app update.
+- 55c581c: Show a crossed-out Wi-Fi icon beside the weather details instead of a separate “Last saved reading” line when a refresh fails and a saved reading is available.
+
+## 3.25.0
+
+### Minor Changes
+
+- bab9420: Replace the Recent apps carousel with a dock that also opens Inputs, Network and TV settings. Press Down to cycle through tvOS, Wings and Cover Flow.
+
+  Choose **Settings → Remote → Open App Switcher with** on the TV or paired device. This replaces the local Back preference. New mapper setups default to a long Back press. Existing mappings stay unchanged.
+
+- 1091e60: Introduce the App Switcher with a one-time What’s New guide after upgrading. Select Finish to remember the guide and installed version. Replay it or turn off future introductions in Settings → System on the TV or a paired device.
+
+### Patch Changes
+
+- a593502: Keep the software update card first in Settings → System on the TV and paired devices. Clarify that Back (Long press) is an example App Switcher shortcut and animate the What’s new page indicators in place.
+- ab5e70b: Check for an active Luma Home when opening Luma from TV Inputs.
+
+  Retry Full Control registration with compatible local origins, including an opaque `null` origin, when the TV rejects localhost before showing the Allow prompt. Keep the running build identity attached to Full Control diagnostics.
+
 ## 3.24.0
 
 ### Minor Changes

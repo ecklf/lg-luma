@@ -5,11 +5,12 @@ use crate::{
     i18n::Language,
     markets,
     model::{DateFormat, HomeWidget, WeatherStyle, WeatherWidgetSettings},
-    weather,
+    weather, weather_service,
 };
-use luma_widget_runtime::Provider;
+use luma_widget_runtime::{Provider, Row, Span};
 use std::{
     cell::RefCell,
+    fmt::Write,
     sync::{Arc, OnceLock},
 };
 use time::OffsetDateTime;
@@ -18,6 +19,9 @@ fn builtin(widget: HomeWidget) -> String {
     match widget.kind() {
         HomeWidget::Greeting => include_str!("../../assets/widgets/greeting.lua").into(),
         HomeWidget::Weather => include_str!("../../assets/widgets/weather.lua").into(),
+        HomeWidget::WeatherForecast => {
+            include_str!("../../skills/luma-widget/examples/weather-timeline.lua").into()
+        }
         HomeWidget::Stocks => include_str!("../../assets/widgets/markets.lua").into(),
         HomeWidget::Crypto => include_str!("../../assets/widgets/markets.lua")
             .replace("\"Stocks\"", "\"Crypto\"")
@@ -34,6 +38,9 @@ pub fn export_source(entry: &crate::web_settings::WebWidget) -> String {
             &format!("size = {{{}, {}}}", entry.width, entry.height),
             1,
         );
+    } else if entry.widget == HomeWidget::WeatherForecast && entry.width == 2 {
+        // The first size in an exported script becomes the copy's default.
+        code = code.replacen("{{4, 2}, {2, 2}}", "{{2, 2}, {4, 2}}", 1);
     }
     if entry.number > 1 {
         code = code.replacen(
@@ -54,6 +61,7 @@ enum Data {
     },
     Weather {
         config: WeatherWidgetSettings,
+        forecast: bool,
         details: Option<Arc<Value>>,
         reading: Option<weather::Reading>,
         loading: bool,
@@ -76,10 +84,37 @@ pub struct Snapshot {
     data: Data,
 }
 
+/// The month on screen and whether it is shown as a yearly total.
+pub type View = (i32, u8, bool);
+
+/// What the host knows about an installation besides its provider's data.
+pub struct Live<'a> {
+    pub feeds: &'a Value,
+    pub status: &'a Value,
+    pub saved: &'a Value,
+    /// What the messages of an open connection added up to so far, and new ones.
+    pub live: &'a Value,
+    pub messages: &'a [Value],
+    pub history: Option<View>,
+}
+
+impl Default for Live<'_> {
+    fn default() -> Self {
+        Self {
+            feeds: &Value::Null,
+            status: &Value::Null,
+            saved: &Value::Null,
+            live: &Value::Null,
+            messages: &[],
+            history: None,
+        }
+    }
+}
+
 fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     let n = manifest.instance;
     Some(match manifest.provider {
-        None => return None,
+        None | Some(Provider::Apps | Provider::Inputs) => return None,
         Some(Provider::Greeting) => HomeWidget::Greeting,
         Some(Provider::Weather) => {
             if n == 0 {
@@ -105,20 +140,28 @@ fn binding(manifest: &Manifest) -> Option<HomeWidget> {
     })
 }
 
-pub fn subscribed(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
-    prefs
-        .lua_widgets
-        .values()
-        .any(|w| w.enabled && w.source.url.is_empty() && binding(&w.manifest) == Some(widget))
-}
-
-pub fn extended(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+fn has_subscriber(
+    prefs: &crate::model::Preferences,
+    widget: HomeWidget,
+    forecast_only: bool,
+) -> bool {
+    if widget == HomeWidget::Weather && prefs.show_weather_forecast {
+        return true;
+    }
     prefs.lua_widgets.values().any(|w| {
         w.enabled
-            && w.manifest.forecast
+            && (!forecast_only || w.manifest.forecast)
             && w.source.url.is_empty()
             && binding(&w.manifest) == Some(widget)
     })
+}
+
+pub fn subscribed(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+    has_subscriber(prefs, widget, false)
+}
+
+pub fn extended(prefs: &crate::model::Preferences, widget: HomeWidget) -> bool {
+    has_subscriber(prefs, widget, true)
 }
 
 pub fn valid_binding(prefs: &crate::model::Preferences, manifest: &Manifest) -> bool {
@@ -144,22 +187,59 @@ impl Snapshot {
         if !valid_binding(&state.preferences, manifest) {
             return None;
         }
-        let widget = binding(manifest);
-        let mut snapshot = Self::capture(state, widget, None);
-        if manifest.forecast
-            && let Some(widget) = widget
-            && let Data::Weather {
-                details,
-                reading: Some(_),
-                ..
-            } = &mut snapshot.data
-        {
-            *details = state.widget_weather(widget).details.clone();
-        }
-        Some(snapshot)
+        Some(Self::capture(
+            state,
+            binding(manifest),
+            None,
+            manifest.forecast,
+        ))
     }
 
-    fn capture(state: &State, widget: Option<HomeWidget>, preview: Option<WeatherStyle>) -> Self {
+    pub(super) fn unavailable(&self, source: &Source) -> bool {
+        if !source.url.is_empty() {
+            return source.mirror
+                && matches!(&self.data, Data::Weather { config, .. } if config.location.is_none());
+        }
+        match &self.data {
+            Data::Weather {
+                reading, failed, ..
+            } => *failed || reading.is_none(),
+            Data::Market { quote, failed, .. } => *failed || quote.is_none(),
+            _ => false,
+        }
+    }
+
+    pub fn mirror_url(&self, source: &Source, manifest: &Manifest) -> Option<String> {
+        if !source.mirror
+            || source.lan
+            || manifest.provider != Some(Provider::Weather)
+            || !luma_widget_runtime::validate_mirror(&source.url)
+        {
+            return None;
+        }
+        let Data::Weather { config, .. } = &self.data else {
+            return None;
+        };
+        let place = config.location.as_ref().filter(|p| p.valid_coordinates())?;
+        let latitude = place.latitude.to_string();
+        let longitude = place.longitude.to_string();
+        let query = weather_service::forecast_query(&latitude, &longitude, manifest.forecast);
+        // Only decimal coordinates and fixed Open-Meteo tokens enter the query.
+        let mut url = source.url.clone();
+        let mut separator = '?';
+        for (key, value) in query {
+            write!(url, "{separator}{key}={value}").unwrap();
+            separator = '&';
+        }
+        luma_widget_runtime::validate_url(&url, false).then_some(url)
+    }
+
+    fn capture(
+        state: &State,
+        widget: Option<HomeWidget>,
+        preview: Option<WeatherStyle>,
+        forecast: bool,
+    ) -> Self {
         let p = &state.preferences;
         let mut input = Self {
             language: p.language,
@@ -173,7 +253,7 @@ impl Snapshot {
                 name: p.greeting_name.clone(),
                 show_date: p.show_date,
             },
-            HomeWidget::Weather => {
+            HomeWidget::Weather | HomeWidget::WeatherForecast => {
                 let mut config = p.weather_settings(widget);
                 input.fahrenheit = config.unit == weather::Unit::Fahrenheit;
                 let service = state.widget_weather(widget);
@@ -201,7 +281,12 @@ impl Snapshot {
                     });
                 }
                 Data::Weather {
-                    details: None,
+                    forecast,
+                    details: if forecast && reading.is_some() {
+                        service.details.clone()
+                    } else {
+                        None
+                    },
                     config,
                     reading,
                     loading: service.loading,
@@ -237,16 +322,27 @@ impl Snapshot {
         now: OffsetDateTime,
         feed: Option<&Value>,
     ) -> Result<(Manifest, Vec<Line>), String> {
-        self.render_with_feeds(source, now, feed, &json!({}))
+        self.render_with(source, now, feed, &Live::default())
     }
 
-    pub fn render_with_feeds(
+    pub fn render_with(
         &self,
         source: &Source,
         now: OffsetDateTime,
         feed: Option<&Value>,
-        feeds: &Value,
+        live: &Live,
     ) -> Result<(Manifest, Vec<Line>), String> {
+        self.render_frame(source, now, feed, live)
+            .map(|frame| (frame.manifest, frame.rows))
+    }
+
+    pub(super) fn render_frame(
+        &self,
+        source: &Source,
+        now: OffsetDateTime,
+        feed: Option<&Value>,
+        live: &Live,
+    ) -> Result<luma_widget_runtime::Frame, String> {
         let l = self.language;
         let mut data = match &self.data {
             Data::None => Value::Null,
@@ -255,32 +351,41 @@ impl Snapshot {
             }
             Data::Weather {
                 config,
+                forecast,
                 details,
                 reading,
                 loading,
                 failed,
             } => {
                 let mut result = json!({"small":config.small,"style":config.style,"show_location":config.show_location,
-                    "icons":config.visible_icon_style(),"loading":loading,"failed":failed});
+                    "icons":config.visible_icon_style(),"loading":!source.mirror && *loading,"failed":!source.mirror && *failed});
                 if let Some(place) = &config.location {
                     result["location"] = json!(place.name);
+                    result["region"] = json!(place.region);
+                    result["country"] = json!(place.country);
                     result["latitude"] = json!(place.latitude);
                     result["longitude"] = json!(place.longitude);
                 }
-                if feed.is_none()
-                    && let Some(details) = details
-                {
-                    result["forecast"] = (**details).clone();
-                }
-                let current = if let Some(raw) = feed {
-                    if raw.get("current").is_some() {
+                let current = match feed {
+                    Some(raw) if source.mirror => {
+                        let (reading, details) = weather_service::parse_forecast(raw, *forecast)?;
+                        if *forecast {
+                            result["forecast"] = details;
+                        }
+                        Some(reading)
+                    }
+                    None if source.mirror => None,
+                    Some(raw) if raw.get("current").is_some() => {
                         result["failed"] = json!(false);
                         Some(weather::parse_reading(raw)?)
-                    } else {
-                        None
                     }
-                } else {
-                    *reading
+                    Some(_) => None,
+                    None => {
+                        if let Some(details) = details {
+                            result["forecast"] = (**details).clone();
+                        }
+                        *reading
+                    }
                 };
                 if let Some(reading) = current {
                     let condition = weather::condition(reading);
@@ -314,7 +419,11 @@ impl Snapshot {
                 result
             }
         };
-        if let Some(raw) = feed {
+        // Ordinary primary feeds expose raw JSON. Mirrors expose only the same
+        // normalized, bounded fields as the native weather provider.
+        if !source.mirror
+            && let Some(raw) = feed
+        {
             if matches!(self.data, Data::Weather { .. }) && raw.get("current").is_some() {
                 for (key, value) in raw.as_object().unwrap() {
                     if data.get(key).is_none() {
@@ -325,11 +434,64 @@ impl Snapshot {
                 data = raw.clone();
             }
         }
+        source.render_frame(&clock(now), &data, &self.context(now, live))
+    }
+
+    /// The connection's requests and actions, built from the same context as the card.
+    pub fn plan(
+        &self,
+        source: &Source,
+        now: OffsetDateTime,
+        live: &Live,
+    ) -> Result<luma_widget_runtime::Plan, String> {
+        source.plan(&clock(now), &self.context(now, live))
+    }
+
+    /// Shown instead of the script's card while it has nothing to work with.
+    pub(super) fn notice(&self, manifest: &Manifest, key: &str, reason: Option<&str>) -> Vec<Line> {
+        let line = |value: &str, size, weight, opacity| {
+            Line::Row(Row {
+                top: None,
+                left: 0.,
+                right: 0.,
+                gap: 0.,
+                fit: false,
+                center: true,
+                equal: false,
+                items: vec![Span {
+                    band: None,
+                    kind: "text".into(),
+                    value: value.into(),
+                    size,
+                    weight,
+                    tracking: 0.,
+                    leading: 1.5,
+                    color: "#FFFFFF".into(),
+                    opacity,
+                    min: 14.,
+                    width: None,
+                    height: None,
+                    offset: 0.,
+                    wrap: false,
+                    icons: String::new(),
+                }],
+            })
+        };
+        let message = line(self.language.t(key), 22., 400, 0.85);
+        [line(&manifest.name, 24., 600, 1.), message]
+            .into_iter()
+            .chain(reason.map(|reason| line(reason, 18., 400, 0.65)))
+            .collect()
+    }
+
+    fn context(&self, now: OffsetDateTime, live: &Live) -> Value {
+        let l = self.language;
         let mut labels = json!({});
         for key in [
             "stocks",
             "crypto",
             "weather",
+            "weatherForecast",
             "greeting",
             "marketChangeUnavailable",
             "configureInSettings",
@@ -343,15 +505,22 @@ impl Snapshot {
         ] {
             labels[key] = json!(l.t(key));
         }
-        let context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
-            "language":l.code(),"feeds":feeds});
-        source.run_with(&clock(now), &data, &context)
+        let mut context = json!({"labels":labels,"date":self.date_format.format(l,now),"fahrenheit":self.fahrenheit,
+            "language":l.code(),"feeds":live.feeds,"status":live.status,"state":live.saved,"live":live.live});
+        if !live.messages.is_empty() {
+            context["messages"] = json!(live.messages);
+        }
+        if let Some((year, month, yearly)) = live.history {
+            context["history"] = json!({"year":year,"month":month,"yearly":yearly});
+        }
+        context
     }
 }
 
 type Rows = Arc<[Line]>;
 struct Work {
     widget: HomeWidget,
+    size: Option<[u8; 2]>,
     input: Snapshot,
     now: OffsetDateTime,
     reply: mpsc::Sender<Rows>,
@@ -367,6 +536,7 @@ fn worker() -> &'static mpsc::SyncSender<Work> {
             while let Ok(job) = recv.recv() {
                 let source = Source {
                     code: builtin(job.widget),
+                    size: job.size,
                     ..Default::default()
                 };
                 let rows = match job.input.render(&source, job.now, None) {
@@ -421,7 +591,8 @@ impl Builtins {
         now: OffsetDateTime,
         preview: Option<WeatherStyle>,
     ) -> Rows {
-        let input = Snapshot::capture(state, Some(widget), preview);
+        let forecast = widget == HomeWidget::WeatherForecast;
+        let input = Snapshot::capture(state, Some(widget), preview, forecast);
         let hour = if widget == HomeWidget::Greeting {
             (now.unix_timestamp() + i64::from(now.offset().whole_seconds())).div_euclid(3600)
         } else {
@@ -440,6 +611,7 @@ impl Builtins {
         let (reply, rx) = mpsc::channel();
         let work = Work {
             widget,
+            size: forecast.then(|| state.preferences.widget_span(widget).into()),
             input: input.clone(),
             now,
             reply,
@@ -478,6 +650,10 @@ impl Builtins {
 }
 
 #[cfg(test)]
+#[path = "weather-tests.rs"]
+mod weather_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{model::Preferences, web_settings::WebWidget, widgets::Installed};
@@ -500,7 +676,12 @@ mod tests {
                 ..Default::default()
             };
             let manifest = source.inspect().unwrap();
-            assert_eq!(binding(&manifest), Some(widget));
+            let provider = if widget == HomeWidget::WeatherForecast {
+                HomeWidget::Weather
+            } else {
+                widget
+            };
+            assert_eq!(binding(&manifest), Some(provider));
             assert_eq!((manifest.width, manifest.height), prefs.widget_span(widget));
             let input = Snapshot::for_script(&state, &manifest).unwrap();
             let (_, rows) = input
@@ -518,13 +699,13 @@ mod tests {
                     revision: "12345678".into(),
                 },
             );
-            assert!(subscribed(&prefs, widget));
+            assert!(subscribed(&prefs, provider));
             prefs.lua_widgets.get_mut(&0).unwrap().source.url =
                 "https://mirror.invalid/status".into();
-            assert!(!subscribed(&prefs, widget));
+            assert!(!subscribed(&prefs, provider));
             prefs.lua_widgets.get_mut(&0).unwrap().source.url.clear();
             prefs.set_widget_present(HomeWidget::Lua(0), false);
-            assert!(!subscribed(&prefs, widget));
+            assert!(!subscribed(&prefs, provider));
         }
     }
 

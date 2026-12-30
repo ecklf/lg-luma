@@ -209,30 +209,27 @@ try {
     '476.55 USD',
   ])
     assert.ok(multiple.ui_text.includes(label), label);
-  const info = await scenario('info-card', `${grid},click:720:560,enter`);
+  // Click the centers of the first two cells in the third row of the Settings preview.
+  const cryptoActions = `${grid},click:844:577`;
+  const cryptoPage = `${cryptoActions},enter`;
+  const stocksPage = `${grid},click:1017:577,enter`;
+  const info = await scenario('info-card', cryptoPage);
   assert.ok(info.ui_text.includes('Coinbase · BTC, ETH'));
   assert.ok(info.ui_text.includes('Updates every 5 minutes on Home. Quotes may be delayed.'));
-  await scenario('move-toolbar', `${grid},click:720:560,down,enter`);
+  await scenario('move-toolbar', `${cryptoActions},down,enter`);
   await seed();
-  const changed = await scenario(
-    'edit-coin',
-    `${grid},click:720:560,enter,enter,type:eth,back,home`,
-  );
+  const changed = await scenario('edit-coin', `${cryptoPage},enter,type:eth,back,home`);
   assert.equal(changed.preferences.crypto.symbol, 'ETH');
   assert.ok(changed.ui_text.includes('2100.50 USD'));
-  const currency = await scenario('currency', `${grid},click:720:560,enter,down,enter,home`);
+  const currency = await scenario('currency', `${cryptoPage},down,enter,home`);
   assert.equal(currency.preferences.crypto.currency, 'EUR');
   assert.ok(currency.ui_text.includes('60000.12 EUR'));
-  const stock = await scenario(
-    'edit-stock',
-    `${grid},click:900:560,enter,enter,type:msft,back,home`,
-  );
+  const stock = await scenario('edit-stock', `${stocksPage},enter,type:msft,back,home`);
   assert.equal(stock.preferences.stocks.symbol, 'MSFT');
   assert.ok(stock.ui_text.includes('476.55 USD'));
   const restarted = await scenario('restart');
   assert.equal(restarted.preferences.crypto.symbol, 'ETH');
   assert.equal(restarted.preferences.stocks.symbol, 'MSFT');
-  const stocksPage = grid + ',click:900:560,enter';
   const search = (q) => stocksPage + ',down,enter,type:' + q + ',click:1480:725,await-stocks';
   const choices = await scenario('stock-search', search('Berkshire & Co'));
   assert.deepEqual(
@@ -244,7 +241,7 @@ try {
   const selected = await scenario('stock-selected', search('BRK.B') + ',down,enter,home');
   assert.equal(selected.preferences.stocks.symbol, 'BRK-B');
   assert.ok(selected.ui_text.includes('123.45 USD'));
-  const index = await scenario('stock-index', search('SXXP') + ',click:700:384,home');
+  const index = await scenario('stock-index', search('SXXP') + ',click:1276:391,home');
   assert.equal(index.preferences.stocks.symbol, '^STOXX');
   assert.ok(index.ui_text.includes('123.45 USD'));
   assert.ok(requests.includes('/v8/finance/chart/%5ESTOXX'));

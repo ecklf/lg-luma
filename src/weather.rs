@@ -24,21 +24,17 @@ impl Location {
         let latitude = value.get("latitude")?.as_f64()?;
         let longitude = value.get("longitude")?.as_f64()?;
         let name = label(value.get("name"));
-        if name.is_empty()
-            || !latitude.is_finite()
-            || !longitude.is_finite()
-            || latitude.abs() > 90.
-            || longitude.abs() > 180.
-        {
-            return None;
-        }
-        Some(Self {
+        let place = Self {
             name,
             region: label(value.get("region").or_else(|| value.get("admin1"))),
             country: label(value.get("country")),
             latitude,
             longitude,
-        })
+        };
+        (!place.name.is_empty() && place.valid_coordinates()).then_some(place)
+    }
+    pub fn valid_coordinates(&self) -> bool {
+        self.latitude.abs() <= 90. && self.longitude.abs() <= 180.
     }
     pub fn key(&self) -> String {
         format!(
@@ -133,18 +129,31 @@ impl Reading {
             && self.code <= 99
     }
 }
+pub(crate) fn parse_weather_code(value: &Value) -> Option<u8> {
+    value
+        .as_f64()
+        .filter(|n| n.fract() == 0. && (0.0..=99.0).contains(n))
+        .map(|n| n as u8)
+}
+
+pub(crate) fn parse_day(value: &Value) -> Option<bool> {
+    match value.as_f64()? {
+        0. => Some(false),
+        1. => Some(true),
+        _ => None,
+    }
+}
+
 pub fn parse_reading(value: &Value) -> Result<Reading, String> {
     let current = &value["current"];
     let temperature = current["temperature_2m"].as_f64();
-    let code = current["weather_code"]
-        .as_f64()
-        .filter(|n| n.fract() == 0. && (0.0..=99.0).contains(n));
-    let day = current["is_day"].as_f64().filter(|n| *n == 0. || *n == 1.);
-    if let (Some(temperature), Some(code), Some(day)) = (temperature, code, day) {
+    let code = parse_weather_code(&current["weather_code"]);
+    let day = parse_day(&current["is_day"]);
+    if let (Some(temperature), Some(code), Some(is_day)) = (temperature, code, day) {
         let reading = Reading {
             temperature,
-            code: code as u8,
-            is_day: day == 1.,
+            code,
+            is_day,
         };
         if reading.valid() {
             return Ok(reading);
@@ -190,12 +199,16 @@ pub struct Condition {
     pub icon: &'static str,
 }
 pub fn condition(reading: Reading) -> Condition {
-    let (key, icon) = match reading.code {
-        0 if reading.is_day => ("clearSkies", "sun"),
+    condition_for_code(reading.code, reading.is_day)
+}
+
+pub(crate) fn condition_for_code(code: u8, is_day: bool) -> Condition {
+    let (key, icon) = match code {
+        0 if is_day => ("clearSkies", "sun"),
         0 => ("clearNight", "moon"),
-        1 if !reading.is_day => ("mostlyClear", "partly-cloudy-night"),
+        1 if !is_day => ("mostlyClear", "partly-cloudy-night"),
         1 => ("mostlyClear", "partly-cloudy"),
-        2 if !reading.is_day => ("partlyCloudy", "partly-cloudy-night"),
+        2 if !is_day => ("partlyCloudy", "partly-cloudy-night"),
         2 => ("partlyCloudy", "partly-cloudy"),
         3 => ("overcast", "cloud"),
         45 | 48 => ("fog", "fog"),
@@ -482,7 +495,10 @@ impl Weather {
                 {
                     self.cache = None;
                 }
-                let usable_cache = self.cache.as_ref().is_some_and(|cache| cache.key == key);
+                // Details are never saved, so a restored temperature alone still needs
+                // the quick startup retries when a forecast is on screen.
+                let usable_cache = (!self.extended || self.details.is_some())
+                    && self.cache.as_ref().is_some_and(|cache| cache.key == key);
                 let delay = if usable_cache {
                     RETRY_SECONDS
                 } else {

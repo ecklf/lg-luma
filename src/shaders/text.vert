@@ -19,7 +19,11 @@ void main() {
     // sides outward by u_embolden physical pixels thickens small text's stems.
     vec2 normal = a_offset * (a_coverage > 0.5 ? -2.0 : 2.0);
     vec2 position = origin + a_position + (a_offset * u_fringe + normal * u_embolden) / u_pixel_scale;
+#ifdef PROBE_PERSPECTIVE
+    gl_Position = projectCard(position);
+#else
     gl_Position = vec4(position.x / 960.0 - 1.0, 1.0 - position.y / 540.0, 0.0, 1.0);
+#endif
     v_coverage = mix(1.0, a_coverage, step(0.001, u_fringe));
     v_logical_y = position.y;
 }

@@ -5,6 +5,8 @@
 //! the TV remote; the TV then hands out a client key that is kept next to Luma's preferences. With
 //! it, buttons reach whatever app is in front, and volume, power and text input work too. Nothing
 //! here runs unless the owner turns "Full Control" on.
+use crate::web_access::{Grant, TvAnswer, TvChange};
+use luma_widget_runtime::{base64, frame};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
@@ -134,7 +136,9 @@ impl Queued {
 
 pub struct Service {
     sender: mpsc::SyncSender<Queued>,
-    pub receiver: mpsc::Receiver<Status>,
+    receiver: mpsc::Receiver<Status>,
+    status: Status,
+    sleep_at: Option<(Instant, Grant)>,
     enabled: bool,
     /// What the switch says now; the worker checks it before every command, so turning control
     /// off takes effect ahead of anything still queued.
@@ -189,6 +193,8 @@ impl Service {
         Self {
             sender,
             receiver,
+            status: Status::Off,
+            sleep_at: None,
             enabled: false,
             wanted,
             diagnostic,
@@ -201,6 +207,59 @@ impl Service {
             self.wanted.store(enabled, Ordering::Release);
             // Only wakes the worker; with a full queue it sees the switch at the next command.
             self.send(Command::Wake, None);
+        }
+    }
+
+    /// Both the launcher and its modal switcher service the same handset.
+    pub fn tick(&mut self, web: &crate::web_access::Service) -> Status {
+        for status in self.receiver.try_iter() {
+            self.status = status;
+            web.remote_status(status, self.diagnostic());
+        }
+        if let Some((at, owner)) = &self.sleep_at {
+            if !self.enabled || !owner.valid() {
+                self.sleep_at = None;
+            } else if Instant::now() >= *at {
+                self.send(Command::PowerOff, Some(owner.clone()));
+                self.sleep_at = None;
+            }
+        }
+        self.status
+    }
+
+    pub fn press(&self, key: &str, owner: Grant) {
+        match button(key) {
+            Some(button) => self.send(Command::Button(button), Some(owner)),
+            None if key == "power" => self.send(Command::PowerOff, Some(owner)),
+            None => {}
+        }
+    }
+
+    pub fn change(&mut self, change: TvChange, owner: Option<Grant>) -> TvAnswer {
+        let (reading, answer) = mpsc::channel();
+        if let Some(owner) = owner {
+            if let Some(level) = change.volume {
+                self.send(Command::Volume(level), Some(owner.clone()));
+            }
+            if let Some(on) = change.screen {
+                self.send(Command::Screen(on), Some(owner.clone()));
+            }
+            if let Some(minutes) = change.sleep {
+                self.sleep_at = (minutes != 0).then(|| {
+                    (
+                        Instant::now() + Duration::from_secs(u64::from(minutes) * 60),
+                        owner.clone(),
+                    )
+                });
+            }
+            self.send(Command::Read(reading), Some(owner));
+        }
+        TvAnswer {
+            sleep_left: self
+                .sleep_at
+                .as_ref()
+                .map(|(at, _)| at.saturating_duration_since(Instant::now())),
+            reading: answer,
         }
     }
 
@@ -940,48 +999,6 @@ fn random_mask() -> Result<[u8; 4], String> {
     let mut mask = [0; 4];
     getrandom::getrandom(&mut mask).map_err(|e| e.to_string())?;
     Ok(mask)
-}
-
-/// One final, masked client frame.
-fn frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
-    let mut frame = vec![0x80 | opcode];
-    match payload.len() {
-        length @ 0..=125 => frame.push(0x80 | length as u8),
-        length @ 126..=0xffff => {
-            frame.push(0x80 | 126);
-            frame.extend_from_slice(&(length as u16).to_be_bytes());
-        }
-        length => {
-            frame.push(0x80 | 127);
-            frame.extend_from_slice(&(length as u64).to_be_bytes());
-        }
-    }
-    frame.extend_from_slice(&mask);
-    frame.extend(
-        payload
-            .iter()
-            .enumerate()
-            .map(|(index, byte)| byte ^ mask[index % 4]),
-    );
-    frame
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let value = chunk.iter().enumerate().fold(0u32, |value, (index, byte)| {
-            value | (u32::from(*byte) << (16 - 8 * index))
-        });
-        for index in 0..4 {
-            if index <= chunk.len() {
-                out.push(ALPHABET[(value >> (18 - 6 * index)) as usize & 63] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

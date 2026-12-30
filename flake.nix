@@ -70,6 +70,7 @@
               pkgs.woff2
               (pkgs.python3.withPackages (python: [ python.fonttools ]))
               pkgs.cmake
+              pkgs.gawk
               pkgs.git
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.flock ]

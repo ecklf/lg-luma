@@ -1,0 +1,36 @@
+{
+  "messages": [
+    { "id": 1, "type": "result", "success": true, "result": null },
+    {
+      "id": 1,
+      "type": "event",
+      "event": {
+        "a": {
+          "light.living_room": {
+            "s": "off",
+            "a": { "friendly_name": "Living room", "brightness": null },
+            "c": "01J9Z7K1M3S8TQ0Y6E4H2B5N7C",
+            "lc": 1788000000.5
+          },
+          "light.kitchen": {
+            "s": "off",
+            "a": { "friendly_name": "Kitchen" },
+            "c": "01J9Z7K1M3S8TQ0Y6E4H2B5N7D",
+            "lc": 1788000000.5
+          }
+        }
+      }
+    },
+    {
+      "id": 1,
+      "type": "event",
+      "event": {
+        "c": {
+          "light.living_room": {
+            "+": { "s": "on", "lc": 1788000060.1, "a": { "brightness": 180 } }
+          }
+        }
+      }
+    }
+  ]
+}

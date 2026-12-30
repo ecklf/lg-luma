@@ -1,0 +1,7 @@
+{
+  "updatedAtMs": 1797696000000,
+  "lights": [
+    { "id": "living_room", "label": "Living room", "state": "on" },
+    { "id": "kitchen", "label": "Kitchen", "state": "off" }
+  ]
+}

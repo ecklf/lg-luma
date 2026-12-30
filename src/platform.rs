@@ -7,10 +7,16 @@ use crate::{
 };
 use magic_mapper_runtime::editor::{Reply as MapperReply, Request as MapperRequest};
 use serde_json::{Value, json};
-use std::{collections::HashSet, sync::mpsc, thread};
+use std::{
+    collections::HashSet,
+    sync::{Mutex, mpsc},
+    thread,
+};
 
 #[path = "platform-install.rs"]
 mod installation;
+pub(crate) mod quick;
+pub(crate) mod status;
 #[path = "platform-usb.rs"]
 mod usb;
 
@@ -174,6 +180,7 @@ pub fn direct_lifecycle_id(as_home: bool, replaces_lg_home: bool) -> Option<&'st
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
+    Switcher(crate::switcher::Destination),
     /// Bring the running instance to the front instead of a restart.
     Relaunch,
     /// Exit.
@@ -193,7 +200,9 @@ impl Lifecycle {
             .or_else(|| reply.get("message"))
             .and_then(Value::as_str)?;
         match name {
-            "relaunch" => Some(Self::Relaunch),
+            "relaunch" => {
+                Some(crate::switcher::requested(reply).map_or(Self::Relaunch, Self::Switcher))
+            }
             "close" => Some(Self::Close),
             _ => None,
         }
@@ -253,6 +262,53 @@ fn launch_target(
     is_home_id(target.trim()).then(|| target.trim().to_owned())
 }
 
+/// SAM jails can omit /etc/starfish-release. Read the host's copy once on a
+/// worker when the local release is unavailable, including Home Chooser launches.
+pub fn webos_major() -> Option<u8> {
+    let local = std::fs::read_to_string("/etc/starfish-release").ok();
+    release_major(local.as_deref(), || {
+        let reply = call(
+            "luna://org.webosbrew.hbchannel.service/exec",
+            json!({"command":"head -c 256 /etc/starfish-release"}),
+        )
+        .ok()?;
+        Some(reply["stdoutString"].as_str()?.to_owned())
+    })
+}
+
+fn release_major(local: Option<&str>, host: impl FnOnce() -> Option<String>) -> Option<u8> {
+    fn parse(release: &str) -> Option<u8> {
+        let mut words = release.split_whitespace();
+        words.find(|word| *word == "release")?;
+        let (major, rest) = words.next()?.split_once('.')?;
+        rest.starts_with(|c: char| c.is_ascii_digit())
+            .then_some(())?;
+        major.parse().ok()
+    }
+    local
+        .and_then(parse)
+        .or_else(|| host().as_deref().and_then(parse))
+}
+
+#[test]
+fn jailed_release_detection_falls_back_to_the_host() {
+    for local in [None, Some(""), Some("release"), Some("release 5.invalid")] {
+        for (host, expected) in [
+            (
+                "Rockhopper release 4.10.2-29 (goldilocks2-grampians)\n",
+                Some(4),
+            ),
+            ("Rockhopper release 5.6.2", Some(5)),
+            ("release 11.2", Some(11)),
+            ("unknown", None),
+        ] {
+            assert_eq!(release_major(local, || Some(host.into())), expected);
+        }
+        assert_eq!(release_major(local, || None), None);
+    }
+    assert_eq!(release_major(Some("release 4.4.3"), || panic!()), Some(4));
+}
+
 fn host_home_target() -> Option<String> {
     // An EIM launch can be jailed with a private /var/run. Check the
     // host's live marker, not a possibly inactive saved Home configuration.
@@ -293,15 +349,24 @@ pub enum Request {
     Uninstall(String),
     /// Read (`None`) or change Luma's TV input registration.
     TvInput(Option<bool>),
-    Recent {
-        generation: u64,
-        command: crate::recents::Command,
-    },
 }
+/// Installed apps delivered immediately once `listApps` succeeds.
+/// `inputs` is `None` on TV refreshes (inputs and USB storage arrive in a
+/// separate `Response::Inputs` update with `input_generation`) and `Some` on desktop previews.
+#[derive(Clone, Debug)]
+pub struct InventoryUpdate {
+    pub apps: Vec<App>,
+    pub inputs: Option<Vec<Input>>,
+    pub input_generation: Option<u64>,
+}
+
 pub enum Response {
-    Inventory(Result<(Inventory, Option<String>), String>),
+    Inventory(Result<InventoryUpdate, String>),
     Clock(Option<bool>),
-    Inputs(Result<Vec<Input>, String>),
+    Inputs {
+        generation: u64,
+        result: Result<Vec<Input>, String>,
+    },
     Launched {
         id: String,
         result: Result<(), String>,
@@ -311,16 +376,47 @@ pub enum Response {
         result: Result<(), String>,
     },
     ButtonMapper(button_mapper::Job, MapperReply),
+    MapperArmed {
+        paired: bool,
+        revision: u64,
+        target: bool,
+    },
     Shortcut(Result<String, String>),
     TvInput {
         request: Option<bool>,
         result: Result<bool, String>,
     },
-    Recent {
-        generation: u64,
-        command: crate::recents::Command,
-        result: Result<Option<Vec<crate::recents::Entry>>, String>,
-    },
+}
+
+#[derive(Clone)]
+struct InputTrigger {
+    sender: mpsc::SyncSender<()>,
+    next_id: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    requested: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl InputTrigger {
+    /// Allocate a strictly newer generation before sending an apps-only
+    /// `Response::Inventory`, so the worker cannot publish it before the apps reply.
+    fn reserve(&self) -> u64 {
+        self.next_id
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            + 1
+    }
+
+    /// Publish a reserved generation to the inputs worker and wake it (coalescing bursts).
+    fn submit(&self, generation: u64) {
+        self.requested
+            .fetch_max(generation, std::sync::atomic::Ordering::AcqRel);
+        let _ = self.sender.try_send(());
+    }
+
+    /// Allocate and immediately submit a new input refresh generation.
+    fn request(&self) -> u64 {
+        let generation = self.reserve();
+        self.submit(generation);
+        generation
+    }
 }
 
 /// Adapter launch parameters stay bounded JSON objects across the worker boundary.
@@ -331,6 +427,7 @@ fn valid_content_launch_params(params: &serde_json::Value) -> bool {
 pub struct Platform {
     sender: mpsc::Sender<Request>,
     clock: mpsc::SyncSender<()>,
+    inputs: Option<InputTrigger>,
     buttons: mpsc::SyncSender<ButtonJob>,
     pub receiver: mpsc::Receiver<Response>,
     pub webos: bool,
@@ -348,8 +445,7 @@ impl Platform {
             let replies = responses.clone();
             thread::spawn(move || {
                 while refreshes.recv().is_ok() {
-                    let format = tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH))
-                        .or_else(tv_clock);
+                    let format = clock_format();
                     if replies.send(Response::Clock(format)).is_err() {
                         break;
                     }
@@ -367,7 +463,7 @@ impl Platform {
                 let response = match job {
                     ButtonJob::Editor(job) => {
                         let result = if webos {
-                            button_mapper_call(&job)
+                            button_mapper_call(&job, &button_replies)
                         } else if let Some(digest) = &job.startup {
                             preview.change_startup(digest)
                         } else if let Some(reset) = &job.reset {
@@ -429,190 +525,21 @@ impl Platform {
                 }
             });
         }
-        thread::spawn(move || {
-            let mut desktop_inventory = desktop_inventory_with_test_apps(webos);
-            let mut desktop_tv_input = false;
+        // Inputs and USB storage run on their own worker so slow or failing
+        // EIM/USB calls never hold up the app list or app launches.
+        let inputs = if webos {
             let mut storage = usb::Storage::default();
-            let mut desktop_recents = if webos {
-                vec![]
-            } else {
-                crate::recents::demo()
-            };
-            while let Ok(request) = requests.recv() {
-                let response = match request {
-                    Request::Recent {
-                        generation,
-                        command,
-                    } => {
-                        let result = if webos {
-                            recent_call(&command).and_then(|reply| {
-                                if command == crate::recents::Command::List {
-                                    crate::recents::normalize(&reply).map(Some)
-                                } else {
-                                    Ok(None)
-                                }
-                            })
-                        } else {
-                            // Isolated in-memory history; desktop actions never call a TV.
-                            match &command {
-                                crate::recents::Command::List => Ok(Some(desktop_recents.clone())),
-                                crate::recents::Command::Close(id) => {
-                                    desktop_recents.retain(|entry| &entry.app.id != id);
-                                    Ok(None)
-                                }
-                                crate::recents::Command::Launch(_) => Ok(None),
-                            }
-                        };
-                        Response::Recent {
-                            generation,
-                            command,
-                            result,
-                        }
-                    }
-                    Request::Refresh => Response::Inventory(if webos {
-                        inventory(&mut storage)
-                    } else {
-                        Ok((desktop_inventory.clone(), None))
-                    }),
-                    Request::RefreshInputs => Response::Inputs(if webos {
-                        input_inventory(&mut storage)
-                    } else {
-                        Ok(desktop_inventory.inputs.clone())
-                    }),
-                    Request::Uninstall(id) => {
-                        // Validate again at the worker boundary, not just in the UI.
-                        let result = uninstall_request(&id).and_then(|(_, _)| {
-                            if webos {
-                                let command =
-                                    helper_command("uninstall-app", std::slice::from_ref(&id))?;
-                                #[cfg(all(
-                                    feature = "webos",
-                                    target_os = "linux",
-                                    target_arch = "arm"
-                                ))]
-                                let result = crate::luna::call_with_timeout(
-                                    "luna://org.webosbrew.hbchannel.service/exec",
-                                    &json!({"command": command}),
-                                    std::time::Duration::from_secs(20),
-                                );
-                                #[cfg(not(all(
-                                    feature = "webos",
-                                    target_os = "linux",
-                                    target_arch = "arm"
-                                )))]
-                                let result = raw_call(
-                                    "luna://org.webosbrew.hbchannel.service/exec",
-                                    &json!({"command": command}),
-                                );
-                                let result = result
-                                    .and_then(checked_response)
-                                    .and_then(|envelope| command_reply(&envelope))
-                                    .map(|_| ());
-                                if let Err(error) = result {
-                                    // A lost completion reply does not imply the mutation
-                                    // failed. Reconcile against complete inventory reads,
-                                    // never by issuing the uninstall a second time.
-                                    let mut confirmed = false;
-                                    for attempt in 0..3 {
-                                        if attempt > 0 {
-                                            thread::sleep(std::time::Duration::from_millis(500));
-                                        }
-                                        let check = inventory_read(
-                                            "luna://com.webos.applicationManager/listApps",
-                                            "apps",
-                                        )
-                                        .and_then(|apps| inventory_confirms_removal(&apps, &id));
-                                        match check {
-                                            Ok(true) => {
-                                                confirmed = true;
-                                                break;
-                                            }
-                                            Ok(false) => {}
-                                            Err(read_error) => {
-                                                eprintln!("Luma uninstall inventory: {read_error}");
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    if confirmed { Ok(()) } else { Err(error) }
-                                } else {
-                                    Ok(())
-                                }
-                            } else {
-                                desktop_inventory.apps.retain(|app| app.id != id);
-                                desktop_recents.retain(|entry| entry.app.id != id);
-                                Ok(())
-                            }
-                        });
-                        Response::Uninstalled { id, result }
-                    }
-                    Request::LaunchContent { app_id, params } => {
-                        let result = if webos {
-                            if crate::scroll_preview::is_placeholder(&app_id) {
-                                Err("Scroll preview cards cannot be launched".into())
-                            } else if app_id.starts_with("luma.usb.") {
-                                usb::launch(&app_id)
-                            } else if !valid_app_id(&app_id) {
-                                Err("Invalid application identifier".into())
-                            } else if !valid_content_launch_params(&params) {
-                                Err("Invalid content launch parameters".into())
-                            } else {
-                                call(
-                                    "luna://com.webos.applicationManager/launch",
-                                    json!({"id": app_id, "params": params}),
-                                )
-                                .map(|_| ())
-                            }
-                        } else if !valid_app_id(&app_id) {
-                            Err("Invalid application identifier".into())
-                        } else if !valid_content_launch_params(&params) {
-                            Err("Invalid content launch parameters".into())
-                        } else {
-                            Ok(())
-                        };
-                        Response::Launched { id: app_id, result }
-                    }
-                    Request::Launch(id) => {
-                        let result = if webos {
-                            if crate::scroll_preview::is_placeholder(&id) {
-                                Err("Scroll preview cards cannot be launched".into())
-                            } else if id.starts_with("luma.usb.") {
-                                usb::launch(&id)
-                            } else if !valid_app_id(&id) {
-                                Err("Invalid application identifier".into())
-                            } else {
-                                call(
-                                    "luna://com.webos.applicationManager/launch",
-                                    json!({"id": id}),
-                                )
-                                .map(|_| ())
-                            }
-                        } else {
-                            Ok(())
-                        };
-                        Response::Launched { id, result }
-                    }
-                    Request::TvInput(request) => Response::TvInput {
-                        request,
-                        result: if webos {
-                            tv_input(request)
-                        } else {
-                            // Desktop previews keep the registration in memory, never a TV's.
-                            if let Some(enable) = request {
-                                desktop_tv_input = enable;
-                            }
-                            Ok(desktop_tv_input)
-                        },
-                    },
-                };
-                if responses.send(response).is_err() {
-                    break;
-                }
-            }
-        });
+            Some(spawn_inputs_worker(responses.clone(), move || {
+                input_inventory(&mut storage)
+            }))
+        } else {
+            None
+        };
+        spawn_platform_worker(webos, requests, responses, inputs.clone(), apps_inventory);
         Self {
             sender,
             clock,
+            inputs,
             buttons,
             receiver,
             webos,
@@ -621,7 +548,22 @@ impl Platform {
     }
 
     pub fn send(&self, request: Request) {
-        let _ = self.sender.send(request);
+        if matches!(request, Request::RefreshInputs)
+            && let Some(inputs) = &self.inputs
+        {
+            inputs.request();
+        } else {
+            let _ = self.sender.send(request);
+        }
+    }
+
+    pub fn refresh_inputs(&self) -> u64 {
+        if let Some(inputs) = &self.inputs {
+            inputs.request()
+        } else {
+            let _ = self.sender.send(Request::RefreshInputs);
+            0
+        }
     }
 
     pub fn refresh_clock(&self) {
@@ -759,7 +701,7 @@ fn button_mapper_argument(request: &MapperRequest) -> Result<String, String> {
     Ok(STANDARD.encode(bytes))
 }
 
-fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
+fn button_mapper_call(job: &button_mapper::Job, replies: &mpsc::Sender<Response>) -> MapperReply {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let request = &job.request;
     let argument = if job.prefetch {
@@ -771,6 +713,34 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     } else {
         button_mapper_argument(request)?
     };
+    let reply = mapper_exchange(request, job.prefetch, argument)?;
+    if let MapperRequest::Discover { target } = request
+        && reply["armed"] == true
+    {
+        let id = reply["requestId"]
+            .as_str()
+            .ok_or("Invalid button mapper response.")?;
+        replies
+            .send(Response::MapperArmed {
+                paired: job.paired,
+                revision: job.revision,
+                target: *target,
+            })
+            .map_err(|_| "Mapper unavailable")?;
+        // Keep both calls on the same worker so another capture cannot
+        // replace this one between arming and reading its result.
+        return mapper_exchange(
+            request,
+            false,
+            STANDARD.encode(json!({"capture":id}).to_string()),
+        );
+    }
+    Ok(reply)
+}
+
+fn mapper_exchange(request: &MapperRequest, prefetch: bool, argument: String) -> MapperReply {
+    #[cfg(not(all(feature = "webos", target_os = "linux", target_arch = "arm")))]
+    let _ = (request, prefetch);
     let command =
         helper_command("button-mapper", &[argument]).map_err(|_| "Cannot find the Luma helper.")?;
     let payload = json!({"command":command});
@@ -780,7 +750,7 @@ fn button_mapper_call(job: &button_mapper::Job) -> MapperReply {
     let response = crate::luna::call_with_timeout(
         uri,
         &payload,
-        std::time::Duration::from_secs(if job.prefetch {
+        std::time::Duration::from_secs(if prefetch {
             2
         } else if matches!(request, MapperRequest::Test(_)) {
             45
@@ -811,6 +781,9 @@ fn button_mapper_response(response: MapperReply) -> MapperReply {
         | "Start the mapper before discovering a button."
         | "Another shortcut change is in progress"
         | "cancelled"
+        | "remote_missing"
+        | "unsupported"
+        | "ir_busy"
         | "timeout" => error,
         _ => "Magic Mapper could not complete the request.".to_owned(),
     })?;
@@ -1083,24 +1056,93 @@ pub fn capture_display() -> Result<Vec<u8>, String> {
     let reply = if luma_tv_helper::system::System::uid(&luma_tv_helper::system::Tv) == 0 {
         luma_tv_helper::capture::display(&luma_tv_helper::system::Tv)?
     } else {
-        let command = helper_command("capture-display", &[])?;
-        // Do not use call(): its generic error logger could print captured pixel data.
-        let envelope = raw_call(
-            "luna://org.webosbrew.hbchannel.service/exec",
-            &json!({"command": command}),
-        )?;
-        command_reply(&envelope).map_err(|_| {
-            format!(
-                "Display capture helper failed: {}",
-                output_excerpt(
-                    envelope["stderrString"]
-                        .as_str()
-                        .unwrap_or("No helper diagnostic")
-                )
-            )
-        })?
+        capture_display_via_helper()?
     };
     display_jpeg(&reply)
+}
+
+fn capture_display_helper_once() -> Result<Value, String> {
+    let command = helper_command("capture-display", &[])?;
+    // Do not use call(): its generic error logger could print captured pixel data.
+    let envelope = raw_call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        &json!({"command": command}),
+    )?;
+    command_reply(&envelope).map_err(|_| {
+        format!(
+            "Display capture helper failed: {}",
+            output_excerpt(
+                envelope["stderrString"]
+                    .as_str()
+                    .unwrap_or("No helper diagnostic")
+            )
+        )
+    })
+}
+
+type CaptureJob = (
+    Box<dyn FnOnce() -> Result<Value, String> + Send>,
+    mpsc::SyncSender<Result<Value, String>>,
+);
+
+struct CaptureWorker {
+    generation: u64,
+    sender: mpsc::Sender<CaptureJob>,
+}
+
+/// Run helper-backed display captures on one persistent worker so per-request
+/// web threads reuse its thread-local Luna connection instead of opening a new
+/// connection for every preview frame.
+fn capture_display_via_helper() -> Result<Value, String> {
+    static WORKER: Mutex<(u64, Option<CaptureWorker>)> = Mutex::new((0, None));
+    run_on_persistent_worker(&WORKER, capture_display_helper_once)
+}
+
+fn run_on_persistent_worker(
+    worker: &Mutex<(u64, Option<CaptureWorker>)>,
+    task: impl FnOnce() -> Result<Value, String> + Send + 'static,
+) -> Result<Value, String> {
+    let (generation, sender) = {
+        let mut state = worker.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = state.1.as_ref() {
+            (existing.generation, existing.sender.clone())
+        } else {
+            let (tx, rx) = mpsc::channel::<CaptureJob>();
+            thread::Builder::new()
+                .name("luma-display-capture".into())
+                .spawn(move || {
+                    while let Ok((job, reply)) = rx.recv() {
+                        let _ = reply.send(job());
+                    }
+                })
+                .map_err(|error| format!("Display capture worker failed to start: {error}"))?;
+            state.0 = state.0.wrapping_add(1);
+            let generation = state.0;
+            state.1 = Some(CaptureWorker {
+                generation,
+                sender: tx.clone(),
+            });
+            (generation, tx)
+        }
+    };
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    if sender.send((Box::new(task), reply_tx)).is_err() {
+        let mut state = worker.lock().unwrap_or_else(|e| e.into_inner());
+        if state.1.as_ref().is_some_and(|w| w.generation == generation) {
+            state.1 = None;
+        }
+        return Err("Display capture worker stopped".to_owned());
+    }
+    match reply_rx.recv() {
+        Ok(result) => result,
+        Err(_) => {
+            let mut state = worker.lock().unwrap_or_else(|e| e.into_inner());
+            if state.1.as_ref().is_some_and(|w| w.generation == generation) {
+                state.1 = None;
+            }
+            Err("Display capture worker stopped".to_owned())
+        }
+    }
 }
 
 fn display_jpeg(reply: &Value) -> Result<Vec<u8>, String> {
@@ -1229,6 +1271,11 @@ fn tv_clock_from_file(path: &std::path::Path) -> Option<bool> {
     tv_clock_from_locale_file_bytes(&bytes)
 }
 
+/// Read on a worker, including for a cold App Switcher with no launcher state.
+pub(crate) fn clock_format() -> Option<bool> {
+    tv_clock_from_file(std::path::Path::new(TV_LOCALE_INFO_PATH)).or_else(tv_clock)
+}
+
 fn read_tv_clock(
     direct: impl FnOnce() -> Result<Value, String>,
     elevated: impl FnOnce() -> Result<Value, String>,
@@ -1258,7 +1305,7 @@ fn tv_clock() -> Option<bool> {
     clock
 }
 
-fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
+pub(crate) fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     let (uri, payload) = command.request()?;
     // The native process uses its own authenticated Homebrew connection, as
     // inventory does. Fixed operations only; no app-ID impersonation or retries
@@ -1267,29 +1314,256 @@ fn recent_call(command: &crate::recents::Command) -> Result<Value, String> {
     command_reply(&envelope)
 }
 
-fn inventory(storage: &mut usb::Storage) -> Result<(Inventory, Option<String>), String> {
+fn spawn_platform_worker(
+    webos: bool,
+    requests: mpsc::Receiver<Request>,
+    responses: mpsc::Sender<Response>,
+    inputs_worker: Option<InputTrigger>,
+    mut read_apps: impl FnMut() -> Result<Vec<App>, String> + Send + 'static,
+) {
+    thread::spawn(move || {
+        let mut desktop_inventory = desktop_inventory_with_test_apps(webos);
+        let mut desktop_tv_input = false;
+        while let Ok(request) = requests.recv() {
+            let response = match request {
+                Request::Refresh => {
+                    if let Some(inputs) = &inputs_worker {
+                        if !refresh_tv_inventory(&responses, inputs, &mut read_apps) {
+                            break;
+                        }
+                        continue;
+                    }
+                    Response::Inventory(Ok(InventoryUpdate {
+                        apps: desktop_inventory.apps.clone(),
+                        inputs: Some(desktop_inventory.inputs.clone()),
+                        input_generation: None,
+                    }))
+                }
+                Request::RefreshInputs => {
+                    if let Some(inputs) = &inputs_worker {
+                        inputs.request();
+                        continue;
+                    }
+                    Response::Inputs {
+                        generation: 0,
+                        result: Ok(desktop_inventory.inputs.clone()),
+                    }
+                }
+                Request::Uninstall(id) => {
+                    // Validate again at the worker boundary, not just in the UI.
+                    let result = uninstall_request(&id).and_then(|(_, _)| {
+                        if webos {
+                            let command =
+                                helper_command("uninstall-app", std::slice::from_ref(&id))?;
+                            #[cfg(all(
+                                feature = "webos",
+                                target_os = "linux",
+                                target_arch = "arm"
+                            ))]
+                            let result = crate::luna::call_with_timeout(
+                                "luna://org.webosbrew.hbchannel.service/exec",
+                                &json!({"command": command}),
+                                std::time::Duration::from_secs(20),
+                            );
+                            #[cfg(not(all(
+                                feature = "webos",
+                                target_os = "linux",
+                                target_arch = "arm"
+                            )))]
+                            let result = raw_call(
+                                "luna://org.webosbrew.hbchannel.service/exec",
+                                &json!({"command": command}),
+                            );
+                            let result = result
+                                .and_then(checked_response)
+                                .and_then(|envelope| command_reply(&envelope))
+                                .map(|_| ());
+                            if let Err(error) = result {
+                                // A lost completion reply does not imply the mutation
+                                // failed. Reconcile against complete inventory reads,
+                                // never by issuing the uninstall a second time.
+                                let mut confirmed = false;
+                                for attempt in 0..3 {
+                                    if attempt > 0 {
+                                        thread::sleep(std::time::Duration::from_millis(500));
+                                    }
+                                    let check = inventory_read(
+                                        "luna://com.webos.applicationManager/listApps",
+                                        "apps",
+                                    )
+                                    .and_then(|apps| inventory_confirms_removal(&apps, &id));
+                                    match check {
+                                        Ok(true) => {
+                                            confirmed = true;
+                                            break;
+                                        }
+                                        Ok(false) => {}
+                                        Err(read_error) => {
+                                            eprintln!("Luma uninstall inventory: {read_error}");
+                                            break;
+                                        }
+                                    }
+                                }
+                                if confirmed { Ok(()) } else { Err(error) }
+                            } else {
+                                Ok(())
+                            }
+                        } else {
+                            desktop_inventory.apps.retain(|app| app.id != id);
+                            Ok(())
+                        }
+                    });
+                    Response::Uninstalled { id, result }
+                }
+                Request::LaunchContent { app_id, params } => {
+                    let result = if webos {
+                        if crate::scroll_preview::is_placeholder(&app_id) {
+                            Err("Scroll preview cards cannot be launched".into())
+                        } else if app_id.starts_with("luma.usb.") {
+                            usb::launch(&app_id)
+                        } else if !valid_app_id(&app_id) {
+                            Err("Invalid application identifier".into())
+                        } else if !valid_content_launch_params(&params) {
+                            Err("Invalid content launch parameters".into())
+                        } else {
+                            call(
+                                "luna://com.webos.applicationManager/launch",
+                                json!({"id": app_id, "params": params}),
+                            )
+                            .map(|_| ())
+                        }
+                    } else if !valid_app_id(&app_id) {
+                        Err("Invalid application identifier".into())
+                    } else if !valid_content_launch_params(&params) {
+                        Err("Invalid content launch parameters".into())
+                    } else {
+                        Ok(())
+                    };
+                    Response::Launched { id: app_id, result }
+                }
+                Request::Launch(id) => {
+                    let result = if webos {
+                        if crate::scroll_preview::is_placeholder(&id) {
+                            Err("Scroll preview cards cannot be launched".into())
+                        } else if id.starts_with("luma.usb.") {
+                            usb::launch(&id)
+                        } else if !valid_app_id(&id) {
+                            Err("Invalid application identifier".into())
+                        } else {
+                            call(
+                                "luna://com.webos.applicationManager/launch",
+                                json!({"id": id}),
+                            )
+                            .map(|_| ())
+                        }
+                    } else {
+                        Ok(())
+                    };
+                    Response::Launched { id, result }
+                }
+                Request::TvInput(request) => Response::TvInput {
+                    request,
+                    result: if webos {
+                        tv_input(request)
+                    } else {
+                        // Desktop previews keep the registration in memory, never a TV's.
+                        if let Some(enable) = request {
+                            desktop_tv_input = enable;
+                        }
+                        Ok(desktop_tv_input)
+                    },
+                },
+            };
+            if responses.send(response).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn spawn_inputs_worker(
+    responses: mpsc::Sender<Response>,
+    mut read_inputs: impl FnMut() -> Result<Vec<Input>, String> + Send + 'static,
+) -> InputTrigger {
+    let (sender, receiver) = mpsc::sync_channel::<()>(1);
+    let next_id = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let requested = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let worker_requested = requested.clone();
+    thread::spawn(move || {
+        let mut completed = 0u64;
+        while receiver.recv().is_ok() {
+            loop {
+                let generation = worker_requested.load(std::sync::atomic::Ordering::Acquire);
+                if generation <= completed {
+                    break;
+                }
+                let result = read_inputs();
+                completed = generation;
+                if responses
+                    .send(Response::Inputs { generation, result })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+    });
+    InputTrigger {
+        sender,
+        next_id,
+        requested,
+    }
+}
+
+/// Deliver installed apps as soon as `listApps` returns; trigger inputs and USB
+/// storage afterwards so slow or failing EIM/USB calls never block the app list.
+fn refresh_tv_inventory(
+    responses: &mpsc::Sender<Response>,
+    inputs: &InputTrigger,
+    read_apps: impl FnOnce() -> Result<Vec<App>, String>,
+) -> bool {
+    match read_apps() {
+        Ok(apps) => {
+            let generation = inputs.reserve();
+            if responses
+                .send(Response::Inventory(Ok(InventoryUpdate {
+                    apps,
+                    inputs: None,
+                    input_generation: Some(generation),
+                })))
+                .is_err()
+            {
+                return false;
+            }
+            inputs.submit(generation);
+            true
+        }
+        Err(error) => responses.send(Response::Inventory(Err(error))).is_ok(),
+    }
+}
+
+fn apps_inventory() -> Result<Vec<App>, String> {
     let apps = normalize_apps(&inventory_read(
         "luna://com.webos.applicationManager/listApps",
         "apps",
     )?)?;
-    let inputs = input_inventory(storage);
-    match inputs {
-        Ok(inputs) => {
-            eprintln!(
-                "Luma TV inventory: {} apps, {} inputs",
-                apps.len(),
-                inputs.len()
-            );
-            Ok((Inventory { apps, inputs }, None))
-        }
-        Err(error) => Ok((
-            Inventory {
-                apps,
-                inputs: vec![],
-            },
-            Some(format!("Inputs could not be refreshed: {error}")),
-        )),
+    eprintln!("Luma TV inventory: {} apps", apps.len());
+    Ok(apps)
+}
+
+pub fn switcher_inputs() -> Result<Vec<Input>, String> {
+    input_inventory(&mut usb::Storage::default())
+}
+
+pub fn switcher_switch(input: &Input) -> Result<(), String> {
+    if input.is_usb_storage() {
+        return usb::launch(&input.id);
     }
+    call(
+        "luna://com.webos.applicationManager/launch",
+        json!({"id":input.id}),
+    )
+    .map(drop)
 }
 
 fn input_inventory(storage: &mut usb::Storage) -> Result<Vec<Input>, String> {
@@ -1414,6 +1688,23 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
     normalize_apps_with(raw, read_breezyfin_launch_version)
 }
 
+// Use the same exact identities in inventory and history. Physical sources
+// belong on the Inputs row where visibility settings and launch routing apply.
+pub(crate) fn physical_port(id: &str) -> Option<(&'static str, u8)> {
+    let (suffix, kind) = if let Some(n) = id.strip_prefix("com.webos.app.hdmi") {
+        (n, "HDMI")
+    } else {
+        (id.strip_prefix("com.webos.app.externalinput.av")?, "AV")
+    };
+    if !(1..=2).contains(&suffix.len())
+        || suffix.starts_with('0')
+        || !suffix.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((kind, suffix.parse().ok()?))
+}
+
 pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
     let entries = raw
         .as_array()
@@ -1424,24 +1715,14 @@ pub fn normalize_inputs(raw: &Value) -> Result<Vec<Input>, String> {
         let Some(id) = entry.get("appId").and_then(Value::as_str) else {
             continue;
         };
-        let (prefix, kind) = if id.starts_with("com.webos.app.hdmi") {
-            ("com.webos.app.hdmi", "HDMI")
-        } else {
-            ("com.webos.app.externalinput.av", "AV")
-        };
-        let Some(number) = id
-            .strip_prefix(prefix)
-            .and_then(|s| s.parse::<u8>().ok())
-            .filter(|n| *n > 0 && *n < 100)
-        else {
+        let Some((kind, number)) = physical_port(id) else {
             continue;
         };
-        if id != format!("{prefix}{number}")
-            || entries
-                .iter()
-                .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
-                .count()
-                != 1
+        if entries
+            .iter()
+            .filter(|e| e.get("appId").and_then(Value::as_str) == Some(id))
+            .count()
+            != 1
         {
             continue;
         }
@@ -2030,5 +2311,368 @@ mod tv_clock_tests {
         std::fs::write(&oversized, &big).unwrap();
         assert_eq!(tv_clock_from_file(&oversized), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apps_are_delivered_before_slow_inputs_and_usb() {
+        let (responses, receiver) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let expected_inputs = vec![
+            Input {
+                id: "com.webos.app.hdmi1".into(),
+                title: "HDMI 1".into(),
+                port: "HDMI 1".into(),
+                connected: Some(true),
+                signal: Some(true),
+            },
+            Input {
+                id: "luma.usb.0123456789abcdef".into(),
+                title: "Movies".into(),
+                port: "USB".into(),
+                connected: Some(true),
+                signal: None,
+            },
+        ];
+        let worker_inputs = expected_inputs.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            let _ = started_tx.send(());
+            release_rx.recv().unwrap();
+            Ok(worker_inputs.clone())
+        });
+
+        let apps = vec![
+            App::new("youtube.leanback.v4", "YouTube"),
+            App::new("netflix", "Netflix"),
+        ];
+        assert!(refresh_tv_inventory(&responses, &inputs, || Ok(
+            apps.clone()
+        )));
+
+        // Apps must arrive immediately while the inputs/USB worker is still blocked.
+        let first = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let Response::Inventory(Ok(update)) = first else {
+            panic!("Expected apps-only inventory response first");
+        };
+        assert_eq!(update.apps.len(), apps.len());
+        assert_eq!(update.apps[0].id, "youtube.leanback.v4");
+        assert!(update.inputs.is_none());
+        let expected_gen = update.input_generation.unwrap();
+
+        // Inputs worker has started but has not delivered yet.
+        started_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+
+        // Unblock inputs/USB and confirm they arrive in a separate follow-up update.
+        release_tx.send(()).unwrap();
+        let second = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let Response::Inputs {
+            generation,
+            result: Ok(inputs_reply),
+        } = second
+        else {
+            panic!("Expected inputs response after apps");
+        };
+        assert_eq!(generation, expected_gen);
+        assert_eq!(inputs_reply, expected_inputs);
+    }
+
+    #[test]
+    fn failing_inputs_do_not_block_or_retry_apps_and_failing_apps_skip_inputs() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // 1. Failing inputs/USB still deliver apps first and never retry listApps.
+        let (responses, receiver) = mpsc::channel();
+        let app_calls = Arc::new(AtomicUsize::new(0));
+        let inputs =
+            spawn_inputs_worker(responses.clone(), || Err("The TV service timed out".into()));
+        let app_calls_ref = app_calls.clone();
+        assert!(refresh_tv_inventory(&responses, &inputs, || {
+            app_calls_ref.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![App::new("youtube.leanback.v4", "YouTube")])
+        }));
+        let first = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(
+            first,
+            Response::Inventory(Ok(ref u))
+                if u.apps.len() == 1 && u.inputs.is_none() && u.input_generation == Some(1)
+        ));
+        let second = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(
+            second,
+            Response::Inputs {
+                generation: 1,
+                result: Err(_)
+            }
+        ));
+        assert_eq!(app_calls.load(Ordering::SeqCst), 1);
+
+        // 2. Failing listApps reports an inventory error and does not trigger inputs/USB.
+        let (responses, receiver) = mpsc::channel();
+        let input_calls = Arc::new(AtomicUsize::new(0));
+        let input_calls_ref = input_calls.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            input_calls_ref.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![])
+        });
+        assert!(refresh_tv_inventory(&responses, &inputs, || {
+            Err("The TV service timed out".into())
+        }));
+        let reply = receiver
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert!(matches!(reply, Response::Inventory(Err(_))));
+        drop(inputs);
+        assert!(
+            receiver
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err()
+        );
+        assert_eq!(input_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn repeated_refreshes_deliver_apps_before_inputs_in_order() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (responses, receiver) = mpsc::channel();
+        let generation = Arc::new(AtomicUsize::new(0));
+        let gen_ref = generation.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            let n = gen_ref.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(vec![Input {
+                id: format!("com.webos.app.hdmi{n}"),
+                title: format!("HDMI {n}"),
+                port: format!("HDMI {n}"),
+                connected: Some(true),
+                signal: None,
+            }])
+        });
+
+        for n in 1..=2 {
+            assert!(refresh_tv_inventory(&responses, &inputs, || {
+                Ok(vec![App::new(&format!("com.example.app{n}"), "App")])
+            }));
+            let first = receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            let second = receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            match (first, second) {
+                (
+                    Response::Inventory(Ok(update)),
+                    Response::Inputs {
+                        generation,
+                        result: Ok(inputs_reply),
+                    },
+                ) => {
+                    assert!(update.inputs.is_none());
+                    assert_eq!(update.input_generation, Some(generation));
+                    assert_eq!(update.apps[0].id, format!("com.example.app{n}"));
+                    assert_eq!(inputs_reply[0].id, format!("com.webos.app.hdmi{n}"));
+                }
+                _ => panic!("Expected Inventory(apps) followed by Inputs"),
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_reads_coalesce_and_superseded_completions_preserve_backoff() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        let (responses, receiver) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let read_count = Arc::new(AtomicUsize::new(0));
+        let read_count_ref = read_count.clone();
+        let stale_input = Input {
+            id: "com.webos.app.hdmi1".into(),
+            title: "Stale".into(),
+            port: "HDMI 1".into(),
+            connected: Some(false),
+            signal: None,
+        };
+        let stale_reply = stale_input.clone();
+        let inputs = spawn_inputs_worker(responses.clone(), move || {
+            let n = read_count_ref.fetch_add(1, Ordering::SeqCst) + 1;
+            let _ = started_tx.send(n);
+            release_rx.recv().unwrap();
+            if n == 1 {
+                Ok(vec![stale_reply.clone()])
+            } else {
+                Err("The TV service timed out".into())
+            }
+        });
+
+        let now = Instant::now();
+        let mut refresh = crate::input_refresh::Refresh::default();
+        refresh.invalidate(now);
+        assert!(refresh.due_with(now, true, || inputs.request()));
+        assert_eq!(started_rx.recv_timeout(Duration::from_secs(2)).unwrap(), 1);
+
+        // While periodic read A (gen 1) is still blocked, an apps refresh queues B (gen 2)
+        // and an extra trigger queues C (gen 3) — B and C must coalesce into one follow-up read.
+        assert!(refresh_tv_inventory(&responses, &inputs, || {
+            Ok(vec![App::new("youtube.leanback.v4", "YouTube")])
+        }));
+        let apps_reply = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        let Response::Inventory(Ok(update)) = apps_reply else {
+            panic!("Expected apps update while input read A is blocked");
+        };
+        assert_eq!(update.input_generation, Some(2));
+        refresh.started(2);
+
+        let coalesced_gen = inputs.request();
+        assert_eq!(coalesced_gen, 3);
+        refresh.started(coalesced_gen);
+
+        // Unblock read A (gen 1): its completion is superseded and must neither publish
+        // its stale snapshot nor clear in-flight status / backoff.
+        release_tx.send(()).unwrap();
+        let reply_a = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        let Response::Inputs {
+            generation: gen_a,
+            result: res_a,
+        } = reply_a
+        else {
+            panic!("Expected read A completion");
+        };
+        assert_eq!(gen_a, 1);
+        assert!(
+            !refresh
+                .completed(now + Duration::from_secs(1), gen_a, res_a)
+                .unwrap()
+        );
+        assert!(refresh.take_pending(true).is_none());
+        assert!(!refresh.due_with(now + Duration::from_secs(20), true, || inputs.request()));
+
+        // Exactly one coalesced follow-up read runs at generation 3 and fails; backoff applies.
+        assert_eq!(started_rx.recv_timeout(Duration::from_secs(2)).unwrap(), 2);
+        release_tx.send(()).unwrap();
+        let reply_b = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        let Response::Inputs {
+            generation: gen_b,
+            result: res_b,
+        } = reply_b
+        else {
+            panic!("Expected coalesced read B completion");
+        };
+        assert_eq!(gen_b, 3);
+        assert!(
+            refresh
+                .completed(now + Duration::from_secs(2), gen_b, res_b)
+                .is_err()
+        );
+        assert!(!refresh.due_with(now + Duration::from_secs(11), true, || inputs.request()));
+        assert!(refresh.due_with(now + Duration::from_secs(12), true, || inputs.request()));
+        assert_eq!(started_rx.recv_timeout(Duration::from_secs(2)).unwrap(), 3);
+        release_tx.send(()).unwrap();
+        let _ = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(read_count.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn blocked_inputs_worker_does_not_delay_app_launches() {
+        use std::time::Duration;
+
+        let (requests_tx, requests_rx) = mpsc::channel();
+        let (responses_tx, receiver) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let inputs = spawn_inputs_worker(responses_tx.clone(), move || {
+            let _ = started_tx.send(());
+            release_rx.recv().unwrap();
+            Ok(vec![Input {
+                id: "com.webos.app.hdmi1".into(),
+                title: "HDMI 1".into(),
+                port: "HDMI 1".into(),
+                connected: Some(true),
+                signal: Some(true),
+            }])
+        });
+        spawn_platform_worker(false, requests_rx, responses_tx, Some(inputs), || {
+            Ok(vec![App::new("youtube.leanback.v4", "YouTube")])
+        });
+
+        requests_tx.send(Request::Refresh).unwrap();
+        let first = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(first, Response::Inventory(Ok(ref u)) if u.inputs.is_none()));
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        // Launch an app while the inputs worker is still blocked: it must complete at once.
+        requests_tx
+            .send(Request::Launch("youtube.leanback.v4".into()))
+            .unwrap();
+        let second = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            second,
+            Response::Launched { ref id, result: Ok(()) } if id == "youtube.leanback.v4"
+        ));
+
+        // Unblock inputs and confirm they arrive afterwards.
+        release_tx.send(()).unwrap();
+        let third = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            third,
+            Response::Inputs {
+                generation: 1,
+                result: Ok(ref list)
+            } if list.len() == 1
+        ));
+    }
+
+    #[test]
+    fn persistent_capture_worker_reuses_one_thread_across_callers_and_recovers() {
+        let worker: Mutex<(u64, Option<CaptureWorker>)> = Mutex::new((0, None));
+        let first = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    run_on_persistent_worker(&worker, || {
+                        Ok(json!(format!("{:?}", thread::current().id())))
+                    })
+                })
+                .join()
+                .unwrap()
+                .unwrap()
+        });
+        let second = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    run_on_persistent_worker(&worker, || {
+                        Ok(json!(format!("{:?}", thread::current().id())))
+                    })
+                })
+                .join()
+                .unwrap()
+                .unwrap()
+        });
+        assert_eq!(first, second);
+
+        // If the worker stops unexpectedly, the caller gets an error and the next call respawns it.
+        let panic_err = run_on_persistent_worker(&worker, || panic!("simulated worker exit"));
+        assert!(panic_err.is_err());
+        let recovered = run_on_persistent_worker(&worker, || {
+            Ok(json!(format!("{:?}", thread::current().id())))
+        })
+        .unwrap();
+        assert_ne!(recovered, first);
     }
 }

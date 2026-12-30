@@ -1,11 +1,64 @@
-//! Automatic background cycling with one fixed interval and no per-image exclusions.
+//! Automatic background cycling in gallery order.
+use crate::i18n::Language;
 use serde::{Deserialize, Deserializer};
 use std::time::Duration;
 
-pub const INTERVAL: u64 = 15 * 60;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(try_from = "u16")]
+pub struct Interval(u16);
 
-pub fn due(enabled: bool, changed: u64, now: u64) -> bool {
-    enabled && now.saturating_sub(changed) >= INTERVAL
+impl Default for Interval {
+    fn default() -> Self {
+        Self(15)
+    }
+}
+
+impl TryFrom<u16> for Interval {
+    type Error = &'static str;
+
+    fn try_from(minutes: u16) -> Result<Self, Self::Error> {
+        Self::ALL
+            .into_iter()
+            .find(|i| i.0 == minutes)
+            .ok_or("Unsupported wallpaper interval")
+    }
+}
+
+impl Interval {
+    pub const ALL: [Self; 8] = [
+        Self(1),
+        Self(5),
+        Self(15),
+        Self(30),
+        Self(60),
+        Self(180),
+        Self(360),
+        Self(1440),
+    ];
+
+    pub fn choices() -> impl Iterator<Item = Option<Self>> {
+        std::iter::once(None).chain(Self::ALL.map(Some))
+    }
+
+    pub fn label(self, language: Language) -> String {
+        let (key, value) = if self.0 < 60 {
+            ("rotationMinutes", self.0)
+        } else {
+            ("rotationHours", self.0 / 60)
+        };
+        language.t(key).replace("{n}", &value.to_string())
+    }
+
+    pub fn due(self, enabled: bool, changed: u64, now: u64) -> bool {
+        enabled && now.saturating_sub(changed) >= u64::from(self.0) * 60
+    }
+}
+
+// A damaged local preference must not discard the rest of the settings.
+pub fn deserialize_interval<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Interval, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(deserializer)?).unwrap_or_default())
 }
 
 pub fn startup_due(enabled: bool, pending: bool, catalog_ready: bool, elapsed: Duration) -> bool {
@@ -52,12 +105,15 @@ mod tests {
     }
 
     #[test]
-    fn cycling_is_due_only_when_enabled_after_fifteen_minutes() {
-        assert!(!due(false, 0, u64::MAX));
-        assert!(!due(true, 100, 100 + INTERVAL - 1));
-        assert!(due(true, 100, 100 + INTERVAL));
-        assert!(!due(true, 1_800_000_000, 1_577_836_800));
-        assert!(!due(true, u64::MAX, u64::MAX));
+    fn cycling_respects_the_selected_interval() {
+        assert_eq!(Interval::default(), Interval(15));
+        for interval in Interval::ALL {
+            let end = 100 + u64::from(interval.0) * 60;
+            assert!(!interval.due(false, 0, u64::MAX));
+            assert!(!interval.due(true, 100, end - 1));
+            assert!(interval.due(true, 100, end));
+            assert!(!interval.due(true, 100, 99));
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ use crate::discovery::playback::Handoff;
 use crate::i18n::Language;
 use crate::model::{
     AppDrawerStyle, AppSorting, DateFormat, HomeWidget, INPUT_ICONS, InputMode, JellyfinHomeRows,
-    Preferences, RecentAppsBehavior, WeatherIconStyle, WeatherStyle,
+    Preferences, SwitcherStyle, WeatherIconStyle, WeatherStyle,
 };
 use crate::text_rendering::TextRendering;
 use crate::weather::Unit;
@@ -36,9 +36,15 @@ pub struct Settings {
     pub show_drawer_app_names: bool,
     /// The drawer grid turns opaque before its motion ends.
     pub smooth_drawer_fade: bool,
-    pub recent_apps_behavior: RecentAppsBehavior,
     pub reduced_motion: bool,
+    /// Older pages may omit these settings. Each edit names just one field.
+    pub switcher_style: Option<SwitcherStyle>,
+    pub switcher_clock: Option<bool>,
     pub ui_sounds: bool,
+    /// Older paired pages omit this switch. Only explicit edits may change it.
+    #[serde(default)]
+    pub show_whats_new: Option<bool>,
+    pub update_notifications: Option<bool>,
     pub show_date: bool,
     pub date_format: DateFormat,
     /// The greeting's name; empty greets without one.
@@ -53,6 +59,8 @@ pub struct Settings {
     /// One of the backgrounds in the catalog; the launcher ignores any other id.
     pub background: String,
     pub wallpaper_cycle: bool,
+    /// Omitted by older paired pages, which only toggle rotation.
+    pub wallpaper_interval_minutes: Option<crate::wallpaper_cycle::Interval>,
     pub wallpaper_gradient: bool,
     /// With the gradient on: the subtle, photo-aware one for uploaded photos.
     pub subtle_photo_gradient: bool,
@@ -77,9 +85,12 @@ impl Settings {
             app_drawer_style: preferences.app_drawer_style,
             show_drawer_app_names: preferences.show_drawer_app_names,
             smooth_drawer_fade: preferences.smooth_drawer_fade,
-            recent_apps_behavior: preferences.recent_apps_behavior,
             reduced_motion: preferences.reduced_motion,
+            switcher_style: Some(preferences.switcher_style),
+            switcher_clock: Some(preferences.switcher_clock),
             ui_sounds: preferences.ui_sounds,
+            show_whats_new: Some(preferences.show_whats_new),
+            update_notifications: Some(preferences.update_notifications),
             show_date: preferences.show_date,
             date_format: preferences.date_format,
             greeting_name: preferences.greeting_name.clone(),
@@ -91,6 +102,7 @@ impl Settings {
             weather_icons: preferences.weather_icons,
             background: preferences.background.clone(),
             wallpaper_cycle: preferences.wallpaper_cycle,
+            wallpaper_interval_minutes: Some(preferences.wallpaper_interval_minutes),
             wallpaper_gradient: preferences.wallpaper_gradient,
             subtle_photo_gradient: preferences.subtle_photo_gradient,
             text_rendering: preferences.text_rendering,
@@ -213,9 +225,13 @@ pub struct HomeRowsChange {
 /// Everything besides plain settings the page lists, kept current by the launcher.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
+    /// Local only: resolve bundled guide screenshots without exposing a filesystem path.
+    pub assets_root: PathBuf,
     pub backgrounds: Vec<Background>,
     pub library: Library,
     pub inputs: Vec<WebInput>,
+    /// Whether the initial TV input/USB inventory read has completed and been merged.
+    pub inputs_ready: bool,
     pub weather_location: Option<crate::weather::Location>,
     pub tiles: Vec<crate::model::CustomTile>,
     pub system: SystemStatus,
@@ -234,9 +250,12 @@ pub struct WebWidget {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lua: Option<crate::widgets::Summary>,
     pub widget: HomeWidget,
-    /// 1 for the first widget of a kind, 2 for the next, as the TV numbers them.
+    /// 1 for the first widget of a kind, 2 for the next. Only the order, never shown.
     pub number: u8,
     pub present: bool,
+    /// Off Home, but a script still shows its data, so its settings matter.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub used: bool,
     pub column: u8,
     pub row: u8,
     pub width: u8,
@@ -332,6 +351,7 @@ impl WebWidget {
             widget,
             number,
             present: exists && preferences.has_widget(widget),
+            used: exists && crate::widgets::subscribed(preferences, widget),
             column: position.column,
             row: position.row,
             width,
@@ -360,6 +380,10 @@ pub enum WidgetChange {
         widget: HomeWidget,
     },
     Reset,
+    /// The forecast has its own footprint, but uses the first Weather widget's data.
+    WeatherForecast {
+        small: bool,
+    },
     /// Any weather widget's own settings (the place has its own request).
     Weather {
         widget: HomeWidget,
@@ -392,6 +416,12 @@ pub struct SystemStatus {
     pub tv_input: TvInputStatus,
     /// Remote button key or temporary status reported by the TV.
     pub shortcut: String,
+    pub switcher: String,
+    pub switcher_notice: String,
+    pub quick: String,
+    pub quick_notice: String,
+    pub advanced: String,
+    pub advanced_notice: String,
     pub button_mapper: serde_json::Value,
 }
 
@@ -411,6 +441,31 @@ pub const SHORTCUT_OPTIONS: &[(&str, &str)] = &[
     ("alexa", "Alexa"),
     ("home", "webHomeKey"),
 ];
+
+fn switcher_label(language: crate::i18n::Language, button: &str, press: &str) -> String {
+    format!("{} ({})", language.t(button), language.t(press))
+}
+
+pub fn switcher_options(language: crate::i18n::Language) -> Vec<(String, String)> {
+    use luma_tv_helper::shortcut_setting::switcher::{GESTURES, valid};
+    let mut options = vec![("off".into(), language.t("stateOff").to_owned())];
+    for (button, label) in [
+        ("back", "back"),
+        ("settings", "settings"),
+        ("code_241", "inputs"),
+    ]
+    .into_iter()
+    .chain(SHORTCUT_OPTIONS[1..].iter().copied())
+    {
+        for &(gesture, press) in GESTURES {
+            let key = format!("{button}_{gesture}");
+            if valid(&key) {
+                options.push((key, switcher_label(language, label, press)));
+            }
+        }
+    }
+    options
+}
 
 /// Settings › System › Show as TV input, as the page shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -511,6 +566,9 @@ pub fn strings(language: Language) -> serde_json::Value {
 
 /// Page labels and the message keys the TV uses for the same words.
 const LABELS: &[(&str, &str)] = &[
+    ("stateOn", "stateOn"),
+    ("stateOff", "stateOff"),
+    ("stateUnknown", "advUnavailable"),
     ("homeScreen", "webHomeScreen"),
     ("homeScreenIos", "webHomeScreenIos"),
     ("homeScreenAndroid", "webHomeScreenAndroid"),
@@ -602,9 +660,25 @@ const LABELS: &[(&str, &str)] = &[
     ("luaCustomize", "luaCustomize"),
     ("luaCopy", "luaCopy"),
     ("luaHint", "luaHint"),
+    ("luaMirrorHint", "luaMirrorHint"),
+    ("historyNow", "historyNow"),
+    ("luaConnection", "advConnection"),
+    ("luaConnectionHint", "luaConnectionHint"),
+    ("luaCopyPrompt", "luaCopyPrompt"),
+    ("luaEditScript", "luaEditScript"),
+    ("jsonInvalid", "jsonInvalid"),
+    ("connected", "connected"),
+    ("disconnect", "connectionDisconnect"),
     ("luaSample", "luaSample"),
     ("delete", "delete"),
     ("system", "system"),
+    ("whatsNew", "whatsNew"),
+    ("whatsNewAutomatic", "whatsNewAutomatic"),
+    ("updateNotifications", "updateNotifications"),
+    ("whatsNewPrevious", "whatsNewPrevious"),
+    ("whatsNewNext", "whatsNewNext"),
+    ("whatsNewFinish", "whatsNewFinish"),
+    ("whatsNewExit", "whatsNewExit"),
     ("remote", "webRemote"),
     ("clock", "clock"),
     ("clockFormat", "clockFormat"),
@@ -629,6 +703,7 @@ const LABELS: &[(&str, &str)] = &[
     ("date", "date"),
     ("dateFormat", "dateFormat"),
     ("weather", "weather"),
+    ("weatherForecast", "weatherForecast"),
     ("temperature", "temperature"),
     ("weatherStyle", "weatherStyle"),
     ("wallpaperCycle", "wallpaperCycle"),
@@ -638,8 +713,16 @@ const LABELS: &[(&str, &str)] = &[
     ("drawerStyle", "style"),
     ("showAppNames", "showAppNames"),
     ("smoothDrawerFade", "smoothDrawerFade"),
+    ("appSwitcher", "appSwitcher"),
+    ("switcherAnimation", "switcherAnimation"),
+    ("switcherClock", "switcherClock"),
     ("tvInput", "tvInput"),
     ("remoteShortcut", "remoteShortcut"),
+    ("remoteSwitcher", "remoteSwitcher"),
+    ("remoteQuick", "remoteQuick"),
+    ("remoteAdvanced", "remoteAdvanced"),
+    ("advancedSettings", "whatsNewAdvanced"),
+    ("quickSettings", "whatsNewQuick"),
     ("pleaseWait", "pleaseWait"),
     ("mapperSearch", "mapperSearch"),
     ("mapperNoMatches", "mapperNoMatches"),
@@ -651,7 +734,6 @@ const LABELS: &[(&str, &str)] = &[
     ("shortcutBlocked", "shortcutBlocked"),
     ("shortcutInactive", "shortcutInactive"),
     ("shortcutUnavailable", "shortcutUnavailable"),
-    ("recentApps", "recentApps"),
     ("greetingName", "name"),
     ("widgetSize", "widgetSize"),
     ("weatherShowLocation", "weatherShowLocation"),
@@ -701,6 +783,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog, content_revision: u64) ->
         .iter()
         .map(|(name, key)| ((*name).to_owned(), serde_json::json!(t(key))))
         .collect();
+    let weather_sizes = |widget: HomeWidget| {
+        [false, true].map(|small| choice(small, widget.weather_size_label(small)))
+    };
     let choices = serde_json::json!({
         "hour_24": crate::model::CLOCK_FORMATS.map(|(value, key)| choice(value, t(key))),
         "show_seconds": [choice(false, "HH:MM"), choice(true, "HH:MM:SS")],
@@ -736,11 +821,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog, content_revision: u64) ->
             .iter()
             .map(|item| choice(item, t(item.label_key())))
             .collect::<Vec<_>>(),
-        "recent_apps_behavior": RecentAppsBehavior::ALL
-            .iter()
-            .map(|item| choice(item, t(item.label_key())))
-            .collect::<Vec<_>>(),
-        "weather_small": [choice(false, "2 × 2"), choice(true, "1 × 1")],
+        "switcher_style": SwitcherStyle::ALL.map(|style| choice(style, t(style.label_key()))),
+        "weather_small": weather_sizes(HomeWidget::Weather),
+        "weather_forecast_small": weather_sizes(HomeWidget::WeatherForecast),
         "weather_icons": WeatherIconStyle::ALL
             .iter()
             .map(|item| choice(item, item.label()))
@@ -748,6 +831,9 @@ pub fn listing(settings: &Settings, catalog: &Catalog, content_revision: u64) ->
         "currency": crate::markets::CURRENCIES
             .iter()
             .map(|item| choice(item, item))
+            .collect::<Vec<_>>(),
+        "wallpaper_rotation": crate::wallpaper_cycle::Interval::choices()
+            .map(|interval| choice(interval, &interval.map_or_else(|| t("stateOff").to_owned(), |i| i.label(language))))
             .collect::<Vec<_>>(),
         "wallpaper_cycle": [
             {"value":true,"label":t("stateOn")},
@@ -823,6 +909,16 @@ pub fn listing(settings: &Settings, catalog: &Catalog, content_revision: u64) ->
             "recentlyAdded": catalog.content.home_rows.recently_added,
         },
     });
+    let choices = {
+        let mut choices = choices;
+        choices["switcher"] = serde_json::Value::Array(
+            switcher_options(language)
+                .into_iter()
+                .map(|(key, label)| choice(key, &label))
+                .collect(),
+        );
+        choices
+    };
     serde_json::json!({
         "settings": settings,
         "strings": strings(language),
@@ -830,6 +926,7 @@ pub fn listing(settings: &Settings, catalog: &Catalog, content_revision: u64) ->
         "backgrounds": catalog.backgrounds,
         "library": catalog.library,
         "inputs": catalog.inputs,
+        "inputsReady": catalog.inputs_ready,
         "weatherLocation": catalog.weather_location,
         "tiles": catalog.tiles.iter().map(|tile| serde_json::json!({
             "id": tile.id, "title": tile.title, "method": tile.method, "icon": tile.icon,
@@ -962,6 +1059,71 @@ mod tests {
     }
 
     #[test]
+    fn listing_reports_initial_input_readiness() {
+        let settings = Settings::default();
+        let pending = listing(&settings, &Catalog::default(), 0);
+        assert_eq!(pending["inputsReady"], false);
+        assert_eq!(pending["inputs"], serde_json::json!([]));
+
+        let ready = listing(
+            &settings,
+            &Catalog {
+                inputs_ready: true,
+                inputs: vec![WebInput {
+                    id: "com.webos.app.hdmi1".into(),
+                    port: "HDMI 1".into(),
+                    name: String::new(),
+                    mode: InputMode::Auto,
+                    icon: String::new(),
+                    auto_icon: "hdmi".into(),
+                }],
+                ..Catalog::default()
+            },
+            0,
+        );
+        assert_eq!(ready["inputsReady"], true);
+        assert_eq!(ready["inputs"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn paired_rotation_lists_off_and_the_tv_intervals() {
+        let settings = Settings::of(&Preferences::default());
+        let listing = listing(&settings, &Catalog::default(), 0);
+        let choices = listing["choices"]["wallpaper_rotation"].as_array().unwrap();
+        assert_eq!(
+            choices[0],
+            choice(None::<u16>, settings.language.t("stateOff"))
+        );
+        assert_eq!(choices.len(), 9);
+        for (item, minutes) in choices[1..].iter().zip([1, 5, 15, 30, 60, 180, 360, 1440]) {
+            assert_eq!(item["value"], minutes);
+            assert!(!item["label"].as_str().unwrap().contains("{n}"));
+        }
+    }
+
+    #[test]
+    fn paired_language_picker_and_tile_editor_follow_the_tv_locale() {
+        for language in Language::ALL {
+            let listing = listing(
+                &Settings {
+                    language,
+                    ..Settings::default()
+                },
+                &Catalog::default(),
+                0,
+            );
+            assert_eq!(listing["strings"]["lang"], language.code());
+            assert_eq!(
+                listing["choices"]["language"][language.index()],
+                choice(language, language.name())
+            );
+            for (index, (_, key)) in crate::model::TILE_ICONS.iter().enumerate() {
+                assert_eq!(listing["tileIcons"][index]["name"], language.t(key));
+            }
+        }
+    }
+
+    #[test]
     fn paired_widget_actions_use_the_selected_language() {
         for language in Language::ALL {
             let listing = listing(
@@ -983,6 +1145,38 @@ mod tests {
     }
 
     #[test]
+    fn paired_switcher_offers_only_the_tv_animation_and_clock() {
+        for language in Language::ALL {
+            let settings = Settings::of(&Preferences {
+                language,
+                ..Default::default()
+            });
+            let listing = listing(&settings, &Catalog::default(), 0);
+            for key in ["appSwitcher", "switcherAnimation", "switcherClock"] {
+                assert_eq!(listing["labels"][key], language.t(key));
+            }
+            let fields = listing["settings"].as_object().unwrap();
+            assert_eq!(
+                fields
+                    .keys()
+                    .filter(|key| key.starts_with("switcher_"))
+                    .count(),
+                2
+            );
+            assert_eq!(fields["switcher_clock"], false);
+            assert_eq!(fields["switcher_style"], "tvos");
+            assert_eq!(
+                listing["choices"]["switcher_style"],
+                serde_json::json!([
+                    choice("tvos", language.t("appDrawerTvos")),
+                    choice("wings", language.t("switcherWings")),
+                    choice("cover_flow", language.t("switcherCoverFlow")),
+                ])
+            );
+        }
+    }
+
+    #[test]
     fn paired_shortcuts_use_the_tv_options_and_stay_out_of_preferences() {
         let mut catalog = Catalog::default();
         catalog.system.shortcut = "lg_channels".into();
@@ -996,6 +1190,40 @@ mod tests {
                 0,
             );
             assert_eq!(listing["system"]["shortcut"], "lg_channels");
+            {
+                assert_eq!(
+                    listing["labels"]["remoteSwitcher"],
+                    language.t("remoteSwitcher")
+                );
+                assert_eq!(listing["labels"]["remoteQuick"], language.t("remoteQuick"));
+                assert_eq!(
+                    listing["labels"]["remoteAdvanced"],
+                    language.t("remoteAdvanced")
+                );
+                assert_eq!(
+                    listing["labels"]["advancedSettings"],
+                    language.t("whatsNewAdvanced")
+                );
+                assert_eq!(
+                    listing["labels"]["quickSettings"],
+                    language.t("whatsNewQuick")
+                );
+                let options = listing["choices"]["switcher"].as_array().unwrap();
+                for key in ["settings_short", "code_241_short"] {
+                    assert!(options.iter().any(|option| option["value"] == key));
+                }
+                assert_eq!(options[0]["value"], "off");
+                assert_eq!(options[1]["value"], "back_long");
+                assert_eq!(
+                    options[1]["label"],
+                    format!("{} ({})", language.t("back"), language.t("mapperLong"))
+                );
+                for option in options {
+                    assert!(luma_tv_helper::shortcut_setting::switcher::valid(
+                        option["value"].as_str().unwrap()
+                    ));
+                }
+            }
             assert!(listing["settings"].get("shortcut").is_none());
             assert!(listing["system"]["button_mapper"].is_null());
             for key in [

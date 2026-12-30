@@ -2,7 +2,32 @@
 
 - `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight SVG wallpaper:
   original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
-- Inter variable font (Latin, Latin Extended-A, Vietnamese + Cyrillic subset, `opsz` pinned at 14): Rasmus Andersson, SIL Open Font License 1.1, `assets/fonts/ofl.txt`.
+- The What’s new guide uses native desktop captures in `assets/whats-new/`. `app-switcher.jpg`,
+  `quick-settings.jpg` and `advanced-settings.jpg` show Luma over a supplied ARTE screenshot,
+  dimmed and softened to distinguish the overlay. ARTE and the featured artwork belong to their
+  respective owners. `weather-forecast.jpg` shows the compact 2×2 widget rendered with
+  offline sample data from `tests/weather-timeline.mjs`.
+- The App Switcher previews in `docs/` use the former
+  [Dunes wallpaper](https://images.unsplash.com/photo-1509316785289-025f5b846b35)
+  ([Unsplash License](https://unsplash.com/license)). The 1120×630 full views show recent apps
+  with the clock (`docs/switcher-clock.jpg`) and Quick Settings with an input selected
+  (`docs/switcher-inputs.jpg`). `docs/switcher-rows.jpg` shows the input list above brightness
+  in detail. `docs/switcher-quick.jpg` shows brightness selected and `docs/switcher-picture.jpg`
+  shows the picture mode choices. `docs/switcher-animations.jpg` compares the three app animations.
+  `docs/switcher-advanced.jpg`, `docs/switcher-gaming.jpg`, `docs/switcher-sound.jpg`,
+  `docs/switcher-info.jpg` and `docs/switcher-calibration.jpg` show the native advanced panel
+  using desktop sample values. The panels take inspiration from
+  [webOS Quick Menu](https://github.com/Luciano-Gert/webos-quick-menu).
+  `chevron-down.svg`, `picture.svg`, `tone.svg`, `calibration.svg`, `frame-motion.svg`
+  and `info.svg` in `assets/ui-icons/` are original Luma artwork, MIT.
+  Third-party artwork and trademarks belong to their respective owners.
+  `assets/ui-icons/signature.svg` is the author's original signature, shared with Pfefferbreze.
+- Inter variable font 4.001 (`git-66647c0bb`): Rasmus Andersson, SIL Open Font License 1.1,
+  `assets/fonts/ofl.txt`. [Google Fonts source](https://raw.githubusercontent.com/google/fonts/a85815a42757630ce188fdad368c2dfc444d4773/ofl/inter/Inter%5Bopsz,wght%5D.ttf),
+  SHA-256 `29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031`.
+  `assets/fonts/inter-latin.woff2` retains Latin, Latin Extended-A, Vietnamese and Cyrillic
+  and adds Inter’s U+0370–03FF Greek coverage. Subset with fontTools, keeping all layout
+  features and name IDs, then pin `opsz` at 14 and retain `wght` 100–900.
 - Noto Sans SC: copyright 2014–2021 Adobe, SIL OFL 1.1. Source/license in `assets/fonts/`;
   `tools/font-assets.mjs` pins the Google Fonts revision and checksums. Generated regular/medium
   subsets are renamed Luma CJK and retain copyright/license tables.
@@ -12,9 +37,10 @@
 - Noto Sans Hebrew: copyright 2022 The Noto Project Authors, SIL OFL 1.1,
   `assets/fonts/noto-hebrew-ofl.txt`. Pinned the same way. Inter has no Hebrew; generated
   Hebrew-only regular/medium subsets (wdth pinned at 100) are renamed Luma HE.
-- Lucide interface icons: exported standalone SVG sources in `assets/ui-icons/`, ISC license
-  bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg` and the small
-  `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
+- Lucide interface icons (including the Back symbol shared with the paired remote):
+  exported standalone SVG sources in `assets/ui-icons/`, ISC license
+  bundled at `assets/licenses/lucide.txt`. The Luma upload icon, `tv-input.svg`, `wifi-off.svg` and
+  the small `luma-mark.svg` are original project artwork under MIT. PlayStation/Apple TV input paths were supplied by the user;
   the brand marks belong to Sony/Apple. The Shield and Xbox input icons are the NVIDIA eye and Xbox logo from Simple
   Icons (CC0); the marks belong to NVIDIA and Microsoft. The Steam input icon is from
   [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/steam.svg)
@@ -29,9 +55,10 @@
 - Local interface discovery (`if-addrs`): MaidSafe.net limited and messense, MIT;
   `assets/licenses/if-addrs.txt`.
 - `assets/ui-icons/upload.svg`, `assets/ui-icons/input-disk.svg` and `assets/wallpaper-upload/`: original Luma artwork/UI, MIT.
-- `assets/ui-icons/volume.svg` and the synthesized UI cues in `src/feedback.rs`: original Luma
-  artwork/audio, MIT. No Apple/tvOS sound recordings are included.
+- `assets/ui-icons/bell.svg`, `assets/ui-icons/volume.svg` and the synthesized UI cues in
+  `src/feedback.rs`: original Luma artwork/audio, MIT. No Apple/tvOS sound recordings are included.
 - `assets/ui-icons/market-up.svg` and `market-down.svg`: original Luma direction arrows, MIT.
+- `assets/ui-icons/slide-card.svg`: original Luma App Switcher animation icon, MIT.
 - Weather icon choices retain separate asset licenses: Breezy Weather (LGPL-3.0-only with
   upstream additional terms), Lucide (ISC/MIT), KickstandApps WeatherIcons (SIL OFL 1.1), and
   kuankuan2007/weather-icon (MPL-2.0). See `assets/weather/README.md` for pinned sources,
@@ -47,6 +74,18 @@ Generated `.build/assets/thumbnails/` are cropped/resized derivatives of the sam
 sources. Original sources remain in `assets/`; no artwork service is contacted on the TV.
 Generated `wallpapers/*.glass.png` files are lossless two-level filtered derivatives of
 the final wallpapers, prepared offline for Liquid Glass and covered by the same licenses.
+
+## Signal and sound marks
+
+The `assets/ui-icons/format-*.svg` sources include upstream URLs and original SHA-256 hashes.
+The switcher compiles them offline and draws the original paths with white or dark ink.
+
+- [4K](https://github.com/phosphor-icons/core/blob/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular/four-k.svg): Phosphor Icons, MIT (`assets/licenses/phosphor.txt`), viewport cropped.
+- [HDR](https://github.com/tabler/tabler-icons/blob/8274fc637765c4219ff3c33bbba3a316d6fd7a3c/icons/outline/hdr.svg): Tabler Icons by Paweł Kuna, MIT (`assets/licenses/tabler.txt`), cropped viewport and 1.5 stroke.
+- [HDR10](<https://commons.wikimedia.org/wiki/File:HDR_10_logo_(black).svg>) and [HDR10+](<https://commons.wikimedia.org/wiki/File:HDR_10_plus_logo_(black).svg>): SVGs by Premeditated, PD-textlogo.
+- [Dolby Vision](<https://commons.wikimedia.org/wiki/File:Dolby_Vision_(logo).svg>) and [Dolby Atmos](<https://commons.wikimedia.org/wiki/File:Dolby_Atmos_(logo).svg>): Dolby Laboratories, PD-textlogo.
+
+The marks identify formats or controls. Trademarks remain with their owners. No endorsement or certification is implied.
 
 ## Brand SVGs
 

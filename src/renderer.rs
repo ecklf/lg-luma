@@ -17,6 +17,8 @@ use std::{
     time::Instant,
 };
 
+mod curve;
+
 pub type Color = [f32; 4];
 pub const WHITE: Color = [0.96, 0.96, 0.96, 1.];
 #[cfg(test)]
@@ -81,6 +83,7 @@ pub fn fingerprint(commands: &[Draw]) -> u64 {
             Draw::RoundedGradient(rect, radius, top, bottom) => {
                 format!("r{rect:?}{radius}{top:?}{bottom:?}")
             }
+            Draw::Curve(rect, samples, color) => format!("u{rect:?}{samples:?}{color:?}"),
             Draw::Shadow(rect, radius, blur, color) => format!("h{rect:?}{radius}{blur}{color:?}"),
             Draw::Text(text, rect, style, color, centered) => {
                 format!("t{text}{rect:?}{style:?}{color:?}{centered}")
@@ -94,6 +97,7 @@ pub fn fingerprint(commands: &[Draw]) -> u64 {
             }
             Draw::Clip(clip) => format!("c{clip:?}"),
             Draw::EdgeFade(fade) => format!("e{fade:?}"),
+            Draw::Perspective(p) => format!("p{p:?}"),
         };
         hasher.write(text.as_bytes());
     }
@@ -106,6 +110,8 @@ pub enum Draw {
     Glass(Rect, f32, Color),
     Shape(Rect, f32, f32, Color),
     RoundedGradient(Rect, f32, Color, Color),
+    /// One contiguous run of equidistant, normalized readings, from the first x to the last.
+    Curve(Rect, Vec<f32>, Color),
     Shadow(Rect, f32, f32, Color),
     Text(String, Rect, TextStyle, Color, bool),
     Image(String, Rect, f32, bool),
@@ -114,6 +120,7 @@ pub enum Draw {
     AppImage(Arc<crate::app_artwork::Artwork>, Rect, f32, Color),
     Clip(Option<Rect>),
     EdgeFade(Option<[f32; 4]>),
+    Perspective([f32; 3]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,6 +406,7 @@ enum BatchKind {
 }
 
 struct Batch {
+    perspective: [f32; 3],
     kind: BatchKind,
     clip: Option<Rect>,
     fade: Option<[f32; 4]>,
@@ -557,6 +565,17 @@ fn intersect(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
     [x, y, (right - x).max(0), (top - y).max(0)]
 }
 
+/// TV drivers on which the split paint programs were measured faster and compared pixel by pixel
+/// with the general program: webOS 5 (LG UN71) and webOS 6 (LG B1).
+fn verified_mali(renderer: &str, version: &str) -> bool {
+    [
+        ("Mali-TDVX", "OpenGL ES 3.2 v1.r11p0"),
+        ("Mali-G52", "OpenGL ES 3.2 v1.r23p0"),
+    ]
+    .iter()
+    .any(|(name, driver)| renderer == *name && version.starts_with(driver))
+}
+
 /// Square images skip the rounded-rectangle distance field: a negative radius selects the
 /// shader's plain texture path. Per pixel that field cost as much as the rest of the Home scene
 /// on a webOS 5 Mali for the full-screen wallpaper.
@@ -584,12 +603,13 @@ fn profile_skip(command: &Draw) -> bool {
         }
         Draw::Image(..) | Draw::TintedImage(..) => "image",
         Draw::AppImage(..) => "app",
-        Draw::Shape(..) => "shape",
+        Draw::Shape(..) | Draw::Curve(..) => "shape",
         Draw::Glass(..) => "glass",
         Draw::RoundedGradient(..) => "gradient",
         Draw::Shadow(..) => "shadow",
         Draw::Text(..) => "text",
         Draw::Clip(_) | Draw::EdgeFade(_) => return false,
+        Draw::Perspective(_) => return false,
     };
     skip.iter().any(|entry| entry == kind || entry == "all")
 }
@@ -707,6 +727,7 @@ impl PaintPrograms {
 }
 
 pub struct Renderer {
+    pub transparent: bool,
     /// Bakes resting glass interiors for the current backdrop (glass-bake.frag), or 0.
     glass_bake_program: GLuint,
     /// The baked interior and the (backdrop texture, drawable size, viewport) it was made for.
@@ -748,6 +769,7 @@ pub struct Renderer {
     vectors: HashMap<String, Option<vector::Mesh>>,
     vertices: Vec<f32>,
     batches: Vec<Batch>,
+    perspective: [f32; 3],
     clip: Option<Rect>,
     fade: Option<[f32; 4]>,
     frame: u64,
@@ -780,9 +802,7 @@ impl Renderer {
         let fragment_highp = !gles || precision > 0;
         let renderer_name = gl_string(gl::RENDERER);
         let version_name = gl_string(gl::VERSION);
-        let verified_mali = gles
-            && renderer_name == "Mali-TDVX"
-            && version_name.starts_with("OpenGL ES 3.2 v1.r11p0");
+        let verified_mali = gles && verified_mali(&renderer_name, &version_name);
         let use_paint_programs = match std::env::var("LUMA_PAINT_SHADERS").as_deref() {
             Ok("1") => true,
             Ok("0") => false,
@@ -795,6 +815,7 @@ impl Renderer {
             "#version 150\n#define attribute in\n#define varying out\n#define PAINT_PRECISION\n"
                 .into()
         };
+        let vertex_prefix = vertex_prefix + include_str!("shaders/perspective.glsl");
         let fragment_prefix = if gles {
             format!(
                 "#version 100\nprecision {qualifier} float;\n#define PAINT_PRECISION {qualifier}\n"
@@ -925,6 +946,7 @@ impl Renderer {
         }
         let white = texture(1, 1, &[255; 4]);
         Ok(Self {
+            transparent: false,
             program,
             glass_bake_program,
             glass_interior: None,
@@ -958,6 +980,7 @@ impl Renderer {
             vectors: HashMap::new(),
             vertices: Vec::with_capacity(65536),
             batches: Vec::new(),
+            perspective: [0.; 3],
             clip: None,
             fade: None,
             frame: 0,
@@ -1617,6 +1640,7 @@ impl Renderer {
                 (Some(a), Some(b)) => a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h,
                 _ => false,
             };
+            let same_clip = same_clip && self.perspective == batch.perspective;
             if same_clip
                 && batch.fade == self.fade
                 && let BatchKind::Paint {
@@ -1637,6 +1661,7 @@ impl Renderer {
             }
         }
         self.batches.push(Batch {
+            perspective: self.perspective,
             kind: BatchKind::Paint {
                 texture,
                 start,
@@ -2003,6 +2028,7 @@ impl Renderer {
         if let Some(mesh) = &run.mesh {
             self.stats.text_triangles += mesh.vertices as usize / 3;
             self.batches.push(Batch {
+                perspective: self.perspective,
                 kind: BatchKind::Text { key, origin, tint },
                 clip: self.clip,
                 fade: self.fade,
@@ -2396,12 +2422,19 @@ impl Renderer {
         }
         self.stats.vector_triangles += mesh.vertices as usize / 3;
         self.batches.push(Batch {
+            perspective: self.perspective,
             kind: BatchKind::Vector {
                 path: path.into(),
                 rect,
                 tint,
             },
-            clip: Some(clip),
+            clip: {
+                if self.perspective[2] != 0. {
+                    self.clip
+                } else {
+                    Some(clip)
+                }
+            },
             fade: self.fade,
         });
     }
@@ -2504,6 +2537,9 @@ impl Renderer {
         self.build(commands, width, height, None);
         self.vertices.clear();
         self.batches.clear();
+        {
+            self.perspective = [0.; 3];
+        }
         self.stats = stats;
     }
 
@@ -2666,6 +2702,7 @@ impl Renderer {
                         self.translucent_interior(*rect, *radius)
                     },
                 ),
+                Draw::Curve(rect, samples, color) => self.curve(*rect, samples, *color),
                 Draw::RoundedGradient(rect, radius, top, bottom) => self.gradient_quad(
                     *rect,
                     [0., 0., 1., 1.],
@@ -2716,6 +2753,7 @@ impl Renderer {
                 }
                 Draw::Clip(clip) => self.clip = *clip,
                 Draw::EdgeFade(fade) => self.fade = *fade,
+                Draw::Perspective(p) => self.perspective = *p,
             }
         }
     }
@@ -2834,6 +2872,9 @@ impl Renderer {
             gl::Viewport(0, 0, width as i32, height as i32);
             scissor(damage);
             gl::ClearColor(0.04, 0.04, 0.05, 1.);
+            if self.transparent {
+                gl::ClearColor(0., 0., 0., 0.);
+            }
             gl::Clear(gl::COLOR_BUFFER_BIT);
             gl::Viewport(vx, vy, vw, vh);
             if self.vao != 0 {
@@ -2892,7 +2933,23 @@ impl Renderer {
             let mut bound_texture = 0;
             // u_app of the paint program (it keeps its value across program switches).
             let mut app_uniform: Option<bool> = None;
+            let mut perspective = None;
             for batch in &self.batches {
+                if perspective != Some(batch.perspective) {
+                    let [x, y, k] = batch.perspective;
+                    for program in [self.program, self.vector_program, self.text_program] {
+                        gl::UseProgram(program);
+                        gl::Uniform3f(
+                            uniform_location(program, c"u_perspective".as_ptr()),
+                            x,
+                            y,
+                            k,
+                        );
+                    }
+                    perspective = Some(batch.perspective);
+                    paint_bound = false;
+                    mesh_state.program = 0;
+                }
                 if self.applied_fade != batch.fade {
                     // The same cheap alpha mask applies to shapes, textures,
                     // icons and text; the unmasked wallpaper remains beneath.
@@ -2943,7 +3000,14 @@ impl Renderer {
                         let program = self
                             .paint_programs
                             .as_ref()
-                            .filter(|_| batch.fade.is_none())
+                            .filter(|_| {
+                                // Tilted cards use the main paint program, which
+                                // receives the same projection as text and vectors.
+                                if batch.perspective[2] != 0. {
+                                    return false;
+                                }
+                                batch.fade.is_none()
+                            })
                             .map_or(self.program, |programs| {
                                 let selected = programs.select(
                                     &self.vertices[start * 14..(start + count) * 14],

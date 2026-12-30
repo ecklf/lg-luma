@@ -19,11 +19,32 @@ below; resolve links relative to this file.
    Adapt it to the request. Keep the manifest constant. Offer `sizes` and
    typed `settings` when useful. [Adaptive weather](examples/adaptive-weather.lua)
    shows three footprints, native forecast data and user-selectable options.
+   [Weather Forecast](examples/weather-timeline.lua) and its [sample](examples/weather-timeline.json)
+   show aligned hourly chart bands and a six-day outlook.
+   For controls, start with [lights](examples/lights.lua) and its [sample](examples/lights.json).
+   For a browsable queue, try [media](examples/media.lua) and its [sample](examples/media.json).
+   For bounded local history, see [visitors](examples/visitors.lua) and its [sample](examples/visitors.json).
+   For interactive day/month charts, see [solar history](examples/solarman.lua)
+   and its [sample plant readings](examples/solarman.json).
+   Give buttons a constant label and pass `state="unknown"` for unknown or stale values.
+   Use `ui.button`, never the deprecated `ui.item`.
+   Describe bindings separately; never put real credentials or action URLs in scripts.
 3. Use `ctx.time` and `ctx.settings` alone when possible. Prefer an existing
    read-only provider when it has the needed data. For external data, read
    [networking](references/networking.md). Use a supplied JSON sample or a
    documented response schema. If neither exists, ask for a redacted sample or
    explicitly label the proposed schema. Never invent a working endpoint.
+   If the service needs a token, declare a
+   [connection](references/api.md#connections) and start from
+   [home-assistant.lua](examples/home-assistant.lua),
+   [home-assistant-lights.lua](examples/home-assistant-lights.lua) for actions or
+   [plex.lua](examples/plex.lua) for images named by a list. For a service with an
+   account, declare a [sign-in](references/api.md#sign-in). To react to changes at once,
+   follow a WebSocket or MQTT topics with [`live`](references/api.md#live-connections) and
+   start from [home-assistant-lights.lua](examples/home-assistant-lights.lua),
+   [home-assistant-plan.lua](examples/home-assistant-plan.lua) for pictures that follow a
+   state, or [zigbee2mqtt-lights.lua](examples/zigbee2mqtt-lights.lua).
+   The owner enters the token or details under **Configure → Connection**. Never ask for them.
 4. Write the file. Guard optional fields, empty arrays and division by zero.
    For unusable feed data, fail with `assert` so Luma can keep the last good
    result. Use an explicit empty-state card for valid empty results.

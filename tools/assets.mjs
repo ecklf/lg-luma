@@ -14,6 +14,9 @@ await fs.cp(path.join(source, 'weather'), path.join(out, 'weather'), {
   recursive: true,
   filter: (file) => !file.endsWith('.ai'),
 });
+// Replace the whole guide so a future edition cannot ship obsolete captures.
+await fs.rm(path.join(out, 'whats-new'), { recursive: true, force: true });
+await fs.cp(path.join(source, 'whats-new'), path.join(out, 'whats-new'), { recursive: true });
 // Retire generated dumps from older asset caches as well as the source assets.
 for (const legacy of [
   'app-icons',

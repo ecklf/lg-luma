@@ -329,9 +329,12 @@ function showRemote() {
   );
   element('preview-toggle').title = strings.livePreview ?? strings.preview ?? '';
   for (const [id, label] of [
+    ['key-quick', state?.labels.quickSettings],
+    ['key-advanced', state?.labels.advancedSettings],
+    ['key-menu', strings.options],
+    ['key-switcher', state?.labels.appSwitcher],
     ['key-back', strings.back],
     ['key-home', strings.home],
-    ['key-menu', strings.options],
   ]) {
     element(id).setAttribute('aria-label', label ?? '');
     element(id).title = label ?? '';
@@ -349,8 +352,10 @@ function showRemote() {
   element('tv-remote-error').textContent = diagnostic ?? '';
   element('tv-remote-error').setAttribute('aria-label', state?.labels.tvRemote ?? '');
   // Launcher navigation must not depend on fetching video. The TV enforces foreground/privacy.
-  for (const button of element('remote').querySelectorAll('.dpad button, .remote-side button'))
-    button.disabled = !state;
+  for (const button of element('remote').querySelectorAll('[data-key]'))
+    button.disabled = ['switcher', 'quick', 'advanced'].includes(button.dataset.key)
+      ? !whole
+      : !state;
   for (const [key, label] of Object.entries({
     up: strings.up,
     down: strings.down,
@@ -828,6 +833,14 @@ function choiceControl(label, name, choices, value, onChange) {
   return row;
 }
 
+/** The same card for a value that is typed: its name on the left, the field on the right. */
+function fieldControl(label, field) {
+  const row = create('label', 'row picker');
+  field.setAttribute('aria-label', label);
+  row.append(title(label), field);
+  return row;
+}
+
 function selectControl(label, name, choices, value, onChange) {
   const current = choices.find((choice) => choice.value === value);
   const select = create('select');
@@ -858,6 +871,21 @@ function gradientRow() {
       changeMany({
         wallpaper_gradient: value !== 'off',
         subtle_photo_gradient: value === 'subtle',
+      }),
+  );
+}
+
+function rotationRow() {
+  const { wallpaper_cycle, wallpaper_interval_minutes } = state.settings;
+  return choiceControl(
+    state.labels.wallpaperCycle,
+    'wallpaper_rotation',
+    state.choices.wallpaper_rotation,
+    wallpaper_cycle ? wallpaper_interval_minutes : null,
+    (minutes) =>
+      changeMany({
+        wallpaper_cycle: minutes !== null,
+        wallpaper_interval_minutes: minutes ?? wallpaper_interval_minutes,
       }),
   );
 }
@@ -1018,6 +1046,24 @@ function homeScreenGuide() {
 
 let shortcutAsked = false;
 
+function switcherSection(field, label) {
+  const { labels, choices, system } = state;
+  const status = system[`${field}_notice`];
+  const row = choiceControl(labels[label], field, choices.switcher, system[field], (value) => {
+    select.disabled = true;
+    runAction(`${field}_${value}`).finally(() => {
+      select.disabled = false;
+    });
+  });
+  const select = row.querySelector('select');
+  select.disabled = system.button_mapper?.busy === true || status === 'pleaseWait';
+  const notice = labels[status];
+  if (!notice) return group(null, row);
+  const warning = create('p', 'hint', notice);
+  warning.setAttribute('role', 'status');
+  return group(null, row, warning);
+}
+
 function shortcutSection() {
   const { labels, choices, system } = state;
   const value = system.shortcut;
@@ -1134,7 +1180,14 @@ function buttonMapperSection() {
     rows.push(header);
   }
   if (panel.hint) rows.push(create('p', 'hint', panel.hint));
-  if (panel.root && panel.shortcut) rows.push(shortcutSection());
+  if (panel.root && panel.shortcut) {
+    rows.push(shortcutSection());
+    if (state.choices?.switcher) {
+      rows.push(switcherSection('switcher', 'remoteSwitcher'));
+      rows.push(switcherSection('quick', 'remoteQuick'));
+      rows.push(switcherSection('advanced', 'remoteAdvanced'));
+    }
+  }
   if (panel.message) {
     const status = create('p', 'hint', panel.message);
     status.setAttribute('role', 'status');
@@ -1291,9 +1344,154 @@ function showMapperPrompt() {
   return true;
 }
 
+// A replay belongs to this browser, not the TV. Keep it outside the settings
+// rows (replaced by polls) and the dialogs that require Full Control.
+async function replayWhatsNew() {
+  if (!state || element('whats-new-dialog')?.open) return;
+  const l = state.labels;
+  const dialog = create('dialog', 'whats-new');
+  dialog.id = 'whats-new-dialog';
+  dialog.lang = document.documentElement.lang;
+  dialog.dir = document.documentElement.dir;
+  dialog.setAttribute('aria-label', l.whatsNew);
+  const header = create('div', 'pairing-info-header');
+  const caption = create('span', 'muted', l.pleaseWait);
+  const close = create('button', 'pill-button', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', l.close);
+  let back = () => dialog.close();
+  close.addEventListener('click', () => back());
+  header.append(caption, close);
+  const content = create('div', 'whats-new-slide');
+  content.setAttribute('aria-live', 'polite');
+  content.setAttribute('aria-atomic', 'true');
+  dialog.append(header, content);
+  const controller = new AbortController();
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    dialog.remove();
+    if (state) element('whats-new-open')?.focus();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+
+  try {
+    const guide = await call('api/whats-new', undefined, controller.signal);
+    if (!dialog.open) return;
+    if (!guide?.slides?.length) throw new Error(strings.offline);
+    const { slides, version } = guide;
+    function replayNote() {
+      if (!guide.replayLines) return create('p', 'muted', guide.replayHint);
+      const note = create('p', 'muted');
+      guide.replayLines.forEach(({ before, label, after }, index) => {
+        if (index) note.append('\n');
+        note.append(before, create('strong', '', label), after);
+      });
+      return note;
+    }
+    const actions = create('div', 'pairing-info-actions');
+    const previous = create('button', 'pill-button', l.whatsNewPrevious);
+    const next = create('button', 'pill-button strong');
+    previous.type = next.type = 'button';
+    actions.append(previous, next);
+    dialog.append(actions);
+    let page = 0;
+    function display(index) {
+      const slide = slides[index];
+      if (!slide) return;
+      page = index;
+      const last = page === slides.length - 1;
+      caption.dir = page === 0 ? dialog.dir : 'ltr';
+      caption.textContent =
+        page === 0 ? `${l.whatsNew} · ${version}` : `${page + 1} / ${slides.length}`;
+      close.classList.toggle('whats-new-exit', page === 0);
+      close.setAttribute('aria-label', page === 0 ? l.whatsNewExit : l.close);
+      close.textContent = page === 0 ? l.whatsNewExit : '×';
+      if (page === 0) close.prepend(element('key-back').querySelector('svg').cloneNode(true));
+      const parts = [create('h2', '', slide.title)];
+      if (slide.body) parts.push(create('p', '', slide.body));
+      if (slide.note) parts.push(last ? replayNote() : create('p', 'whats-new-path', slide.note));
+      if (slide.credit) parts.push(create('p', 'whats-new-credit', slide.credit));
+      if (slide.image) {
+        const url = new URL(slide.image, location.href);
+        if (url.origin === location.origin) {
+          const image = create('img');
+          image.alt = '';
+          image.src = url.href;
+          image.width = last ? 268 : 640;
+          image.height = last ? 146 : 360;
+          parts.push(image);
+        }
+      }
+      content.classList.toggle('sign-off', last);
+      content.replaceChildren(...parts);
+      content.scrollTop = 0;
+      previous.hidden = page === 0;
+      next.textContent = last ? l.whatsNewFinish : l.whatsNewNext;
+      if (page === 0) next.focus();
+    }
+    previous.addEventListener('click', () => display(page - 1));
+    next.addEventListener('click', () =>
+      page === slides.length - 1 ? dialog.close() : display(page + 1),
+    );
+    dialog.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      // Repeated Escape presses can otherwise force a non-cancelable native close.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!event.repeat) back();
+        return;
+      }
+      if (content.hidden || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      const forward = dialog.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      display(page + (event.key === forward ? 1 : -1));
+    });
+    display(0);
+
+    // Escape and native Back request a close. Keep the slide intact while we ask;
+    // an explicit Finish or loss of pairing still closes the dialog directly.
+    const question = create('div', 'whats-new-slide');
+    question.hidden = true;
+    const hint = replayNote();
+    hint.id = 'whats-new-replay-hint';
+    const choices = create('div', 'pairing-info-actions');
+    const cancel = create('button', 'pill-button strong', l.cancel);
+    const finish = create('button', 'pill-button', l.whatsNewFinish);
+    cancel.type = finish.type = 'button';
+    cancel.setAttribute('aria-describedby', hint.id);
+    choices.append(cancel, finish);
+    question.append(create('h2', '', guide.finishTitle), hint, choices);
+    dialog.append(question);
+    back = () => {
+      const ask = question.hidden;
+      header.hidden = content.hidden = actions.hidden = ask;
+      question.hidden = !ask;
+      dialog.setAttribute('aria-label', ask ? guide.finishTitle : l.whatsNew);
+      (ask ? cancel : next).focus();
+    };
+    cancel.addEventListener('click', back);
+    finish.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      back();
+    });
+  } catch (error) {
+    if (!dialog.open) return;
+    if (error instanceof PairingNeeded) return startPairing(error.message);
+    caption.textContent = l.whatsNew;
+    content.append(create('p', 'pairing-info-error', error.message));
+  }
+}
+
 function systemSection() {
   const l = state.labels;
   const system = state.system;
+  const replay = create('button', 'row action-row', l.whatsNew);
+  replay.id = 'whats-new-open';
+  replay.type = 'button';
+  replay.setAttribute('aria-haspopup', 'dialog');
+  replay.addEventListener('click', replayWhatsNew);
   const update = create('div', 'row stacked update-card');
   update.append(
     create('span', 'title', system.update_title),
@@ -1328,8 +1526,11 @@ function systemSection() {
   });
   tvInput.querySelector('input').disabled = ['unknown', 'busy'].includes(system.tv_input);
 
+  const automatic = toggleRow('show_whats_new', l.whatsNewAutomatic);
+  automatic.id = 'whats-new-updates';
   return [
-    group(null, update),
+    group(null, update, toggleRow('update_notifications', l.updateNotifications)),
+    group(null, replay, automatic),
     group(
       null,
       action(system.refreshing ? l.refreshNotice : l.refreshApps, 'refresh', system.refreshing),
@@ -1370,21 +1571,63 @@ let tvInputAsked = false;
 
 // Follow system tasks and Control Center switches changed on the TV or another device.
 let mapperPending = false;
+const INPUT_WAIT_LIMIT = 20;
+let inputWaitPolls = 0;
 setInterval(() => {
   if (!state || document.visibilityState !== 'visible') return;
-  if (tab === 'system' || tab === 'remote' || tab === 'controlCenter' || tab === 'content') {
+  const liveTab =
+    tab === 'system' || tab === 'remote' || tab === 'controlCenter' || tab === 'content';
+  const waitingForInputs =
+    state.inputsReady === false && !state.inputs?.length && inputWaitPolls < INPUT_WAIT_LIMIT;
+  if (liveTab || waitingForInputs) {
     if (mapperPending) return;
     const before = state;
+    if (!liveTab) inputWaitPolls++;
     call('api/settings')
       .then((result) => {
         // A poll can finish after a mapper action or another settings request.
         if (mapperPending || state !== before) return;
+        if (result.inputsReady !== false || result.inputs?.length) {
+          inputWaitPolls = 0;
+        }
         if (state.content && result?.content && contentIsOlder(result.content, state.content))
           return;
         // Replacing a focused native picker closes its menu mid-selection.
-        if (document.activeElement?.name === 'shortcut') return;
+        if (
+          ['shortcut', 'switcher', 'quick', 'advanced'].includes(document.activeElement?.name) ||
+          (!liveTab && document.activeElement?.tagName === 'SELECT')
+        )
+          return;
+        if (!liveTab) {
+          // Wait until the initial input read completes (or inputs arrive) so
+          // unrelated tabs and the Remote view are not rebuilt needlessly.
+          if (result.inputsReady === false && !result.inputs.length) {
+            if (
+              remoteOpen &&
+              (state.tvRemote !== result.tvRemote ||
+                state.settings.tv_remote !== result.settings.tv_remote ||
+                state.tvRemoteError !== result.tvRemoteError)
+            ) {
+              state.tvRemote = result.tvRemote;
+              state.tvRemoteError = result.tvRemoteError;
+              state.settings.tv_remote = result.settings.tv_remote;
+              showRemote();
+            }
+            return;
+          }
+          apply(result);
+          return;
+        }
         const panel = state.system?.button_mapper;
-        const shortcutChanged = panel?.root && state.system.shortcut !== result.system.shortcut;
+        const shortcutChanged =
+          panel?.root &&
+          (state.system.shortcut !== result.system.shortcut ||
+            state.system.switcher !== result.system.switcher ||
+            state.system.quick !== result.system.quick ||
+            state.system.quick_notice !== result.system.quick_notice ||
+            state.system.advanced !== result.system.advanced ||
+            state.system.advanced_notice !== result.system.advanced_notice ||
+            state.system.switcher_notice !== result.system.switcher_notice);
         if (
           panel &&
           panel.revision === result.system?.button_mapper?.revision &&
@@ -2214,25 +2457,33 @@ function widgetKind(widget) {
   return typeof widget === 'string' ? widget : Object.keys(widget)[0].replace('extra_', '');
 }
 
-// "Weather", then "Weather 2", "Weather 3" for further ones, as the TV numbers them.
-function widgetName(entry) {
+// What a city or symbol tells apart, as on the TV. The next widget to add has neither.
+const widgetDetail = (entry) => entry.weather?.location?.name || entry.market?.symbol;
+
+function widgetType(entry) {
   if (entry.shortcut)
     return (
       state.tiles.find((tile) => tile.id === entry.shortcut)?.title ?? state.labels.invokeEndpoint
     );
   if (entry.lua) return entry.lua.name;
   const l = state.labels;
-  const kind = widgetKind(entry.widget);
-  const name = { greeting: l.greeting, crypto: l.crypto, stocks: l.stocks }[kind] ?? l.weather;
-  // The next available widget (e.g. Weather 2 in the Add picker) does not count yet.
-  const more = state.widgets.some(
-    (other) =>
-      other !== entry &&
-      widgetKind(other.widget) === kind &&
-      other.number > 1 &&
-      (other.present || other.weather || other.market),
+  return (
+    {
+      greeting: l.greeting,
+      weather_forecast: l.weatherForecast,
+      crypto: l.crypto,
+      stocks: l.stocks,
+    }[widgetKind(entry.widget)] ?? l.weather
   );
-  return entry.number > 1 || (more && entry.number === 1) ? `${name} ${entry.number}` : name;
+}
+
+/** The TV's name for a widget on its grid: "Prague" or "BTC", or "Crypto" before it is set. */
+const widgetName = (entry) => widgetDetail(entry) || widgetType(entry);
+
+/** For lists, where a city alone would not say what it belongs to: "Crypto · BTC". */
+function widgetTitle(entry) {
+  const detail = widgetDetail(entry);
+  return detail ? `${widgetType(entry)} · ${detail}` : widgetType(entry);
 }
 
 // A further weather widget: the same settings as the first one, kept per widget.
@@ -2394,6 +2645,31 @@ function downloadLua(name, code) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
+/** Copies text that is nowhere on the page. False if the browser does not allow it. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Local HTTP often lacks navigator.clipboard, but can copy a selection.
+    const field = create('textarea', 'sr-only');
+    field.value = text;
+    field.readOnly = true;
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand?.('copy') === true;
+    field.remove();
+    return copied;
+  }
+}
+
+function copiedMark(b, label) {
+  b.textContent = '✓';
+  setTimeout(() => {
+    b.textContent = state?.labels[label] ?? '';
+  }, 1800);
+}
+
 function luaSkill(button) {
   const box = create('div', 'lua-field');
   const command = create('input', 'text-field');
@@ -2412,10 +2688,7 @@ function luaSkill(button) {
       // for manual copying when the older browser command is unavailable.
       if (!document.execCommand?.('copy')) return;
     }
-    b.textContent = '✓';
-    setTimeout(() => {
-      b.textContent = state?.labels.luaCopy ?? '';
-    }, 1800);
+    copiedMark(b, 'luaCopy');
   });
   const actions = create('div', 'tile-actions');
   actions.append(command, copy);
@@ -2423,19 +2696,192 @@ function luaSkill(button) {
   return box;
 }
 
+let luaGradient = 0;
+
+function luaCurve(values, days) {
+  const svg = (tag, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+  const chart = create('div', 'lua-curve');
+  // The line stretches to fit. Markers live in the outer viewport so they stay circular.
+  const graph = svg('svg', { 'aria-hidden': true, fill: 'currentColor' });
+  const width = days ?? Math.max(1, values.length - 1);
+  const x = (i) => i + (days || values.length === 1 ? 0.5 : 0);
+  const y = values.map((v) => (Number.isFinite(v) ? 100 - 100 * v : null));
+  const plot = svg('svg', { viewBox: `0 0 ${width} 100`, preserveAspectRatio: 'none' });
+  const id = `lua-gradient-${++luaGradient}`;
+  const gradient = svg('linearGradient', { id, x2: 0, y2: 100, gradientUnits: 'userSpaceOnUse' });
+  gradient.append(
+    svg('stop', { offset: 0, 'stop-color': 'currentColor', 'stop-opacity': 0.48 }),
+    svg('stop', { offset: 1, 'stop-color': 'currentColor', 'stop-opacity': 0.03 }),
+  );
+  plot.append(gradient);
+  graph.append(plot);
+  chart.append(graph);
+
+  // Each contiguous run gets its own monotone Hermite spline. With unit spacing,
+  // the Bézier handles sit one third of the endpoint tangent away from each knot.
+  const last = y.findLastIndex(Number.isFinite);
+  for (let i = 0; i < y.length; i++) {
+    const start = i;
+    if (y[i] !== null) {
+      while (Number.isFinite(y[i + 1])) i++;
+    }
+    if (i > start) {
+      const tangent = (j) => {
+        if (j === start) return y[j + 1] - y[j];
+        if (j === i) return y[j] - y[j - 1];
+        const left = y[j] - y[j - 1];
+        const right = y[j + 1] - y[j];
+        return left * right > 0 ? (2 * left * right) / (left + right) : 0;
+      };
+      const handle = (j, offset) => `${x(j) + offset} ${y[j] + offset * tangent(j)}`;
+      let d = `M ${x(start)} ${y[start]}`;
+      for (let j = start; j < i; j++) {
+        d += ` C ${handle(j, 1 / 3)} ${handle(j + 1, -1 / 3)} ${x(j + 1)} ${y[j + 1]}`;
+      }
+      plot.append(
+        svg('path', { d: `${d} V 100 H ${x(start)} Z`, fill: `url(#${id})` }),
+        svg('path', {
+          d,
+          fill: 'none',
+          stroke: 'currentColor',
+          'vector-effect': 'non-scaling-stroke',
+        }),
+      );
+    }
+    if (i === last || i === start) {
+      const missing = y[i] === null;
+      graph.append(
+        svg('circle', {
+          cx: `${(x(i) / width) * 100}%`,
+          cy: `${y[i] ?? 100}%`,
+          r: missing ? 2 : 3,
+          class: missing ? 'lua-history-missing' : i === last ? 'lua-curve-end' : 'lua-curve-point',
+        }),
+      );
+    }
+  }
+  return chart;
+}
+
+function luaHistory({ title, current, unit, color, months, price, style }, tint) {
+  const { year, month, days, total: monthTotal } = months.at(-1);
+  // Day zero of the next month gives the last day of this 1-based month.
+  const end = new Date(Date.UTC(year, month, 0));
+  const count = end.getUTCDate();
+  const values = days.slice(0, count);
+  const readings = values.filter(Number.isFinite);
+  const peak = Math.max(0, ...readings);
+  const step = Math.max(10 ** Math.floor(Math.log10(peak)), 0.02);
+  const ceiling = peak === 0 ? 1 : Math.ceil(peak / step) * step;
+  const locale = strings.lang || 'en';
+  const explicit = Number.isFinite(monthTotal) && monthTotal >= 0 && monthTotal <= 1e9;
+  const hasTotal = explicit || readings.length > 0;
+  const total = explicit ? monthTotal : readings.reduce((sum, value) => sum + value, 0);
+  const amount = total.toLocaleString(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const prefix = !explicit && readings.length < values.length ? '≥ ' : '';
+  const summary = hasTotal ? `${prefix}${amount}` : '—';
+
+  const history = create('div', 'lua-history');
+  const header = create('div', 'lua-history-header');
+  const totals = create('div', 'lua-history-total');
+  totals.append(create('strong', '', `${summary} ${unit}`));
+  if (price && hasTotal) {
+    const value = (total * price.rate).toLocaleString(locale, {
+      style: 'currency',
+      currency: price.currency,
+    });
+    totals.append(create('span', '', `${prefix}${value}`));
+  }
+  header.append(create('span', '', title), totals);
+
+  const plot = create('div', 'lua-history-plot');
+  plot.setAttribute('role', 'img');
+  plot.setAttribute('aria-label', values.map((v, i) => `${i + 1}: ${v ?? '—'}`).join(', '));
+  const fractions = values.map((v) => (v === null ? null : v / ceiling));
+  const chart = style === 'curve' ? luaCurve(fractions, count) : create('div', 'lua-history-days');
+  tint(chart, color);
+  if (style !== 'curve') {
+    for (let i = 0; i < count; i++) {
+      const value = fractions[i];
+      const bar = create('span');
+      // Missing readings have dots, reported zeroes have ticks. Future slots stay empty.
+      if (value === null) bar.className = 'lua-history-missing';
+      else if (value === 0) bar.className = 'lua-history-zero';
+      else if (value > 0) {
+        bar.className = 'lua-history-bar';
+        bar.style.height = `${value * 100}%`;
+      }
+      chart.append(bar);
+    }
+  }
+  const scale = create('div', 'lua-history-scale');
+  for (const value of [ceiling, ceiling / 2, 0]) {
+    scale.append(create('span', '', value.toLocaleString(locale, { maximumFractionDigits: 2 })));
+  }
+  const dates = create('div', 'lua-history-dates');
+  dates.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+  for (let day = 1; day <= count; day++) {
+    if (day !== 1 && day !== count && (day % 5 !== 0 || count - day <= 2)) continue;
+    const tick = create('span', '', String(day));
+    tick.style.gridColumn = String(day);
+    dates.append(tick);
+  }
+  plot.append(chart, scale, dates);
+  const date = end.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const footer = create('div', 'lua-history-month');
+  const controls = create('div', 'lua-history-controls');
+  const prev = create('span', months.length > 1 ? '' : 'lua-history-dim', '‹');
+  const next = create('span', 'lua-history-dim', '›');
+  prev.setAttribute('aria-hidden', 'true');
+  next.setAttribute('aria-hidden', 'true');
+  controls.append(prev, create('span', '', date), next);
+  const power = create('strong', '', current);
+  if (current !== '–' && state?.labels?.historyNow)
+    power.append(create('small', '', state.labels.historyNow));
+  footer.append(power, controls);
+  history.append(header, plot, footer);
+  return history;
+}
+
 function luaPreview(result) {
   const tint = (element, color) => {
     if (color?.startsWith('#')) element.style.color = color;
     else if (color) element.className += ` lua-${color}`;
+  };
+  const weather = {
+    sun: '☀️',
+    moon: '🌙',
+    'partly-cloudy': '⛅',
+    'partly-cloudy-night': '☁️',
+    cloud: '☁️',
+    rain: '🌧️',
+    drizzle: '🌦️',
+    snow: '🌨️',
+    storm: '⛈️',
+    fog: '🌫️',
+  };
+  const namedColors = {
+    white: '#f5f5f5',
+    secondary: '#f5f5f5',
+    success: '#32d583',
+    danger: '#f97066',
   };
   const card = create('div', 'lua-preview');
   const { name, width, height } = result.manifest;
   card.append(create('small', 'hint', `${name} · ${width} × ${height}`));
   const appendRow = (parent, row) => {
     if (row.layout) {
-      const { kind, columns, gap, items } = row.layout;
+      const { kind, columns, widths, gap, items } = row.layout;
       const group = create('div', `lua-layout lua-${kind}`);
-      group.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`;
+      const shares = widths ?? Array(columns).fill(1);
+      group.style.gridTemplateColumns = shares.map((w) => `minmax(0,${w}fr)`).join(' ');
       group.style.gap = `${gap}px`;
       for (const item of items) appendRow(group, item);
       parent.append(group);
@@ -2449,11 +2895,61 @@ function luaPreview(result) {
       tint(progress, row.color);
       progress.style.accentColor = 'currentColor';
       parent.append(progress);
+    } else if (row.button) {
+      // A preview describes the TV action; it never invokes the owner's binding.
+      const { label, icon, state: now, value, color, detail, action } = row.button;
+      const line = create('div', now ? `lua-button lua-button-${now}` : 'lua-button');
+      if (color) line.style.setProperty('--on', namedColors[color] ?? color);
+      if (icon) {
+        const circle = create('span', 'lua-button-icon');
+        circle.setAttribute('role', 'img');
+        circle.setAttribute('aria-label', icon);
+        line.append(circle);
+      }
+      line.append(create('strong', '', label));
+      const states = { on: 'stateOn', off: 'stateOff', unknown: 'stateUnknown' };
+      const shown = value ?? state.labels[states[now]];
+      if (shown) line.append(create('span', '', shown));
+      if (detail) line.append(create('span', 'hint', detail));
+      // The name of a binding, or that the script itself says what to send.
+      if (action) line.append(create('code', '', action.startsWith(':') ? 'OK' : action));
+      parent.append(line);
+    } else if (row.image) {
+      parent.append(create('div', 'lua-item-image', row.image));
     } else if (row.row) {
-      const line = create('div', 'lua-line');
+      const line = create('div', row.row.equal ? 'lua-columns' : 'lua-line');
+      const { left, right, gap } = row.row;
+      if (left) line.style.paddingInlineStart = `${left}px`;
+      if (right) line.style.paddingInlineEnd = `${right}px`;
+      if (gap != null) line.style.gap = `${gap}px`;
       for (const item of row.row.items) {
+        if (item.band) {
+          const band = create('span', item.band.highlight ? 'lua-band lua-highlight' : 'lua-band');
+          tint(band, item.color);
+          const { upper, lower, point } = item.band;
+          const top = create('span', 'lua-upper');
+          const bottom = create('span', 'lua-lower');
+          top.style.height = `${upper * 100}%`;
+          bottom.style.height = `${lower * 100}%`;
+          band.append(top, bottom);
+          if (point !== null) {
+            const dot = create('span', 'lua-dot');
+            dot.style.bottom = `${point * 100}%`;
+            band.append(dot);
+          }
+          line.append(band);
+          continue;
+        }
         const label = item.kind === 'spacer' ? '' : item.value;
-        const value = create('span', `lua-item-${item.kind}`, label);
+        const value = create(
+          'span',
+          `lua-item-${item.kind}`,
+          item.kind === 'weather' ? weather[label] : label,
+        );
+        if (item.kind === 'weather') {
+          value.setAttribute('role', 'img');
+          value.setAttribute('aria-label', label);
+        }
         tint(value, item.color);
         value.style.fontSize = `${Math.min(40, item.size)}px`;
         value.style.fontWeight = String(item.weight);
@@ -2461,6 +2957,15 @@ function luaPreview(result) {
         line.append(value);
       }
       parent.append(line);
+    } else if (row.history) {
+      parent.append(luaHistory(row.history, tint));
+    } else if (row.curve) {
+      const values = row.curve.slice(0, 32);
+      const chart = luaCurve(values);
+      tint(chart, row.color);
+      chart.setAttribute('role', 'img');
+      chart.setAttribute('aria-label', values.join(', '));
+      parent.append(chart);
     } else if (row.bars || row.sparkline) {
       const bars = create('div', 'lua-bars');
       tint(bars, row.color);
@@ -2516,7 +3021,8 @@ function luaSettings(draft, holder, raw) {
     const value = Object.hasOwn(settings, key) ? settings[key] : field.default;
     const change = (next) => {
       settings[key] = next;
-      raw.value = source.settings = JSON.stringify(settings);
+      source.settings = JSON.stringify(settings);
+      raw.value = JSON.stringify(settings, null, 2);
     };
     if (type === 'boolean') holder.append(switchControl(label, value, change));
     else if (type === 'select')
@@ -2530,8 +3036,7 @@ function luaSettings(draft, holder, raw) {
         ),
       );
     else {
-      const wrap = create('label', 'lua-field', label);
-      const input = create('input', 'text-field');
+      const input = create('input', type === 'color' ? 'swatch' : 'text-field');
       input.type = type;
       if (type === 'number') {
         input.min = String(field.min);
@@ -2539,13 +3044,76 @@ function luaSettings(draft, holder, raw) {
         input.step = 'any';
       }
       input.value = value;
-      input.addEventListener('input', () =>
-        change(type === 'number' ? input.valueAsNumber : input.value),
-      );
-      wrap.append(input);
-      holder.append(wrap);
+      const row = fieldControl(label, input);
+      let shown;
+      if (type === 'color') {
+        // The code beside the swatch, so a color can be compared with another widget's.
+        const pair = create('span', 'color-control');
+        shown = create('code', '', value.toUpperCase());
+        pair.append(shown, input);
+        row.append(pair);
+        row.className = 'row inline'; // Narrow enough for one line on a phone.
+      }
+      input.addEventListener('input', () => {
+        if (shown) shown.textContent = input.value.toUpperCase();
+        change(type === 'number' ? input.valueAsNumber : input.value);
+      });
+      holder.append(row);
     }
   }
+}
+
+function luaBindings(key, text) {
+  const entries = JSON.parse(text);
+  const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
+  if (!record(entries) || !Object.values(entries).every(record))
+    throw new Error(`${key} · JSON · {…}`);
+  return entries;
+}
+
+// Readings for this month so far. The chart has nothing to draw for any other date.
+function solarSample() {
+  const now = new Date();
+  const [year, month] = [now.getFullYear(), now.getMonth() + 1];
+  const stationDataItems = Array.from({ length: now.getDate() }, (_, i) => ({
+    year,
+    month,
+    day: i + 1,
+    generationValue: [1.4, 3.2, 0.6, 2.7, 2.1][i % 5],
+  }));
+  const power = { generationPower: 482, lastUpdateTime: 0 };
+  return JSON.stringify({ feeds: { power, days: { stationDataItems } } });
+}
+
+/** Lays JSON out when the field is left and says so when it is none. Saves it compactly. */
+function jsonField(wrap, input, owner, key) {
+  const error = create('small', 'field-error', state.labels.jsonInvalid);
+  error.setAttribute('role', 'alert');
+  const fit = () => {
+    input.rows = Math.min(14, Math.max(2, input.value.split('\n').length));
+  };
+  const check = (format) => {
+    let valid = true;
+    try {
+      const value = input.value.trim() ? JSON.parse(input.value) : undefined;
+      if (format && value !== undefined) {
+        input.value = JSON.stringify(value, null, 2);
+        owner[key] = JSON.stringify(value);
+      }
+    } catch {
+      valid = false;
+    }
+    // While typing, only take a complaint back. Unfinished JSON is always wrong.
+    if (valid || format) {
+      error.hidden = valid;
+      input.setAttribute('aria-invalid', String(!valid));
+    }
+    fit();
+  };
+  input.addEventListener('change', () => check(true));
+  wrap.append(error);
+  check(true);
+  return check;
 }
 
 function luaEditor() {
@@ -2593,7 +3161,7 @@ function luaEditor() {
   };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, code, copy = false) => {
+    const open = async (revision, code, copy = null) => {
       const examples = await call('api/lua', { action: 'examples' });
       const saved = revision ? await call('api/lua', { action: 'read', revision }) : null;
       const source = saved?.source ?? {
@@ -2603,7 +3171,8 @@ function luaEditor() {
         lan: false,
       };
       if (!state) return;
-      luaDraft = { revision, examples, source, sample: '', copy, manifest: saved?.manifest };
+      const sample = copy === 'weather_forecast' ? JSON.stringify(examples.timelineSample) : '';
+      luaDraft = { revision, examples, source, sample, copy, manifest: saved?.manifest };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
@@ -2617,7 +3186,8 @@ function luaEditor() {
           entry.present ||
           entry.weather ||
           entry.market ||
-          entry.widget === 'greeting'),
+          entry.widget === 'greeting' ||
+          entry.widget === 'weather_forecast'),
     );
     const addPicker = (entries, label, customize) => {
       if (!entries.length) return;
@@ -2625,7 +3195,7 @@ function luaEditor() {
       picker.setAttribute('aria-label', label);
       picker.append(create('option', '', label));
       for (const entry of entries)
-        picker.append(create('option', '', widgetName(entry) + (entry.lua ? ' · Lua' : '')));
+        picker.append(create('option', '', widgetTitle(entry) + (entry.lua ? ' · Lua' : '')));
       picker.addEventListener('change', async () => {
         const entry = entries[picker.selectedIndex - 1];
         if (!entry) return;
@@ -2633,8 +3203,8 @@ function luaEditor() {
         try {
           const target = entry.lua ? { revision: entry.lua.revision } : { widget: entry.widget };
           const { code } = await call('api/lua', { action: 'export', ...target });
-          if (customize) await open(null, code, true);
-          else downloadLua(widgetName(entry), code);
+          if (customize) await open(null, code, entry.widget);
+          else downloadLua(widgetType(entry), code);
         } catch (error) {
           if (error instanceof PairingNeeded) startPairing(error.message);
           else message(error.message, true);
@@ -2658,7 +3228,13 @@ function luaEditor() {
   }
   const draft = luaDraft;
   const { source, examples, revision } = draft;
-  const field = (label, owner, key, rows) => {
+  // The script names its own requests. The TV holds their server and token.
+  const isConnected = () => !!draft.manifest?.connection;
+  const externalFields = [];
+  const externalRows = [];
+  const connectionFields = ['actions', 'sample'];
+  const jsonFields = ['settings', 'feeds', 'images', 'actions', 'sample'];
+  const field = (label, owner, key, rows, onInput) => {
     const wrap = create('label', 'lua-field', label);
     const input = create(rows ? 'textarea' : 'input', 'text-field');
     input.autocomplete = 'off';
@@ -2666,21 +3242,45 @@ function luaEditor() {
     input.dir = 'ltr';
     if (rows) input.rows = rows;
     input.value = owner[key];
+    wrap.append(input);
+    const check = jsonFields.includes(key) ? jsonField(wrap, input, owner, key) : null;
     input.addEventListener('input', () => {
       owner[key] = input.value;
+      check?.(false);
+      onInput?.();
     });
-    wrap.append(input);
+    externalRows.push(wrap);
+    if (key !== 'code' && key !== 'settings')
+      externalFields.push([wrap, connectionFields.includes(key)]);
     box.append(wrap);
     return input;
   };
-  box.append(create('p', 'hint', l.luaHint));
+  const hint = create('p', 'hint', l.luaHint);
+  box.append(hint);
   const templates = create('div', 'tile-actions');
-  importFile(templates, (code) => {
+  const replaceCode = (code, sample = draft.sample) => {
     source.code = code;
     delete source.size;
+    // Keep ordinary feed configuration, but never transfer owner permissions to new code.
+    delete source.inventory;
+    delete source.mirror;
+    delete source.actions;
+    draft.actions = '';
+    delete source.feeds;
+    if (draft.feeds.trim()) {
+      try {
+        const feeds = luaBindings('feeds', draft.feeds);
+        for (const feed of Object.values(feeds)) delete feed.auth;
+        draft.feeds = JSON.stringify(feeds, null, 2);
+      } catch {
+        draft.feeds = '';
+      }
+    }
     draft.manifest = undefined;
+    draft.sample = sample;
     if (luaDraft === draft) render();
-  });
+  };
+  importFile(templates, replaceCode);
   if (!revision && !draft.copy) {
     for (const [key, label, sample] of [
       ['clock', l.clock, ''],
@@ -2716,32 +3316,57 @@ function luaEditor() {
         l.stocks,
         JSON.stringify({ quotes: [{ symbol: 'ACME', price: 42, history: [0.2, 0.5, 0.3, 0.8] }] }),
       ],
-    ])
-      templates.append(
-        button(label, () => {
-          source.code = examples[key];
-          delete source.size;
-          draft.manifest = undefined;
-          draft.sample = sample;
-          render();
-        }),
-      );
+      ['lights', 'lights.lua', JSON.stringify(examples.lightsSample)],
+      ['media', 'media.lua', JSON.stringify(examples.mediaSample)],
+      ['visitors', 'visitors.lua', JSON.stringify(examples.visitorsSample)],
+      ['homeAssistant', 'home-assistant.lua', JSON.stringify(examples.homeAssistantSample)],
+      ['solarman', 'solarman.lua', solarSample()],
+    ]) {
+      if (examples[key]) templates.append(button(label, () => replaceCode(examples[key], sample)));
+    }
   }
   box.append(templates);
+  const icons = create('details');
+  icons.append(
+    create('summary', '', 'ui.icon'),
+    create('p', 'hint', examples.icons?.join(', ') ?? ''),
+  );
   const help = create('details');
   help.append(
     create('summary', '', 'Lua SDK · AI'),
     luaSkill(button),
-    create('p', 'hint', examples.sdk),
-    create('p', 'hint', `ui.icon · ${examples.icons?.join(', ') ?? ''}`),
+    button(l.luaCopyPrompt, async (b) => {
+      if (await copyText(examples.sdk)) copiedMark(b, 'luaCopyPrompt');
+      else message(strings.offline, true);
+    }),
+    icons,
   );
   box.append(help);
-  const codeInput = field('Lua 5.4', source, 'code', 12);
+  const codeInput = field('Lua 5.4', source, 'code', 12, () => {
+    // Pasting new code can change which inventory the script would receive.
+    if (draft.manifest) {
+      delete source.inventory;
+      draft.manifest = undefined;
+      showSettings();
+    }
+  });
   const controls = create('div', 'lua-settings');
   box.append(controls);
-  const raw = field(`${l.settings} · JSON`, source, 'settings', 2);
-  const showSettings = () => luaSettings(draft, controls, raw);
-  raw.addEventListener('input', showSettings);
+  const raw = field(`${l.settings} · JSON`, source, 'settings', 2, () => showSettings());
+  const rawRow = externalRows.at(-1);
+  const showSettings = () => {
+    luaSettings(draft, controls, raw);
+    // Fields cover everything the script declares. The JSON would only repeat them.
+    const declared = draft.manifest?.settings?.map((setting) => setting.key) ?? [];
+    let keys = [''];
+    try {
+      keys = Object.keys(JSON.parse(source.settings || '{}'));
+    } catch {
+      // Show it, so it can be corrected.
+    }
+    rawRow.hidden = declared.length > 0 && keys.every((key) => declared.includes(key));
+    syncEndpoint();
+  };
   const inspect = async () => {
     const code = source.code;
     try {
@@ -2758,33 +3383,112 @@ function luaEditor() {
       if (error instanceof PairingNeeded) startPairing(error.message);
     }
   };
-  codeInput.addEventListener('change', inspect);
-  if (draft.manifest) showSettings();
-  else if (source.code.includes('sizes') || source.code.includes('settings')) void inspect();
-  const url = field('JSON · GET', source, 'url');
-  url.placeholder = 'https://…';
-  const local = create('label', '', 'LAN · HTTP(S) · IPv4');
-  const lan = create('input');
-  lan.type = 'checkbox';
-  lan.checked = source.lan;
-  lan.addEventListener('change', () => {
-    source.lan = lan.checked;
+  let inspection;
+  codeInput.addEventListener('change', () => (inspection = inspect()));
+  const url = field('JSON · GET', source, 'url', 0, () => {
+    if (!source.url.trim()) {
+      source.url = '';
+      source.lan = false;
+      delete source.mirror;
+    }
+    syncEndpoint();
   });
-  local.prepend(lan);
-  box.append(local);
-  draft.feeds ??= source.feeds ? JSON.stringify(source.feeds, null, 2) : '';
-  field('ctx.feeds · JSON · GET', draft, 'feeds', 2).placeholder =
-    '{"calendar":{"url":"https://…"}}';
-  draft.images ??= source.images ? JSON.stringify(source.images, null, 2) : '';
-  field('ui.image · JSON · GET', draft, 'images', 2).placeholder = '{"poster":{"url":"https://…"}}';
+  url.placeholder = 'https://…';
+  const option = (key, label) => {
+    const row = create('label', 'lua-option');
+    const input = create('input');
+    input.type = 'checkbox';
+    input.name = key;
+    input.addEventListener('change', () => {
+      if (input.checked || key === 'lan') source[key] = input.checked;
+      else delete source[key];
+      syncEndpoint();
+    });
+    const caption = create('span', '', label);
+    row.append(input, caption);
+    box.append(row);
+    return { row, input, caption };
+  };
+  const lan = option('lan', 'LAN · HTTP(S) · IPv4');
+  const mirror = option('mirror', `${l.weather} · mirror`);
+  mirror.row.append(create('small', 'hint', l.luaMirrorHint));
+  const inventory = option('inventory');
+  const syncEndpoint = () => {
+    const provider = draft.manifest?.provider;
+    const connected = isConnected();
+    hint.textContent = connected ? l.luaConnectionHint : l.luaHint;
+    for (const [row, keep] of externalFields) row.hidden = connected && !keep;
+    mirror.row.hidden = connected || (provider !== 'weather' && !source.mirror);
+    inventory.row.hidden = provider !== 'apps' && provider !== 'inputs';
+    if (!inventory.row.hidden) inventory.caption.textContent = `${l[provider]} · inventory`;
+    url.disabled = !!source.inventory;
+    lan.input.checked = source.lan;
+    lan.input.disabled = !!source.mirror || !!source.inventory;
+    mirror.input.checked = !!source.mirror;
+    mirror.input.disabled = !source.url || source.lan;
+    inventory.input.checked = !!source.inventory;
+    inventory.input.disabled = !!source.url || source.lan;
+  };
+  const maps = [
+    ['ctx.feeds · JSON · GET', 'feeds', '{"calendar":{"url":"https://…","refresh":300}}'],
+    ['ui.image · JSON · GET', 'images', '{"poster":{"url":"https://…","refresh":3600}}'],
+    [
+      'actions · JSON',
+      'actions',
+      '{"turnOn":{"url":"http://192.168.1.10/on","lan":true,"method":"POST"},"open":{"app":"com.example.app"}}',
+    ],
+  ];
+  const refreshHint = 'ctx.feeds / ui.image · refresh: 60–86400 s';
+  const refresh = create('small', 'hint', refreshHint);
+  box.append(refresh);
+  externalFields.push([lan.row, false], [refresh, false]);
+  for (const [label, key, placeholder] of maps) {
+    draft[key] ??= source[key] ? JSON.stringify(source[key], null, 2) : '';
+    field(label, draft, key, key === 'actions' ? 4 : 2).placeholder = placeholder;
+  }
   const sample = field(l.luaSample, draft, 'sample', 3);
   sample.placeholder = '{"feeds":{"calendar":{"name_day":"…"}}}';
-  const configuredSource = () => {
+  showSettings();
+  if (!draft.manifest && /sizes|settings|provider|connection/.test(source.code))
+    inspection = inspect();
+
+  const configuredSource = async () => {
+    // A click can blur the code field and start provider inspection immediately before submit.
+    const code = source.code;
+    if (inspection) await inspection;
+    if (luaDraft !== draft || source.code !== code) return;
+    const connected = isConnected();
     const configured = { ...source };
-    if (draft.feeds.trim()) configured.feeds = JSON.parse(draft.feeds);
-    else delete configured.feeds;
-    if (draft.images.trim()) configured.images = JSON.parse(draft.images);
-    else delete configured.images;
+    // Never forward bindings left in the draft by another template.
+    if (connected) {
+      for (const key of ['mirror', 'inventory', 'feeds', 'images']) delete configured[key];
+      Object.assign(configured, { url: '', lan: false });
+    }
+    if (configured.mirror && !/^https:\/\/[^?#\s]+$/i.test(source.url))
+      throw new Error(l.luaMirrorHint);
+    for (const [, key] of maps) {
+      if (connected && !connectionFields.includes(key)) continue;
+      if (!draft[key].trim()) {
+        delete configured[key];
+        continue;
+      }
+      const entries = luaBindings(key, draft[key]);
+      for (const { auth, refresh } of Object.values(entries)) {
+        // Only a host-side credential alias belongs in a named feed binding. The owner's
+        // grant decides whether it may reach a LAN address; the TV checks both.
+        if (auth !== undefined) {
+          const alias = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+          if (key !== 'feeds' || typeof auth !== 'string' || !alias.test(auth))
+            throw new Error(`ctx.feeds · auth: ${alias.source}`);
+        }
+        if (
+          refresh !== undefined &&
+          (key === 'actions' || !Number.isInteger(refresh) || refresh < 60 || refresh > 86400)
+        )
+          throw new Error(refreshHint);
+      }
+      configured[key] = entries;
+    }
     return configured;
   };
   const result = create('div');
@@ -2794,6 +3498,7 @@ function luaEditor() {
     render();
   };
   const update = async (command) => {
+    const known = new Set(state.widgets.map((entry) => entry.lua?.revision));
     const reply = await call('api/lua', command);
     if (!state || luaDraft !== draft) return;
     state.widgets = reply.widgets;
@@ -2801,15 +3506,22 @@ function luaEditor() {
     close();
     message(strings.saved);
     schedulePreview();
+    // A widget with a connection shows nothing before it has one.
+    const saved = reply.widgets.find((entry) => entry.lua && !known.has(entry.lua.revision));
+    if (command.action === 'save' && draft.manifest?.connection && saved)
+      await configureWidget(saved);
   };
   actions.append(
     button(strings.preview, async () => {
       try {
+        const configured = await configuredSource();
+        if (!configured) return;
         const reply = await call('api/lua', {
           action: 'preview',
-          source: configuredSource(),
+          source: configured,
           sample: draft.sample,
         });
+        if (luaDraft !== draft || source.code !== configured.code) return;
         draft.manifest = reply.manifest;
         showSettings();
         result.replaceChildren(luaPreview(reply));
@@ -2821,28 +3533,31 @@ function luaEditor() {
     button(l.cancel, close),
   );
   if (revision) {
-    let armed = false;
-    actions.append(
-      button(
-        l.delete,
-        (b) => {
-          if (armed) return update({ action: 'delete', revision });
-          armed = true;
-          b.textContent = `${l.delete}?`;
-        },
-        'danger',
-      ),
-    );
+    for (const [action, label] of [
+      ['reset', `${l.reset} · ctx.state`],
+      ['delete', l.delete],
+    ]) {
+      let armed = false;
+      actions.append(
+        button(
+          label,
+          (b) => {
+            if (armed) return update({ action, revision });
+            armed = true;
+            b.textContent = `${label}?`;
+          },
+          'danger',
+        ),
+      );
+    }
   }
   actions.append(
     button(
       l.save,
-      () =>
-        update({
-          action: 'save',
-          source: configuredSource(),
-          previous: revision,
-        }),
+      async () => {
+        const configured = await configuredSource();
+        if (configured) await update({ action: 'save', source: configured, previous: revision });
+      },
       'strong',
     ),
   );
@@ -2850,13 +3565,217 @@ function luaEditor() {
   return box;
 }
 
-// Below the grid: every crypto and stocks widget, and weather widgets after the first.
+/* ---------- One installed widget: its size, settings and connection ---------- */
+
+let configuring;
+
+async function configureWidget(entry) {
+  const { revision } = entry.lua;
+  const saved = await call('api/lua', { action: 'read', revision });
+  if (!state) return;
+  configuring = { widget: entry.widget, revision, ...saved, typed: {}, link: null };
+  selectedWidget = null;
+  render();
+  if (saved.manifest.connection) changeConnection({ action: 'read' });
+  reveal('widget-settings');
+}
+
+/** Scrolls to a group of the page and starts at its first control. */
+function reveal(id) {
+  const target = element(id);
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  target?.querySelector('input,select,button')?.focus({ preventScroll: true });
+}
+
+/** Where a built-in widget has its settings further down the page. */
+function settingsGroup(entry) {
+  const kind = widgetKind(entry.widget);
+  if (kind === 'greeting') return 'settings-greeting';
+  if (entry.widget === 'weather' || kind === 'weather_forecast') return 'settings-weather';
+  return `settings-${widgetKey(entry.widget)}`;
+}
+
+/** Every request names the widget by revision. The reply never contains what was typed. */
+async function changeConnection(command) {
+  const view = configuring;
+  if (!view) return;
+  try {
+    const link = await call('api/connection', { ...command, revision: view.revision });
+    if (!state || configuring !== view) return;
+    const connected = link.status === 'ready' && view.link && view.link.status !== 'ready';
+    if (link.status === 'ready') view.typed = {};
+    view.link = link;
+    if (connected) message(state.labels.connected);
+    // The TV signs in on its own. Ask until it knows how that went.
+    if (link.busy)
+      setTimeout(() => configuring === view && changeConnection({ action: 'read' }), 1000);
+  } catch (error) {
+    if (error instanceof PairingNeeded) return startPairing(error.message);
+    if (configuring === view) message(error.message, true);
+  }
+  if (configuring === view) view.card?.replaceChildren(...connectionRows(view));
+}
+
+function connectionRows(view) {
+  const l = state.labels;
+  const { link } = view;
+  const press = (label, command, variant = '') => {
+    const b = create('button', `pill-button ${variant}`, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      await changeConnection(command);
+    });
+    return b;
+  };
+  const text = (value, className = 'connection-note') => create('p', className, value);
+  if (!link) return [text('…')];
+  if (link.status === 'ready') {
+    const row = create('div', 'row inline');
+    const name = create('span', 'connection-state');
+    name.append(title(l.connected), create('small', '', link.server));
+    row.append(name, press(l.disconnect, { action: 'disconnect' }, 'danger'));
+    return [row];
+  }
+  if (link.busy) return [text(link.note)];
+  if (link.choices.length) {
+    const list = create('div', 'connection-choices');
+    link.choices.forEach((choice, index) =>
+      list.append(press(choice, { action: 'choose', index })),
+    );
+    list.append(press(l.cancel, { action: 'cancel' }));
+    return [text(link.note), list];
+  }
+  const form = create('form', 'rows connection-form');
+  for (const { key, label, type } of link.fields) {
+    const input = create('input', 'text-field');
+    input.type = type;
+    input.name = key;
+    input.autocomplete = 'off';
+    input.autocapitalize = 'none';
+    input.spellcheck = false;
+    input.dir = 'ltr';
+    input.value = view.typed[key] ?? '';
+    // An address the TV already knows can stay as it is.
+    if (key === 'server') input.placeholder = link.server;
+    input.addEventListener('input', () => (view.typed[key] = input.value));
+    form.append(fieldControl(label, input));
+  }
+  if (link.error) {
+    const error = text(link.error, 'field-error');
+    error.setAttribute('role', 'alert');
+    form.append(error);
+  }
+  const actions = create('div', 'tile-actions');
+  const submit = create('button', 'pill-button strong', link.submit);
+  submit.type = 'submit';
+  actions.append(submit);
+  // A script that changed keeps its login until someone decides on the TV or here.
+  if (link.status === 'changed')
+    actions.append(press(l.disconnect, { action: 'disconnect' }, 'danger'));
+  form.append(actions);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    await changeConnection({ action: 'connect', fields: { ...view.typed } });
+  });
+  return [text(link.note), form];
+}
+
+function widgetSettings() {
+  const view = configuring;
+  const l = state.labels;
+  const { source, manifest } = view;
+  const holder = create('div', 'lua-settings');
+  luaSettings(view, holder, {});
+  const press = (label, run, variant = '') => {
+    const b = create('button', `pill-button ${variant}`, label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await run();
+      } catch (error) {
+        if (error instanceof PairingNeeded) startPairing(error.message);
+        else message(error.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    });
+    return b;
+  };
+  const actions = create('div', 'tile-actions wrap');
+  if (holder.children.length)
+    actions.append(
+      press(
+        l.save,
+        async () => {
+          const command = { action: 'save', source, previous: view.revision };
+          const { widgets } = await call('api/lua', command);
+          if (!state || configuring !== view) return;
+          state.widgets = widgets;
+          // Saving gives the widget a new revision. Its connection stays.
+          const entry = widgets.find((item) => sameWidget(item.widget, view.widget));
+          if (entry?.lua) view.revision = entry.lua.revision;
+          message(strings.saved);
+          schedulePreview();
+        },
+        'strong',
+      ),
+    );
+  actions.append(
+    press(l.luaEditScript, async () => {
+      const examples = await call('api/lua', { action: 'examples' });
+      if (!state) return;
+      const { revision } = view;
+      luaDraft = { revision, examples, source, sample: '', copy: null, manifest };
+      configuring = undefined;
+      render();
+      reveal('widget-script');
+    }),
+    press(l.done, () => {
+      configuring = undefined;
+      render();
+    }),
+  );
+  if (!manifest.connection) return [named('widget-settings', manifest.name, holder, actions)];
+  // The connection comes first: without one the widget has nothing to show.
+  view.card = create('div', 'rows');
+  view.card.append(...connectionRows(view));
+  const heading = `${manifest.name} · ${l.luaConnection}`;
+  if (!holder.children.length) return [named('widget-settings', heading, view.card, actions)];
+  return [
+    named('widget-settings', heading, view.card),
+    group(`${manifest.name} · ${l.settings}`, holder, actions),
+  ];
+}
+
+// Below the grid: the forecast shares Weather's city, temperature unit and icons.
+function forecastSize() {
+  const entry = state.widgets.find((item) => item.widget === 'weather_forecast');
+  if (!entry) return [];
+  const label = `${state.labels.weatherForecast} · ${state.labels.widgetSize}`;
+  return [
+    choiceControl(
+      label,
+      'weather_forecast_small',
+      state.choices.weather_forecast_small,
+      entry.width === 2,
+      (small) => changeWidgets({ action: 'weather_forecast', small }),
+    ),
+  ];
+}
+
 function widgetCards() {
   return state.widgets
+    .filter((entry) => entry.present || entry.used)
     .filter((entry) => (entry.weather && entry.number > 1) || entry.market)
-    .map((entry) =>
-      group(widgetName(entry), ...(entry.weather ? weatherRows(entry) : marketRows(entry))),
-    );
+    .map((entry) => {
+      const rows = entry.weather ? weatherRows(entry) : marketRows(entry);
+      const card = group(widgetTitle(entry), ...rows);
+      card.id = settingsGroup(entry);
+      return card;
+    });
 }
 
 function changeWidgets(change) {
@@ -2925,14 +3844,23 @@ function widgetGrid() {
     board.append(block);
   }
   const actions = create('div', 'tile-actions widget-actions');
-  if (selected?.shortcut) {
-    const tile = state.tiles.find((item) => item.id === selected.shortcut);
-    if (tile) {
-      const configure = create('button', 'pill-button', l.configure);
-      configure.type = 'button';
-      configure.addEventListener('click', () => editEndpoint(tile));
-      actions.append(configure);
-    }
+  const tile = selected?.shortcut && state.tiles.find((item) => item.id === selected.shortcut);
+  if (selected?.present && (tile || !selected.shortcut)) {
+    const configure = create('button', 'pill-button strong', l.configure);
+    configure.type = 'button';
+    configure.addEventListener('click', async () => {
+      if (tile) return editEndpoint(tile);
+      if (!selected.lua) return reveal(settingsGroup(selected));
+      configure.disabled = true;
+      try {
+        await configureWidget(selected);
+      } catch (error) {
+        if (error instanceof PairingNeeded) return startPairing(error.message);
+        message(error.message, true);
+        configure.disabled = false;
+      }
+    });
+    actions.append(configure);
   }
   if (selected?.present) {
     const remove = create('button', 'pill-button danger', l.removeWidget);
@@ -2950,7 +3878,7 @@ function widgetGrid() {
     const choices = [
       { label: adding ? l.cancel : l.add, value: null, disabled: !adding },
       ...available.map((entry) => ({
-        label: entry.shortcut ? `${l.invokeEndpoint} · ${widgetName(entry)}` : widgetName(entry),
+        label: entry.shortcut ? `${l.invokeEndpoint} · ${widgetType(entry)}` : widgetTitle(entry),
         value: entry.widget,
       })),
       ...(canCreateEndpoint ? [{ label: l.invokeEndpoint, value: 'new_endpoint' }] : []),
@@ -3255,6 +4183,13 @@ function group(heading, ...rows) {
   return section;
 }
 
+/** A group other parts of the page can jump to. */
+function named(id, heading, ...rows) {
+  const section = group(heading, ...rows);
+  section.id = id;
+  return section;
+}
+
 // Build only the current tab. Fetching every app sheet and wallpaper up front
 // can crowd out the guide and other visible assets on the TV's bounded server.
 function sections() {
@@ -3262,13 +4197,7 @@ function sections() {
   return {
     general: () => [
       group(l.clock, choiceRow('hour_24', l.clockFormat), choiceRow('show_seconds', l.timeFormat)),
-      group(
-        null,
-        choiceRow('language', l.language),
-        toggleRow('reduced_motion', l.reducedMotion),
-        toggleRow('ui_sounds', l.uiSounds),
-        choiceRow('recent_apps_behavior', l.recentApps),
-      ),
+      group(null, choiceRow('language', l.language), toggleRow('ui_sounds', l.uiSounds)),
       group(
         l.appDrawer,
         choiceRow('app_drawer_style', l.drawerStyle),
@@ -3276,6 +4205,12 @@ function sections() {
         toggleRow('show_drawer_app_names', l.showAppNames),
         toggleRow('smooth_drawer_fade', l.smoothDrawerFade),
       ),
+      group(
+        l.appSwitcher,
+        choiceRow('switcher_style', l.switcherAnimation),
+        toggleRow('switcher_clock', l.switcherClock),
+      ),
+      group(null, toggleRow('reduced_motion', l.reducedMotion)),
     ],
     controlCenter: controlCenterSection,
     apps: appsSection,
@@ -3283,26 +4218,27 @@ function sections() {
       ? { inputs: () => state.inputs.map(inputCard).map((card) => group(null, card)) }
       : {}),
     content: contentSection,
-    background: () => [
-      group(null, wallpapers()),
-      group(null, gradientRow(), pickerRow('wallpaper_cycle', l.wallpaperCycle)),
-    ],
+    background: () => [group(null, wallpapers()), group(null, gradientRow(), rotationRow())],
     widgets: () => [
       group(l.widgetPosition, widgetGrid()),
       ...(editingTile ? [group(l.invokeEndpoint, tileEditor())] : []),
-      group(l.luaWidgets, luaEditor()),
-      group(
+      ...(configuring ? widgetSettings() : []),
+      named('widget-script', l.luaWidgets, luaEditor()),
+      named(
+        'settings-greeting',
         l.greeting,
         textRow('greeting_name', l.greetingName),
         toggleRow('show_date', l.date),
         choiceRow('date_format', l.dateFormat),
       ),
-      group(
+      named(
+        'settings-weather',
         l.weather,
         ...locationRows(),
         choiceRow('temperature_unit', l.temperature),
         choiceRow('weather_style', l.weatherStyle),
         choiceRow('weather_small', l.widgetSize),
+        ...forecastSize(),
         toggleRow('weather_show_location', l.weatherShowLocation),
         toggleRow('weather_show_icon', l.weatherShowIcon),
         ...(state.settings.weather_show_icon
@@ -3368,9 +4304,11 @@ function render() {
   if (!homeGuideDismissed || tab === 'system') {
     const guide = homeScreenGuide();
     if (guide && homeGuideDismissed) rows.push(guide);
-    else if (guide) rows.unshift(guide);
+    else if (guide) rows.splice(tab === 'system' ? 2 : 0, 0, guide);
   }
+  const replayFocused = document.activeElement?.id === 'whats-new-open';
   element('sections').replaceChildren(...rows);
+  if (replayFocused) element('whats-new-open')?.focus({ preventScroll: true });
   element('device').textContent = strings.pairedAs.replace('{device}', state.device);
   element('forget').textContent = strings.unpair;
   element('pairing-info-open').setAttribute('aria-label', state.labels.webAccess);
@@ -3386,15 +4324,20 @@ function render() {
 function show(view) {
   element('view-toggle').hidden = view !== 'app';
   element('pairing-info-open').hidden = view !== 'app';
-  if (view !== 'app' && element('pairing-info').open) element('pairing-info').close();
-  if (view !== 'app') closeRemoteDialogs();
-  if (view !== 'app') closeInputs();
+  if (view !== 'app') {
+    if (element('pairing-info').open) element('pairing-info').close();
+    const replay = element('whats-new-dialog');
+    if (replay?.open) replay.close();
+    closeRemoteDialogs();
+    closeInputs();
+  }
   element('pair').hidden = view !== 'pair';
   element('app').hidden = view !== 'app';
 }
 
 function apply(result) {
   const previousRevision = state?.system?.button_mapper?.revision;
+  const firstInputs = !state?.inputs?.length && result.inputs?.length;
   state = result;
   strings = result.strings;
   const focused = document.activeElement;
@@ -3403,8 +4346,14 @@ function apply(result) {
     focused?.classList.contains('text-field') &&
     (!['mapper-field', 'mapper-search'].includes(focused.name) ||
       previousRevision === result.system?.button_mapper?.revision)
-  )
+  ) {
+    // The first successful listing stops polling, even if the field never changes.
+    if (firstInputs) {
+      renderCategories(sections());
+      showInputs();
+    }
     return;
+  }
   // Nor may it pull the piece out from under a finger mid-drag; the drop renders.
   if (dragging) return;
   render();
@@ -3425,7 +4374,16 @@ function changeMany(values) {
     if (!state) return;
     message(strings.saving, false, true);
     try {
-      const explicit = ['tv_remote', 'web_access', 'guest_wifi', 'hour_24'].includes(key);
+      const explicit = [
+        'tv_remote',
+        'web_access',
+        'guest_wifi',
+        'hour_24',
+        'show_whats_new',
+        'update_notifications',
+        'switcher_style',
+        'switcher_clock',
+      ].includes(key);
       const route = explicit ? `api/settings?change=${key}` : 'api/settings';
       const result = await call(route, next);
       if (key === 'web_access' && !result.settings.web_access) {
@@ -3451,6 +4409,7 @@ function changeMany(values) {
 
 function startPairing(note = '') {
   luaDraft = undefined;
+  configuring = undefined;
   cancelStockSearch?.();
   const mapperField = element('mapper-field');
   if (mapperField) mapperField.value = '';

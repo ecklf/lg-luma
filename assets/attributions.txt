@@ -71,7 +71,11 @@ if-addrs — MaidSafe.net limited and messense, MIT.
 https://github.com/messense/if-addrs
 Full copyright and license notice: licenses/if-addrs.txt.
 
-APP AND INPUT ARTWORK
+APP, INPUT AND FORMAT ARTWORK
+
+4K icon — Copyright (c) 2023 Phosphor Icons, MIT. Full notice: licenses/phosphor.txt.
+HDR icon — Copyright (c) 2020-2026 Paweł Kuna, Tabler Icons, MIT. Full notice: licenses/tabler.txt.
+HDR10 and HDR10+ vectors by Premeditated. Dolby Vision and Dolby Atmos marks belong to Dolby Laboratories. See ASSETS.md for artwork sources. These marks identify formats and controls, not device certification.
 
 Simple Icons contributions — CC0. Includes selected input and service marks.
 https://simpleicons.org/

@@ -534,6 +534,37 @@ fn old_configuration_without_method_or_target_is_readable() {
     assert_eq!(c.extra["futureFlag"], 42);
 }
 #[test]
+#[cfg(unix)]
+fn manifest_takeover_preserves_public_modes_under_updater_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    // umask is process-wide. Run only this fixture in a child with the
+    // self-updater's mask so other tests can create files concurrently.
+    const CHILD: &str = "LUMA_TEST_HOME_UMASK";
+    if std::env::var_os(CHILD).is_none() {
+        let _exclusive = PROCESS_SPAWN.write().unwrap();
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", "umask 077\nexec \"$@\"", "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let f = Fixture::new();
+    f.put("/etc/starfish-release", b"Rockhopper release 10.3.1");
+    let stage = f.p("/var/lib/luma-home/app");
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    home::dispatch(&f, "enable", Some(DIR), None).unwrap();
+    let modes = ["appinfo.json", ".luma-home", "splash.png"].map(|name| mode(&stage.join(name)));
+    assert_eq!(modes, [0o644; 3]);
+    assert_eq!(mode(&stage), 0o755);
+    assert_eq!(mode(&f.p("/var/lib/luma-home/state.json")), 0o600);
+}
+
+#[test]
 fn manifest_takeover_rereads_staged_metadata_and_restores_the_stock_manifest() {
     let f = Fixture::new();
     f.put("/etc/starfish-release", b"Rockhopper release 11.2.0");

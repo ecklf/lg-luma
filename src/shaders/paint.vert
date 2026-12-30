@@ -10,7 +10,11 @@ varying PAINT_PRECISION vec2 v_params;
 varying PAINT_PRECISION float v_logical_y;
 varying PAINT_PRECISION float v_logical_x;
 void main() {
+#ifdef PROBE_PERSPECTIVE
+    gl_Position = projectCard(a_position);
+#else
     gl_Position = vec4(a_position.x / 960.0 - 1.0, 1.0 - a_position.y / 540.0, 0.0, 1.0);
+#endif
     v_uv = a_uv;
     v_color = a_color;
     v_shape = a_shape;
