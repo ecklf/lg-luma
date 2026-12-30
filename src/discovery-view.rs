@@ -78,7 +78,10 @@ fn kind_icon(kind: crate::discovery::model::ContentKind) -> &'static str {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "card artwork rendering combines item, layout and label flags"
+)]
 fn paint_artwork(
     out: &mut Scene,
     assets: &Assets,

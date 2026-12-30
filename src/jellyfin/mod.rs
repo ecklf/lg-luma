@@ -1,7 +1,6 @@
-//! Jellyfin provider foundation for Phase 7: URL/TLS-safe HTTP client, Quick
-//! Connect and password authentication state machines, secure credential
-//! storage, bounded cache and a generation-aware off-SDL worker.
-#![allow(dead_code, unused_imports)]
+//! Jellyfin provider foundation: URL/TLS-safe HTTP client, Quick Connect and
+//! password authentication state machines, secure credential storage, bounded
+//! cache and a generation-aware off-SDL worker.
 
 mod artwork;
 mod cache;
@@ -15,19 +14,55 @@ mod worker;
 mod tests;
 
 use std::fmt;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
+/// Recover poisoned state instead of permanently panicking cache/worker callers:
+/// each operation validates or rebuilds the state it touches before committing.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Directory fsync is extra durability after the file itself was fsynced and renamed.
+/// Some TV filesystems reject it, so treat those errors as unsupported rather than failed.
+pub(super) fn sync_parent_directory(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let directory = path.parent().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "path has no parent")
+        })?;
+        match std::fs::File::open(directory).and_then(|file| file.sync_all()) {
+            Ok(()) => Ok(()),
+            Err(error) if matches!(error.raw_os_error(), Some(22 | 95 | 30)) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 pub(crate) use artwork::ArtworkStore;
-pub use cache::{
-    CACHE_MAX_BYTES, CACHE_MAX_ITEMS, CacheKey, CacheSnapshot, CacheStore, CachedItem, cache_path,
-};
-pub use client::{Client, NormalizedServerUrl, ServerInfo, normalize_server_url};
+pub use cache::CacheSnapshot;
+#[cfg(test)]
+pub use cache::{CACHE_MAX_BYTES, CACHE_MAX_ITEMS, CacheKey, CacheStore, CachedItem, cache_path};
+pub use client::{Client, ServerInfo, normalize_server_url};
+pub use credentials::SecretString;
+#[cfg(test)]
+pub use credentials::credentials_path;
 pub(crate) use credentials::wipe_string;
-pub use credentials::{SecretString, credentials_path};
 pub(crate) use discovery::discover_servers;
-pub use library::{ArtworkKind, LibraryRow};
-pub use worker::{
-    Command, Event, RestoredSession, Service, ServiceConfig, SessionInfo, restored_session,
-};
+pub use library::ArtworkKind;
+#[cfg(test)]
+pub use library::LibraryRow;
+pub use worker::{Command, Event, Service, ServiceConfig};
+#[cfg(test)]
+pub use worker::{RestoredSession, SessionInfo, restored_session};
 
 /// Stable, local error categories. Messages never contain raw server bodies or
 /// credentials.
@@ -48,6 +83,10 @@ pub enum ErrorKind {
     SignoutDeleteFailed,
     CredentialError,
     Cancelled,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "stale cache command results are test-only")
+    )]
     Stale,
     InvalidResponse,
     ResponseTooLarge,
@@ -94,16 +133,13 @@ pub struct JellyfinError {
 }
 
 impl JellyfinError {
+    #[cfg(test)]
     pub const fn new(kind: ErrorKind) -> Self {
         Self { kind }
     }
 
     pub const fn kind(self) -> ErrorKind {
         self.kind
-    }
-
-    pub fn code(self) -> &'static str {
-        self.kind.code()
     }
 }
 

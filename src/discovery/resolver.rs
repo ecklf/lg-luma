@@ -52,12 +52,17 @@ pub fn resolve_with_context(
             })
         })
         .collect();
-    apps.sort_by_key(|app| {
+    apps.sort_by(|a, b| {
         (
-            app.handoff != Handoff::Item,
-            app.app_name.clone(),
-            app.app_id.clone(),
+            a.handoff != Handoff::Item,
+            a.app_name.as_str(),
+            a.app_id.as_str(),
         )
+            .cmp(&(
+                b.handoff != Handoff::Item,
+                b.app_name.as_str(),
+                b.app_id.as_str(),
+            ))
     });
     apps
 }

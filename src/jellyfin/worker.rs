@@ -1,7 +1,7 @@
 use super::{
     ErrorKind, JellyfinError, Result,
-    artwork::ArtworkStore,
-    cache::{CacheKey, CacheStore, CachedItem},
+    artwork::{ArtworkEviction, ArtworkStore},
+    cache::{CacheKey, CacheStore},
     client::{
         AuthResult, Client, NormalizedServerUrl, QuickConnectData, ServerInfo, normalize_server_url,
     },
@@ -22,6 +22,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+use super::cache::CachedItem;
+
 #[derive(Clone, Debug)]
 pub struct ServiceConfig {
     pub quick_connect_poll_initial: Duration,
@@ -34,9 +37,8 @@ impl Default for ServiceConfig {
         Self {
             quick_connect_poll_initial: Duration::from_secs(2),
             quick_connect_poll_backoff: Duration::from_secs(5),
-            // Quick Connect expiry is bounded locally to 15 minutes from
-            // initiation when the server's optional DateAdded is unavailable
-            // or untrusted; never poll forever.
+            // Quick Connect expiry is capped locally at 15 minutes from
+            // initiation; never poll forever.
             quick_connect_max_duration: Duration::from_secs(15 * 60),
         }
     }
@@ -58,6 +60,7 @@ pub struct RestoredSession {
 }
 
 /// Non-secret session metadata restored from `credentials/jellyfin.json`.
+#[cfg(test)]
 pub fn restored_session(preferences: &Path) -> Result<Option<RestoredSession>> {
     let path = credentials::credentials_path(preferences);
     let Some(stored) = credentials::load(&path)? else {
@@ -105,12 +108,14 @@ pub enum Command {
     TokenRejected {
         generation: u64,
     },
+    #[cfg(test)]
     SaveCache {
         generation: u64,
         server_url: String,
         account_id: String,
         items: Vec<CachedItem>,
     },
+    #[cfg(test)]
     LoadCache {
         generation: u64,
         server_url: String,
@@ -154,14 +159,14 @@ impl Command {
             | Self::RestoreSession { generation }
             | Self::SignOut { generation }
             | Self::TokenRejected { generation }
-            | Self::SaveCache { generation, .. }
-            | Self::LoadCache { generation, .. }
             | Self::ClearCache { generation }
             | Self::DiscoverServers { generation, .. }
             | Self::FetchLibrary { generation, .. }
             | Self::LoadRowPage { generation, .. }
             | Self::FetchArtwork { generation, .. }
             | Self::FetchArtworkPreview { generation, .. } => *generation,
+            #[cfg(test)]
+            Self::SaveCache { generation, .. } | Self::LoadCache { generation, .. } => *generation,
         }
     }
 }
@@ -214,6 +219,7 @@ impl fmt::Debug for Command {
                 .debug_struct("TokenRejected")
                 .field("generation", generation)
                 .finish(),
+            #[cfg(test)]
             Self::SaveCache {
                 generation,
                 server_url,
@@ -226,6 +232,7 @@ impl fmt::Debug for Command {
                 .field("account_id", account_id)
                 .field("items", &items.len())
                 .finish(),
+            #[cfg(test)]
             Self::LoadCache {
                 generation,
                 server_url,
@@ -336,10 +343,18 @@ pub enum Event {
         credential_delete_failed: bool,
         cache_stale: bool,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "cache command results are test-only")
+    )]
     CacheSaved {
         generation: u64,
         result: Result<()>,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "cache command results are test-only")
+    )]
     CacheLoaded {
         generation: u64,
         result: Result<Option<super::CacheSnapshot>>,
@@ -612,7 +627,7 @@ enum Message {
         kind: ArtworkKind,
         bulk: bool,
         epoch: u64,
-        result: Result<(String, Vec<String>)>,
+        result: Result<(String, Vec<ArtworkEviction>)>,
     },
     Shutdown,
 }
@@ -629,6 +644,7 @@ enum RestoreOutcome {
         public: RestoredSession,
         session: Box<ActiveSession>,
         previous_account_id: String,
+        device_id: String,
     },
     Rejected,
 }
@@ -702,10 +718,19 @@ impl Service {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn cancellation_watcher(&self) -> impl Fn() -> (u64, u64) + Send + Sync + 'static {
+        let shared = self.shared.clone();
+        move || {
+            let shared = super::lock(&shared);
+            (shared.generation, shared.cancel_epoch)
+        }
+    }
+
     pub fn send(&self, command: Command) {
         let generation = command.generation();
         {
-            let mut shared = self.shared.lock().unwrap();
+            let mut shared = super::lock(&self.shared);
             if generation < shared.generation {
                 return;
             }
@@ -730,7 +755,7 @@ impl Drop for Service {
         // Invalidate in-flight work before Shutdown so blocked auth tasks
         // cannot chain another request while the worker joins them.
         {
-            let mut shared = self.shared.lock().unwrap();
+            let mut shared = super::lock(&self.shared);
             shared.generation = shared.generation.saturating_add(1);
             shared.cancel_epoch = shared.cancel_epoch.wrapping_add(1);
         }
@@ -821,7 +846,7 @@ struct Worker {
 }
 
 fn is_current_shared(shared: &Mutex<Shared>, generation: u64, cancel_token: u64) -> bool {
-    let shared = shared.lock().unwrap();
+    let shared = super::lock(shared);
     shared.generation == generation && shared.cancel_epoch == cancel_token
 }
 
@@ -865,21 +890,6 @@ fn restore_outcome(
                 .or(user.server_id)
                 .unwrap_or_default();
             let previous_account_id = account_id;
-            if user.id != previous_account_id {
-                // Keep the credential file aligned with /Users/Me so restarts
-                // do not clear the same server/account cache every launch.
-                let stored_server_id = (!server_id.is_empty()).then_some(server_id.as_str());
-                if let Err(error) = credentials::save(
-                    credentials_path,
-                    &server.url,
-                    stored_server_id,
-                    &user.id,
-                    &device_id,
-                    access_token.expose(),
-                ) {
-                    eprintln!("Luma Jellyfin credentials: {error}");
-                }
-            }
             let public = RestoredSession {
                 server_url: server.url.clone(),
                 server_id: server_id.clone(),
@@ -897,6 +907,7 @@ fn restore_outcome(
                 public,
                 session: Box::new(session),
                 previous_account_id,
+                device_id,
             })
         }
         Err(error) if matches!(error.kind(), ErrorKind::Unauthorized | ErrorKind::Forbidden) => {
@@ -921,12 +932,16 @@ fn restore_outcome(
                 public,
                 session: Box::new(session),
                 previous_account_id: account_id,
+                device_id,
             })
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "artwork task mirrors worker job context"
+)]
 fn run_artwork_task(
     client: &Client,
     artwork: &ArtworkStore,
@@ -936,7 +951,7 @@ fn run_artwork_task(
     session: &ActiveSession,
     item_id: &str,
     kind: ArtworkKind,
-) -> Result<(String, Vec<String>)> {
+) -> Result<(String, Vec<ArtworkEviction>)> {
     if !is_current_shared(shared, generation, cancel_token) {
         return Err(err(ErrorKind::Cancelled));
     }
@@ -1017,7 +1032,10 @@ fn home_art_candidates(item: &ContentItem) -> Vec<(String, ArtworkKind)> {
     candidates
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "worker entry point receives isolated service dependencies"
+)]
 fn run_worker(
     client: Client,
     credentials_path: PathBuf,
@@ -1202,7 +1220,7 @@ impl Worker {
     }
 
     fn shared_snapshot(&self) -> (u64, u64) {
-        let shared = self.shared.lock().unwrap();
+        let shared = super::lock(&self.shared);
         (shared.generation, shared.cancel_epoch)
     }
 
@@ -1211,7 +1229,7 @@ impl Worker {
     }
 
     fn emit(&self, generation: u64, cancel_token: u64, event: Event) {
-        let shared = self.shared.lock().unwrap();
+        let shared = super::lock(&self.shared);
         if shared.generation == generation && shared.cancel_epoch == cancel_token {
             let _ = self.events.send(event);
         }
@@ -1330,6 +1348,7 @@ impl Worker {
                 self.last_token_rejected_generation = Some(generation);
                 self.handle_token_rejected(generation, cancel_token);
             }
+            #[cfg(test)]
             Command::SaveCache {
                 generation,
                 server_url,
@@ -1338,6 +1357,7 @@ impl Worker {
             } => {
                 self.handle_save_cache(generation, cancel_token, server_url, account_id, items);
             }
+            #[cfg(test)]
             Command::LoadCache {
                 generation,
                 server_url,
@@ -1691,9 +1711,9 @@ impl Worker {
         if let Err(error) = self.cache.activate(&key) {
             eprintln!("Luma Jellyfin cache: {error}");
         }
+        let info = session.info();
         self.active_session = Some(session);
         self.reset_library_work();
-        let info = self.active_session.as_ref().unwrap().info();
         self.emit(
             generation,
             cancel_token,
@@ -1785,7 +1805,9 @@ impl Worker {
                 }
             }
             PollOutcome::Approved(result) => {
-                let auth = self.active_qc.take().unwrap();
+                let Some(auth) = self.active_qc.take() else {
+                    return;
+                };
                 let server = auth.server.clone();
                 let allow_http = auth.allow_http;
                 match result {
@@ -1879,8 +1901,28 @@ impl Worker {
                 public,
                 session,
                 previous_account_id,
+                device_id,
             } => {
                 if session.account_id != previous_account_id {
+                    // Keep the credential file aligned with /Users/Me so restarts do not
+                    // clear the same server/account cache every launch. Save on the worker
+                    // thread and verify the restore is still current before committing it.
+                    let server_id =
+                        (!session.server_id.is_empty()).then_some(session.server_id.as_str());
+                    if let Err(error) = credentials::save(
+                        &self.credentials_path,
+                        &session.server.url,
+                        server_id,
+                        &session.account_id,
+                        &device_id,
+                        session.token.expose(),
+                    ) {
+                        eprintln!("Luma Jellyfin credentials: {error}");
+                    }
+                    if !self.is_current(generation, cancel_token) {
+                        let _ = credentials::delete(&self.credentials_path);
+                        return;
+                    }
                     let _ = self.cache.clear();
                     self.clear_artwork();
                 }
@@ -2019,7 +2061,7 @@ impl Worker {
     }
 
     fn advance_cancel_epoch(&self) -> u64 {
-        let mut shared = self.shared.lock().unwrap();
+        let mut shared = super::lock(&self.shared);
         shared.cancel_epoch = shared.cancel_epoch.wrapping_add(1);
         shared.cancel_epoch
     }
@@ -2184,10 +2226,9 @@ impl Worker {
             let Some(index) = next else {
                 break;
             };
-            let mut job = self
-                .art_queue
-                .remove(index)
-                .expect("selected art queue job exists");
+            let Some(mut job) = self.art_queue.remove(index) else {
+                break;
+            };
             if job.preview && self.preview_target.as_deref() != Some(job.item_id.as_str()) {
                 let key = (job.item_id.clone(), job.kind);
                 if self.art_fallbacks.contains_key(&key) {
@@ -2545,7 +2586,6 @@ impl Worker {
         self.start_art_jobs();
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn handle_row_fetch_finished(
         &mut self,
         generation: u64,
@@ -2622,7 +2662,10 @@ impl Worker {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "artwork completion carries worker job context"
+    )]
     fn handle_artwork_finished(
         &mut self,
         generation: u64,
@@ -2631,7 +2674,7 @@ impl Worker {
         kind: ArtworkKind,
         bulk: bool,
         epoch: u64,
-        result: Result<(String, Vec<String>)>,
+        result: Result<(String, Vec<ArtworkEviction>)>,
     ) {
         self.art_active = self.art_active.saturating_sub(1);
         if bulk && epoch == self.library_epoch {
@@ -2658,8 +2701,9 @@ impl Worker {
                         self.queue_art_fallback(generation, cancel_token, &item_id, kind);
                     } else {
                         let key = (item_id.clone(), kind);
+                        let removed = self.artwork.remove_evicted(&evicted);
                         let mut keys = Vec::new();
-                        for old in &evicted {
+                        for old in &removed {
                             if let Some(key) = self.library.artwork_paths.remove(Path::new(old)) {
                                 keys.push(key);
                             }
@@ -2670,16 +2714,13 @@ impl Worker {
                         }
                         self.art_fallbacks.remove(&key);
                         self.library.artwork_paths.insert(path_buf, key.clone());
-                        if !evicted.is_empty() {
-                            for old in &evicted {
-                                let _ = std::fs::remove_file(old);
-                            }
+                        if !removed.is_empty() {
                             self.emit(
                                 generation,
                                 cancel_token,
                                 Event::ArtworkEvicted {
                                     generation,
-                                    paths: evicted,
+                                    paths: removed,
                                 },
                             );
                         }
@@ -2725,6 +2766,7 @@ impl Worker {
         self.start_art_jobs();
     }
 
+    #[cfg(test)]
     fn handle_save_cache(
         &mut self,
         generation: u64,
@@ -2778,6 +2820,7 @@ impl Worker {
         );
     }
 
+    #[cfg(test)]
     fn handle_load_cache(
         &mut self,
         generation: u64,

@@ -14,6 +14,46 @@ const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 4096;
 const MAX_ALLOC: u64 = 64 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileIdentity {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+impl FileIdentity {
+    fn from_metadata(metadata: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Self {
+                len: metadata.len(),
+                modified: metadata.modified().ok(),
+                dev: metadata.dev(),
+                ino: metadata.ino(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {
+                len: metadata.len(),
+                modified: metadata.modified().ok(),
+            }
+        }
+    }
+}
+
+/// A file selected for eviction, paired with its identity so a concurrent save that
+/// replaces the same path is never deleted by the deferred cleanup pass.
+#[derive(Clone, Debug)]
+pub(crate) struct ArtworkEviction {
+    pub(crate) path: PathBuf,
+    identity: FileIdentity,
+}
+
 fn artwork_error() -> super::JellyfinError {
     super::err(ErrorKind::CacheError)
 }
@@ -45,17 +85,13 @@ impl ArtworkStore {
         }
     }
 
-    pub fn directory(&self) -> &Path {
-        &self.directory
-    }
-
     fn stem(server_url: &str, account_id: &str, item_id: &str, kind: ArtworkKind) -> String {
         let input = format!("{server_url}\0{account_id}\0{item_id}\0{}", kind.key());
         let digest = ring::digest::digest(&ring::digest::SHA256, input.as_bytes());
         let mut hex = String::with_capacity(64);
         for byte in digest.as_ref() {
             use std::fmt::Write as _;
-            let _ = write!(hex, "{byte:02x}");
+            write!(hex, "{byte:02x}").expect("writing to String cannot fail");
         }
         hex
     }
@@ -68,7 +104,7 @@ impl ArtworkStore {
         item_id: &str,
         kind: ArtworkKind,
     ) -> Option<PathBuf> {
-        let _guard = self.lock.lock().unwrap();
+        let _guard = super::lock(&self.lock);
         let stem = Self::stem(server_url, account_id, item_id, kind);
         for extension in ["jpg", "png", "webp"] {
             let path = self.directory.join(format!("{stem}.{extension}"));
@@ -114,6 +150,7 @@ impl ArtworkStore {
 
     fn inherit_owner(&self) -> Result<()> {
         #[cfg(all(feature = "webos", unix))]
+        // SAFETY: `geteuid` has no preconditions and only reads the process EUID.
         if unsafe { libc::geteuid() } == 0 {
             use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
             let parent = self.directory.parent().ok_or_else(artwork_error)?;
@@ -127,6 +164,8 @@ impl ArtworkStore {
                 .custom_flags(libc::O_NOFOLLOW)
                 .open(&self.directory)
                 .map_err(|_| artwork_error())?;
+            // SAFETY: `file` is an open directory descriptor and its raw fd remains valid
+            // for the duration of this call; uid/gid come from the verified parent metadata.
             if unsafe { libc::fchown(file.as_raw_fd(), owner.uid(), owner.gid()) } != 0 {
                 return Err(artwork_error());
             }
@@ -144,8 +183,8 @@ impl ArtworkStore {
         item_id: &str,
         kind: ArtworkKind,
         bytes: &[u8],
-    ) -> Result<(PathBuf, Vec<String>)> {
-        let _guard = self.lock.lock().unwrap();
+    ) -> Result<(PathBuf, Vec<ArtworkEviction>)> {
+        let _guard = super::lock(&self.lock);
         if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
             return Err(artwork_error());
         }
@@ -184,16 +223,30 @@ impl ArtworkStore {
             let _ = directory.sync_all();
         }
         let evicted = self.evict(&path);
-        Ok((
-            path,
-            evicted
-                .into_iter()
-                .map(|path| path.to_string_lossy().into_owned())
-                .collect(),
-        ))
+        Ok((path, evicted))
     }
 
-    fn evict(&self, keep: &Path) -> Vec<PathBuf> {
+    /// Remove deferred eviction candidates only when they still have the identity
+    /// captured under the artwork lock, so a concurrent save that reused the same
+    /// path keeps its new file and library reference.
+    pub(crate) fn remove_evicted(&self, evicted: &[ArtworkEviction]) -> Vec<String> {
+        let _guard = super::lock(&self.lock);
+        let mut removed = Vec::new();
+        for candidate in evicted {
+            let Ok(metadata) = fs::metadata(&candidate.path) else {
+                continue;
+            };
+            if !metadata.is_file() || FileIdentity::from_metadata(&metadata) != candidate.identity {
+                continue;
+            }
+            if fs::remove_file(&candidate.path).is_ok() {
+                removed.push(candidate.path.to_string_lossy().into_owned());
+            }
+        }
+        removed
+    }
+
+    fn evict(&self, keep: &Path) -> Vec<ArtworkEviction> {
         let Ok(entries) = fs::read_dir(&self.directory) else {
             return Vec::new();
         };
@@ -205,17 +258,18 @@ impl ArtworkStore {
             if !metadata.is_file() {
                 continue;
             }
-            let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            files.push((entry.path(), modified, metadata.len()));
+            let identity = FileIdentity::from_metadata(&metadata);
+            let modified = identity.modified.unwrap_or(SystemTime::UNIX_EPOCH);
+            files.push((entry.path(), modified, identity));
         }
-        let mut total: u64 = files.iter().map(|(_, _, len)| *len).sum();
+        let mut total: u64 = files.iter().map(|(_, _, identity)| identity.len).sum();
         if files.len() <= MAX_FILES && total <= MAX_DIR_BYTES {
             return Vec::new();
         }
         files.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         let mut count = files.len();
         let mut removed = Vec::new();
-        for (path, _, len) in files {
+        for (path, _, identity) in files {
             if count <= MAX_FILES && total <= MAX_DIR_BYTES {
                 break;
             }
@@ -223,15 +277,15 @@ impl ArtworkStore {
                 continue;
             }
             count = count.saturating_sub(1);
-            total = total.saturating_sub(len);
-            removed.push(path);
+            total = total.saturating_sub(identity.len);
+            removed.push(ArtworkEviction { path, identity });
         }
         removed
     }
 
     /// Remove all cached artwork files.
     pub(crate) fn clear(&self) -> Result<()> {
-        let _guard = self.lock.lock().unwrap();
+        let _guard = super::lock(&self.lock);
         if let Ok(metadata) = fs::symlink_metadata(&self.directory)
             && metadata.file_type().is_symlink()
         {

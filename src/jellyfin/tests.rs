@@ -47,6 +47,7 @@ struct MockRequest {
     headers: HashMap<String, String>,
     body: Vec<u8>,
     at: Instant,
+    order: usize,
 }
 
 impl MockRequest {
@@ -105,6 +106,7 @@ type Responder = Box<dyn Fn(&MockRequest) -> MockResponse + Send>;
 struct MockState {
     requests: Mutex<Vec<MockRequest>>,
     responder: Mutex<Responder>,
+    next_order: AtomicUsize,
 }
 
 struct MockServer {
@@ -125,6 +127,7 @@ impl MockServer {
         let state = Arc::new(MockState {
             requests: Mutex::new(Vec::new()),
             responder: Mutex::new(Box::new(responder)),
+            next_order: AtomicUsize::new(0),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let loop_state = state.clone();
@@ -132,7 +135,11 @@ impl MockServer {
         let thread = thread::spawn(move || {
             while !loop_stop.load(Ordering::SeqCst) {
                 match listener.accept() {
-                    Ok((stream, _)) => handle_connection(stream, &loop_state),
+                    Ok((stream, _)) => {
+                        let order = loop_state.next_order.fetch_add(1, Ordering::SeqCst);
+                        let state = loop_state.clone();
+                        thread::spawn(move || handle_connection(stream, &state, order));
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
                     }
@@ -160,7 +167,9 @@ impl MockServer {
     }
 
     fn requests(&self) -> Vec<MockRequest> {
-        self.state.requests.lock().unwrap().clone()
+        let mut requests = self.state.requests.lock().unwrap().clone();
+        requests.sort_by_key(|request| request.order);
+        requests
     }
 
     fn clear_requests(&self) {
@@ -194,7 +203,7 @@ impl Drop for MockServer {
     }
 }
 
-fn handle_connection(mut stream: TcpStream, state: &MockState) {
+fn handle_connection(mut stream: TcpStream, state: &MockState, order: usize) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 1024];
@@ -244,6 +253,7 @@ fn handle_connection(mut stream: TcpStream, state: &MockState) {
         headers,
         body,
         at: Instant::now(),
+        order,
     };
     state.requests.lock().unwrap().push(request.clone());
     let response = (state.responder.lock().unwrap())(&request);
@@ -2003,9 +2013,9 @@ fn poll_cadence_backoff_expiry_and_default_config() {
         Client::new(&fixture_exp.preferences, Some(&server_exp.origin())).unwrap(),
         &fixture_exp.preferences,
         ServiceConfig {
-            quick_connect_poll_initial: Duration::from_millis(15),
-            quick_connect_poll_backoff: Duration::from_millis(25),
-            quick_connect_max_duration: Duration::from_millis(110),
+            quick_connect_poll_initial: Duration::from_millis(25),
+            quick_connect_poll_backoff: Duration::from_millis(40),
+            quick_connect_max_duration: Duration::from_millis(250),
         },
     );
     service_exp.send(Command::BeginQuickConnect {
@@ -2629,14 +2639,30 @@ fn shutdown_invalidates_blocked_quick_connect_before_joining() {
         );
         thread::sleep(Duration::from_millis(5));
     }
-    let dropper = thread::spawn(move || drop(service));
-    thread::sleep(Duration::from_millis(80));
+    let watcher = service.cancellation_watcher();
+    let before = watcher();
+    let finished = Arc::new(AtomicBool::new(false));
+    let drop_finished = finished.clone();
+    let dropper = thread::spawn(move || {
+        drop(service);
+        drop_finished.store(true, Ordering::SeqCst);
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while watcher() == before {
+        assert!(Instant::now() < deadline, "drop did not cancel active work");
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        !finished.load(Ordering::SeqCst),
+        "drop must wait for the blocked Quick Connect request"
+    );
     {
         let (lock, condvar) = &*release;
         *lock.lock().unwrap() = true;
         condvar.notify_all();
     }
     dropper.join().unwrap();
+    assert!(finished.load(Ordering::SeqCst));
     assert!(
         server
             .requests()
@@ -2703,24 +2729,30 @@ fn logout_is_tracked_off_command_loop_and_drop_joins_tasks() {
             cache_stale: false
         }
     );
-    let released = Arc::new(AtomicBool::new(false));
-    let release_thread = released.clone();
-    let waiter = release.clone();
-    let releaser = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(120));
-        release_thread.store(true, Ordering::SeqCst);
-        let (lock, condvar) = &*waiter;
+    let watcher = service.cancellation_watcher();
+    let before = watcher();
+    let finished = Arc::new(AtomicBool::new(false));
+    let drop_finished = finished.clone();
+    let dropper = thread::spawn(move || {
+        drop(service);
+        drop_finished.store(true, Ordering::SeqCst);
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while watcher() == before {
+        assert!(Instant::now() < deadline, "drop did not cancel active work");
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        !finished.load(Ordering::SeqCst),
+        "drop must join the blocked logout task"
+    );
+    {
+        let (lock, condvar) = &*release;
         *lock.lock().unwrap() = true;
         condvar.notify_all();
-    });
-    let started = Instant::now();
-    drop(service);
-    assert!(
-        released.load(Ordering::SeqCst),
-        "drop must join the logout task"
-    );
-    assert!(started.elapsed() >= Duration::from_millis(80));
-    releaser.join().unwrap();
+    }
+    dropper.join().unwrap();
+    assert!(finished.load(Ordering::SeqCst));
 }
 
 #[test]
@@ -4954,6 +4986,38 @@ fn artwork_eviction_clears_requested_maps_so_item_can_refetch() {
 }
 
 #[test]
+fn deferred_eviction_keeps_a_path_rewritten_after_candidates_were_chosen() {
+    let fixture = Fixture::new();
+    let png = png_bytes(4, 4);
+    let url = "https://jellyfin.example";
+    let artwork = ArtworkStore::new(&fixture.preferences);
+    let (path_a, _) = artwork
+        .save_image(url, "user-e", "a", ArtworkKind::Primary, &png)
+        .unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&path_a).unwrap();
+    file.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+    let directory = fixture.dir.join("jellyfin-artwork");
+    for index in 0..256 {
+        fs::write(directory.join(format!("dummy-{index}.jpg")), &png).unwrap();
+    }
+    let (_, candidates) = artwork
+        .save_image(url, "user-e", "b", ArtworkKind::Primary, &png)
+        .unwrap();
+    assert!(candidates.iter().any(|candidate| candidate.path == path_a));
+    let (rewritten, _) = artwork
+        .save_image(url, "user-e", "a", ArtworkKind::Primary, &png)
+        .unwrap();
+    assert_eq!(rewritten, path_a);
+    let removed = artwork.remove_evicted(&candidates);
+    assert!(
+        removed.iter().all(|path| Path::new(path) != path_a),
+        "a rewritten file must not be deleted using stale eviction metadata"
+    );
+    assert!(path_a.exists());
+}
+
+#[test]
 fn cached_library_load_notifies_existing_backdrop_artwork() {
     let fixture = Fixture::new();
     let png = png_bytes(4, 4);
@@ -5344,9 +5408,16 @@ fn preview_artwork_preempts_queued_bulk_primary_jobs() {
         generation: 1,
         item_id: "preview-1".into(),
     });
-    // The mock server handles one connection at a time, so the preview request is queued
-    // while bulk-0 is blocked; give the worker slot time to initiate it before release.
-    thread::sleep(Duration::from_millis(120));
+    assert!(
+        server
+            .wait_for_request(
+                "GET",
+                "/Items/preview-1/Images/Backdrop/0",
+                Duration::from_secs(2)
+            )
+            .is_some(),
+        "interactive preview request should start while bulk-0 is blocked"
+    );
     {
         let (lock, condvar) = &*release;
         *lock.lock().unwrap() = true;
@@ -5458,7 +5529,16 @@ fn interactive_primary_artwork_preempts_queued_bulk_primary_jobs() {
         item_id: "interactive-primary".into(),
         kind: ArtworkKind::Primary,
     });
-    thread::sleep(Duration::from_millis(80));
+    assert!(
+        server
+            .wait_for_request(
+                "GET",
+                "/Items/interactive-primary/Images/Primary",
+                Duration::from_secs(2)
+            )
+            .is_some(),
+        "interactive primary request should start while bulk-0 is blocked"
+    );
     {
         let (lock, condvar) = &*release;
         *lock.lock().unwrap() = true;

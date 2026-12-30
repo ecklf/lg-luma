@@ -108,19 +108,8 @@ pub struct CacheStore {
     state: Arc<Mutex<CacheState>>,
 }
 
-#[cfg(unix)]
 fn sync_parent_directory(path: &Path) -> Result<()> {
-    let Some(directory) = path.parent() else {
-        return Err(cache_error());
-    };
-    fs::File::open(directory)
-        .and_then(|file| file.sync_all())
-        .map_err(|_| cache_error())
-}
-
-#[cfg(not(unix))]
-fn sync_parent_directory(_path: &Path) -> Result<()> {
-    Ok(())
+    super::sync_parent_directory(path).map_err(|_| cache_error())
 }
 
 impl CacheStore {
@@ -129,10 +118,6 @@ impl CacheStore {
             path: cache_path(preferences),
             state: Arc::new(Mutex::new(CacheState { invalidated: false })),
         }
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
     }
 
     fn marker_path(&self) -> PathBuf {
@@ -216,15 +201,14 @@ impl CacheStore {
     }
 
     fn evict_oldest(items: &mut Vec<CachedItem>) {
-        if items.is_empty() {
+        let Some(oldest) = items
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, item)| item.updated_at)
+            .map(|(index, _)| index)
+        else {
             return;
-        }
-        let mut oldest = 0;
-        for index in 1..items.len() {
-            if items[index].updated_at < items[oldest].updated_at {
-                oldest = index;
-            }
-        }
+        };
         items.remove(oldest);
     }
 
@@ -232,7 +216,7 @@ impl CacheStore {
     /// entries to stay within 256 items and 2 MiB.
     pub fn save(&self, key: &CacheKey, items: &[CachedItem]) -> Result<()> {
         let key = Self::normalized_key(key)?;
-        let mut state = self.state.lock().unwrap();
+        let mut state = super::lock(&self.state);
         let mut items = items.to_vec();
         while items.len() > CACHE_MAX_ITEMS {
             Self::evict_oldest(&mut items);
@@ -274,7 +258,7 @@ impl CacheStore {
     /// not durably revoked) and belongs to the exact server/account key.
     pub fn load(&self, key: &CacheKey) -> Result<Option<CacheSnapshot>> {
         let key = Self::normalized_key(key)?;
-        let state = self.state.lock().unwrap();
+        let state = super::lock(&self.state);
         if state.invalidated || self.marker_exists()? {
             return Ok(None);
         }
@@ -312,7 +296,7 @@ impl CacheStore {
     /// Delete all cached Jellyfin content. A failure leaves a durable
     /// revocation marker and the store gated in memory.
     pub fn clear(&self) -> Result<()> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = super::lock(&self.state);
         if self.write_marker().is_err() {
             state.invalidated = true;
             return Err(cache_error());
@@ -339,7 +323,7 @@ impl CacheStore {
     /// clear or fresh save removes the gate. A revocation-marker failure is
     /// reported instead of silently leaving the cache readable.
     pub fn invalidate(&self) -> Result<()> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = super::lock(&self.state);
         state.invalidated = true;
         let marker = self.write_marker();
         let file = match Self::read_file(&self.path) {
@@ -367,7 +351,7 @@ impl CacheStore {
         match self.marker_exists() {
             Ok(false) => None,
             Ok(true) => {
-                let mut state = self.state.lock().unwrap();
+                let mut state = super::lock(&self.state);
                 Some(self.discard_locked(&mut state))
             }
             Err(_) => Some(Err(cache_error())),
@@ -378,7 +362,7 @@ impl CacheStore {
     /// stale or different-account cache is discarded rather than resurrected.
     pub fn activate(&self, key: &CacheKey) -> Result<()> {
         let key = Self::normalized_key(key)?;
-        let mut state = self.state.lock().unwrap();
+        let mut state = super::lock(&self.state);
         let marker = self.marker_exists()?;
         if marker || state.invalidated {
             return self.discard_locked(&mut state);

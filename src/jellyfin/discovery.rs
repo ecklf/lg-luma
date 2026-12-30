@@ -8,7 +8,6 @@ use super::{
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket},
     sync::Mutex,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -269,12 +268,14 @@ fn scan_subnet(
                 let batch = &batch;
                 scope.spawn(move || {
                     if probe(address) {
-                        batch.lock().unwrap().push(address);
+                        super::lock(batch).push(address);
                     }
                 });
             }
         });
-        let mut batch = batch.into_inner().unwrap();
+        let mut batch = batch
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         batch.sort();
         reachable.extend(batch);
     }

@@ -46,20 +46,6 @@ pub struct NormalizedServerUrl {
     pub needs_http_consent: bool,
 }
 
-impl NormalizedServerUrl {
-    fn authority(&self) -> String {
-        let host = if self.host.contains(':') {
-            format!("[{}]", self.host)
-        } else {
-            self.host.clone()
-        };
-        match self.port {
-            Some(port) => format!("{host}:{port}"),
-            None => host,
-        }
-    }
-}
-
 fn invalid_url() -> JellyfinError {
     err(ErrorKind::InvalidUrl)
 }
@@ -274,14 +260,13 @@ fn validate_test_origin(server: &str) -> Result<String> {
         return Err(invalid_url());
     }
     let uri: ureq::http::Uri = server.parse().map_err(|_| invalid_url())?;
-    if uri.scheme_str() != Some("http")
-        || uri.query().is_some()
-        || uri.path() != "/"
-        || uri.authority().is_none()
-    {
+    if uri.scheme_str() != Some("http") || uri.query().is_some() || uri.path() != "/" {
         return Err(invalid_url());
     }
-    let authority = uri.authority().unwrap().as_str();
+    let Some(authority) = uri.authority() else {
+        return Err(invalid_url());
+    };
+    let authority = authority.as_str();
     if authority.contains('@') {
         return Err(invalid_url());
     }
@@ -846,7 +831,6 @@ impl Client {
                 }
                 Ok(ArtworkBytes {
                     bytes: body.expose().to_vec(),
-                    content_type: kind,
                 })
             }
             401 => Err(err(ErrorKind::Unauthorized)),
@@ -888,6 +872,8 @@ impl Client {
 
 fn zero_bytes(bytes: &mut [u8]) {
     for byte in bytes {
+        // Volatile store keeps the wipe from being optimized away.
+        // SAFETY: `byte` is a valid, aligned, exclusive reference for this iteration.
         unsafe { std::ptr::write_volatile(byte, 0) };
     }
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
@@ -992,14 +978,6 @@ fn parse_quick_connect_data(data: QuickConnectDto) -> Result<QuickConnectData> {
         authenticated: data.authenticated,
         secret: data.secret,
         code: data.code,
-        device_id: clean_label(&data.device_id),
-        device_name: clean_label(&data.device_name),
-        app_name: clean_label(&data.app_name),
-        app_version: clean_label(&data.app_version),
-        date_added: data
-            .date_added
-            .map(|value| clean_label(&value))
-            .filter(|value| !value.is_empty()),
     })
 }
 
@@ -1032,11 +1010,6 @@ pub(crate) struct QuickConnectData {
     pub authenticated: bool,
     pub secret: SecretString,
     pub code: SecretString,
-    pub device_id: String,
-    pub device_name: String,
-    pub app_name: String,
-    pub app_version: String,
-    pub date_added: Option<String>,
 }
 
 impl fmt::Debug for QuickConnectData {
@@ -1075,7 +1048,6 @@ pub(crate) struct UserProbe {
 
 pub(crate) struct ArtworkBytes {
     pub bytes: Vec<u8>,
-    pub content_type: String,
 }
 
 #[derive(Deserialize)]
@@ -1100,16 +1072,6 @@ struct QuickConnectDto {
     secret: SecretString,
     #[serde(default)]
     code: SecretString,
-    #[serde(default)]
-    device_id: String,
-    #[serde(default)]
-    device_name: String,
-    #[serde(default)]
-    app_name: String,
-    #[serde(default)]
-    app_version: String,
-    #[serde(default)]
-    date_added: Option<String>,
 }
 
 #[derive(Deserialize)]

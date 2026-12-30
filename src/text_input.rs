@@ -116,7 +116,7 @@ pub fn text_commit(state: &mut State, text: &str, webos: bool) {
     state.text(text);
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn physical_key(state: &mut State, event: &Event) -> bool {
     physical_key_with_panel(state, event, false)
 }

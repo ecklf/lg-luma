@@ -365,7 +365,6 @@ fn launch_app(state: &mut State, webos: bool, id: String, send: impl FnOnce(Requ
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn launch_content_app(
     state: &mut State,
     webos: bool,

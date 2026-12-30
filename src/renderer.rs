@@ -187,7 +187,7 @@ fn glass_backdrop_samples<'a>(
     backdrops: &[BackdropSample<'a>],
 ) -> (Option<BackdropSample<'a>>, Option<BackdropSample<'a>>) {
     let first = backdrops.first().copied();
-    let second = (backdrops.len() > 1).then(|| *backdrops.last().unwrap());
+    let second = backdrops.get(1..).and_then(|rest| rest.last()).copied();
     (first, second)
 }
 
@@ -2067,11 +2067,9 @@ impl Renderer {
         }
         self.ensure_async_decoder();
         if let Some(sender) = &self.async_image_requests {
-            self.async_image_pending.insert(key.clone());
+            self.async_image_pending.insert(key);
             if sender.send(request).is_err() {
-                self.async_image_pending.remove(&key);
-                self.async_image_requests = None;
-                self.async_image_results = None;
+                self.reset_async_decoder();
             }
         }
     }
@@ -2085,15 +2083,12 @@ impl Renderer {
         self.ensure_async_decoder();
         if let Some(sender) = &self.async_image_requests {
             self.async_image_pending.insert(path.to_owned());
-            self.async_image_pending.insert(glass_key.clone());
+            self.async_image_pending.insert(glass_key);
             if sender
                 .send(AsyncDecodeRequest::CachedImage(path.to_owned()))
                 .is_err()
             {
-                self.async_image_pending.remove(path);
-                self.async_image_pending.remove(&glass_key);
-                self.async_image_requests = None;
-                self.async_image_results = None;
+                self.reset_async_decoder();
             }
         }
     }
@@ -2215,9 +2210,7 @@ impl Renderer {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     // The shared decoder exited unexpectedly: clear pending keys so the next
                     // draw retries with a fresh worker instead of blocking forever.
-                    self.async_image_pending.clear();
-                    self.async_image_requests = None;
-                    self.async_image_results = None;
+                    self.reset_async_decoder();
                     changed = true;
                     return changed;
                 }
@@ -2225,6 +2218,12 @@ impl Renderer {
         }
         self.async_image_results = Some(receiver);
         changed
+    }
+
+    fn reset_async_decoder(&mut self) {
+        self.async_image_pending.clear();
+        self.async_image_requests = None;
+        self.async_image_results = None;
     }
 
     pub fn has_pending_async_images(&self) -> bool {

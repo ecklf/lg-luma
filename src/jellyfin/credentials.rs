@@ -20,6 +20,7 @@ const MAX_DEVICE_ID_LENGTH: usize = 128;
 fn zero_bytes(bytes: &mut [u8]) {
     for byte in bytes {
         // Volatile store keeps the wipe from being optimized away.
+        // SAFETY: `byte` is a valid, aligned, exclusive reference for this iteration.
         unsafe { std::ptr::write_volatile(byte, 0) };
     }
     compiler_fence(Ordering::SeqCst);
@@ -30,12 +31,16 @@ fn zero_vec(vec: &mut Vec<u8>) {
     for index in 0..vec.capacity() {
         // Include spare capacity because shrinking operations can leave secret
         // bytes past the current length.
+        // SAFETY: `index < vec.capacity()` and `ptr` points to the live allocation;
+        // writing zero to any byte in the allocation, including spare capacity, is valid.
         unsafe { std::ptr::write_volatile(ptr.add(index), 0) };
     }
     compiler_fence(Ordering::SeqCst);
 }
 
 pub(crate) fn wipe_string(value: &mut String) {
+    // SAFETY: `zero_bytes` writes only through the exclusive byte slice; all bytes
+    // are NUL (valid UTF-8) when it returns, before the `as_bytes_mut` borrow ends.
     unsafe { zero_bytes(value.as_bytes_mut()) };
     value.clear();
 }
@@ -51,12 +56,8 @@ impl SecretString {
         Self(value.into_bytes())
     }
 
-    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
-        Self(bytes)
-    }
-
     pub fn expose(&self) -> &str {
-        std::str::from_utf8(&self.0).unwrap_or("")
+        std::str::from_utf8(&self.0).expect("BUG: SecretString must contain UTF-8")
     }
 
     pub fn is_empty(&self) -> bool {
@@ -173,7 +174,7 @@ impl<'de> Deserialize<'de> for SecretString {
                 self,
                 value: String,
             ) -> std::result::Result<Self::Value, E> {
-                Ok(SecretString::from_bytes(value.into_bytes()))
+                Ok(SecretString::new(value))
             }
         }
         deserializer.deserialize_string(SecretVisitor)
@@ -324,6 +325,7 @@ struct StoredCredentialsRef<'a> {
 fn current_euid() -> Option<u32> {
     #[cfg(feature = "webos")]
     {
+        // SAFETY: `geteuid` has no preconditions and only reads the process EUID.
         Some(unsafe { libc::geteuid() })
     }
     #[cfg(not(feature = "webos"))]
@@ -374,6 +376,7 @@ fn validate_private_directory(directory: &Path, _require_exact_mode: bool) -> Re
 #[cfg(all(feature = "webos", unix))]
 fn inherit_preferences_owner(directory: &Path) -> Result<()> {
     use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
+    // SAFETY: `geteuid` has no preconditions and only reads the process EUID.
     if unsafe { libc::geteuid() } != 0 {
         return Ok(());
     }
@@ -388,6 +391,8 @@ fn inherit_preferences_owner(directory: &Path) -> Result<()> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(directory)
         .map_err(|_| credential_error())?;
+    // SAFETY: `file` is an open directory descriptor and its raw fd remains valid
+    // for the duration of this call; uid/gid come from the verified parent metadata.
     if unsafe { libc::fchown(file.as_raw_fd(), owner.uid(), owner.gid()) } != 0 {
         return Err(credential_error());
     }
@@ -498,27 +503,7 @@ fn validate_fields(
 
 #[cfg(unix)]
 fn sync_parent_directory(path: &Path) -> Result<()> {
-    // The file itself was fsynced before the rename. Directory fsync is only
-    // extra crash durability and some TV filesystems reject it; never hide a
-    // successfully stored sign-in because of that.
-    let directory = path.parent().ok_or_else(credential_error)?;
-    if let Err(error) = fs::File::open(directory).and_then(|file| file.sync_all()) {
-        // Unsupported directory fsync (common on TV filesystems) is harmless
-        // after the file fsync+rename; propagate real I/O errors.
-        if matches!(error.raw_os_error(), Some(22 | 95 | 30)) {
-            eprintln!("Luma Jellyfin credentials: directory sync unsupported: {error}");
-            Ok(())
-        } else {
-            Err(credential_error())
-        }
-    } else {
-        Ok(())
-    }
-}
-
-#[cfg(not(unix))]
-fn sync_parent_directory(_path: &Path) -> Result<()> {
-    Ok(())
+    super::sync_parent_directory(path).map_err(|_| credential_error())
 }
 
 pub(crate) fn save(

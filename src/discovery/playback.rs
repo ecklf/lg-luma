@@ -31,7 +31,7 @@ pub fn fresh_request_id() -> String {
     let mut id = String::from("luma-");
     for byte in bytes {
         use std::fmt::Write;
-        let _ = write!(id, "{byte:02x}");
+        write!(id, "{byte:02x}").expect("writing to String cannot fail");
     }
     id
 }
@@ -274,7 +274,7 @@ pub fn valid_jellyfin_playback_app(app_id: &str) -> bool {
 
 /// Resolves installed Jellyfin-capable playback apps, Item handoff first then by name/id.
 /// Playback compatibility always comes from real installed inventory.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn compatible_jellyfin_apps(installed_ids: &[String]) -> Vec<PlaybackApp> {
     compatible_jellyfin_apps_with_context(installed_ids, &LaunchContext::default())
 }
