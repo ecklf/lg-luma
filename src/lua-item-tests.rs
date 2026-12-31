@@ -554,6 +554,24 @@ fn an_image_becomes_the_button_once_it_has_loaded() {
     assert!(pictures(&state)[0].w < film.rect.w);
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_some());
+    // A name that would be cut off, or would hide a small picture, stays away.
+    let long = "A film whose name is much longer than its poster is wide";
+    let button = |label: &str| format!("ui.button {{label='{label}', image='poster'}}");
+    let large = button("Film");
+    let narrow = format!(
+        "ui.grid {{widths={{1,4}}, {}, ui.text('Rest')}}",
+        button("Film")
+    );
+    for (body, label, shown) in [
+        (large, "Film", true),
+        (button(long), long, false),
+        (narrow, "Film", false),
+    ] {
+        show(&mut state, &body);
+        state.focus = row(&state, label).target;
+        assert_eq!(pictures(&state).len(), 1);
+        assert_eq!(says(&state, label), shown, "{body}");
+    }
 }
 
 #[test]

@@ -36,7 +36,8 @@ struct Look {
     edge: Option<Color>,
 }
 
-/// A button whose image is the button. It says its state, and its name while it has the focus.
+/// A button whose image is the button. It says its state, and its name while it has the focus and
+/// the picture is large enough to stay visible behind the whole name.
 fn cover(
     out: &mut Scene,
     assets: &Assets,
@@ -47,6 +48,7 @@ fn cover(
     value: Option<&str>,
 ) {
     const FRAME: f32 = 4.;
+    const NAMED: f32 = 150.;
     let radius = 18_f32.min(rect.w.min(rect.h) * 0.12);
     // The frame lies inside the button, where no neighbor or clip can cut it off.
     let (inner, corner) = if look.focused {
@@ -60,18 +62,20 @@ fn cover(
     tint[3] = if look.dim { 0.45 } else { 1. };
     out.draw
         .push(Draw::AppImage(image.clone(), inner, corner, tint));
-    let name = look.focused.then_some(label);
+    let size = (inner.h * 0.12).clamp(15., 20.);
+    let pad = (inner.w * 0.07).clamp(7., 14.);
+    let named = look.focused
+        && rect.w.min(rect.h) >= NAMED
+        && assets.width(label, text(size, 600, -0.01)) <= inner.w - 2. * pad;
     let lines: Vec<_> = [
-        name.map(|name| (name, 600, 1.)),
+        named.then_some((label, 600, 1.)),
         value.map(|v| (v, 550, 0.86)),
     ]
     .into_iter()
     .flatten()
     .collect();
     if inner.h >= 84. && !lines.is_empty() {
-        let size = (inner.h * 0.12).clamp(15., 20.);
         let height = size * 1.25;
-        let pad = (inner.w * 0.07).clamp(7., 14.);
         let mut y = inner.y + inner.h - pad - height * lines.len() as f32;
         // Only behind the words. The band is transparent where its upper corners are round.
         let top = (y - 2. * height).max(inner.y);

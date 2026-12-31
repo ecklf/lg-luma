@@ -606,3 +606,24 @@ fn plex_posters_follow_from_the_list_in_either_reply_shape() {
     assert_eq!(names(&empty), ["list"]);
     assert!(widget.run_with(&Value::Null, &Value::Null, &empty).is_ok());
 }
+
+#[test]
+fn every_scene_asks_for_the_picture_of_its_button() {
+    let widget = source(include_str!(
+        "../../skills/luma-widget/examples/home-assistant-scenes.lua"
+    ));
+    let sample: Value = serde_json::from_str(include_str!(
+        "../../skills/luma-widget/examples/home-assistant-scenes.json"
+    ))
+    .unwrap();
+    let plan = widget.plan(&Value::Null, &sample).unwrap();
+    assert_eq!(plan.requests.len(), 3);
+    assert!(plan.requests.values().all(|request| request.image));
+    let (_, card) = widget
+        .run_with(&Value::Null, &Value::Null, &sample)
+        .unwrap();
+    let card = serde_json::to_string(&card).unwrap();
+    for name in plan.requests.keys() {
+        assert!(card.contains(&format!("\"image\":\"{name}\"")), "{card}");
+    }
+}
