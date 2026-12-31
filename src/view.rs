@@ -4836,7 +4836,16 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         details.push(language.t("widgetNoGrants").to_owned());
     }
     let extra = details.len() as f32 * 40.;
-    let height = 92. + extra + actions.len() as f32 * 76.8;
+    let scan_gap = if actions.len() > 1
+        && actions
+            .last()
+            .is_some_and(|row| row.0 == Target::ScanWidgets)
+    {
+        20.
+    } else {
+        0.
+    };
+    let height = 92. + extra + actions.len() as f32 * 76.8 + scan_gap;
     let x = if card.x + card.w + 552. <= 1836. {
         card.x + card.w + 32.
     } else {
@@ -4892,12 +4901,24 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         );
     }
     for (index, (target, key, icon)) in actions.into_iter().enumerate() {
+        let gap = if target == Target::ScanWidgets {
+            scan_gap
+        } else {
+            0.
+        };
         let rect = Rect::new(
             panel.x + 16.,
-            panel.y + 76. + extra + index as f32 * 76.8,
+            panel.y + 76. + extra + index as f32 * 76.8 + gap,
             panel.w - 32.,
             67.2,
         );
+        if gap > 0. {
+            out.shape(
+                Rect::new(rect.x + 8., rect.y - 15., rect.w - 16., 1.),
+                0.,
+                c(0xffffff, 0.18),
+            );
+        }
         let focused = state.focus == target;
         let destructive = matches!(target, Target::RemoveWidget(_));
         let color = if focused && !destructive {

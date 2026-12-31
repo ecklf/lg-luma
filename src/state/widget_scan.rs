@@ -1,6 +1,4 @@
-use super::{
-    HOME_GRID_CELLS, HomeWidget, Overlay, State, Subpage, Target, WIDGET_PAGE, WidgetPosition,
-};
+use super::{HOME_GRID_CELLS, HomeWidget, Overlay, State, Subpage, Target, WidgetPosition};
 use crate::widgets::{
     Installed,
     discovery::{Candidate, Inventory},
@@ -148,12 +146,7 @@ impl State {
         } else {
             self.discovery = Discovery::default();
             self.focus = Target::ScanWidgets;
-            let index = self
-                .widget_choices(false)
-                .iter()
-                .position(|t| t == &self.focus)
-                .unwrap_or(0);
-            (false, index / WIDGET_PAGE * WIDGET_PAGE)
+            (false, self.widget_catalog_offset(&self.focus))
         };
         self.overlay = Some(Overlay::WidgetCatalog {
             cell,

@@ -1938,13 +1938,22 @@ impl State {
                 choices.push(Target::AddWidget(widget));
             }
         }
-        if !shortcuts {
-            choices.push(Target::ScanWidgets);
-        }
         if !shortcuts && show_shortcuts {
             choices.push(Target::ShortcutCatalog);
         }
+        if !shortcuts {
+            choices.push(Target::ScanWidgets);
+        }
         choices
+    }
+
+    fn widget_catalog_offset(&self, target: &Target) -> usize {
+        let index = self
+            .widget_choices(false)
+            .iter()
+            .position(|t| t == target)
+            .unwrap_or(0);
+        index / WIDGET_PAGE * WIDGET_PAGE
     }
 
     fn open_widget_catalog(&mut self, cell: usize) {
@@ -5847,8 +5856,7 @@ impl State {
                 ..
             } = overlay
             {
-                let offset =
-                    self.widget_choices(false).len().saturating_sub(1) / WIDGET_PAGE * WIDGET_PAGE;
+                let offset = self.widget_catalog_offset(&Target::ShortcutCatalog);
                 self.overlay = Some(Overlay::WidgetCatalog {
                     discovery: false,
                     shortcuts: false,
