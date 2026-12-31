@@ -13,7 +13,8 @@ local weekdays = {
     el={"Δευ","Τρί","Τετ","Πέμ","Παρ","Σάβ","Κυρ"},
     tr={"Pzt","Sal","Çar","Per","Cum","Cmt","Paz"},
     ["zh-tw"]={"週一","週二","週三","週四","週五","週六","週日"},
-    ko={"월","화","수","목","금","토","일"}
+    ko={"월","화","수","목","금","토","일"},
+    hr={"Pon","Uto","Sri","Čet","Pet","Sub","Ned"}
 }
 local cool, warm = "#91C9FF", "#FFD285"
 local function object(value) return type(value) == "table" and value or {} end

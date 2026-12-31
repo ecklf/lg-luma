@@ -25,6 +25,7 @@ const places = {
   tr: { name: 'İzmir', region: 'İzmir', country: 'Türkiye' },
   vi: { name: 'Viên', region: 'Viên', country: 'Áo' },
   ko: { name: '빈', region: '빈', country: '오스트리아' },
+  hr: { name: 'Beč', region: 'Beč', country: 'Austrija' },
 };
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
@@ -650,6 +651,50 @@ try {
   assert.equal(koreanWeather.preferences.weather_location.name, '빈');
   assert.equal(koreanWeather.preferences.weather_location.country, '오스트리아');
   containsWeatherCondition(koreanWeather, 'ko');
+
+  await fs.writeFile(
+    preferences,
+    JSON.stringify({
+      language: 'en',
+      reduced_motion: true,
+      weather_style: 'standard',
+      weather_position: { column: 4, row: 0 },
+    }),
+  );
+  const croatianPicker = `${picker},${Array(20).fill('down').join(',')}`;
+  const croatianFocused = await scenario('hr-picker', croatianPicker);
+  assert.deepEqual(croatianFocused.focus, { Choice: 22 });
+  assert.ok(croatianFocused.scroll > 0, 'Croatian must scroll fully into view');
+  assert.ok(croatianFocused.ui_text.includes('Hrvatski'));
+  const croatian = await scenario('hr-home', `${croatianPicker},enter,home`);
+  assert.equal(croatian.preferences.language, 'hr');
+  contains(croatian, 'setWeatherLocation', 'hr');
+  assert.ok(croatian.ui_text.includes('SRIJEDA, 21. LISTOPADA'));
+  assert.ok(!croatian.ui_text.includes('Netflix'), 'Home remains artwork-only');
+  const croatianSettings = await scenario('hr-settings', 'settings');
+  assert.equal(croatianSettings.preferences.language, 'hr', 'Croatian survives a restart');
+  assert.ok(croatianSettings.ui_text.includes('Hrvatski'));
+  for (const key of ['language', 'clock']) contains(croatianSettings, key, 'hr');
+  const croatianDelete = await scenario('hr-delete-confirm', deleteConfirmation);
+  assert.equal(croatianDelete.focus, 'CancelDelete');
+  contains(croatianDelete, 'cancel', 'hr');
+  assert.ok(
+    croatianDelete.ui_text.includes(messages.deleteAppWarning.hr.replace('{app}', 'Netflix')),
+    'The deletion warning must be Croatian and preserve the installed app name',
+  );
+  const croatianKeyboard = await scenario('hr-keyboard', `${location},type:Vienna`);
+  for (const key of ['cityPostcode', 'space', 'delete', 'clear', 'done'])
+    contains(croatianKeyboard, key, 'hr');
+  const croatianWeather = await scenario(
+    'hr-weather',
+    `${location},type:Beč,back,enter,await-search,down,enter,home,await-weather`,
+  );
+  const croatianSearch = requests.filter((request) => request.path === '/v1/search').at(-1);
+  assert.equal(croatianSearch.query.language, 'hr', 'Geocoding must use the Croatian locale');
+  assert.equal(croatianSearch.query.name, 'Beč', 'Croatian queries must round-trip unchanged');
+  assert.equal(croatianWeather.preferences.weather_location.name, 'Beč');
+  assert.equal(croatianWeather.preferences.weather_location.country, 'Austrija');
+  containsWeatherCondition(croatianWeather, 'hr');
 
   console.log(
     'Native translation checks passed: saved language selection, shared labels, locale formatting, accented, Greek, Cyrillic, Chinese and Korean glyphs, deletion dialogs, localized geocoding/weather and unchanged app names.',

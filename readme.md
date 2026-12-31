@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/14fb7450-6e4e-47b5-85c6-0abd6897498d
     to use it as a TV remote with a live preview.
   - [Share guest Wi-Fi](#control-center-and-guest-wi-fi) with an on-screen QR code.
 
-Luma is available in **22 languages**. Find the **in-app updater** under **Settings → System**.
+Luma is available in **23 languages**. Find the **in-app updater** under **Settings → System**.
 Use the bell beside Check or Install to mute update notifications. Luma will still check for updates.
 
 Replay the latest feature guide under **Settings → System → What’s new** on the TV or a paired

@@ -41,9 +41,10 @@ pub enum Language {
     Uk,
     He,
     Ko,
+    Hr,
 }
 impl Language {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Ca,
         Self::De,
         Self::En,
@@ -66,6 +67,7 @@ impl Language {
         Self::Zh,
         Self::ZhTw,
         Self::Ko,
+        Self::Hr,
     ];
     pub fn code(self) -> &'static str {
         match self {
@@ -91,6 +93,7 @@ impl Language {
             Self::Uk => "uk",
             Self::He => "he",
             Self::Ko => "ko",
+            Self::Hr => "hr",
         }
     }
     pub fn name(self) -> &'static str {
@@ -117,6 +120,7 @@ impl Language {
             Self::Uk => "Українська",
             Self::He => "עברית",
             Self::Ko => "한국어",
+            Self::Hr => "Hrvatski",
         }
     }
     /// Languages whose interface is laid out right to left.
@@ -722,6 +726,34 @@ impl Language {
                 ][month]
             )
             .to_uppercase(),
+            Self::Hr => format!(
+                "{}, {}. {}",
+                [
+                    "ponedjeljak",
+                    "utorak",
+                    "srijeda",
+                    "četvrtak",
+                    "petak",
+                    "subota",
+                    "nedjelja"
+                ][weekday],
+                now.day(),
+                [
+                    "siječnja",
+                    "veljače",
+                    "ožujka",
+                    "travnja",
+                    "svibnja",
+                    "lipnja",
+                    "srpnja",
+                    "kolovoza",
+                    "rujna",
+                    "listopada",
+                    "studenoga",
+                    "prosinca"
+                ][month]
+            )
+            .to_uppercase(),
         }
     }
     /// Compact switcher date, in local calendar order and without the year.
@@ -760,6 +792,7 @@ impl Language {
                 "יום א׳",
             ],
             Self::Ko => ["월", "화", "수", "목", "금", "토", "일"],
+            Self::Hr => ["pon", "uto", "sri", "čet", "pet", "sub", "ned"],
         }[weekday];
         match self {
             Self::Zh => return format!("{month}月{day}日周{weekday}"),
@@ -768,6 +801,7 @@ impl Language {
             Self::Vi => return format!("{weekday}, {day} thg {month}"),
             Self::Cs => return format!("{weekday} {day}. {month}."),
             Self::Bg => return format!("{weekday}, {day}.{month:02}"),
+            Self::Hr => return format!("{weekday}, {day}. {month}."),
             _ => {}
         }
         let month = self.short_month(now.month());
@@ -848,7 +882,7 @@ impl Language {
             Self::Tr => [
                 "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
             ],
-            Self::Cs | Self::Bg => [
+            Self::Cs | Self::Bg | Self::Hr => [
                 "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
             ],
             Self::Ca => [
@@ -1036,6 +1070,7 @@ mod tests {
                 super::Language::Uk => "Ukrainian",
                 super::Language::He => "Hebrew",
                 super::Language::Ko => "Korean",
+                super::Language::Hr => "Croatian",
             };
             assert!(
                 description.contains(name),
@@ -1158,6 +1193,12 @@ mod tests {
         assert_eq!(Language::Ko.greeting(2, "Ana"), "Ana님, 다시 오셨군요.");
         assert_eq!(Language::Ko.greeting(9, ""), "좋은 아침입니다.");
         assert_eq!(Language::Ko.t("apps"), "앱");
+        assert_eq!(
+            Language::Hr.format("favoriteAdded", &[("app", "Netflix")]),
+            "Netflix je dodana u favorite."
+        );
+        assert_eq!(Language::Hr.greeting(2, "Ana"), "Dobro došli natrag, Ana.");
+        assert_eq!(Language::Hr.t("apps"), "Aplikacije");
         assert_eq!(Language::En.greeting(15, ""), "Good afternoon.");
         assert_eq!(Language::En.greeting(15, "  Ana "), "Good afternoon, Ana.");
         assert_eq!(
@@ -1231,6 +1272,8 @@ mod tests {
         assert_eq!(Language::Ko.clock(now, true, false), "20:41");
         assert_eq!(Language::Ko.clock(now, false, false), "오후 8:41");
         assert_eq!(Language::Ko.clock(now, false, true), "오후 8:41:00");
+        assert_eq!(Language::Hr.date(now), "SRIJEDA, 21. LISTOPADA");
+        assert_eq!(Language::Hr.clock(now, true, false), "20:41");
     }
     #[test]
     fn short_dates_follow_local_order_and_use_the_supplied_offset() {
@@ -1263,6 +1306,7 @@ mod tests {
                 Language::Uk => "чт, 22 жовт.",
                 Language::He => "יום ה׳, 22 באוק׳",
                 Language::Ko => "10월 22일 (목)",
+                Language::Hr => "čet, 22. 10.",
             };
             assert_eq!(language.short_date(now), expected, "{language:?}");
         }
