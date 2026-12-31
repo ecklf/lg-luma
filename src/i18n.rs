@@ -50,6 +50,7 @@ impl Language {
         Self::En,
         Self::Es,
         Self::Fr,
+        Self::Hr,
         Self::It,
         Self::Hu,
         Self::Nl,
@@ -67,7 +68,6 @@ impl Language {
         Self::Zh,
         Self::ZhTw,
         Self::Ko,
-        Self::Hr,
     ];
     pub fn code(self) -> &'static str {
         match self {

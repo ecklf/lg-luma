@@ -149,7 +149,7 @@ try {
 
   const chinese = await scenario(
     'zh-home',
-    `${picker},${Array(18).fill('down').join(',')},enter,home`,
+    `${picker},${Array(19).fill('down').join(',')},enter,home`,
   );
   assert.equal(chinese.preferences.language, 'zh');
   contains(chinese, 'setWeatherLocation', 'zh');
@@ -168,7 +168,7 @@ try {
   const forecasts = requests.filter((request) => request.path === '/v1/forecast').length;
   const changed = await scenario(
     'de-weather',
-    `${picker},${Array(18).fill('up').join(',')},enter,home,await-weather`,
+    `${picker},${Array(19).fill('up').join(',')},enter,home,await-weather`,
   );
   assert.equal(changed.preferences.language, 'de');
   assert.equal(changed.preferences.weather_location.name, '维也纳');
@@ -250,7 +250,7 @@ try {
   );
   const portuguese = await scenario(
     'pt-home',
-    `${picker},${Array(7).fill('down').join(',')},enter,home`,
+    `${picker},${Array(8).fill('down').join(',')},enter,home`,
   );
   assert.equal(portuguese.preferences.language, 'pt');
   contains(portuguese, 'setWeatherLocation', 'pt');
@@ -298,32 +298,32 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const portuguesePicker = `${picker},${Array(7).fill('down').join(',')}`;
+  const portuguesePicker = `${picker},${Array(8).fill('down').join(',')}`;
   const portugueseFocused = await scenario('pt-picker', portuguesePicker);
-  assert.deepEqual(portugueseFocused.focus, { Choice: 9 });
-  assert.equal(portugueseFocused.scroll, 0, 'The first ten language rows fit without scrolling');
+  assert.deepEqual(portugueseFocused.focus, { Choice: 10 });
+  assert.ok(portugueseFocused.scroll > 0, 'Portuguese must scroll fully into view');
   const swedishPicker = `${portuguesePicker},down`;
   const swedishFocused = await scenario('sv-picker', swedishPicker);
-  assert.deepEqual(swedishFocused.focus, { Choice: 10 });
+  assert.deepEqual(swedishFocused.focus, { Choice: 11 });
   assert.ok(swedishFocused.scroll > 0, 'Swedish must scroll fully into view');
   const vietnamesePicker = `${swedishPicker},down`;
   const vietnameseFocused = await scenario('vi-picker', vietnamesePicker);
-  assert.deepEqual(vietnameseFocused.focus, { Choice: 11 });
+  assert.deepEqual(vietnameseFocused.focus, { Choice: 12 });
   assert.ok(vietnameseFocused.ui_text.includes('Tiếng Việt'));
   const turkishPicker = `${vietnamesePicker},down`;
   const turkishFocused = await scenario('tr-picker', turkishPicker);
-  assert.deepEqual(turkishFocused.focus, { Choice: 12 });
+  assert.deepEqual(turkishFocused.focus, { Choice: 13 });
   assert.ok(turkishFocused.ui_text.includes('Türkçe'));
   const ukrainianPicker = `${turkishPicker},down,down,down,down,down`;
   const ukrainianFocused = await scenario('uk-picker', ukrainianPicker);
-  assert.deepEqual(ukrainianFocused.focus, { Choice: 17 });
+  assert.deepEqual(ukrainianFocused.focus, { Choice: 18 });
   assert.ok(ukrainianFocused.ui_text.includes('Українська'));
   const hebrewPicker = `${ukrainianPicker},down`;
   const hebrewFocused = await scenario('he-picker', hebrewPicker);
-  assert.deepEqual(hebrewFocused.focus, { Choice: 18 });
+  assert.deepEqual(hebrewFocused.focus, { Choice: 19 });
   assert.ok(hebrewFocused.ui_text.includes('עברית'));
   const chineseFocused = await scenario('zh-picker-last', `${hebrewPicker},down`);
-  assert.deepEqual(chineseFocused.focus, { Choice: 19 });
+  assert.deepEqual(chineseFocused.focus, { Choice: 20 });
   assert.ok(chineseFocused.scroll > 0, 'Simplified Chinese must scroll fully into view');
   assert.ok(chineseFocused.ui_text.includes('简体中文'));
   const vietnamese = await scenario('vi-home', `${vietnamesePicker},enter,home`);
@@ -401,9 +401,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const traditionalPicker = `${picker},${Array(18).fill('down').join(',')}`;
+  const traditionalPicker = `${picker},${Array(19).fill('down').join(',')}`;
   const traditionalFocused = await scenario('zh-tw-picker', traditionalPicker);
-  assert.deepEqual(traditionalFocused.focus, { Choice: 20 });
+  assert.deepEqual(traditionalFocused.focus, { Choice: 21 });
   assert.ok(traditionalFocused.scroll > 0);
   assert.ok(traditionalFocused.ui_text.includes('繁體中文'));
   const traditional = await scenario('zh-tw-home', `${traditionalPicker},enter,home`);
@@ -474,9 +474,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const hungarianPicker = `${picker},${Array(4).fill('down').join(',')}`;
+  const hungarianPicker = `${picker},${Array(5).fill('down').join(',')}`;
   const hungarianFocused = await scenario('hu-picker', hungarianPicker);
-  assert.deepEqual(hungarianFocused.focus, { Choice: 6 });
+  assert.deepEqual(hungarianFocused.focus, { Choice: 7 });
   assert.equal(hungarianFocused.scroll, 0);
   assert.ok(hungarianFocused.ui_text.includes('Magyar'));
   const hungarian = await scenario('hu-home', `${hungarianPicker},enter,home`);
@@ -510,9 +510,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const greekPicker = `${picker},${Array(12).fill('down').join(',')}`;
+  const greekPicker = `${picker},${Array(13).fill('down').join(',')}`;
   const greekFocused = await scenario('el-picker', greekPicker);
-  assert.deepEqual(greekFocused.focus, { Choice: 14 });
+  assert.deepEqual(greekFocused.focus, { Choice: 15 });
   assert.ok(greekFocused.scroll > 0, 'Greek must scroll fully into view');
   assert.ok(greekFocused.ui_text.includes('Ελληνικά'));
   const greek = await scenario('el-home', `${greekPicker},enter,home`);
@@ -556,7 +556,7 @@ try {
   );
   const bulgarianPicker = `${greekPicker},down`;
   const bulgarianFocused = await scenario('bg-picker', bulgarianPicker);
-  assert.deepEqual(bulgarianFocused.focus, { Choice: 15 });
+  assert.deepEqual(bulgarianFocused.focus, { Choice: 16 });
   assert.ok(bulgarianFocused.scroll > 0, 'Bulgarian must scroll fully into view');
   assert.ok(bulgarianFocused.ui_text.includes('Български'));
   const bulgarian = await scenario('bg-home', `${bulgarianPicker},enter,home`);
@@ -617,9 +617,9 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const koreanPicker = `${picker},${Array(19).fill('down').join(',')}`;
+  const koreanPicker = `${picker},${Array(20).fill('down').join(',')}`;
   const koreanFocused = await scenario('ko-picker', koreanPicker);
-  assert.deepEqual(koreanFocused.focus, { Choice: 21 });
+  assert.deepEqual(koreanFocused.focus, { Choice: 22 });
   assert.ok(koreanFocused.scroll > 0, 'Korean must scroll fully into view');
   assert.ok(koreanFocused.ui_text.includes('한국어'));
   const korean = await scenario('ko-home', `${koreanPicker},enter,home`);
@@ -661,10 +661,10 @@ try {
       weather_position: { column: 4, row: 0 },
     }),
   );
-  const croatianPicker = `${picker},${Array(20).fill('down').join(',')}`;
+  const croatianPicker = `${picker},${Array(3).fill('down').join(',')}`;
   const croatianFocused = await scenario('hr-picker', croatianPicker);
-  assert.deepEqual(croatianFocused.focus, { Choice: 22 });
-  assert.ok(croatianFocused.scroll > 0, 'Croatian must scroll fully into view');
+  assert.deepEqual(croatianFocused.focus, { Choice: 5 });
+  assert.equal(croatianFocused.scroll, 0, 'Croatian fits in the first ten language rows');
   assert.ok(croatianFocused.ui_text.includes('Hrvatski'));
   const croatian = await scenario('hr-home', `${croatianPicker},enter,home`);
   assert.equal(croatian.preferences.language, 'hr');
