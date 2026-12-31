@@ -349,6 +349,10 @@ struct Job {
     moved: Instant,
     next: Instant,
     cache: FeedCache,
+    // The worker owns the cache during a render. Remember what is on screen
+    // and whether Home went away before that render finished.
+    session_card: bool,
+    hidden: bool,
     result: Option<mpsc::Receiver<Outcome>>,
 }
 
@@ -365,6 +369,8 @@ impl Job {
             moved: at,
             next: at,
             cache: FeedCache::default(),
+            session_card: false,
+            hidden: false,
             result: None,
         }
     }
@@ -402,6 +408,7 @@ impl Job {
                 if let Some(rows) = rows {
                     card.rows = rows;
                 }
+                self.session_card = cache.live.reset;
                 self.cache = *cache;
             }
         }
@@ -501,7 +508,16 @@ impl Scheduler {
                 let card = state.lua_cards.entry(id).or_default();
                 let result = match receiver.try_recv() {
                     Ok(result) => result,
-                    Err(mpsc::TryRecvError::Empty) => continue,
+                    Err(mpsc::TryRecvError::Empty) => {
+                        if !visible {
+                            job.hidden = true;
+                            if job.session_card && !card.rows.is_empty() {
+                                *card = Card::default();
+                                dirty = true;
+                            }
+                        }
+                        continue;
+                    }
                     Err(mpsc::TryRecvError::Disconnected) if card.pending && !card.refreshing => {
                         Outcome::Action(false)
                     }
@@ -513,6 +529,13 @@ impl Scheduler {
                     // The session is over, however long it was meant to last.
                     state.connections.expire(id);
                     continue;
+                }
+            }
+            if std::mem::take(&mut job.hidden) || !visible {
+                job.cache.live.pause();
+                if job.session_card {
+                    dirty |= state.lua_cards.remove(&id).is_some();
+                    job.next = at;
                 }
             }
             // Follow the month on screen once paging pauses, not every month passed.
@@ -554,9 +577,6 @@ impl Scheduler {
                 }
                 dirty = true;
                 continue;
-            }
-            if !visible {
-                job.cache.live.pause();
             }
             if !visible || !available {
                 continue;

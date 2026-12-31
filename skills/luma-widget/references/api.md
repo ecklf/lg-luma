@@ -159,6 +159,9 @@ end
   can. A different result opens a new connection, so never put `ctx.time` in it.
 - `path` and `query` work as in `requests`. Luma uses `wss://` for an `https://` server and sends
   the token in the same header as for requests.
+- `reset = true` on a WebSocket starts each connection with an empty `ctx.live` and hides
+  the previous card when Home closes. Use it when a subscription sends a full snapshot.
+  By default Luma keeps the last readings for streams that only send changes.
 - `topics`: 1–16 names with an MQTT topic each. `+` and `#` work as wildcards.
 - `send`: up to 8 messages after connecting. `after` waits for a message with these fields,
   which `update` then does not see. `"{token}"` as a whole string stands for the token, only

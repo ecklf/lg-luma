@@ -84,6 +84,8 @@ struct Step {
 /// What a script wants to follow.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live {
+    /// The server sends a new snapshot on each WebSocket connection.
+    pub reset: bool,
     /// Where to open the WebSocket. MQTT has topics instead.
     request: Option<Request>,
     topics: BTreeMap<String, String>,
@@ -114,7 +116,7 @@ impl Live {
             }
             None
         } else {
-            only(table, &["path", "query", "send"])?;
+            only(table, &["path", "query", "send", "reset"])?;
             Some(Request::parse(table, Purpose::Load, known)?)
         };
         let list = table.raw_get::<Option<Table>>("send")?;
@@ -143,6 +145,11 @@ impl Live {
             send.push(Step { after, message });
         }
         Ok(Self {
+            reset: match table.raw_get::<LuaValue>("reset")? {
+                LuaValue::Nil => false,
+                LuaValue::Boolean(value) => value,
+                _ => return Err(invalid("reset must be true or false")),
+            },
             request,
             topics,
             send,
