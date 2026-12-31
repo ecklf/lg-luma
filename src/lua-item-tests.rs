@@ -572,6 +572,18 @@ fn an_image_becomes_the_button_once_it_has_loaded() {
         assert_eq!(pictures(&state).len(), 1);
         assert_eq!(says(&state, label), shown, "{body}");
     }
+    // A name that is always there, as the value, is not repeated with the focus.
+    show(
+        &mut state,
+        "ui.button {label='Film', image='poster', value='Film'}",
+    );
+    state.focus = row(&state, "Film").target;
+    let names = scene(&state)
+        .draw
+        .iter()
+        .filter(|d| matches!(d, Draw::Text(words, ..) if words == "Film"))
+        .count();
+    assert_eq!(names, 1);
 }
 
 #[test]

@@ -64,7 +64,9 @@ fn cover(
         .push(Draw::AppImage(image.clone(), inner, corner, tint));
     let size = (inner.h * 0.12).clamp(15., 20.);
     let pad = (inner.w * 0.07).clamp(7., 14.);
+    // A script that keeps the name in sight has already put it in the value.
     let named = look.focused
+        && value != Some(label)
         && rect.w.min(rect.h) >= NAMED
         && assets.width(label, text(size, 600, -0.01)) <= inner.w - 2. * pad;
     let lines: Vec<_> = [
