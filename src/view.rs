@@ -3409,7 +3409,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
                     })),
                     false,
                 ),
-                (13, "appDrawer", "grid", None, true),
+                (13, "appDrawer", "layout-grid", None, true),
                 (
                     crate::state::APP_SWITCHER_SETTING,
                     "appSwitcher",
@@ -3542,7 +3542,7 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets, now: Offset
             widget_grid(out, state, assets, None);
             let actions = [
                 (Target::WidgetReset, "resetWidgets", "refresh"),
-                (Target::WidgetAdd, "addWidget", "grid"),
+                (Target::WidgetAdd, "addWidget", "circle-plus"),
             ]
             .map(|(target, key, icon)| {
                 let width = (assets.width(language.t(key), text(20.8, 550, -0.02)) + 88.)
@@ -4756,15 +4756,32 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             actions.push((Target::WidgetPage(offset.saturating_sub(PAGE)), "", "left"));
         }
         for target in available.iter().skip(offset).take(PAGE) {
-            let key = match target {
-                Target::AddWidget(widget) => widget.key(),
-                Target::NewShortcut => "newTile",
-                Target::ScanWidgets => "scanWidgets",
-                Target::ImportWidget => "importWidgetCopy",
-                Target::CloseDialog => "cancel",
-                _ => "invokeEndpoint",
+            let (key, icon) = match target {
+                Target::AddWidget(widget) => {
+                    let icon = match widget.kind() {
+                        HomeWidget::Greeting => "sunrise",
+                        HomeWidget::Weather => "cloud-sun",
+                        HomeWidget::WeatherForecast => "calendar-days",
+                        HomeWidget::Crypto => "bitcoin",
+                        HomeWidget::Stocks => "trending-up",
+                        HomeWidget::Lua(_) => "layout-dashboard",
+                        HomeWidget::Shortcut(i) => state
+                            .preferences
+                            .shortcut(i)
+                            .map_or("webhook", |tile| tile.icon()),
+                        _ => unreachable!(),
+                    };
+                    (widget.key(), icon)
+                }
+                Target::NewShortcut => ("newTile", "circle-plus"),
+                Target::ScanWidgets => ("scanWidgets", "search"),
+                Target::ImportWidget => ("importWidgetCopy", "download"),
+                Target::CloseDialog => ("cancel", "close"),
+                Target::ShortcutCatalog => ("invokeEndpoint", "webhook"),
+                Target::AppWidget(_) => ("", ""),
+                _ => unreachable!(),
             };
-            actions.push((target.clone(), key, "grid"));
+            actions.push((target.clone(), key, icon));
         }
         if available.len() > offset + PAGE {
             actions.push((Target::WidgetPage(offset + PAGE), "", "right"));
