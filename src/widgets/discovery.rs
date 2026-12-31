@@ -1,6 +1,6 @@
 use super::Installed;
 use crate::{connections::digest, state::State};
-use luma_tv_helper::widgets::{Script, filename};
+use luma_tv_helper::widgets::{Script, valid_widget_name};
 use serde::{Deserialize, Serialize};
 
 /// Provenance is only a duplicate/update hint, never a permission grant.
@@ -8,13 +8,16 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Origin {
     pub app: String,
-    pub file: String,
+    #[serde(alias = "file")]
+    pub widget: String,
     pub hash: String,
 }
 
 impl Origin {
     pub fn matches(&self, code: &str) -> bool {
-        luma_tv_helper::valid_app_id(&self.app) && filename(&self.file) && self.hash == digest(code)
+        luma_tv_helper::valid_app_id(&self.app)
+            && valid_widget_name(&self.widget)
+            && self.hash == digest(code)
     }
 }
 
@@ -96,15 +99,15 @@ impl Inventory {
             .into_iter()
             .take(64)
             .filter_map(|script| {
-                let Script { app, file, code } = script;
+                let Script { app, widget, code } = script;
                 let (_, title) = self.apps.iter().find(|(id, _)| *id == app)?;
-                if !filename(&file) || code.len() > 32768 || code.len() > remaining {
+                if !valid_widget_name(&widget) || code.len() > 32768 || code.len() > remaining {
                     return None;
                 }
                 remaining -= code.len();
                 let origin = Origin {
                     app,
-                    file,
+                    widget,
                     hash: digest(&code),
                 };
                 let installed = self.origins.contains(&origin);
@@ -112,7 +115,7 @@ impl Inventory {
                     && self
                         .origins
                         .iter()
-                        .any(|o| o.app == origin.app && o.file == origin.file);
+                        .any(|o| o.app == origin.app && o.widget == origin.widget);
                 Some(Candidate {
                     title: title.clone(),
                     origin,
@@ -137,7 +140,7 @@ mod tests {
     fn scan(state: &State, code: &str) -> Vec<Candidate> {
         Inventory::snapshot(state).candidates(vec![Script {
             app: "org.clock".into(),
-            file: "time.lua".into(),
+            widget: "time".into(),
             code: code.into(),
         }])
     }

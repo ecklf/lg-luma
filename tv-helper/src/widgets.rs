@@ -1,15 +1,15 @@
-//! Read only the public luma/*.lua entry points of installed packages.
+//! Read only luma-launcher/widgets/<name>/default.lua in installed packages.
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct Script {
     pub app: String,
-    pub file: String,
+    pub widget: String,
     pub code: String,
 }
 
-pub fn filename(name: &str) -> bool {
-    name.len() <= 64 && name.strip_suffix(".lua").is_some_and(crate::valid_app_id)
+pub fn valid_widget_name(name: &str) -> bool {
+    name.len() <= 64 && crate::valid_app_id(name)
 }
 
 pub fn scan(ids: &[String]) -> Vec<Script> {
@@ -83,7 +83,10 @@ mod linux {
             let Some(app) = roots.iter().find_map(|root| package(root, id)) else {
                 continue;
             };
-            let Some(dir) = directory(&pinned(&app).join("luma")) else {
+            let Some(launcher) = directory(&pinned(&app).join("luma-launcher")) else {
+                continue;
+            };
+            let Some(dir) = directory(&pinned(&launcher).join("widgets")) else {
                 continue;
             };
             let Ok(entries) = read_dir(pinned(&dir)) else {
@@ -92,22 +95,30 @@ mod linux {
             let mut names: Vec<_> = entries
                 .take(128)
                 .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .filter(|name| filename(name))
+                .filter(|name| valid_widget_name(name))
                 .collect();
             names.sort();
-            for file in names.into_iter().take(8) {
-                let Some(code) = text(&dir, &file, remaining.min(32768)) else {
+            let start = scripts.len();
+            for widget in names {
+                let Some(folder) = directory(&pinned(&dir).join(&widget)) else {
+                    continue;
+                };
+                let Some(code) = text(&folder, "default.lua", remaining.min(32768)) else {
                     continue;
                 };
                 remaining -= code.len() as u64;
                 scripts.push(Script {
                     app: id.clone(),
-                    file,
+                    widget,
                     code,
                 });
                 if scripts.len() == 64 || remaining == 0 {
                     return scripts;
+                }
+                if scripts.len() - start == 8 {
+                    break;
                 }
             }
         }
@@ -115,31 +126,59 @@ mod linux {
     }
 
     #[test]
-    fn only_direct_regular_scripts_from_matching_packages() {
+    fn only_default_lua_in_direct_widget_subdirectories_of_matching_packages() {
         use std::{fs, os::unix::fs::symlink};
         let root = std::env::temp_dir().join(format!("luma-scan-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let app = root.join("org.app");
-        let dir = app.join("luma");
-        fs::create_dir_all(dir.join("nested")).unwrap();
+        let launcher = app.join("luma-launcher");
+        let dir = launcher.join("widgets");
+        for name in [
+            "a",
+            "b",
+            "huge",
+            "invalid",
+            "linked",
+            "nested/deeper",
+            "a/assets",
+        ] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
         let ids = ["../org.app".into(), "org.app".into()];
         let run = || scan(&[root.to_str().unwrap()], &ids);
-        fs::write(dir.join("a.lua"), "not even valid Lua").unwrap();
-        fs::write(dir.join("b.lua"), "return {}").unwrap();
-        fs::write(dir.join("nested/c.lua"), "hidden").unwrap();
-        fs::write(dir.join("huge.lua"), vec![b'a'; 32769]).unwrap();
-        fs::write(dir.join("invalid.lua"), [255]).unwrap();
-        symlink("a.lua", dir.join("link.lua")).unwrap();
+        fs::write(dir.join("a/default.lua"), "not even valid Lua").unwrap();
+        fs::write(dir.join("b/default.lua"), "return {}").unwrap();
+        for file in [
+            "default.lua",
+            "clock.lua",
+            "a/helper.lua",
+            "a/assets/default.lua",
+            "nested/deeper/default.lua",
+        ] {
+            fs::write(dir.join(file), "ignored").unwrap();
+        }
+        fs::write(dir.join("huge/default.lua"), vec![b'a'; 32769]).unwrap();
+        fs::write(dir.join("invalid/default.lua"), [255]).unwrap();
+        symlink("../a/default.lua", dir.join("linked/default.lua")).unwrap();
+        symlink("a", dir.join("alias")).unwrap();
         fs::write(app.join("appinfo.json"), r#"{"id":"other"}"#).unwrap();
         assert!(run().is_empty());
         fs::write(app.join("appinfo.json"), r#"{"id":"org.app"}"#).unwrap();
         let entries = run();
         assert_eq!(
-            entries.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(),
-            ["a.lua", "b.lua"]
+            entries
+                .iter()
+                .map(|s| s.widget.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
         );
-        fs::rename(&dir, app.join("other")).unwrap();
+        fs::rename(&dir, launcher.join("other")).unwrap();
         symlink("other", &dir).unwrap();
+        assert!(run().is_empty());
+        fs::remove_file(&dir).unwrap();
+        fs::rename(launcher.join("other"), &dir).unwrap();
+        fs::rename(&launcher, app.join("other")).unwrap();
+        symlink("other", &launcher).unwrap();
         assert!(run().is_empty());
         fs::remove_dir_all(root).unwrap();
     }

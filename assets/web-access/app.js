@@ -3181,7 +3181,7 @@ function luaEditor() {
           for (const entry of entries) {
             const status = entry.installed ? '✓' : entry.changed ? l.widgetUpdate : '';
             const row = button(
-              `${entry.title} (${entry.origin.app}) · ${entry.origin.file} ${status}`,
+              `${entry.title} (${entry.origin.app}) · ${entry.origin.widget} ${status}`,
               async () => {
                 await call('api/lua', { action: 'inspect', code: entry.code });
                 if (scan.isConnected && state) await open(null, entry.code, null, entry);
@@ -3279,7 +3279,11 @@ function luaEditor() {
   if (draft.bundled) {
     const { title, origin } = draft.bundled;
     box.append(
-      create('p', 'hint', `${l.importWidgetCopy} · ${title} (${origin.app}) · luma/${origin.file}`),
+      create(
+        'p',
+        'hint',
+        `${l.importWidgetCopy} · ${title} (${origin.app}) · luma-launcher/widgets/${origin.widget}/default.lua`,
+      ),
     );
   }
   box.append(hint);

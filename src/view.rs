@@ -4832,7 +4832,10 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
         let m = &draft.manifest;
         details.push(format!("{} · {} × {}", m.name, m.width, m.height));
         details.push(format!("{} · {}", entry.title, entry.origin.app));
-        details.push(format!("luma/{}", entry.origin.file));
+        details.push(format!(
+            "luma-launcher/widgets/{}/default.lua",
+            entry.origin.widget
+        ));
         if let Some(provider) = m.provider {
             details.push(
                 language
@@ -4962,7 +4965,7 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             };
             for (line, y, size) in [
                 (
-                    format!("{} · {}  {}", entry.title, entry.origin.file, status),
+                    format!("{} · {}  {}", entry.title, entry.origin.widget, status),
                     6.,
                     21.,
                 ),

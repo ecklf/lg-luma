@@ -297,11 +297,12 @@ revision-checked authoring command on `/api/lua`, not a new global TV setting.
 **Scan installed apps** uses the current visible inventory only on request. The TV starts
 a worker and the paired `scan` command uses its HTTP worker. Both use `tv-helper/src/widgets.rs`
 directly or through `luma-helper scan-widgets` in a jail. The helper accepts IDs only,
-checks the package manifest and pins directories and regular files before reading.
+checks the package manifest and pins each directory in `luma-launcher/widgets/<name>/`
+before reading the regular file `default.lua`. It never recursively searches for scripts.
 Limits: 512 apps, 128 directory entries and eight scripts per app, 64 scripts and
 256 KiB of source per scan. See the [package convention](WIDGETS.md#bundle-widgets-with-a-webos-app).
 Only selection evaluates a script in the SDK sandbox. Saved copies track app ID,
-filename and source digest for comparison. No grant is derived from these fields.
+widget directory name and source digest for comparison. No grant is derived from these fields.
 
 For manual TV verification, package an offline widget, scan, cancel placement, then
 import and restart. Check that the next scan marks the file as imported. Change the
