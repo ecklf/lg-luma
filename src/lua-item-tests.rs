@@ -197,6 +197,7 @@ fn detail_paging_wraps_skips_plain_actions_and_preserves_pointer_positions() {
         id: "note".into(),
         label: "Note".into(),
         icon: None,
+        image: None,
         state: None,
         value: None,
         color: None,
@@ -498,6 +499,61 @@ fn buttons_beside_a_picture_send_only_what_the_viewer_presses() {
     state.lua_cards.get_mut(&0).unwrap().request = None;
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_none());
+}
+
+#[test]
+fn an_image_becomes_the_button_once_it_has_loaded() {
+    let mut state = list();
+    show(
+        &mut state,
+        "ui.grid {
+            ui.button {label='Film', icon='play', image='poster', value='Paused', action='toggle'},
+            ui.button {label='Other', image='missing', action='toggle'}
+        }",
+    );
+    let sides = |rect: crate::state::Rect| [rect.x, rect.y, rect.w, rect.h];
+    let pictures = |state: &State| {
+        let images = scene(state).draw.into_iter().filter_map(|draw| match draw {
+            Draw::AppImage(image, rect, ..) if image.key == "poster" => Some(rect),
+            _ => None,
+        });
+        images.collect::<Vec<_>>()
+    };
+    let says = |state: &State, words: &str| {
+        let is = |draw: &Draw| matches!(draw, Draw::Text(text, ..) if text == words);
+        scene(state).draw.iter().any(is)
+    };
+    // Until then it is a button like any other, and so is one whose image never arrives.
+    let (before, other) = (row(&state, "Film").rect, row(&state, "Other").rect);
+    assert!(pictures(&state).is_empty() && says(&state, "Film"));
+    let poster = std::sync::Arc::new(crate::app_artwork::Artwork {
+        key: "poster".into(),
+        pixels: image::RgbaImage::new(200, 300),
+        backdrop: [[0; 3]; 2],
+    });
+    let card = state.lua_cards.get_mut(&0).unwrap();
+    card.images.insert("poster".into(), poster);
+    let film = row(&state, "Film");
+    assert_eq!(sides(row(&state, "Other").rect), sides(other));
+    // The whole picture can be pressed, and nothing beside it.
+    assert_eq!(pictures(&state).len(), 1);
+    assert_eq!(sides(pictures(&state)[0]), sides(film.rect));
+    assert!((film.rect.w * 1.5 - film.rect.h).abs() < 0.1);
+    assert!((film.rect.center().0 - before.center().0).abs() < 0.1);
+    let all = controls(&state);
+    let (x, y) = film.rect.center();
+    assert_eq!(state.hit_test(&all, x, y), Some(film.target.clone()));
+    let beside = state.hit_test(&all, before.x + 4., y);
+    assert!(before.x + 4. < film.rect.x && beside != Some(film.target.clone()));
+    // A poster already has the title on it, so the name only appears with the focus.
+    assert!(says(&state, "Paused") && !says(&state, "Film"));
+    state.focus = film.target.clone();
+    assert!(says(&state, "Paused") && says(&state, "Film"));
+    // The focus frames the picture without moving or enlarging the button.
+    assert_eq!(sides(row(&state, "Film").rect), sides(film.rect));
+    assert!(pictures(&state)[0].w < film.rect.w);
+    assert!(state.activate().is_empty());
+    assert!(state.lua_cards[&0].request.is_some());
 }
 
 #[test]

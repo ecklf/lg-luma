@@ -2889,10 +2889,11 @@ function luaPreview(result) {
       parent.append(progress);
     } else if (row.button) {
       // A preview describes the TV action; it never invokes the owner's binding.
-      const { label, icon, state: now, value, color, detail, action } = row.button;
+      const { label, icon, image, state: now, value, color, detail, action } = row.button;
       const line = create('div', now ? `lua-button lua-button-${now}` : 'lua-button');
       if (color) line.style.setProperty('--on', namedColors[color] ?? color);
-      if (icon) {
+      if (image) line.append(create('span', 'lua-item-image', image));
+      else if (icon) {
         const circle = create('span', 'lua-button-icon');
         circle.setAttribute('role', 'img');
         circle.setAttribute('aria-label', icon);

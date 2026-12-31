@@ -119,6 +119,8 @@ pub struct Button {
     pub id: String,
     pub label: String,
     pub icon: Option<String>,
+    /// An image that takes the place of everything else once it has loaded.
+    pub image: Option<String>,
     pub state: Option<ButtonState>,
     pub value: Option<String>,
     /// What "on" looks like, if not the usual amber.
@@ -572,7 +574,7 @@ impl Parser<'_> {
         connection::only(
             options,
             &[
-                "label", "icon", "state", "value", "color", "detail", "action", "id",
+                "label", "icon", "image", "state", "value", "color", "detail", "action", "id",
             ],
         )?;
         let text = |key: &str, limit| {
@@ -633,6 +635,7 @@ impl Parser<'_> {
             id,
             label: name,
             icon,
+            image: text("image", 32)?,
             state,
             value: text("value", 48)?,
             color,

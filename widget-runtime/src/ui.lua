@@ -17,6 +17,8 @@ local function column(rows, grid)
     return result
 end
 return {
+    -- What scripts for several versions of Luma can ask for before they use it.
+    supports = {button_image = true},
     -- A card inside a layout is a column, so both take the same options.
     card = column, row = row,
     column = function(rows)
