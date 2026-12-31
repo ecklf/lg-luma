@@ -4929,13 +4929,6 @@ fn widget_menu(out: &mut Scene, state: &State, assets: &Assets, cell: usize, cat
             panel.w - 32.,
             67.2,
         );
-        if gap > 0. {
-            out.shape(
-                Rect::new(rect.x + 8., rect.y - 15., rect.w - 16., 1.),
-                0.,
-                c(0xffffff, 0.18),
-            );
-        }
         let focused = state.focus == target;
         let destructive = matches!(target, Target::RemoveWidget(_));
         let color = if focused && !destructive {
