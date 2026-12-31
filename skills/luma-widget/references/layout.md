@@ -135,7 +135,7 @@ it in a wide one, and a single line in a low one. Size, font and corners are not
 With `image`, the picture is the button, whatever it shows: a scene, a camera, a room, an album
 or a poster. It is as large as its place allows, with a frame when it has the focus. Its state or
 `value` stands on the lower edge, unless the picture is less than 84 pixels high. Its label joins
-it with the focus if the picture is at least 150 pixels wide and high and the whole label fits, so
+it with the focus if the picture is at least 150 pixels wide and high, unless `caption = false`, so
 a small picture stays free of text. To keep the name in sight, give it as the `value` too. Until the image has loaded, Luma draws the usual button, so
 give it an icon as well. Luma 3.29 and earlier reject the option. A script for both can ask first:
 

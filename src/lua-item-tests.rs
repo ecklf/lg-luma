@@ -198,6 +198,7 @@ fn detail_paging_wraps_skips_plain_actions_and_preserves_pointer_positions() {
         label: "Note".into(),
         icon: None,
         image: None,
+        caption: true,
         state: None,
         value: None,
         color: None,
@@ -554,7 +555,7 @@ fn an_image_becomes_the_button_once_it_has_loaded() {
     assert!(pictures(&state)[0].w < film.rect.w);
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_some());
-    // A name that would be cut off, or would hide a small picture, stays away.
+    // Every large picture says its name, a small one never, so pictures of one size look alike.
     let long = "A film whose name is much longer than its poster is wide";
     let button = |label: &str| format!("ui.button {{label='{label}', image='poster'}}");
     let large = button("Film");
@@ -564,13 +565,23 @@ fn an_image_becomes_the_button_once_it_has_loaded() {
     );
     for (body, label, shown) in [
         (large, "Film", true),
-        (button(long), long, false),
+        (button(long), "A film", true),
+        (
+            "ui.button {label='Film', image='poster', caption=false}".into(),
+            "Film",
+            false,
+        ),
         (narrow, "Film", false),
     ] {
         show(&mut state, &body);
-        state.focus = row(&state, label).target;
+        let name = if label == "Film" { label } else { long };
+        state.focus = row(&state, name).target;
         assert_eq!(pictures(&state).len(), 1);
-        assert_eq!(says(&state, label), shown, "{body}");
+        let said = scene(&state)
+            .draw
+            .iter()
+            .any(|d| matches!(d, Draw::Text(words, ..) if words.starts_with(label)));
+        assert_eq!(said, shown, "{body}");
     }
     // A name that is always there, as the value, is not repeated with the focus.
     show(

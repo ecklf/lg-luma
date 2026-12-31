@@ -37,14 +37,14 @@ struct Look {
 }
 
 /// A button whose image is the button. It says its state, and its name while it has the focus and
-/// the picture is large enough to stay visible behind the whole name.
+/// the picture is large enough to stay visible behind it.
 fn cover(
     out: &mut Scene,
     assets: &Assets,
     rect: Rect,
     image: &Arc<Artwork>,
     look: Look,
-    label: &str,
+    label: Option<&str>,
     value: Option<&str>,
 ) {
     const FRAME: f32 = 4.;
@@ -65,12 +65,9 @@ fn cover(
     let size = (inner.h * 0.12).clamp(15., 20.);
     let pad = (inner.w * 0.07).clamp(7., 14.);
     // A script that keeps the name in sight has already put it in the value.
-    let named = look.focused
-        && value != Some(label)
-        && rect.w.min(rect.h) >= NAMED
-        && assets.width(label, text(size, 600, -0.01)) <= inner.w - 2. * pad;
+    let named = look.focused && value != label && rect.w.min(rect.h) >= NAMED;
     let lines: Vec<_> = [
-        named.then_some((label, 600, 1.)),
+        label.filter(|_| named).map(|v| (v, 600, 1.)),
         value.map(|v| (v, 550, 0.86)),
     ]
     .into_iter()
@@ -154,7 +151,8 @@ pub(super) fn paint(
             dim,
             edge: on.then(|| accent(1.)),
         };
-        cover(out, assets, rect, image, look, &button.label, value);
+        let label = button.caption.then_some(button.label.as_str());
+        cover(out, assets, rect, image, look, label, value);
         out.control(target, rect, true);
         return;
     }
