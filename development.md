@@ -1484,6 +1484,25 @@ fell from a 74 ms to a 46 ms frame and the first Background section from 184 ms 
 no first-use loading left in either. `LUMA_IDLE_PREPARE=0` turns this idle
 preparation off for comparisons.
 
+### Memory while another app covers Luma
+
+Three seconds after another full-screen app covered Luma, the renderer deletes its pictures, text
+runs, shadows, logo meshes and glass atlas, and freed heap pages go back to the system
+(`src/covered.rs`, `Renderer::release`). webOS reports a covering app as `Minimized`. Quick
+settings, the volume bar, the input list and the App Switcher only send `FocusLost` and release
+nothing. Pictures drawn while covered (the App Switcher over another app, a paired page's preview)
+are released again after three quiet seconds.
+
+Linked programs, fonts, glyph outlines and decoded installed icons stay: they are small or slow to
+make again. So does a glass atlas computed on the TV (4 MB), for wallpapers uploaded before atlases
+were stored beside them. The window's own buffers belong to SDL and the compositor.
+
+On the way back the first frame decodes its images on the preload workers, as at startup, and is
+presented once it is complete. Idle preparation of the other pages repeats a second later. The log
+shows `Luma covered: released …` and `Luma covered: first frame … ms after the return`. The script
+actions `cover`, `await-release` and `uncover` do the same in a desktop run, whose diagnostics then
+include `return_frame`.
+
 ## TV startup diagnostics
 
 SAM passes launch metadata as a JSON object in `argv[1]`. The CLI skips that object while leaving
