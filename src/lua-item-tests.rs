@@ -526,6 +526,10 @@ fn an_image_becomes_the_button_once_it_has_loaded() {
     };
     // Until then it is a button like any other, and so is one whose image never arrives.
     let (before, other) = (row(&state, "Film").rect, row(&state, "Other").rect);
+    let edge = before.x + 4.;
+    let (x, y) = before.center();
+    let hovered = state.hit_test(&controls(&state), edge, y);
+    assert_eq!(hovered, Some(row(&state, "Film").target));
     assert!(pictures(&state).is_empty() && says(&state, "Film"));
     let poster = std::sync::Arc::new(crate::app_artwork::Artwork {
         key: "poster".into(),
@@ -536,23 +540,23 @@ fn an_image_becomes_the_button_once_it_has_loaded() {
     card.images.insert("poster".into(), poster);
     let film = row(&state, "Film");
     assert_eq!(sides(row(&state, "Other").rect), sides(other));
-    // The whole picture can be pressed, and nothing beside it.
+    // The poster fits inside the button without shrinking the target under the pointer.
+    assert_eq!(sides(film.rect), sides(before));
     assert_eq!(pictures(&state).len(), 1);
-    assert_eq!(sides(pictures(&state)[0]), sides(film.rect));
-    assert!((film.rect.w * 1.5 - film.rect.h).abs() < 0.1);
-    assert!((film.rect.center().0 - before.center().0).abs() < 0.1);
+    let picture = pictures(&state)[0];
+    assert!((picture.w * 1.5 - picture.h).abs() < 0.1);
+    assert!((picture.center().0 - x).abs() < 0.1);
+    assert!(edge < picture.x);
     let all = controls(&state);
-    let (x, y) = film.rect.center();
     assert_eq!(state.hit_test(&all, x, y), Some(film.target.clone()));
-    let beside = state.hit_test(&all, before.x + 4., y);
-    assert!(before.x + 4. < film.rect.x && beside != Some(film.target.clone()));
+    assert_eq!(state.hit_test(&all, edge, y), hovered);
     // A poster already has the title on it, so the name only appears with the focus.
     assert!(says(&state, "Paused") && !says(&state, "Film"));
     state.focus = film.target.clone();
     assert!(says(&state, "Paused") && says(&state, "Film"));
     // The focus frames the picture without moving or enlarging the button.
     assert_eq!(sides(row(&state, "Film").rect), sides(film.rect));
-    assert!(pictures(&state)[0].w < film.rect.w);
+    assert!(pictures(&state)[0].w < picture.w);
     assert!(state.activate().is_empty());
     assert!(state.lua_cards[&0].request.is_some());
     // Every large picture says its name, a small one never, so pictures of one size look alike.

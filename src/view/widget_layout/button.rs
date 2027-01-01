@@ -144,7 +144,8 @@ pub(super) fn paint(
         }));
     // Until its image arrives, or without a connection, it is a button like any other.
     if let Some(image) = button.image.as_ref().and_then(|name| card.images.get(name)) {
-        let rect = fitted(rect, image);
+        // Fit only the artwork so loading it cannot shrink the target under the pointer.
+        let picture = fitted(rect, image);
         let look = Look {
             focused,
             down,
@@ -152,7 +153,7 @@ pub(super) fn paint(
             edge: on.then(|| accent(1.)),
         };
         let label = button.caption.then_some(button.label.as_str());
-        cover(out, assets, rect, image, look, label, value);
+        cover(out, assets, picture, image, look, label, value);
         out.control(target, rect, true);
         return;
     }
