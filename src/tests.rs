@@ -2457,10 +2457,10 @@ fn language_picker_round_trip_and_scroll_boundary_after_hungarian() {
     for _ in 0..7 {
         state.navigate(Direction::Down);
     }
-    assert_eq!(state.focus, Target::Choice(Language::Pt.index()));
+    assert_eq!(state.focus, Target::Choice(Language::Pl.index()));
     assert_eq!(state.scroll, 0.);
     state.navigate(Direction::Down);
-    assert_eq!(state.focus, Target::Choice(Language::Sv.index()));
+    assert_eq!(state.focus, Target::Choice(Language::Pt.index()));
     assert!(state.scroll > 0.);
     let selected = controls(&state)
         .into_iter()

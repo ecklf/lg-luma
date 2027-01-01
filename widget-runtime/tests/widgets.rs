@@ -44,6 +44,7 @@ fn weather_timeline_uses_local_weekdays_in_both_sizes() {
         ("tr", ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]),
         ("el", ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"]),
         ("ko", ["월", "화", "수", "목", "금", "토", "일"]),
+        ("hr", ["Pon", "Uto", "Sri", "Čet", "Pet", "Sub", "Ned"]),
     ] {
         let ctx = json!({"language": lang});
         for (width, count) in [(2, 3), (4, 6)] {
