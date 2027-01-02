@@ -1154,6 +1154,26 @@ Verify the QR code, phone drag/zoom, upload,
 TV selection/restart, normal/takeover access, cancellation and timeout on real hardware; desktop
 checks do not establish webOS jail networking permissions or TV/browser behavior.
 
+### Photo credits
+
+A wallpaper's `metadata.json` can hold an optional credit, which Home draws as one line of text
+above the dock:
+
+```json
+{
+  "id": "custom-00000000000000000000000000000001",
+  "credit": "Photo: Example Person · CC BY 4.0",
+  "credit_dark": true
+}
+```
+
+`credit_dark` selects near-black text for a picture that is bright in that corner; the default is
+white. The classic gradient darkens the corner, so the credit is always white while it is shown.
+The line crossfades with its picture, fades with the widgets as the app drawer opens, and cannot be
+selected. Whitespace is collapsed, control characters are removed, and the text is limited to 160
+characters and 900 pixels, with an ellipsis. Uploads never write these fields, so add them to the
+file by hand.
+
 ## Shortcut editing on a phone or computer
 
 **Edit on phone or computer** inside **Invoke Endpoint** opens the same QR modal as the wallpaper

@@ -347,6 +347,55 @@ try {
     }
     await fs.rm(directory, { recursive: true });
   }
+  // An optional photo credit is drawn as Home text, right-aligned above the dock.
+  for (const [index, name, colors, dark, credit] of [
+    [5, 'white', ['#35506b', '#10202f'], false, 'Photo: Example Person · CC BY 4.0'],
+    [6, 'dark', ['#f4ead8', '#c9d8e6'], true, 'Photo: Example Person · CC BY 4.0'],
+    [7, 'long', ['#35506b', '#10202f'], false, `Photo: ${'Example Person and others, '.repeat(5)}`],
+  ]) {
+    const id = `custom-${String(index).repeat(32)}`;
+    const directory = path.join(temporary, 'wallpapers', id);
+    await fs.mkdir(directory, { recursive: true });
+    const svg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#sky)"/></svg>`,
+    );
+    for (const file of ['wallpaper.jpg', 'original.jpg'])
+      await sharp(svg).jpeg().toFile(path.join(directory, file));
+    await sharp(svg).resize(480, 270).jpeg().toFile(path.join(directory, 'thumbnail.jpg'));
+    await fs.writeFile(
+      path.join(directory, 'metadata.json'),
+      JSON.stringify({ id, credit, credit_dark: dark }),
+    );
+    await fs.writeFile(
+      preferences,
+      JSON.stringify({
+        ...JSON.parse(originalPreferences),
+        background: id,
+        wallpaper_gradient: false,
+      }),
+    );
+    const credited = await scenario(`credit-${name}`, 'home');
+    const line = credited.ui_text.find((value) => value.startsWith('Photo: '));
+    if (name === 'long') assert.ok(line.endsWith('…') && credit.startsWith(line.slice(0, -1)));
+    else assert.equal(line, credit);
+    const strip = { left: 900, top: 786, width: 960, height: 24 };
+    const { data } = await sharp(path.join(out, `credit-${name}.png`))
+      .extract(strip)
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const inked = Array.from({ length: strip.width }, (_, x) => x).filter((x) =>
+      Array.from({ length: strip.height }, (_, y) => data[y * strip.width + x]).some((value) =>
+        dark ? value < 90 : value > 200,
+      ),
+    );
+    const [first, last] = [inked[0] + strip.left, inked.at(-1) + strip.left];
+    assert.ok(last >= 1828 && last <= 1836, `credit-${name}: right edge at ${last}`);
+    assert.ok(first >= 935, `credit-${name}: left edge at ${first}`);
+    const drawer = await scenario(`credit-${name}-drawer`, 'home,down');
+    assert.ok(!drawer.ui_text.some((value) => value.startsWith('Photo: ')));
+    await fs.rm(directory, { recursive: true });
+  }
   await fs.writeFile(preferences, originalPreferences);
   const homeBack = await scenario('home-back', 'home,back,back');
   assert.equal(homeBack.modal, false);
