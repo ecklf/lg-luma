@@ -1,5 +1,16 @@
 # lg-luma
 
+## 3.30.0
+
+### Minor Changes
+
+- 5875b1a: Let Lua widgets use an image as a button. `ui.button {label = "Movie night", image = "scene"}` shows the picture itself, framed when it has the focus, and keeps the actions, details and states of other buttons. `ui.supports.button_image` tells scripts whether they can use it.
+
+### Patch Changes
+
+- 99ccee1: Add Croatian (`hr`) UI translation, locale date/clock formatting, and Weather Forecast weekday labels.
+- 0f024e5: Keep Luma running when a saved Lua widget uses fields this version cannot read. Preserve the skipped widget across settings changes so a compatible build can load it again.
+
 ## 3.29.0
 
 ### Minor Changes
