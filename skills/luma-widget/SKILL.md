@@ -43,7 +43,8 @@ below; resolve links relative to this file.
    follow a WebSocket or MQTT topics with [`live`](references/api.md#live-connections) and
    start from [home-assistant-lights.lua](examples/home-assistant-lights.lua),
    [home-assistant-plan.lua](examples/home-assistant-plan.lua) for pictures that follow a
-   state, or [zigbee2mqtt-lights.lua](examples/zigbee2mqtt-lights.lua).
+   state, or [zigbee2mqtt-lights.lua](examples/zigbee2mqtt-lights.lua). For pictures that are
+   buttons, start from [home-assistant-scenes.lua](examples/home-assistant-scenes.lua).
    The owner enters the token or details under **Configure → Connection**. Never ask for them.
 4. Write the file. Guard optional fields, empty arrays and division by zero.
    For unusable feed data, fail with `assert` so Luma can keep the last good

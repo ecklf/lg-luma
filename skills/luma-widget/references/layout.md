@@ -121,6 +121,7 @@ ui.button {
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `label`  | Required, 1–96 characters. Keep the state out of it.                                                                                           |
 | `icon`   | Any [UI icon](#native-card-layout), such as `lightbulb`, `lock`, `plug`, `fan`, `blinds`, `play` or `house`                                    |
+| `image`  | The name of a [configured image](networking.md) that becomes the button. See below.                                                            |
 | `state`  | `"on"`, `"off"` or `"unknown"`. Luma tints an "on" button. It ignores the action of an unknown one.                                            |
 | `value`  | Up to 48 characters shown instead of the state, which otherwise appears as On, Off or Unavailable in the TV's language                         |
 | `color`  | What "on" looks like instead of amber, for example `"success"` for a locked door                                                               |
@@ -130,6 +131,21 @@ ui.button {
 
 The shape follows the room: icon above the text in a place about as wide as it is high, beside
 it in a wide one, and a single line in a low one. Size, font and corners are not adjustable.
+
+With `image`, the picture is the button, whatever it shows: a scene, a camera, a room, an album
+or a poster. It is as large as its place allows, with a frame when it has the focus. The whole
+button stays clickable, including any space around the fitted picture. Its state or
+`value` stands on the lower edge, unless the picture is less than 84 pixels high. Its label joins
+it with the focus if the picture is at least 150 pixels wide and high, unless `caption = false`, so
+a small picture stays free of text. To keep the name in sight, give it as the `value` too. Until the image has loaded, Luma draws the usual button, so
+give it an icon as well. Luma 3.29 and earlier reject the option. A script for both can ask first:
+
+```lua
+ui.button {label = "Movie night", icon = "lightbulb", action = "movie_night",
+    image = ui.supports and ui.supports.button_image and "scene" or nil}
+```
+
+See [home-assistant-scenes.lua](../examples/home-assistant-scenes.lua).
 
 Put up to 12 buttons in a card, a `ui.grid` or a `ui.column`, but not in a `ui.stack`. Do not
 use `top` or `center` on rows of the same card. Without an action or detail, a button only shows

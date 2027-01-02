@@ -508,6 +508,8 @@ fn buttons_can_stand_anywhere_except_on_top_of_each_other() {
         "ui.button{label=''}",
         "ui.button{label='a\\nb'}",
         "ui.button{label='A',icon='missing'}",
+        "ui.button{label='A',image=''}",
+        "ui.button{label='A',image='a\\nb'}",
         "ui.button{label='A',state='dim'}",
         "ui.button{label='A',color='amber'}",
         "ui.button{label='A',size=20}",
@@ -536,6 +538,20 @@ fn buttons_can_stand_anywhere_except_on_top_of_each_other() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn a_button_can_name_its_image_and_scripts_can_ask_whether_it_may() {
+    let rows = card(
+        "{1,1}",
+        "",
+        "ui.button{label='Film',image=ui.supports.button_image and 'poster',action='open'}",
+    )
+    .unwrap()
+    .rows;
+    let button = buttons(&rows)[0];
+    assert_eq!(button.image.as_deref(), Some("poster"));
+    assert_eq!(button.action.as_deref(), Some("open"));
 }
 
 #[test]

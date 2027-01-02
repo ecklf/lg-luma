@@ -1,7 +1,9 @@
 //! Buttons of widget cards. A script says what a button is: its name, icon and state. The
 //! shape follows the room it gets, and focus looks the same as everywhere else in Luma.
 use super::*;
+use crate::app_artwork::Artwork;
 use luma_widget_runtime::{Button, ButtonState};
+use std::sync::Arc;
 
 const AMBER: u32 = 0xffbd49;
 
@@ -17,6 +19,84 @@ enum Shape {
 /// The diameter nearest to `room` whose half and quarter are whole pixels.
 fn circle(room: f32) -> f32 {
     (room / 4.).round().clamp(5., 12.) * 4.
+}
+
+fn line(out: &mut Scene, assets: &Assets, value: &str, rect: Rect, style: TextStyle, ink: Color) {
+    let (value, style) = assets.fit_line(value, style, rect.w, 13.);
+    let height = style.size * style.line_height;
+    let rect = Rect::new(rect.x, rect.y + (rect.h - height) / 2., rect.w, height);
+    out.text(value, rect, style, ink, false);
+}
+
+struct Look {
+    focused: bool,
+    down: bool,
+    dim: bool,
+    /// The color of an "on" button.
+    edge: Option<Color>,
+}
+
+/// A button whose image is the button. It says its state, and its name while it has the focus and
+/// the picture is large enough to stay visible behind it.
+fn cover(
+    out: &mut Scene,
+    assets: &Assets,
+    rect: Rect,
+    image: &Arc<Artwork>,
+    look: Look,
+    label: Option<&str>,
+    value: Option<&str>,
+) {
+    const FRAME: f32 = 4.;
+    const NAMED: f32 = 150.;
+    let radius = 18_f32.min(rect.w.min(rect.h) * 0.12);
+    // The frame lies inside the button, where no neighbor or clip can cut it off.
+    let (inner, corner) = if look.focused {
+        let opacity = if look.down { 0.74 } else { 0.99 };
+        out.shape(rect, radius, c(0xf5f7fa, opacity));
+        (rect.inset(FRAME), (radius - FRAME).max(0.))
+    } else {
+        (rect, radius)
+    };
+    let mut tint = WHITE;
+    tint[3] = if look.dim { 0.45 } else { 1. };
+    out.draw
+        .push(Draw::AppImage(image.clone(), inner, corner, tint));
+    let size = (inner.h * 0.12).clamp(15., 20.);
+    let pad = (inner.w * 0.07).clamp(7., 14.);
+    // A script that keeps the name in sight has already put it in the value.
+    let named = look.focused && value != label && rect.w.min(rect.h) >= NAMED;
+    let lines: Vec<_> = [
+        label.filter(|_| named).map(|v| (v, 600, 1.)),
+        value.map(|v| (v, 550, 0.86)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if inner.h >= 84. && !lines.is_empty() {
+        let height = size * 1.25;
+        let mut y = inner.y + inner.h - pad - height * lines.len() as f32;
+        // Only behind the words. The band is transparent where its upper corners are round.
+        let top = (y - 2. * height).max(inner.y);
+        let band = Rect::new(inner.x, top, inner.w, inner.y + inner.h - top);
+        let (clear, dark) = (c(0x000000, 0.), c(0x000000, 0.9));
+        out.draw
+            .push(Draw::RoundedGradient(band, corner, clear, dark));
+        for (words, weight, opacity) in lines {
+            let place = Rect::new(inner.x + pad, y, inner.w - 2. * pad, height);
+            let style = text(size, weight, -0.01);
+            line(out, assets, words, place, style, c(0xffffff, opacity));
+            y += height;
+        }
+    }
+    if look.down && !look.focused {
+        out.shape(inner, corner, c(0xffffff, 0.18));
+    }
+    match look.edge {
+        Some(color) => out.border(inner, corner, 3., color),
+        None if !look.focused => out.border(inner, corner, 1., c(0xffffff, 0.16)),
+        None => {}
+    }
 }
 
 pub(super) fn paint(
@@ -53,6 +133,30 @@ pub(super) fn paint(
             opacity * if dim { 0.45 } else { 1. },
         )
     };
+    let language = state.preferences.language;
+    let value = button
+        .value
+        .as_deref()
+        .or(button.state.map(|state| match state {
+            ButtonState::On => language.t("stateOn"),
+            ButtonState::Off => language.t("stateOff"),
+            ButtonState::Unknown => language.t("advUnavailable"),
+        }));
+    // Until its image arrives, or without a connection, it is a button like any other.
+    if let Some(image) = button.image.as_ref().and_then(|name| card.images.get(name)) {
+        // Fit only the artwork so loading it cannot shrink the target under the pointer.
+        let picture = fitted(rect, image);
+        let look = Look {
+            focused,
+            down,
+            dim,
+            edge: on.then(|| accent(1.)),
+        };
+        let label = button.caption.then_some(button.label.as_str());
+        cover(out, assets, picture, image, look, label, value);
+        out.control(target, rect, true);
+        return;
+    }
     let shape = if rect.h >= 84. && rect.w < rect.h * 1.9 {
         Shape::Tile
     } else if rect.h >= 64. {
@@ -85,15 +189,6 @@ pub(super) fn paint(
         out.border(rect, radius, 1., edge);
     }
 
-    let language = state.preferences.language;
-    let value = button
-        .value
-        .as_deref()
-        .or(button.state.map(|state| match state {
-            ButtonState::On => language.t("stateOn"),
-            ButtonState::Off => language.t("stateOff"),
-            ButtonState::Unknown => language.t("advUnavailable"),
-        }));
     // The icon's circle keeps showing the state while the focus covers the rest.
     let icon = |out: &mut Scene, name: &str, x: f32, y: f32, size: f32| {
         // The renderer moves both onto whole pixels. Only a distance in whole pixels keeps the
@@ -108,10 +203,7 @@ pub(super) fn paint(
         out.icon(assets, name, circle.inset(size / 4.), glyph);
     };
     let line = |out: &mut Scene, value: &str, rect: Rect, style: TextStyle, ink: Color| {
-        let (value, style) = assets.fit_line(value, style, rect.w, 13.);
-        let height = style.size * style.line_height;
-        let rect = Rect::new(rect.x, rect.y + (rect.h - height) / 2., rect.w, height);
-        out.text(value, rect, style, ink, false);
+        line(out, assets, value, rect, style, ink);
     };
     let chevron = button.detail.is_some();
     match shape {

@@ -322,17 +322,23 @@ fn picture(
         out.icon(assets, "picture", icon, c(0xffffff, 0.35));
         return;
     };
+    let rect = fitted(slot, image);
+    out.draw.push(Draw::AppImage(
+        image.clone(),
+        rect,
+        18_f32.min(rect.w * 0.12).min(rect.h * 0.12),
+        WHITE,
+    ));
+}
+
+/// The largest place in the middle of `slot` with the shape of `image`.
+fn fitted(slot: Rect, image: &crate::app_artwork::Artwork) -> Rect {
     let (w, h) = image.pixels.dimensions();
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
     let scale = (slot.w / w).min(slot.h / h);
     let (w, h) = (w * scale, h * scale);
     let (x, y) = slot.center();
-    out.draw.push(Draw::AppImage(
-        image.clone(),
-        Rect::new(x - w / 2., y - h / 2., w, h),
-        18_f32.min(w * 0.12).min(h * 0.12),
-        WHITE,
-    ));
+    Rect::new(x - w / 2., y - h / 2., w, h)
 }
 
 /// Rows share the height equally. On glass, text takes only what it needs and leaves the rest
