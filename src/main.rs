@@ -10,6 +10,7 @@ mod branding;
 mod bundle;
 mod companion;
 mod connections;
+mod covered;
 mod damage;
 mod diagnostics;
 mod egl_damage;
@@ -537,6 +538,7 @@ fn script(
             vec![]
         }
         "await-search" | "await-stocks" => vec![],
+        "await-release" => vec![],
         "await-weather" => vec![],
         "await-upload" => vec![],
         "await-tile-editor" => vec![],
@@ -661,6 +663,34 @@ fn app_sheet(
         on_screen: true,
         image: Some(image),
     })
+}
+
+/// The image files a scene shows, with its wallpaper's glass atlas.
+fn scene_images(draws: &[renderer::Draw]) -> Vec<(String, preload::Kind)> {
+    let has_glass = draws
+        .iter()
+        .any(|draw| matches!(draw, renderer::Draw::Glass(..)));
+    let mut paths = Vec::new();
+    for draw in draws {
+        if let renderer::Draw::Image(path, rect, ..) | renderer::Draw::TintedImage(path, rect, ..) =
+            draw
+            && !path.ends_with(".lvec")
+        {
+            paths.push((path.clone(), preload::Kind::Image));
+            let full_screen = rect.x <= 0.
+                && rect.y <= 0.
+                && rect.x + rect.w >= 1920.
+                && rect.y + rect.h >= 1080.;
+            if has_glass && full_screen {
+                let sidecar = glass_backdrop::sidecar_path(std::path::Path::new(path));
+                paths.push((
+                    sidecar.to_string_lossy().into_owned(),
+                    preload::Kind::GlassAtlas,
+                ));
+            }
+        }
+    }
+    paths
 }
 
 /// What Luma shows right now, as the companion page's live picture. While another app is in
@@ -1346,31 +1376,7 @@ fn run() -> Result<(), String> {
             .unwrap_or_else(|| OffsetDateTime::now_utc().to_offset(local_offset));
         state.builtin_cards.poll();
         let scene = view::scene(&state, &assets, now);
-        let has_glass = scene
-            .draw
-            .iter()
-            .any(|draw| matches!(draw, renderer::Draw::Glass(..)));
-        let mut paths = Vec::new();
-        for draw in &scene.draw {
-            if let renderer::Draw::Image(path, rect, ..)
-            | renderer::Draw::TintedImage(path, rect, ..) = draw
-                && !path.ends_with(".lvec")
-            {
-                paths.push((path.clone(), preload::Kind::Image));
-                let full_screen = rect.x <= 0.
-                    && rect.y <= 0.
-                    && rect.x + rect.w >= 1920.
-                    && rect.y + rect.h >= 1080.;
-                if has_glass && full_screen {
-                    let sidecar = glass_backdrop::sidecar_path(std::path::Path::new(path));
-                    paths.push((
-                        sidecar.to_string_lossy().into_owned(),
-                        preload::Kind::GlassAtlas,
-                    ));
-                }
-            }
-        }
-        preload::start(paths, 3);
+        preload::start(scene_images(&scene.draw), 3);
     }
     // Controller initialization must not prevent remote-only use on older TVs.
     let mut gamepads = gamepad::Gamepads::new(&sdl)
@@ -1477,7 +1483,9 @@ fn run() -> Result<(), String> {
     // What the Apps page and the Settings sections first draw: images decoded in the
     // background once Home is ready, then images, logos and text prepared one small piece
     // per idle pass while nothing animates, so their first opening is smooth.
-    let mut drawer_artwork_due = false;
+    // LUMA_IDLE_PREPARE=0 turns this off, for comparisons.
+    let idle_preparation = webos && std::env::var("LUMA_IDLE_PREPARE").as_deref() != Ok("0");
+    let mut drawer_artwork_due: Option<Instant> = None;
     let mut drawer_artwork: Option<std::sync::mpsc::Receiver<(String, Option<image::RgbaImage>)>> =
         None;
     let mut drawer_vectors: Vec<String> = Vec::new();
@@ -1488,6 +1496,9 @@ fn run() -> Result<(), String> {
     let mut inventory_at: Option<Instant> = None;
     let mut first_frame_stats = None;
     let mut first_ready_frame_stats = None;
+    let mut covered = covered::Covered::default();
+    let mut returning: Option<Instant> = None;
+    let mut return_frame_stats = None;
     let mut startup_inventory_reported = false;
     let mut startup_inputs_reported = false;
     let mut inputs_applied = false;
@@ -2884,6 +2895,7 @@ fn run() -> Result<(), String> {
                     || (action == "await-web-pairing"
                         && matches!(state.overlay, Some(Overlay::WebAccessPair))
                         && state.web_access_pairing.is_none())
+                    || (action == "await-release" && !covered.released())
             })
             && let Some(action) = options.script.pop_front()
         {
@@ -2893,6 +2905,16 @@ fn run() -> Result<(), String> {
                 if !preview_button(&mut state, &platform, button) {
                     return Err(format!("No pending desktop discovery for {button}"));
                 }
+            } else if action == "cover" || action == "uncover" {
+                sdl.event()?.push_event(Event::Window {
+                    timestamp: 0,
+                    window_id: window.id(),
+                    win_event: if action == "cover" {
+                        WindowEvent::Minimized
+                    } else {
+                        WindowEvent::Restored
+                    },
+                })?;
             } else if action == "prewarm" {
                 prewarm = vec![state::Page::Settings, state::Page::Apps];
             } else {
@@ -2964,6 +2986,22 @@ fn run() -> Result<(), String> {
             text_input::Mode::for_state(&state, focused, visible),
             webos,
         );
+        match covered.step(visible, renderer.drawn(), Instant::now()) {
+            Some(covered::Step::Release) => {
+                // Pictures decoded for the renderer go too.
+                preload::finish();
+                drawer_artwork = None;
+                renderer.release();
+                damage_tracker.reset();
+                covered::trim_heap();
+                eprintln!("Luma covered: released pictures and text");
+            }
+            Some(covered::Step::Return) => {
+                returning = Some(Instant::now());
+                state.dirty = true;
+            }
+            None => {}
+        }
         let final_frame = options.frames.is_some_and(|limit| frame + 1 >= limit)
             || (visible
                 && options
@@ -2973,6 +3011,12 @@ fn run() -> Result<(), String> {
             let compose_started = Instant::now();
             scene = compose(&mut state, &assets, now);
             let compose_ms = compose_started.elapsed().as_secs_f64() * 1000.;
+            if returning.is_some() {
+                // As at startup: other cores decode, and the renderer waits for each image.
+                let mut images = scene_images(&scene.draw);
+                images.retain(|(path, _)| !renderer.has_image(path));
+                preload::restart(images, 3);
+            }
             let (width, height) = window.drawable_size();
             if width > 0 && height > 0 {
                 // Load EGL only on the SDL thread. The empty tracker forces a full
@@ -3067,15 +3111,26 @@ fn run() -> Result<(), String> {
                     }
                 }
                 presented += 1;
+                if let Some(started) = returning.take() {
+                    eprintln!(
+                        "Luma covered: first frame {} ms after the return",
+                        started.elapsed().as_millis()
+                    );
+                    return_frame_stats = Some(renderer.stats().clone());
+                    if first_ready_frame_stats.is_some() {
+                        preload::finish();
+                        // Prepare the other pages again once Home has been back for a moment.
+                        drawer_artwork_due =
+                            idle_preparation.then(|| Instant::now() + Duration::from_secs(1));
+                    }
+                }
                 if startup_inventory_reported
                     && state.error.is_none()
                     && first_ready_frame_stats.is_none()
                 {
                     startup_stage("apps ready frame");
                     preload::finish();
-                    // LUMA_IDLE_PREPARE=0 turns idle preparation off, for comparisons.
-                    drawer_artwork_due =
-                        webos && std::env::var("LUMA_IDLE_PREPARE").as_deref() != Ok("0");
+                    drawer_artwork_due = idle_preparation.then(Instant::now);
                     first_ready_frame_stats = Some(renderer.stats().clone());
                 }
                 if options.profile_frames.is_some() {
@@ -3143,7 +3198,14 @@ fn run() -> Result<(), String> {
                 damage::bounds,
             );
         }
-        if !state.showing_whats_new() && std::mem::take(&mut drawer_artwork_due) {
+        if idle
+            && !state.showing_whats_new()
+            && drawer_artwork_due
+                .take_if(|due| Instant::now() >= *due)
+                .is_some()
+        {
+            let icons = assets.artwork.decoded();
+            decoded_icons.extend(icons.iter().map(std::sync::Arc::downgrade));
             let page = std::mem::replace(&mut state.page, state::Page::Apps);
             let visibility = std::mem::replace(&mut state.drawer_visibility, 1.);
             let section = state.section;
@@ -3334,6 +3396,7 @@ fn run() -> Result<(), String> {
             "text_rendering": text_config,
             "startup": { "stages_ms": startup_stages, "first_frame": first_frame_stats,
                 "first_ready_frame": first_ready_frame_stats },
+            "return_frame": return_frame_stats,
             "profile": options.profile_frames.map(|_| profile.summary()),
             "partial_redraw": partial.as_ref().map(egl_damage::PartialUpdate::describe),
             "redrawn_fraction_mean": redrawn_total / presented.max(1) as f64,

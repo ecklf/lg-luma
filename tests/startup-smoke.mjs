@@ -88,6 +88,44 @@ try {
         assert.deepEqual(pixels, reference, `${name} must preserve every framebuffer pixel`);
       else reference = pixels;
     }
+    // Covered by another app, Luma gives its pictures back. It returns with the same picture,
+    // and a glass atlas without a stored file is not computed a second time.
+    for (const stored of [true, false]) {
+      if (stored) await fs.writeFile(atlas, prepared);
+      else await fs.rm(atlas);
+      const name = `covered-${gles ? 'gles' : 'desktop'}-${stored ? 'stored' : 'computed'}`;
+      const report = path.join(scratch, `${name}.json`);
+      const screenshot = path.join(out, `${name}.png`);
+      run(
+        binary,
+        [
+          '--assets',
+          assets,
+          '--preferences',
+          preferences,
+          '--script',
+          'home,cover,await-release,uncover',
+          '--frames',
+          '60',
+          '--time',
+          '2026-10-22T20:41:00+02:00',
+          '--weather-test-server',
+          'http://127.0.0.1:1',
+          '--diagnostics',
+          report,
+          '--screenshot',
+          screenshot,
+        ],
+        { LUMA_GLES: gles ? '1' : '0' },
+      );
+      const returned = JSON.parse(await fs.readFile(report, 'utf8')).return_frame;
+      assert.ok(returned.image_load_ms > 0, `${name} must load its pictures again`);
+      assert.equal(returned.missing_images, 0);
+      assert.equal(returned.glass_precomputed_loads, stored ? 1 : 0);
+      assert.equal(returned.glass_runtime_prepares, 0);
+      const pixels = await sharp(screenshot).raw().toBuffer();
+      assert.deepEqual(pixels, reference, `${name} must return with the same picture`);
+    }
     await fs.writeFile(atlas, prepared);
     const homeCache = async (name, script, frames) => {
       const report = path.join(scratch, `home-${gles ? 'gles' : 'desktop'}-${name}.json`);
@@ -142,7 +180,7 @@ try {
     }
   }
   console.log(
-    `Startup smoke checks passed (${profiles.length === 2 ? 'desktop GL and GLES' : 'desktop GL only'}): identical glass pixels, safe atlas fallback, and demand-driven hidden pages without idle Home cache growth.`,
+    `Startup smoke checks passed (${profiles.length === 2 ? 'desktop GL and GLES' : 'desktop GL only'}): identical glass pixels, safe atlas fallback, the same picture after another app covered Luma, and demand-driven hidden pages without idle Home cache growth.`,
   );
 } finally {
   await fs.rm(scratch, { recursive: true, force: true });

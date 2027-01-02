@@ -2,7 +2,8 @@
 //! atlas, surfaces) need no GL context, so they decode on other cores while SDL, the window
 //! and the shaders start. The renderer takes a decoded image instead of decoding it, and
 //! waits only for an image that is still being decoded. After startup, `finish` drops what
-//! was not used, and workers still decoding discard their results.
+//! was not used, and workers still decoding discard their results. `restart` decodes again for
+//! the first frame after Luma released its pictures.
 use image::RgbaImage;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -283,23 +284,32 @@ fn background_decode(
     receiver
 }
 
-static PRELOAD: OnceLock<Preloader> = OnceLock::new();
+static PRELOAD: Mutex<Option<Preloader>> = Mutex::new(None);
 
-/// Starts decoding `paths` on up to `threads` workers. Call once, before the renderer exists.
+/// Starts decoding `paths` on up to `threads` workers, unless startup is over.
 pub fn start(paths: Vec<(String, Kind)>, threads: usize) {
-    PRELOAD.get_or_init(Default::default).start(paths, threads);
+    let mut preload = PRELOAD.lock().unwrap();
+    preload.get_or_insert_default().start(paths, threads);
+}
+
+/// Decodes `paths` after `finish`, until the next `finish`. A worker still busy from before
+/// keeps the earlier preloader, so its result never arrives here.
+pub fn restart(paths: Vec<(String, Kind)>, threads: usize) {
+    finish();
+    *PRELOAD.lock().unwrap() = None;
+    start(paths, threads);
 }
 
 /// The preloaded image for `path`, waiting if it is still decoding. None when it was never
 /// requested or startup is over (the caller decodes it itself); Some(None) when decoding
 /// failed.
 pub fn take(path: &str) -> Option<Option<RgbaImage>> {
-    PRELOAD.get()?.take(path)
+    PRELOAD.lock().unwrap().as_ref()?.take(path)
 }
 
-/// Ends startup preloading: drops unused images and discards results still being decoded.
+/// Ends preloading: drops unused images and discards results still being decoded.
 pub fn finish() {
-    if let Some(preload) = PRELOAD.get() {
+    if let Some(preload) = PRELOAD.lock().unwrap().as_ref() {
         preload.finish();
     }
 }
@@ -523,6 +533,25 @@ mod tests {
         assert!(state.slots.is_empty(), "a late result must not be kept");
         drop(state);
         assert!(preload.take(&path).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_restart_decodes_again_after_startup() {
+        let dir = temp_dir("restart");
+        let path = dir.join("a.png");
+        std::fs::write(&path, png_bytes()).unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let images = || vec![(path.clone(), Kind::Image)];
+        start(images(), 1);
+        assert!(take(&path).unwrap().is_some());
+        finish();
+        start(images(), 1);
+        assert!(take(&path).is_none());
+        restart(images(), 1);
+        assert!(take(&path).unwrap().is_some());
+        finish();
+        assert!(take(&path).is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

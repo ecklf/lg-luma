@@ -495,6 +495,14 @@ struct GlassInterior {
     texture: GLuint,
     framebuffer: GLuint,
 }
+impl Drop for GlassInterior {
+    fn drop(&mut self) {
+        unsafe {
+            gl::DeleteFramebuffers(1, &self.framebuffer);
+            gl::DeleteTextures(1, &self.texture);
+        }
+    }
+}
 
 struct PaintPrograms {
     flat: GLuint,
@@ -572,6 +580,8 @@ pub struct Renderer {
     glass_bake_program: GLuint,
     /// The baked interior and the (backdrop texture, drawable size, viewport) it was made for.
     glass_interior: Option<GlassInterior>,
+    /// The last glass atlas computed here, for a wallpaper without a stored one.
+    computed_glass: Option<String>,
     /// This frame's baked interior texture, when glass may be split (set before build).
     glass_split: Option<GLuint>,
     applied_fade: Option<[f32; 4]>,
@@ -784,6 +794,7 @@ impl Renderer {
             program,
             glass_bake_program,
             glass_interior: None,
+            computed_glass: None,
             glass_split: None,
             applied_fade: None,
             paint_size: None,
@@ -1186,12 +1197,7 @@ impl Renderer {
         {
             return Some(baked.texture);
         }
-        if let Some(old) = self.glass_interior.take() {
-            unsafe {
-                gl::DeleteFramebuffers(1, &old.framebuffer);
-                gl::DeleteTextures(1, &old.texture);
-            }
-        }
+        self.glass_interior = None;
         let started = Instant::now();
         let (mut texture, mut framebuffer, mut buffer, mut previous) = (0, 0, 0, 0);
         let mut quad: Vec<f32> = Vec::with_capacity(6 * 14);
@@ -1425,6 +1431,27 @@ impl Renderer {
     /// Whether an image path already has a texture (or a cached failure).
     pub fn has_image(&self, path: &str) -> bool {
         self.textures.contains_key(path)
+    }
+
+    /// Counts the scenes laid out so far.
+    pub fn drawn(&self) -> u64 {
+        self.frame
+    }
+
+    /// Frees pictures, text, shadows and logo meshes while nobody sees the window. The next
+    /// draw loads what it shows again. Programs, fonts and glyph outlines stay, and so does a
+    /// glass atlas without a stored file: computing it again takes about a second on a TV.
+    pub fn release(&mut self) {
+        // Files that could not be read stay known as missing.
+        self.textures
+            .retain(|key, texture| texture.is_none() || self.computed_glass.as_ref() == Some(key));
+        self.vectors.retain(|_, mesh| mesh.is_none());
+        self.text_runs.clear();
+        self.shadows.clear();
+        self.glass_interior = None;
+        // Drivers free deleted objects once submitted work is done with them, and nothing
+        // else is submitted while another app is in front.
+        unsafe { gl::Finish() };
     }
 
     /// Loads a vector logo's mesh ahead of its first draw. True when it was not loaded yet.
@@ -2149,6 +2176,9 @@ impl Renderer {
             self.stats.glass_prepare_ms += started.elapsed().as_secs_f64() * 1000.;
             self.stats.glass_precomputed_loads += usize::from(precomputed);
             self.stats.glass_runtime_prepares += usize::from(generated);
+            if generated {
+                self.computed_glass = Some(format!("glass:{path}"));
+            }
         }
         if let Some(texture) = entry {
             texture.frame = self.frame;
@@ -3041,10 +3071,6 @@ fn load_font(directory: &Path, id: u16) -> Result<Font, String> {
 impl Drop for Renderer {
     fn drop(&mut self) {
         unsafe {
-            if let Some(baked) = self.glass_interior.take() {
-                gl::DeleteFramebuffers(1, &baked.framebuffer);
-                gl::DeleteTextures(1, &baked.texture);
-            }
             if self.glass_bake_program != 0 {
                 gl::DeleteProgram(self.glass_bake_program);
             }

@@ -724,6 +724,16 @@ impl Service {
         }
     }
 
+    /// Every decoded icon still cached.
+    pub fn decoded(&self) -> Vec<Arc<Artwork>> {
+        let cache = self.cache.borrow();
+        let images = cache
+            .entries
+            .values()
+            .filter_map(|entry| entry.image.clone());
+        images.flatten().collect()
+    }
+
     fn in_flight(&self) -> usize {
         self.cache
             .borrow()
