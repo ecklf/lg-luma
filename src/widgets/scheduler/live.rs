@@ -1,5 +1,5 @@
 //! The open connection of one card and what its messages add up to. It is open only while
-//! the card is on screen, and the last state stays there until it is back.
+//! the card is on screen. By default the last state stays there until it is back.
 use super::Reading;
 use luma_widget_runtime::{Access, Failure, Link, Live, Plan, Sender};
 use serde_json::Value;
@@ -25,6 +25,7 @@ pub(super) struct Stream {
     quiet: Option<Instant>,
     // Closed with the page, and opened again with it.
     paused: bool,
+    pub(super) reset: bool,
 }
 
 impl Stream {
@@ -47,6 +48,12 @@ impl Stream {
         self.paused = false;
         self.quiet = Some(at + PAUSE);
         let Some(link) = &self.link else {
+            // A snapshot belongs to one session. Clear it before Lua chooses any
+            // requests, even if the first reply on the new socket takes a while.
+            if self.reset {
+                self.state = Value::Null;
+                self.updated = None;
+            }
             return vec![];
         };
         let ready = link.ready();
@@ -85,6 +92,7 @@ impl Stream {
             self.fail(Failure::Failed(reason), at);
             return;
         }
+        self.reset = plan.live.as_ref().is_some_and(|live| live.reset);
         self.state = std::mem::take(&mut plan.state);
         if received {
             self.updated = Some(now);
@@ -111,6 +119,7 @@ impl Stream {
             }
             // What came from somewhere else says nothing about the new source.
             *self = Self {
+                reset: live.reset,
                 quiet: self.quiet,
                 ..Self::default()
             };
@@ -186,6 +195,43 @@ mod tests {
         assert!(!stream.due(start));
         // The last state stays on screen meanwhile.
         assert_eq!(stream.state["lamp"], "on");
+    }
+
+    #[test]
+    fn a_new_snapshot_cannot_use_the_previous_sessions_lights() {
+        let widget = luma_widget_runtime::Source {
+            code: include_str!("../../../skills/luma-widget/examples/home-assistant-plan.lua")
+                .into(),
+            ..Default::default()
+        };
+        let sample = serde_json::from_str(include_str!(
+            "../../../skills/luma-widget/examples/home-assistant-plan.json"
+        ))
+        .unwrap();
+        let mut plan = widget.plan(&Value::Null, &sample).unwrap();
+        assert!(plan.requests["plan"].identity().contains("plan-10.png"));
+        let at = Instant::now();
+        let mut stream = Stream::default();
+        stream.apply(&mut plan, true, at, 10);
+        stream.fail(Failure::Offline, at);
+        stream.pause();
+        assert!(stream.take(at).is_empty());
+        assert!(!stream.received());
+        // No reply yet, then an acknowledgement and just one of the two lights.
+        for messages in [
+            serde_json::json!([]),
+            serde_json::json!([{"type":"result","id":1,"success":true}]),
+            serde_json::json!([{"type":"event","id":1,"event":{"a":{
+                "light.kitchen":{"s":"on","a":{}}
+            }}}]),
+        ] {
+            let ctx = serde_json::json!({"live":stream.state,"messages":messages});
+            let mut plan = widget.plan(&Value::Null, &ctx).unwrap();
+            assert!(plan.requests.is_empty());
+            stream.apply(&mut plan, !messages.as_array().unwrap().is_empty(), at, 20);
+        }
+        assert_eq!(stream.state["light.kitchen"]["state"], "on");
+        assert!(stream.state["light.living_room"].is_null());
     }
 
     #[test]

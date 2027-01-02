@@ -16,7 +16,7 @@ return {
             if ctx.settings[key] ~= "" then table.insert(entities, ctx.settings[key]) end
         end
         if #entities == 0 then return nil end
-        return {path = "/api/websocket", send = {
+        return {path = "/api/websocket", reset = true, send = {
             {after = {type = "auth_required"}, message = {type = "auth", access_token = "{token}"}},
             {after = {type = "auth_ok"},
                 message = {id = 1, type = "subscribe_entities", entity_ids = entities}}

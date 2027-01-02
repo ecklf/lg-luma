@@ -391,3 +391,35 @@ fn a_live_failure_explains_an_empty_card_but_not_one_with_readings() {
     cache.refresh_connected(&requests, 300, start, 10, |_| reply(1));
     assert!(!cache.denied && cache.failure.is_none() && cache.stale());
 }
+
+#[test]
+fn a_render_started_before_leaving_home_cannot_restore_a_snapshot() {
+    let path = std::env::temp_dir().join(format!("luma-snapshot-{}.json", std::process::id()));
+    let mut state = State::new(Preferences::default());
+    let widget = script(include_str!(
+        "../../../skills/luma-widget/examples/home-assistant-plan.lua"
+    ));
+    state.preferences.lua_widgets.insert(0, widget);
+    let mut scheduler = Scheduler::new(&path);
+    let now = OffsetDateTime::UNIX_EPOCH;
+    scheduler.tick(&mut state, now, false, false);
+    let job = scheduler.jobs.get_mut(&0).unwrap();
+    let old = || {
+        let mut cache = FeedCache::default();
+        cache.live.reset = true;
+        Outcome::Render(Box::new(cache), Some(vec![Line::Image("plan".into())]))
+    };
+    job.finish(old(), state.lua_cards.entry(0).or_default(), Instant::now());
+    let (send, receive) = mpsc::sync_channel(1);
+    job.result = Some(receive);
+    scheduler.tick(&mut state, now, false, false);
+    assert!(state.lua_cards[&0].rows.is_empty());
+    send.send(old()).unwrap();
+    scheduler.tick(&mut state, now, true, false);
+    assert!(
+        state
+            .lua_cards
+            .get(&0)
+            .is_none_or(|card| !card.rows.contains(&Line::Image("plan".into())))
+    );
+}

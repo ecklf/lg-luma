@@ -23,7 +23,7 @@ return {
         {key="second", type="text", label="Light 2", default="light.kitchen"}
     },
     live = function(ctx)
-        return {path = "/api/websocket", send = {
+        return {path = "/api/websocket", reset = true, send = {
             {after = {type = "auth_required"}, message = {type = "auth", access_token = "{token}"}},
             {after = {type = "auth_ok"}, message = {
                 id = 1, type = "subscribe_entities",
