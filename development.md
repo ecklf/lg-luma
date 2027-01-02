@@ -1098,7 +1098,7 @@ Asset generation clears old generated wallpapers and thumbnails, and packaging r
 wallpaper IDs even when called directly with an older cache. Rotation stays idle with Midnight alone
 and cycles normally after custom images are uploaded.
 
-The gallery holds up to 30 uploaded images under `wallpapers/custom-<random-id>/` beside the
+The gallery holds up to 100 uploaded images under `wallpapers/custom-<random-id>/` beside the
 selected preferences file. The phone page shows this resolved absolute directory path. Names are
 trimmed, control-free and limited to 40 characters; they
 never become file paths. Files and metadata are committed in a new directory by atomic rename,
