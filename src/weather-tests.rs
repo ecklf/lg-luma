@@ -103,6 +103,7 @@ fn extended_forecast_upgrades_a_fresh_cache_only_for_active_subscribers() {
     prefs.lua_widgets.insert(
         0,
         crate::widgets::Installed {
+            origin: None,
             manifest: source.inspect().unwrap(),
             source,
             enabled: false,

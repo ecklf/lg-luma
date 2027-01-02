@@ -483,7 +483,10 @@ impl WidgetPosition {
     }
 
     pub fn fits(self, widget: HomeWidget) -> bool {
-        let (width, height) = widget.span();
+        self.fits_span(widget.span())
+    }
+
+    pub fn fits_span(self, (width, height): (u8, u8)) -> bool {
         usize::from(self.column) + usize::from(width) <= HOME_GRID_COLUMNS
             && usize::from(self.row) + usize::from(height) <= HOME_GRID_ROWS
     }
@@ -1012,17 +1015,22 @@ impl Preferences {
     }
 
     pub fn can_place_widget(&self, widget: HomeWidget, position: WidgetPosition) -> bool {
-        self.widget_fits(widget, position)
+        self.can_place_span(widget, position, self.widget_span(widget))
+    }
+
+    pub fn can_place_span(
+        &self,
+        widget: HomeWidget,
+        position: WidgetPosition,
+        span: (u8, u8),
+    ) -> bool {
+        position.fits_span(span)
             && self
                 .widgets()
                 .into_iter()
                 .filter(|other| *other != widget && self.has_widget(*other))
                 .all(|other| {
-                    !position.overlaps(
-                        self.widget_span(widget),
-                        self.widget_position(other),
-                        self.widget_span(other),
-                    )
+                    !position.overlaps(span, self.widget_position(other), self.widget_span(other))
                 })
     }
 

@@ -184,6 +184,7 @@ pub enum Event {
     Launch(String),
     /// Moves, adds, removes or resets Home widgets.
     Widgets(WidgetChange),
+    WidgetScan(mpsc::Sender<crate::widgets::discovery::Inventory>),
     LuaSnapshot(
         luma_widget_runtime::Manifest,
         mpsc::Sender<Option<crate::widgets::Snapshot>>,
@@ -1808,6 +1809,7 @@ fn edit_lua(
     #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
     enum Command {
         Examples,
+        Scan,
         Inspect {
             code: String,
         },
@@ -1825,6 +1827,7 @@ fn edit_lua(
         Save {
             source: Source,
             previous: Option<String>,
+            origin: Option<crate::widgets::discovery::Origin>,
         },
         Reset {
             revision: String,
@@ -1840,6 +1843,18 @@ fn edit_lua(
         return reload_required(stream, context);
     };
     let edit = match command {
+        Command::Scan => {
+            let (send, receive) = mpsc::channel();
+            context.send(Event::WidgetScan(send))?;
+            let Ok(snapshot) = receive.recv_timeout(Duration::from_secs(3)) else {
+                return reload_required(stream, context);
+            };
+            let entries = snapshot.scan();
+            if device(request, &context.shared.lock().unwrap()).is_none() {
+                return unpaired(stream, context);
+            }
+            return json(stream, "200 OK", &serde_json::json!({"entries":entries}));
+        }
         Command::Export {
             widget: None,
             revision: Some(id),
@@ -1988,7 +2003,14 @@ fn edit_lua(
         Command::Read { revision } => Edit::Read(revision),
         Command::Delete { revision } => Edit::Delete(revision),
         Command::Reset { revision } => Edit::Reset(revision),
-        Command::Save { source, previous } => {
+        Command::Save {
+            source,
+            previous,
+            origin,
+        } => {
+            if origin.is_some() && previous.is_some() {
+                return reload_required(stream, context);
+            }
             let manifest = match source.inspect() {
                 Ok(m) => m,
                 Err(error) => return invalid(stream, &error),
@@ -1996,6 +2018,7 @@ fn edit_lua(
             Edit::Save {
                 previous,
                 widget: Box::new(Installed {
+                    origin,
                     revision: crate::companion::random_token()?,
                     manifest,
                     source,

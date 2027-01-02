@@ -275,7 +275,7 @@ The paired editor can open bundled source as a draft and save it as a separate w
 The paired editor exports only Lua source, using a revision for installed scripts and
 a widget ID for built-ins. Imports stay in the browser until preview or save.
 `/api/lua` uses the existing paired-device authorization and write header. Authoring is
-companion-only; the TV can move, hide and restore installed widgets. Preview uses sample
+companion-only. The TV can import bundled scripts and move, hide and restore installed widgets. Preview uses sample
 JSON or an existing provider snapshot and the companion renders the rows approximately.
 Scripted and capture runs disable custom
 feed and endpoint requests and do not load or write saved script state. Run
@@ -293,6 +293,20 @@ to Lua. Private `preferences.widget-<slot>.json` files hold up to 4 KiB of valid
 `ctx.state` per installation revision. Replacement, deletion or reset revokes old
 writers; hiding keeps the file. Preview and export exclude saved state. Reset is a
 revision-checked authoring command on `/api/lua`, not a new global TV setting.
+
+**Scan installed apps** uses the current visible inventory only on request. The TV starts
+a worker and the paired `scan` command uses its HTTP worker. Both use `tv-helper/src/widgets.rs`
+directly or through `luma-helper scan-widgets` in a jail. The helper accepts IDs only,
+checks the package manifest and pins each directory in `luma-launcher/widgets/<name>/`
+before reading the regular file `default.lua`. It never recursively searches for scripts.
+Limits: 512 apps, 128 directory entries and eight scripts per app, 64 scripts and
+256 KiB of source per scan. See the [package convention](WIDGETS.md#bundle-widgets-with-a-webos-app).
+Only selection evaluates a script in the SDK sandbox. Saved copies track app ID,
+widget directory name and source digest for comparison. No grant is derived from these fields.
+
+For manual TV verification, package an offline widget, scan, cancel placement, then
+import and restart. Check that the next scan marks the file as imported. Change the
+script in the IPK and rescan, then uninstall the app and confirm the saved copy survives.
 
 When a saved Lua widget cannot be decoded, Luma skips that slot and preserves its JSON
 across saves. The slot stays reserved so another installation cannot take over its private

@@ -3154,7 +3154,7 @@ function luaEditor() {
   };
   if (!luaDraft) {
     const installed = state.widgets.filter((entry) => entry.lua);
-    const open = async (revision, code, copy = null) => {
+    const open = async (revision, code, copy = null, bundled = null) => {
       const examples = await call('api/lua', { action: 'examples' });
       const saved = revision ? await call('api/lua', { action: 'read', revision }) : null;
       const source = saved?.source ?? {
@@ -3165,12 +3165,40 @@ function luaEditor() {
       };
       if (!state) return;
       const sample = copy === 'weather_forecast' ? JSON.stringify(examples.timelineSample) : '';
-      luaDraft = { revision, examples, source, sample, copy, manifest: saved?.manifest };
+      luaDraft = { revision, examples, source, sample, copy, bundled, manifest: saved?.manifest };
       render();
     };
     for (const { lua } of installed) actions.append(button(lua.name, () => open(lua.revision)));
     actions.append(button(l.addWidget, () => open(null)));
     importFile(actions, (code) => open(null, code));
+    actions.append(
+      button(l.scanWidgets, async (scan) => {
+        scan.textContent = l.pleaseWait;
+        try {
+          const { entries } = await call('api/lua', { action: 'scan' });
+          if (!scan.isConnected || !state) return;
+          const results = create('div', 'row stacked');
+          if (!entries.length) results.append(create('p', 'hint', l.noAppWidgets));
+          for (const entry of entries) {
+            const status = entry.installed ? '✓' : entry.changed ? l.widgetUpdate : '';
+            const row = button(
+              `${entry.title} (${entry.origin.app}) · ${entry.origin.widget} ${status}`,
+              async () => {
+                await call('api/lua', { action: 'inspect', code: entry.code });
+                if (scan.isConnected && state) await open(null, entry.code, null, entry);
+              },
+            );
+            row.disabled = entry.installed;
+            results.append(row);
+          }
+          found.replaceChildren(results);
+        } finally {
+          scan.textContent = l.scanWidgets;
+        }
+      }),
+    );
+    const found = create('div');
+    actions.append(found);
     box.append(actions);
     const choices = state.widgets.filter(
       (entry) =>
@@ -3249,6 +3277,16 @@ function luaEditor() {
     return input;
   };
   const hint = create('p', 'hint', l.luaHint);
+  if (draft.bundled) {
+    const { title, origin } = draft.bundled;
+    box.append(
+      create(
+        'p',
+        'hint',
+        `${l.importWidgetCopy} · ${title} (${origin.app}) · luma-launcher/widgets/${origin.widget}/default.lua`,
+      ),
+    );
+  }
   box.append(hint);
   const templates = create('div', 'tile-actions');
   const replaceCode = (code, sample = draft.sample) => {
@@ -3549,7 +3587,11 @@ function luaEditor() {
       l.save,
       async () => {
         const configured = await configuredSource();
-        if (configured) await update({ action: 'save', source: configured, previous: revision });
+        if (configured) {
+          const command = { action: 'save', source: configured, previous: revision };
+          if (draft.bundled?.code === configured.code) command.origin = draft.bundled.origin;
+          await update(command);
+        }
       },
       'strong',
     ),

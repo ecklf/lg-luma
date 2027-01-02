@@ -44,6 +44,7 @@ fn demo(width: u8, month: u8, day: u8) -> State {
     state.preferences.lua_widgets.insert(
         0,
         Installed {
+            origin: None,
             manifest,
             source,
             enabled: true,

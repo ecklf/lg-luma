@@ -10,6 +10,7 @@ fn script(code: &str) -> Installed {
         ..Default::default()
     };
     Installed {
+        origin: None,
         manifest: source.inspect().unwrap(),
         source,
         revision: "abcdefgh".into(),

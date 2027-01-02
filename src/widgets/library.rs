@@ -20,8 +20,8 @@ impl Library {
         self.installed.is_empty() && self.skipped.is_empty()
     }
 
-    pub(super) fn slot_available(&self, id: &u32) -> bool {
-        !self.installed.contains_key(id) && !self.skipped.contains_key(id)
+    pub fn free_slot(&self) -> Option<u32> {
+        (0..=u32::MAX).find(|id| !self.installed.contains_key(id) && !self.skipped.contains_key(id))
     }
 }
 

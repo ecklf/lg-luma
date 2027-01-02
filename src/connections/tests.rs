@@ -52,6 +52,7 @@ fn installed(code: &str) -> Installed {
         ..Default::default()
     };
     Installed {
+        origin: None,
         manifest: source.inspect().unwrap(),
         source,
         revision: crate::companion::random_token().unwrap(),

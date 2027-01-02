@@ -11,7 +11,7 @@ fn run() -> luma_tv_helper::Result<Value> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|s| s == "--help") {
         println!(
-            "luma-helper: home COMMAND [APP_DIR] [HOME_ID] | read-app-icon JSON | capture-display | uninstall-app ID | tv-input COMMAND [APP_DIR] | button-mapper BASE64 | shortcut hold COLOR | shortcut replace BUTTON | shortcut replace-ir BUTTON | shortcut replace-both BUTTON | shortcut-setting status|off|BUTTON|diagnose|pause-python|pause-inputhook|pause-both|restore"
+            "luma-helper: home COMMAND [APP_DIR] [HOME_ID] | read-app-icon JSON | scan-widgets JSON | capture-display | uninstall-app ID | tv-input COMMAND [APP_DIR] | button-mapper BASE64 | shortcut hold COLOR | shortcut replace BUTTON | shortcut replace-ir BUTTON | shortcut replace-both BUTTON | shortcut-setting status|off|BUTTON|diagnose|pause-python|pause-inputhook|pause-both|restore"
         );
         return Ok(serde_json::json!({"returnValue":true}));
     }
@@ -36,6 +36,13 @@ fn run() -> luma_tv_helper::Result<Value> {
     let sys = Tv;
     match arg(0)? {
         "capture-display" if args.len() == 1 => luma_tv_helper::capture::display(&sys),
+        "scan-widgets" if args.len() == 2 => {
+            luma_tv_helper::system::root(&sys)?;
+            let ids: Vec<String> = serde_json::from_str(arg(1)?).map_err(|e| e.to_string())?;
+            Ok(
+                serde_json::json!({"returnValue":true,"widgets":luma_tv_helper::widgets::scan(&ids)}),
+            )
+        }
         "read-app-icon" => {
             luma_tv_helper::system::root(&sys)?;
             let source = serde_json::from_str(arg(1)?).map_err(|e| e.to_string())?;

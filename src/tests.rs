@@ -4045,6 +4045,11 @@ fn invoke_endpoint_is_configured_before_it_can_run() {
     state.section = crate::state::WIDGETS_SECTION;
     state.focus = Target::WidgetCell(5);
     state.activate();
+    assert!(
+        state
+            .widget_choices(false)
+            .ends_with(&[Target::ShortcutCatalog, Target::ScanWidgets])
+    );
     assert!(state.has_control(&Target::ShortcutCatalog));
     state.pointer_focus(Target::ShortcutCatalog);
     state.activate();
@@ -4125,6 +4130,10 @@ fn overflow_shortcuts_can_be_added_from_later_catalog_pages() {
     state.pointer_focus(Target::ShortcutCatalog);
     state.activate();
     assert!(state.has_control(&Target::WidgetPage(7)));
+    state.back();
+    assert_eq!(state.focus, Target::ShortcutCatalog);
+    assert!(state.has_control(&state.focus));
+    state.activate();
     state.pointer_focus(Target::WidgetPage(7));
     state.activate();
     assert!(state.has_control(&Target::AddWidget(last)));

@@ -42,6 +42,7 @@ fn list() -> State {
     state.preferences.lua_widgets.insert(
         0,
         Installed {
+            origin: None,
             manifest,
             source,
             enabled: true,

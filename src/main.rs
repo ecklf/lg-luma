@@ -441,6 +441,20 @@ impl EffectServices<'_> {
     fn apply(&self, effects: impl IntoIterator<Item = Effect>, state: &mut State) -> bool {
         for effect in effects {
             match effect {
+                Effect::ImportWidget(widget) => {
+                    if widgets::edit(
+                        state,
+                        widgets::Edit::Save {
+                            previous: None,
+                            widget,
+                        },
+                        self.preferences,
+                    )
+                    .is_err()
+                    {
+                        state.notify(state.preferences.language.t("luaSettingError"));
+                    }
+                }
                 Effect::Save => {
                     if let Err(error) = storage::save(self.preferences, &state.preferences) {
                         eprintln!("{error}");
@@ -1952,6 +1966,9 @@ fn run() -> Result<(), String> {
                 web_access::Event::Widgets(change) => {
                     let pending = state.apply_web_widget(change);
                     running &= services.apply(pending, &mut state);
+                }
+                web_access::Event::WidgetScan(reply) => {
+                    let _ = reply.send(widgets::discovery::Inventory::snapshot(&state));
                 }
                 web_access::Event::Lua(edit, reply) => {
                     let result = widgets::edit(&mut state, edit, &preferences_path);

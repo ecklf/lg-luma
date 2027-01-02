@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 mod history;
 mod lua_items;
+mod widget_scan;
 pub use history::{HistoryControl, HistoryCursor, HistoryPage};
 pub use lua_items::LuaSelection;
 
@@ -140,6 +141,9 @@ pub enum Target {
     SwitcherClock,
     WidgetCell(usize),
     WidgetAdd,
+    ScanWidgets,
+    AppWidget(usize),
+    ImportWidget,
     WidgetReset,
     AddWidget(HomeWidget),
     WidgetPage(usize),
@@ -301,6 +305,7 @@ pub enum Overlay {
         cell: usize,
     },
     WidgetCatalog {
+        discovery: bool,
         shortcuts: bool,
         cell: usize,
         restore: Target,
@@ -408,6 +413,7 @@ impl Direction {
 #[derive(Debug, PartialEq)]
 pub enum Effect {
     Save,
+    ImportWidget(Box<crate::widgets::Installed>),
     /// Read the app inventory again, keeping decoded icons of unchanged apps.
     Refresh,
     /// Refresh apps: read the inventory and every app icon again.
@@ -435,6 +441,7 @@ pub const KEYS: [&str; 40] = [
 ];
 
 pub struct State {
+    pub discovery: widget_scan::Discovery,
     pub widget_position_cell: usize,
     pub active_weather: HomeWidget,
     pub extra_weather: Vec<weather::Weather>,
@@ -577,6 +584,7 @@ impl State {
             stock_search: Default::default(),
             active_weather: HomeWidget::Weather,
             widget_position_cell: 0,
+            discovery: Default::default(),
             extra_weather: (0..HOME_GRID_CELLS)
                 .map(|_| weather::Weather::default())
                 .collect(),
@@ -728,6 +736,7 @@ impl State {
     }
 
     pub fn tick(&mut self) {
+        self.poll_widget_scan();
         let now = Instant::now();
         let goal = if self.page == Page::Apps { 1. } else { 0. };
         let dt = now
@@ -871,6 +880,7 @@ impl State {
     }
 
     pub fn open(&mut self, index: usize) {
+        self.discovery = Default::default();
         self.leave_sign_in();
         self.stock_search = Default::default();
         self.buttons.leave();
@@ -1931,11 +1941,25 @@ impl State {
         if !shortcuts && show_shortcuts {
             choices.push(Target::ShortcutCatalog);
         }
+        if !shortcuts {
+            choices.push(Target::ScanWidgets);
+        }
         choices
     }
 
+    fn widget_catalog_offset(&self, target: &Target) -> usize {
+        let index = self
+            .widget_choices(false)
+            .iter()
+            .position(|t| t == target)
+            .unwrap_or(0);
+        index / WIDGET_PAGE * WIDGET_PAGE
+    }
+
     fn open_widget_catalog(&mut self, cell: usize) {
+        self.discovery = Default::default();
         self.overlay = Some(Overlay::WidgetCatalog {
+            discovery: false,
             shortcuts: false,
             cell,
             offset: 0,
@@ -2016,6 +2040,7 @@ impl State {
     }
 
     fn close_subpage(&mut self) {
+        self.discovery.pending = None;
         self.leave_sign_in();
         self.stock_search = Default::default();
         if self.subpage == Some(Subpage::WeatherLocation) {
@@ -4948,6 +4973,9 @@ impl State {
                     return vec![Effect::Save];
                 }
             }
+            Target::ScanWidgets => self.scan_widgets(),
+            Target::AppWidget(index) => self.inspect_widget(index),
+            Target::ImportWidget => self.place_import(),
             Target::ShortcutCatalog => {
                 let choices = self.widget_choices(true);
                 if let Some(Overlay::WidgetCatalog {
@@ -4983,7 +5011,7 @@ impl State {
             Target::SaveShortcut => return self.save_shortcut(),
             Target::WidgetPage(next) => {
                 if let Some(Overlay::WidgetCatalog { shortcuts, .. }) = self.overlay
-                    && let Some(target) = self.widget_choices(shortcuts).into_iter().nth(next)
+                    && let Some(target) = self.catalog_choices(shortcuts).into_iter().nth(next)
                     && let Some(Overlay::WidgetCatalog { offset, .. }) = &mut self.overlay
                 {
                     *offset = next;
@@ -5101,6 +5129,7 @@ impl State {
                 self.panel_started = None;
             }
             Target::MoveWidget(widget) => {
+                self.discovery = Default::default();
                 self.overlay = None;
                 let position = self.preferences.widget_position(widget);
                 self.subpage = Some(Subpage::WidgetPosition(widget));
@@ -5430,8 +5459,16 @@ impl State {
                         let Some(position) = WidgetPosition::from_cell(index) else {
                             return vec![];
                         };
-                        if !self.preferences.can_place_widget(widget, position) {
+                        if !self.can_place_preview(widget, position) {
                             return vec![];
+                        }
+                        if let Some((kind, mut draft)) = self.discovery.pending.take()
+                            && kind == widget
+                        {
+                            draft.position = position;
+                            self.close_subpage();
+                            self.focus = Target::WidgetCell(index);
+                            return vec![Effect::ImportWidget(draft)];
                         }
                         let added = !self.preferences.has_widget(widget);
                         let changed = self.preferences.place_widget(widget, position);
@@ -5802,15 +5839,26 @@ impl State {
                 return vec![];
             }
             if let Overlay::WidgetCatalog {
+                discovery: true,
+                cell,
+                restore,
+                offset,
+                ..
+            } = overlay
+            {
+                self.back_from_scan(cell, restore, offset);
+                return vec![];
+            }
+            if let Overlay::WidgetCatalog {
                 shortcuts: true,
                 cell,
                 restore,
                 ..
             } = overlay
             {
-                let offset =
-                    self.widget_choices(false).len().saturating_sub(1) / WIDGET_PAGE * WIDGET_PAGE;
+                let offset = self.widget_catalog_offset(&Target::ShortcutCatalog);
                 self.overlay = Some(Overlay::WidgetCatalog {
+                    discovery: false,
                     shortcuts: false,
                     cell,
                     restore,

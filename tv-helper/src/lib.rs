@@ -9,6 +9,7 @@ pub mod shortcut;
 pub mod shortcut_setting;
 pub mod system;
 pub mod uninstall;
+pub mod widgets;
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const APP: &str = "com.ecklf.luma";

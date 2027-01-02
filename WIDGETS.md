@@ -108,6 +108,43 @@ an existing snapshot without starting requests. See the [provider fields](skills
 and built-in [greeting](assets/widgets/greeting.lua), [weather](assets/widgets/weather.lua)
 and [market](assets/widgets/markets.lua) sources.
 
+### Bundle widgets with a webOS app
+
+Give each widget its own directory under `luma-launcher/widgets/` in your IPK.
+Its entry point is `default.lua`. For example:
+
+```text
+org.example.home/
+├── appinfo.json
+└── luma-launcher/
+    └── widgets/
+        ├── lights/
+        │   └── default.lua
+        └── status/
+            └── default.lua
+```
+
+No manifest extension is needed. Keep directory names stable across updates.
+Use up to 64 ASCII letters and digits with optional single dots, hyphens or
+underscores between groups. Each app can ship up to eight widgets.
+
+Only `luma-launcher/widgets/<name>/default.lua` is imported. It must be a
+self-contained UTF-8 script of at most 32 KiB. Luma ignores loose scripts, links
+and deeper directories. Sibling files and bundled assets are not loaded.
+Keep credentials out of `default.lua`: a paired device can read its source.
+
+On the TV, choose **Settings → Widgets → Add widget → Scan installed apps**.
+The list shows the app name, ID and widget directory name. Scanning does not run scripts.
+Select a widget to inspect it, choose **Import a copy**, then confirm its
+position on Home. Back cancels before placement. On a paired device, use
+**Widgets → Lua widgets → Scan installed apps** to open a draft and review its
+source before saving. Use **Import .lua** if the package is inaccessible.
+
+Configure connections and bindings separately. Scanning again marks imported
+widgets with a check. If `default.lua` changes, **Update available** offers a fresh
+copy with its own settings and permissions. Removing the app removes it from
+future scans. Copies already saved in Luma remain available.
+
 ### Weather mirrors
 
 To follow a selected city, enter a trusted public HTTPS forecast endpoint such as
