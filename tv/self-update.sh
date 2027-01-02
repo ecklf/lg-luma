@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs in its own systemd unit so installation can close/restart Luma safely.
+# Runs in a systemd unit or a detached session so installation can close/restart Luma safely.
 # Usage: self-update.sh IPK SHA256 VERSION APP_DIR ATTEMPT
 set -u
 IPK=$1
